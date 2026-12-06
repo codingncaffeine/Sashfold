@@ -446,6 +446,10 @@ add_test(NAME shell_selection
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 # user-select: unselectable text left out of selections and the clipboard,
 # no selection begun on it, no I-beam over it; user-select: all as a whole.
+# A double press on a page's words selects a word, a triple the paragraph.
+add_test(NAME shell_select_units
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/select-units.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_user_select
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/user-select.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

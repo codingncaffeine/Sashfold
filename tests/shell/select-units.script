@@ -1,0 +1,28 @@
+# A second press on a page's words selects the word there, a third the
+# paragraph, as in every engine; a word split between elements is one word.
+# The content area starts 76 px down; each line is 20 px tall and Sashfold
+# Mono at 16px is 10 px a glyph from x = 0.
+resize 800 500
+open data:text/html,<title>Units</title><style>body{margin:0;font-family:"Sashfold Mono";font-size:16px;line-height:20px}p{margin:0}</style><p>The quick brown fox, and <b>spl</b>it words.</p><p>Second paragraph here.</p>
+assert-title Units
+
+# Double: the word under the pointer.
+click 65 86
+click 65 86
+assert-selection quick
+# Across the elements a word is split between.
+click 265 86
+click 265 86
+assert-selection split
+# The punctuation mark is a unit of its own.
+click 195 86
+click 195 86
+assert-selection ,
+# Triple: the whole paragraph.
+click 65 106
+click 65 106
+click 65 106
+assert-selection Second paragraph here.
+# A single press clears it.
+click 300 106
+assert-selection

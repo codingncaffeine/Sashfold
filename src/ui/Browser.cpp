@@ -1426,6 +1426,14 @@ struct Browser::Impl {
         int count = 1;
     };
     std::optional<FieldPress> field_press;
+    // The last press on a page's text, to count a double or triple press.
+    struct PagePress {
+        std::chrono::steady_clock::time_point at;
+        int x = 0;
+        int y = 0;
+        int count = 1;
+    };
+    std::optional<PagePress> page_press;
     struct FieldDrag {
         dom::Element const* control = nullptr;
         std::size_t start = 0;
@@ -10089,6 +10097,70 @@ struct Browser::Impl {
         return Selection { TextPosition { first, 0 }, TextPosition { last, runs[last]->text.size() } };
     }
 
+    // The word at a position (UAX #29, as a text field's double press): over
+    // the runs of its line together, so a word split between elements is
+    // one word.
+    static Selection word_selection(std::vector<layout::TextRun const*> const& runs, TextPosition at)
+    {
+        if (at.run >= runs.size())
+            return Selection { at, at };
+        float const baseline = runs[at.run]->baseline_y;
+        std::size_t first = at.run;
+        while (first > 0 && runs[first - 1]->baseline_y == baseline)
+            --first;
+        std::size_t last = at.run;
+        while (last + 1 < runs.size() && runs[last + 1]->baseline_y == baseline)
+            ++last;
+        std::u32string line;
+        std::vector<std::size_t> starts;
+        for (std::size_t i = first; i <= last; ++i) {
+            starts.push_back(line.size());
+            line += runs[i]->text;
+        }
+        std::size_t const offset = starts[at.run - first] + std::min(at.offset, runs[at.run]->text.size());
+        auto const [from, to] = field_edit::word_at(line, offset);
+        // Back from an index of the joined line to a run and an offset in it.
+        auto const place = [&](std::size_t index, bool is_end) {
+            for (std::size_t i = last + 1; i-- > first;) {
+                std::size_t const start = starts[i - first];
+                if (index > start || (index == start && !is_end) || i == first)
+                    return TextPosition { i, std::min(index - start, runs[i]->text.size()) };
+            }
+            return TextPosition { first, 0 };
+        };
+        return Selection { place(from, false), place(to, true) };
+    }
+
+    // The paragraph around a run: the runs of the nearest element around it
+    // that is not an inline box.
+    static Selection paragraph_selection(std::vector<layout::TextRun const*> const& runs, css::StyleMap const& styles,
+        std::size_t index)
+    {
+        if (index >= runs.size())
+            return Selection {};
+        dom::Node const* block = runs[index]->element;
+        while (block && block->is_element()) {
+            auto const it = styles.find(static_cast<dom::Element const*>(block));
+            if (it != styles.end() && it->second.display != css::Display::Inline && it->second.display != css::Display::Contents)
+                break;
+            block = block->parent();
+        }
+        auto const inside = [block](layout::TextRun const& run) {
+            for (dom::Node const* node = run.element; node; node = node->parent()) {
+                if (node == block)
+                    return true;
+            }
+            return false;
+        };
+        std::size_t first = index;
+        while (first > 0 && inside(*runs[first - 1]))
+            --first;
+        std::size_t last = index;
+        while (last + 1 < runs.size() && inside(*runs[last + 1]))
+            ++last;
+        return Selection { TextPosition { first, 0 }, TextPosition { last, runs[last]->text.size() } };
+    }
+
     static std::pair<TextPosition, TextPosition> ordered(Selection const& selection)
     {
         if (selection.focus < selection.anchor)
@@ -10227,11 +10299,29 @@ struct Browser::Impl {
         if (!position)
             return;
         tab.selection = Selection { *position, *position };
+        // A second press in a short while, where the first was, selects the
+        // word there; a third, the paragraph (as every engine does).
+        auto const now = std::chrono::steady_clock::now();
+        int const slop = static_cast<int>(std::lround(4 * scale));
+        bool const again = page_press && now - page_press->at < std::chrono::milliseconds(500)
+            && std::abs(x - page_press->x) <= slop && std::abs(y - page_press->y) <= slop;
+        int const count = again ? std::min(page_press->count + 1, 3) : 1;
+        page_press = PagePress { now, x, y, count };
+        css::StyleMap const& styles = in_frame ? chain.back().view->styles : tab.styles;
+        bool unit = false;
+        if (count == 2) {
+            tab.selection = word_selection(runs, *position);
+            unit = true;
+        } else if (count == 3) {
+            tab.selection = paragraph_selection(runs, styles, position->run);
+            unit = true;
+        }
         // In an element whose text is selected as a whole (user-select: all),
         // a press selects all of it: the outermost such element's runs.
-        if (std::optional<Selection> const whole = whole_element_selection(runs, in_frame ? chain.back().view->styles : tab.styles,
-                position->run))
+        if (std::optional<Selection> const whole = whole_element_selection(runs, styles, position->run)) {
             tab.selection = *whole;
+            unit = true;
+        }
         if (!in_frame)
             push_selection(tab);
         if (in_frame) {
@@ -10240,7 +10330,9 @@ struct Browser::Impl {
             if (auto const it = step.holder->find(step.container); it != step.holder->end())
                 tab.selection_view = it->second.view;
         }
-        selecting = true;
+        // A word, a paragraph or a whole element stays selected: the press is
+        // not the start of a drag that would put the focus under the pointer.
+        selecting = !unit;
         dirty = true;
     }
 
