@@ -2819,8 +2819,9 @@ struct Layouter {
     }
 
     // A ::before or ::after box among inline items: its text in its own
-    // style; a floated one rides as a float; a block-level one takes lines
-    // of its own, as a block inside inline content does.
+    // style; a floated one rides as a float; an inline-block one is one
+    // atomic box; a block-level one takes lines of its own, as a block
+    // inside inline content does.
     void append_generated(css::GeneratedBox const& box, dom::Element const& element,
         std::vector<InlineItem>& items) const
     {
@@ -2839,6 +2840,15 @@ struct Layouter {
         }
         if (is_floating(box.style)) {
             items.push_back(InlineItem { InlineItem::Kind::Float, {}, &box.style, &element });
+            return;
+        }
+        if (is_atomic_inline(box.style)) {
+            // An inline-block (or inline-flex, inline-grid, inline-table)
+            // generated box is one box on the line, laid out as a block from
+            // its text and sized as its style says, as an element's is.
+            std::size_t const at = items.size();
+            items.push_back(InlineItem { InlineItem::Kind::Block, {}, &box.style, &element });
+            mark_aligned(items, at, box.style);
             return;
         }
         bool const block = is_block_level(box.style);
@@ -6726,6 +6736,10 @@ struct Layouter {
             content_height = clamp_height(style, content_height, containing_height, vertical_edges);
         fragment.height = content_height + style.border_top.width + style.border_bottom.width
             + padding_top + padding_bottom;
+        // An effect that composites the box as one unit (opacity, a filter,
+        // a clip path, a mask) makes a generated box a stacking context, as
+        // it does an element's.
+        fragment.stacking_context = fragment.stacking_context || style.effects_stack();
         return fragment;
     }
 

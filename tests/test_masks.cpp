@@ -7,6 +7,7 @@
 #include "paint/Painter.h"
 #include "text/FontManager.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -294,6 +295,43 @@ int main()
         Bitmap const canvas = paint_canvas(page);
         CHECK(near(canvas.pixel(50, 20), Color::rgb(255, 128, 128), 4));
         CHECK(near(canvas.pixel(50, 80), white));
+    }
+
+    // A mask on a generated box, the way sites draw icons: an empty
+    // inline-block ::before (a box of its own on the line, sized as its
+    // style says, the text after it) and a block ::after.
+    {
+        Page const page = lay_out(R"HTML(<p id="p" style="margin: 0; font-size: 10px">text</p>
+<style>
+#p::before { content: ''; display: inline-block; width: 40px; height: 20px; background: rgb(255, 0, 0);
+  mask-image: linear-gradient(to right, black 50%, transparent 50%) }
+#p::after { content: ''; display: block; width: 40px; height: 20px; background: rgb(255, 0, 0);
+  mask-image: linear-gradient(to right, black 50%, transparent 50%) }
+</style>)HTML");
+        Bitmap const canvas = paint_canvas(page);
+        // The ::before box is sized as written, not by its (empty) text.
+        bool sized = false;
+        std::function<void(layout::Fragment const&)> find = [&](layout::Fragment const& fragment) {
+            for (layout::Fragment const& child : fragment.children) {
+                sized = sized || (child.width == 40 && child.height == 20 && child.y < 20);
+                find(child);
+            }
+        };
+        find(page.result.root);
+        CHECK(sized);
+        // Down the left half of the boxes: two red bands, the ::before on the
+        // line and the ::after below it; down the right half, none.
+        int bands = 0;
+        bool in_band = false;
+        bool right_clear = true;
+        for (int y = 0; y < 100; ++y) {
+            bool const left = near(canvas.pixel(10, y), red);
+            bands += left && !in_band ? 1 : 0;
+            in_band = left;
+            right_clear = right_clear && !near(canvas.pixel(30, y), red);
+        }
+        CHECK_EQ(bands, 2);
+        CHECK(right_clear);
     }
 
     return sashfold::test::report("masks");
