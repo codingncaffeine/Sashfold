@@ -200,21 +200,42 @@ layout::BackgroundImages collect_background_images(css::StyleMap const& styles, 
 {
     layout::BackgroundImages out;
     std::size_t fetched = 0;
-    auto const consider = [&](css::ComputedStyle const& style) {
-        if (!style.background_images)
+    auto const take = [&](css::BackgroundImage const& image) {
+        if (image.url.empty() || image.url.starts_with('#') || out.contains(image.url)
+            || (known && known->contains(image.url)))
             return;
-        for (css::BackgroundImage const& image : *style.background_images) {
-            if (image.url.empty() || out.contains(image.url) || (known && known->contains(image.url)))
-                continue;
-            std::shared_ptr<Bitmap const> bitmap;
-            std::optional<net::Url> const url = net::parse_url(image.url);
-            if (url && fetched < max_background_images && fetch) {
-                ++fetched;
-                if (std::optional<std::vector<std::uint8_t>> bytes = fetch(*url);
-                    bytes && bytes->size() <= max_image_bytes)
-                    bitmap = decode_fetched(*bytes, url->serialize(true), decodes, nullptr);
+        std::shared_ptr<Bitmap const> bitmap;
+        std::optional<net::Url> const url = net::parse_url(image.url);
+        if (url && fetched < max_background_images && fetch) {
+            ++fetched;
+            if (std::optional<std::vector<std::uint8_t>> bytes = fetch(*url);
+                bytes && bytes->size() <= max_image_bytes) {
+                // A vector picture is drawn larger than its own size, for the
+                // detail a box showing it bigger owes it; the bitmap carries
+                // that density, and the painter sizes by it.
+                float density = 1;
+                if (url->fragment && !url->fragment->empty() && svg::looks_like_svg(*bytes)) {
+                    // An SVG picture named with a fragment is framed by the
+                    // <view> it names (SVG 2 §8.3).
+                    if (std::optional<Bitmap> framed = svg::decode_svg(*bytes, 16u << 20, &density, *url->fragment))
+                        bitmap = std::make_shared<Bitmap const>(std::move(*framed));
+                } else {
+                    bitmap = decode_fetched(*bytes, url->serialize(true), decodes, &density);
+                }
             }
-            out.emplace(image.url, std::move(bitmap));
+        }
+        out.emplace(image.url, std::move(bitmap));
+    };
+    // Background pictures and mask pictures alike (css-masking-1 §6.2: a
+    // mask image is fetched as a background image is).
+    auto const consider = [&](css::ComputedStyle const& style) {
+        if (style.background_images) {
+            for (css::BackgroundImage const& image : *style.background_images)
+                take(image);
+        }
+        if (style.mask) {
+            for (css::BackgroundImage const& image : style.mask->images)
+                take(image);
         }
     };
     for (auto const& [element, style] : styles) {

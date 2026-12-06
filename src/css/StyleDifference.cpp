@@ -51,6 +51,7 @@ bool same(FontVariant const& a, FontVariant const& b) { return a == b; }
 bool same(FilterFunction const& a, FilterFunction const& b) { return a == b; }
 bool same(Transforms const& a, Transforms const& b) { return a == b; }
 bool same(ClipPath const& a, ClipPath const& b);
+bool same(Masks const& a, Masks const& b);
 bool same(ContentItem const& a, ContentItem const& b);
 bool same(ComponentValue const& a, ComponentValue const& b);
 bool same(GeneratedBox const& a, GeneratedBox const& b);
@@ -197,6 +198,13 @@ bool same(BackgroundSize const& a, BackgroundSize const& b)
 }
 
 bool same(CounterOp const& a, CounterOp const& b) { return a == b; }
+
+bool same(Masks const& a, Masks const& b)
+{
+    return same(a.images, b.images) && same(a.modes, b.modes) && same(a.repeats, b.repeats)
+        && same(a.positions, b.positions) && same(a.sizes, b.sizes) && same(a.origins, b.origins)
+        && same(a.clips, b.clips) && same(a.composites, b.composites);
+}
 
 bool same(ContentItem const& a, ContentItem const& b)
 {
@@ -368,6 +376,7 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("filter", a.filter, b.filter);
     field("backdrop_filter", a.backdrop_filter, b.backdrop_filter);
     field("clip_path", a.clip_path, b.clip_path);
+    field("mask", a.mask, b.mask);
     field("text_overflow_ellipsis", a.text_overflow_ellipsis, b.text_overflow_ellipsis);
     field("flex_direction", a.flex_direction, b.flex_direction);
     field("webkit_box", a.webkit_box, b.webkit_box);

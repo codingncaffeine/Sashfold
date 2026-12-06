@@ -2504,6 +2504,17 @@ void copy_transform_part(ComputedStyle& to, ComputedStyle const& from)
     edit_transforms(to, [&](Transforms& t) { t.*Member = source.*Member; });
 }
 
+// One list of a style's mask layers taken from another style, as above.
+template<auto Member>
+void copy_mask_list(ComputedStyle& to, ComputedStyle const& from)
+{
+    Masks const initial;
+    Masks const& source = from.mask ? *from.mask : initial;
+    auto layers = std::make_shared<Masks>(to.mask ? *to.mask : initial);
+    (*layers).*Member = source.*Member;
+    to.mask = std::move(layers);
+}
+
 // A function's arguments, one value between each two commas; nullopt when
 // a place is empty or holds more than one value.
 std::optional<Values> comma_arguments(FunctionValue const& call)
@@ -2782,14 +2793,103 @@ std::optional<LengthPercent> position_component(ComponentValue const& value, Len
     return parse_length_percent(value, context, false);
 }
 
+// A keyword of a position: the axis it names (0 across, 1 down, -1 either,
+// for center) and the percentage it stands for.
+struct PositionKeyword {
+    int axis = -1;
+    float percent = 50;
+};
+
+std::optional<PositionKeyword> position_keyword(ComponentValue const& value)
+{
+    if (is_ident(&value, "center"))
+        return PositionKeyword { -1, 50 };
+    if (is_ident(&value, "left"))
+        return PositionKeyword { 0, 0 };
+    if (is_ident(&value, "right"))
+        return PositionKeyword { 0, 100 };
+    if (is_ident(&value, "top"))
+        return PositionKeyword { 1, 0 };
+    if (is_ident(&value, "bottom"))
+        return PositionKeyword { 1, 100 };
+    return std::nullopt;
+}
+
+// A place written as an edge and an offset from it (css-backgrounds-3
+// §3.6): from the left or the top as it is, from the right or the bottom
+// as the whole less the offset.
+LengthPercent offset_from_edge(PositionKeyword edge, std::optional<LengthPercent> const& offset)
+{
+    if (!offset)
+        return LengthPercent::percent_of(edge.percent);
+    if (edge.percent == 0)
+        return *offset;
+    switch (offset->kind) {
+    case LengthPercent::Kind::Percent: return LengthPercent::percent_of(100 - offset->value);
+    case LengthPercent::Kind::Calc: return LengthPercent::calc(-offset->value, 100 - offset->percent);
+    default: return LengthPercent::calc(-offset->value, 100);
+    }
+}
+
+// The three- and four-value forms of <bg-position>: two keywords, at least
+// one of them an edge followed by its offset, one across and one down, in
+// either order. `taken` is how many values it used; nullopt when the values
+// from `from` are not one of these forms.
+std::optional<BackgroundPosition> parse_edge_offset_position(Values const& values, std::size_t from,
+    LengthContext const& context, std::size_t& taken)
+{
+    struct Part {
+        PositionKeyword keyword;
+        std::optional<LengthPercent> offset;
+    };
+    std::vector<Part> parts;
+    std::size_t i = from;
+    while (i < values.size() && parts.size() < 2) {
+        std::optional<PositionKeyword> const keyword = position_keyword(*values[i]);
+        if (!keyword)
+            break;
+        Part part { *keyword, std::nullopt };
+        ++i;
+        if (i < values.size() && !position_keyword(*values[i])) {
+            if (std::optional<LengthPercent> const offset = parse_length_percent(*values[i], context, false)) {
+                if (keyword->axis < 0)
+                    return std::nullopt; // center takes no offset
+                part.offset = offset;
+                ++i;
+            }
+        }
+        parts.push_back(part);
+    }
+    if (parts.size() != 2 || (!parts[0].offset && !parts[1].offset))
+        return std::nullopt;
+    // Which part goes across: the one that says so, or the other one's other.
+    int const first_axis = parts[0].keyword.axis >= 0 ? parts[0].keyword.axis
+        : parts[1].keyword.axis >= 0                  ? 1 - parts[1].keyword.axis
+                                                      : 0;
+    int const second_axis = parts[1].keyword.axis >= 0 ? parts[1].keyword.axis : 1 - first_axis;
+    if (first_axis == second_axis)
+        return std::nullopt;
+    BackgroundPosition position;
+    Part const& across = first_axis == 0 ? parts[0] : parts[1];
+    Part const& down = first_axis == 0 ? parts[1] : parts[0];
+    position.x = offset_from_edge(across.keyword, across.offset);
+    position.y = offset_from_edge(down.keyword, down.offset);
+    taken = i - from;
+    return position;
+}
+
 // <bg-position> from `from`: one or two values (keywords in either order
-// when both are keywords). `taken` is how many values it used.
+// when both are keywords), or the three- and four-value edge-and-offset
+// forms. `taken` is how many values it used.
 std::optional<BackgroundPosition> parse_background_position(Values const& values, std::size_t from,
     LengthContext const& context, std::size_t& taken)
 {
     taken = 0;
     if (from >= values.size())
         return std::nullopt;
+    if (std::optional<BackgroundPosition> const edged = parse_edge_offset_position(values, from, context, taken))
+        return edged;
+    taken = 0;
     bool key_a = false;
     bool key_b = false;
     std::optional<LengthPercent> const a_x = position_component(*values[from], context, true, key_a);
@@ -2899,6 +2999,76 @@ std::optional<BackgroundRepeatPair> parse_background_repeat(Values const& values
         }
     }
     return pair;
+}
+
+// A mask layer's box (css-masking-1 §6.4, §6.5): a <geometry-box>, and for
+// the -webkit- names the old one-word boxes too. No-clip is the caller's.
+std::optional<MaskBox> parse_mask_box(ComponentValue const& value, bool webkit)
+{
+    if (is_ident(&value, "border-box") || (webkit && is_ident(&value, "border")))
+        return MaskBox::BorderBox;
+    if (is_ident(&value, "padding-box") || (webkit && is_ident(&value, "padding")))
+        return MaskBox::PaddingBox;
+    if (is_ident(&value, "content-box") || (webkit && is_ident(&value, "content")))
+        return MaskBox::ContentBox;
+    if (is_ident(&value, "margin-box"))
+        return MaskBox::MarginBox;
+    if (is_ident(&value, "fill-box"))
+        return MaskBox::FillBox;
+    if (is_ident(&value, "stroke-box"))
+        return MaskBox::StrokeBox;
+    if (is_ident(&value, "view-box"))
+        return MaskBox::ViewBox;
+    return std::nullopt;
+}
+
+std::optional<MaskMode> parse_mask_mode(ComponentValue const& value)
+{
+    if (is_ident(&value, "match-source"))
+        return MaskMode::MatchSource;
+    if (is_ident(&value, "alpha"))
+        return MaskMode::Alpha;
+    if (is_ident(&value, "luminance"))
+        return MaskMode::Luminance;
+    return std::nullopt;
+}
+
+// mask-composite's four operators; -webkit-mask-composite names the
+// Porter-Duff operators themselves, as the engines that keep it do.
+std::optional<MaskComposite> parse_mask_composite(ComponentValue const& value, bool webkit)
+{
+    static constexpr std::pair<std::string_view, MaskComposite> standard[] = {
+        { "add", MaskComposite::Add },
+        { "subtract", MaskComposite::Subtract },
+        { "intersect", MaskComposite::Intersect },
+        { "exclude", MaskComposite::Exclude },
+    };
+    static constexpr std::pair<std::string_view, MaskComposite> legacy[] = {
+        { "clear", MaskComposite::Clear },
+        { "copy", MaskComposite::Copy },
+        { "source-over", MaskComposite::Add },
+        { "source-in", MaskComposite::Intersect },
+        { "source-out", MaskComposite::Subtract },
+        { "source-atop", MaskComposite::SourceAtop },
+        { "destination-over", MaskComposite::DestinationOver },
+        { "destination-in", MaskComposite::DestinationIn },
+        { "destination-out", MaskComposite::DestinationOut },
+        { "destination-atop", MaskComposite::DestinationAtop },
+        { "xor", MaskComposite::Exclude },
+        { "plus-lighter", MaskComposite::PlusLighter },
+    };
+    if (!webkit) {
+        for (auto const& [word, op] : standard) {
+            if (is_ident(&value, word))
+                return op;
+        }
+        return std::nullopt;
+    }
+    for (auto const& [word, op] : legacy) {
+        if (is_ident(&value, word))
+            return op;
+    }
+    return std::nullopt;
 }
 
 std::optional<BackgroundBox> parse_background_box(ComponentValue const& value)
@@ -3049,7 +3219,8 @@ std::optional<BackgroundImage> parse_background_image(ComponentValue const& valu
     if (std::optional<std::string> const url = url_of(value)) {
         BackgroundImage image;
         std::optional<net::Url> const resolved = net::parse_url(*url, base);
-        image.url = resolved ? resolved->serialize(true) : *url;
+        // The fragment stays: an SVG picture is framed by the view it names.
+        image.url = resolved ? resolved->serialize() : *url;
         if (image.url.empty())
             return std::nullopt;
         return image;
@@ -3060,6 +3231,22 @@ std::optional<BackgroundImage> parse_background_image(ComponentValue const& valu
         return image;
     }
     return std::nullopt;
+}
+
+// A <mask-reference> (css-masking-1 §6.2): an image as a background takes
+// it, or a url() naming an SVG mask element in the document, kept as its
+// fragment ("#id") rather than resolved into a fetch of the page itself.
+std::optional<BackgroundImage> parse_mask_image(ComponentValue const& value, LengthContext const& context,
+    Color current, net::Url const* base)
+{
+    if (std::optional<std::string> const url = url_of(value); url && url->starts_with('#')) {
+        if (url->size() == 1)
+            return std::nullopt;
+        BackgroundImage image;
+        image.url = *url;
+        return image;
+    }
+    return parse_background_image(value, context, current, base);
 }
 
 // A hash of text, and of component values token by token, for a rule's
@@ -5208,6 +5395,23 @@ struct Resolver {
             { "-webkit-backdrop-filter", false, [](S& to, S const& from) { to.backdrop_filter = from.backdrop_filter; }, 0 },
             { "clip-path", false, [](S& to, S const& from) { to.clip_path = from.clip_path; }, 0 },
             { "-webkit-clip-path", false, [](S& to, S const& from) { to.clip_path = from.clip_path; }, 0 },
+            { "mask-image", false, &copy_mask_list<&Masks::images>, 0 },
+            { "-webkit-mask-image", false, &copy_mask_list<&Masks::images>, 0 },
+            { "mask-mode", false, &copy_mask_list<&Masks::modes>, 0 },
+            { "mask-repeat", false, &copy_mask_list<&Masks::repeats>, 0 },
+            { "-webkit-mask-repeat", false, &copy_mask_list<&Masks::repeats>, 0 },
+            { "mask-position", false, &copy_mask_list<&Masks::positions>, 0 },
+            { "-webkit-mask-position", false, &copy_mask_list<&Masks::positions>, 0 },
+            { "mask-size", false, &copy_mask_list<&Masks::sizes>, 0 },
+            { "-webkit-mask-size", false, &copy_mask_list<&Masks::sizes>, 0 },
+            { "mask-origin", false, &copy_mask_list<&Masks::origins>, 0 },
+            { "-webkit-mask-origin", false, &copy_mask_list<&Masks::origins>, 0 },
+            { "mask-clip", false, &copy_mask_list<&Masks::clips>, 0 },
+            { "-webkit-mask-clip", false, &copy_mask_list<&Masks::clips>, 0 },
+            { "mask-composite", false, &copy_mask_list<&Masks::composites>, 0 },
+            { "-webkit-mask-composite", false, &copy_mask_list<&Masks::composites>, 0 },
+            { "mask", false, [](S& to, S const& from) { to.mask = from.mask; }, 0 },
+            { "-webkit-mask", false, [](S& to, S const& from) { to.mask = from.mask; }, 0 },
             { "text-overflow", false, [](S& to, S const& from) { to.text_overflow_ellipsis = from.text_overflow_ellipsis; }, 0 },
             { "isolation", false, [](S& to, S const& from) { to.isolate = from.isolate; }, 0 },
             { "perspective", false, [](S& to, S const& from) { to.perspective = from.perspective; }, 0 },
@@ -8519,6 +8723,191 @@ struct Resolver {
             }
             auto shared = std::make_shared<std::vector<BackgroundBox> const>(std::move(boxes));
             (name == "background-origin" ? style.background_origins : style.background_clips) = std::move(shared);
+            return;
+        }
+        // --- Masks (css-masking-1 §6): one value per layer, as backgrounds --------
+        if (name.starts_with("mask") || name.starts_with("-webkit-mask")) {
+            bool const webkit = name.starts_with("-webkit-");
+            std::string_view const bare = std::string_view(name).substr(webkit ? 8 : 0);
+            // One list of the property's values, a layer at a time, each layer
+            // read whole by `one` or the declaration is not taken.
+            auto const each_layer = [&](auto&& one, auto& list) {
+                std::remove_reference_t<decltype(list)> parsed;
+                for (std::vector<ComponentValue const*> const& layer : split_commas(values)) {
+                    auto value = one(layer);
+                    if (!value)
+                        return false;
+                    parsed.push_back(std::move(*value));
+                }
+                if (parsed.empty())
+                    return false;
+                list = std::move(parsed);
+                return true;
+            };
+            auto const single = [](auto parse) {
+                return [parse](std::vector<ComponentValue const*> const& layer) -> decltype(parse(*layer[0])) {
+                    if (layer.size() != 1)
+                        return std::nullopt;
+                    return parse(*layer[0]);
+                };
+            };
+            // Each longhand replaces its own list in a copy of the layers.
+            Masks edited;
+            if (style.mask)
+                edited = *style.mask;
+            bool taken = false;
+            if (bare == "mask-image") {
+                taken = each_layer(single([&](ComponentValue const& value) {
+                    return parse_mask_image(value, context, style.color, base);
+                }),
+                    edited.images);
+            } else if (bare == "mask-mode" && !webkit) {
+                taken = each_layer(single(parse_mask_mode), edited.modes);
+            } else if (bare == "mask-repeat") {
+                taken = each_layer(
+                    [](std::vector<ComponentValue const*> const& layer) -> std::optional<BackgroundRepeatPair> {
+                        std::size_t used = 0;
+                        std::optional<BackgroundRepeatPair> repeat = parse_background_repeat(layer, 0, used);
+                        return repeat && used == layer.size() ? repeat : std::nullopt;
+                    },
+                    edited.repeats);
+            } else if (bare == "mask-position") {
+                taken = each_layer(
+                    [&](std::vector<ComponentValue const*> const& layer) -> std::optional<BackgroundPosition> {
+                        std::size_t used = 0;
+                        std::optional<BackgroundPosition> position = parse_background_position(layer, 0, context, used);
+                        return position && used == layer.size() ? position : std::nullopt;
+                    },
+                    edited.positions);
+            } else if (bare == "mask-size") {
+                taken = each_layer(
+                    [&](std::vector<ComponentValue const*> const& layer) -> std::optional<BackgroundSize> {
+                        std::size_t used = 0;
+                        std::optional<BackgroundSize> size = parse_background_size(layer, 0, context, used);
+                        return size && used == layer.size() ? size : std::nullopt;
+                    },
+                    edited.sizes);
+            } else if (bare == "mask-origin") {
+                taken = each_layer(single([webkit](ComponentValue const& value) { return parse_mask_box(value, webkit); }),
+                    edited.origins);
+            } else if (bare == "mask-clip") {
+                taken = each_layer(single([webkit](ComponentValue const& value) -> std::optional<MaskBox> {
+                    if (is_ident(&value, "no-clip"))
+                        return MaskBox::NoClip;
+                    return parse_mask_box(value, webkit);
+                }),
+                    edited.clips);
+            } else if (bare == "mask-composite") {
+                taken = each_layer(
+                    single([webkit](ComponentValue const& value) { return parse_mask_composite(value, webkit); }),
+                    edited.composites);
+            } else if (bare == "mask") {
+                // Every layer's parts in any order (css-masking-1 §6.11): the
+                // reference, a position with a size after a slash, the repeat,
+                // one box for both origin and clip or the origin then the clip
+                // (no-clip among them is the clip), the operator, the mode. The
+                // shorthand resets what it does not set.
+                Masks whole;
+                whole.images.clear();
+                whole.modes.clear();
+                whole.repeats.clear();
+                whole.positions.clear();
+                whole.sizes.clear();
+                whole.origins.clear();
+                whole.clips.clear();
+                whole.composites.clear();
+                for (std::vector<ComponentValue const*> const& layer : split_commas(values)) {
+                    std::optional<BackgroundImage> image;
+                    std::optional<BackgroundRepeatPair> repeat;
+                    std::optional<BackgroundPosition> position;
+                    std::optional<BackgroundSize> size;
+                    std::optional<MaskBox> origin;
+                    std::optional<MaskBox> clip;
+                    std::optional<MaskComposite> composite;
+                    std::optional<MaskMode> mode;
+                    std::size_t i = 0;
+                    while (i < layer.size()) {
+                        ComponentValue const& value = *layer[i];
+                        std::size_t used = 0;
+                        if (value.is_token(Token::Type::Delim) && value.token().delim == U'/') {
+                            if (!position || size)
+                                return;
+                            size = parse_background_size(layer, i + 1, context, used);
+                            if (!size || used == 0)
+                                return;
+                            i += 1 + used;
+                            continue;
+                        }
+                        if (!repeat) {
+                            if ((repeat = parse_background_repeat(layer, i, used))) {
+                                i += used;
+                                continue;
+                            }
+                        }
+                        if (is_ident(&value, "no-clip")) {
+                            if (clip)
+                                return;
+                            clip = MaskBox::NoClip;
+                            ++i;
+                            continue;
+                        }
+                        if (std::optional<MaskBox> const box = parse_mask_box(value, webkit)) {
+                            if (!origin)
+                                origin = box;
+                            else if (!clip)
+                                clip = box;
+                            else
+                                return;
+                            ++i;
+                            continue;
+                        }
+                        if (!composite) {
+                            if ((composite = parse_mask_composite(value, webkit))) {
+                                ++i;
+                                continue;
+                            }
+                        }
+                        if (!mode && !webkit) {
+                            if ((mode = parse_mask_mode(value))) {
+                                ++i;
+                                continue;
+                            }
+                        }
+                        if (!image) {
+                            if ((image = parse_mask_image(value, context, style.color, base))) {
+                                ++i;
+                                continue;
+                            }
+                        }
+                        if (!position) {
+                            if ((position = parse_background_position(layer, i, context, used))) {
+                                i += used;
+                                continue;
+                            }
+                        }
+                        return;
+                    }
+                    if (layer.empty())
+                        return;
+                    // One box alone sets both; with no-clip it is the origin.
+                    if (origin && !clip)
+                        clip = origin;
+                    whole.images.push_back(image.value_or(BackgroundImage {}));
+                    whole.modes.push_back(mode.value_or(MaskMode::MatchSource));
+                    whole.repeats.push_back(repeat.value_or(BackgroundRepeatPair {}));
+                    whole.positions.push_back(position.value_or(BackgroundPosition {}));
+                    whole.sizes.push_back(size.value_or(BackgroundSize {}));
+                    whole.origins.push_back(origin.value_or(MaskBox::BorderBox));
+                    whole.clips.push_back(clip.value_or(MaskBox::BorderBox));
+                    whole.composites.push_back(composite.value_or(MaskComposite::Add));
+                }
+                if (whole.images.empty())
+                    return;
+                edited = std::move(whole);
+                taken = true;
+            }
+            if (taken)
+                style.mask = std::make_shared<Masks const>(std::move(edited));
             return;
         }
         if (name == "background") {

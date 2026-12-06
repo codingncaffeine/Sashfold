@@ -1733,8 +1733,30 @@ IntrinsicSize intrinsic_size(dom::Element const& svg)
     return size;
 }
 
+namespace {
+
+// render() with the picture drawn `zoom` times its size in CSS px: the
+// bitmap is width * zoom by height * zoom, and content without a viewBox
+// to fit it is scaled by as much.
+Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float width, float height,
+    Pictures const* pictures, float zoom, dom::Element const* view = nullptr);
+
+}
+
 Bitmap render(dom::Element const& svg, css::StyleMap const& styles, float width, float height, Pictures const* pictures)
 {
+    return render_zoomed(svg, styles, width, height, pictures, 1);
+}
+
+namespace {
+
+// A <view> element (SVG 2 §8.3), when a picture's URL names one, takes the
+// place of the root's viewBox and preserveAspectRatio.
+Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float css_width, float css_height,
+    Pictures const* pictures, float zoom, dom::Element const* view)
+{
+    float const width = css_width * zoom;
+    float const height = css_height * zoom;
     if (!std::isfinite(width) || !std::isfinite(height))
         return Bitmap(1, 1, Color::rgba(0, 0, 0, 0));
     int const w = std::max(1, static_cast<int>(std::lround(std::min(width, 1.0e5f))));
@@ -1748,14 +1770,17 @@ Bitmap render(dom::Element const& svg, css::StyleMap const& styles, float width,
     if (!style || style->display == css::Display::None || view_box_disables(attribute(svg, "viewBox")))
         return target;
     State state;
-    std::optional<ViewBox> const box = parse_view_box(attribute(svg, "viewBox"));
-    AspectRatio const ratio = parse_aspect_ratio(attribute(svg, "preserveAspectRatio"));
-    state.ctm = view_box_transform(box, ratio, 0, 0, width, height);
-    state.viewport_width = box ? box->width : width;
-    state.viewport_height = box ? box->height : height;
+    dom::Element const& framing = view && parse_view_box(attribute(*view, "viewBox")) ? *view : svg;
+    std::optional<ViewBox> const box = parse_view_box(attribute(framing, "viewBox"));
+    AspectRatio const ratio = parse_aspect_ratio(attribute(framing, "preserveAspectRatio"));
+    state.ctm = box ? view_box_transform(box, ratio, 0, 0, width, height) : Matrix::scale(zoom, zoom);
+    state.viewport_width = box ? box->width : css_width;
+    state.viewport_height = box ? box->height : css_height;
     state.opacity = 1; // the element's own opacity is the box's, painted by the page
     render_children(context, state, svg);
     return target;
+}
+
 }
 
 bool looks_like_svg(std::vector<std::uint8_t> const& bytes)
@@ -1796,7 +1821,27 @@ bool looks_like_svg(std::vector<std::uint8_t> const& bytes)
     return false;
 }
 
-std::optional<Bitmap> decode_svg(std::vector<std::uint8_t> const& bytes, std::size_t max_pixels, float* scale)
+namespace {
+
+// The <view> element whose id a picture's URL names (SVG 2 §8.3), if any.
+dom::Element const* view_named(dom::Node const& node, std::string_view id)
+{
+    if (node.is_element()) {
+        auto const& element = static_cast<dom::Element const&>(node);
+        if (element.is_svg("view") && attribute(element, "id") == id)
+            return &element;
+    }
+    for (dom::Node const* child : node.children()) {
+        if (dom::Element const* found = view_named(*child, id))
+            return found;
+    }
+    return nullptr;
+}
+
+}
+
+std::optional<Bitmap> decode_svg(std::vector<std::uint8_t> const& bytes, std::size_t max_pixels, float* scale,
+    std::string_view fragment)
 {
     if (scale)
         *scale = 1;
@@ -1810,10 +1855,18 @@ std::optional<Bitmap> decode_svg(std::vector<std::uint8_t> const& bytes, std::si
     if (!root || view_box_disables(attribute(*root, "viewBox")))
         return std::nullopt;
     css::StyleMap const styles = css::resolve_styles(*document);
-    IntrinsicSize const size = intrinsic_size(*root);
+    IntrinsicSize size = intrinsic_size(*root);
+    dom::Element const* const view = fragment.empty() ? nullptr : view_named(*document, fragment);
+    std::optional<ViewBox> box = parse_view_box(attribute(*root, "viewBox"));
+    if (view) {
+        // The view's viewBox gives the picture its ratio in the root's place.
+        if (std::optional<ViewBox> const framed = parse_view_box(attribute(*view, "viewBox"))) {
+            box = framed;
+            size.ratio = framed->width / framed->height;
+        }
+    }
     float width = 300;
     float height = 150;
-    std::optional<ViewBox> const box = parse_view_box(attribute(*root, "viewBox"));
     if (size.width && size.height) {
         width = *size.width;
         height = *size.height;
@@ -1844,7 +1897,15 @@ std::optional<Bitmap> decode_svg(std::vector<std::uint8_t> const& bytes, std::si
             factor -= 1;
         *scale = factor;
     }
-    return render(*root, styles, width * factor, height * factor);
+    Bitmap picture = render_zoomed(*root, styles, width, height, nullptr, factor, view);
+    // A size of its own is a width or a height it writes, or one that its
+    // ratio gives from the other (SVG 2 §8.2); with neither, the viewBox's
+    // ratio is all it has, and without a viewBox not even that.
+    picture.natural.width = size.width.has_value() || (size.height && size.ratio);
+    picture.natural.height = size.height.has_value() || (size.width && size.ratio);
+    picture.natural.ratio = (picture.natural.width && picture.natural.height) || size.ratio.has_value();
+    picture.natural.density = factor;
+    return picture;
 }
 
 // --- Geometry for script --------------------------------------------------------

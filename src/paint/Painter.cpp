@@ -436,6 +436,152 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
     }
 }
 
+// One image layer (css-backgrounds-3 §3): the picture, or the gradient
+// when `bitmap` is null, sized by `size` against the positioning area
+// `area`, placed by `position`, and tiled as `repeat` says over the
+// painting area `painting`; `clip_rect` is that area as pixels, for the
+// gradient. The caller sets the target's clip. Mask layers are laid out
+// the same way (css-masking-1 §6).
+void paint_image_layer(Context& context, css::BackgroundImage const& image, Bitmap const* bitmap,
+    css::BackgroundRepeatPair repeat, css::BackgroundPosition const& position, css::BackgroundSize const& size,
+    Area const& area, Area const& painting, Rect const& clip_rect)
+{
+    // What the image has of a size of its own, in the target's px: a
+    // picture its width and height at its density, unless it is a vector
+    // picture that gives neither, or not even a ratio; a gradient nothing.
+    std::optional<float> own_w;
+    std::optional<float> own_h;
+    std::optional<float> ratio;
+    if (bitmap && bitmap->width() > 0 && bitmap->height() > 0) {
+        Bitmap::NaturalSize const& natural = bitmap->natural;
+        float const scale = context.device_scale > 0 ? context.device_scale : 1.0f;
+        float const per_pixel = scale / (natural.density > 0 ? natural.density : 1.0f);
+        if (natural.width)
+            own_w = static_cast<float>(bitmap->width()) * per_pixel;
+        if (natural.height)
+            own_h = static_cast<float>(bitmap->height()) * per_pixel;
+        if (natural.ratio)
+            ratio = static_cast<float>(bitmap->width()) / static_cast<float>(bitmap->height());
+    }
+    // The image's size (css-backgrounds-3 §3.9, by the default sizing
+    // algorithm of css-images-3 §5.3, the positioning area standing for
+    // the default object size): what is given is taken, a side left auto
+    // follows the ratio, else the image's own side, else the area's.
+    float w = area.width;
+    float h = area.height;
+    // Contain or cover: the largest size of the image's ratio inside the
+    // area, or the smallest that covers it (an area with no width is
+    // covered by the height alone, and contains nothing).
+    auto const fit = [&](bool cover) {
+        if (!ratio || *ratio <= 0)
+            return;
+        float const across = area.width / *ratio;
+        float const down = area.height;
+        float const scale = cover ? std::max(across, down) : std::min(across, down);
+        w = *ratio * scale;
+        h = scale;
+    };
+    switch (size.kind) {
+    case css::BackgroundSize::Kind::Cover:
+    case css::BackgroundSize::Kind::Contain:
+        fit(size.kind == css::BackgroundSize::Kind::Cover);
+        break;
+    case css::BackgroundSize::Kind::Auto:
+    case css::BackgroundSize::Kind::Lengths: {
+        bool const auto_w = size.kind == css::BackgroundSize::Kind::Auto || size.width.is_auto();
+        bool const auto_h = size.kind == css::BackgroundSize::Kind::Auto || size.height.is_auto();
+        if (!auto_w)
+            w = resolve_length(size.width, area.width);
+        if (!auto_h)
+            h = resolve_length(size.height, area.height);
+        if (auto_w && auto_h) {
+            if (own_w && own_h) {
+                w = *own_w;
+                h = *own_h;
+            } else if (own_w) {
+                w = *own_w;
+                h = ratio ? w / *ratio : area.height;
+            } else if (own_h) {
+                h = *own_h;
+                w = ratio ? h * *ratio : area.width;
+            } else {
+                fit(false);
+            }
+        } else if (auto_w) {
+            w = ratio ? h * *ratio : own_w.value_or(area.width);
+        } else if (auto_h) {
+            h = ratio ? w / *ratio : own_h.value_or(area.height);
+        }
+        break;
+    }
+    }
+    // `round` stretches the tile in its direction until a whole
+    // number of them fills the area (css-backgrounds-3 §3.5); when
+    // the other side was left auto and does not round itself, it
+    // follows so a picture keeps its shape.
+    bool const round_x = repeat.x == css::BackgroundRepeat::Round;
+    bool const round_y = repeat.y == css::BackgroundRepeat::Round;
+    if (round_x && w > 0 && area.width > 0)
+        w = area.width / std::max(1.0f, std::floor(area.width / w + 0.5f));
+    if (round_y && h > 0 && area.height > 0)
+        h = area.height / std::max(1.0f, std::floor(area.height / h + 0.5f));
+    bool const auto_size = size.kind == css::BackgroundSize::Kind::Auto;
+    if (ratio && round_x && !round_y && (auto_size || (size.kind == css::BackgroundSize::Kind::Lengths && size.height.is_auto())))
+        h = w / *ratio;
+    else if (ratio && round_y && !round_x && (auto_size || (size.kind == css::BackgroundSize::Kind::Lengths && size.width.is_auto())))
+        w = h * *ratio;
+    if (w < 0.5f || h < 0.5f)
+        return;
+    // Its position: a percentage aligns the image's point with the area's.
+    auto const offset = [](css::LengthPercent const& length, float room, float extent) {
+        if (length.kind == css::LengthPercent::Kind::Percent)
+            return (room - extent) * length.value / 100.0f;
+        if (length.kind == css::LengthPercent::Kind::Calc)
+            return length.value + (room - extent) * length.percent / 100.0f;
+        return resolve_length(length, room);
+    };
+    float const x0 = area.x + offset(position.x, area.width, w);
+    float const y0 = area.y + offset(position.y, area.height, h);
+    // The tiles: where the first one goes, how far apart they stand,
+    // and where to stop. `space` fits as many whole tiles as it can
+    // and shares the room left over between them, so the first and
+    // last touch the edges and background-position has no say;
+    // `round` and `repeat` tile edge to edge from the position.
+    auto const tiling = [](css::BackgroundRepeat how, float first, float extent, float from,
+                            float room, float& step, float& start) {
+        step = extent;
+        start = first;
+        if (how == css::BackgroundRepeat::NoRepeat)
+            return first + extent;
+        if (how == css::BackgroundRepeat::Space) {
+            float const count = std::floor(room / extent);
+            if (count < 2)
+                return first + extent; // no room for two: it stays where it was put
+            step = extent + (room - count * extent) / (count - 1);
+            start = from;
+            return from + room;
+        }
+        start = first - std::ceil((first - from) / extent) * extent;
+        return from + room;
+    };
+    float step_x = w;
+    float step_y = h;
+    float start_x = x0;
+    float start_y = y0;
+    float const end_x = tiling(repeat.x, x0, w, painting.x, painting.width, step_x, start_x);
+    float const end_y = tiling(repeat.y, y0, h, painting.y, painting.height, step_y, start_y);
+    int tiles = 0;
+    for (float ty = start_y; ty < end_y && tiles < 100000; ty += step_y) {
+        for (float tx = start_x; tx < end_x && tiles < 100000; tx += step_x) {
+            ++tiles;
+            if (bitmap)
+                context.target.draw_scaled(*bitmap, snap(tx, ty, w, h));
+            else
+                paint_gradient(context.target, *image.gradient, Area { tx, ty, w, h }, clip_rect);
+        }
+    }
+}
+
 // The background images of a box, the last layer first: each sized by
 // background-size against its positioning area, placed by
 // background-position, tiled as background-repeat says, and clipped to
@@ -486,93 +632,6 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
             clip_rect = intersect(clip_rect, *saved);
         if (clip_rect.width <= 0 || clip_rect.height <= 0)
             continue;
-        // The image's size.
-        float const natural_w = bitmap ? static_cast<float>(bitmap->width()) : area.width;
-        float const natural_h = bitmap ? static_cast<float>(bitmap->height()) : area.height;
-        float w = natural_w;
-        float h = natural_h;
-        switch (size.kind) {
-        case css::BackgroundSize::Kind::Auto:
-            break;
-        case css::BackgroundSize::Kind::Cover:
-        case css::BackgroundSize::Kind::Contain:
-            if (natural_w > 0 && natural_h > 0) {
-                float const sx = area.width / natural_w;
-                float const sy = area.height / natural_h;
-                float const s = size.kind == css::BackgroundSize::Kind::Cover ? std::max(sx, sy) : std::min(sx, sy);
-                w = natural_w * s;
-                h = natural_h * s;
-            }
-            break;
-        case css::BackgroundSize::Kind::Lengths:
-            if (!size.width.is_auto())
-                w = resolve_length(size.width, area.width);
-            if (!size.height.is_auto())
-                h = resolve_length(size.height, area.height);
-            // A picture keeps its ratio through an auto side; a gradient,
-            // having none, takes the area's size there.
-            if (bitmap && size.width.is_auto() && !size.height.is_auto() && natural_h > 0)
-                w = h * natural_w / natural_h;
-            if (bitmap && !size.width.is_auto() && size.height.is_auto() && natural_w > 0)
-                h = w * natural_h / natural_w;
-            break;
-        }
-        // `round` stretches the tile in its direction until a whole
-        // number of them fills the area (css-backgrounds-3 §3.5); when
-        // the other side was left auto and does not round itself, it
-        // follows so a picture keeps its shape.
-        bool const round_x = repeat.x == css::BackgroundRepeat::Round;
-        bool const round_y = repeat.y == css::BackgroundRepeat::Round;
-        if (round_x && w > 0 && area.width > 0)
-            w = area.width / std::max(1.0f, std::floor(area.width / w + 0.5f));
-        if (round_y && h > 0 && area.height > 0)
-            h = area.height / std::max(1.0f, std::floor(area.height / h + 0.5f));
-        if (bitmap && natural_w > 0 && natural_h > 0 && size.kind == css::BackgroundSize::Kind::Auto) {
-            if (round_x && !round_y)
-                h = w * natural_h / natural_w;
-            else if (round_y && !round_x)
-                w = h * natural_w / natural_h;
-        }
-        if (w < 0.5f || h < 0.5f)
-            continue;
-        // Its position: a percentage aligns the image's point with the area's.
-        auto const offset = [](css::LengthPercent const& length, float room, float extent) {
-            if (length.kind == css::LengthPercent::Kind::Percent)
-                return (room - extent) * length.value / 100.0f;
-            if (length.kind == css::LengthPercent::Kind::Calc)
-                return length.value + (room - extent) * length.percent / 100.0f;
-            return resolve_length(length, room);
-        };
-        float const x0 = area.x + offset(position.x, area.width, w);
-        float const y0 = area.y + offset(position.y, area.height, h);
-        // The tiles: where the first one goes, how far apart they stand,
-        // and where to stop. `space` fits as many whole tiles as it can
-        // and shares the room left over between them, so the first and
-        // last touch the edges and background-position has no say;
-        // `round` and `repeat` tile edge to edge from the position.
-        auto const tiling = [](css::BackgroundRepeat how, float first, float extent, float from,
-                                float room, float& step, float& start) {
-            step = extent;
-            start = first;
-            if (how == css::BackgroundRepeat::NoRepeat)
-                return first + extent;
-            if (how == css::BackgroundRepeat::Space) {
-                float const count = std::floor(room / extent);
-                if (count < 2)
-                    return first + extent; // no room for two: it stays where it was put
-                step = extent + (room - count * extent) / (count - 1);
-                start = from;
-                return from + room;
-            }
-            start = first - std::ceil((first - from) / extent) * extent;
-            return from + room;
-        };
-        float step_x = w;
-        float step_y = h;
-        float start_x = x0;
-        float start_y = y0;
-        float const end_x = tiling(repeat.x, x0, w, painting.x, painting.width, step_x, start_x);
-        float const end_y = tiling(repeat.y, y0, h, painting.y, painting.height, step_y, start_y);
         context.target.set_clip(clip_rect);
         std::size_t const rounds = context.target.round_clip_depth();
         if (!over && style.rounded()) {
@@ -580,16 +639,7 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
             if (!curve.is_rectangular())
                 context.target.push_round_clip(curve);
         }
-        int tiles = 0;
-        for (float ty = start_y; ty < end_y && tiles < 100000; ty += step_y) {
-            for (float tx = start_x; tx < end_x && tiles < 100000; tx += step_x) {
-                ++tiles;
-                if (bitmap)
-                    context.target.draw_scaled(*bitmap, snap(tx, ty, w, h));
-                else
-                    paint_gradient(context.target, *image.gradient, Area { tx, ty, w, h }, clip_rect);
-            }
-        }
+        paint_image_layer(context, image, bitmap, repeat, position, size, area, painting, clip_rect);
         context.target.truncate_round_clips(rounds);
         context.target.set_clip(saved);
     }
@@ -2334,6 +2384,131 @@ Rect grown(Rect const& rect, Reach const& by)
     return Rect { rect.x - by.left, rect.y - by.top, rect.width + by.left + by.right, rect.height + by.top + by.bottom };
 }
 
+// The box a mask layer names (css-masking-1 §6.4), in the context's
+// coordinates. A box that is not SVG takes its content box for fill-box
+// and its border box for stroke-box and view-box.
+Area mask_box_of(Context const& context, Fragment const& fragment, css::MaskBox box)
+{
+    using css::MaskBox;
+    switch (box) {
+    case MaskBox::PaddingBox: return box_of(context, fragment, css::BackgroundBox::PaddingBox);
+    case MaskBox::ContentBox:
+    case MaskBox::FillBox: return box_of(context, fragment, css::BackgroundBox::ContentBox);
+    case MaskBox::MarginBox: {
+        ComputedStyle const& style = *fragment.style;
+        float const base = fragment.width;
+        Area area = box_of(context, fragment, css::BackgroundBox::BorderBox);
+        float const left = resolve_length(style.margin_left, base);
+        float const top = resolve_length(style.margin_top, base);
+        area.x -= left;
+        area.y -= top;
+        area.width = std::max(0.0f, area.width + left + resolve_length(style.margin_right, base));
+        area.height = std::max(0.0f, area.height + top + resolve_length(style.margin_bottom, base));
+        return area;
+    }
+    case MaskBox::BorderBox:
+    case MaskBox::StrokeBox:
+    case MaskBox::ViewBox:
+    case MaskBox::NoClip: break;
+    }
+    return box_of(context, fragment, css::BackgroundBox::BorderBox);
+}
+
+// How much of each pixel of `area` (target pixels, row-major) a masked
+// box lets show, from 0 to 1 (css-masking-1 §6): every layer laid out as a
+// background layer is, on a transparent picture of its own, read by its
+// alpha or its luminance, and joined to the layers below it by its
+// operator, the last layer first. A picture that did not load is a
+// transparent layer, as `none` is; a reference to an SVG mask element,
+// which nothing here draws yet, lets everything show.
+std::vector<float> mask_coverage(Context const& context, Fragment const& root, Rect const& area)
+{
+    css::Masks const& masks = *root.style->mask;
+    std::size_t const count = static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.height);
+    std::vector<float> result(count, 0.0f);
+    std::vector<float> layer(count);
+    auto const pick = [](auto const& list, std::size_t i, auto fallback) {
+        return list.empty() ? fallback : list[i % list.size()];
+    };
+    for (std::size_t n = masks.images.size(); n-- > 0;) {
+        css::BackgroundImage const& image = masks.images[n];
+        css::MaskMode const mode = pick(masks.modes, n, css::MaskMode::MatchSource);
+        if (image.url.starts_with('#')) {
+            std::fill(layer.begin(), layer.end(), 1.0f);
+        } else {
+            std::fill(layer.begin(), layer.end(), 0.0f);
+            Bitmap const* bitmap = nullptr;
+            if (!image.url.empty() && context.backgrounds) {
+                auto const it = context.backgrounds->find(image.url);
+                if (it != context.backgrounds->end())
+                    bitmap = it->second.get();
+            }
+            if (bitmap || image.gradient) {
+                Bitmap picture(area.width, area.height, Color::rgba(0, 0, 0, 0));
+                Context inside { picture, context.dx - static_cast<float>(area.x),
+                    context.dy - static_cast<float>(area.y), context.backgrounds, context.canvas_owner, context.scrolls };
+                inside.device_scale = context.device_scale;
+                css::MaskBox const origin = pick(masks.origins, n, css::MaskBox::BorderBox);
+                css::MaskBox const clip = pick(masks.clips, n, css::MaskBox::BorderBox);
+                Area const placed = mask_box_of(inside, root, origin);
+                Area const painting = clip == css::MaskBox::NoClip
+                    ? Area { 0, 0, static_cast<float>(area.width), static_cast<float>(area.height) }
+                    : mask_box_of(inside, root, clip);
+                Rect const clip_rect = intersect(snap(painting.x, painting.y, painting.width, painting.height),
+                    Rect { 0, 0, area.width, area.height });
+                if (!clip_rect.is_empty()) {
+                    picture.set_clip(clip_rect);
+                    paint_image_layer(inside, image, bitmap, pick(masks.repeats, n, css::BackgroundRepeatPair {}),
+                        pick(masks.positions, n, css::BackgroundPosition {}), pick(masks.sizes, n, css::BackgroundSize {}),
+                        placed, painting, clip_rect);
+                    picture.set_clip(std::nullopt);
+                    bool const luminance = mode == css::MaskMode::Luminance;
+                    for (int y = 0; y < area.height; ++y) {
+                        for (int x = 0; x < area.width; ++x) {
+                            Color const pixel = picture.pixel(x, y);
+                            float value = static_cast<float>(pixel.a) / 255.0f;
+                            if (luminance)
+                                value *= (0.2126f * pixel.r + 0.7152f * pixel.g + 0.0722f * pixel.b) / 255.0f;
+                            layer[static_cast<std::size_t>(y) * static_cast<std::size_t>(area.width)
+                                + static_cast<std::size_t>(x)]
+                                = value;
+                        }
+                    }
+                }
+            }
+        }
+        if (n + 1 == masks.images.size()) {
+            // The bottom layer has nothing below it to join.
+            result.swap(layer);
+            layer.assign(count, 0.0f);
+            continue;
+        }
+        using Op = css::MaskComposite;
+        Op const op = pick(masks.composites, n, Op::Add);
+        for (std::size_t i = 0; i < count; ++i) {
+            float const s = layer[i];
+            float const d = result[i];
+            float out = 0;
+            switch (op) {
+            case Op::Add:
+            case Op::DestinationOver: out = s + d * (1 - s); break;
+            case Op::Subtract: out = s * (1 - d); break;
+            case Op::Intersect:
+            case Op::DestinationIn: out = s * d; break;
+            case Op::Exclude: out = s * (1 - d) + d * (1 - s); break;
+            case Op::Clear: out = 0; break;
+            case Op::Copy:
+            case Op::DestinationAtop: out = s; break;
+            case Op::SourceAtop: out = d; break;
+            case Op::DestinationOut: out = d * (1 - s); break;
+            case Op::PlusLighter: out = std::min(1.0f, s + d); break;
+            }
+            result[i] = out;
+        }
+    }
+    return result;
+}
+
 // backdrop-filter (filter-effects-2 §2): what is already painted behind
 // the box, within its border box and its corners, passed through the list
 // before anything of the box itself is painted over it. A blur reads from
@@ -2366,9 +2541,10 @@ void filter_backdrop(Context& context, Fragment const& root)
     }
 }
 
-// A box with a filter or a clip path (filter-effects-1 §4, css-masking-1
-// §5): everything in it is painted as one picture with transparency of its
-// own, which then goes through the filters, is cut to the shape, takes the
+// A box with a filter, a clip path or a mask (filter-effects-1 §4,
+// css-masking-1 §5, §6): everything in it is painted as one picture with
+// transparency of its own, which then goes through the filters, is cut to
+// the shape, is masked, takes the
 // box's opacity and is laid over the page. The picture is read back from
 // two paintings of the group, over black and over white (`layer_from`).
 void paint_through_effects(Context& context, Fragment const& root, bool is_canvas_background_owner, float alpha)
@@ -2376,7 +2552,7 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
     ComputedStyle const& style = *root.style;
     if (style.backdrop_filter)
         filter_backdrop(context, root);
-    if (!style.filter && !style.clip_path) {
+    if (!style.filter && !style.clip_path && !style.masked()) {
         // Only the backdrop was filtered: the box itself paints as ever.
         if (alpha >= 1) {
             paint_opaque_context(context, root, is_canvas_background_owner);
@@ -2427,6 +2603,13 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
         bool even_odd = false;
         std::vector<svg::Polygon> const outline = clip_outline(*style.clip_path, clip_box_of(root, context.dx, context.dy), even_odd);
         cut_to(layer, outline, even_odd, area.x, area.y);
+    }
+    if (style.masked()) {
+        std::vector<float> const coverage = mask_coverage(context, root, area);
+        for (std::vector<float>* const plane : { &layer.red, &layer.green, &layer.blue, &layer.alpha }) {
+            for (std::size_t i = 0; i < plane->size() && i < coverage.size(); ++i)
+                (*plane)[i] *= coverage[i];
+        }
     }
     if (alpha < 1) {
         for (std::vector<float>* const plane : { &layer.red, &layer.green, &layer.blue, &layer.alpha }) {

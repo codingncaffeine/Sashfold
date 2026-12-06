@@ -56,8 +56,10 @@ Bitmap render(dom::Element const& svg, css::StyleMap const& styles, float width,
 // a vector picture owes it: the caller reports that factor as the
 // picture's density.
 bool looks_like_svg(std::vector<std::uint8_t> const& bytes);
+// `fragment`, when the picture's URL ends in one, names a <view> element
+// whose viewBox frames the picture instead of the root's (SVG 2 §8.3).
 std::optional<Bitmap> decode_svg(std::vector<std::uint8_t> const& bytes, std::size_t max_pixels = 16u << 20,
-    float* scale = nullptr);
+    float* scale = nullptr, std::string_view fragment = {});
 
 // --- Geometry for script (SVG 2 §5.13, §8.4, §9.2) -------------------------
 //

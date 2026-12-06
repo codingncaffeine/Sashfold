@@ -33,3 +33,5 @@ css/css-conditional
 css/css-text-decor
 # Added 2026-11-13 with rotate, scale, skew and matrix transforms.
 css/css-transforms
+# Added 2026-12-06 with CSS masks (mask-image and the mask layers).
+css/css-masking

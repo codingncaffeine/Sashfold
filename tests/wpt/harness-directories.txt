@@ -190,3 +190,6 @@ uievents
 # already): the runner's test_driver virtual authenticators
 # (tests/VirtualAuthenticators.h).
 webauthn
+# Added 2026-12-06 with CSS masks: the masking properties' values,
+# computed values and shorthands.
+css/css-masking/parsing

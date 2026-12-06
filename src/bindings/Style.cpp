@@ -281,6 +281,155 @@ std::string length_text(css::LengthPercent const& length)
     return "auto";
 }
 
+// An image as a computed value (css-images-3 §2): none, url("...") with the
+// URL as resolved, or the gradient with its colors computed.
+std::string image_text(css::BackgroundImage const& image)
+{
+    if (!image.url.empty()) {
+        std::string out = "url(\"";
+        for (char const c : image.url) {
+            if (c == '"' || c == '\\')
+                out += '\\';
+            out += c;
+        }
+        return out + "\")";
+    }
+    if (!image.gradient)
+        return "none";
+    css::Gradient const& gradient = *image.gradient;
+    using G = css::Gradient;
+    std::string out = gradient.repeating ? "repeating-" : "";
+    std::vector<std::string> parts;
+    if (gradient.kind == G::Kind::Linear) {
+        out += "linear-gradient(";
+        switch (gradient.corner) {
+        case G::Corner::TopLeft: parts.push_back("to left top"); break;
+        case G::Corner::TopRight: parts.push_back("to right top"); break;
+        case G::Corner::BottomRight: parts.push_back("to right bottom"); break;
+        case G::Corner::BottomLeft: parts.push_back("to left bottom"); break;
+        case G::Corner::None:
+            if (gradient.angle != 180)
+                parts.push_back(js::number_to_utf8(static_cast<double>(gradient.angle)) + "deg");
+            break;
+        }
+    } else {
+        out += "radial-gradient(";
+        std::string shape;
+        if (gradient.shape == G::Shape::Circle)
+            shape = "circle";
+        switch (gradient.extent) {
+        case G::Extent::FarthestCorner: break;
+        case G::Extent::ClosestSide: shape += shape.empty() ? "closest-side" : " closest-side"; break;
+        case G::Extent::ClosestCorner: shape += shape.empty() ? "closest-corner" : " closest-corner"; break;
+        case G::Extent::FarthestSide: shape += shape.empty() ? "farthest-side" : " farthest-side"; break;
+        }
+        bool const centered = gradient.center_x.kind == css::LengthPercent::Kind::Percent && gradient.center_x.value == 50
+            && gradient.center_y.kind == css::LengthPercent::Kind::Percent && gradient.center_y.value == 50;
+        if (!centered)
+            shape += (shape.empty() ? "at " : " at ") + length_text(gradient.center_x) + " " + length_text(gradient.center_y);
+        if (!shape.empty())
+            parts.push_back(shape);
+    }
+    for (css::GradientStop const& stop : gradient.stops)
+        parts.push_back(color_text(stop.color) + (stop.position ? " " + length_text(*stop.position) : ""));
+    for (std::size_t i = 0; i < parts.size(); ++i)
+        out += (i ? ", " : "") + parts[i];
+    return out + ")";
+}
+
+std::string repeat_text(css::BackgroundRepeatPair const& repeat)
+{
+    auto const one = [](css::BackgroundRepeat r) -> std::string {
+        switch (r) {
+        case css::BackgroundRepeat::Repeat: return "repeat";
+        case css::BackgroundRepeat::Space: return "space";
+        case css::BackgroundRepeat::Round: return "round";
+        case css::BackgroundRepeat::NoRepeat: return "no-repeat";
+        }
+        return "repeat";
+    };
+    if (repeat.x == repeat.y)
+        return one(repeat.x);
+    if (repeat.x == css::BackgroundRepeat::Repeat && repeat.y == css::BackgroundRepeat::NoRepeat)
+        return "repeat-x";
+    if (repeat.x == css::BackgroundRepeat::NoRepeat && repeat.y == css::BackgroundRepeat::Repeat)
+        return "repeat-y";
+    return one(repeat.x) + " " + one(repeat.y);
+}
+
+std::string size_text(css::BackgroundSize const& size)
+{
+    switch (size.kind) {
+    case css::BackgroundSize::Kind::Auto: return "auto";
+    case css::BackgroundSize::Kind::Cover: return "cover";
+    case css::BackgroundSize::Kind::Contain: return "contain";
+    case css::BackgroundSize::Kind::Lengths:
+        // Both sides, as the engines give a computed size.
+        return length_text(size.width) + " " + length_text(size.height);
+    }
+    return "auto";
+}
+
+std::string box_text(css::BackgroundBox box)
+{
+    switch (box) {
+    case css::BackgroundBox::BorderBox: return "border-box";
+    case css::BackgroundBox::PaddingBox: return "padding-box";
+    case css::BackgroundBox::ContentBox: return "content-box";
+    }
+    return "border-box";
+}
+
+std::string mask_box_text(css::MaskBox box)
+{
+    switch (box) {
+    case css::MaskBox::BorderBox: return "border-box";
+    case css::MaskBox::PaddingBox: return "padding-box";
+    case css::MaskBox::ContentBox: return "content-box";
+    case css::MaskBox::MarginBox: return "margin-box";
+    case css::MaskBox::FillBox: return "fill-box";
+    case css::MaskBox::StrokeBox: return "stroke-box";
+    case css::MaskBox::ViewBox: return "view-box";
+    case css::MaskBox::NoClip: return "no-clip";
+    }
+    return "border-box";
+}
+
+std::string mask_composite_text(css::MaskComposite op, bool webkit)
+{
+    using Op = css::MaskComposite;
+    switch (op) {
+    case Op::Add: return webkit ? "source-over" : "add";
+    case Op::Subtract: return webkit ? "source-out" : "subtract";
+    case Op::Intersect: return webkit ? "source-in" : "intersect";
+    case Op::Exclude: return webkit ? "xor" : "exclude";
+    case Op::Clear: return "clear";
+    case Op::Copy: return "copy";
+    case Op::SourceAtop: return "source-atop";
+    case Op::DestinationOver: return "destination-over";
+    case Op::DestinationIn: return "destination-in";
+    case Op::DestinationOut: return "destination-out";
+    case Op::DestinationAtop: return "destination-atop";
+    case Op::PlusLighter: return "plus-lighter";
+    }
+    return "add";
+}
+
+// One of a layered property's lists as its computed value: a value for
+// each image layer, the list repeated as far as there are layers
+// (css-backgrounds-3 §2.2).
+template<typename T, typename Text>
+std::string layers_text(std::size_t layers, std::vector<T> const& list, T fallback, Text&& text)
+{
+    std::string out;
+    for (std::size_t i = 0; i < std::max<std::size_t>(layers, 1); ++i) {
+        if (i)
+            out += ", ";
+        out += text(list.empty() ? fallback : list[i % list.size()]);
+    }
+    return out;
+}
+
 std::string display_text(css::Display display)
 {
     using D = css::Display;
@@ -1387,8 +1536,113 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         return "normal";
     if (name.starts_with("animation") || name.starts_with("transition"))
         return animation_property_text(style, name);
-    if (name == "background-image")
-        return style.background_images && !style.background_images->empty() ? "url()" : "none";
+    if (name.starts_with("background-") && name != "background-color") {
+        std::vector<css::BackgroundImage> const none_layer { css::BackgroundImage {} };
+        std::vector<css::BackgroundImage> const& images = style.background_images ? *style.background_images : none_layer;
+        std::size_t const layers = images.size();
+        auto const of = [](auto const& pointer) {
+            using List = std::remove_cvref_t<decltype(*pointer)>;
+            return pointer ? *pointer : List {};
+        };
+        if (name == "background-image")
+            return layers_text(layers, images, css::BackgroundImage {}, image_text);
+        if (name == "background-repeat")
+            return layers_text(layers, of(style.background_repeats), css::BackgroundRepeatPair {}, repeat_text);
+        if (name == "background-position")
+            return layers_text(layers, of(style.background_positions), css::BackgroundPosition {},
+                [](css::BackgroundPosition const& p) { return length_text(p.x) + " " + length_text(p.y); });
+        if (name == "background-size")
+            return layers_text(layers, of(style.background_sizes), css::BackgroundSize {}, size_text);
+        if (name == "background-origin")
+            return layers_text(layers, of(style.background_origins), css::BackgroundBox::PaddingBox, box_text);
+        if (name == "background-clip")
+            return layers_text(layers, of(style.background_clips), css::BackgroundBox::BorderBox, box_text);
+    }
+    if (name.starts_with("mask-") || name.starts_with("-webkit-mask-")) {
+        bool const webkit = name.starts_with("-webkit-");
+        std::string_view const bare = std::string_view(name).substr(webkit ? 8 : 0);
+        css::Masks const initial;
+        css::Masks const& masks = style.mask ? *style.mask : initial;
+        std::size_t const layers = masks.images.size();
+        if (bare == "mask-image")
+            return layers_text(layers, masks.images, css::BackgroundImage {}, image_text);
+        if (bare == "mask-mode")
+            return layers_text(layers, masks.modes, css::MaskMode::MatchSource, [](css::MaskMode m) -> std::string {
+                return m == css::MaskMode::Alpha ? "alpha" : m == css::MaskMode::Luminance ? "luminance" : "match-source";
+            });
+        if (bare == "mask-repeat")
+            return layers_text(layers, masks.repeats, css::BackgroundRepeatPair {}, repeat_text);
+        if (bare == "mask-position")
+            return layers_text(layers, masks.positions, css::BackgroundPosition {},
+                [](css::BackgroundPosition const& p) { return length_text(p.x) + " " + length_text(p.y); });
+        if (bare == "mask-size")
+            return layers_text(layers, masks.sizes, css::BackgroundSize {}, size_text);
+        if (bare == "mask-origin")
+            return layers_text(layers, masks.origins, css::MaskBox::BorderBox, mask_box_text);
+        if (bare == "mask-clip")
+            return layers_text(layers, masks.clips, css::MaskBox::BorderBox, mask_box_text);
+        if (bare == "mask-composite")
+            return layers_text(layers, masks.composites, css::MaskComposite::Add,
+                [webkit](css::MaskComposite op) { return mask_composite_text(op, webkit); });
+    }
+    if (name == "mask" || name == "-webkit-mask") {
+        // Each layer's parts in the shorthand's order, those at their initial
+        // value left out (css-masking-1 §6.11): the reference, the position
+        // with the size after a slash, the repeat, the origin and the clip
+        // (one when they agree), the operator, the mode; none for a layer
+        // with nothing to say.
+        bool const webkit = name == "-webkit-mask";
+        css::Masks const initial;
+        css::Masks const& masks = style.mask ? *style.mask : initial;
+        auto const pick = [](auto const& list, std::size_t i, auto fallback) {
+            return list.empty() ? fallback : list[i % list.size()];
+        };
+        auto const at_origin = [](css::LengthPercent const& length) {
+            return (length.kind == css::LengthPercent::Kind::Percent || length.kind == css::LengthPercent::Kind::Px)
+                && length.value == 0;
+        };
+        std::string out;
+        for (std::size_t i = 0; i < masks.images.size(); ++i) {
+            std::vector<std::string> parts;
+            css::BackgroundImage const& image = masks.images[i];
+            if (!image.none())
+                parts.push_back(image_text(image));
+            css::BackgroundPosition const position = pick(masks.positions, i, css::BackgroundPosition {});
+            css::BackgroundSize const size = pick(masks.sizes, i, css::BackgroundSize {});
+            bool const sized = size.kind != css::BackgroundSize::Kind::Auto
+                && !(size.kind == css::BackgroundSize::Kind::Lengths && size.width.is_auto() && size.height.is_auto());
+            if (sized || !at_origin(position.x) || !at_origin(position.y)) {
+                std::string place = length_text(position.x) + " " + length_text(position.y);
+                if (sized)
+                    place += " / " + size_text(size);
+                parts.push_back(place);
+            }
+            css::BackgroundRepeatPair const repeat = pick(masks.repeats, i, css::BackgroundRepeatPair {});
+            if (repeat.x != css::BackgroundRepeat::Repeat || repeat.y != css::BackgroundRepeat::Repeat)
+                parts.push_back(repeat_text(repeat));
+            css::MaskBox const origin = pick(masks.origins, i, css::MaskBox::BorderBox);
+            css::MaskBox const clip = pick(masks.clips, i, css::MaskBox::BorderBox);
+            if (origin == clip) {
+                if (origin != css::MaskBox::BorderBox)
+                    parts.push_back(mask_box_text(origin));
+            } else if (origin == css::MaskBox::BorderBox && clip == css::MaskBox::NoClip) {
+                parts.push_back("no-clip");
+            } else {
+                parts.push_back(mask_box_text(origin) + " " + mask_box_text(clip));
+            }
+            css::MaskComposite const op = pick(masks.composites, i, css::MaskComposite::Add);
+            if (op != css::MaskComposite::Add)
+                parts.push_back(mask_composite_text(op, webkit));
+            css::MaskMode const mode = pick(masks.modes, i, css::MaskMode::MatchSource);
+            if (!webkit && mode != css::MaskMode::MatchSource)
+                parts.push_back(mode == css::MaskMode::Alpha ? "alpha" : "luminance");
+            std::string layer;
+            for (std::size_t p = 0; p < parts.size(); ++p)
+                layer += (p ? " " : "") + parts[p];
+            out += (i ? ", " : "") + (layer.empty() ? std::string("none") : layer);
+        }
+        return out;
+    }
     if (name == "box-shadow" || name == "text-shadow") {
         bool const of_box = name == "box-shadow";
         std::shared_ptr<Shadows const> const& list = of_box ? style.box_shadow : style.text_shadow;
@@ -1416,7 +1670,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
 // before the custom properties in force.
 constexpr std::string_view computed_longhands[] = { "align-content", "align-items", "align-self", "animation-composition", "animation-delay",
     "animation-direction", "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
-    "animation-play-state", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio", "backdrop-filter", "backface-visibility", "background-color", "background-image",
+    "animation-play-state", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio", "backdrop-filter", "backface-visibility", "background-clip", "background-color", "background-image", "background-origin", "background-position", "background-repeat", "background-size",
     "border-bottom-color", "border-bottom-left-radius", "border-bottom-right-radius", "border-bottom-style", "border-bottom-width",
     "border-collapse", "border-left-color", "border-left-style", "border-left-width", "border-right-color", "border-right-style",
     "border-right-width", "border-spacing", "border-top-color", "border-top-left-radius", "border-top-right-radius",
@@ -1429,7 +1683,7 @@ constexpr std::string_view computed_longhands[] = { "align-content", "align-item
     "grid-auto-flow", "grid-auto-rows", "grid-column-end", "grid-column-start", "grid-row-end", "grid-row-start",
     "grid-template-areas", "grid-template-columns", "grid-template-rows", "height", "hyphenate-character", "hyphens",
     "interactivity", "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break", "line-height", "margin-bottom",
-    "margin-left", "margin-right", "margin-top", "max-height", "max-width", "min-height", "min-width", "object-fit",
+    "margin-left", "margin-right", "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position", "mask-repeat", "mask-size", "max-height", "max-width", "min-height", "min-width", "object-fit",
     "object-position", "opacity", "order", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap",
     "overflow-x", "overflow-y", "padding-bottom", "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events", "position",
     "right", "rotate", "row-gap", "scale", "text-align", "text-decoration-line", "text-overflow", "text-shadow", "text-transform", "top", "transform",

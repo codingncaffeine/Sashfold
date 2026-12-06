@@ -1124,6 +1124,57 @@ struct BackgroundPosition {
     LengthPercent y = LengthPercent::percent_of(0);
 };
 
+// CSS masks (css-masking-1 §6): layers of images, laid out as background
+// layers are, whose alpha (or luminance) is how much of the box shows.
+enum class MaskMode : std::uint8_t { MatchSource, Alpha, Luminance };
+
+// The box a mask layer is placed in or cut to (css-masking-1 §6.4, §6.5).
+// A box that is not SVG takes its content box for fill-box and its border
+// box for stroke-box and view-box. No-clip is for the cut alone.
+enum class MaskBox : std::uint8_t { BorderBox, PaddingBox, ContentBox, MarginBox, FillBox, StrokeBox, ViewBox, NoClip };
+
+// How a layer joins the layers below it (css-masking-1 §6.7): the four of
+// mask-composite, which are Porter-Duff's source-over, source-out,
+// source-in and xor, then the rest of the operators -webkit-mask-composite
+// also names.
+enum class MaskComposite : std::uint8_t {
+    Add,
+    Subtract,
+    Intersect,
+    Exclude,
+    Clear,
+    Copy,
+    SourceAtop,
+    DestinationOver,
+    DestinationIn,
+    DestinationOut,
+    DestinationAtop,
+    PlusLighter,
+};
+
+struct Masks {
+    // The first layer is the one on top. The other lists repeat to the
+    // number of images, as the background lists do.
+    std::vector<BackgroundImage> images { BackgroundImage {} };
+    std::vector<MaskMode> modes { MaskMode::MatchSource };
+    std::vector<BackgroundRepeatPair> repeats { BackgroundRepeatPair {} };
+    std::vector<BackgroundPosition> positions { BackgroundPosition {} };
+    std::vector<BackgroundSize> sizes { BackgroundSize {} };
+    std::vector<MaskBox> origins { MaskBox::BorderBox };
+    std::vector<MaskBox> clips { MaskBox::BorderBox };
+    std::vector<MaskComposite> composites { MaskComposite::Add };
+
+    // Whether any layer has an image: with none, the box is not masked.
+    bool any() const
+    {
+        for (BackgroundImage const& image : images) {
+            if (!image.none())
+                return true;
+        }
+        return false;
+    }
+};
+
 struct BorderSide {
     float width = 0; // px, already zeroed when style is None
     BorderStyle style = BorderStyle::None;
@@ -1315,6 +1366,11 @@ struct ComputedStyle {
     std::shared_ptr<FilterList const> backdrop_filter;
     // clip-path (css-masking-1 §5.1): none without one.
     std::shared_ptr<ClipPath const> clip_path;
+    // The mask layers (css-masking-1 §6): null while every mask property
+    // holds its initial value. `masked()` says whether any layer has an
+    // image, which is when the box paints through them.
+    std::shared_ptr<Masks const> mask;
+    bool masked() const { return mask && mask->any(); }
     // text-overflow (css-overflow-3 §7.1): whether a line of a box that
     // clips, running out past the box's end edge, ends in an ellipsis
     // there instead of being cut mid-letter.
@@ -1344,8 +1400,11 @@ struct ComputedStyle {
     }
     // Whether the box and everything in it is painted as one picture that
     // is then changed before it reaches the page: filtered, cut to a shape,
-    // or laid over a filtered backdrop.
-    bool paints_through_effects() const { return filter != nullptr || backdrop_filter != nullptr || clip_path != nullptr; }
+    // masked, or laid over a filtered backdrop.
+    bool paints_through_effects() const
+    {
+        return filter != nullptr || backdrop_filter != nullptr || clip_path != nullptr || masked();
+    }
     bool out_of_flow() const { return position == Position::Absolute || position == Position::Fixed; }
     bool hidden() const { return visibility == Visibility::Hidden; }
     // Any corner curved: the box is painted as a rounded shape. A table

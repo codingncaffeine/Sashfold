@@ -606,6 +606,12 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
             { "background-color", "background-image", "background-position", "background-size", "background-repeat",
                 "background-origin", "background-clip" } },
         { "font", { "font-style", "font-weight", "font-stretch", "font-size", "line-height", "font-family" } },
+        { "mask",
+            { "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-size", "mask-origin", "mask-clip",
+                "mask-composite" } },
+        { "-webkit-mask",
+            { "-webkit-mask-image", "-webkit-mask-repeat", "-webkit-mask-position", "-webkit-mask-size",
+                "-webkit-mask-origin", "-webkit-mask-clip", "-webkit-mask-composite" } },
         { "list-style", { "list-style-type", "list-style-position" } },
     };
     auto const found = shorthands.find(name);

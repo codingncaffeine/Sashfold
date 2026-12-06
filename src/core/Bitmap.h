@@ -99,6 +99,19 @@ public:
     // * 4 bytes (made so when it is not), and nothing is copied.
     Bitmap(int width, int height, std::vector<std::uint8_t> pixels);
 
+    // What the picture says of its own size (css-images-3 §5.1), for the
+    // CSS sizing of a background or a mask: a vector picture may have no
+    // width or height of its own, or not even a ratio, and is then drawn
+    // at a size of its decoder's choosing. `density` is its pixels per CSS
+    // px: above one for a vector picture drawn larger, for detail.
+    struct NaturalSize {
+        bool width = true;
+        bool height = true;
+        bool ratio = true;
+        float density = 1;
+    };
+    NaturalSize natural;
+
     int width() const { return m_width; }
     int height() const { return m_height; }
     std::vector<std::uint8_t> const& pixels() const { return m_pixels; }
