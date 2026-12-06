@@ -4336,7 +4336,7 @@ struct Browser::Impl {
                 Bitmap banded(step.view->width, step.view->height, Color::rgba(0, 0, 0, 0));
                 banded.blit(*picture, 0, 0);
                 auto const [start, end] = ordered(*tab.selection);
-                paint_bands(banded, step.view->runs, start, end, theme.selection, static_cast<float>(step.view->scroll_y));
+                paint_bands(banded, step.view->runs, start, end, theme.selection, static_cast<float>(step.view->scroll_y), true);
                 picture = std::make_shared<Bitmap const>(std::move(banded));
             }
             step.fragment->image->bitmap = picture;
@@ -8042,10 +8042,31 @@ struct Browser::Impl {
         CursorAsk ask;
         if (!hit || !hit->element)
             return ask;
-        if (auto const it = styles.find(hit->element); it != styles.end())
+        bool selectable = true;
+        if (auto const it = styles.find(hit->element); it != styles.end()) {
             ask.keyword = it->second.cursor;
-        ask.over_words = hit->part == paint::PointHit::Part::Words;
+            selectable = it->second.selectable();
+        }
+        // Words that cannot be selected (user-select: none) are not given an
+        // I-beam, as in the other engines.
+        ask.over_words = hit->part == paint::PointHit::Part::Words && selectable;
         return ask;
+    }
+
+    // Whether what is uppermost at a point of a document is content the page
+    // made unselectable (user-select: none, css-ui-4 §6.1): a press there
+    // begins no selection.
+    static bool unselectable_at(layout::Fragment const& root, css::StyleMap const& styles, float x, float y)
+    {
+        std::optional<paint::PointHit> const hit = paint::hit_test(root, x, y,
+            [&styles](dom::Element const& element) -> css::ComputedStyle const* {
+                auto const it = styles.find(&element);
+                return it == styles.end() ? nullptr : &it->second;
+            });
+        if (!hit || !hit->element)
+            return false;
+        auto const it = styles.find(hit->element);
+        return it != styles.end() && !it->second.selectable();
     }
 
     // The window's shape for a keyword other than auto.
@@ -10030,6 +10051,44 @@ struct Browser::Impl {
         return TextPosition { 0, 0 };
     }
 
+    // Whether a run's text can be selected (user-select, css-ui-4 §6.1).
+    static bool selectable(layout::TextRun const& run) { return !run.style || run.style->selectable(); }
+
+    // The runs of the outermost element around a run that is selected as a
+    // whole (user-select: all), as a selection; none when the run is not in
+    // one.
+    static std::optional<Selection> whole_element_selection(std::vector<layout::TextRun const*> const& runs,
+        css::StyleMap const& styles, std::size_t index)
+    {
+        if (index >= runs.size() || !runs[index]->style || runs[index]->style->user_select_used != css::UserSelect::All)
+            return std::nullopt;
+        auto const all = [&styles](dom::Node const* node) {
+            if (!node || !node->is_element())
+                return false;
+            auto const it = styles.find(static_cast<dom::Element const*>(node));
+            return it != styles.end() && it->second.user_select_used == css::UserSelect::All;
+        };
+        dom::Node const* root = runs[index]->element;
+        while (root && all(root->parent()))
+            root = root->parent();
+        if (!root)
+            return std::nullopt;
+        auto const inside = [root](layout::TextRun const& run) {
+            for (dom::Node const* node = run.element; node; node = node->parent()) {
+                if (node == root)
+                    return true;
+            }
+            return false;
+        };
+        std::size_t first = index;
+        while (first > 0 && inside(*runs[first - 1]))
+            --first;
+        std::size_t last = index;
+        while (last + 1 < runs.size() && inside(*runs[last + 1]))
+            ++last;
+        return Selection { TextPosition { first, 0 }, TextPosition { last, runs[last]->text.size() } };
+    }
+
     static std::pair<TextPosition, TextPosition> ordered(Selection const& selection)
     {
         if (selection.focus < selection.anchor)
@@ -10058,6 +10117,8 @@ struct Browser::Impl {
         std::optional<float> last_baseline;
         for (std::size_t i = start.run; i <= end.run && i < runs.size(); ++i) {
             layout::TextRun const& run = *runs[i];
+            if (!selectable(run))
+                continue; // user-select: none: neither shown selected nor copied
             std::size_t const from = i == start.run ? std::min(start.offset, run.text.size()) : 0;
             std::size_t const to = i == end.run ? std::min(end.offset, run.text.size()) : run.text.size();
             if (to <= from)
@@ -10157,11 +10218,20 @@ struct Browser::Impl {
         std::vector<FrameStep> const chain = frames_at(tab, point->first, point->second);
         bool const in_frame = !chain.empty();
         std::vector<layout::TextRun const*> const& runs = in_frame ? chain.back().view->runs : tab.runs;
-        std::optional<TextPosition> const position
-            = position_at(runs, in_frame ? chain.back().x : point->first, in_frame ? chain.back().y : point->second);
+        float const at_x = in_frame ? chain.back().x : point->first;
+        float const at_y = in_frame ? chain.back().y : point->second;
+        if (unselectable_at(in_frame ? chain.back().view->layout.root : tab.layout.root,
+                in_frame ? chain.back().view->styles : tab.styles, at_x, at_y))
+            return;
+        std::optional<TextPosition> const position = position_at(runs, at_x, at_y);
         if (!position)
             return;
         tab.selection = Selection { *position, *position };
+        // In an element whose text is selected as a whole (user-select: all),
+        // a press selects all of it: the outermost such element's runs.
+        if (std::optional<Selection> const whole = whole_element_selection(runs, in_frame ? chain.back().view->styles : tab.styles,
+                position->run))
+            tab.selection = *whole;
         if (!in_frame)
             push_selection(tab);
         if (in_frame) {
@@ -12534,11 +12604,15 @@ struct Browser::Impl {
     // A translucent band over the runs between two positions.
     // Translucent bands over a stretch of runs, on a picture of the document
     // seen from `scroll_y` down.
+    // `selection` leaves out text the page made unselectable (user-select:
+    // none); a find band covers every match.
     static void paint_bands(Bitmap& content, std::vector<layout::TextRun const*> const& runs, TextPosition start,
-        TextPosition end, Color color, float scroll_y)
+        TextPosition end, Color color, float scroll_y, bool selection = false)
     {
         for (std::size_t i = start.run; i <= end.run && i < runs.size(); ++i) {
             layout::TextRun const& run = *runs[i];
+            if (selection && !selectable(run))
+                continue;
             std::size_t const from = i == start.run ? std::min(start.offset, run.text.size()) : 0;
             std::size_t const to = i == end.run ? std::min(end.offset, run.text.size()) : run.text.size();
             if (to <= from)
@@ -12573,9 +12647,10 @@ struct Browser::Impl {
         }
     }
 
-    static void paint_bands(Bitmap& content, Tab const& tab, TextPosition start, TextPosition end, Color color)
+    static void paint_bands(Bitmap& content, Tab const& tab, TextPosition start, TextPosition end, Color color,
+        bool selection = false)
     {
-        paint_bands(content, tab.runs, start, end, color, static_cast<float>(tab.scroll_y));
+        paint_bands(content, tab.runs, start, end, color, static_cast<float>(tab.scroll_y), selection);
     }
 
     // The editing keys the find box takes — Backspace, Delete, Left, Right,
@@ -16510,7 +16585,7 @@ struct Browser::Impl {
                 pull_selection(*front);
             if (tab->selection && !tab->selection_frame) { // a frame's is in the frame's picture
                 auto const [start, end] = ordered(*tab->selection);
-                paint_bands(content, *tab, start, end, t.selection);
+                paint_bands(content, *tab, start, end, t.selection, true);
             }
             // The caret in an editing host with the focus.
             if (Tab* const front = active_tab(); front == tab) {

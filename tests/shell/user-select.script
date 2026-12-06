@@ -1,0 +1,44 @@
+# user-select (css-ui-4 §6.1): text the page makes unselectable is left out
+# of a selection's highlight and of what is copied, a press on it begins no
+# selection, and `auto` shows it no I-beam; a press in an element selected
+# as a whole selects all of it. The content area starts 76 px down; each
+# line is 20 px tall and Sashfold Mono at 16px is 10 px a glyph from x = 0.
+resize 800 500
+open data:text/html,<title>Select</title><style>body{margin:0;font-family:"Sashfold Mono";font-size:16px;line-height:20px}p{margin:0}</style><p>Keep <span style="user-select:none">SKIP</span>this</p><p style="-webkit-user-select:none">not this line</p>
+assert-title Select
+
+# Select-all and copy: the words around the unselectable span, nothing of
+# the unselectable line.
+key ctrl+a
+assert-selection Keep this
+key ctrl+c
+assert-clipboard Keep this
+key Escape
+assert-selection
+
+# A press on unselectable words begins nothing, a drag from there neither.
+drag 65 86 125 86
+assert-selection
+drag 30 106 100 106
+assert-selection
+
+# A drag from selectable words across them leaves them out.
+drag 10 86 129 86
+assert-selection eep this
+
+# The pointer: an I-beam over selectable words, the arrow over the others.
+move 20 86
+assert-cursor text
+move 65 86
+assert-cursor default
+move 40 106
+assert-cursor default
+
+# A press inside an element selected as a whole selects all of it, and
+# only it.
+open data:text/html,<title>All</title><style>body{margin:0;font-family:"Sashfold Mono";font-size:16px;line-height:20px}p{margin:0}</style><p>before <span style="user-select:all">whole <b>thing</b></span> after</p>
+assert-title All
+click 110 86
+assert-selection whole thing
+click 10 86
+assert-selection

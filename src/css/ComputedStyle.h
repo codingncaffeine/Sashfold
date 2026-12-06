@@ -1124,6 +1124,10 @@ struct BackgroundPosition {
     LengthPercent y = LengthPercent::percent_of(0);
 };
 
+// user-select (css-ui-4 §6.1): whether, and how, a box's text is picked up
+// by a selection the reader makes.
+enum class UserSelect : std::uint8_t { Auto, Text, None, Contain, All };
+
 // CSS masks (css-masking-1 §6): layers of images, laid out as background
 // layers are, whose alpha (or luminance) is how much of the box shows.
 enum class MaskMode : std::uint8_t { MatchSource, Alpha, Luminance };
@@ -1371,6 +1375,12 @@ struct ComputedStyle {
     // image, which is when the box paints through them.
     std::shared_ptr<Masks const> mask;
     bool masked() const { return mask && mask->any(); }
+    // user-select as written, and its used value, which a selection
+    // follows: auto settled against the parent's (css-ui-4 §6.1), so it is
+    // never Auto.
+    UserSelect user_select = UserSelect::Auto;
+    UserSelect user_select_used = UserSelect::Text;
+    bool selectable() const { return user_select_used != UserSelect::None; }
     // text-overflow (css-overflow-3 §7.1): whether a line of a box that
     // clips, running out past the box's end edge, ends in an ellipsis
     // there instead of being cut mid-letter.

@@ -444,6 +444,11 @@ add_test(NAME shell_cursor
 add_test(NAME shell_selection
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/selection.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# user-select: unselectable text left out of selections and the clipboard,
+# no selection begun on it, no I-beam over it; user-select: all as a whole.
+add_test(NAME shell_user_select
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/user-select.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_find
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/find.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

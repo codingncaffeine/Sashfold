@@ -1532,6 +1532,10 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     }
     if (name == "cursor")
         return std::string(css::cursor_keywords[static_cast<std::size_t>(style.cursor)]);
+    if (name == "user-select" || name == "-webkit-user-select") {
+        static constexpr std::string_view words[] = { "auto", "text", "none", "contain", "all" };
+        return std::string(words[static_cast<std::size_t>(style.user_select)]);
+    }
     if (name == "content")
         return "normal";
     if (name.starts_with("animation") || name.starts_with("transition"))
@@ -1689,7 +1693,7 @@ constexpr std::string_view computed_longhands[] = { "align-content", "align-item
     "right", "rotate", "row-gap", "scale", "text-align", "text-decoration-line", "text-overflow", "text-shadow", "text-transform", "top", "transform",
     "transform-box", "transform-origin", "transform-style",
     "transition-behavior", "transition-delay", "transition-duration", "transition-property", "transition-timing-function", "translate",
-    "visibility", "white-space", "width", "will-change", "word-break", "word-spacing", "z-index" };
+    "user-select", "visibility", "white-space", "width", "will-change", "word-break", "word-spacing", "z-index" };
 
 // Whether getComputedStyle's second argument leaves a style to answer
 // (CSSOM §9.1): one that does not start with a colon is ignored, so the

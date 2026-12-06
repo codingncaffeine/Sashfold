@@ -5387,6 +5387,8 @@ struct Resolver {
             { "visibility", true, [](S& to, S const& from) { to.visibility = from.visibility; }, 0 },
             { "pointer-events", true, [](S& to, S const& from) { to.pointer_events = from.pointer_events; }, 0 },
             { "cursor", true, [](S& to, S const& from) { to.cursor = from.cursor; }, 0 },
+            { "user-select", false, [](S& to, S const& from) { to.user_select = from.user_select; }, 0 },
+            { "-webkit-user-select", false, [](S& to, S const& from) { to.user_select = from.user_select; }, 0 },
             { "interactivity", true, [](S& to, S const& from) { to.inert = from.inert; }, 0 },
             { "opacity", false, [](S& to, S const& from) { to.opacity = from.opacity; }, 0 },
             { "filter", false, [](S& to, S const& from) { to.filter = from.filter; }, 0 },
@@ -6868,6 +6870,24 @@ struct Resolver {
         // What ends a box's CSS animations and transitions: display: none on
         // it or on anything it is in.
         style.undisplayed = parent.undisplayed || style.display == Display::None;
+        // user-select's used value (css-ui-4 §6.1): auto is none on a
+        // generated box, contain in an editable element, and otherwise the
+        // parent's when that is all or none, else text.
+        if (style.user_select != UserSelect::Auto) {
+            style.user_select_used = style.user_select;
+        } else if (target != 0) {
+            style.user_select_used = UserSelect::None;
+        } else {
+            dom::Attr const* const editable = element.find_attribute("contenteditable");
+            bool const editing = element.is_html("input") || element.is_html("textarea")
+                || (editable && !ascii_ci_equals(editable->value, "false"));
+            if (editing)
+                style.user_select_used = UserSelect::Contain;
+            else if (parent.user_select_used == UserSelect::All || parent.user_select_used == UserSelect::None)
+                style.user_select_used = parent.user_select_used;
+            else
+                style.user_select_used = UserSelect::Text;
+        }
         return style;
     }
 
@@ -7527,6 +7547,24 @@ struct Resolver {
         if (name == "clip-path" || name == "-webkit-clip-path") {
             if (std::optional<std::shared_ptr<ClipPath const>> clip = parse_clip_path(values, context))
                 style.clip_path = std::move(*clip);
+            return;
+        }
+        if (name == "user-select" || name == "-webkit-user-select") {
+            static constexpr std::pair<std::string_view, UserSelect> words[] = {
+                { "auto", UserSelect::Auto },
+                { "text", UserSelect::Text },
+                { "none", UserSelect::None },
+                { "contain", UserSelect::Contain },
+                { "all", UserSelect::All },
+            };
+            if (values.size() != 1)
+                return;
+            for (auto const& [word, value] : words) {
+                if (is_ident(values[0], word)) {
+                    style.user_select = value;
+                    return;
+                }
+            }
             return;
         }
         if (name == "text-overflow") {

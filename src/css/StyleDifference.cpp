@@ -367,6 +367,8 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("opacity", a.opacity, b.opacity);
     field("pointer_events", a.pointer_events, b.pointer_events);
     field("cursor", a.cursor, b.cursor);
+    field("user_select", a.user_select, b.user_select);
+    field("user_select_used", a.user_select_used, b.user_select_used);
     field("inert", a.inert, b.inert);
     field("transforms", a.transforms, b.transforms);
     field("isolate", a.isolate, b.isolate);
