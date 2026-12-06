@@ -7,6 +7,7 @@
 #include "dom/Dom.h"
 #include "html/TreeBuilder.h"
 #include "layout/Layout.h"
+#include "net/DataUrl.h"
 #include "net/Url.h"
 #include "paint/Painter.h"
 #include "text/FontManager.h"
@@ -541,6 +542,13 @@ private:
 
     std::optional<std::string> read_url(net::Url const& target) const
     {
+        // A data: URL carries its own bytes, as a browser reads them.
+        if (target.scheme == "data") {
+            std::optional<net::DataUrlPayload> const payload = net::parse_data_url(target);
+            if (!payload)
+                return std::nullopt;
+            return std::string(payload->bytes.begin(), payload->bytes.end());
+        }
         std::optional<std::string> const rel = rel_path_for(target);
         if (!rel)
             return std::nullopt;
