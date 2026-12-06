@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -91,6 +92,8 @@ struct RoundedRect {
     RoundedRect inset(float left, float top, float right, float bottom) const;
 };
 
+class VectorSource;
+
 // An RGBA8 image, row-major, no padding between rows.
 class Bitmap {
 public:
@@ -109,6 +112,10 @@ public:
         bool height = true;
         bool ratio = true;
         float density = 1;
+        // A vector picture's source, which draws it again at any size so
+        // that a picture shown larger than it was decoded stays sharp;
+        // null for a raster picture.
+        std::shared_ptr<VectorSource const> vector;
     };
     NaturalSize natural;
 
@@ -246,6 +253,15 @@ private:
     int m_width;
     int m_height;
     std::vector<std::uint8_t> m_pixels;
+};
+
+// What a vector picture is drawn from: the picture again at a size in
+// pixels, drawn to fill it. Safe to ask from any thread; the last few sizes
+// asked for are kept.
+class VectorSource {
+public:
+    virtual ~VectorSource() = default;
+    virtual std::shared_ptr<Bitmap const> at(int width, int height) const = 0;
 };
 
 }

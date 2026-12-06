@@ -570,6 +570,16 @@ void paint_image_layer(Context& context, css::BackgroundImage const& image, Bitm
     float start_y = y0;
     float const end_x = tiling(repeat.x, x0, w, painting.x, painting.width, step_x, start_x);
     float const end_y = tiling(repeat.y, y0, h, painting.y, painting.height, step_y, start_y);
+    // A vector picture is drawn again at the tile's size, sharp there.
+    std::shared_ptr<Bitmap const> redrawn;
+    if (bitmap && bitmap->natural.vector) {
+        Rect const tile = snap(start_x, start_y, w, h);
+        if ((tile.width != bitmap->width() || tile.height != bitmap->height()) && tile.width > 0 && tile.height > 0) {
+            redrawn = bitmap->natural.vector->at(tile.width, tile.height);
+            if (redrawn)
+                bitmap = redrawn.get();
+        }
+    }
     int tiles = 0;
     for (float ty = start_y; ty < end_y && tiles < 100000; ty += step_y) {
         for (float tx = start_x; tx < end_x && tiles < 100000; tx += step_x) {

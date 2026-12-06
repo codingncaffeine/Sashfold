@@ -796,6 +796,11 @@ bool keeps_ratio(dom::Element const& element)
 // §4.8.12's natural dimensions of the video's playback area).
 bool keeps_ratio(dom::Element const& element, Bitmap const* picture)
 {
+    // An SVG picture may say it has no ratio of its own (no viewBox, and
+    // not both a width and a height): then each side is its own or the
+    // default, as an embedded box's is (css-images-3 §5.1).
+    if (picture && element.is_html("img") && !picture->natural.ratio)
+        return false;
     return keeps_ratio(element) || (picture != nullptr && element.is_html("video"));
 }
 
@@ -1021,6 +1026,11 @@ struct BlockOptions {
     // The containing block's content height when it is definite: the base
     // for percentage heights (and min/max-height) of this box.
     std::optional<float> containing_height;
+    // The content width or height above was set by stretch alignment (a
+    // grid item's justify-self or align-self): a picture takes it whatever
+    // its own size, and a side not stretched follows the picture's ratio.
+    bool stretched_width = false;
+    bool stretched_height = false;
 };
 
 struct Layouter {
@@ -1970,8 +1980,22 @@ struct Layouter {
     std::shared_ptr<Bitmap const> picture_for(dom::Element const& element,
         std::shared_ptr<Bitmap const> bitmap, float width, float height) const
     {
-        if (!element.is_svg("svg"))
+        if (!element.is_svg("svg")) {
+            // A vector picture stretched over its box (object-fit's fill)
+            // is drawn again at the box's size, so it is as sharp there as
+            // a browser draws it, not a smaller picture scaled up.
+            ComputedStyle const* const style = style_of(element);
+            if (bitmap && bitmap->natural.vector && style && style->object_fit == css::ObjectFit::Fill
+                && std::isfinite(width) && std::isfinite(height)) {
+                int const w = static_cast<int>(std::lround(width));
+                int const h = static_cast<int>(std::lround(height));
+                if ((w != bitmap->width() || h != bitmap->height()) && w > 0 && h > 0) {
+                    if (std::shared_ptr<Bitmap const> drawn = bitmap->natural.vector->at(w, h))
+                        return drawn;
+                }
+            }
             return bitmap;
+        }
         if (!std::isfinite(width) || !std::isfinite(height))
             return nullptr;
         int const w = static_cast<int>(std::lround(width));
@@ -6050,6 +6074,19 @@ struct Layouter {
                 }
                 if (!settled && options.content_height && !style.height.is_auto())
                     height = *options.content_height;
+                // Stretched by its container's alignment: the stretched side
+                // is taken, and an auto side that is not stretched follows the
+                // ratio (css-align-3 §6.1, css-grid-2 §6.6).
+                if (options.stretched_width && options.content_width) {
+                    if (!settled && !options.stretched_height && style.height.is_auto() && size->width > 0)
+                        height = *options.content_width * size->height / size->width;
+                    width = *options.content_width;
+                }
+                if (options.stretched_height && options.content_height) {
+                    if (!settled && !options.stretched_width && style.width.is_auto() && size->height > 0)
+                        width = *options.content_height * size->width / size->height;
+                    height = *options.content_height;
+                }
                 if (style.width.is_auto() || (settled && options.content_width))
                     fragment.width = width + border_left + border_right + padding_left + padding_right;
                 fragment.height = height + border_top + border_bottom + padding_top + padding_bottom;
@@ -8145,6 +8182,9 @@ struct Layouter {
         float content_width = 0;
         float x_offset = 0;
         float measured_height = 0;
+        // Whether justify-self stretched a picture (or another box that keeps
+        // its own size under normal alignment) across its area.
+        bool stretched_width = false;
         // How far this item is pushed down its area so that its first
         // baseline meets the one its row shares.
         float baseline_shift = 0;
@@ -8564,7 +8604,8 @@ struct Layouter {
     // across an area this wide: stretched to it, sized as written, or
     // shrink-to-fit and placed by justify-self (auto margins take the
     // free space first).
-    void size_grid_item_width(GridItem& item, float area_width, ComputedStyle const& container) const
+    void size_grid_item_width(GridItem& item, float area_width, ComputedStyle const& container,
+        std::optional<float> settled_content = std::nullopt) const
     {
         if (!item.element) {
             item.content_width = area_width;
@@ -8584,11 +8625,12 @@ struct Layouter {
             justify = own_size ? css::AlignItems::FlexStart : css::AlignItems::Stretch;
         if (justify == css::AlignItems::Baseline)
             justify = css::AlignItems::FlexStart;
-        // An item with a width of its own, or one that keeps its own size,
-        // has nothing to stretch and stands at the start of its area
-        // instead — which is a side, and so has to be settled before the
-        // ends are swapped below.
-        if (justify == css::AlignItems::Stretch && (!s.width.is_auto() || own_size))
+        // An item with a width of its own has nothing to stretch and stands
+        // at the start of its area instead — which is a side, and so has to
+        // be settled before the ends are swapped below. One that keeps its
+        // own size (a picture, a control) does under normal alignment, which
+        // is start, but stretches when stretch is written (css-align-3 §6.1).
+        if (justify == css::AlignItems::Stretch && !s.width.is_auto())
             justify = css::AlignItems::FlexStart;
         // The area is mirrored whole for a right-to-left grid, but where
         // the item sits inside it is settled here, in physical offsets, so
@@ -8601,10 +8643,14 @@ struct Layouter {
         }
         float const available = std::max(0.0f, area_width - margin_left - margin_right - edges);
         float content;
-        if (!s.width.is_auto()) {
+        item.stretched_width = false;
+        if (settled_content) {
+            content = *settled_content;
+        } else if (!s.width.is_auto()) {
             content = clamp_width(s, as_content_size(s, resolve(s.width, area_width), edges), area_width, edges);
-        } else if (justify == css::AlignItems::Stretch && !auto_left && !auto_right && !own_size) {
+        } else if (justify == css::AlignItems::Stretch && !auto_left && !auto_right) {
             content = clamp_width(s, available, area_width, edges);
+            item.stretched_width = own_size;
         } else {
             Intrinsic const intrinsic = intrinsic_widths(*item.element, s);
             content
@@ -8627,6 +8673,12 @@ struct Layouter {
     // An item's content height at its settled width.
     float grid_item_height(GridItem const& item, float area_width, int list_depth) const
     {
+        // A picture stretched across its area is as tall as its ratio makes
+        // that width, when its height is auto.
+        if (item.stretched_width && item.element && item.style->height.is_auto()) {
+            if (std::optional<float> const ratio = picture_ratio(*item.element, *item.style, area_width); ratio && *ratio > 0)
+                return item.content_width / *ratio;
+        }
         return measure_item_height(item.element, *item.style, item.inline_items, item.generated,
             item.content_width, area_width, list_depth);
     }
@@ -8700,11 +8752,23 @@ struct Layouter {
         if (align == css::AlignItems::Baseline)
             align = css::AlignItems::FlexStart;
         std::optional<float> content_height;
-        if (std::optional<float> const written = definite_height_of(s, area_height, edges))
+        bool stretched_height = false;
+        if (std::optional<float> const written = definite_height_of(s, area_height, edges)) {
             content_height = clamp_height(s, *written, area_height, edges);
-        else if (align == css::AlignItems::Stretch && !auto_top && !auto_bottom && !own_size)
+        } else if (align == css::AlignItems::Stretch && !auto_top && !auto_bottom) {
+            // Under normal alignment an item that keeps its own size is at
+            // the start (above); stretch written stretches it too.
             content_height = clamp_height(s, std::max(0.0f, area_height - margin_top - margin_bottom - edges),
                 area_height, edges);
+            stretched_height = own_size;
+        }
+        // A picture stretched down its area and not across it is as wide as
+        // its ratio makes that height, placed across by justify-self again.
+        GridItem across = item;
+        if (stretched_height && !item.stretched_width && s.width.is_auto() && content_height) {
+            if (std::optional<float> const ratio = picture_ratio(*item.element, s, area_width); ratio && *ratio > 0)
+                size_grid_item_width(across, area_width, container, *content_height * *ratio);
+        }
         float const content = content_height.value_or(item.measured_height);
         float const free = area_height - (margin_top + edges + content + margin_bottom);
         float offset = 0;
@@ -8723,15 +8787,35 @@ struct Layouter {
             return;
         }
         BlockOptions options;
-        options.content_width = item.content_width;
+        options.content_width = across.content_width;
         options.content_height = content_height;
+        options.stretched_width = item.stretched_width || across.content_width != item.content_width;
+        options.stretched_height = stretched_height;
         options.zero_auto_margins = true;
         options.own_context = true;
         options.containing_height = area_height;
-        Fragment box = layout_block(*item.element, s, x, y, area_width, list_depth, scratch_floats, options);
+        Fragment box = layout_block(*item.element, s, area_x + across.x_offset, y, area_width, list_depth,
+            scratch_floats, options);
         mark_positioned(box, s, area_width, container.direction == css::Direction::Rtl);
         mark_item_layer(box, s);
         parent.children.push_back(std::move(box));
+    }
+
+    // A picture's ratio, width over height, as its own size gives it; none
+    // for a box that is not a picture or a picture without a ratio.
+    std::optional<float> picture_ratio(dom::Element const& element, ComputedStyle const& style,
+        float containing_width) const
+    {
+        if (!shows_replaced(element))
+            return std::nullopt;
+        PageImage const image = image_for(element);
+        if (!keeps_ratio(element, image.bitmap.get()))
+            return std::nullopt;
+        std::optional<ReplacedSize> const size = replaced_size(element, style, image.bitmap.get(), image.density,
+            containing_width, std::nullopt, device_scale, represents_nothing(element));
+        if (!size || size->height <= 0)
+            return std::nullopt;
+        return size->width / size->height;
     }
 
     // The offset and size of the tracks an item spans, collapsed ones aside.
