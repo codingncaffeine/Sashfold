@@ -95,6 +95,10 @@ struct Contribution {
     float minimum = 0; // the minimum contribution (§6.6)
     float min_content = 0;
     float max_content = 0;
+    // Whether that minimum is the automatic one, which an item spanning
+    // only tracks with fixed maximums never needs past their sum (§6.6);
+    // a written min-width or min-height is not.
+    bool automatic_minimum = true;
 };
 
 // How the container's size in this axis is known: definite, or being

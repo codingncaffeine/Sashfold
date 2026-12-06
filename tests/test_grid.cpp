@@ -715,6 +715,39 @@ int main()
         at("b4", 170, 30);
     }
 
+    // --- Self-alignment by the keyword as written ---------------------------------
+    {
+        // left and right are physical in a right-to-left grid, start and
+        // flex-start are its right; an out-of-flow child whose containing
+        // block is elsewhere is aligned in the grid's content box as its
+        // sole item, and align-self takes no left or right at all.
+        Page const page = lay_out(page_with(R"(
+<div dir="rtl" style="display:grid; width:300px; grid-template-columns: 300px"><div id="l" style="width: 50px; justify-self: left">l</div><div id="r" style="width: 50px; justify-self: right">r</div><div id="f" style="width: 50px; justify-self: flex-start">f</div></div>
+<div id="g" style="display:grid; width:100px; height:100px; margin-left: 10px"><div id="s" style="position:absolute; width:20px; height:20px; justify-self:end; align-self:center"></div></div>
+<div id="h" dir="rtl" style="display:grid; width:100px; height:100px; margin-left: 10px"><div id="t" style="position:absolute; width:20px; height:20px"></div><div id="u" style="position:absolute; width:20px; height:20px; align-self:end; align-self:left"></div></div>)"));
+        auto const box = [&](std::string_view id) { return find_box(page.result.root, id); };
+        layout::Fragment const* const l = box("l");
+        layout::Fragment const* const r = box("r");
+        layout::Fragment const* const f = box("f");
+        if (CHECK(l && r && f)) {
+            CHECK(near(l->x, 0));
+            CHECK(near(r->x, 250));
+            CHECK(near(f->x, 250));
+        }
+        // 100 square from x = 10: end is 80 in, the middle 40 down.
+        layout::Fragment const* const g = box("g");
+        layout::Fragment const* const s = box("s");
+        if (CHECK(g && s))
+            CHECK(near(s->x, 90) && near(s->y - g->y, 40));
+        // Start in a right-to-left grid is its right edge; align-self: left
+        // is invalid, so the end written before it stands.
+        layout::Fragment const* const h = box("h");
+        layout::Fragment const* const t = box("t");
+        layout::Fragment const* const u = box("u");
+        if (CHECK(h && t && u))
+            CHECK(near(t->x, 90) && near(t->y - h->y, 0) && near(u->y - h->y, 80));
+    }
+
     // --- A measured grid registers its out-of-flow child once -----------------
     {
         // A grid whose intrinsic widths are measured before it is laid out

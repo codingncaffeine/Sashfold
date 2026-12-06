@@ -17,10 +17,12 @@
 #include <cmath>
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <map>
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 
 namespace sashfold::layout {
 
@@ -1076,7 +1078,77 @@ struct Layouter {
         std::optional<float> area_right;
         std::optional<float> area_top;
         std::optional<float> area_bottom;
+        // A child of a grid container stands, while its insets are auto,
+        // as the sole item of an area whose edges are the container's
+        // content edges, and is aligned in it by its own self-alignment
+        // (css-grid-2 §10.6, css-align-3 §5.4): that content box, in the
+        // same coordinates as the static position, and the container's
+        // axes: which page axis is its inline one, and at which end of
+        // each its start is.
+        bool static_area_known = false;
+        float static_area_left = 0;
+        float static_area_top = 0;
+        float static_area_right = 0;
+        float static_area_bottom = 0;
+        bool static_area_rtl = false; // start is the right end across the page
+        bool static_area_up = false; // start is the bottom end down the page
+        bool static_area_turned = false; // justify-self runs down the page
     };
+
+    // Where a self-aligned box goes along one physical axis, its keyword
+    // read as written (css-align-3 §5.1, §6.1). Low is the axis's left or
+    // top end, High its right or bottom one. `axis_reversed`: the
+    // container's start is the High end (a right-to-left container across
+    // the page); `item_reversed`: the box's own start is (self-start).
+    enum class SelfPlace : std::uint8_t { Normal, Stretch, Low, High, Center, Baseline, LastBaseline };
+    static SelfPlace self_place(css::AlignmentKeyword word, css::AlignItems folded, bool last,
+        bool axis_reversed, bool item_reversed)
+    {
+        using K = css::AlignmentKeyword;
+        SelfPlace const start = axis_reversed ? SelfPlace::High : SelfPlace::Low;
+        SelfPlace const end = axis_reversed ? SelfPlace::Low : SelfPlace::High;
+        switch (word) {
+        case K::Normal:
+        case K::Auto:
+            break; // a style built in code may carry the folded value alone
+        case K::Stretch:
+            return SelfPlace::Stretch;
+        case K::Start:
+        case K::FlexStart: // not a flex container: flex-start is start
+            return start;
+        case K::End:
+        case K::FlexEnd:
+            return end;
+        case K::SelfStart:
+            return item_reversed ? SelfPlace::High : SelfPlace::Low;
+        case K::SelfEnd:
+            return item_reversed ? SelfPlace::Low : SelfPlace::High;
+        case K::Left:
+            return SelfPlace::Low;
+        case K::Right:
+            return SelfPlace::High;
+        case K::Center:
+            return SelfPlace::Center;
+        case K::Baseline:
+            return last ? SelfPlace::LastBaseline : SelfPlace::Baseline;
+        default:
+            return SelfPlace::Normal;
+        }
+        switch (folded) {
+        case css::AlignItems::Stretch:
+            return SelfPlace::Stretch;
+        case css::AlignItems::FlexStart:
+            return start;
+        case css::AlignItems::FlexEnd:
+            return end;
+        case css::AlignItems::Center:
+            return SelfPlace::Center;
+        case css::AlignItems::Baseline:
+            return last ? SelfPlace::LastBaseline : SelfPlace::Baseline;
+        default:
+            return SelfPlace::Normal;
+        }
+    }
     mutable std::vector<std::vector<OutOfFlow>> absolute_stack;
     mutable std::vector<OutOfFlow> fixed_boxes;
     mutable unsigned next_serial = 0;
@@ -1200,6 +1272,37 @@ struct Layouter {
         record_out_of_flow(element, style, std::make_pair(at, y), rtl);
     }
 
+    // Gives the out-of-flow children of `container` recorded since serial
+    // `since` the container's content box as the area they are aligned in
+    // while their insets are auto (css-grid-2 §10.6): a grid container's,
+    // once its height is settled. A ::before or ::after is recorded under
+    // its owner, which is the container itself.
+    void give_static_areas(dom::Element const& container, unsigned since, float left, float top, float right,
+        float bottom, bool rtl) const
+    {
+        auto const give = [&](std::vector<OutOfFlow>& list) {
+            for (OutOfFlow& entry : list) {
+                if (entry.serial < since || !entry.element)
+                    continue;
+                bool const child = entry.generated != 0 ? entry.element == &container
+                                                        : box_parent(*entry.element) == &container;
+                if (!child)
+                    continue;
+                entry.static_area_known = true;
+                entry.static_area_left = left;
+                entry.static_area_top = top;
+                entry.static_area_right = right;
+                entry.static_area_bottom = bottom;
+                entry.static_area_rtl = rtl;
+                entry.static_area_up = false;
+                entry.static_area_turned = false;
+            }
+        };
+        for (std::vector<OutOfFlow>& list : absolute_stack)
+            give(list);
+        give(fixed_boxes);
+    }
+
     // Moves the static positions recorded in the serial range [since,
     // until): a box laid out at a scratch origin and then moved (an
     // inline-block, placed once its line's baseline is known) carries the
@@ -1211,6 +1314,12 @@ struct Layouter {
                 if (entry.serial >= since && entry.serial < until && entry.static_known) {
                     entry.static_start += dx;
                     entry.static_y += dy;
+                }
+                if (entry.serial >= since && entry.serial < until && entry.static_area_known) {
+                    entry.static_area_left += dx;
+                    entry.static_area_right += dx;
+                    entry.static_area_top += dy;
+                    entry.static_area_bottom += dy;
                 }
             }
         };
@@ -1460,10 +1569,68 @@ struct Layouter {
     // `viewport`: the containing block is the viewport's, where a fixed
     // box stays put as the page scrolls; one held by a box of the page
     // moves with that box as any absolute one does.
-    void place_out_of_flow(std::vector<OutOfFlow> const& boxes, float outer_x, float outer_y, float outer_width,
+    // Where a box stands in the tree, as the child indices from the root
+    // down, each after the child's `order` where its parent is a flex or
+    // grid container (css-flexbox-1 §5.4: items paint in order-modified
+    // document order): a ::before before its owner's children, an ::after
+    // after them.
+    std::vector<long> tree_key(OutOfFlow const& box) const
+    {
+        std::vector<long> key;
+        if (!box.element)
+            return key;
+        for (dom::Node const* at = box.element;;) {
+            dom::Node const* const up = dom::flat_parent(*at);
+            if (!up)
+                break;
+            long index = 0;
+            for (dom::Node const* child : dom::flat_children(*up)) {
+                if (child == at)
+                    break;
+                ++index;
+            }
+            long order = 0;
+            if (up->is_element() && at->is_element()) {
+                ComputedStyle const* const up_style = style_of(static_cast<dom::Element const&>(*up));
+                ComputedStyle const* const at_style = style_of(static_cast<dom::Element const&>(*at));
+                if (up_style && at_style && !at_style->out_of_flow()
+                    && (is_flex_container(*up_style) || is_grid_container(*up_style)))
+                    order = at_style->order; // an item's; a box out of the flow is none
+            }
+            key.push_back(index);
+            key.push_back(order);
+            at = up;
+        }
+        std::reverse(key.begin(), key.end());
+        if (box.generated == 1)
+            key.push_back(-1);
+        else if (box.generated == 2)
+            key.push_back(std::numeric_limits<long>::max());
+        return key;
+    }
+
+    void place_out_of_flow(std::vector<OutOfFlow> const& unordered, float outer_x, float outer_y, float outer_width,
         float outer_height, Fragment& parent, int list_depth, bool cb_rtl, bool viewport = false) const
     {
-        for (OutOfFlow const& box : boxes) {
+        // Laid out, and so painted, in the tree's order — not the order
+        // they were met in: a grid or flex container meets its own
+        // out-of-flow children before the ones inside its items.
+        std::vector<OutOfFlow const*> boxes;
+        boxes.reserve(unordered.size());
+        for (OutOfFlow const& box : unordered)
+            boxes.push_back(&box);
+        if (boxes.size() > 1) {
+            std::vector<std::pair<std::vector<long>, OutOfFlow const*>> keyed;
+            keyed.reserve(boxes.size());
+            for (OutOfFlow const* box : boxes)
+                keyed.emplace_back(tree_key(*box), box);
+            std::stable_sort(keyed.begin(), keyed.end(),
+                [](auto const& a, auto const& b) { return a.first < b.first; });
+            for (std::size_t i = 0; i < keyed.size(); ++i)
+                boxes[i] = keyed[i].second;
+        }
+        for (OutOfFlow const* const box_at : boxes) {
+            OutOfFlow const& box = *box_at;
             ComputedStyle const& s = *box.style;
             if (s.display == Display::TableColumn)
                 continue; // a column box renders nothing, positioned or not
@@ -1534,8 +1701,9 @@ struct Layouter {
             bool const in_area_across = box.area_left.has_value() || box.area_right.has_value();
             bool const in_area_down = box.area_top.has_value() || box.area_bottom.has_value();
             bool const static_across = box.static_known && !in_area_across;
-            float const static_start = static_across ? box.static_start : cb_x;
-            bool const static_rtl = static_across && box.static_rtl;
+            // The start of an area is its right edge in a right-to-left grid.
+            bool const static_rtl = static_across ? box.static_rtl : in_area_across && cb_rtl;
+            float const static_start = static_across ? box.static_start : static_rtl ? cb_x + cb_width : cb_x;
             float const static_y = box.static_known && !in_area_down ? box.static_y : cb_y;
             // Laid out at x = 0 first, then moved: a right-anchored box needs its width.
             FloatContext own_floats;
@@ -1599,51 +1767,85 @@ struct Layouter {
 
             // Self-alignment (css-align-3 §5.2, §6.2). A box out of the
             // flow that was given a grid area is aligned inside it, in
-            // what the offsets leave of it. `normal` and `stretch` leave
-            // the box where the offsets and the static position put it,
-            // and an auto margin takes the room before an alignment can,
-            // so it wins.
+            // what the offsets leave of it; a grid container's child whose
+            // insets are auto in an axis is aligned in the container's
+            // content box, as its sole item would be (css-grid-2 §10.6).
+            // `normal` and `stretch` leave a box with an offset where the
+            // offset put it, and put one with none at the start; an auto
+            // margin takes the room in an area before an alignment can,
+            // so it wins. A baseline that cannot be found falls back to
+            // the start, or the end when the `last` word was written;
+            // `safe` gives the start back to a box that does not fit.
             dom::Element const* const parent_box = box.element ? box_parent(*box.element) : nullptr;
             ComputedStyle const* const parent_style = parent_box ? style_of(*parent_box) : nullptr;
-            // Where the margin box's start edge goes, or nothing when the
-            // box is to keep the position it already has. A baseline that
-            // cannot be found falls back to the near end, or the far one
-            // when the `last` word was written; `safe` gives the start
-            // edge back to a box that does not fit.
-            auto const aligned_at = [](css::AlignItems how, bool safe, bool last, bool rtl,
-                                        float container_start, float free) -> std::optional<float> {
-                if (how == css::AlignItems::Baseline)
-                    how = last ? css::AlignItems::FlexEnd : css::AlignItems::FlexStart;
+            bool const item_rtl = s.direction == css::Direction::Rtl;
+            // The margin box's offset from the room's low end, or nothing
+            // when the box is to keep the position it already has.
+            auto const aligned_offset = [](SelfPlace place, bool safe, bool reversed, bool insets_auto,
+                                            float free) -> std::optional<float> {
+                SelfPlace const start = reversed ? SelfPlace::High : SelfPlace::Low;
+                if (place == SelfPlace::Baseline)
+                    place = start;
+                else if (place == SelfPlace::LastBaseline)
+                    place = reversed ? SelfPlace::Low : SelfPlace::High;
+                else if (place == SelfPlace::Normal || place == SelfPlace::Stretch) {
+                    if (!insets_auto)
+                        return std::nullopt;
+                    place = start;
+                }
                 if (safe && free < 0)
-                    how = css::AlignItems::FlexStart;
-                if (how == css::AlignItems::Center)
-                    return container_start + free / 2.0f;
-                if (how != css::AlignItems::FlexStart && how != css::AlignItems::FlexEnd)
-                    return std::nullopt; // normal, stretch, auto: stay put
-                bool const to_end = (how == css::AlignItems::FlexEnd) != rtl;
-                return container_start + (to_end ? free : 0.0f);
+                    place = start;
+                if (place == SelfPlace::Center)
+                    return free / 2.0f;
+                return place == SelfPlace::High ? free : 0.0f;
             };
-            if (in_area_across && !s.margin_left.is_auto() && !s.margin_right.is_auto()) {
-                css::AlignItems const how = s.justify_self != css::AlignItems::Auto ? s.justify_self
-                    : parent_style                                                  ? parent_style->justify_items
-                                                                                    : css::AlignItems::Normal;
+            // One of the two self-alignments, along a physical axis whose
+            // start is at its High end when `reversed`: self-start reads
+            // the box's own direction against its container's.
+            bool const parent_rtl = parent_style && parent_style->direction == css::Direction::Rtl;
+            auto const along = [&](bool justify, bool reversed, bool insets_auto, float free) {
+                bool const own = (justify ? s.justify_self_keyword : s.align_self_keyword) != css::AlignmentKeyword::Auto;
+                css::AlignmentKeyword const word = own ? (justify ? s.justify_self_keyword : s.align_self_keyword)
+                    : parent_style ? (justify ? parent_style->justify_items_keyword : parent_style->align_items_keyword)
+                                   : css::AlignmentKeyword::Normal;
+                css::AlignItems const self = justify ? s.justify_self : s.align_self;
+                css::AlignItems const folded = self != css::AlignItems::Auto ? self
+                    : parent_style ? (justify ? parent_style->justify_items : parent_style->align_items)
+                                   : css::AlignItems::Normal;
+                bool const last = justify ? s.justify_self_last : s.align_self_last;
+                bool const safe = justify ? s.justify_self_safe : s.align_self_safe;
+                bool const item_reversed = justify ? reversed != (item_rtl != parent_rtl) : reversed;
+                return aligned_offset(self_place(word, folded, last, reversed, item_reversed), safe, reversed,
+                    insets_auto, free);
+            };
+            bool const insets_auto_across = !has_left && !has_right;
+            bool const in_static_area_across = !in_area_across && insets_auto_across && box.static_area_known;
+            if (in_static_area_across) {
+                float const free = box.static_area_right - box.static_area_left - margin_left - fragment.width
+                    - margin_right;
+                if (std::optional<float> const at
+                    = along(!box.static_area_turned, box.static_area_rtl, true, free))
+                    x = box.static_area_left + *at + margin_left;
+            } else if (in_area_across && !s.margin_left.is_auto() && !s.margin_right.is_auto()) {
                 float const start = cb_x + (has_left ? left : 0.0f);
                 float const room = cb_width - (has_left ? left : 0.0f) - (has_right ? right : 0.0f);
                 float const free = room - margin_left - fragment.width - margin_right;
-                if (std::optional<float> const at
-                    = aligned_at(how, s.justify_self_safe, s.justify_self_last, cb_rtl, start, free))
-                    x = *at + margin_left;
+                if (std::optional<float> const at = along(true, cb_rtl, insets_auto_across, free))
+                    x = start + *at + margin_left;
             }
-            if (in_area_down && !s.margin_top.is_auto() && !s.margin_bottom.is_auto()) {
-                css::AlignItems const how = s.align_self != css::AlignItems::Auto ? s.align_self
-                    : parent_style                                                ? parent_style->align_items
-                                                                                  : css::AlignItems::Normal;
+            bool const insets_auto_down = !has_top && !has_bottom;
+            bool const in_static_area_down = !in_area_down && insets_auto_down && box.static_area_known;
+            if (in_static_area_down) {
+                float const free = box.static_area_bottom - box.static_area_top - margin_top - fragment.height
+                    - margin_bottom;
+                if (std::optional<float> const at = along(box.static_area_turned, box.static_area_up, true, free))
+                    y = box.static_area_top + *at + margin_top;
+            } else if (in_area_down && !s.margin_top.is_auto() && !s.margin_bottom.is_auto()) {
                 float const start = cb_y + (has_top ? top : 0.0f);
                 float const room = cb_height - (has_top ? top : 0.0f) - (has_bottom ? bottom : 0.0f);
                 float const free = room - margin_top - fragment.height - margin_bottom;
-                if (std::optional<float> const at
-                    = aligned_at(how, s.align_self_safe, s.align_self_last, false, start, free))
-                    y = *at + margin_top;
+                if (std::optional<float> const at = along(false, false, insets_auto_down, free))
+                    y = start + *at + margin_top;
             }
             shift_fragment(fragment, x - fragment.x, y - fragment.y);
             fragment.positioned = true;
@@ -2418,6 +2620,50 @@ struct Layouter {
     float page_y(ToPage const& t, float inline_at, float extent) const
     {
         return t.flip_inline ? t.inline_edge - inline_at - extent : t.inline_edge + inline_at;
+    }
+
+    // Turns the static positions recorded since serial `since` out of an
+    // orthogonal flow, with the fragments, for the boxes left to a
+    // containing block outside it: the point to where its block-start and
+    // inline-start edges went (the block start being the box's right edge
+    // where the lines stack leftward), and a static area whole, its axes
+    // swapped. A point whose inline start went to the bottom keeps its top
+    // there: a static position holds one end down the page.
+    void turn_recorded(unsigned since, ToPage const& t) const
+    {
+        auto const turn = [&](std::vector<OutOfFlow>& list) {
+            for (OutOfFlow& entry : list) {
+                if (entry.serial < since)
+                    continue;
+                // Its style as the frame outside reads it, where it is placed.
+                entry.style = style_in(t.destination, entry.style);
+                if (entry.static_known) {
+                    float const x = page_x(t, entry.static_y, 0);
+                    float const y = page_y(t, entry.static_start, 0);
+                    entry.static_start = x;
+                    entry.static_y = y;
+                    entry.static_rtl = t.flip_block;
+                }
+                if (entry.static_area_known) {
+                    float const block = entry.static_area_bottom - entry.static_area_top;
+                    float const inline_size = entry.static_area_right - entry.static_area_left;
+                    float const x = page_x(t, entry.static_area_top, block);
+                    float const y = page_y(t, entry.static_area_left, inline_size);
+                    bool const across_reversed = entry.static_area_up != t.flip_block;
+                    bool const down_reversed = entry.static_area_rtl != t.flip_inline;
+                    entry.static_area_left = x;
+                    entry.static_area_right = x + block;
+                    entry.static_area_top = y;
+                    entry.static_area_bottom = y + inline_size;
+                    entry.static_area_rtl = across_reversed;
+                    entry.static_area_up = down_reversed;
+                    entry.static_area_turned = !entry.static_area_turned;
+                }
+            }
+        };
+        for (std::vector<OutOfFlow>& list : absolute_stack)
+            turn(list);
+        turn(fixed_boxes);
     }
 
     void to_page(Fragment& fragment, ToPage const& t) const
@@ -5669,6 +5915,7 @@ struct Layouter {
     float orthogonal_block_extent(dom::Element const& element, css::WritingMode inner_mode,
         std::optional<float> const& own_height, int list_depth) const
     {
+        MeasuringHeight const laying_out(measuring_height, std::nullopt);
         css::WritingMode const outer_mode = frame_mode;
         frame_mode = inner_mode;
         ComputedStyle const* const inner_style = style_of(element);
@@ -5700,6 +5947,7 @@ struct Layouter {
     {
         css::WritingMode const outer_mode = frame_mode;
         frame_mode = inner_mode;
+        unsigned const serial_before_children = next_serial;
         ComputedStyle const* const inner_style = style_of(element);
         float const inner_inline
             = orthogonal_inline_size(element, *inner_style, inner_mode, own_height);
@@ -5714,6 +5962,9 @@ struct Layouter {
         } else if (is_grid_container(*inner_style)) {
             inner_block = layout_grid(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
                 std::nullopt);
+            // Its block size is the box's width out there, settled already.
+            give_static_areas(element, serial_before_children, 0, 0, inner_inline, content_width,
+                inner_style->direction == css::Direction::Rtl);
         } else {
             inner_block = layout_children(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
                 inner_floats, false, false, std::nullopt);
@@ -5752,6 +6003,7 @@ struct Layouter {
         turn.block_edge = turn.flip_block ? content_x + content_width : content_x;
         turn.inline_edge = turn.flip_inline ? content_y + inner_inline : content_y;
         to_page(inner, turn);
+        turn_recorded(serial_before_children, turn);
         for (Fragment& child : inner.children)
             fragment.children.push_back(std::move(child));
         for (TextRun& run : inner.runs)
@@ -5872,6 +6124,7 @@ struct Layouter {
         float y, float containing_width, int list_depth, FloatContext& floats,
         BlockOptions const& options = {}) const
     {
+        MeasuringHeight const laying_out(measuring_height, std::nullopt);
         // A generated box named by its style: laid out from its text.
         if (css::GeneratedBox const* const box = generated_box_of(element, style))
             return layout_generated_block(*box, element, x, y, containing_width, floats,
@@ -6171,7 +6424,9 @@ struct Layouter {
         // margins, borders, padding and the width and height the flow
         // reads — belongs to the formatting context it sits in, and has
         // been settled above; only what is inside it turns.
-        if (physical(&style)->writing_mode != frame_mode) {
+        unsigned const serial_before_children = next_serial;
+        bool const orthogonal = physical(&style)->writing_mode != frame_mode;
+        if (orthogonal) {
             content_height = layout_orthogonal(element, physical(&style)->writing_mode, content_x,
                 content_y, content_width, own_height, fragment, list_depth, containing_block);
         } else if (flex) {
@@ -6259,6 +6514,9 @@ struct Layouter {
         if (button)
             finish_button(fragment, element, style, content_y, used_height, natural_height,
                 !flex && !grid && physical(&style)->writing_mode == frame_mode);
+        if (grid && !orthogonal)
+            give_static_areas(element, serial_before_children, content_x, content_y, content_x + content_width,
+                content_y + used_height, style.direction == css::Direction::Rtl);
         if (containing_block && !absolute_stack.empty() && !absolute_stack.back().empty()) {
             // The padding box is settled: place what collected inside.
             std::vector<OutOfFlow> const boxes = std::move(absolute_stack.back());
@@ -6966,7 +7224,8 @@ struct Layouter {
                 break;
             case InlineItem::Kind::Image: {
                 std::optional<ReplacedSize> const size = replaced_size(*item.element, *item.style,
-                    item.image.get(), item.image_density, 0, std::nullopt, device_scale, represents_nothing(*item.element));
+                    item.image.get(), item.image_density, 0, measuring_height, device_scale,
+                    represents_nothing(*item.element));
                 InlineEdges const edges = inline_edges(*item.style, 0);
                 float const width = size
                     ? edges.margin_left + edges.left + size->width + edges.right + edges.margin_right
@@ -7058,12 +7317,31 @@ struct Layouter {
         return result;
     }
 
+    // The content width a non-replaced box with an aspect ratio takes
+    // from a definite height (css-sizing-4 §5.1): of the content boxes, or
+    // of the border boxes under border-box. Nothing without both.
+    static std::optional<float> ratio_width(ComputedStyle const& style, std::optional<float> containing_height)
+    {
+        if (style.aspect_ratio.ratio <= 0 || !style.width.is_auto())
+            return std::nullopt;
+        float const down = resolve(style.padding_top, 0) + resolve(style.padding_bottom, 0) + style.border_top.width
+            + style.border_bottom.width;
+        std::optional<float> const height = definite_height_of(style, containing_height, down);
+        if (!height)
+            return std::nullopt;
+        if (!sizes_border_box(style))
+            return *height * style.aspect_ratio.ratio;
+        float const across = resolve(style.padding_left, 0) + resolve(style.padding_right, 0)
+            + style.border_left.width + style.border_right.width;
+        return std::max(0.0f, (*height + down) * style.aspect_ratio.ratio - across);
+    }
+
     Intrinsic content_intrinsic_widths(dom::Element const& element, ComputedStyle const& style) const
     {
         if (shows_replaced(element)) {
             PageImage const image = image_for(element);
             std::optional<ReplacedSize> const size
-                = replaced_size(element, style, image.bitmap.get(), image.density, 0, std::nullopt, device_scale,
+                = replaced_size(element, style, image.bitmap.get(), image.density, 0, measuring_height, device_scale,
                     represents_nothing(element));
             float const width = size ? size->width : 0;
             return { width, width };
@@ -7075,6 +7353,24 @@ struct Layouter {
             float const width = std::max(0.0f, control_spec(element, style, 0).size.width - horizontal_edges_of(style, 0));
             return { width, width };
         }
+        // A box with an aspect ratio and a definite height offers the
+        // width that height makes, both ways (css-sizing-4 §5.1).
+        if (std::optional<float> const width = ratio_width(style, measuring_height))
+            return { *width, *width };
+        // A box that reads at right angles to the frame offers its BLOCK
+        // size across it, both ways (css-writing-modes-4 §7.3): what its
+        // lines stack up to at the room they get.
+        if (css::WritingMode const own = physical(&style)->writing_mode; own != frame_mode) {
+            float const down_edges = resolve(style.padding_top, 0) + resolve(style.padding_bottom, 0)
+                + style.border_top.width + style.border_bottom.width;
+            float const extent
+                = orthogonal_block_extent(element, own, definite_height_of(style, measuring_height, down_edges), 0);
+            return { extent, extent };
+        }
+        // Its own definite height is the height its children measure in.
+        float const vertical_edges = resolve(style.padding_top, 0) + resolve(style.padding_bottom, 0)
+            + style.border_top.width + style.border_bottom.width;
+        MeasuringHeight const inside(measuring_height, definite_height_of(style, measuring_height, vertical_edges));
         if (is_flex_container(style))
             return flex_intrinsic_widths(element, style);
         if (is_grid_container(style))
@@ -8383,10 +8679,13 @@ struct Layouter {
             int repetitions = 1;
             {
                 auto const size_for_count = [&](css::TrackSize const& size) {
+                    // Its max when definite, floored by a definite min; else
+                    // its min (css-grid-2 §7.2.3.2).
                     grid::Track const track = track_of(size, available);
+                    bool const min_fixed = track.min.kind == grid::Breadth::Kind::Fixed;
                     if (track.max.kind == grid::Breadth::Kind::Fixed)
-                        return track.max.value;
-                    if (track.min.kind == grid::Breadth::Kind::Fixed)
+                        return min_fixed ? std::max(track.max.value, track.min.value) : track.max.value;
+                    if (min_fixed)
                         return track.min.value;
                     return 0.0f;
                 };
@@ -8564,13 +8863,51 @@ struct Layouter {
     // An item's contributions along the columns: its outer min-content,
     // max-content and minimum sizes (percentages of the area count as
     // zero until the area is known).
-    grid::Contribution column_contribution(GridItem const& item) const
+    // The height of an item's area when the rows it spans are all fixed,
+    // gutters included; nothing when any of them is not.
+    static std::optional<float> fixed_row_room(GridItem const& item, std::vector<grid::Track> const& rows, float gap)
+    {
+        float room = 0;
+        for (int i = item.area.row_start; i < item.area.row_end; ++i) {
+            if (i < 0 || i >= static_cast<int>(rows.size()))
+                return std::nullopt;
+            grid::Track const& track = rows[static_cast<std::size_t>(i)];
+            if (track.min.kind != grid::Breadth::Kind::Fixed || track.max.kind != grid::Breadth::Kind::Fixed
+                || track.min.value != track.max.value)
+                return std::nullopt;
+            room += track.min.value;
+        }
+        return room + gap * static_cast<float>(std::max(0, item.area.row_end - item.area.row_start - 1));
+    }
+
+    // `row_room`: the height of the item's area when its rows are all
+    // fixed, which is the room an item that reads at right angles to the
+    // grid has for its lines (css-grid-2 §6.5, css-writing-modes-4 §7.3).
+    grid::Contribution column_contribution(GridItem const& item, std::optional<float> row_room = std::nullopt) const
     {
         grid::Contribution contribution;
         contribution.start = item.area.column_start;
         contribution.end = item.area.column_end;
-        Intrinsic const intrinsic
-            = item.element ? block_intrinsic(*item.element, *item.style) : inline_intrinsic(item.inline_items);
+        Intrinsic intrinsic;
+        if (item.element && row_room && item.style->width.is_auto() && !shows_replaced(*item.element)
+            && physical(item.style)->writing_mode != frame_mode) {
+            ComputedStyle const& s = *item.style;
+            float const down = resolve(s.margin_top, 0) + resolve(s.margin_bottom, 0) + resolve(s.padding_top, 0)
+                + resolve(s.padding_bottom, 0) + s.border_top.width + s.border_bottom.width;
+            float const across = resolve(s.margin_left, 0) + resolve(s.margin_right, 0) + resolve(s.padding_left, 0)
+                + resolve(s.padding_right, 0) + s.border_left.width + s.border_right.width;
+            std::optional<float> lines = definite_height_of(s, std::nullopt, down - resolve(s.margin_top, 0)
+                - resolve(s.margin_bottom, 0));
+            if (!lines)
+                lines = std::max(0.0f, *row_room - down);
+            float const outer
+                = orthogonal_block_extent(*item.element, physical(item.style)->writing_mode, lines, 0) + across;
+            intrinsic = { outer, outer };
+        } else {
+            // A percentage height in it is of its area's (css-grid-2 §6.1).
+            MeasuringHeight const area(measuring_height, row_room);
+            intrinsic = item.element ? block_intrinsic(*item.element, *item.style) : inline_intrinsic(item.inline_items);
+        }
         contribution.min_content = intrinsic.min;
         contribution.max_content = intrinsic.max;
         contribution.minimum = intrinsic.min;
@@ -8583,6 +8920,7 @@ struct Layouter {
             float const inner_edges = resolve(s.padding_left, 0) + resolve(s.padding_right, 0)
                 + s.border_left.width + s.border_right.width;
             float const edges = margins + inner_edges;
+            contribution.automatic_minimum = s.min_width.kind != LengthPercent::Kind::Px;
             if (s.min_width.kind == LengthPercent::Kind::Px)
                 contribution.minimum
                     = as_content_size(s, s.min_width.value, inner_edges) + edges;
@@ -8619,28 +8957,33 @@ struct Layouter {
         float const margin_right = resolve(s.margin_right, area_width);
         float const edges = resolve(s.padding_left, area_width) + resolve(s.padding_right, area_width)
             + s.border_left.width + s.border_right.width;
-        css::AlignItems justify = s.justify_self == css::AlignItems::Auto ? container.justify_items : s.justify_self;
+        // The alignment as written, settled into a physical end: the area
+        // is mirrored whole for a right-to-left grid, but where the item
+        // sits inside it is settled here, in physical offsets, so start is
+        // the right of its area there, and left and right stay put.
+        bool const own_word = s.justify_self_keyword != css::AlignmentKeyword::Auto;
+        css::AlignItems const folded = s.justify_self == css::AlignItems::Auto ? container.justify_items : s.justify_self;
+        bool const rtl = container.direction == css::Direction::Rtl;
+        SelfPlace place = self_place(own_word ? s.justify_self_keyword : container.justify_items_keyword, folded,
+            own_word ? s.justify_self_last : false, rtl, s.direction == css::Direction::Rtl);
+        SelfPlace const start = rtl ? SelfPlace::High : SelfPlace::Low;
         bool const own_size = keeps_own_size(item);
-        if (justify == css::AlignItems::Normal || justify == css::AlignItems::Auto)
-            justify = own_size ? css::AlignItems::FlexStart : css::AlignItems::Stretch;
-        if (justify == css::AlignItems::Baseline)
-            justify = css::AlignItems::FlexStart;
-        // An item with a width of its own has nothing to stretch and stands
-        // at the start of its area instead — which is a side, and so has to
-        // be settled before the ends are swapped below. One that keeps its
-        // own size (a picture, a control) does under normal alignment, which
-        // is start, but stretches when stretch is written (css-align-3 §6.1).
-        if (justify == css::AlignItems::Stretch && !s.width.is_auto())
-            justify = css::AlignItems::FlexStart;
-        // The area is mirrored whole for a right-to-left grid, but where
-        // the item sits inside it is settled here, in physical offsets, so
-        // the ends have to be swapped: start is the right of its area.
-        if (container.direction == css::Direction::Rtl) {
-            if (justify == css::AlignItems::FlexStart)
-                justify = css::AlignItems::FlexEnd;
-            else if (justify == css::AlignItems::FlexEnd)
-                justify = css::AlignItems::FlexStart;
-        }
+        // An item that keeps its own size (a picture, a control) stands at
+        // the start under normal alignment, and stretches when stretch is
+        // written (css-align-3 §6.1); an item with a width of its own has
+        // nothing to stretch and stands at the start of its area instead.
+        if (place == SelfPlace::Normal)
+            place = own_size ? start : SelfPlace::Stretch;
+        if (place == SelfPlace::Baseline)
+            place = start;
+        if (place == SelfPlace::LastBaseline)
+            place = rtl ? SelfPlace::Low : SelfPlace::High;
+        if (place == SelfPlace::Stretch && !s.width.is_auto())
+            place = start;
+        css::AlignItems const justify = place == SelfPlace::Stretch ? css::AlignItems::Stretch
+            : place == SelfPlace::Center                            ? css::AlignItems::Center
+            : place == SelfPlace::High                              ? css::AlignItems::FlexEnd
+                                                                    : css::AlignItems::FlexStart;
         float const available = std::max(0.0f, area_width - margin_left - margin_right - edges);
         float content;
         item.stretched_width = false;
@@ -8701,6 +9044,7 @@ struct Layouter {
                 + s.border_top.width + s.border_bottom.width;
             outer += edges;
             minimum = outer;
+            contribution.automatic_minimum = s.min_height.kind != LengthPercent::Kind::Px;
             if (s.min_height.kind == LengthPercent::Kind::Px)
                 minimum = s.min_height.value + edges;
             else if (s.overflow != css::Overflow::Visible)
@@ -8999,30 +9343,47 @@ struct Layouter {
             style.grid_auto_columns.get(), content_width);
         collapse_empty(column_tracks, columns, placed.column_offset, items, true);
 
-        // Columns.
+        // Columns. An item that reads at right angles to the grid lays its
+        // lines along the rows, and when the rows it spans are all fixed
+        // that is the room they have.
+        std::vector<grid::Track> const fixed_rows = implicit_tracks(rows, placed.rows, placed.row_offset,
+            style.grid_auto_rows.get(), own_height);
+        std::vector<std::optional<float>> row_rooms;
+        for (GridItem const& item : items)
+            row_rooms.push_back(fixed_row_room(item, fixed_rows, row_gap));
         grid::SizingInput column_input;
         column_input.tracks = column_tracks;
-        for (GridItem const& item : items)
-            column_input.items.push_back(column_contribution(item));
+        for (std::size_t i = 0; i < items.size(); ++i)
+            column_input.items.push_back(column_contribution(items[i], row_rooms[i]));
         column_input.available = content_width;
         column_input.gap = column_gap;
         column_input.stretch = style.justify_content == css::JustifyContent::Normal
             || style.justify_content == css::JustifyContent::Stretch;
-        std::vector<float> const column_sizes = grid::size_tracks(column_input);
         std::vector<bool> column_collapsed;
         for (grid::Track const& track : column_tracks)
             column_collapsed.push_back(track.collapsed);
-        grid::TrackPositions const column_positions = grid::distribute_tracks(column_sizes, column_collapsed,
-            column_gap, content_width, distribution_of(style.justify_content));
-
-        // The items' widths, and their heights at those widths.
+        std::vector<float> column_sizes;
+        grid::TrackPositions column_positions;
         std::vector<float> widths(items.size(), 0.0f);
+        // The columns, then the items' widths and their heights at those
+        // widths, and the baselines the rows share — once, and again when
+        // the rows' sizes change what an item asks of the columns.
+        auto const columns_pass = [&] {
+        column_sizes = grid::size_tracks(column_input);
+        column_positions = grid::distribute_tracks(column_sizes, column_collapsed,
+            column_gap, content_width, distribution_of(style.justify_content));
         for (std::size_t i = 0; i < items.size(); ++i) {
             GridItem& item = items[i];
             auto const [x, width]
                 = span_extent(column_sizes, column_positions, column_tracks, item.area.column_start, item.area.column_end);
-            size_grid_item_width(item, width, style);
+            {
+                // A picture sized by a percentage of its row's height takes
+                // its width from that height, where it is known.
+                MeasuringHeight const area(measuring_height, row_rooms[i]);
+                size_grid_item_width(item, width, style);
+            }
             item.measured_height = grid_item_height(item, width, list_depth);
+            item.baseline_shift = 0;
             widths[i] = width;
         }
         // css-align-3 §9: the items of a row that are aligned by baseline
@@ -9062,6 +9423,8 @@ struct Layouter {
                 }
             }
         }
+        };
+        columns_pass();
 
         // Rows: sized within the container's definite height, else to their
         // content. A percentage row or row gap under an indefinite height
@@ -9098,9 +9461,56 @@ struct Layouter {
         };
         std::optional<float> row_height = own_height;
         RowPass row_pass = size_rows(row_height);
-        if (!own_height && rows_use_percentages(style)) {
-            row_height = clamp_height(style, row_pass.positions.extent);
-            row_pass = size_rows(row_height);
+        // With no height of its own the rows are sized once against their
+        // content, and again against the height that settles: percentages
+        // then have something to be of, and a minimum height the content
+        // falls short of is room the auto and flexible rows share
+        // (css-grid-2 §11.8, §12.7.1).
+        if (!own_height) {
+            float const settled = clamp_height(style, row_pass.positions.extent);
+            // Flexible rows whose factors sum below one take that share of
+            // the settled height, as the columns do of the settled width.
+            float flex_sum = 0;
+            for (grid::Track const& track : row_pass.tracks)
+                flex_sum += track.max.kind == grid::Breadth::Kind::Flex ? track.max.value : 0.0f;
+            bool const partial_flex = flex_sum > 0 && flex_sum < 1;
+            if (rows_use_percentages(style) || partial_flex || settled > row_pass.positions.extent + 0.01f) {
+                row_height = settled;
+                row_pass = size_rows(row_height);
+            }
+        }
+        // css-grid-2 §12.1 step 3: an item whose contribution to the
+        // columns depends on the height it is given — a percentage height
+        // (a percentage bound alone keeps its first answer, as browsers
+        // do), or lines that run down the page — is asked again at its area's
+        // height, and when any answer changed the columns are sized once
+        // more, and the rows with them.
+        {
+            bool changed = false;
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                GridItem const& item = items[i];
+                if (!item.element)
+                    continue;
+                ComputedStyle const& s = *item.style;
+                bool const asks_height = s.height.kind == LengthPercent::Kind::Percent
+                    || physical(&s)->writing_mode != frame_mode;
+                if (!asks_height || row_rooms[i])
+                    continue;
+                float const area_height = span_extent(row_pass.sizes, row_pass.positions, row_pass.tracks,
+                    item.area.row_start, item.area.row_end).second;
+                grid::Contribution const again = column_contribution(item, area_height);
+                grid::Contribution const& before = column_input.items[i];
+                if (std::abs(again.min_content - before.min_content) > 0.01f
+                    || std::abs(again.max_content - before.max_content) > 0.01f) {
+                    column_input.items[i] = again;
+                    row_rooms[i] = area_height;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                columns_pass();
+                row_pass = size_rows(row_height);
+            }
         }
 
         // Each item in its area. The columns are sized and shared out from
@@ -9146,10 +9556,13 @@ struct Layouter {
         std::vector<grid::Track> column_tracks = implicit_tracks(columns, placed.columns, placed.column_offset,
             style.grid_auto_columns.get(), std::nullopt);
         collapse_empty(column_tracks, columns, placed.column_offset, items, true);
+        std::vector<grid::Track> const fixed_rows = implicit_tracks(rows, placed.rows, placed.row_offset,
+            style.grid_auto_rows.get(), std::nullopt);
+        float const row_gap = resolve(style.row_gap, 0);
         grid::SizingInput input;
         input.tracks = column_tracks;
         for (GridItem const& item : items)
-            input.items.push_back(column_contribution(item));
+            input.items.push_back(column_contribution(item, fixed_row_room(item, fixed_rows, row_gap)));
         input.gap = column_gap;
         input.stretch = false;
         auto const total = [&](grid::Constraint constraint) {
@@ -9776,6 +10189,27 @@ struct Layouter {
         }
         return extent_main;
     }
+
+    // Declared after the aggregate's initialisers, like the maps above.
+    // While a box's widths are measured rather than laid out: the height of
+    // the block it would sit in, when that is definite — a grid area's, when
+    // the grid asks what an item in a sized row contributes. A percentage
+    // height in the measured box resolves against it, and the box's own
+    // definite height is what its children see in turn. Laying out
+    // anything sets it aside.
+    mutable std::optional<float> measuring_height;
+    struct MeasuringHeight {
+        std::optional<float>& slot;
+        std::optional<float> saved;
+        MeasuringHeight(std::optional<float>& at, std::optional<float> value)
+            : slot(at)
+            , saved(std::exchange(at, value))
+        {
+        }
+        ~MeasuringHeight() { slot = saved; }
+        MeasuringHeight(MeasuringHeight const&) = delete;
+        MeasuringHeight& operator=(MeasuringHeight const&) = delete;
+    };
 };
 
 // ---- HTML §15.6: frames and framesets
@@ -10067,7 +10501,7 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
         return result;
 
     Layouter layouter { styles, {}, images, controls, embedded, device_scale > 0 ? device_scale : 1.0f, {}, {}, {}, 0, {}, {},
-        css::WritingMode::HorizontalTb, 0, 0, {}, {}, {}, {}, 0, {} };
+        css::WritingMode::HorizontalTb, 0, 0, {}, {}, {}, {}, 0, {}, {} };
     // The whole page is laid out in the root's own writing mode — which the
     // resolver has already taken from body where there is one — so the
     // frame is settled before a single style is read: everything after this

@@ -8152,11 +8152,20 @@ struct Resolver {
             if (count == 2) {
                 std::string_view const prefix = values[first]->token().value;
                 AlignmentWords words { values[first + 1]->token().value, false, false };
-                if (ascii_ci_equals(prefix, "safe"))
+                // An overflow word goes before a position, a baseline
+                // word before baseline alone (css-align-3 §4.4, §9.3).
+                bool const baseline = ascii_ci_equals(words.keyword, "baseline");
+                bool const position = !baseline && !ascii_ci_equals(words.keyword, "normal")
+                    && !ascii_ci_equals(words.keyword, "stretch") && !ascii_ci_equals(words.keyword, "auto")
+                    && !ascii_ci_equals(words.keyword, "legacy") && !ascii_ci_equals(words.keyword, "space-between")
+                    && !ascii_ci_equals(words.keyword, "space-around")
+                    && !ascii_ci_equals(words.keyword, "space-evenly");
+                if (ascii_ci_equals(prefix, "safe") && position)
                     words.safe = true;
-                else if (ascii_ci_equals(prefix, "last"))
+                else if (ascii_ci_equals(prefix, "last") && baseline)
                     words.last = true;
-                else if (!ascii_ci_equals(prefix, "unsafe") && !ascii_ci_equals(prefix, "first"))
+                else if (!(ascii_ci_equals(prefix, "unsafe") && position)
+                    && !(ascii_ci_equals(prefix, "first") && baseline))
                     return std::nullopt;
                 return words;
             }
@@ -8217,7 +8226,11 @@ struct Resolver {
             }
             return;
         }
-        auto const alignment_of = [](std::string_view keyword) -> std::optional<AlignItems> {
+        // left and right name the inline axis's ends, and so are
+        // justify-items' and justify-self's alone.
+        auto const alignment_of = [](std::string_view keyword, bool inline_axis) -> std::optional<AlignItems> {
+            if (!inline_axis && (ascii_ci_equals(keyword, "left") || ascii_ci_equals(keyword, "right")))
+                return std::nullopt;
             if (ascii_ci_equals(keyword, "normal"))
                 return AlignItems::Normal;
             if (ascii_ci_equals(keyword, "stretch"))
@@ -8235,15 +8248,15 @@ struct Resolver {
             return std::nullopt;
         };
         // *-items takes an alignment; *-self takes auto or an alignment.
-        auto const items_of = [&](std::string_view keyword) -> std::optional<AlignItems> {
+        auto const items_of = [&](std::string_view keyword, bool inline_axis) -> std::optional<AlignItems> {
             if (ascii_ci_equals(keyword, "auto"))
                 return std::nullopt;
-            return alignment_of(keyword);
+            return alignment_of(keyword, inline_axis);
         };
-        auto const self_of = [&](std::string_view keyword) -> std::optional<AlignItems> {
+        auto const self_of = [&](std::string_view keyword, bool inline_axis) -> std::optional<AlignItems> {
             if (ascii_ci_equals(keyword, "auto"))
                 return AlignItems::Auto;
-            return alignment_of(keyword);
+            return alignment_of(keyword, inline_axis);
         };
         if (name == "align-items" || name == "justify-items" || name == "align-self"
             || name == "justify-self") {
@@ -8251,7 +8264,9 @@ struct Resolver {
             if (!keyword)
                 return;
             bool const self = name == "align-self" || name == "justify-self";
-            std::optional<AlignItems> const alignment = self ? self_of(keyword->keyword) : items_of(keyword->keyword);
+            bool const inline_axis = name == "justify-items" || name == "justify-self";
+            std::optional<AlignItems> const alignment
+                = self ? self_of(keyword->keyword, inline_axis) : items_of(keyword->keyword, inline_axis);
             if (!alignment)
                 return;
             AlignmentKeyword const written = keyword_of(keyword->keyword);
@@ -8294,8 +8309,10 @@ struct Resolver {
             }
             if (!first || !second)
                 return;
-            std::optional<AlignItems> const block = self ? self_of(first->keyword) : items_of(first->keyword);
-            std::optional<AlignItems> const inline_axis = self ? self_of(second->keyword) : items_of(second->keyword);
+            std::optional<AlignItems> const block
+                = self ? self_of(first->keyword, false) : items_of(first->keyword, false);
+            std::optional<AlignItems> const inline_axis
+                = self ? self_of(second->keyword, true) : items_of(second->keyword, true);
             if (!block || !inline_axis)
                 return;
             if (self) {

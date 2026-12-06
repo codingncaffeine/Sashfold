@@ -379,6 +379,21 @@ std::vector<float> size_tracks(SizingInput const& input)
         }
         return false;
     };
+    // The minimum contribution, its automatic part held under the sum of
+    // the maximums of the tracks the item spans when all of them are fixed,
+    // gutters included (§6.6).
+    auto const minimum = [&](Contribution const& item) {
+        if (!item.automatic_minimum)
+            return item.minimum;
+        float sum = 0;
+        for (int t = item.start; t < item.end; ++t) {
+            std::size_t const i = index(t);
+            if (i >= n || tracks[i].max.kind != Breadth::Kind::Fixed)
+                return item.minimum;
+            sum += tracks[i].max.value;
+        }
+        return std::min(item.minimum, sum + gaps_in(item.start, item.end));
+    };
     // The limited min-/max-content contribution: held under the sum of
     // the fixed maximums when the item spans only such tracks, and never
     // under the minimum contribution.
@@ -393,7 +408,7 @@ std::vector<float> size_tracks(SizingInput const& input)
         }
         if (all_fixed)
             contribution = std::min(contribution, sum + gaps_in(item.start, item.end));
-        return std::max(contribution, item.minimum);
+        return std::max(contribution, minimum(item));
     };
 
     // 11.4: initial base sizes and growth limits.
@@ -554,7 +569,7 @@ std::vector<float> size_tracks(SizingInput const& input)
             break;
         case Breadth::Kind::Auto:
             base[t] = std::max(base[t],
-                input.constraint == Constraint::Definite ? item.minimum : limited(item, item.min_content));
+                input.constraint == Constraint::Definite ? minimum(item) : limited(item, item.min_content));
             break;
         case Breadth::Kind::Fixed:
         case Breadth::Kind::Flex:
@@ -595,7 +610,7 @@ std::vector<float> size_tracks(SizingInput const& input)
             if (group.empty())
                 continue;
             auto const minimum_of = [&](Contribution const& item) {
-                return input.constraint == Constraint::Definite ? item.minimum : limited(item, item.min_content);
+                return input.constraint == Constraint::Definite ? minimum(item) : limited(item, item.min_content);
             };
             auto const min_content_of = [](Contribution const& item) { return item.min_content; };
             auto const max_content_of = [](Contribution const& item) { return item.max_content; };
@@ -641,7 +656,7 @@ std::vector<float> size_tracks(SizingInput const& input)
         if (!group.empty()) {
             auto const flexible_intrinsic_min = [&](std::size_t t) { return flexible(t) && intrinsic_min(t); };
             auto const minimum_of = [&](Contribution const& item) {
-                return input.constraint == Constraint::Definite ? item.minimum : limited(item, item.min_content);
+                return input.constraint == Constraint::Definite ? minimum(item) : limited(item, item.min_content);
             };
             distribute(group, flexible_intrinsic_min, minimum_of, false, flexible, true);
             if (input.constraint == Constraint::MaxContent) {
