@@ -1093,6 +1093,17 @@ struct Layouter {
         bool static_area_rtl = false; // start is the right end across the page
         bool static_area_up = false; // start is the bottom end down the page
         bool static_area_turned = false; // justify-self runs down the page
+        // A flex container's child stands as its sole flex item instead
+        // (css-flexbox-1 §4.1): justify-content places it along the main
+        // axis, settled here as an end of the page axis that runs along
+        // (`static_flex_row`: across the page), and its align-self across
+        // the lines, whose flex start is the High end when
+        // `static_flex_cross_reversed` (wrap-reverse) and whose writing-mode
+        // start is when `static_area_up` or `static_area_rtl` says so.
+        bool static_area_flex = false;
+        bool static_flex_row = true;
+        std::uint8_t static_flex_main = 0; // a SelfPlace: Low, High or Center
+        bool static_flex_cross_reversed = false;
     };
 
     // Where a self-aligned box goes along one physical axis, its keyword
@@ -1101,12 +1112,15 @@ struct Layouter {
     // container's start is the High end (a right-to-left container across
     // the page); `item_reversed`: the box's own start is (self-start).
     enum class SelfPlace : std::uint8_t { Normal, Stretch, Low, High, Center, Baseline, LastBaseline };
+    // `flex_reversed`: in a flex container's cross axis, the end flex-start
+    // names, which wrap-reverse moves away from the writing mode's start.
     static SelfPlace self_place(css::AlignmentKeyword word, css::AlignItems folded, bool last,
-        bool axis_reversed, bool item_reversed)
+        bool axis_reversed, bool item_reversed, std::optional<bool> flex_reversed = std::nullopt)
     {
         using K = css::AlignmentKeyword;
         SelfPlace const start = axis_reversed ? SelfPlace::High : SelfPlace::Low;
         SelfPlace const end = axis_reversed ? SelfPlace::Low : SelfPlace::High;
+        bool const flex_high = flex_reversed.value_or(axis_reversed);
         switch (word) {
         case K::Normal:
         case K::Auto:
@@ -1114,11 +1128,13 @@ struct Layouter {
         case K::Stretch:
             return SelfPlace::Stretch;
         case K::Start:
-        case K::FlexStart: // not a flex container: flex-start is start
             return start;
+        case K::FlexStart: // outside a flex container flex-start is start
+            return flex_high ? SelfPlace::High : SelfPlace::Low;
         case K::End:
-        case K::FlexEnd:
             return end;
+        case K::FlexEnd:
+            return flex_high ? SelfPlace::Low : SelfPlace::High;
         case K::SelfStart:
             return item_reversed ? SelfPlace::High : SelfPlace::Low;
         case K::SelfEnd:
@@ -1138,9 +1154,9 @@ struct Layouter {
         case css::AlignItems::Stretch:
             return SelfPlace::Stretch;
         case css::AlignItems::FlexStart:
-            return start;
+            return flex_high ? SelfPlace::High : SelfPlace::Low;
         case css::AlignItems::FlexEnd:
-            return end;
+            return flex_high ? SelfPlace::Low : SelfPlace::High;
         case css::AlignItems::Center:
             return SelfPlace::Center;
         case css::AlignItems::Baseline:
@@ -1278,8 +1294,47 @@ struct Layouter {
     // once its height is settled. A ::before or ::after is recorded under
     // its owner, which is the container itself.
     void give_static_areas(dom::Element const& container, unsigned since, float left, float top, float right,
-        float bottom, bool rtl) const
+        float bottom, ComputedStyle const& style) const
     {
+        bool const rtl = style.direction == css::Direction::Rtl;
+        bool const flex = is_flex_container(style);
+        bool const row = style.flex_direction == css::FlexDirection::Row
+            || style.flex_direction == css::FlexDirection::RowReverse;
+        bool const reverse = style.flex_direction == css::FlexDirection::RowReverse
+            || style.flex_direction == css::FlexDirection::ColumnReverse;
+        // The main axis's start: the writing mode's along a row, the top
+        // down a column; a -reverse direction swaps the flex ends but not
+        // the writing mode's.
+        bool const main_wm_high = row && rtl;
+        bool const main_flex_high = main_wm_high != reverse;
+        SelfPlace main = main_flex_high ? SelfPlace::High : SelfPlace::Low;
+        using K = css::AlignmentKeyword;
+        switch (style.justify_content_keyword) {
+        case K::End:
+            main = main_wm_high ? SelfPlace::Low : SelfPlace::High;
+            break;
+        case K::Start:
+            main = main_wm_high ? SelfPlace::High : SelfPlace::Low;
+            break;
+        case K::FlexEnd:
+            main = main_flex_high ? SelfPlace::Low : SelfPlace::High;
+            break;
+        case K::Left:
+            main = row ? SelfPlace::Low : main;
+            break;
+        case K::Right:
+            main = row ? SelfPlace::High : main;
+            break;
+        case K::Center:
+        case K::SpaceAround:
+        case K::SpaceEvenly:
+            main = SelfPlace::Center; // what a lone item's share comes to
+            break;
+        default:
+            break; // normal, stretch, flex-start, space-between: the flex start
+        }
+        bool const cross_wm_high = !row && rtl;
+        bool const cross_flex_high = cross_wm_high != (style.flex_wrap == css::FlexWrap::WrapReverse);
         auto const give = [&](std::vector<OutOfFlow>& list) {
             for (OutOfFlow& entry : list) {
                 if (entry.serial < since || !entry.element)
@@ -1296,6 +1351,14 @@ struct Layouter {
                 entry.static_area_rtl = rtl;
                 entry.static_area_up = false;
                 entry.static_area_turned = false;
+                entry.static_area_flex = flex;
+                if (flex) {
+                    entry.static_flex_row = row;
+                    entry.static_flex_main = static_cast<std::uint8_t>(main);
+                    entry.static_flex_cross_reversed = cross_flex_high;
+                    // The cross axis's writing-mode start, for start and end.
+                    entry.static_area_rtl = row ? false : cross_wm_high;
+                }
             }
         };
         for (std::vector<OutOfFlow>& list : absolute_stack)
@@ -1803,7 +1866,8 @@ struct Layouter {
             // start is at its High end when `reversed`: self-start reads
             // the box's own direction against its container's.
             bool const parent_rtl = parent_style && parent_style->direction == css::Direction::Rtl;
-            auto const along = [&](bool justify, bool reversed, bool insets_auto, float free) {
+            auto const along = [&](bool justify, bool reversed, bool insets_auto, float free,
+                                   bool honor_safe = true) {
                 bool const own = (justify ? s.justify_self_keyword : s.align_self_keyword) != css::AlignmentKeyword::Auto;
                 css::AlignmentKeyword const word = own ? (justify ? s.justify_self_keyword : s.align_self_keyword)
                     : parent_style ? (justify ? parent_style->justify_items_keyword : parent_style->align_items_keyword)
@@ -1813,18 +1877,67 @@ struct Layouter {
                     : parent_style ? (justify ? parent_style->justify_items : parent_style->align_items)
                                    : css::AlignItems::Normal;
                 bool const last = justify ? s.justify_self_last : s.align_self_last;
-                bool const safe = justify ? s.justify_self_safe : s.align_self_safe;
+                bool const safe = honor_safe && (justify ? s.justify_self_safe : s.align_self_safe);
                 bool const item_reversed = justify ? reversed != (item_rtl != parent_rtl) : reversed;
                 return aligned_offset(self_place(word, folded, last, reversed, item_reversed), safe, reversed,
                     insets_auto, free);
+            };
+            // In a flex container's static area: the main axis takes the
+            // place justify-content settled, the cross axis align-self with
+            // its flex start where wrap-reverse put it.
+            auto const flex_along = [&](bool main, bool wm_reversed, float free) -> std::optional<float> {
+                if (main) {
+                    auto const place = static_cast<SelfPlace>(box.static_flex_main);
+                    return place == SelfPlace::Center ? free / 2.0f : place == SelfPlace::High ? free : 0.0f;
+                }
+                bool const own = s.align_self_keyword != css::AlignmentKeyword::Auto;
+                css::AlignmentKeyword const word = own ? s.align_self_keyword
+                    : parent_style                     ? parent_style->align_items_keyword
+                                                       : css::AlignmentKeyword::Normal;
+                css::AlignItems const folded = s.align_self != css::AlignItems::Auto ? s.align_self
+                    : parent_style                                                   ? parent_style->align_items
+                                                                                     : css::AlignItems::Normal;
+                bool const flex_high = box.static_flex_cross_reversed;
+                SelfPlace place = self_place(word, folded, s.align_self_last, wm_reversed,
+                    wm_reversed != (item_rtl != parent_rtl), flex_high);
+                // normal and stretch are flex-start for a box that does
+                // not stretch; a baseline falls back to it as well.
+                if (place == SelfPlace::Normal || place == SelfPlace::Stretch || place == SelfPlace::Baseline)
+                    place = flex_high ? SelfPlace::High : SelfPlace::Low;
+                return aligned_offset(place, false, flex_high, true, free);
+            };
+            // In a static area `safe` asks whether the box overflows the
+            // block that contains it, not the area (css-position-3 §4.4):
+            // the start of the area where it would, the alignment else.
+            auto const safe_in = [](std::optional<float> at, float area_start, float margin_before, float size,
+                                    float margin_after, bool start_high, float area_size, float cb_start,
+                                    float cb_size) -> std::optional<float> {
+                if (!at)
+                    return at;
+                float const near = area_start + *at;
+                float const far = near + margin_before + size + margin_after;
+                if (near >= cb_start - 0.01f && far <= cb_start + cb_size + 0.01f)
+                    return at;
+                return start_high ? area_size - (margin_before + size + margin_after) : 0.0f;
             };
             bool const insets_auto_across = !has_left && !has_right;
             bool const in_static_area_across = !in_area_across && insets_auto_across && box.static_area_known;
             if (in_static_area_across) {
                 float const free = box.static_area_right - box.static_area_left - margin_left - fragment.width
                     - margin_right;
-                if (std::optional<float> const at
-                    = along(!box.static_area_turned, box.static_area_rtl, true, free))
+                bool const justify = !box.static_area_flex && !box.static_area_turned;
+                bool const safe = box.static_area_flex ? (!box.static_flex_row && s.align_self_safe)
+                    : justify                          ? s.justify_self_safe
+                                                       : s.align_self_safe;
+                bool const start_high = box.static_area_flex && !box.static_flex_row ? box.static_flex_cross_reversed
+                                                                                     : box.static_area_rtl;
+                std::optional<float> at = box.static_area_flex
+                    ? flex_along(box.static_flex_row, box.static_area_rtl, free)
+                    : along(justify, box.static_area_rtl, true, free, false);
+                if (safe)
+                    at = safe_in(at, box.static_area_left, margin_left, fragment.width, margin_right, start_high,
+                        box.static_area_right - box.static_area_left, cb_x, cb_width);
+                if (at)
                     x = box.static_area_left + *at + margin_left;
             } else if (in_area_across && !s.margin_left.is_auto() && !s.margin_right.is_auto()) {
                 float const start = cb_x + (has_left ? left : 0.0f);
@@ -1838,7 +1951,19 @@ struct Layouter {
             if (in_static_area_down) {
                 float const free = box.static_area_bottom - box.static_area_top - margin_top - fragment.height
                     - margin_bottom;
-                if (std::optional<float> const at = along(box.static_area_turned, box.static_area_up, true, free))
+                bool const justify = !box.static_area_flex && box.static_area_turned;
+                bool const safe = box.static_area_flex ? (box.static_flex_row && s.align_self_safe)
+                    : justify                          ? s.justify_self_safe
+                                                       : s.align_self_safe;
+                bool const start_high = box.static_area_flex && box.static_flex_row ? box.static_flex_cross_reversed
+                                                                                    : box.static_area_up;
+                std::optional<float> at = box.static_area_flex
+                    ? flex_along(!box.static_flex_row, box.static_area_up, free)
+                    : along(justify, box.static_area_up, true, free, false);
+                if (safe)
+                    at = safe_in(at, box.static_area_top, margin_top, fragment.height, margin_bottom, start_high,
+                        box.static_area_bottom - box.static_area_top, cb_y, cb_height);
+                if (at)
                     y = box.static_area_top + *at + margin_top;
             } else if (in_area_down && !s.margin_top.is_auto() && !s.margin_bottom.is_auto()) {
                 float const start = cb_y + (has_top ? top : 0.0f);
@@ -2658,6 +2783,18 @@ struct Layouter {
                     entry.static_area_rtl = across_reversed;
                     entry.static_area_up = down_reversed;
                     entry.static_area_turned = !entry.static_area_turned;
+                    if (entry.static_area_flex) {
+                        // The main axis turns with the page's: its end flips
+                        // where the axis it now runs along does.
+                        bool const flips = entry.static_flex_row ? t.flip_inline : t.flip_block;
+                        auto const main = static_cast<SelfPlace>(entry.static_flex_main);
+                        if (flips && main != SelfPlace::Center)
+                            entry.static_flex_main = static_cast<std::uint8_t>(
+                                main == SelfPlace::High ? SelfPlace::Low : SelfPlace::High);
+                        if (entry.static_flex_row ? t.flip_block : t.flip_inline)
+                            entry.static_flex_cross_reversed = !entry.static_flex_cross_reversed;
+                        entry.static_flex_row = !entry.static_flex_row;
+                    }
                 }
             }
         };
@@ -5959,12 +6096,12 @@ struct Layouter {
         if (is_flex_container(*inner_style)) {
             inner_block = layout_flex(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
                 std::nullopt);
+            give_static_areas(element, serial_before_children, 0, 0, inner_inline, content_width, *inner_style);
         } else if (is_grid_container(*inner_style)) {
             inner_block = layout_grid(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
                 std::nullopt);
             // Its block size is the box's width out there, settled already.
-            give_static_areas(element, serial_before_children, 0, 0, inner_inline, content_width,
-                inner_style->direction == css::Direction::Rtl);
+            give_static_areas(element, serial_before_children, 0, 0, inner_inline, content_width, *inner_style);
         } else {
             inner_block = layout_children(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
                 inner_floats, false, false, std::nullopt);
@@ -6514,9 +6651,9 @@ struct Layouter {
         if (button)
             finish_button(fragment, element, style, content_y, used_height, natural_height,
                 !flex && !grid && physical(&style)->writing_mode == frame_mode);
-        if (grid && !orthogonal)
+        if ((grid || flex) && !orthogonal)
             give_static_areas(element, serial_before_children, content_x, content_y, content_x + content_width,
-                content_y + used_height, style.direction == css::Direction::Rtl);
+                content_y + used_height, style);
         if (containing_block && !absolute_stack.empty() && !absolute_stack.back().empty()) {
             // The padding box is settled: place what collected inside.
             std::vector<OutOfFlow> const boxes = std::move(absolute_stack.back());

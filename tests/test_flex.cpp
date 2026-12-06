@@ -429,5 +429,24 @@ int main()
         x_of("a7", 250.0f);
     }
 
+    // --- An out-of-flow child stands as the sole flex item --------------------------
+    {
+        // Its containing block is the page, but with its insets auto it is
+        // placed as the container's only item would be (css-flexbox-1
+        // §4.1): justify-content along the main axis, align-self across;
+        // a reversed row's flex start is its right.
+        Page const page = lay_out(page_with(R"(
+<div id="f" style="display:flex; width:200px; height:100px; justify-content:center; align-items:center"><div id="a" style="position:absolute; width:20px; height:10px"></div></div>
+<div id="g" style="display:flex; flex-direction:row-reverse; width:200px; height:100px"><div id="b" style="position:absolute; width:20px; height:10px; align-self:flex-end"></div></div>)"));
+        layout::Fragment const* const f = find_box(page.result.root, "f");
+        layout::Fragment const* const a = find_box(page.result.root, "a");
+        layout::Fragment const* const g = find_box(page.result.root, "g");
+        layout::Fragment const* const b = find_box(page.result.root, "b");
+        if (CHECK(f && a && g && b)) {
+            CHECK(near(a->x - f->x, 90.0f) && near(a->y - f->y, 45.0f));
+            CHECK(near(b->x - g->x, 180.0f) && near(b->y - g->y, 90.0f));
+        }
+    }
+
     return sashfold::test::report("flex");
 }
