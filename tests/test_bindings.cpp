@@ -1301,6 +1301,39 @@ void test_uncaught_errors_are_reported_and_counted()
     CHECK(page->console.find("Uncaught Error: in listener") != std::string::npos);
 }
 
+// The layout a computed value needs may restyle the element first, which
+// replaces what the style held (the animated transforms, say): the value
+// read is the one after that layout, never the freed one before it.
+void test_computed_style_restyled_by_its_layout()
+{
+    bindings::HostHooks hooks;
+    css::ComputedStyle style;
+    style.display = css::Display::Block;
+    style.transforms = std::make_shared<css::Transforms const>();
+    hooks.computed_style = [&style](dom::Element const&) -> css::ComputedStyle const* { return &style; };
+    hooks.layout_box = [&style](dom::Element const& element) -> std::optional<bindings::LayoutBox> {
+        if (element.is_html("p")) {
+            css::Transforms moved;
+            moved.origin_x = { 0, 25 };
+            moved.origin_y = { 0, 10 };
+            style.transforms = std::make_shared<css::Transforms const>(std::move(moved));
+        } else if (element.is_html("div")) {
+            style.transforms.reset();
+        } else {
+            return std::nullopt;
+        }
+        return bindings::LayoutBox { 8, 40, 300, 20 };
+    };
+    Page page("<!DOCTYPE html><body><p id=o>origin</p><div id=t>transform</div></body>", "https://example.test/", std::move(hooks));
+    page.load();
+    CHECK_EQ(page.string("getComputedStyle(document.getElementById('o')).getPropertyValue('transform-origin')"), "75px 2px");
+    css::Transforms listed;
+    listed.list = std::make_shared<css::TransformList const>();
+    style.transforms = std::make_shared<css::Transforms const>(std::move(listed));
+    CHECK_EQ(page.string("getComputedStyle(document.getElementById('t')).getPropertyValue('transform')"), "none");
+    CHECK_EQ(page.console, "");
+}
+
 void test_layout_and_style_hooks()
 {
     bindings::HostHooks hooks;
@@ -6854,6 +6887,7 @@ int main()
     test_session_storage_outlives_the_document();
     test_uncaught_errors_are_reported_and_counted();
     test_layout_and_style_hooks();
+    test_computed_style_restyled_by_its_layout();
     test_cssom_sheets();
     test_element_scrolling();
     test_offset_parent();

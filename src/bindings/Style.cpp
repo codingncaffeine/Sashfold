@@ -892,6 +892,12 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             box = in.hooks.layout_box(element);
         return box;
     };
+    // Laying the page out may restyle it, which rewrites `style` in place and
+    // frees what its pointers held: the properties that read the box have it
+    // before anything is read from the style.
+    if (name == "width" || name == "height" || name == "transform" || name == "-webkit-transform"
+        || name.ends_with("transform-origin") || name.ends_with("perspective-origin"))
+        box_of();
     if (name == "display")
         return display_text(style.display);
     if (name == "position") {
