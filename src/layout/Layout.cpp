@@ -8997,6 +8997,18 @@ struct Layouter {
         wrapper.y = y;
         wrapper.width = table_width;
         float cursor = y;
+        // A ::before or ::after of the table out of the flow is placed
+        // against its containing block as any such box is, from the table's
+        // corner (an in-flow one would be wrapped in an anonymous cell, not
+        // built yet).
+        if (element) {
+            for (css::GeneratedBox const* const box : { before_of(&style), after_of(&style) }) {
+                if (box && box->style.out_of_flow()) {
+                    bool const rtl = style.direction == css::Direction::Rtl;
+                    record_out_of_flow(*element, box->style, std::make_pair(rtl ? wrapper_x + table_width : wrapper_x, y), rtl);
+                }
+            }
+        }
         auto const lay_caption = [&](table::Caption const& caption) {
             FloatContext scratch;
             float const top = resolve(caption.style->margin_top, table_width);
