@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (13901 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT CSS reference tests passing (13930 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -899,6 +899,8 @@ css/CSS2/borders/border-width-shorthand-001.xht
 css/CSS2/borders/border-width-shorthand-002.xht
 css/CSS2/borders/border-width-shorthand-003.xht
 css/CSS2/borders/border-width-shorthand-004.xht
+css/CSS2/borders/groove-default.html
+css/CSS2/borders/ridge-default.html
 css/CSS2/borders/shand-border-000.xht
 css/CSS2/box-display/anonymous-box-generation-001.xht
 css/CSS2/box-display/anonymous-boxes-inheritance-001.xht
@@ -5398,7 +5400,6 @@ css/css-backgrounds/background-attachment-fixed-inline-scrolled.html
 css/css-backgrounds/background-attachment-fixed-inside-transform-1.html
 css/css-backgrounds/background-attachment-local-block-002.html
 css/css-backgrounds/background-attachment-local-inline-002.html
-css/css-backgrounds/background-attachment-local/attachment-local-clipping-color-1.html
 css/css-backgrounds/background-attachment-local/attachment-local-clipping-color-2.html
 css/css-backgrounds/background-attachment-local/attachment-local-clipping-color-5.html
 css/css-backgrounds/background-attachment-local/attachment-scroll-positioning-1.html
@@ -6201,17 +6202,39 @@ css/css-conditional/at-supports-selector-file-selector-button.html
 css/css-conditional/at-supports-selector-picker-icon.html
 css/css-conditional/at-supports-selector-picker.html
 css/css-conditional/at-supports-selector-placeholder.html
+css/css-conditional/container-queries/canvas-as-container-001.html
+css/css-conditional/container-queries/canvas-as-container-002.html
+css/css-conditional/container-queries/canvas-as-container-003.html
+css/css-conditional/container-queries/canvas-as-container-004.html
+css/css-conditional/container-queries/change-display-in-container.html
+css/css-conditional/container-queries/chrome-legacy-skip-recalc.html
 css/css-conditional/container-queries/container-for-cue.html
+css/css-conditional/container-queries/container-units-gradient-invalidation.html
+css/css-conditional/container-queries/container-units-gradient.html
+css/css-conditional/container-queries/container-units-rule-cache.html
 css/css-conditional/container-queries/container-units-selection-pseudo.html
+css/css-conditional/container-queries/container-units-sharing-via-rule-node.html
+css/css-conditional/container-queries/counters-in-container-dynamic.html
+css/css-conditional/container-queries/counters-in-container.html
 css/css-conditional/container-queries/dialog-backdrop-remove.html
+css/css-conditional/container-queries/fieldset-legend-change.html
+css/css-conditional/container-queries/multiple-conditions-001.html
+css/css-conditional/container-queries/no-layout-containment-abspos-dynamic.html
 css/css-conditional/container-queries/no-layout-containment-abspos.html
 css/css-conditional/container-queries/no-layout-containment-baseline.html
+css/css-conditional/container-queries/no-layout-containment-fixedpos-dynamic.html
 css/css-conditional/container-queries/no-layout-containment-fixedpos.html
+css/css-conditional/container-queries/resize-while-content-visibility-hidden.html
+css/css-conditional/container-queries/scrollbar-container-units-block.html
 css/css-conditional/container-queries/scrollbar-container-units-inline.html
 css/css-conditional/container-queries/size-container-popover-change.html
 css/css-conditional/container-queries/size-container-with-quotes.html
+css/css-conditional/container-queries/style-negation-with-container-name.html
 css/css-conditional/container-queries/svg-foreignobject-no-size-container.html
+css/css-conditional/container-queries/svg-g-no-size-container.html
+css/css-conditional/container-queries/table-inside-container-changing-display.html
 css/css-conditional/container-queries/top-layer-dialog-backdrop.html
+css/css-conditional/container-queries/whitespace-update-after-removal.html
 css/css-conditional/css-supports-001.xht
 css/css-conditional/css-supports-002.xht
 css/css-conditional/css-supports-003.xht
@@ -8314,6 +8337,10 @@ css/css-images/object-view-box-negative-bounds.html
 css/css-images/object-view-box-rect-auto.html
 css/css-images/object-view-box-same-size.html
 css/css-images/object-view-box-svg-img-no-size.html
+css/css-images/radial-gradient-container-relative-units-001.html
+css/css-images/radial-gradient-container-relative-units-002.html
+css/css-images/radial-gradient-container-relative-units-003.html
+css/css-images/radial-gradient-container-relative-units-004.html
 css/css-images/radial-gradient-line-height-relative-units-001.html
 css/css-images/radial-gradient-line-height-relative-units-002.html
 css/css-images/radial-gradient-line-height-relative-units-003.html
@@ -9620,11 +9647,13 @@ css/css-tables/anonymous-table-cell-margin-collapsing.html
 css/css-tables/anonymous-table-ws-001.html
 css/css-tables/background-clip-001.html
 css/css-tables/baseline-empty-cell-001.html
+css/css-tables/border-collapse-double-border.html
 css/css-tables/border-collapse-dynamic-col-001.html
 css/css-tables/border-collapse-dynamic-oof.html
 css/css-tables/border-collapse-dynamic-section.html
 css/css-tables/border-collapse-empty-cell.html
 css/css-tables/border-collapse-rowspan-cell.html
+css/css-tables/border-conflict-resolution.html
 css/css-tables/box-shadow-001.html
 css/css-tables/calc-percent-plus-0px-auto.html
 css/css-tables/calc-percent-plus-0px-fixed.html

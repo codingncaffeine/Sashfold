@@ -34449,20 +34449,32 @@ css/css-backgrounds/inheritance.sub.html	Property border-bottom-left-radius does
 css/css-backgrounds/inheritance.sub.html	Property border-bottom-left-radius has initial value 0px
 css/css-backgrounds/inheritance.sub.html	Property border-bottom-right-radius does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-bottom-right-radius has initial value 0px
+css/css-backgrounds/inheritance.sub.html	Property border-bottom-style does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-bottom-style has initial value none
+css/css-backgrounds/inheritance.sub.html	Property border-bottom-width does not inherit
+css/css-backgrounds/inheritance.sub.html	Property border-bottom-width has initial value 3px
 css/css-backgrounds/inheritance.sub.html	Property border-left-color does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-left-color has initial value rgb(2, 3, 4)
+css/css-backgrounds/inheritance.sub.html	Property border-left-style does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-left-style has initial value none
+css/css-backgrounds/inheritance.sub.html	Property border-left-width does not inherit
+css/css-backgrounds/inheritance.sub.html	Property border-left-width has initial value 3px
 css/css-backgrounds/inheritance.sub.html	Property border-right-color does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-right-color has initial value rgb(2, 3, 4)
+css/css-backgrounds/inheritance.sub.html	Property border-right-style does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-right-style has initial value none
+css/css-backgrounds/inheritance.sub.html	Property border-right-width does not inherit
+css/css-backgrounds/inheritance.sub.html	Property border-right-width has initial value 3px
 css/css-backgrounds/inheritance.sub.html	Property border-top-color does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-top-color has initial value rgb(2, 3, 4)
 css/css-backgrounds/inheritance.sub.html	Property border-top-left-radius does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-top-left-radius has initial value 0px
 css/css-backgrounds/inheritance.sub.html	Property border-top-right-radius does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-top-right-radius has initial value 0px
+css/css-backgrounds/inheritance.sub.html	Property border-top-style does not inherit
 css/css-backgrounds/inheritance.sub.html	Property border-top-style has initial value none
+css/css-backgrounds/inheritance.sub.html	Property border-top-width does not inherit
+css/css-backgrounds/inheritance.sub.html	Property border-top-width has initial value 3px
 css/css-backgrounds/inheritance.sub.html	Property box-shadow does not inherit
 css/css-backgrounds/inheritance.sub.html	Property box-shadow has initial value none
 css/css-backgrounds/parsing/background-attachment-valid.html	e.style['background-attachment'] = "fixed" should set the property value
@@ -34730,7 +34742,13 @@ css/css-backgrounds/parsing/border-radius-valid.html	e.style['border-radius'] = 
 css/css-backgrounds/parsing/border-radius-valid.html	e.style['border-radius'] = "unset" should set the property value
 css/css-backgrounds/parsing/border-radius-valid.html	e.style['border-top-left-radius'] = "10px" should set the property value
 css/css-backgrounds/parsing/border-radius-valid.html	e.style['border-top-right-radius'] = "20%" should set the property value
+css/css-backgrounds/parsing/border-style-computed.html	Property border-bottom-style value 'groove'
+css/css-backgrounds/parsing/border-style-computed.html	Property border-left-style value 'ridge'
+css/css-backgrounds/parsing/border-style-computed.html	Property border-right-style value 'double'
+css/css-backgrounds/parsing/border-style-computed.html	Property border-style value 'hidden dotted dashed'
+css/css-backgrounds/parsing/border-style-computed.html	Property border-style value 'inset outset'
 css/css-backgrounds/parsing/border-style-computed.html	Property border-style value 'none'
+css/css-backgrounds/parsing/border-style-computed.html	Property border-style value 'solid double groove ridge'
 css/css-backgrounds/parsing/border-style-computed.html	Property border-top-style value 'solid'
 css/css-backgrounds/parsing/border-style-valid.html	e.style['border-bottom-style'] = "groove" should set the property value
 css/css-backgrounds/parsing/border-style-valid.html	e.style['border-left-style'] = "ridge" should set the property value
@@ -35146,8 +35164,350 @@ css/css-conditional/at-supports-whitespace.html	@supports ((a) or (b)) {}
 css/css-conditional/at-supports-whitespace.html	@supports ((a)) {}
 css/css-conditional/at-supports-whitespace.html	@supports (not (a) ) {}
 css/css-conditional/at-supports-whitespace.html	@supports (not (a)) {}
+css/css-conditional/container-queries/animation-container-size.html	Animation affects container query evaluation
+css/css-conditional/container-queries/animation-container-type-dynamic.html	Animated container creating new container
+css/css-conditional/container-queries/animation-nested-animation.html	Animated container can create inner animation
+css/css-conditional/container-queries/animation-nested-transition.html	Animated container size triggers transition
+css/css-conditional/container-queries/aspect-ratio-feature-evaluation.html	@container queries with aspect-ratio and size containment
+css/css-conditional/container-queries/aspect-ratio-feature-evaluation.html	@container query with aspect-ratio change after resize
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be invalid: @container  {} {}
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be invalid: @container (width), {} {}
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be invalid: @container (width),,(height) {} {}
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be invalid: @container ,(width) {} {}
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be valid: @container (width), name (height) {} {}
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be valid: @container (width),(height)  , (inline-size > 20px) {} {}
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be valid: @container (width: 100px), (height: 100px) {} {}
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be valid: @container name not (width <= 500px) {} {}
+css/css-conditional/container-queries/at-container-parsing.html	@container rule should be valid: @container not (width <= 500px) {} {}
+css/css-conditional/container-queries/at-container-parsing.html	Container name:  foo
+css/css-conditional/container-queries/at-container-parsing.html	Container name:  foo 
+css/css-conditional/container-queries/at-container-parsing.html	Container name: "foo"
+css/css-conditional/container-queries/at-container-parsing.html	Container name: "inherit"
+css/css-conditional/container-queries/at-container-parsing.html	Container name: 1px
+css/css-conditional/container-queries/at-container-parsing.html	Container name: 50gil
+css/css-conditional/container-queries/at-container-parsing.html	Container name: And
+css/css-conditional/container-queries/at-container-parsing.html	Container name: Auto
+css/css-conditional/container-queries/at-container-parsing.html	Container name: INITIAL
+css/css-conditional/container-queries/at-container-parsing.html	Container name: None
+css/css-conditional/container-queries/at-container-parsing.html	Container name: Normal
+css/css-conditional/container-queries/at-container-parsing.html	Container name: Unset
+css/css-conditional/container-queries/at-container-parsing.html	Container name: and
+css/css-conditional/container-queries/at-container-parsing.html	Container name: auto
+css/css-conditional/container-queries/at-container-parsing.html	Container name: deFAULT
+css/css-conditional/container-queries/at-container-parsing.html	Container name: foo
+css/css-conditional/container-queries/at-container-parsing.html	Container name: foo foo
+css/css-conditional/container-queries/at-container-parsing.html	Container name: inherit
+css/css-conditional/container-queries/at-container-parsing.html	Container name: nOt
+css/css-conditional/container-queries/at-container-parsing.html	Container name: name(foo)
+css/css-conditional/container-queries/at-container-parsing.html	Container name: none
+css/css-conditional/container-queries/at-container-parsing.html	Container name: normal
+css/css-conditional/container-queries/at-container-parsing.html	Container name: not
+css/css-conditional/container-queries/at-container-parsing.html	Container name: oR
+css/css-conditional/container-queries/at-container-parsing.html	Container name: or
+css/css-conditional/container-queries/at-container-parsing.html	Container name: type(inline-size)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: foo (width: 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: not print
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: not screen and (width: 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: not screen or (width: 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: only print
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: print
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: screen
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: screen and (width: 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be invalid: screen or (width: 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (100px : width : 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (100px < width > 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (100px < width >= 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (100px <= width > 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (100px <= width >= 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (100px = width = 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (100px == width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (asdf)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (color)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (color-index >= 1)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (grid)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (min-color: 1)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (resolution > 100dpi)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (resolution: 150dpi)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (resolution: calc(2x))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: (width == 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: foo(width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: size(grid)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid but unknown: size(width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (((width: 40px) and (height: 50px)) or (height: 100px))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (((width: 40px) or (width: 50px)) and (height: 100px))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: ((width: 100px) and ((height: 40px) or (height: 50px)))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: ((width: 100px) and (height: 100px))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: ((width: 100px) and (not (height: 100px)))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: ((width: 100px))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: ((width: 50px) or ((width: 40px) and (height: 50px)))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px < width < 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px < width <= 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px < width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px <= width < 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px <= width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px = width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px > width > 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px > width >= 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px > width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px >= width > 200px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (100px >= width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (aspect-ratio)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (block-size)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (calc(10px + 10em) < width < max(30px, 30em))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (calc(10px + 10em) < width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (height)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (inline-size)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (max-aspect-ratio: 1/2)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (max-block-size: 0px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (max-height: 0px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (max-inline-size: 0px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (max-width: 0px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (min-aspect-ratio: 1/2)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (min-block-size: 0px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (min-height: 0px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (min-inline-size: 0px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (min-width: 0px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (not (width: 100px))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (orientation: portrait)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width < 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width < calc(10px + 10em))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width < max(10px, 10em))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width <= 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width = 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width > 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width >= 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width: 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width: 100px) and (height: 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width: 100px) or (height: 100px)
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width: calc(10em))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width: calc(10px + 10em))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: (width: calc(10px))
+css/css-conditional/container-queries/at-container-parsing.html	Query condition should be valid: not (width: 100px)
+css/css-conditional/container-queries/at-container-serialization.html	@container conditionText serialization: (10px < width < 100px)
+css/css-conditional/container-queries/at-container-serialization.html	@container conditionText serialization: (10px <=  width  <=  100px)
+css/css-conditional/container-queries/at-container-serialization.html	@container conditionText serialization: (calc(1em + 1px) >= width >= max(10em, 10px))
+css/css-conditional/container-queries/at-container-serialization.html	@container conditionText serialization: (min-width:  100px)
+css/css-conditional/container-queries/at-container-serialization.html	@container conditionText serialization: (width < 100px)
+css/css-conditional/container-queries/at-container-serialization.html	@container conditionText serialization: (width <= 100px)
+css/css-conditional/container-queries/at-container-serialization.html	@container conditionText serialization: (width > 100px)
+css/css-conditional/container-queries/auto-scrollbars.html	Initial layout - expecting a scrollbar without overflowing content instead of overflowing content without a scrollbar
+css/css-conditional/container-queries/auto-scrollbars.html	Same result after a reflow
+css/css-conditional/container-queries/calc-evaluation.html	em relative inline-size
+css/css-conditional/container-queries/canvas-as-container-005.html	Focusable after container size change
+css/css-conditional/container-queries/canvas-as-container-005.html	Initially display:none, not focusable
+css/css-conditional/container-queries/canvas-as-container-006.html	Focusable after container size change
+css/css-conditional/container-queries/canvas-as-container-006.html	Initially display:none, not focusable
+css/css-conditional/container-queries/column-spanner-in-container.html	#spanner matching container with column-width 300px, getting column-span:all
+css/css-conditional/container-queries/column-spanner-in-container.html	Back to matching 300px and column-span:all
+css/css-conditional/container-queries/comma-separated-invalidation.html	Initially, no containers match
+css/css-conditional/container-queries/comma-separated-invalidation.html	Second @container rule matches after container-type change
+css/css-conditional/container-queries/comma-separated-skip-invalid.html	Invalid queries, not matching <general-enclosed>, makes the whole rule invalid
+css/css-conditional/container-queries/comma-separated-skip-invalid.html	Should allow <general-enclosed> but match the valid query
+css/css-conditional/container-queries/conditional-container-status.html	Conditionally applying container-type:initial
+css/css-conditional/container-queries/container-computed.html	Property container value 'FoO / size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'block-size / size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'foo / inline-size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'foo / normal'
+css/css-conditional/container-queries/container-computed.html	Property container value 'foo /inline-size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'foo bar / size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'foo/ inline-size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'foo/inline-size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'inherit'
+css/css-conditional/container-queries/container-computed.html	Property container value 'initial'
+css/css-conditional/container-queries/container-computed.html	Property container value 'inline-size / inline-size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'none / inline-size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'none / size'
+css/css-conditional/container-queries/container-computed.html	Property container value 'unset'
+css/css-conditional/container-queries/container-for-shadow-dom.html	Container name set inside a shadow tree should match query for a ::slotted() rule inside the tree
+css/css-conditional/container-queries/container-for-shadow-dom.html	Container name set inside a shadow tree should match query for host child on the outside
+css/css-conditional/container-queries/container-for-shadow-dom.html	Container name set inside a shadow tree should match query using ::part on the outside
+css/css-conditional/container-queries/container-for-shadow-dom.html	Container name set on :host from inside a shadow tree matching query for ::slotted inside the shadow tree
+css/css-conditional/container-queries/container-for-shadow-dom.html	Container name set on :host from inside a shadow tree matching query inside the shadow tree
+css/css-conditional/container-queries/container-for-shadow-dom.html	Container name set on :host from inside a shadow tree should match query for slotted from the outside of the shadow tree
+css/css-conditional/container-queries/container-for-shadow-dom.html	Container name set with a ::part should match query inside the shadow tree
+css/css-conditional/container-queries/container-for-shadow-dom.html	Match container for slot light tree child fallback
+css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in ::part selector's originating element tree
+css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in ::slotted selector's originating element tree
+css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in outer tree
+css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in outer tree for :host
+css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in walking flat tree ancestors
+css/css-conditional/container-queries/container-for-shadow-dom.html	Should match container inside shadow tree for ::part()
+css/css-conditional/container-queries/container-inheritance.html	Property container-name does not inherit
+css/css-conditional/container-queries/container-inheritance.html	Property container-name has initial value none
+css/css-conditional/container-queries/container-inheritance.html	Property container-type does not inherit
+css/css-conditional/container-queries/container-inheritance.html	Property container-type has initial value normal
+css/css-conditional/container-queries/container-inner-at-rules.html	@keyframes is defined regardless of evaluation
+css/css-conditional/container-queries/container-inside-multicol-with-table.html	Matching size container inside multicol with table sibling
+css/css-conditional/container-queries/container-inside-multicol-with-table.html	Matching size container inside table inside multicol
+css/css-conditional/container-queries/container-longhand-animation-type.html	Reference variable is applied
+css/css-conditional/container-queries/container-longhand-animation-type.html	container-name is not animatable
+css/css-conditional/container-queries/container-longhand-animation-type.html	container-type is not animatable
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'FoO'
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'bar foo foo'
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'bar foo'
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'foo bar foo'
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'foo bar'
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'foo foo bar'
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'foo'
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'initial'
+css/css-conditional/container-queries/container-name-computed.html	Property container-name value 'unset'
+css/css-conditional/container-queries/container-name-invalidation.html	Changing a named container invalidates relevant descendants
+css/css-conditional/container-queries/container-name-invalidation.html	Changing container-name invalidates relevant descendants
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "BAR" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "\\\\!escaped" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "auto" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "foo bar" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "foo foo" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "foo" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "inherit" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "initial" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "none" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "normal" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "revert" should set the property value
+css/css-conditional/container-queries/container-name-parsing.html	e.style['container-name'] = "unset" should set the property value
+css/css-conditional/container-queries/container-name-tree-scoped.html	Inner scope query containing ::slotted should match container-name set by :host rule in shadow tree
+css/css-conditional/container-queries/container-name-tree-scoped.html	Inner scope query should match container-name set by :host rule in shadow tree
+css/css-conditional/container-queries/container-name-tree-scoped.html	Outer scope query should match container-name set by ::slotted rule in shadow tree
+css/css-conditional/container-queries/container-name-tree-scoped.html	Outer scope query should match container-name set by :host rule in shadow tree
+css/css-conditional/container-queries/container-nested.html	Failing inner name
+css/css-conditional/container-queries/container-nested.html	Failing outer name
+css/css-conditional/container-queries/container-nested.html	Implicit
+css/css-conditional/container-queries/container-nested.html	Implicit, inner failing
+css/css-conditional/container-queries/container-nested.html	Implicit, outer failing
+css/css-conditional/container-queries/container-nested.html	Three levels, middle fail
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "FOO / size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "auto / size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "block-size / size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "foo bar / size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "foo" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "inherit" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "initial" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "inline-size / inline-size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "inline-size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "none / inline-size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "none" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "normal / size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "revert" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "size / size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "size" should set the property value
+css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "unset" should set the property value
 css/css-conditional/container-queries/container-rule-cssom.html	containerQuery without name
+css/css-conditional/container-queries/container-selection.html	(height: 16px) for .inline > .size > span
+css/css-conditional/container-queries/container-selection.html	(height: 16px) for .size > .inline > span
+css/css-conditional/container-queries/container-selection.html	(width: 16px) for .inline > .size > span
+css/css-conditional/container-queries/container-selection.html	(width: 16px) for .size > .inline > span
+css/css-conditional/container-queries/container-selection.html	a (block-size) for .a-inline > .b-size
+css/css-conditional/container-queries/container-selection.html	a (height) for .a-inline > .b-size
+css/css-conditional/container-queries/container-selection.html	a (inline-size: 8px) for .a-size > .b-size > .a-inline > span
+css/css-conditional/container-queries/container-selection.html	a (width: 16px) for .a-size > .a-size > span
+css/css-conditional/container-queries/container-selection.html	a (width: 32px) for .a-size > .a > span
+css/css-conditional/container-queries/container-selection.html	a (width: 32px) for .a-size > .b-size > span
+css/css-conditional/container-queries/container-selection.html	a (width: 32px) for .ab-size > .size > span
+css/css-conditional/container-queries/container-selection.html	a (width: 8px) for .a-size > .b-size > .a-inline > span
+css/css-conditional/container-queries/container-selection.html	b (inline-size: 16px) for .a-size > .b-size > .a-inline > span
+css/css-conditional/container-queries/container-selection.html	b (width: 16px) for .a-size > .b-size > .a-inline > span
+css/css-conditional/container-queries/container-selection.html	b (width: 16px) for .a-size > .b-size > span
+css/css-conditional/container-queries/container-selection.html	b (width: 32px) for .ab-size > .size > span
+css/css-conditional/container-queries/container-selection.html	c (width) for .a-size > .b-size > span
+css/css-conditional/container-queries/container-selection.html	c (width) for .ab-size > .size > span
+css/css-conditional/container-queries/container-size-invalidation-after-load.html	@container: invalidation of container size after load event
+css/css-conditional/container-queries/container-size-invalidation.html	Children respond to changes in container size
+css/css-conditional/container-queries/container-size-invalidation.html	Descendants respond to changes in container size
+css/css-conditional/container-queries/container-size-nested-invalidation.html	Queries that skip a container are invalidated correctly
+css/css-conditional/container-queries/container-size-rem-change.html	Changing the :root font-size makes 1rem equal 30px, greater than the container's width
 css/css-conditional/container-queries/container-size-rem-change.html	Initially, 1rem equals 16px, less than the container's width
+css/css-conditional/container-queries/container-size-shadow-invalidation.html	Host container child invalidated with container in shadow tree
+css/css-conditional/container-queries/container-size-shadow-invalidation.html	Non-host container child invalidated with container in shadow tree
+css/css-conditional/container-queries/container-type-computed.html	Property container-type value 'initial'
+css/css-conditional/container-queries/container-type-computed.html	Property container-type value 'inline-size'
+css/css-conditional/container-queries/container-type-computed.html	Property container-type value 'normal'
+css/css-conditional/container-queries/container-type-computed.html	Property container-type value 'size'
+css/css-conditional/container-queries/container-type-computed.html	Property container-type value 'unset'
+css/css-conditional/container-queries/container-type-containment.html	container-type:inline-size turns on inline-size containment
+css/css-conditional/container-queries/container-type-containment.html	container-type:inline/size turns on style containment
+css/css-conditional/container-queries/container-type-containment.html	container-type:size turns on full size containment
+css/css-conditional/container-queries/container-type-invalidation.html	Changing the container type invalidates relevant descendants
+css/css-conditional/container-queries/container-type-parsing.html	e.style['container-type'] = "inherit" should set the property value
+css/css-conditional/container-queries/container-type-parsing.html	e.style['container-type'] = "initial" should set the property value
+css/css-conditional/container-queries/container-type-parsing.html	e.style['container-type'] = "inline-size" should set the property value
+css/css-conditional/container-queries/container-type-parsing.html	e.style['container-type'] = "normal" should set the property value
+css/css-conditional/container-queries/container-type-parsing.html	e.style['container-type'] = "revert" should set the property value
+css/css-conditional/container-queries/container-type-parsing.html	e.style['container-type'] = "size" should set the property value
+css/css-conditional/container-queries/container-type-parsing.html	e.style['container-type'] = "unset" should set the property value
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqb unit
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqb unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqh unit
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqh unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqi unit
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqi unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqmax unit
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqmax unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqmin unit
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqmin unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqw unit
+css/css-conditional/container-queries/container-units-animation.html	CSS Animation using cqw unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqb unit
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqb unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqh unit
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqh unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqi unit
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqi unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqmax unit
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqmax unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqmin unit
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqmin unit responds to changing container size
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqw unit
+css/css-conditional/container-queries/container-units-animation.html	Web Animation using cqw unit responds to changing container size
+css/css-conditional/container-queries/container-units-basic.html	Container relative units
+css/css-conditional/container-queries/container-units-basic.html	Container relative units in math functions
+css/css-conditional/container-queries/container-units-content-box.html	Container units are relative to the content box of the container
+css/css-conditional/container-queries/container-units-content-box.html	Container units are relative to the content box of the container (box-sizing: border-box)
+css/css-conditional/container-queries/container-units-in-at-container-dynamic.html	Query with container-relative units are responsive to changes
+css/css-conditional/container-queries/container-units-in-at-container.html	cqb unit resolves against appropriate container
+css/css-conditional/container-queries/container-units-in-at-container.html	cqh unit resolves against appropriate container
+css/css-conditional/container-queries/container-units-in-at-container.html	cqh unit resolves against appropriate container (vertical writing-mode on container)
+css/css-conditional/container-queries/container-units-in-at-container.html	cqi unit resolves against appropriate container
+css/css-conditional/container-queries/container-units-in-at-container.html	cqmax unit resolves against appropriate container
+css/css-conditional/container-queries/container-units-in-at-container.html	cqmax unit resolves against appropriate container (vertical writing-mode on container)
+css/css-conditional/container-queries/container-units-in-at-container.html	cqmin unit resolves against appropriate container
+css/css-conditional/container-queries/container-units-in-at-container.html	cqmin unit resolves against appropriate container (vertical writing-mode on container)
+css/css-conditional/container-queries/container-units-in-at-container.html	cqw unit resolves against appropriate container
+css/css-conditional/container-queries/container-units-in-at-container.html	cqw unit resolves against appropriate container (vertical writing-mode on container)
+css/css-conditional/container-queries/container-units-ineligible-container.html	/* basic */
+css/css-conditional/container-queries/container-units-ineligible-container.html	container-type: inline-size
+css/css-conditional/container-queries/container-units-ineligible-container.html	container-type: inline-size; writing-mode: vertical-lr
+css/css-conditional/container-queries/container-units-ineligible-container.html	container-type: normal
+css/css-conditional/container-queries/container-units-invalidation.html	cqb respond when intermediate container changes type (inline-size -> size)
+css/css-conditional/container-queries/container-units-invalidation.html	cqb respond when selected container changes block-size
+css/css-conditional/container-queries/container-units-invalidation.html	cqb respond when selected container changes type (size -> normal)
+css/css-conditional/container-queries/container-units-invalidation.html	cqi respond when selected container changes inline-size
+css/css-conditional/container-queries/container-units-invalidation.html	cqi respond when selected container changes type (inline-size -> normal)
+css/css-conditional/container-queries/container-units-media-queries.html	@media(height:90cqh) does not apply
+css/css-conditional/container-queries/container-units-media-queries.html	@media(width:90cqw) does not apply
+css/css-conditional/container-queries/container-units-selection.html	Container units select the proper container
+css/css-conditional/container-queries/container-units-shadow.html	Direct slotted child queries flat tree
+css/css-conditional/container-queries/container-units-shadow.html	Nondirect slotted child queries flat tree ancestors
+css/css-conditional/container-queries/container-units-small-viewport-fallback.html	Use small viewport size as fallback
+css/css-conditional/container-queries/counters-flex-circular.html	#item1, #container, and #inner should all have the same width: 150
+css/css-conditional/container-queries/counters-flex-circular.html	The size of the flex item #2 should be given by its contents
+css/css-conditional/container-queries/counters-flex-circular.html	The sum of the item widths should match the flexbox width
+css/css-conditional/container-queries/display-contents.html	getComputedStyle when container is display:contents
+css/css-conditional/container-queries/display-none.html	getComputedStyle when container is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when display:none inner container has forced style
+css/css-conditional/container-queries/display-none.html	getComputedStyle when element is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when in display:none with layout dirty outer element
+css/css-conditional/container-queries/display-none.html	getComputedStyle when inner container is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when intermediate ancestor is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when outer container is display:none
+css/css-conditional/container-queries/font-relative-units-dynamic.html	rem units respond to changes
+css/css-conditional/container-queries/font-relative-units.html	ch relative inline-size
+css/css-conditional/container-queries/font-relative-units.html	em relative inline-size
+css/css-conditional/container-queries/font-relative-units.html	ex relative inline-size
+css/css-conditional/container-queries/font-relative-units.html	rem relative inline-size
+css/css-conditional/container-queries/get-animations.html	Calling getAnimations updates layout of parent frame if needed
+css/css-conditional/container-queries/grid-container.html	Check that grid items can query grid container
+css/css-conditional/container-queries/grid-item-container.html	Check that children can query grid item containers
 css/css-conditional/container-queries/idlharness.html	CSSContainerRule interface object length
 css/css-conditional/container-queries/idlharness.html	CSSContainerRule interface object name
 css/css-conditional/container-queries/idlharness.html	CSSContainerRule interface: attribute containerName
@@ -35166,16 +35526,269 @@ css/css-conditional/container-queries/idlharness.html	Stringification of sheet.c
 css/css-conditional/container-queries/idlharness.html	Stringification of sheet.cssRules[0].cssRules[0]
 css/css-conditional/container-queries/idlharness.html	idl_test setup
 css/css-conditional/container-queries/idlharness.html	idl_test validation
+css/css-conditional/container-queries/iframe-in-container-invalidation.html	@container-dependent elements respond to size changes of an @container-dependent iframe
+css/css-conditional/container-queries/iframe-invalidation.html	@container-dependent elements respond to iframe size changes
+css/css-conditional/container-queries/inheritance-from-container.html	Initial state
+css/css-conditional/container-queries/inheritance-from-container.html	Return to initial state
+css/css-conditional/container-queries/inheritance-from-container.html	Test that visibility inherits from container after mutation
+css/css-conditional/container-queries/inheritance-from-container.html	Test that visibility inherits via container after mutation
+css/css-conditional/container-queries/inline-size-and-min-width.html	min-width of inline-size container affects container size
+css/css-conditional/container-queries/inline-size-containment-vertical-rl.html	inline-size containment only
+css/css-conditional/container-queries/inline-size-containment.html	inline-size containment only
+css/css-conditional/container-queries/layout-dependent-focus.html	Verify that onblur is called on hidden input
+css/css-conditional/container-queries/multicol-container-001.html	Children of multicol inline-size container should match inline-size of the container
+css/css-conditional/container-queries/multiple-size-containers-comma-separated-queries.html	Should match the named outer container for width > 400px
+css/css-conditional/container-queries/nested-style-size-container.html	Check that nested @container queries match with different candidates in different order
+css/css-conditional/container-queries/never-match-container.html	Size @container query against inline box never matches
+css/css-conditional/container-queries/never-match-container.html	Size @container query against svg element never matches
 css/css-conditional/container-queries/no-layout-containment-scroll.html	#test 1
+css/css-conditional/container-queries/orthogonal-wm-container-query.html	Initial non-orthogonal width
+css/css-conditional/container-queries/orthogonal-wm-container-query.html	Orthogonal width
+css/css-conditional/container-queries/percentage-padding-orthogonal.html	#container width 399x after padding is applied. #second is removed from the rendering
+css/css-conditional/container-queries/percentage-padding-orthogonal.html	#container width 400px after padding is applied. #second is removed from the rendering
 css/css-conditional/container-queries/query-container-name-dynamic.html	Remove #couter --foo container-name, none match
 css/css-conditional/container-queries/query-container-name.html	no match for unused container name
+css/css-conditional/container-queries/query-content-box.html	Size queries with border-box sizing
+css/css-conditional/container-queries/query-content-box.html	Size queries with content-box sizing
+css/css-conditional/container-queries/query-evaluation-style.html	style((--baz: qux) and (--baz: qux))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--baz: qux) and (--foo: bar) and (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--baz: qux) or ((--baz: qux) and (--foo: bar)))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--baz: qux) or (--baz: qux))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--baz: qux) or (--foo: bar) or (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--baz: qux) or (not ((--baz: qux) and (--foo: bar))))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--baz: qux))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) and (--baz: qux) and (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) and (--foo: bar) and (--baz: qux))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) and (--foo: bar) and (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) and (--foo: bar) and (unknown))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) and (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) and (not ((--baz: qux) or (--foo: bar))))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) and (unknown) and (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) or (--baz: qux) or (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) or (--foo: bar) or (--baz: qux))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) or (--foo: bar) or (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar) or (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((unknown) and (--foo: bar) and (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style((unknown))
+css/css-conditional/container-queries/query-evaluation-style.html	style(--length > 3)
+css/css-conditional/container-queries/query-evaluation-style.html	style(--number > 3px)
+css/css-conditional/container-queries/query-evaluation-style.html	style(--x + 1 >= --y)
+css/css-conditional/container-queries/query-evaluation-style.html	style(--x >= --y + 1)
+css/css-conditional/container-queries/query-evaluation-style.html	style(--x >= 3ms)
+css/css-conditional/container-queries/query-evaluation-style.html	style(--x >= calc(--y + 1))
+css/css-conditional/container-queries/query-evaluation-style.html	style(0 = 0deg)
+css/css-conditional/container-queries/query-evaluation-style.html	style(0px > env(safe-area-inset-bottom))
+css/css-conditional/container-queries/query-evaluation-style.html	style(1em <= 1px)
+css/css-conditional/container-queries/query-evaluation-style.html	style(1px < attr(plugh, "5px") < 10px)
+css/css-conditional/container-queries/query-evaluation-style.html	style(1px < attr(xyzzy) < 10px)
+css/css-conditional/container-queries/query-evaluation-style.html	style(1px >= 1%) or style(1px <= 1%)
+css/css-conditional/container-queries/query-evaluation-style.html	style(3em > 3deg)
+css/css-conditional/container-queries/query-evaluation-style.html	style(3px > 3)
+css/css-conditional/container-queries/query-evaluation-style.html	style(3px > 3px)
+css/css-conditional/container-queries/query-evaluation-style.html	style(calc(--x + 1) >= --y)
+css/css-conditional/container-queries/query-evaluation-style.html	style(not ((--foo: bar) and (--baz: qux)))
+css/css-conditional/container-queries/query-evaluation-style.html	style(not ((--foo: bar) and (--foo: bar)))
+css/css-conditional/container-queries/query-evaluation-style.html	style(not (--baz: qux))
+css/css-conditional/container-queries/query-evaluation-style.html	style(not (--foo: bar))
+css/css-conditional/container-queries/query-evaluation-style.html	style(not (unknown))
+css/css-conditional/container-queries/query-evaluation-style.html	unknown((--foo: bar))
+css/css-conditional/container-queries/query-evaluation.html	((((height))))
+css/css-conditional/container-queries/query-evaluation.html	((((unknown))))
+css/css-conditional/container-queries/query-evaluation.html	((((width))))
+css/css-conditional/container-queries/query-evaluation.html	((height) and (height))
+css/css-conditional/container-queries/query-evaluation.html	((height) and (width) and (width))
+css/css-conditional/container-queries/query-evaluation.html	((height) or ((height) and (width)))
+css/css-conditional/container-queries/query-evaluation.html	((height) or (height))
+css/css-conditional/container-queries/query-evaluation.html	((height) or (not ((height) and (width))))
+css/css-conditional/container-queries/query-evaluation.html	((height) or (width) or (width))
+css/css-conditional/container-queries/query-evaluation.html	((height))
+css/css-conditional/container-queries/query-evaluation.html	((unknown) and (width) and (width))
+css/css-conditional/container-queries/query-evaluation.html	((unknown))
+css/css-conditional/container-queries/query-evaluation.html	((width) and (height) and (width))
+css/css-conditional/container-queries/query-evaluation.html	((width) and (not ((height) or (width))))
+css/css-conditional/container-queries/query-evaluation.html	((width) and (unknown) and (width))
+css/css-conditional/container-queries/query-evaluation.html	((width) and (width) and (height))
+css/css-conditional/container-queries/query-evaluation.html	((width) and (width) and (unknown))
+css/css-conditional/container-queries/query-evaluation.html	((width) and (width) and (width))
+css/css-conditional/container-queries/query-evaluation.html	((width) and (width))
+css/css-conditional/container-queries/query-evaluation.html	((width) or (height) or (width))
+css/css-conditional/container-queries/query-evaluation.html	((width) or (width) or (height))
+css/css-conditional/container-queries/query-evaluation.html	((width) or (width) or (width))
+css/css-conditional/container-queries/query-evaluation.html	((width) or (width))
+css/css-conditional/container-queries/query-evaluation.html	((width))
+css/css-conditional/container-queries/query-evaluation.html	(height)
+css/css-conditional/container-queries/query-evaluation.html	(not ((width) and (height)))
+css/css-conditional/container-queries/query-evaluation.html	(not ((width) and (width)))
+css/css-conditional/container-queries/query-evaluation.html	(not (height))
+css/css-conditional/container-queries/query-evaluation.html	(not (unknown))
+css/css-conditional/container-queries/query-evaluation.html	(not (width))
+css/css-conditional/container-queries/query-evaluation.html	(not unknown(width))
+css/css-conditional/container-queries/query-evaluation.html	(unknown)
+css/css-conditional/container-queries/query-evaluation.html	(width)
+css/css-conditional/container-queries/query-evaluation.html	unknown(width)
+css/css-conditional/container-queries/reattach-container-with-dirty-child.html	Container query changed and inner.style applied
+css/css-conditional/container-queries/reattach-container-with-dirty-child.html	Initially wider than 200px
+css/css-conditional/container-queries/scroll-state/at-container-scrollable-parsing.html	Query condition should be valid but unknown: scroll-state(scrollable: auto)
+css/css-conditional/container-queries/scroll-state/at-container-scrollable-parsing.html	Query condition should be valid but unknown: scroll-state(scrollable: true)
+css/css-conditional/container-queries/scroll-state/at-container-scrollable-parsing.html	Query condition should be valid but unknown: scroll-state(scrollable:)
+css/css-conditional/container-queries/scroll-state/at-container-scrollable-parsing.html	Query condition should be valid but unknown: scroll-state(style(scrollable: left))
+css/css-conditional/container-queries/scroll-state/at-container-scrollable-parsing.html	Query condition should be valid but unknown: style(scroll-state(scrollable: left))
+css/css-conditional/container-queries/scroll-state/at-container-scrollable-serialization.html	Not a scroll-state function with space before '('
+css/css-conditional/container-queries/scroll-state/at-container-scrolled-parsing.html	Query condition should be valid but unknown: scroll-state(scrolled: auto)
+css/css-conditional/container-queries/scroll-state/at-container-scrolled-parsing.html	Query condition should be valid but unknown: scroll-state(scrolled: true)
+css/css-conditional/container-queries/scroll-state/at-container-scrolled-parsing.html	Query condition should be valid but unknown: scroll-state(scrolled:)
+css/css-conditional/container-queries/scroll-state/at-container-scrolled-parsing.html	Query condition should be valid but unknown: scroll-state(style(scrolled: left))
+css/css-conditional/container-queries/scroll-state/at-container-scrolled-parsing.html	Query condition should be valid but unknown: style(scroll-state(scrolled: left))
+css/css-conditional/container-queries/scroll-state/at-container-scrolled-serialization.html	Not a scroll-state function with space before '('
+css/css-conditional/container-queries/scroll-state/at-container-snapped-parsing.html	Query condition should be valid but unknown: scroll-state(snapped: auto)
+css/css-conditional/container-queries/scroll-state/at-container-snapped-parsing.html	Query condition should be valid but unknown: scroll-state(snapped: true)
+css/css-conditional/container-queries/scroll-state/at-container-snapped-parsing.html	Query condition should be valid but unknown: scroll-state(snapped:)
+css/css-conditional/container-queries/scroll-state/at-container-snapped-parsing.html	Query condition should be valid but unknown: scroll-state(style(snapped: inline))
+css/css-conditional/container-queries/scroll-state/at-container-snapped-parsing.html	Query condition should be valid but unknown: style(scroll-state(snapped: inline))
+css/css-conditional/container-queries/scroll-state/at-container-snapped-serialization.html	Not a scroll-state function with space before '('
+css/css-conditional/container-queries/scroll-state/at-container-stuck-parsing.html	Query condition should be valid but unknown: scroll-state(--foo)
+css/css-conditional/container-queries/scroll-state/at-container-stuck-parsing.html	Query condition should be valid but unknown: scroll-state(stuck: auto)
+css/css-conditional/container-queries/scroll-state/at-container-stuck-parsing.html	Query condition should be valid but unknown: scroll-state(stuck: true)
+css/css-conditional/container-queries/scroll-state/at-container-stuck-parsing.html	Query condition should be valid but unknown: scroll-state(stuck:)
+css/css-conditional/container-queries/scroll-state/at-container-stuck-parsing.html	Query condition should be valid but unknown: scroll-state(style(stuck: top))
+css/css-conditional/container-queries/scroll-state/at-container-stuck-parsing.html	Query condition should be valid but unknown: style(scroll-state(stuck: top))
+css/css-conditional/container-queries/scroll-state/at-container-stuck-serialization.html	Not a scroll-state function with space before '('
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-computed.html	Property container-type value 'inline-size scroll-state'
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-computed.html	Property container-type value 'scroll-state size'
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-computed.html	Property container-type value 'scroll-state'
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-containment.html	container-type:scroll-state does not apply size containment
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-containment.html	container-type:scroll-state does not establish a formatting context
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-parsing.html	e.style['container-type'] = "scroll-state" should set the property value
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-parsing.html	e.style['container-type'] = "size scroll-state" should set the property value
+css/css-conditional/container-queries/scroll-state/scroll-state-query-with-var.html	Matching --match-registered-number
+css/css-conditional/container-queries/scroll-state/scroll-state-query-with-var.html	Matching --match-unknown
+css/css-conditional/container-queries/scroll-state/scroll-state-query-with-var.html	Matching --match-unregistered-number
+css/css-conditional/container-queries/scroll-state/scroll-state-scrollable-body-002.html	Check that scroll-state(scrollable) does not match for body after scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-scrollable-body-002.html	Check that scroll-state(scrollable) does not match for body before scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-scrollable-layout-change-002.html	Check scroll-state(scrollable) not matching after layout change no longer causing vertical overflow
+css/css-conditional/container-queries/scroll-state/scroll-state-scrollable-pseudo.html	::before/::after initially not matching
+css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-mouse-drag-scroll.html	Horizontal scrollbar drag scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-mouse-drag-scroll.html	Vertical scrollbar drag scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-scrollbar-button-clicks.html	Scrollbar button clicks scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-scrollbar-track-clicks.html	Scrollbar track click scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-snapped-layout-change.html	Check scroll-state(snapped) initially not matching
+css/css-conditional/container-queries/scroll-state/scroll-state-snapped-pseudo.html	Initially, snapped query does not match and ::before/::after do not apply
+css/css-conditional/container-queries/scroll-state/scroll-state-stuck-layout-change.html	@container: scroll-state(stuck) layout change
+css/css-conditional/container-queries/scroll-state/scroll-state-stuck-pseudo.html	Initially, stuck query does not match and ::before/::after do not apply
+css/css-conditional/container-queries/scroll-state/scroll-state-target-query-change.html	Initially snapped to #snapped, but scroll-state() is not queried
+css/css-conditional/container-queries/sibling-layout-dependency.html	Sibling style mutation
+css/css-conditional/container-queries/size-container-auto-height.html	auto height size container matches zero height query
+css/css-conditional/container-queries/size-container-no-principal-box.html	(min-width: 0) can match a container with a principal box
+css/css-conditional/container-queries/size-container-no-principal-box.html	(min-width: 0) does not match a container without a principal box (display:contents)
+css/css-conditional/container-queries/size-container-no-principal-box.html	(min-width: 0) does not match a container without a principal box (display:none)
+css/css-conditional/container-queries/size-container-no-principal-box.html	not (max-width: 0) can match a container with a principal box
+css/css-conditional/container-queries/size-container-no-principal-box.html	not (max-width: 0) does not match a container without a principal box (display:contents)
+css/css-conditional/container-queries/size-container-no-principal-box.html	not (max-width: 0) does not match a container without a principal box (display:none)
+css/css-conditional/container-queries/size-container-writing-mode-change.html	Initial horizontal writing-mode
+css/css-conditional/container-queries/size-container-writing-mode-change.html	Vertical writing-mode changes logical query evaluation
+css/css-conditional/container-queries/size-feature-evaluation.html	(aspect-ratio: 1/2) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(aspect-ratio: 1/2) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(aspect-ratio: 2/1) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(aspect-ratio: 2/1) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(block-size < 100px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(block-size < 200px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(block-size >= 100px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(block-size >= 200px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(height < 200px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(height < 200px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(height >= 200px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(height >= 200px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(inline-size < 100px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(inline-size < 200px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(inline-size >= 100px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(inline-size >= 200px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-block-size: 100px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-block-size: 199px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-block-size: 200px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-block-size: 99px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-height: 199px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-height: 199px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-height: 200px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-height: 200px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-inline-size: 100px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-inline-size: 199px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-inline-size: 200px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-inline-size: 99px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-width: 100px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-width: 100px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-width: 99px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(max-width: 99px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-block-size: 100px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-block-size: 101px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-block-size: 200px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-block-size: 201px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-height: 200px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-height: 200px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-height: 201px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-height: 201px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-inline-size: 100px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-inline-size: 101px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-inline-size: 200px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-inline-size: 201px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-width: 100px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-width: 100px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-width: 101px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(min-width: 101px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(orientation: landscape) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(orientation: landscape) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(orientation: portrait) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(orientation: portrait) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(width < 100px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(width < 100px) (.vertical)
+css/css-conditional/container-queries/size-feature-evaluation.html	(width >= 100px) (.horizontal)
+css/css-conditional/container-queries/size-feature-evaluation.html	(width >= 100px) (.vertical)
+css/css-conditional/container-queries/size-query-with-var.html	Matching --match-registered-keyword
+css/css-conditional/container-queries/size-query-with-var.html	Matching --match-registered-number
+css/css-conditional/container-queries/size-query-with-var.html	Matching --match-unknown
+css/css-conditional/container-queries/size-query-with-var.html	Matching --match-unregistered-keyword
+css/css-conditional/container-queries/size-query-with-var.html	Matching --match-unregistered-number
+css/css-conditional/container-queries/size-query-with-var.html	Matching --match-zero
+css/css-conditional/container-queries/style-change-in-container.html	Basic test for container query evaluation stability
 css/css-conditional/container-queries/style-query-custom-attr-change-named-container.html	Initially, container does not match. Target is red.
 css/css-conditional/container-queries/style-query-custom-attr-change.html	Initially, container does not match. Target is red.
+css/css-conditional/container-queries/style-query-document-element.html	style query should evaluate to true
 css/css-conditional/container-queries/style-query-registered-custom-em-change.html	Initially, 1em (16px) + 10px evaluates to 26px. Target does not match.
 css/css-conditional/container-queries/style-query-registered-custom-rem-change.html	Initially, 1rem * 10 evaluates to 160px
+css/css-conditional/container-queries/style-query-with-container-name-custom-change.html	Container rule matches and inner changes colour
 css/css-conditional/container-queries/style-query-with-container-name-custom-change.html	Container rule stops matching and inner changes colour back
 css/css-conditional/container-queries/style-query-with-container-name-custom-change.html	Initially container rule does not match.
 css/css-conditional/container-queries/style-range-dynamic.html	Initial state: none of the style queries match
+css/css-conditional/container-queries/svg-root-size-container.html	div in foreignObject querying SVG root size container
+css/css-conditional/container-queries/top-layer-dialog-container.html	#dialog initially sized by #containing-block
+css/css-conditional/container-queries/top-layer-dialog.html	#container changed to 200px
+css/css-conditional/container-queries/top-layer-dialog.html	#container initially wider than 200px
+css/css-conditional/container-queries/top-layer-dialog.html	Container changes width while dialog is in top layer
+css/css-conditional/container-queries/top-layer-dialog.html	Modal dialog still has parent as query container while in top layer
+css/css-conditional/container-queries/top-layer-nested-dialog.html	@container queries start matching
+css/css-conditional/container-queries/top-layer-nested-dialog.html	Dialogs initially not matching for container queries
+css/css-conditional/container-queries/top-layer-nested-dialog.html	Dialogs still not matching after showModal
+css/css-conditional/container-queries/transition-scrollbars.html	Scrollbars do not cause a transition of background-color
+css/css-conditional/container-queries/transition-style-change-event-002.html	#inner color change to red triggers a step transition starting at green
+css/css-conditional/container-queries/transition-style-change-event.html	Container Queries - Style Change Event for transitions
+css/css-conditional/container-queries/unsupported-axis.html	((height > 0px) or (orientation: landscape))
+css/css-conditional/container-queries/unsupported-axis.html	((height > 0px) or (orientation: landscape)), with contain:size
+css/css-conditional/container-queries/unsupported-axis.html	((height > 0px) or (width > 0px))
+css/css-conditional/container-queries/unsupported-axis.html	((orientation: landscape) or (width > 0px))
+css/css-conditional/container-queries/unsupported-axis.html	((width > 0px) or (height > 0px))
+css/css-conditional/container-queries/unsupported-axis.html	((width > 0px) or (orientation: landscape))
+css/css-conditional/container-queries/unsupported-axis.html	(block-size > 0px)
+css/css-conditional/container-queries/unsupported-axis.html	(block-size > 0px), with writing-mode:vertical-rl
+css/css-conditional/container-queries/unsupported-axis.html	(height > 0px)
+css/css-conditional/container-queries/unsupported-axis.html	(inline-size > 0px)
+css/css-conditional/container-queries/unsupported-axis.html	(width > 0px)
+css/css-conditional/container-queries/unsupported-axis.html	not (block-size < 0px)
+css/css-conditional/container-queries/unsupported-axis.html	not (height < 0px)
+css/css-conditional/container-queries/unsupported-axis.html	not (orientation)
+css/css-conditional/container-queries/unsupported-axis.html	not (width < 0px)
+css/css-conditional/container-queries/viewport-units-dynamic.html	CSS Container Queries Test: @container-dependent elements respond to viewport unit changes
+css/css-conditional/container-queries/viewport-units.html	Match width with vh
+css/css-conditional/container-queries/viewport-units.html	Match width with vw
 css/css-conditional/idlharness.html	CSS namespace: operation escape(CSSOMString)
 css/css-conditional/idlharness.html	CSS namespace: operation supports(CSSOMString)
 css/css-conditional/idlharness.html	CSS namespace: operation supports(CSSOMString, CSSOMString)
@@ -40391,6 +41004,7 @@ css/css-nesting/serialize-group-rules-with-decls.html	Empty conditional rule
 css/css-nesting/serialize-group-rules-with-decls.html	Empty style inside conditional
 css/css-nesting/serialize-group-rules-with-decls.html	Empty style rule
 css/css-nesting/serialize-group-rules-with-decls.html	Implicit-like rule in style rule
+css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @container rule
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @layer rule
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @media rule
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @supports rule
@@ -46405,12 +47019,15 @@ css/css-tables/html-to-css-mapping-1.html	HTML -> CSS Mapping is applied correct
 css/css-tables/html-to-css-mapping-2.html	1: HTML -> CSS Mapping for borders is applied correctly on table markup (table left color)
 css/css-tables/html-to-css-mapping-2.html	1: HTML -> CSS Mapping for borders is applied correctly on table markup (table left width)
 css/css-tables/html-to-css-mapping-2.html	3a: HTML -> CSS Mapping for borders is applied correctly on table markup (table left color)
+css/css-tables/html-to-css-mapping-2.html	3a: HTML -> CSS Mapping for borders is applied correctly on table markup (table left style)
 css/css-tables/html-to-css-mapping-2.html	3a: HTML -> CSS Mapping for borders is applied correctly on table markup (table left width)
+css/css-tables/html-to-css-mapping-2.html	3b: HTML -> CSS Mapping for borders is applied correctly on table markup (td top style)
 css/css-tables/html-to-css-mapping-2.html	3b: HTML -> CSS Mapping for borders is applied correctly on table markup (td top width)
+css/css-tables/html-to-css-mapping-2.html	3c: HTML -> CSS Mapping for borders is applied correctly on table markup (td left style)
 css/css-tables/html-to-css-mapping-2.html	3c: HTML -> CSS Mapping for borders is applied correctly on table markup (td left width)
 css/css-tables/html-to-css-mapping-2.html	4: HTML -> CSS Mapping for borders is applied correctly on table markup (table left color)
+css/css-tables/html-to-css-mapping-2.html	4: HTML -> CSS Mapping for borders is applied correctly on table markup (table left style)
 css/css-tables/html-to-css-mapping-2.html	4: HTML -> CSS Mapping for borders is applied correctly on table markup (table left width)
-css/css-tables/html-to-css-mapping-2.html	4: HTML -> CSS Mapping for borders is applied correctly on table markup (td left style)
 css/css-tables/html-to-css-mapping-2.html	4: HTML -> CSS Mapping for borders is applied correctly on table markup (td left width)
 css/css-tables/html-to-css-mapping-2.html	5b: HTML -> CSS Mapping for borders is applied correctly on table markup (table right color)
 css/css-tables/html-to-css-mapping-2.html	5b: HTML -> CSS Mapping for borders is applied correctly on table markup (table right style)
@@ -55289,6 +55906,7 @@ css/css-ui/interactivity-inert-modal-dialog-ua.html	UA [inert] rule wins over UA
 css/css-ui/interactivity-inert-modal-dialog-ua.html	UA dialog:modal interactivity rule
 css/css-ui/outline-017.html	outline-offset is animated as a length
 css/css-ui/outline-017.html	outline-width is animated as a length
+css/css-ui/outline-018.html	outline-style is animated as a discrete type
 css/css-ui/outline-width-rounding.tentative.html	0px
 css/css-ui/outline-width-rounding.tentative.html	1px
 css/css-ui/outline-width-rounding.tentative.html	2px
@@ -55415,7 +56033,14 @@ css/css-ui/parsing/outline-offset-valid.html	e.style['outline-offset'] = "2em" s
 css/css-ui/parsing/outline-offset-valid.html	e.style['outline-offset'] = "calc(3rem + 4vw)" should set the property value
 css/css-ui/parsing/outline-offset-valid.html	e.style['outline-offset'] = "inset" should set the property value
 css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'auto'
+css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'dashed'
+css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'dotted'
+css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'double'
+css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'groove'
+css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'inset'
 css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'none'
+css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'outset'
+css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'ridge'
 css/css-ui/parsing/outline-style-computed.html	Property outline-style value 'solid'
 css/css-ui/parsing/outline-style-valid.html	e.style['outline-style'] = "auto" should set the property value
 css/css-ui/parsing/outline-style-valid.html	e.style['outline-style'] = "dashed" should set the property value
@@ -63271,6 +63896,7 @@ custom-elements/state/state-css-selector.html	style is invalided on clear()
 custom-elements/state/state-pseudo-class.html	:state() parsing failures
 custom-elements/state/state-pseudo-class.html	:state() parsing passes
 custom-elements/state/state-pseudo-class.html	:state(foo) and ::part()
+custom-elements/state/state-pseudo-class.html	:state(foo) and :host()
 custom-elements/state/state-pseudo-class.html	:state(foo) and other pseudo classes
 custom-elements/state/state-pseudo-class.html	:state(foo) in simple cases
 custom-elements/state/state-pseudo-class.html	deprecated :--state parsing failures
@@ -284944,6 +285570,7 @@ html/semantics/forms/the-select-element/select-option-display-inherit.tentative.
 html/semantics/forms/the-select-element/select-remove.html	Element#remove() should work on select elements.
 html/semantics/forms/the-select-element/select-remove.html	remove() should work on select elements.
 html/semantics/forms/the-select-element/select-remove.html	select.remove(n) should work
+html/semantics/forms/the-select-element/select-required-attribute.tentative.html	Test required attribute
 html/semantics/forms/the-select-element/select-selectedOptions.html	.selectedOptions with no selected option
 html/semantics/forms/the-select-element/select-selectedOptions.html	.selectedOptions with one selected option
 html/semantics/forms/the-select-element/select-setcustomvalidity.html	select setCustomValidity is correct
@@ -341151,6 +341778,7 @@ web-animations/animation-model/animation-types/accumulation-per-property-001.htm
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-bottom-color supports animating as color of rgb() with overflowed  from and to values
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-bottom-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-bottom-style (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-bottom-style: "dotted" onto "solid"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-bottom-style: "solid" onto "dotted"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-bottom-width (type: length) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-bottom-width: length
@@ -341166,6 +341794,7 @@ web-animations/animation-model/animation-types/accumulation-per-property-001.htm
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-left-color supports animating as color of rgb() with overflowed  from and to values
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-left-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-left-style (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-left-style: "dotted" onto "solid"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-left-style: "solid" onto "dotted"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-left-width (type: length) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-left-width: length
@@ -341178,6 +341807,7 @@ web-animations/animation-model/animation-types/accumulation-per-property-001.htm
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-right-color supports animating as color of rgb() with overflowed  from and to values
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-right-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-right-style (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-right-style: "dotted" onto "solid"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-right-style: "solid" onto "dotted"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-right-width (type: length) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-right-width: length
@@ -341191,6 +341821,7 @@ web-animations/animation-model/animation-types/accumulation-per-property-001.htm
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-top-color supports animating as color of rgb() with overflowed  from and to values
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-top-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-top-style (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-top-style: "dotted" onto "solid"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-top-style: "solid" onto "dotted"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-top-width (type: length) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	border-top-width: length
@@ -341406,6 +342037,7 @@ web-animations/animation-model/animation-types/accumulation-per-property-002.htm
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	outline-offset: length
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	outline-offset: length of rem
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	outline-style (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	outline-style: "dotted" onto "none"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	outline-style: "none" onto "dotted"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	outline-width (type: length) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	outline-width: length
@@ -341559,6 +342191,7 @@ web-animations/animation-model/animation-types/addition-per-property-001.html	bo
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-bottom-color supports animating as color of rgb() with overflowed  from and to values
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-bottom-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-bottom-style (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-001.html	border-bottom-style: "dotted" onto "solid"
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-bottom-style: "solid" onto "dotted"
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-bottom-width (type: length) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-bottom-width: length
@@ -341574,6 +342207,7 @@ web-animations/animation-model/animation-types/addition-per-property-001.html	bo
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-left-color supports animating as color of rgb() with overflowed  from and to values
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-left-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-left-style (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-001.html	border-left-style: "dotted" onto "solid"
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-left-style: "solid" onto "dotted"
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-left-width (type: length) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-left-width: length
@@ -341586,6 +342220,7 @@ web-animations/animation-model/animation-types/addition-per-property-001.html	bo
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-right-color supports animating as color of rgb() with overflowed  from and to values
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-right-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-right-style (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-001.html	border-right-style: "dotted" onto "solid"
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-right-style: "solid" onto "dotted"
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-right-width (type: length) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-right-width: length
@@ -341599,6 +342234,7 @@ web-animations/animation-model/animation-types/addition-per-property-001.html	bo
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-top-color supports animating as color of rgb() with overflowed  from and to values
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-top-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-top-style (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-001.html	border-top-style: "dotted" onto "solid"
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-top-style: "solid" onto "dotted"
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-top-width (type: length) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-001.html	border-top-width: length
@@ -341813,6 +342449,7 @@ web-animations/animation-model/animation-types/addition-per-property-002.html	ou
 web-animations/animation-model/animation-types/addition-per-property-002.html	outline-offset: length
 web-animations/animation-model/animation-types/addition-per-property-002.html	outline-offset: length of rem
 web-animations/animation-model/animation-types/addition-per-property-002.html	outline-style (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	outline-style: "dotted" onto "none"
 web-animations/animation-model/animation-types/addition-per-property-002.html	outline-style: "none" onto "dotted"
 web-animations/animation-model/animation-types/addition-per-property-002.html	outline-width (type: length) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-002.html	outline-width: length
@@ -341986,6 +342623,9 @@ web-animations/animation-model/animation-types/interpolation-per-property-001.ht
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-color supports animating as color of rgb()
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-style (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-style uses discrete animation when animating between "dotted" and "solid" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-style uses discrete animation when animating between "dotted" and "solid" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-style uses discrete animation when animating between "dotted" and "solid" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-width (type: length) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-width supports animating as a length
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-bottom-width supports animating as a length of rem
@@ -342001,6 +342641,9 @@ web-animations/animation-model/animation-types/interpolation-per-property-001.ht
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-color supports animating as color of rgb()
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-style (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-style uses discrete animation when animating between "dotted" and "solid" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-style uses discrete animation when animating between "dotted" and "solid" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-style uses discrete animation when animating between "dotted" and "solid" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-width (type: length) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-width supports animating as a length
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-left-width supports animating as a length of rem
@@ -342012,6 +342655,9 @@ web-animations/animation-model/animation-types/interpolation-per-property-001.ht
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-color supports animating as color of rgb()
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-style (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-style uses discrete animation when animating between "dotted" and "solid" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-style uses discrete animation when animating between "dotted" and "solid" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-style uses discrete animation when animating between "dotted" and "solid" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-width (type: length) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-width supports animating as a length
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-right-width supports animating as a length of rem
@@ -342024,6 +342670,9 @@ web-animations/animation-model/animation-types/interpolation-per-property-001.ht
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-color supports animating as color of rgb()
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-style (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-style uses discrete animation when animating between "dotted" and "solid" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-style uses discrete animation when animating between "dotted" and "solid" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-style uses discrete animation when animating between "dotted" and "solid" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-width (type: length) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-width supports animating as a length
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	border-top-width supports animating as a length of rem
@@ -342279,6 +342928,9 @@ web-animations/animation-model/animation-types/interpolation-per-property-002.ht
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-offset supports animating as a length
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-offset supports animating as a length of rem
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-style (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-style uses discrete animation when animating between "none" and "dotted" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-style uses discrete animation when animating between "none" and "dotted" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-style uses discrete animation when animating between "none" and "dotted" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-width (type: length) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-width supports animating as a length
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	outline-width supports animating as a length of rem
