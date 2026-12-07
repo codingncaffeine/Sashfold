@@ -1998,6 +1998,10 @@ std::optional<LogicalMap> logical_mapping(std::string_view name, bool rtl, Writi
         return LogicalMap { { "max-" + across } };
     if (name == "max-block-size")
         return LogicalMap { { "max-" + along } };
+    if (name == "contain-intrinsic-inline-size")
+        return LogicalMap { { "contain-intrinsic-" + across } };
+    if (name == "contain-intrinsic-block-size")
+        return LogicalMap { { "contain-intrinsic-" + along } };
     return std::nullopt;
 }
 
@@ -5685,6 +5689,15 @@ struct Resolver {
             { "isolation", false, [](S& to, S const& from) { to.isolate = from.isolate; }, 0 },
             { "perspective", false, [](S& to, S const& from) { to.perspective = from.perspective; }, 0 },
             { "contain", false, [](S& to, S const& from) { to.contain = from.contain; }, 0 },
+            { "content-visibility", false, [](S& to, S const& from) { to.content_visibility = from.content_visibility; }, 0 },
+            { "contain-intrinsic-width", false, [](S& to, S const& from) { to.contain_intrinsic_width = from.contain_intrinsic_width; }, 0 },
+            { "contain-intrinsic-height", false, [](S& to, S const& from) { to.contain_intrinsic_height = from.contain_intrinsic_height; }, 0 },
+            { "contain-intrinsic-size", false,
+                [](S& to, S const& from) {
+                    to.contain_intrinsic_width = from.contain_intrinsic_width;
+                    to.contain_intrinsic_height = from.contain_intrinsic_height;
+                },
+                0 },
             { "container-type", false, [](S& to, S const& from) { to.container_type = from.container_type; }, 0 },
             { "container-name", false, [](S& to, S const& from) { to.container_names = from.container_names; }, 0 },
             { "container", false,
@@ -6161,7 +6174,7 @@ struct Resolver {
                     || property.name == "border-color" || property.name == "border-radius"
                     || property.name == "inset"
                     || property.name == "flex-flow" || property.name == "flex" || property.name == "gap"
-                    || property.name == "container"
+                    || property.name == "container" || property.name == "contain-intrinsic-size"
                     || property.name == "grid-gap" || property.name == "grid-row-gap"
                     || property.name == "grid-column-gap" || property.name == "place-items"
                     || property.name == "place-self" || property.name == "place-content"
@@ -8008,6 +8021,55 @@ struct Resolver {
             if (bits == 0 || (bits & (ComputedStyle::contain_size | ComputedStyle::contain_inline_size)) == (ComputedStyle::contain_size | ComputedStyle::contain_inline_size))
                 return;
             style.contain = bits;
+            return;
+        }
+        if (name == "content-visibility") {
+            using V = ComputedStyle::ContentVisibility;
+            if (values.size() != 1)
+                return;
+            if (is_ident(values[0], "visible"))
+                style.content_visibility = V::Visible;
+            else if (is_ident(values[0], "auto"))
+                style.content_visibility = V::Auto;
+            else if (is_ident(values[0], "hidden"))
+                style.content_visibility = V::Hidden;
+            return;
+        }
+        if (name == "contain-intrinsic-width" || name == "contain-intrinsic-height" || name == "contain-intrinsic-size") {
+            // none | <length [0,∞]> | auto [ none | <length [0,∞]> ]
+            // (css-sizing-4 §6.1); the shorthand takes one for both axes or
+            // the width's and then the height's.
+            using Intrinsic = ComputedStyle::ContainIntrinsic;
+            std::vector<Intrinsic> sizes;
+            std::size_t i = 0;
+            while (i < values.size()) {
+                Intrinsic size;
+                if (is_ident(values[i], "auto")) {
+                    size.automatic = true;
+                    if (++i == values.size())
+                        return;
+                }
+                if (is_ident(values[i], "none")) {
+                    ++i;
+                } else {
+                    std::optional<LengthPercent> const length = parse_length_percent(*values[i], context, false, false);
+                    if (!length || length->kind != LengthPercent::Kind::Px || length->value < 0)
+                        return;
+                    size.length = length->value;
+                    ++i;
+                }
+                sizes.push_back(size);
+            }
+            if (sizes.empty() || sizes.size() > (name == "contain-intrinsic-size" ? 2u : 1u))
+                return;
+            if (name == "contain-intrinsic-width")
+                style.contain_intrinsic_width = sizes[0];
+            else if (name == "contain-intrinsic-height")
+                style.contain_intrinsic_height = sizes[0];
+            else {
+                style.contain_intrinsic_width = sizes[0];
+                style.contain_intrinsic_height = sizes.size() > 1 ? sizes[1] : sizes[0];
+            }
             return;
         }
         if (name == "container-type" || name == "container-name" || name == "container") {
@@ -12101,7 +12163,7 @@ ComputedStyle const& perturbed_style_baseline()
                  // Every keyword property off its initial value too, so that
                  // a value naming the initial one (object-fit: fill) is seen
                  // to be taken.
-                 "container-name: perturbed; container-type: size; "
+                 "container-name: perturbed; container-type: size; contain-intrinsic-size: 7px 9px; content-visibility: auto; "
                  "object-fit: cover; object-position: 10% 20%; hyphens: auto; text-align-last: center; "
                  "text-justify: inter-word; table-layout: fixed; border-collapse: collapse; caption-side: bottom; "
                  "empty-cells: hide; list-style-position: inside; flex-wrap: wrap; align-self: center; "

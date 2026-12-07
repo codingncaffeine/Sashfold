@@ -537,6 +537,12 @@ void Document::adopt(Node& node)
                 internals_aria[element] = std::move(found->second);
                 old.internals_aria.erase(found);
             }
+            // A remembered size is kept by the document the element is in.
+            std::erase(old.remembering, element);
+            std::erase_if(old.remembered_candidates,
+                [element](RememberedCandidate const& candidate) { return candidate.element == element; });
+            if (element->last_remembered_size)
+                remembering.push_back(element);
         }
     }
     // An element reference only ever names an element of its own document:

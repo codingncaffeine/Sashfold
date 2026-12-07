@@ -410,8 +410,11 @@ public:
     // the pending tasks, every animation's finished state, the replaced
     // ones removed, and every target whose value may have moved marked
     // for a restyle. Then the host checkpoints and dispatches the events.
-    // Whether it marked any box.
-    bool update(double frame_time);
+    // Whether it marked any box. `skipped` says whether an element is in
+    // skipped contents (css-contain-2 §4.1: under content-visibility:
+    // hidden): a CSS animation or transition owned by one is not settled
+    // and sends no events until its element shows again.
+    bool update(double frame_time, std::function<bool(dom::Element const&)> const& skipped = {});
     // Whether another frame is owed: something plays, waits to start, or
     // has events to send.
     bool wants_frame() const;
@@ -489,6 +492,9 @@ private:
     void end_removed_css();
     mutable std::unordered_map<dom::Element const*, unsigned> m_targets;
     mutable bool m_targets_stale = true;
+    // Whether the last update held back a CSS animation in skipped contents
+    // that has finished without saying so: frames go on until it can.
+    bool m_holding_finish = false;
     void index_targets() const;
     template<typename Visit>
     void for_each_effect(Visit&& visit) const;

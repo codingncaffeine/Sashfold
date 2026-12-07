@@ -1635,6 +1635,27 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         }
         return out;
     }
+    if (name == "content-visibility") {
+        using V = css::ComputedStyle::ContentVisibility;
+        return style.content_visibility == V::Hidden ? "hidden" : style.content_visibility == V::Auto ? "auto" : "visible";
+    }
+    if (name.starts_with("contain-intrinsic-")) {
+        auto const text = [](css::ComputedStyle::ContainIntrinsic const& size) {
+            std::string const length = size.length ? px(*size.length) : "none";
+            return size.automatic ? "auto " + length : length;
+        };
+        bool const vertical = css::is_vertical(style.writing_mode);
+        std::string_view const axis = std::string_view(name).substr(18);
+        if (axis == "width" || (axis == "inline-size" && !vertical) || (axis == "block-size" && vertical))
+            return text(style.contain_intrinsic_width);
+        if (axis == "height" || (axis == "block-size" && !vertical) || (axis == "inline-size" && vertical))
+            return text(style.contain_intrinsic_height);
+        if (axis == "size") {
+            std::string const width = text(style.contain_intrinsic_width);
+            std::string const height = text(style.contain_intrinsic_height);
+            return width == height ? width : width + " " + height;
+        }
+    }
     if (name == "container-type" || name == "container-name" || name == "container") {
         using S = css::ComputedStyle;
         std::string type;
@@ -1806,7 +1827,7 @@ constexpr std::string_view computed_longhands[] = { "align-content", "align-item
     "border-bottom-color", "border-bottom-left-radius", "border-bottom-right-radius", "border-bottom-style", "border-bottom-width",
     "border-collapse", "border-left-color", "border-left-style", "border-left-width", "border-right-color", "border-right-style",
     "border-right-width", "border-spacing", "border-top-color", "border-top-left-radius", "border-top-right-radius",
-    "border-top-style", "border-top-width", "bottom", "box-shadow", "box-sizing", "clear", "clip", "clip-path", "color", "column-gap", "contain", "container-name", "container-type", "content",
+    "border-top-style", "border-top-width", "bottom", "box-shadow", "box-sizing", "clear", "clip", "clip-path", "color", "column-gap", "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size", "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",
     "cursor", "direction", "display", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap", "float",
     "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size", "font-stretch", "font-style", "font-synthesis-position",
     "font-synthesis-small-caps", "font-synthesis-style", "font-synthesis-weight", "font-variant-alternates",

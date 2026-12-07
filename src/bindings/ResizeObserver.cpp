@@ -289,6 +289,37 @@ std::optional<std::size_t> deliver_round(Realm::Internals& in, std::size_t shall
 
 }
 
+void update_remembered_sizes(Realm::Internals& in)
+{
+    dom::Document& document = *in.document;
+    if (document.remembered_candidates.empty() && document.remembering.empty())
+        return;
+    auto& state = in.resize_observation;
+    double const now = in.now();
+    bool const new_frame = in.agent.last_rendering_update != state.remembered_frame;
+    if (!new_frame && now - state.remembered_at < 250)
+        return;
+    state.remembered_frame = in.agent.last_rendering_update;
+    state.remembered_at = now;
+    // One that left the document forgets what it remembered.
+    std::erase_if(document.remembering, [&document](dom::Element const* element) {
+        if (!element->last_remembered_size)
+            return true;
+        if (element->is_connected() && &element->document() == &document)
+            return false;
+        element->last_remembered_size.reset();
+        return true;
+    });
+    for (dom::Document::RememberedCandidate const& candidate : document.remembered_candidates) {
+        dom::Element const* const element = candidate.element;
+        if (!element->is_connected() || &element->document() != &document)
+            continue;
+        if (!element->last_remembered_size)
+            document.remembering.push_back(element);
+        element->last_remembered_size = candidate.size;
+    }
+}
+
 bool update_resize_observations(Realm::Internals& in)
 {
     auto& state = in.resize_observation;

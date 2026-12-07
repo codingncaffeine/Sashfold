@@ -1412,7 +1412,22 @@ bool run_rendering_update(Realm::Internals& page, double now)
             continue;
         {
             Realm::Internals::Entry const entry(*owner);
-            if (animations->update(now - owner->time_origin))
+            // Skipped contents: an element under one whose content
+            // visibility is hidden, in the flat tree.
+            auto const skipped = [owner](dom::Element const& element) {
+                if (!owner->hooks.computed_style)
+                    return false;
+                for (dom::Node* node = dom::flat_parent(element); node; node = dom::flat_parent(*node)) {
+                    if (!node->is_element())
+                        continue;
+                    css::ComputedStyle const* const style
+                        = owner->hooks.computed_style(static_cast<dom::Element const&>(*node));
+                    if (style && style->content_visibility == css::ComputedStyle::ContentVisibility::Hidden)
+                        return true;
+                }
+                return false;
+            };
+            if (animations->update(now - owner->time_origin, skipped))
                 ++owner->mutations;
         }
         if (agent.interpreter.terminated())

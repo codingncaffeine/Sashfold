@@ -90,6 +90,11 @@ struct Fragment {
     float width = 0;
     float height = 0;
     std::vector<Fragment> children;
+    // What content-visibility: hidden skipped (css-contain-2 §4.1): laid
+    // out for the scripts that measure it, as the shipping engines do on
+    // demand, and never painted, hit or read out — nothing but the
+    // measuring looks here.
+    std::vector<Fragment> skipped;
     std::vector<TextRun> runs; // line content held by this fragment
 
     // A replaced element's picture, drawn scaled into this box; a null

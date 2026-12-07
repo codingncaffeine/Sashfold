@@ -22,6 +22,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace sashfold::layout {
@@ -625,6 +626,49 @@ float clamp_width(ComputedStyle const& style, float width, float containing_widt
     if (applies(style.min_width))
         width = std::max(width, bound(style.min_width));
     return std::max(0.0f, width);
+}
+
+// The size contain-intrinsic-size gives a box on an axis: under `auto`, the
+// element's last remembered size there when it has one (css-sizing-4
+// §6.3; remembered in its writing mode's axes), else the length written;
+// nullopt when it gives none.
+// Which axis is the box's inline one: across in its own writing mode,
+// read in the frame it is laid out in — a vertical subtree is laid out
+// turned, its inline axis as the frame's width.
+bool inline_is_width(ComputedStyle const& style, bool vertical_frame)
+{
+    return css::is_vertical(style.writing_mode) == vertical_frame;
+}
+
+std::optional<float> intrinsic_given(ComputedStyle const& style, dom::Element const* element, bool width_axis,
+    bool vertical_frame = false)
+{
+    ComputedStyle::ContainIntrinsic const& intrinsic = width_axis ? style.contain_intrinsic_width : style.contain_intrinsic_height;
+    if (intrinsic.automatic && element && element->last_remembered_size) {
+        bool const inline_axis = width_axis == inline_is_width(style, vertical_frame);
+        return inline_axis ? element->last_remembered_size->inline_size : element->last_remembered_size->block_size;
+    }
+    return intrinsic.length;
+}
+
+// Size containment (css-contain-2 §3.2) on an axis: the content size a
+// box under it takes there in place of its content's — its
+// contain-intrinsic size, else nothing at all — or nullopt for a box not
+// contained that way. Size containment holds on both axes, inline-size
+// containment on the inline one; neither touches a table-internal box,
+// and a non-atomic inline box never asks.
+std::optional<float> contained_size(ComputedStyle const& style, dom::Element const* element, bool width_axis,
+    bool vertical_frame)
+{
+    if (css::is_table_internal(style.display) && style.display != css::Display::TableCaption)
+        return std::nullopt;
+    std::uint8_t const contain = style.used_contain();
+    bool const inline_axis = width_axis == inline_is_width(style, vertical_frame);
+    bool const contained = (contain & ComputedStyle::contain_size) != 0
+        || (inline_axis && (contain & ComputedStyle::contain_inline_size) != 0);
+    if (!contained)
+        return std::nullopt;
+    return intrinsic_given(style, element, width_axis, vertical_frame).value_or(0.0f);
 }
 
 // The same for a height: a length always, a percentage only against a
@@ -1451,6 +1495,8 @@ struct Layouter {
         }
         for (Fragment& child : fragment.children)
             shift_fragment(child, dx, dy);
+        for (Fragment& child : fragment.skipped)
+            shift_fragment(child, dx, dy);
     }
 
     // Takes out of a list the entries marked from `first` on, keeping the
@@ -1564,6 +1610,8 @@ struct Layouter {
                 static_cast<double>(box.y) + transforms.perspective_origin_y.resolve(static_cast<double>(box.height)));
         }
         for (Fragment& child : box.children)
+            apply_perspectives(child);
+        for (Fragment& child : box.skipped)
             apply_perspectives(child);
     }
 
@@ -2112,6 +2160,8 @@ struct Layouter {
         }
         for (Fragment& child : box.children)
             settle_sticky(child, passes_on ? cb : inner, port, scrolled);
+        for (Fragment& child : box.skipped)
+            settle_sticky(child, passes_on ? cb : inner, port, scrolled);
     }
 
     // How far a subtree reaches on the page: the far corner of the
@@ -2194,6 +2244,10 @@ struct Layouter {
         // negative margin ends its margin box before its border box, and the
         // padding counts from there.
         Reach in_flow {};
+        // Skipped contents settle their own scrollers for a script that
+        // measures them, and reach nothing: paint containment holds them.
+        for (Fragment& child : box.skipped)
+            static_cast<void>(settle_scroll(child, inner_width));
         for (Fragment& child : box.children) {
             Reach const child_reach = settle_scroll(child, inner_width);
             if (child.fixed)
@@ -2592,6 +2646,17 @@ struct Layouter {
     // The physical style a turned one stands for: what the painter reads,
     // since it draws a `border-top` at the box's top edge whichever way the
     // content inside it runs.
+    // Size containment on a box laid out in this frame, by axis.
+    bool vertical_frame() const { return css::is_vertical(frame_mode); }
+    std::optional<float> contained_width(ComputedStyle const& style, dom::Element const* element) const
+    {
+        return contained_size(style, element, true, vertical_frame());
+    }
+    std::optional<float> contained_height(ComputedStyle const& style, dom::Element const* element) const
+    {
+        return contained_size(style, element, false, vertical_frame());
+    }
+
     ComputedStyle const* physical(ComputedStyle const* style) const
     {
         if (!style)
@@ -2628,6 +2693,8 @@ struct Layouter {
         to.bottom = along(from.left, from.right, false);
         to.width = from.height;
         to.height = from.width;
+        to.contain_intrinsic_width = from.contain_intrinsic_height;
+        to.contain_intrinsic_height = from.contain_intrinsic_width;
         to.min_width = from.min_height;
         to.max_width = from.max_height;
         to.min_height = from.min_width;
@@ -2806,6 +2873,8 @@ struct Layouter {
     void to_page(Fragment& fragment, ToPage const& t) const
     {
         for (Fragment& child : fragment.children)
+            to_page(child, t);
+        for (Fragment& child : fragment.skipped)
             to_page(child, t);
         for (TextRun& run : fragment.runs) {
             float const y = page_y(t, run.x, run.width);
@@ -3691,6 +3760,8 @@ struct Layouter {
         if (centre && used_height > natural_height) {
             float const dy = (used_height - natural_height) / 2.0f;
             for (Fragment& child : fragment.children)
+                shift_fragment(child, 0, dy);
+            for (Fragment& child : fragment.skipped)
                 shift_fragment(child, 0, dy);
             for (TextRun& run : fragment.runs)
                 run.baseline_y += dy;
@@ -6635,6 +6706,21 @@ struct Layouter {
                 bottom_edge_collapses(element, style, containing_width, options), children_base, nullptr,
                 false, options.inside_marker);
         }
+        // content-visibility: hidden (css-contain-2 §4): the contents are
+        // skipped — set aside where only measuring finds them, never to be
+        // painted or hit.
+        if (style.content_visibility == ComputedStyle::ContentVisibility::Hidden) {
+            fragment.skipped = std::move(fragment.children);
+            fragment.children.clear();
+            if (!fragment.runs.empty()) {
+                Fragment lines;
+                lines.x = fragment.x;
+                lines.y = fragment.y;
+                lines.runs = std::move(fragment.runs);
+                fragment.runs.clear();
+                fragment.skipped.push_back(std::move(lines));
+            }
+        }
         if (clamps && line_clamps.back().cut_line != 0 && line_clamps.back().more)
             content_height = cut_clamped_lines(fragment, line_clamps.back(), style, content_x, content_y, content_width,
                 content_height);
@@ -6678,6 +6764,12 @@ struct Layouter {
             if (std::optional<float> const bottom = own_floats.lowest_bottom())
                 used_height = std::max(used_height, *bottom - content_y);
         }
+        // Size containment down (css-contain-2 §3.2): an auto height is the
+        // empty box's, or contain-intrinsic-height; what is inside overflows.
+        // An empty grid's is its tracks', which it sized with no items.
+        if (std::optional<float> const contained = contained_height(style, &element);
+            contained && (!grid || intrinsic_given(style, &element, false, vertical_frame())))
+            used_height = *contained;
         float const natural_height = used_height;
         if (options.content_height) {
             used_height = *options.content_height;
@@ -7591,6 +7683,13 @@ struct Layouter {
 
     Intrinsic content_intrinsic_widths(dom::Element const& element, ComputedStyle const& style) const
     {
+        // Size containment across (css-contain-2 §3.2): the box is sized as
+        // if it held nothing, or what contain-intrinsic-width says. A grid
+        // with nothing in it still has its explicit tracks, which the grid
+        // measures below with its items left out.
+        if (std::optional<float> const contained = contained_width(style, &element);
+            contained && (!is_grid_container(style) || intrinsic_given(style, &element, true, vertical_frame())))
+            return { *contained, *contained };
         if (shows_replaced(element)) {
             PageImage const image = image_for(element);
             std::optional<ReplacedSize> const size
@@ -9320,8 +9419,35 @@ struct Layouter {
         return item.align_self == css::AlignItems::Auto ? container.align_items : item.align_self;
     }
 
+    // The automatic minimum height of an item stretched down its rows
+    // (css-grid-2 §6.6): its content height, when it writes no min-height,
+    // does not clip its overflow, spans a row whose minimum is auto (and
+    // no flexible row, if it spans several), and not only rows of a fixed
+    // maximum, which cap it at the area. Track sizing already makes rows
+    // that tall; a grid sized as if empty (size containment) does not.
+    std::optional<float> automatic_minimum_height(GridItem const& item, std::vector<grid::Track> const& rows) const
+    {
+        if (!item.element || !item.style->min_height.is_auto() || item.style->overflow != css::Overflow::Visible)
+            return std::nullopt;
+        int const start = std::max(0, item.area.row_start);
+        int const end = std::min(static_cast<int>(rows.size()), item.area.row_end);
+        bool auto_minimum = false;
+        bool flexible = false;
+        bool all_fixed_maximum = true;
+        for (int row = start; row < end; ++row) {
+            grid::Track const& track = rows[static_cast<std::size_t>(row)];
+            auto_minimum = auto_minimum || track.min.kind == grid::Breadth::Kind::Auto;
+            flexible = flexible || track.max.kind == grid::Breadth::Kind::Flex;
+            all_fixed_maximum = all_fixed_maximum && track.max.kind == grid::Breadth::Kind::Fixed;
+        }
+        if (!auto_minimum || (end - start > 1 && flexible) || all_fixed_maximum)
+            return std::nullopt;
+        return item.measured_height;
+    }
+
     void place_grid_item(GridItem const& item, float area_x, float area_y, float area_width,
-        float area_height, ComputedStyle const& container, int list_depth, Fragment& parent) const
+        float area_height, ComputedStyle const& container, int list_depth, Fragment& parent,
+        std::optional<float> minimum_height = std::nullopt) const
     {
         FloatContext scratch_floats;
         float const x = area_x + item.x_offset;
@@ -9357,6 +9483,8 @@ struct Layouter {
             // the start (above); stretch written stretches it too.
             content_height = clamp_height(s, std::max(0.0f, area_height - margin_top - margin_bottom - edges),
                 area_height, edges);
+            if (minimum_height && !own_size)
+                content_height = std::max(*content_height, *minimum_height);
             stretched_height = own_size;
         }
         // A picture stretched down its area and not across it is as wide as
@@ -9606,6 +9734,8 @@ struct Layouter {
             row_rooms.push_back(fixed_row_room(item, fixed_rows, row_gap));
         grid::SizingInput column_input;
         column_input.tracks = column_tracks;
+        // Size containment across sized the container as if empty (its
+        // intrinsic widths); its columns are still sized with the items.
         for (std::size_t i = 0; i < items.size(); ++i)
             column_input.items.push_back(column_contribution(items[i], row_rooms[i]));
         column_input.available = content_width;
@@ -9689,7 +9819,7 @@ struct Layouter {
             std::vector<float> sizes;
             grid::TrackPositions positions;
         };
-        auto const size_rows = [&](std::optional<float> height) {
+        auto const size_rows = [&](std::optional<float> height, bool as_empty = false) {
             RowPass pass;
             pass.gap = resolve(style.row_gap, height.value_or(0.0f));
             AxisTracks const axis = explicit_tracks(style.grid_template_rows.get(), areas, false, height,
@@ -9700,7 +9830,8 @@ struct Layouter {
             grid::SizingInput input;
             input.tracks = pass.tracks;
             for (std::size_t i = 0; i < items.size(); ++i)
-                input.items.push_back(row_contribution(items[i], widths[i]));
+                input.items.push_back(as_empty ? emptied(row_contribution(items[i], widths[i]))
+                                               : row_contribution(items[i], widths[i]));
             input.available = height;
             input.gap = pass.gap;
             input.stretch = style.align_content == css::AlignContent::Stretch;
@@ -9713,13 +9844,25 @@ struct Layouter {
             return pass;
         };
         std::optional<float> row_height = own_height;
+        // Size containment down (css-contain-2 §3.2): with no height of its
+        // own the container is as tall as its contain-intrinsic-height, or
+        // as its rows sized as if it held nothing; the rows are then sized
+        // with the items in that height, and what they need past it
+        // overflows.
+        if (!own_height) {
+            if (std::optional<float> const contained = contained_height(style, &container)) {
+                row_height = intrinsic_given(style, &container, false, vertical_frame())
+                    ? clamp_height(style, *contained)
+                    : clamp_height(style, size_rows(std::nullopt, true).positions.extent);
+            }
+        }
         RowPass row_pass = size_rows(row_height);
         // With no height of its own the rows are sized once against their
         // content, and again against the height that settles: percentages
         // then have something to be of, and a minimum height the content
         // falls short of is room the auto and flexible rows share
         // (css-grid-2 §11.8, §12.7.1).
-        if (!own_height) {
+        if (!row_height) {
             float const settled = clamp_height(style, row_pass.positions.extent);
             // Flexible rows whose factors sum below one take that share of
             // the settled height, as the columns do of the settled width.
@@ -9780,7 +9923,8 @@ struct Layouter {
             auto const [y, height]
                 = span_extent(row_pass.sizes, row_pass.positions, row_pass.tracks, item.area.row_start, item.area.row_end);
             float const left = rtl ? content_width - x - width : x;
-            place_grid_item(item, content_x + left, content_y + y, width, height, style, list_depth, fragment);
+            place_grid_item(item, content_x + left, content_y + y, width, height, style, list_depth, fragment,
+                automatic_minimum_height(item, row_pass.tracks));
         }
         // An absolutely positioned child this container contains is laid
         // out in the area its placement named, not in the padding box.
@@ -9796,9 +9940,23 @@ struct Layouter {
 
     // A grid container's intrinsic widths: its columns sized under a
     // min-content, then a max-content constraint, gaps included.
+    // A contribution that asks for nothing, for an item of a grid sized as
+    // if empty: it keeps its place among the tracks.
+    static grid::Contribution emptied(grid::Contribution contribution)
+    {
+        contribution.minimum = 0;
+        contribution.min_content = 0;
+        contribution.max_content = 0;
+        return contribution;
+    }
+
     Intrinsic grid_intrinsic_widths(dom::Element const& container, ComputedStyle const& style) const
     {
         std::vector<GridItem> items = collect_grid_items(container, style, 0, 0, std::nullopt);
+        // Under size containment across, the tracks are sized as if the
+        // grid were empty.
+        if (contained_width(style, &container))
+            items.clear();
         float const column_gap = resolve(style.column_gap, 0);
         css::GridAreas const* const areas = style.grid_template_areas.get();
         AxisTracks const columns = explicit_tracks(style.grid_template_columns.get(), areas, true, std::nullopt,
@@ -10731,11 +10889,64 @@ Fragment* fragment_of(Fragment& within, dom::Element const& element)
 {
     if (within.element == &element)
         return &within;
+    for (Fragment& child : within.skipped) {
+        if (Fragment* const found = fragment_of(child, element))
+            return found;
+    }
     for (Fragment& child : within.children) {
         if (Fragment* const found = fragment_of(child, element))
             return found;
     }
     return nullptr;
+}
+
+// Whether an element with display: inline is still an atomic box on its
+// line: a picture, an embedded document, a control or an <svg>.
+bool replaced_inline(dom::Element const* element)
+{
+    return element
+        && (element->is_html("img") || element->is_html("video") || element->is_html("canvas")
+            || element->is_html("iframe") || element->is_html("embed") || element->is_html("object")
+            || element->is_html("input") || element->is_html("select") || element->is_html("textarea")
+            || element->is_svg("svg"));
+}
+
+// What the last remembered sizes are taken from (css-sizing-4 §6.3): each
+// element given a principal box — not a non-atomic inline, not a
+// table-internal box — that has contain-intrinsic-size: auto on an axis and
+// whose contents are not skipped, with its content box in its own axes,
+// its first fragment's. One laid out with no auto on either axis loses
+// the size it remembered, as its box is made. Skipped contents are not
+// rendered, and remember nothing.
+void gather_remembered(Fragment const& fragment, float containing_width,
+    std::vector<dom::Document::RememberedCandidate>& out, std::unordered_set<dom::Element const*>& seen)
+{
+    float inner_width = containing_width;
+    if (css::ComputedStyle const* const style = fragment.style) {
+        float const padding_left = std::max(0.0f, resolve(style->padding_left, containing_width));
+        float const padding_right = std::max(0.0f, resolve(style->padding_right, containing_width));
+        float const padding_top = std::max(0.0f, resolve(style->padding_top, containing_width));
+        float const padding_bottom = std::max(0.0f, resolve(style->padding_bottom, containing_width));
+        float const width = std::max(0.0f,
+            fragment.width - style->border_left.width - style->border_right.width - padding_left - padding_right);
+        float const height = std::max(0.0f,
+            fragment.height - style->border_top.width - style->border_bottom.width - padding_top - padding_bottom);
+        inner_width = width;
+        dom::Element const* const element = fragment.element;
+        bool const principal = element && !(style->display == css::Display::Inline && !replaced_inline(element))
+            && !(css::is_table_internal(style->display) && style->display != css::Display::TableCaption);
+        if (principal && seen.insert(element).second) {
+            bool const automatic = style->contain_intrinsic_width.automatic || style->contain_intrinsic_height.automatic;
+            if (!automatic) {
+                element->last_remembered_size.reset();
+            } else if (style->content_visibility != css::ComputedStyle::ContentVisibility::Hidden) {
+                bool const vertical = css::is_vertical(style->writing_mode);
+                out.push_back({ element, { vertical ? height : width, vertical ? width : height } });
+            }
+        }
+    }
+    for (Fragment const& child : fragment.children)
+        gather_remembered(child, inner_width, out, seen);
 }
 
 } // namespace
@@ -10967,6 +11178,12 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
             + resolve(physical_root->margin_bottom, viewport_width);
     }
     Layouter::apply_perspectives(result.root);
+    {
+        std::vector<dom::Document::RememberedCandidate> candidates;
+        std::unordered_set<dom::Element const*> seen;
+        gather_remembered(result.root, result.root.width, candidates, seen);
+        document.remembered_candidates = std::move(candidates);
+    }
     // The anonymous boxes' styles go with the fragments that point at them.
     result.owned_styles = std::move(layouter.owned_styles);
     return result;
@@ -11070,6 +11287,8 @@ void shift_contents(Fragment& box, float dx, float dy)
             continue;
         Layouter::shift_fragment(child, dx, dy);
     }
+    for (Fragment& child : box.skipped)
+        Layouter::shift_fragment(child, dx, dy);
 }
 
 } // namespace
@@ -11086,6 +11305,8 @@ void apply_scroll(Fragment& root, ScrollOffsets const& offsets, ScrollOffsets& a
         applied[root.element] = want;
     }
     for (Fragment& child : root.children)
+        apply_scroll(child, offsets, applied);
+    for (Fragment& child : root.skipped)
         apply_scroll(child, offsets, applied);
 }
 
@@ -11172,17 +11393,14 @@ void gather_container_sizes(Fragment const& fragment, float containing_width, cs
         // §3.2): a container of those answers every size feature unknown.
         // A box split into several fragments is measured by its first.
         dom::Element const* const element = fragment.element;
-        bool const atomic_inline = element
-            && (element->is_html("img") || element->is_html("video") || element->is_html("canvas")
-                || element->is_html("iframe") || element->is_html("embed") || element->is_html("object")
-                || element->is_html("input") || element->is_html("select") || element->is_html("textarea")
-                || element->is_svg("svg"));
-        bool const contained = !(style->display == css::Display::Inline && !atomic_inline)
+        bool const contained = !(style->display == css::Display::Inline && !replaced_inline(element))
             && !(css::is_table_internal(style->display) && style->display != css::Display::TableCaption);
         if (element && contained && (style->container_type & sized) != 0)
             out.try_emplace(element, css::ContainerSize { width, height });
     }
     for (Fragment const& child : fragment.children)
+        gather_container_sizes(child, inner_width, out);
+    for (Fragment const& child : fragment.skipped)
         gather_container_sizes(child, inner_width, out);
 }
 

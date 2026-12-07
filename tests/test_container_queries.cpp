@@ -234,6 +234,53 @@ int main()
         }
     }
 
+    // Size containment (css-contain-2 §3.2): the box is sized as if it
+    // held nothing, or as contain-intrinsic-size says; what it holds
+    // overflows.
+    {
+        auto const page = open(R"html(<!doctype html><style>
+            body { margin: 0 }
+            .tall { height: 100px; width: 300px }
+            #sized { contain: size; width: 200px }
+            #shrunk { float: left; container-type: inline-size; padding: 5px }
+            #stated { float: left; contain: size; contain-intrinsic-size: 50px 30px }
+            #inline-only { container-type: inline-size; width: 200px }
+            #skipped { content-visibility: hidden; contain-intrinsic-size: 40px 25px; float: left }
+            </style><div id=skipped><div id=inside class=tall></div></div><div id=sized><div class=tall></div></div><div id=shrunk><div class=tall></div></div>
+            <div id=stated><div class=tall></div></div><div id=inline-only style="clear: both"><div class=tall></div></div>)html");
+        auto const box = [&](std::string_view id) -> layout::Fragment const* {
+            dom::Element const* const element = by_id(*page->document, id);
+            std::vector<layout::Fragment const*> pending { &page->result.root };
+            while (!pending.empty()) {
+                layout::Fragment const* fragment = pending.back();
+                pending.pop_back();
+                if (fragment->element == element)
+                    return fragment;
+                for (layout::Fragment const& child : fragment->children)
+                    pending.push_back(&child);
+            }
+            return nullptr;
+        };
+        layout::Fragment const* const sized = box("sized");
+        layout::Fragment const* const shrunk = box("shrunk");
+        layout::Fragment const* const stated = box("stated");
+        layout::Fragment const* const inline_only = box("inline-only");
+        if (CHECK(sized && shrunk && stated && inline_only)) {
+            CHECK(near(sized->height, 0)); // its content does not hold it open
+            CHECK(near(shrunk->width, 10)); // nothing but its padding across
+            CHECK(near(stated->width, 50) && near(stated->height, 30));
+            CHECK(near(inline_only->height, 100)); // the block axis is not contained
+        }
+        // content-visibility: hidden sizes the box as size containment does
+        // and keeps nothing inside it to be painted.
+        layout::Fragment const* const skipped = box("skipped");
+        if (CHECK(skipped)) {
+            CHECK(near(skipped->width, 40) && near(skipped->height, 25));
+            CHECK(skipped->children.empty());
+        }
+        CHECK(box("inside") == nullptr);
+    }
+
     // Nothing here measures containers: a page with no query reads none.
     {
         auto const page = open("<!doctype html><p style='container-type: size'>x</p>");

@@ -271,6 +271,16 @@ public:
     void set_manually_assigned_nodes(std::vector<Node*> nodes);
     bool is_slot() const { return is_html("slot"); }
 
+    // The last remembered size (css-sizing-4 §6.3): the content box an
+    // element with contain-intrinsic-size: auto last had while its contents
+    // were not skipped, in its own writing mode's axes, recorded when
+    // resize observations are; layout reads it under size containment.
+    struct RememberedSize {
+        float inline_size = 0;
+        float block_size = 0;
+    };
+    mutable std::optional<RememberedSize> last_remembered_size;
+
 private:
     friend class Document;
     friend void assign_slottables(Element& slot);
@@ -530,6 +540,16 @@ public:
     // take when it next updates). Whoever writes them marks the element.
     std::unordered_map<Element const*, std::unordered_map<std::string, std::string>> internals_aria;
     std::unordered_map<Element const*, std::unordered_map<std::string, std::vector<Element*>>> aria_element_references;
+    // What the last remembered sizes are taken from: each element the last
+    // layout gave a box with contain-intrinsic-size: auto whose contents
+    // were not skipped, and its content box then; and the elements of this
+    // document that hold a remembered size (an adopted one leaves).
+    struct RememberedCandidate {
+        Element const* element = nullptr;
+        Element::RememberedSize size;
+    };
+    mutable std::vector<RememberedCandidate> remembered_candidates;
+    mutable std::vector<Element const*> remembering;
     struct AriaNotification {
         Element const* element = nullptr; // null: the document itself
         std::string text;

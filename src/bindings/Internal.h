@@ -1224,6 +1224,10 @@ struct Realm::Internals {
         float viewport_width = 0;
         float viewport_height = 0;
         double updated_at = -1e300;
+        // When the last remembered sizes were last taken, and the rendering
+        // update they were taken at.
+        double remembered_at = -1e300;
+        double remembered_frame = -1e300;
     } resize_observation;
     // The document's load as Navigation Timing reports it (Performance.cpp):
     // when each milestone came, in ms from the time origin, 0 until it has.
@@ -1909,6 +1913,12 @@ bool update_intersection_observations(Realm::Internals&, bool force = false);
 void install_resize_observer(Realm::Internals&);
 void trace_resize_observers(Realm::Internals const&, js::Tracer&);
 bool update_resize_observations(Realm::Internals&);
+// css-sizing-4 §6.3, at the time resize observations are determined: each
+// element of the document laid out with contain-intrinsic-size: auto and
+// its contents shown remembers its content box; one that has left the
+// document forgets. Taken at each rendering update, and on the observers'
+// slower clock when the page asks for no frames.
+void update_remembered_sizes(Realm::Internals&);
 // Performance.cpp: the timeline on `performance` and PerformanceObserver; the
 // document's load finished (its navigation entry reaches the observers).
 void install_performance_timeline(Realm::Internals&);

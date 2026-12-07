@@ -27,6 +27,7 @@ bool same(int a, int b) { return a == b; }
 bool same(bool a, bool b) { return a == b; }
 bool same(std::string const& a, std::string const& b) { return a == b; }
 bool same(Color const& a, Color const& b) { return a == b; }
+bool same(ComputedStyle::ContainIntrinsic const& a, ComputedStyle::ContainIntrinsic const& b) { return a == b; }
 
 template<typename Enum>
     requires std::is_enum_v<Enum>
@@ -377,6 +378,9 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("perspective", a.perspective, b.perspective);
     field("contain", static_cast<int>(a.contain), static_cast<int>(b.contain));
     field("container_type", static_cast<int>(a.container_type), static_cast<int>(b.container_type));
+    field("contain_intrinsic_width", a.contain_intrinsic_width, b.contain_intrinsic_width);
+    field("contain_intrinsic_height", a.contain_intrinsic_height, b.contain_intrinsic_height);
+    field("content_visibility", a.content_visibility, b.content_visibility);
     field("container_names", a.container_names, b.container_names);
     field("will_change", a.will_change, b.will_change);
     field("filter", a.filter, b.filter);

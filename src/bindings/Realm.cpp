@@ -4358,6 +4358,8 @@ bool Realm::run_pending()
             any = true;
         if (!realm.interpreter.terminated() && update_resize_observations(realm))
             any = true;
+        if (!realm.interpreter.terminated())
+            update_remembered_sizes(realm);
         // The focus fixup rule, after the observers (HTML §8.1.7.3).
         if (!realm.interpreter.terminated() && focus_fixup(realm))
             any = true;

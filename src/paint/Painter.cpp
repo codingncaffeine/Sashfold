@@ -2163,11 +2163,22 @@ Rect intersect(Rect const& a, Rect const& b)
 
 // The clip a box imposes on what it contains: its padding box, when its
 // overflow is not visible and overflow applies to it; else the clip as it was.
+// Whether a box clips what it holds on each axis: by its overflow, where
+// overflow applies, or on both axes by paint containment.
+bool clips_x(ComputedStyle const& style)
+{
+    return (style.overflow_applies && style.overflow_x != css::Overflow::Visible) || style.paint_contained();
+}
+
+bool clips_y(ComputedStyle const& style)
+{
+    return (style.overflow_applies && style.overflow_y != css::Overflow::Visible) || style.paint_contained();
+}
+
 std::optional<Rect> clip_within(Context const& context, Fragment const& fragment,
     std::optional<Rect> const& current)
 {
-    if (!fragment.style || fragment.style->overflow == css::Overflow::Visible
-        || !fragment.style->overflow_applies)
+    if (!fragment.style || (!clips_x(*fragment.style) && !clips_y(*fragment.style)))
         return current;
     ComputedStyle const& style = *fragment.style;
     Rect box = snap(fragment.x + context.dx + style.border_left.width,
@@ -2176,11 +2187,11 @@ std::optional<Rect> clip_within(Context const& context, Fragment const& fragment
         fragment.height - style.border_top.width - style.border_bottom.width);
     // An axis left visible is not clipped at all: `overflow: clip visible`
     // holds the sides in and lets the box run off the top and bottom.
-    if (style.overflow_x == css::Overflow::Visible) {
+    if (!clips_x(style)) {
         box.x = 0;
         box.width = context.target.width();
     }
-    if (style.overflow_y == css::Overflow::Visible) {
+    if (!clips_y(style)) {
         box.y = 0;
         box.height = context.target.height();
     }
@@ -2192,9 +2203,7 @@ std::optional<Rect> clip_within(Context const& context, Fragment const& fragment
 // against (CSS Overflow §corner clipping).
 bool clips_corners(Fragment const& fragment)
 {
-    return fragment.style && fragment.style->overflow_applies
-        && fragment.style->overflow_x != css::Overflow::Visible
-        && fragment.style->overflow_y != css::Overflow::Visible;
+    return fragment.style && clips_x(*fragment.style) && clips_y(*fragment.style);
 }
 
 // Narrows the clip to a box's padding box while its contents paint, when
@@ -3443,13 +3452,13 @@ bool hears_pointer(ComputedStyle const* style)
 // the axes it clips: `clip_within`, asked of one point.
 bool clip_lets_through(Fragment const& box, Probe at)
 {
-    if (!box.style || !box.style->overflow_applies)
+    if (!box.style)
         return true;
     ComputedStyle const& s = *box.style;
-    if (s.overflow_x != css::Overflow::Visible
+    if (clips_x(s)
         && (at.x < box.x + s.border_left.width || at.x >= box.x + box.width - s.border_right.width))
         return false;
-    if (s.overflow_y != css::Overflow::Visible
+    if (clips_y(s)
         && (at.y < box.y + s.border_top.width || at.y >= box.y + box.height - s.border_bottom.width))
         return false;
     return true;

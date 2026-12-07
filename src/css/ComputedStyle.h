@@ -1431,6 +1431,24 @@ struct ComputedStyle {
     static constexpr std::uint8_t contain_style = 8;
     static constexpr std::uint8_t contain_paint = 16;
     std::uint8_t contain = 0;
+    // contain-intrinsic-size (css-sizing-4 §6): the size a box under size
+    // containment takes on an axis in place of its content's, in px; none
+    // (nullopt) is zero. `auto` asks for the last size the box was laid
+    // out at, which no layout here remembers yet: the length stands.
+    struct ContainIntrinsic {
+        std::optional<float> length;
+        bool automatic = false;
+        bool operator==(ContainIntrinsic const&) const = default;
+    };
+    ContainIntrinsic contain_intrinsic_width;
+    ContainIntrinsic contain_intrinsic_height;
+    // content-visibility (css-contain-2 §4): hidden skips the box's
+    // contents — nothing inside is laid out to be seen, painted or hit —
+    // and sizes it as size containment does; auto contains layout, style
+    // and paint and skips the contents of a box off screen, which a page
+    // drawn whole never has.
+    enum class ContentVisibility : std::uint8_t { Visible, Auto, Hidden };
+    ContentVisibility content_visibility = ContentVisibility::Visible;
     // container-type (css-conditional-5 §6.1): a set of the bits below,
     // none being `normal`. A size container answers size queries on both
     // axes, an inline-size one on its inline axis; either is a query
@@ -1447,15 +1465,30 @@ struct ComputedStyle {
     // to in @container, as written; none when empty.
     std::vector<std::string> container_names;
     // The containment the box is under: what `contain` says, and what its
-    // container type applies.
+    // content visibility and container type apply.
     std::uint8_t used_contain() const
     {
         std::uint8_t used = contain;
+        if (content_visibility == ContentVisibility::Hidden)
+            used = static_cast<std::uint8_t>((used & ~contain_inline_size) | contain_size);
+        if (content_visibility != ContentVisibility::Visible)
+            used |= contain_layout | contain_style | contain_paint;
         if ((container_type & container_size) != 0)
             used = static_cast<std::uint8_t>((used & ~contain_inline_size) | contain_size | contain_style);
         else if ((container_type & container_inline_size) != 0)
             used |= ((contain & contain_size) != 0 ? 0 : contain_inline_size) | contain_style;
         return used;
+    }
+    // Whether paint containment clips what the box holds to its padding
+    // box (css-contain-2 §3.4): not for a box it has no effect on — a
+    // non-atomic inline, a table-internal box other than a cell, or no box.
+    bool paint_contained() const
+    {
+        if ((used_contain() & contain_paint) == 0)
+            return false;
+        if (display == Display::Inline || display == Display::Contents || display == Display::None)
+            return false;
+        return !is_table_internal(display) || display == Display::TableCell;
     }
     // will-change (css-will-change-1 §3): what the page says is about to
     // change, kept as written for its computed value; and what the hint

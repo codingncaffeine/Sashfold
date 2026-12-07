@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,9 +39,11 @@ layout::Fragment const* find_fragment(layout::Fragment const& fragment, dom::Ele
 {
     if (fragment.element == &element)
         return &fragment;
-    for (layout::Fragment const& child : fragment.children) {
-        if (layout::Fragment const* found = find_fragment(child, element))
-            return found;
+    for (auto const* list : { &fragment.children, &fragment.skipped }) {
+        for (layout::Fragment const& child : *list) {
+            if (layout::Fragment const* found = find_fragment(child, element))
+                return found;
+        }
     }
     return nullptr;
 }
@@ -122,8 +125,10 @@ void union_runs(layout::Fragment const& fragment, dom::Element const& element, L
             break;
         }
     }
-    for (layout::Fragment const& child : fragment.children)
-        union_runs(child, element, box, found, seen, transformed, through);
+    for (auto const* list : { &fragment.children, &fragment.skipped }) {
+        for (layout::Fragment const& child : *list)
+            union_runs(child, element, box, found, seen, transformed, through);
+    }
 }
 
 } // namespace
@@ -155,7 +160,9 @@ float length_px(css::LengthPercent const& length, float base)
 layout::Fragment const* find_fragment_within(layout::Fragment const& fragment, dom::Element const& element, float viewport, float in_flow,
     float positioned, float& containing_width, std::optional<css::PlaneTransform>& through)
 {
-    for (layout::Fragment const& child : fragment.children) {
+    for (std::span<layout::Fragment const> const list : { std::span<layout::Fragment const>(fragment.children),
+             std::span<layout::Fragment const>(fragment.skipped) })
+    for (layout::Fragment const& child : list) {
         css::ComputedStyle const* const style = child.style;
         float cb = in_flow;
         if (style != nullptr && style->position == css::Position::Absolute)
@@ -333,8 +340,12 @@ void collect_text_boxes(layout::Fragment const& fragment, dom::Node const& text,
         }
         out.push_back(box);
     }
-    for (layout::Fragment const& child : fragment.children)
-        collect_text_boxes(child, text, from, to, out, through);
+    // Skipped contents are still laid out for a script that measures them
+    // (css-contain-2 §4.1).
+    for (auto const* list : { &fragment.children, &fragment.skipped }) {
+        for (layout::Fragment const& child : *list)
+            collect_text_boxes(child, text, from, to, out, through);
+    }
 }
 
 std::uint32_t code_points_before(std::string const& utf8, std::uint32_t units)

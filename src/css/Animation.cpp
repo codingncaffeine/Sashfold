@@ -900,8 +900,11 @@ bool DocumentAnimations::animates(dom::Element const& element, PseudoElement pse
     return found;
 }
 
-bool DocumentAnimations::update(double frame_time)
+bool DocumentAnimations::update(double frame_time, std::function<bool(dom::Element const&)> const& skipped)
 {
+    auto const held = [&](Animation const& animation) {
+        return skipped && animation.owning_element && skipped(*animation.owning_element);
+    };
     double const prior = now.value_or(frame_time);
     now = frame_time;
     // A copy: the procedures below may track or drop animations.
@@ -915,15 +918,24 @@ bool DocumentAnimations::update(double frame_time)
         animation->pending_in_flush = false;
         animation->run_pending_task(ready);
     }
+    std::vector<bool> holds;
+    m_holding_finish = false;
     for (std::shared_ptr<Animation> const& animation : animations) {
-        if (animation->timeline_active())
-            animation->update_finished_state(false, false);
+        holds.push_back(held(*animation));
+        m_holding_finish = m_holding_finish
+            || (holds.back() && animation->play_state() == PlayState::Finished && !animation->finished_resolved);
+    }
+    for (std::size_t i = 0; i < animations.size(); ++i) {
+        if (animations[i]->timeline_active() && !holds[i])
+            animations[i]->update_finished_state(false, false);
     }
     // A CSS animation whose element left the document ends; the others say
     // where they have got to.
     end_removed_css();
-    for (std::shared_ptr<Animation> const& animation : animations)
-        queue_css_animation_events(*animation);
+    for (std::size_t i = 0; i < animations.size(); ++i) {
+        if (!holds[i])
+            queue_css_animation_events(*animations[i]);
+    }
     remove_replaced();
     // Every box whose value may have moved is restyled: what plays, and
     // what has stopped or left its effect since the last frame.
@@ -944,7 +956,7 @@ bool DocumentAnimations::update(double frame_time)
 
 bool DocumentAnimations::wants_frame() const
 {
-    if (!m_events.empty())
+    if (!m_events.empty() || m_holding_finish)
         return true;
     if (removal_ends_css())
         return true;
@@ -1011,6 +1023,10 @@ void DocumentAnimations::prune()
         if (animation->pending() || animation->finish_notification_queued)
             return false;
         if (animation->play_state() == PlayState::Running && animation->timeline_active())
+            return false;
+        // One held in skipped contents has yet to say it finished.
+        if (animation->owning_element && animation->play_state() == PlayState::Finished
+            && !animation->finished_resolved)
             return false;
         if (!animation->effect || animation->replace_state == ReplaceState::Removed)
             return true;
