@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>clip</title>
+<style>
+  body { margin: 8px; font-family: "Sashfold Mono"; font-size: 16px; line-height: 20px; width: 400px; height: 200px }
+  .box { position: absolute; width: 100px; height: 60px; background: #6a9fd8; border: 4px solid #245 }
+  .box span { position: absolute; left: 70px; top: 40px; width: 60px; height: 40px; background: #d0302a }
+  #one { left: 8px; top: 8px; clip: rect(10px, 80px, 50px, 10px) }
+  #two { left: 140px; top: 8px; clip: rect(auto, auto, 30px, auto) }
+  #three { left: 270px; top: 8px }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+  p { position: absolute; top: 120px; left: 8px; margin: 0 }
+</style>
+</head>
+<body>
+<div class="box" id="one"><span></span></div>
+<div class="box" id="two"><span></span></div>
+<div class="box" id="three"><span></span></div>
+<p>Shown text.<span class="sr-only">Only for screen readers.</span> More shown text.</p>
+</body>
+</html>

@@ -5413,6 +5413,7 @@ struct Resolver {
             { "backdrop-filter", false, [](S& to, S const& from) { to.backdrop_filter = from.backdrop_filter; }, 0 },
             { "-webkit-backdrop-filter", false, [](S& to, S const& from) { to.backdrop_filter = from.backdrop_filter; }, 0 },
             { "clip-path", false, [](S& to, S const& from) { to.clip_path = from.clip_path; }, 0 },
+            { "clip", false, [](S& to, S const& from) { to.clip = from.clip; }, 0 },
             { "-webkit-clip-path", false, [](S& to, S const& from) { to.clip_path = from.clip_path; }, 0 },
             { "mask-image", false, &copy_mask_list<&Masks::images>, 0 },
             { "-webkit-mask-image", false, &copy_mask_list<&Masks::images>, 0 },
@@ -7597,6 +7598,49 @@ struct Resolver {
                 return;
             std::shared_ptr<FilterList const>& held = name.ends_with("backdrop-filter") ? style.backdrop_filter : style.filter;
             held = list->empty() ? nullptr : std::make_shared<FilterList const>(std::move(*list));
+            return;
+        }
+        if (name == "clip") {
+            // auto | rect(<top>, <right>, <bottom>, <left>), each a length or
+            // auto; the commas may be left out, as CSS 2.1 wrote it.
+            if (values.size() != 1)
+                return;
+            if (is_ident(values[0], "auto")) {
+                style.clip.reset();
+                return;
+            }
+            ComponentValue const& function = *values[0];
+            if (!function.is_function() || !ascii_ci_equals(function.function().name, "rect"))
+                return;
+            std::vector<ComponentValue const*> sides;
+            bool commas = false;
+            for (ComponentValue const& part : function.function().values) {
+                if (part.is_token(Token::Type::Whitespace))
+                    continue;
+                if (part.is_token(Token::Type::Comma)) {
+                    commas = true;
+                    continue;
+                }
+                sides.push_back(&part);
+            }
+            if (sides.size() != 4)
+                return;
+            std::size_t comma_count = 0;
+            for (ComponentValue const& part : function.function().values)
+                comma_count += part.is_token(Token::Type::Comma) ? 1 : 0;
+            if (commas && comma_count != 3)
+                return;
+            ComputedStyle::ClipRect rect;
+            std::optional<float>* const slots[] = { &rect.top, &rect.right, &rect.bottom, &rect.left };
+            for (std::size_t i = 0; i < 4; ++i) {
+                if (is_ident(sides[i], "auto"))
+                    continue;
+                std::optional<LengthPercent> const length = parse_length_percent(*sides[i], context, false, false);
+                if (!length || length->kind != LengthPercent::Kind::Px)
+                    return;
+                *slots[i] = length->value;
+            }
+            style.clip = rect;
             return;
         }
         if (name == "clip-path" || name == "-webkit-clip-path") {

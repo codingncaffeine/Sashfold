@@ -2447,10 +2447,37 @@ struct Clips {
     std::vector<RoundedRect> rounds;
 };
 
+// clip (CSS 2.1 §11.1.2): the rectangle an absolutely or fixed positioned
+// box cuts itself and all it holds to, in the target's pixels — each side
+// an offset from its border box's top or left edge, `auto` that edge
+// itself; a rectangle turned inside out holds nothing. None without one.
+std::optional<Rect> clip_rect_of(Context const& context, Fragment const& fragment)
+{
+    if (!fragment.style || !fragment.style->clip || !fragment.out_of_flow)
+        return std::nullopt;
+    ComputedStyle::ClipRect const& clip = *fragment.style->clip;
+    float const x = fragment.x + context.dx;
+    float const y = fragment.y + context.dy;
+    float const left = x + clip.left.value_or(0.0f);
+    float const right = x + clip.right.value_or(fragment.width);
+    float const top = y + clip.top.value_or(0.0f);
+    float const bottom = y + clip.bottom.value_or(fragment.height);
+    return snap(left, top, std::max(0.0f, right - left), std::max(0.0f, bottom - top));
+}
+
+// A clip narrowed by another, either of which may be none.
+std::optional<Rect> narrowed(std::optional<Rect> const& clip, std::optional<Rect> const& by)
+{
+    if (!by)
+        return clip;
+    return clip ? intersect(*clip, *by) : *by;
+}
+
 void collect_positioned(Context const& context, Fragment const& fragment, Clips const& in_flow,
     Clips const& out_of_flow, std::vector<Layer>& out, std::vector<Layer>& bars)
 {
     for (Fragment const& child : fragment.children) {
+        std::optional<Rect> const own_clip = clip_rect_of(context, child);
         // A block that ends its lines in an ellipsis is read here, before
         // anything of the context is painted: what it hides may paint at
         // any of the context's steps. A stacking context reads its own.
@@ -2458,15 +2485,15 @@ void collect_positioned(Context const& context, Fragment const& fragment, Clips 
             plan_elision(context, child);
         if (paints_as_layer(child)) {
             if (child.fixed) {
-                out.push_back(Layer { &child, context.page_clip, {} });
+                out.push_back(Layer { &child, narrowed(context.page_clip, own_clip), {} });
             } else {
                 Clips const& clips = child.out_of_flow ? out_of_flow : in_flow;
-                out.push_back(Layer { &child, clips.rect, clips.rounds });
+                out.push_back(Layer { &child, narrowed(clips.rect, own_clip), clips.rounds });
             }
         }
         if (child.stacking_context)
             continue;
-        Clips const inner { clip_within(context, child, in_flow.rect),
+        Clips const inner { narrowed(clip_within(context, child, in_flow.rect), own_clip),
             rounds_within(context, child, in_flow.rounds) };
         // A scroll container's bars are drawn over everything it holds,
         // and a positioned descendant of it paints at this context's level
@@ -2476,7 +2503,7 @@ void collect_positioned(Context const& context, Fragment const& fragment, Clips 
             && css::scrolls(child.style->overflow_x))
             bars.push_back(Layer { &child, in_flow.rect, in_flow.rounds });
         Clips const inner_out_of_flow = child.positioned
-            ? Clips { clip_within(context, child, out_of_flow.rect),
+            ? Clips { narrowed(clip_within(context, child, out_of_flow.rect), own_clip),
                   rounds_within(context, child, out_of_flow.rounds) }
             : out_of_flow;
         collect_positioned(context, child, inner, inner_out_of_flow, out, bars);

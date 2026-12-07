@@ -475,6 +475,9 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("text_underline_position", static_cast<int>(a.text_underline_position), static_cast<int>(b.text_underline_position));
     field("text_decoration_skip_ink", a.text_decoration_skip_ink, b.text_decoration_skip_ink);
     field("decorations", a.decorations, b.decorations);
+    field("clip", a.clip.has_value(), b.clip.has_value());
+    if (!found && a.clip && b.clip && !(*a.clip == *b.clip))
+        found = "clip";
     field("raised_inline", a.raised_inline, b.raised_inline);
     field("letter_spacing", a.letter_spacing, b.letter_spacing);
     field("word_spacing", a.word_spacing, b.word_spacing);

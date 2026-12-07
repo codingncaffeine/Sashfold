@@ -1506,6 +1506,13 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         }
         return out;
     }
+    if (name == "clip") {
+        if (!style.clip)
+            return "auto";
+        auto const side = [](std::optional<float> const& value) { return value ? px(*value) : std::string("auto"); };
+        return "rect(" + side(style.clip->top) + ", " + side(style.clip->right) + ", " + side(style.clip->bottom) + ", "
+            + side(style.clip->left) + ")";
+    }
     if (name == "clip-path" || name == "-webkit-clip-path") {
         if (!style.clip_path)
             return "none";
@@ -1749,7 +1756,7 @@ constexpr std::string_view computed_longhands[] = { "align-content", "align-item
     "border-bottom-color", "border-bottom-left-radius", "border-bottom-right-radius", "border-bottom-style", "border-bottom-width",
     "border-collapse", "border-left-color", "border-left-style", "border-left-width", "border-right-color", "border-right-style",
     "border-right-width", "border-spacing", "border-top-color", "border-top-left-radius", "border-top-right-radius",
-    "border-top-style", "border-top-width", "bottom", "box-shadow", "box-sizing", "clear", "clip-path", "color", "column-gap", "contain", "content",
+    "border-top-style", "border-top-width", "bottom", "box-shadow", "box-sizing", "clear", "clip", "clip-path", "color", "column-gap", "contain", "content",
     "cursor", "direction", "display", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap", "float",
     "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size", "font-stretch", "font-style", "font-synthesis-position",
     "font-synthesis-small-caps", "font-synthesis-style", "font-synthesis-weight", "font-variant-alternates",

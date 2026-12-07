@@ -1432,6 +1432,18 @@ struct ComputedStyle {
     std::shared_ptr<FilterList const> backdrop_filter;
     // clip-path (css-masking-1 §5.1): none without one.
     std::shared_ptr<ClipPath const> clip_path;
+    // clip (CSS 2.1 §11.1.2, css-masking-1 §7.1): the rectangle an
+    // absolutely positioned box and all it holds are cut to, each side an
+    // offset from its border box's top or left edge, none being `auto`
+    // (that edge of the border box); no rectangle for `clip: auto`.
+    struct ClipRect {
+        std::optional<float> top;
+        std::optional<float> right;
+        std::optional<float> bottom;
+        std::optional<float> left;
+        bool operator==(ClipRect const&) const = default;
+    };
+    std::optional<ClipRect> clip;
     // The mask layers (css-masking-1 §6): null while every mask property
     // holds its initial value. `masked()` says whether any layer has an
     // image, which is when the box paints through them.

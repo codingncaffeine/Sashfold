@@ -1500,5 +1500,35 @@ int main()
             CHECK(!style_of("under-raised").decorations->front().on_line_baseline);
     }
 
+    // --- clip (CSS 2.1 §11.1.2): rect() with commas or without, auto sides ---
+    {
+        g_document = html::parse_document(std::string_view(R"HTML(<!doctype html>
+<html><head><style>
+  body { font-size: 10px }
+  #commas { clip: rect(1px, 20px, 2em, auto) }
+  #spaces { clip: rect(0 5px 6px 0) }
+  #back { clip: rect(1px, 2px, 3px, 4px); clip: auto }
+  #bad1 { clip: rect(1px, 2px, 3px) }
+  #bad2 { clip: rect(1px, 2px 3px, 4px) }
+  #bad3 { clip: rect(1px, 2px, 3px, 10%) }
+</style></head><body>
+  <div id="commas"></div><div id="spaces"></div><div id="back"></div>
+  <div id="bad1"></div><div id="bad2"></div><div id="bad3"></div>
+</body></html>)HTML"));
+        g_styles = css::resolve_styles(*g_document);
+        if (CHECK(style_of("commas").clip)) {
+            ComputedStyle::ClipRect const& rect = *style_of("commas").clip;
+            CHECK(rect.top && close(*rect.top, 1));
+            CHECK(rect.right && close(*rect.right, 20));
+            CHECK(rect.bottom && close(*rect.bottom, 20)); // 2em of 10px
+            CHECK(!rect.left);
+        }
+        CHECK(style_of("spaces").clip && style_of("spaces").clip->right && close(*style_of("spaces").clip->right, 5));
+        CHECK(!style_of("back").clip);
+        CHECK(!style_of("bad1").clip); // three sides
+        CHECK(!style_of("bad2").clip); // commas between some sides only
+        CHECK(!style_of("bad3").clip); // no percentages
+    }
+
     return sashfold::test::report("style-resolver");
 }
