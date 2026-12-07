@@ -28,6 +28,7 @@ bool same(bool a, bool b) { return a == b; }
 bool same(std::string const& a, std::string const& b) { return a == b; }
 bool same(Color const& a, Color const& b) { return a == b; }
 bool same(ComputedStyle::ContainIntrinsic const& a, ComputedStyle::ContainIntrinsic const& b) { return a == b; }
+bool same(GridLanesDirection const& a, GridLanesDirection const& b) { return a == b; }
 
 template<typename Enum>
     requires std::is_enum_v<Enum>
@@ -74,6 +75,8 @@ bool same(LengthPercent const& a, LengthPercent const& b)
 {
     return a.kind == b.kind && same(a.value, b.value) && same(a.percent, b.percent);
 }
+
+bool same(FlowTolerance const& a, FlowTolerance const& b) { return a.kind == b.kind && same(a.length, b.length); }
 
 bool same(AspectRatio const& a, AspectRatio const& b) { return a.with_auto == b.with_auto && same(a.ratio, b.ratio); }
 bool same(LineHeight const& a, LineHeight const& b) { return a.kind == b.kind && same(a.value, b.value); }
@@ -438,6 +441,10 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("grid_auto_columns", a.grid_auto_columns, b.grid_auto_columns);
     field("grid_auto_rows", a.grid_auto_rows, b.grid_auto_rows);
     field("grid_auto_flow", a.grid_auto_flow, b.grid_auto_flow);
+    field("grid_lanes", a.grid_lanes, b.grid_lanes);
+    field("grid_lanes_direction", a.grid_lanes_direction, b.grid_lanes_direction);
+    field("grid_lanes_dense", a.grid_lanes_dense, b.grid_lanes_dense);
+    field("flow_tolerance", a.flow_tolerance, b.flow_tolerance);
     field("grid_row_start", a.grid_row_start, b.grid_row_start);
     field("grid_row_end", a.grid_row_end, b.grid_row_end);
     field("grid_column_start", a.grid_column_start, b.grid_column_start);

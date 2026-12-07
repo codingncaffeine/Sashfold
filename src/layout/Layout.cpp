@@ -9315,9 +9315,13 @@ struct Layouter {
     // `available` is the container's definite content size in this axis;
     // while it is indefinite an auto-repeat is counted against the maximum
     // size, else the minimum size, else it repeats once.
+    // `repeat_sizes`, when given, are the sizes an intrinsic auto-repeat's
+    // tracks count with (one per track of the repetition), and `forced`
+    // a number of repetitions to make whatever fits.
     static AxisTracks explicit_tracks(css::GridTrackList const* list, css::GridAreas const* areas, bool columns,
         std::optional<float> available, std::optional<float> max_size, std::optional<float> min_size, float gap,
-        std::vector<css::TrackSize> const* auto_sizes)
+        std::vector<css::TrackSize> const* auto_sizes, std::vector<float> const* repeat_sizes = nullptr,
+        std::optional<int> forced = std::nullopt)
     {
         AxisTracks axis;
         std::vector<std::vector<std::string>> line_names;
@@ -9347,8 +9351,10 @@ struct Layouter {
                 for (css::GridTrackList::Track const& track : list->tracks)
                     fixed += size_for_count(track.size);
                 float repeat = 0;
-                for (css::GridTrackList::Track const& track : list->auto_repeat_tracks)
-                    repeat += size_for_count(track.size);
+                for (std::size_t k = 0; k < list->auto_repeat_tracks.size(); ++k) {
+                    bool const hypothetical = repeat_sizes && k < repeat_sizes->size();
+                    repeat += hypothetical ? (*repeat_sizes)[k] : size_for_count(list->auto_repeat_tracks[k].size);
+                }
                 auto const fixed_count = static_cast<int>(list->tracks.size());
                 auto const repeat_count = static_cast<int>(list->auto_repeat_tracks.size());
                 if (available)
@@ -9360,6 +9366,8 @@ struct Layouter {
                 else if (min_size)
                     repetitions = grid::repetitions_that_fit(*min_size, true, fixed, fixed_count, repeat,
                         repeat_count, gap);
+                if (forced)
+                    repetitions = *forced;
             }
             axis.repeat_first = axis.tracks.size();
             axis.fit = list->auto_repeat == css::GridTrackList::AutoRepeat::Fit;
@@ -9747,9 +9755,12 @@ struct Layouter {
         return item.measured_height;
     }
 
+    // `stacking`: the area runs along a grid lanes container's stacking
+    // axis, where normal alignment is the side the stacking starts from
+    // (css-grid-3 §6.4): the top, or the bottom under `stacking_up`.
     void place_grid_item(GridItem const& item, float area_x, float area_y, float area_width,
         float area_height, ComputedStyle const& container, int list_depth, Fragment& parent,
-        std::optional<float> minimum_height = std::nullopt) const
+        std::optional<float> minimum_height = std::nullopt, bool stacking = false, bool stacking_up = false) const
     {
         FloatContext scratch_floats;
         float const x = area_x + item.x_offset;
@@ -9773,7 +9784,9 @@ struct Layouter {
         css::AlignItems align = grid_block_alignment(s, container);
         bool const own_size = keeps_own_size(item);
         if (align == css::AlignItems::Normal || align == css::AlignItems::Auto)
-            align = own_size ? css::AlignItems::FlexStart : css::AlignItems::Stretch;
+            align = stacking && stacking_up ? css::AlignItems::FlexEnd
+                : own_size || stacking      ? css::AlignItems::FlexStart
+                                            : css::AlignItems::Stretch;
         if (align == css::AlignItems::Baseline)
             align = css::AlignItems::FlexStart;
         std::optional<float> content_height;
@@ -10010,6 +10023,9 @@ struct Layouter {
         float content_y, float content_width, Fragment& fragment, int list_depth,
         std::optional<float> own_height) const
     {
+        if (style.grid_lanes)
+            return layout_grid_lanes(container, style, content_x, content_y, content_width, fragment, list_depth,
+                own_height);
         std::vector<GridItem> items = collect_grid_items(container, style, content_x, content_y, content_width);
         bool const rtl = style.direction == css::Direction::Rtl;
         float const column_gap = resolve(style.column_gap, content_width);
@@ -10240,6 +10256,496 @@ struct Layouter {
         return row_pass.positions.extent;
     }
 
+    // css-grid-3: grid lanes. Whether the lanes are rows (the items stack
+    // across the page) rather than columns (they stack down it): as
+    // grid-lanes-direction says, and under normal when only the rows have
+    // a template (§2.3).
+    static bool lanes_are_rows(ComputedStyle const& style)
+    {
+        using Axis = css::GridLanesDirection::Axis;
+        switch (style.grid_lanes_direction.axis) {
+        case Axis::Row: return true;
+        case Axis::Column: return false;
+        case Axis::Normal: break;
+        }
+        return !style.grid_template_columns && style.grid_template_rows;
+    }
+
+    // The lanes of a grid lanes container and where each item may go in
+    // them: the explicit tracks, the implicit ones its definite items and
+    // widest span need, and each item's placement in the grid axis.
+    struct Lanes {
+        bool rows = false;
+        AxisTracks axis;
+        std::vector<grid::Track> tracks;
+        int offset = 0; // the explicit grid's first line
+        std::vector<grid::LaneItem> items;
+        float gap = 0; // between the lanes
+        float stacking_gap = 0; // between the items down a lane
+    };
+
+    // `contribution(i)` is what item i asks of the lanes it spans, for the
+    // hypothetical sizing that counts an intrinsic auto-repeat.
+    Lanes lanes_of(std::vector<GridItem> const& items, ComputedStyle const& style, std::optional<float> lane_size,
+        std::optional<float> stacking_size, std::function<grid::Contribution(std::size_t)> const& contribution) const
+    {
+        Lanes lanes;
+        lanes.rows = lanes_are_rows(style);
+        css::GridAreas const* const areas = style.grid_template_areas.get();
+        css::GridTrackList const* const list
+            = (lanes.rows ? style.grid_template_rows : style.grid_template_columns).get();
+        auto const* auto_sizes = lanes.rows ? style.grid_auto_rows.get() : style.grid_auto_columns.get();
+        lanes.gap = resolve(lanes.rows ? style.row_gap : style.column_gap, lane_size.value_or(0.0f));
+        lanes.stacking_gap = resolve(lanes.rows ? style.column_gap : style.row_gap, stacking_size.value_or(0.0f));
+        std::optional<float> const max_size = lane_size ? std::nullopt
+            : lanes.rows                                ? px_of(style.max_height)
+                                                        : px_of(style.max_width);
+        std::optional<float> const min_size = lane_size ? std::nullopt
+            : lanes.rows                                ? px_of(style.min_height)
+                                                        : px_of(style.min_width);
+        auto const placement_of = [&](GridItem const& item, grid::AxisLines const& lines) {
+            grid::AxisPlacement placement;
+            if (item.element) {
+                ComputedStyle const& s = *item.style;
+                placement = lanes.rows ? grid::resolve_lines(s.grid_row_start, s.grid_row_end, lines)
+                                       : grid::resolve_lines(s.grid_column_start, s.grid_column_end, lines);
+            }
+            placement.span = std::max(1, placement.span);
+            if (placement.definite())
+                placement.span = std::max(1, placement.end.value_or(*placement.start + placement.span) - *placement.start);
+            return placement;
+        };
+
+        // §3.1.1: an auto-repeat of intrinsic tracks counts with the sizes a
+        // hypothetical pass gives them — every item auto-placed, nothing
+        // collapsed, the repetition made often enough for the widest span
+        // to land anywhere in it, and each of its tracks as large as the
+        // largest of its copies.
+        std::vector<float> repeat_sizes;
+        bool intrinsic_repeat = false;
+        if (list && list->auto_repeat != css::GridTrackList::AutoRepeat::None) {
+            for (css::GridTrackList::Track const& track : list->auto_repeat_tracks)
+                intrinsic_repeat = intrinsic_repeat || !(track.size.min.is_fixed() || track.size.max.is_fixed());
+        }
+        if (intrinsic_repeat && (lane_size || max_size || min_size)) {
+            auto const k = static_cast<int>(list->auto_repeat_tracks.size());
+            int widest = 1;
+            for (GridItem const& item : items)
+                widest = std::max(widest, placement_of(item, grid::AxisLines {}).span);
+            int const copies = std::max(1, 2 + static_cast<int>(std::floor(static_cast<float>(widest - 2) / static_cast<float>(k))));
+            AxisTracks const hypothetical = explicit_tracks(list, areas, !lanes.rows, lane_size, max_size, min_size,
+                lanes.gap, auto_sizes, nullptr, copies);
+            grid::SizingInput input;
+            input.tracks = hypothetical.tracks;
+            int const count = static_cast<int>(hypothetical.tracks.size());
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                grid::LaneItem item;
+                item.span = std::min(placement_of(items[i], hypothetical.lines).span, count);
+                add_lane_contributions(input.items, contribution(i), item, count);
+            }
+            input.gap = lanes.gap;
+            input.stretch = false;
+            input.constraint = grid::Constraint::MaxContent;
+            std::vector<float> const sizes = grid::size_tracks(input);
+            repeat_sizes.assign(static_cast<std::size_t>(k), 0.0f);
+            for (std::size_t r = 0; r < hypothetical.repeat_count; ++r) {
+                std::size_t const t = hypothetical.repeat_first + r;
+                if (t < sizes.size())
+                    repeat_sizes[r % static_cast<std::size_t>(k)] = std::max(repeat_sizes[r % static_cast<std::size_t>(k)], sizes[t]);
+            }
+        }
+        lanes.axis = explicit_tracks(list, areas, !lanes.rows, lane_size, max_size, min_size, lanes.gap, auto_sizes,
+            repeat_sizes.empty() ? nullptr : &repeat_sizes);
+
+        int const explicit_count = static_cast<int>(lanes.axis.tracks.size());
+        std::vector<grid::AxisPlacement> placements;
+        int low = 0;
+        int high = explicit_count;
+        for (GridItem const& item : items) {
+            grid::AxisPlacement const placement = placement_of(item, lanes.axis.lines);
+            if (placement.definite()) {
+                low = std::min(low, *placement.start);
+                high = std::max(high, *placement.start + placement.span);
+            } else {
+                high = std::max(high, placement.span);
+            }
+            placements.push_back(placement);
+        }
+        lanes.offset = -low;
+        int const count = std::max(1, high - low);
+        lanes.tracks = implicit_tracks(lanes.axis, count, lanes.offset, auto_sizes, lane_size);
+        int auto_spans = 0;
+        for (grid::AxisPlacement const& placement : placements) {
+            grid::LaneItem item;
+            if (placement.definite()) {
+                item.start = *placement.start + lanes.offset;
+                item.span = placement.span;
+            } else {
+                item.span = std::min(placement.span, count);
+                auto_spans += item.span;
+            }
+            lanes.items.push_back(item);
+        }
+        // §3.3.1 auto-fit: the repetition's tracks a definite item spans are
+        // occupied, and so are its first tracks, as many as the auto-placed
+        // items' spans add up to (counted over the repetition from its
+        // start, occupied or not, as the suite's tests have it); the others
+        // collapse.
+        if (lanes.axis.fit && lanes.axis.repeat_count > 0) {
+            std::vector<bool> occupied(static_cast<std::size_t>(count), false);
+            for (grid::LaneItem const& item : lanes.items) {
+                if (!item.start)
+                    continue;
+                for (int t = *item.start; t < *item.start + item.span && t < count; ++t)
+                    occupied[static_cast<std::size_t>(t)] = true;
+            }
+            int left = auto_spans;
+            for (std::size_t r = 0; r < lanes.axis.repeat_count; ++r) {
+                int const t = lanes.offset + static_cast<int>(lanes.axis.repeat_first + r);
+                if (left > 0) {
+                    --left;
+                    continue;
+                }
+                if (t < 0 || t >= count || occupied[static_cast<std::size_t>(t)])
+                    continue;
+                lanes.tracks[static_cast<std::size_t>(t)].collapsed = true;
+            }
+        }
+        return lanes;
+    }
+
+    // §3.4: what each item asks of the lanes. A definite item asks it of
+    // the lanes it spans; an auto-placed one of every run of lanes it could
+    // land in, since it may land in any of them.
+    // A run that crosses a collapsed lane is no place an item can land.
+    static void add_lane_contributions(std::vector<grid::Contribution>& into, grid::Contribution const& contribution,
+        grid::LaneItem const& item, int tracks, std::vector<grid::Track> const* lanes = nullptr)
+    {
+        if (item.start) {
+            grid::Contribution copy = contribution;
+            copy.start = *item.start;
+            copy.end = *item.start + item.span;
+            into.push_back(copy);
+            return;
+        }
+        for (int s = 0; s + item.span <= tracks; ++s) {
+            bool closed = false;
+            for (int t = s; lanes && t < s + item.span && t < static_cast<int>(lanes->size()); ++t)
+                closed = closed || (*lanes)[static_cast<std::size_t>(t)].collapsed;
+            if (closed)
+                continue;
+            grid::Contribution copy = contribution;
+            copy.start = s;
+            copy.end = s + item.span;
+            into.push_back(copy);
+        }
+    }
+
+    // The tie threshold (§4.2): normal is 1em.
+    static float lanes_tolerance(ComputedStyle const& style, std::optional<float> lane_size)
+    {
+        switch (style.flow_tolerance.kind) {
+        case css::FlowTolerance::Kind::Normal: return style.font_size;
+        case css::FlowTolerance::Kind::Infinite: return std::numeric_limits<float>::infinity();
+        case css::FlowTolerance::Kind::Length: break;
+        }
+        return std::max(0.0f, resolve(style.flow_tolerance.length, lane_size.value_or(0.0f)));
+    }
+
+    static bool lanes_dense(ComputedStyle const& style)
+    {
+        return style.grid_lanes_dense || style.grid_auto_flow == css::GridAutoFlow::RowDense
+            || style.grid_auto_flow == css::GridAutoFlow::ColumnDense;
+    }
+
+    // An item's width when it stacks across the page: its own, else
+    // shrink-to-fit in the container's content box (the stacking axis has
+    // no area to stretch to). Settles content_width; the margin box starts
+    // at the item's position.
+    void size_lane_item_across(GridItem& item, float containing_width,
+        std::optional<grid::Constraint> constraint = std::nullopt) const
+    {
+        item.x_offset = 0;
+        item.stretched_width = false;
+        if (!item.element) {
+            Intrinsic const intrinsic = inline_intrinsic(item.inline_items);
+            item.content_width = constraint == grid::Constraint::MinContent ? intrinsic.min
+                : constraint == grid::Constraint::MaxContent             ? intrinsic.max
+                                                                         : std::min(std::max(intrinsic.min, containing_width), intrinsic.max);
+            return;
+        }
+        ComputedStyle const& s = *item.style;
+        float const margins = resolve(s.margin_left, containing_width) + resolve(s.margin_right, containing_width);
+        float const edges = resolve(s.padding_left, containing_width) + resolve(s.padding_right, containing_width)
+            + s.border_left.width + s.border_right.width;
+        if (!s.width.is_auto()) {
+            item.content_width = clamp_width(s, as_content_size(s, resolve(s.width, containing_width), edges),
+                containing_width, edges);
+            return;
+        }
+        Intrinsic const intrinsic = intrinsic_widths(*item.element, s);
+        float const available = std::max(0.0f, containing_width - margins - edges);
+        float const content = constraint == grid::Constraint::MinContent ? intrinsic.min
+            : constraint == grid::Constraint::MaxContent             ? intrinsic.max
+                                                                     : std::min(std::max(intrinsic.min, available), intrinsic.max);
+        item.content_width = clamp_width(s, content, containing_width, edges);
+    }
+
+    // An item's outer width across the page once its content width is set.
+    static float outer_width(GridItem const& item, float containing_width)
+    {
+        if (!item.element)
+            return item.content_width;
+        ComputedStyle const& s = *item.style;
+        return item.content_width + resolve(s.margin_left, containing_width) + resolve(s.margin_right, containing_width)
+            + resolve(s.padding_left, containing_width) + resolve(s.padding_right, containing_width)
+            + s.border_left.width + s.border_right.width;
+    }
+
+    // The far end of what the lanes hold along the stacking axis (§5): the
+    // furthest running position, less the gap that follows the last item.
+    static float stacking_extent(grid::LanesResult const& placed, float gap, bool any)
+    {
+        if (!any)
+            return 0;
+        float extent = 0;
+        for (float const running : placed.running)
+            extent = std::max(extent, running - gap);
+        return std::max(0.0f, extent);
+    }
+
+    // The stacking axis's content distribution (§6.3): the lanes' contents
+    // move as one, and only start, center and end mean anything there.
+    static float stacking_offset(grid::Distribution distribution, float free)
+    {
+        switch (distribution) {
+        case grid::Distribution::End: return free;
+        case grid::Distribution::Center:
+        case grid::Distribution::SpaceAround:
+        case grid::Distribution::SpaceEvenly: return free / 2;
+        default: return 0;
+        }
+    }
+
+    float layout_grid_lanes(dom::Element const& container, ComputedStyle const& style, float content_x,
+        float content_y, float content_width, Fragment& fragment, int list_depth,
+        std::optional<float> own_height) const
+    {
+        std::vector<GridItem> items = collect_grid_items(container, style, content_x, content_y, content_width);
+        bool const rtl = style.direction == css::Direction::Rtl;
+        bool const rows = lanes_are_rows(style);
+        std::optional<float> const lane_size = rows ? own_height : std::optional<float>(content_width);
+        std::optional<float> const stacking_size = rows ? std::optional<float>(content_width) : own_height;
+        // Across the page each item's width comes first, in the content
+        // box; its height at that width is what it asks of the rows.
+        std::vector<grid::Contribution> contributions;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (rows) {
+                size_lane_item_across(items[i], content_width);
+                items[i].measured_height = grid_item_height(items[i], content_width, list_depth);
+                contributions.push_back(row_contribution(items[i], content_width));
+            } else {
+                contributions.push_back(column_contribution(items[i]));
+            }
+        }
+        Lanes lanes = lanes_of(items, style, lane_size, stacking_size,
+            [&](std::size_t i) { return contributions[i]; });
+        int const count = static_cast<int>(lanes.tracks.size());
+        std::vector<bool> collapsed;
+        for (grid::Track const& track : lanes.tracks)
+            collapsed.push_back(track.collapsed);
+
+        grid::SizingInput sizing;
+        sizing.tracks = lanes.tracks;
+        sizing.available = lane_size;
+        sizing.gap = lanes.gap;
+        for (std::size_t i = 0; i < items.size(); ++i)
+            add_lane_contributions(sizing.items, contributions[i], lanes.items[i], count, &lanes.tracks);
+        if (rows) {
+            sizing.stretch = style.align_content == css::AlignContent::Stretch;
+        } else {
+            sizing.stretch = style.justify_content == css::JustifyContent::Normal
+                || style.justify_content == css::JustifyContent::Stretch;
+        }
+        std::vector<float> const sizes = grid::size_tracks(sizing);
+        grid::TrackPositions const positions = grid::distribute_tracks(sizes, collapsed, lanes.gap, lane_size,
+            rows ? distribution_of(style.align_content) : distribution_of(style.justify_content));
+
+        grid::LanesInput input;
+        input.tracks = count;
+        input.items = lanes.items;
+        input.track_sizes = sizes;
+        input.closed = collapsed;
+        input.track_gap = lanes.gap;
+        input.gap = lanes.stacking_gap;
+        input.tolerance = lanes_tolerance(style, lane_size);
+        input.dense = lanes_dense(style);
+        input.reverse = style.grid_lanes_direction.track_reverse;
+        // An item's size along the stacking axis, once it is in lanes
+        // [start, end): down the page its height at the area's width,
+        // across it the width it already has.
+        std::vector<float> area_sizes(items.size(), 0.0f);
+        auto const outer_size = [&](std::size_t i, int start, int end) {
+            GridItem& item = items[i];
+            float const area = span_extent(sizes, positions, lanes.tracks, start, end).second;
+            area_sizes[i] = area;
+            if (rows)
+                return outer_width(item, content_width);
+            size_grid_item_width(item, area, style);
+            item.measured_height = grid_item_height(item, area, list_depth);
+            item.baseline_shift = 0;
+            return row_contribution(item, area).min_content;
+        };
+        grid::LanesResult const placed = grid::place_lanes(input, outer_size);
+        float const extent = stacking_extent(placed, lanes.stacking_gap, !items.empty());
+
+        float content_height = own_height.value_or(0.0f);
+        if (!own_height)
+            content_height = rows ? positions.extent : clamp_height(style, extent);
+        float const stacking_room = rows ? content_width : content_height;
+        float const shift = stacking_offset(
+            rows ? distribution_of(style.justify_content) : distribution_of(style.align_content),
+            stacking_room - extent);
+        bool const fill_reverse = style.grid_lanes_direction.fill_reverse;
+        // §6.4: an item's alignment container along the stacking axis runs
+        // from its margin box's start to the next item in any of its lanes
+        // (less the gap before that one), or for the last item of a lane to
+        // the end of everything stacked; an item with a neighbor right
+        // after it has no room to move.
+        std::vector<float> rooms(items.size(), 0.0f);
+        {
+            std::vector<std::vector<std::size_t>> in_lane(static_cast<std::size_t>(count));
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                int const first = placed.items[i].start;
+                int const last = std::min(count, first + std::max(1, lanes.items[i].span));
+                for (int t = std::max(0, first); t < last; ++t)
+                    in_lane[static_cast<std::size_t>(t)].push_back(i);
+            }
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                float const from = placed.items[i].position;
+                float until = extent;
+                int const first = placed.items[i].start;
+                int const last = std::min(count, first + std::max(1, lanes.items[i].span));
+                for (int t = std::max(0, first); t < last; ++t) {
+                    for (std::size_t const j : in_lane[static_cast<std::size_t>(t)]) {
+                        float const next = placed.items[j].position;
+                        if (j != i && next > from + 0.01f)
+                            until = std::min(until, next - lanes.stacking_gap);
+                    }
+                }
+                rooms[i] = std::max(0.0f, until - from);
+            }
+        }
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            GridItem& item = items[i];
+            grid::LanePlacement const& at = placed.items[i];
+            int const end = at.start + std::clamp(lanes.items[i].span, 1, std::max(1, count));
+            auto const [lane_at, lane_extent] = span_extent(sizes, positions, lanes.tracks, at.start, end);
+            if (rows) {
+                float const outer = outer_width(item, content_width);
+                float const room = std::max(rooms[i], outer);
+                float along = shift + at.position;
+                // Across the page, fill-reverse and right-to-left each
+                // stack from the right.
+                if (fill_reverse != rtl)
+                    along = content_width - along - room;
+                // justify-self within the room: stretch (written) widens an
+                // auto width to it; otherwise the width stays and the
+                // keyword places it, normal at the start.
+                ComputedStyle const* const s = item.style;
+                bool const stretch = item.element && s->width.is_auto()
+                    && (s->justify_self == css::AlignItems::Stretch
+                        || (s->justify_self == css::AlignItems::Auto && style.justify_items == css::AlignItems::Stretch));
+                if (item.element) {
+                    size_grid_item_width(item, room, style, stretch ? std::nullopt : std::optional<float>(item.content_width));
+                    // Normal is the side the stacking starts from.
+                    css::AlignItems const folded = s->justify_self == css::AlignItems::Auto ? style.justify_items : s->justify_self;
+                    bool const normal = folded == css::AlignItems::Normal || folded == css::AlignItems::Auto;
+                    if (normal && !s->margin_left.is_auto() && !s->margin_right.is_auto())
+                        item.x_offset = fill_reverse != rtl ? room - outer : 0.0f;
+                }
+                item.area = { at.start, end, 0, 1 };
+                place_grid_item(item, content_x + along, content_y + lane_at, content_width, lane_extent, style,
+                    list_depth, fragment);
+            } else {
+                if (std::abs(area_sizes[i] - lane_extent) > 0.01f || !item.element) {
+                    size_grid_item_width(item, lane_extent, style);
+                    item.measured_height = grid_item_height(item, lane_extent, list_depth);
+                }
+                item.baseline_shift = 0;
+                float const outer = row_contribution(item, lane_extent).min_content;
+                float const room = std::max(rooms[i], outer);
+                float down = shift + at.position;
+                if (fill_reverse)
+                    down = content_height - down - room;
+                float const left = rtl ? content_width - lane_at - lane_extent : lane_at;
+                item.area = { 0, 1, at.start, end };
+                place_grid_item(item, content_x + left, content_y + down, lane_extent, room, style, list_depth,
+                    fragment, std::nullopt, true, fill_reverse);
+            }
+        }
+        return content_height;
+    }
+
+    // A grid lanes container's intrinsic widths: down the page its lanes
+    // sized as a grid's columns are; across it, how far the items stack
+    // when each is as narrow, or as wide, as its content goes (§5).
+    Intrinsic grid_lanes_intrinsic_widths(dom::Element const& container, ComputedStyle const& style) const
+    {
+        std::vector<GridItem> items = collect_grid_items(container, style, 0, 0, std::nullopt);
+        if (contained_width(style, &container))
+            items.clear();
+        bool const rows = lanes_are_rows(style);
+        Lanes lanes = lanes_of(items, style, std::nullopt, std::nullopt, [&](std::size_t i) {
+            return rows ? row_contribution(items[i], 0) : column_contribution(items[i]);
+        });
+        int const count = static_cast<int>(lanes.tracks.size());
+        if (lanes.rows) {
+            auto const extent = [&](grid::Constraint constraint) {
+                grid::LanesInput input;
+                input.tracks = count;
+                input.items = lanes.items;
+                input.track_sizes.assign(static_cast<std::size_t>(count), 0.0f);
+                input.gap = lanes.stacking_gap;
+                input.tolerance = lanes_tolerance(style, std::nullopt);
+                input.dense = lanes_dense(style);
+                input.reverse = style.grid_lanes_direction.track_reverse;
+                grid::LanesResult const placed = grid::place_lanes(input, [&](std::size_t i, int, int) {
+                    size_lane_item_across(items[i], 0, constraint);
+                    return outer_width(items[i], 0);
+                });
+                return stacking_extent(placed, lanes.stacking_gap, !items.empty());
+            };
+            Intrinsic result;
+            result.min = extent(grid::Constraint::MinContent);
+            result.max = extent(grid::Constraint::MaxContent);
+            return result;
+        }
+        grid::SizingInput input;
+        input.tracks = lanes.tracks;
+        for (std::size_t i = 0; i < items.size(); ++i)
+            add_lane_contributions(input.items, column_contribution(items[i]), lanes.items[i], count, &lanes.tracks);
+        input.gap = lanes.gap;
+        input.stretch = false;
+        auto const total = [&](grid::Constraint constraint) {
+            input.constraint = constraint;
+            std::vector<float> const sizes = grid::size_tracks(input);
+            float sum = 0;
+            int used = 0;
+            for (std::size_t t = 0; t < sizes.size(); ++t) {
+                if (lanes.tracks[t].collapsed)
+                    continue;
+                sum += sizes[t];
+                ++used;
+            }
+            return sum + (used > 1 ? lanes.gap * static_cast<float>(used - 1) : 0.0f);
+        };
+        Intrinsic result;
+        result.min = total(grid::Constraint::MinContent);
+        result.max = total(grid::Constraint::MaxContent);
+        return result;
+    }
+
     // A grid container's intrinsic widths: its columns sized under a
     // min-content, then a max-content constraint, gaps included.
     // A contribution that asks for nothing, for an item of a grid sized as
@@ -10254,6 +10760,8 @@ struct Layouter {
 
     Intrinsic grid_intrinsic_widths(dom::Element const& container, ComputedStyle const& style) const
     {
+        if (style.grid_lanes)
+            return grid_lanes_intrinsic_widths(container, style);
         std::vector<GridItem> items = collect_grid_items(container, style, 0, 0, std::nullopt);
         // Under size containment across, the tracks are sized as if the
         // grid were empty.

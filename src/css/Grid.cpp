@@ -359,7 +359,9 @@ std::optional<GridTrackList> parse_track_list(Values const& values, LengthParser
                 return std::nullopt;
             if (list.auto_repeat != GridTrackList::AutoRepeat::None)
                 return std::nullopt;
-            std::optional<RepeatBody> body = parse_repeat_body(arguments[1], length, true);
+            // Its tracks may be intrinsic too (css-grid-3 §3.1.1, which
+            // relaxes <auto-repeat>); the tracks beside it stay fixed.
+            std::optional<RepeatBody> body = parse_repeat_body(arguments[1], length, false);
             if (!body)
                 return std::nullopt;
             list.auto_repeat = fill ? GridTrackList::AutoRepeat::Fill : GridTrackList::AutoRepeat::Fit;
@@ -542,6 +544,99 @@ std::optional<GridAutoFlow> parse_grid_auto_flow(Values const& values)
     if (column)
         return dense ? GridAutoFlow::ColumnDense : GridAutoFlow::Column;
     return dense ? GridAutoFlow::RowDense : GridAutoFlow::Row;
+}
+
+std::optional<GridLanesDirection> parse_grid_lanes_direction(Values const& values)
+{
+    if (values.size() == 1 && is_ident(*values[0], "normal"))
+        return GridLanesDirection {};
+    GridLanesDirection direction;
+    bool axis = false;
+    for (ComponentValue const* value : values) {
+        if (is_ident(*value, "row") || is_ident(*value, "column")) {
+            if (axis)
+                return std::nullopt;
+            axis = true;
+            direction.axis = is_ident(*value, "row") ? GridLanesDirection::Axis::Row : GridLanesDirection::Axis::Column;
+        } else if (is_ident(*value, "track-reverse")) {
+            if (direction.track_reverse)
+                return std::nullopt;
+            direction.track_reverse = true;
+        } else if (is_ident(*value, "fill-reverse")) {
+            if (direction.fill_reverse)
+                return std::nullopt;
+            direction.fill_reverse = true;
+        } else {
+            return std::nullopt;
+        }
+    }
+    if (!axis)
+        return std::nullopt;
+    return direction;
+}
+
+std::optional<GridLanesShorthand> parse_grid_lanes_shorthand(Values const& values, LengthParser const& length)
+{
+    GridLanesShorthand result;
+    result.direction.axis = GridLanesDirection::Axis::Column;
+    if (values.empty())
+        return std::nullopt;
+    if (values.size() == 1 && is_ident(*values[0], "none"))
+        return result;
+    // Three parts in any order, each at most once and unbroken: the lane
+    // names (one string), the lanes' track list and the direction.
+    auto const is_direction_word = [](ComponentValue const& value) {
+        return is_ident(value, "row") || is_ident(value, "column") || is_ident(value, "normal")
+            || is_ident(value, "track-reverse") || is_ident(value, "fill-reverse");
+    };
+    enum class Part { Names, Tracks, Direction };
+    Values names;
+    Values tracks;
+    Values direction;
+    std::optional<Part> previous;
+    std::vector<Part> seen;
+    for (ComponentValue const* value : values) {
+        Part const part = value->is_token(Token::Type::String) ? Part::Names
+            : is_direction_word(*value)                       ? Part::Direction
+                                                              : Part::Tracks;
+        if (part != previous) {
+            if (std::find(seen.begin(), seen.end(), part) != seen.end())
+                return std::nullopt;
+            seen.push_back(part);
+            previous = part;
+        }
+        (part == Part::Names ? names : part == Part::Tracks ? tracks : direction).push_back(value);
+    }
+    if (!direction.empty()) {
+        std::optional<GridLanesDirection> const parsed = parse_grid_lanes_direction(direction);
+        if (!parsed)
+            return std::nullopt;
+        result.direction = *parsed;
+    }
+    bool const rows = result.direction.axis == GridLanesDirection::Axis::Row;
+    if (!tracks.empty()) {
+        std::optional<GridTrackList> list = parse_track_list(tracks, length);
+        if (!list || list->empty())
+            return std::nullopt;
+        (rows ? result.rows : result.columns) = std::make_shared<GridTrackList const>(std::move(*list));
+    }
+    if (!names.empty()) {
+        if (names.size() != 1)
+            return std::nullopt;
+        std::optional<GridAreas> areas = parse_grid_template_areas(names);
+        if (!areas || areas->rows == 0)
+            return std::nullopt;
+        if (rows) {
+            // The lanes run down: the string's names, one to a row.
+            std::swap(areas->rows, areas->columns);
+            for (GridAreas::Area& area : areas->areas) {
+                std::swap(area.row_start, area.column_start);
+                std::swap(area.row_end, area.column_end);
+            }
+        }
+        result.areas = std::make_shared<GridAreas const>(std::move(*areas));
+    }
+    return result;
 }
 
 std::optional<GridShorthand> parse_grid_template(Values const& values, LengthParser const& length)

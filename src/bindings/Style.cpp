@@ -704,6 +704,53 @@ std::string grid_areas_text(std::shared_ptr<css::GridAreas const> const& areas)
     return out;
 }
 
+std::string grid_lanes_direction_text(css::GridLanesDirection const& direction)
+{
+    using Axis = css::GridLanesDirection::Axis;
+    if (direction.axis == Axis::Normal)
+        return "normal";
+    std::string out = direction.axis == Axis::Row ? "row" : "column";
+    if (direction.fill_reverse)
+        out += " fill-reverse";
+    if (direction.track_reverse)
+        out += " track-reverse";
+    return out;
+}
+
+// The grid-lanes shorthand: the lanes' names as one string, their tracks,
+// then the direction; empty when the longhands say what it cannot (tracks
+// or names in both axes, or across the lanes).
+std::string grid_lanes_text(css::ComputedStyle const& style)
+{
+    bool const rows = style.grid_lanes_direction.axis == css::GridLanesDirection::Axis::Row;
+    auto const& lanes = rows ? style.grid_template_rows : style.grid_template_columns;
+    auto const& across = rows ? style.grid_template_columns : style.grid_template_rows;
+    if (across)
+        return "";
+    std::string out;
+    if (css::GridAreas const* const areas = style.grid_template_areas.get(); areas && areas->rows > 0) {
+        if ((rows ? areas->columns : areas->rows) != 1)
+            return "";
+        int const count = rows ? areas->rows : areas->columns;
+        std::vector<std::string> names(static_cast<std::size_t>(count), ".");
+        for (css::GridAreas::Area const& area : areas->areas) {
+            int const from = rows ? area.row_start : area.column_start;
+            int const to = rows ? area.row_end : area.column_end;
+            for (int i = from; i < to && i <= count; ++i)
+                names[static_cast<std::size_t>(i - 1)] = area.name;
+        }
+        out += '"';
+        for (std::size_t i = 0; i < names.size(); ++i)
+            out += (i ? " " : "") + names[i];
+        out += '"';
+    }
+    if (lanes)
+        out += (out.empty() ? "" : " ") + track_list_text(lanes);
+    if (out.empty() && style.grid_lanes_direction == css::GridLanesDirection { css::GridLanesDirection::Axis::Column })
+        return "none";
+    return out + (out.empty() ? "" : " ") + grid_lanes_direction_text(style.grid_lanes_direction);
+}
+
 std::string alignment_text(css::AlignmentKeyword keyword, bool safe = false, bool last = false)
 {
     std::string const word = css::alignment_keywords[static_cast<std::size_t>(keyword)];
@@ -979,8 +1026,11 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "width" || name == "height" || name == "transform" || name == "-webkit-transform"
         || name.ends_with("transform-origin") || name.ends_with("perspective-origin"))
         box_of();
-    if (name == "display")
+    if (name == "display") {
+        if (style.grid_lanes)
+            return style.display == css::Display::InlineGrid ? "inline-grid-lanes" : "grid-lanes";
         return display_text(style.display);
+    }
     if (name == "position") {
         switch (style.position) {
         case Position::Static: return "static";
@@ -1718,6 +1768,16 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "grid-template-columns") return track_list_text(style.grid_template_columns);
     if (name == "grid-template-rows") return track_list_text(style.grid_template_rows);
     if (name == "grid-template-areas") return grid_areas_text(style.grid_template_areas);
+    if (name == "grid-lanes-direction") return grid_lanes_direction_text(style.grid_lanes_direction);
+    if (name == "grid-lanes-pack") return style.grid_lanes_dense ? "dense" : "normal";
+    if (name == "grid-lanes") return grid_lanes_text(style);
+    if (name == "flow-tolerance" || name == "fit-tolerance") {
+        switch (style.flow_tolerance.kind) {
+        case css::FlowTolerance::Kind::Normal: return "normal";
+        case css::FlowTolerance::Kind::Infinite: return "infinite";
+        case css::FlowTolerance::Kind::Length: return length_text(style.flow_tolerance.length);
+        }
+    }
     if (name == "grid-auto-columns" || name == "grid-auto-rows") {
         std::shared_ptr<std::vector<TrackSize> const> const& sizes = name == "grid-auto-columns" ? style.grid_auto_columns : style.grid_auto_rows;
         if (!sizes || sizes->empty())
@@ -2148,11 +2208,11 @@ constexpr std::string_view computed_longhands[] = {
     "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",
     "counter-increment", "counter-reset", "counter-set", "cursor", "direction", "display", "empty-cells", "fill",
     "fill-opacity", "fill-rule", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap",
-    "float", "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size",
+    "float", "flow-tolerance", "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size",
     "font-stretch", "font-style", "font-synthesis-position", "font-synthesis-small-caps", "font-synthesis-style",
     "font-synthesis-weight", "font-variant-alternates", "font-variant-caps", "font-variant-east-asian",
     "font-variant-ligatures", "font-variant-numeric", "font-variant-position", "font-weight", "grid-auto-columns",
-    "grid-auto-flow", "grid-auto-rows", "grid-column-end", "grid-column-start", "grid-row-end", "grid-row-start",
+    "grid-auto-flow", "grid-auto-rows", "grid-column-end", "grid-column-start", "grid-lanes-direction", "grid-lanes-pack", "grid-row-end", "grid-row-start",
     "grid-template-areas", "grid-template-columns", "grid-template-rows", "height", "hyphenate-character", "hyphens",
     "inline-size", "inset-block-end", "inset-block-start", "inset-inline-end", "inset-inline-start", "interactivity",
     "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break",

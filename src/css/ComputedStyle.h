@@ -1103,6 +1103,32 @@ enum class GridAutoFlow : std::uint8_t {
     ColumnDense,
 };
 
+// grid-lanes-direction (css-grid-3): normal | [ row | column ] &&
+// track-reverse? && fill-reverse?
+struct GridLanesDirection {
+    enum class Axis : std::uint8_t {
+        Normal,
+        Row, // the lanes are rows: items stack along the inline axis
+        Column, // the lanes are columns: items stack down the block axis
+    };
+    Axis axis = Axis::Normal;
+    bool track_reverse = false;
+    bool fill_reverse = false;
+
+    bool operator==(GridLanesDirection const&) const = default;
+};
+
+// flow-tolerance: normal | <length-percentage [0,∞]> | infinite.
+struct FlowTolerance {
+    enum class Kind : std::uint8_t {
+        Normal, // 1em in grid lanes layout
+        Length,
+        Infinite,
+    };
+    Kind kind = Kind::Normal;
+    LengthPercent length;
+};
+
 // --- Backgrounds ----------------------------------------------------------------
 
 // A color stop of a gradient: its color and, when written, where it sits
@@ -1681,6 +1707,19 @@ struct ComputedStyle {
     std::shared_ptr<std::vector<TrackSize> const> grid_auto_columns;
     std::shared_ptr<std::vector<TrackSize> const> grid_auto_rows;
     GridAutoFlow grid_auto_flow = GridAutoFlow::Row;
+    // Grid lanes (css-grid-3): display grid-lanes and inline-grid-lanes
+    // are grid containers (display Grid / InlineGrid) with this set, so
+    // every rule about grid containers and their items holds for them.
+    bool grid_lanes = false;
+    // grid-lanes-direction: which axis holds the lanes (normal decides
+    // from the templates), and whether placement runs from the last track
+    // (track-reverse) or stacks from the far edge (fill-reverse).
+    GridLanesDirection grid_lanes_direction;
+    // grid-lanes-pack: dense backfills the gaps spanning items leave.
+    bool grid_lanes_dense = false;
+    // flow-tolerance (the draft's fit-tolerance): how near the shortest
+    // lane another must be to count as tied.
+    FlowTolerance flow_tolerance;
     // Grid items: where the item goes.
     GridLine grid_row_start;
     GridLine grid_row_end;

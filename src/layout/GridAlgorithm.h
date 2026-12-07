@@ -10,6 +10,7 @@
 
 #include "css/ComputedStyle.h"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -148,5 +149,46 @@ struct TrackPositions {
 
 TrackPositions distribute_tracks(std::vector<float> const& sizes, std::vector<bool> const& collapsed, float gap,
     std::optional<float> available, Distribution distribution);
+
+// css-grid-3 §4.4: grid lanes placement. Every item goes where the lanes
+// it would span are least filled: each lane keeps a running position along
+// the stacking axis, an item goes at the highest of its lanes' positions,
+// and those lanes then run on past it and a gap. Lanes within `tolerance`
+// of the least filled count as tied, and a tie goes to the first lane at
+// or after the cursor (the end of the item placed before), else the first.
+struct LaneItem {
+    std::optional<int> start; // a definite placement's first track
+    int span = 1;
+};
+
+struct LanePlacement {
+    int start = 0; // the first track it spans
+    float position = 0; // its margin box's start along the stacking axis
+};
+
+struct LanesInput {
+    int tracks = 0;
+    std::vector<LaneItem> items;
+    // The tracks' sizes and the gap between them, which dense packing
+    // compares; the stacking axis's gap between items.
+    std::vector<float> track_sizes;
+    // Collapsed tracks (auto-fit's empty ones), which take no auto-placed item.
+    std::vector<bool> closed;
+    float track_gap = 0;
+    float gap = 0;
+    float tolerance = 0; // may be infinite
+    bool dense = false;
+    // track-reverse: auto-placement runs from the last track backwards.
+    bool reverse = false;
+};
+
+struct LanesResult {
+    std::vector<LanePlacement> items;
+    std::vector<float> running; // each track's running position at the end, its last gap included
+};
+
+// `outer_size(item, start, end)` is the item's outer size along the
+// stacking axis when it spans tracks [start, end).
+LanesResult place_lanes(LanesInput const& input, std::function<float(std::size_t, int, int)> const& outer_size);
 
 }

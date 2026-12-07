@@ -894,3 +894,167 @@ TrackPositions distribute_tracks(std::vector<float> const& sizes, std::vector<bo
 }
 
 }
+
+namespace sashfold::layout::grid {
+
+LanesResult place_lanes(LanesInput const& input, std::function<float(std::size_t, int, int)> const& outer_size)
+{
+    int const n = std::max(0, input.tracks);
+    LanesResult result;
+    result.items.resize(input.items.size());
+    result.running.assign(index(n), 0.0f);
+    if (n == 0)
+        return result;
+    constexpr float epsilon = 0.01f;
+    // Placement runs in its own order of tracks: from the last one under
+    // track-reverse. `physical` turns a span's first track in that order
+    // back into the grid's.
+    auto const physical = [&](int start, int span) { return input.reverse ? n - start - span : start; };
+    auto const size_of = [&](int start, int span) {
+        // The size of the area those tracks make, in the grid's order.
+        int const from = physical(start, span);
+        float total = input.track_gap * static_cast<float>(span - 1);
+        for (int t = from; t < from + span; ++t)
+            total += t < static_cast<int>(input.track_sizes.size()) ? input.track_sizes[index(t)] : 0.0f;
+        return total;
+    };
+    std::vector<float>& running = result.running; // in placement order until the end
+    // Dense packing's openings: the stretches of a track an item spanning
+    // past it skipped over, each [top, bottom) up to that item's margin box.
+    std::vector<std::vector<std::pair<float, float>>> openings(index(n));
+    int cursor = 0;
+    for (std::size_t i = 0; i < input.items.size(); ++i) {
+        LaneItem const& item = input.items[i];
+        int const span = std::clamp(item.span, 1, n);
+        int start = 0;
+        if (item.start) {
+            int const first = std::clamp(*item.start, 0, n - span);
+            start = input.reverse ? n - first - span : first;
+        } else {
+            float lowest = infinity;
+            std::vector<float> highest(index(n - span + 1), 0.0f);
+            for (int s = 0; s + span <= n; ++s) {
+                float top = 0;
+                bool closed = false;
+                for (int t = s; t < s + span; ++t) {
+                    top = std::max(top, running[index(t)]);
+                    auto const p = index(input.reverse ? n - 1 - t : t);
+                    closed = closed || (p < input.closed.size() && input.closed[p]);
+                }
+                highest[index(s)] = top;
+                if (!closed)
+                    lowest = std::min(lowest, top);
+            }
+            std::optional<int> first_tied;
+            std::optional<int> after_cursor;
+            auto const open = [&](int s) {
+                for (int t = s; t < s + span; ++t) {
+                    auto const p = index(input.reverse ? n - 1 - t : t);
+                    if (p < input.closed.size() && input.closed[p])
+                        return false;
+                }
+                return true;
+            };
+            for (int s = 0; s + span <= n; ++s) {
+                if (!open(s))
+                    continue;
+                bool const tied = std::isinf(input.tolerance) || highest[index(s)] <= lowest + input.tolerance + epsilon;
+                if (!tied)
+                    continue;
+                if (!first_tied)
+                    first_tied = s;
+                if (!after_cursor && s >= cursor)
+                    after_cursor = s;
+            }
+            start = after_cursor.value_or(first_tied.value_or(0));
+        }
+        float position = 0;
+        for (int t = start; t < start + span; ++t)
+            position = std::max(position, running[index(t)]);
+        int const from = physical(start, span);
+        float const outer = std::max(0.0f, outer_size(i, from, from + span));
+
+        // §4.3 dense: an opening a spanning item left above, of the same
+        // size across as this item's lanes, that holds it and a gap: the
+        // highest one (the startmost within the tolerance of it).
+        if (input.dense && !item.start) {
+            float const across = size_of(start, span);
+            struct Opening {
+                int start;
+                float top;
+            };
+            std::vector<Opening> fits;
+            for (int s = 0; s + span <= n; ++s) {
+                if (std::abs(size_of(s, span) - across) > epsilon)
+                    continue;
+                // The highest top every lane of the span has room under.
+                std::vector<float> tops;
+                for (int t = s; t < s + span; ++t) {
+                    for (auto const& [top, bottom] : openings[index(t)])
+                        tops.push_back(top);
+                }
+                std::sort(tops.begin(), tops.end());
+                for (float const top : tops) {
+                    bool room = true;
+                    for (int t = s; t < s + span && room; ++t) {
+                        bool here = false;
+                        for (auto const& [from_top, bottom] : openings[index(t)])
+                            here = here
+                                || (from_top <= top + epsilon && top + outer + input.gap <= bottom + epsilon);
+                        room = here;
+                    }
+                    if (room) {
+                        fits.push_back({ s, top });
+                        break;
+                    }
+                }
+            }
+            if (!fits.empty()) {
+                float best = infinity;
+                for (Opening const& fit : fits)
+                    best = std::min(best, fit.top);
+                Opening chosen = fits.front();
+                for (Opening const& fit : fits) {
+                    if (fit.top <= best + input.tolerance + epsilon) {
+                        chosen = fit;
+                        break;
+                    }
+                }
+                // The opening shrinks to what is left below the item; the
+                // running positions and the cursor are as they were.
+                for (int t = chosen.start; t < chosen.start + span; ++t) {
+                    std::vector<std::pair<float, float>> kept;
+                    for (auto const& [top, bottom] : openings[index(t)]) {
+                        if (top <= chosen.top + epsilon && chosen.top + outer + input.gap <= bottom + epsilon) {
+                            if (chosen.top - top > epsilon)
+                                kept.emplace_back(top, chosen.top);
+                            kept.emplace_back(chosen.top + outer + input.gap, bottom);
+                        } else {
+                            kept.emplace_back(top, bottom);
+                        }
+                    }
+                    openings[index(t)] = std::move(kept);
+                }
+                result.items[i] = { physical(chosen.start, span), chosen.top };
+                continue;
+            }
+        }
+
+        if (input.dense) {
+            for (int t = start; t < start + span; ++t) {
+                if (position - running[index(t)] > epsilon)
+                    openings[index(t)].emplace_back(running[index(t)], position);
+            }
+        }
+        for (int t = start; t < start + span; ++t)
+            running[index(t)] = position + outer + input.gap;
+        result.items[i] = { from, position };
+        if (!item.start)
+            cursor = start + span;
+    }
+    if (input.reverse)
+        std::reverse(running.begin(), running.end());
+    return result;
+}
+
+}

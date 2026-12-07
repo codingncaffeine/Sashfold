@@ -5569,7 +5569,12 @@ struct Resolver {
     {
         using S = ComputedStyle;
         static std::vector<PropertyCopy> const table = {
-            { "display", false, [](S& to, S const& from) { to.display = from.display; }, 0 },
+            { "display", false,
+                [](S& to, S const& from) {
+                    to.display = from.display;
+                    to.grid_lanes = from.grid_lanes;
+                },
+                0 },
             { "width", false, [](S& to, S const& from) { to.width = from.width; }, 0 },
             { "height", false, [](S& to, S const& from) { to.height = from.height; }, 0 },
             { "min-width", false, [](S& to, S const& from) { to.min_width = from.min_width; }, 0 },
@@ -6016,6 +6021,19 @@ struct Resolver {
                 [](S& to, S const& from) { to.grid_auto_columns = from.grid_auto_columns; }, 0 },
             { "grid-auto-rows", false, [](S& to, S const& from) { to.grid_auto_rows = from.grid_auto_rows; }, 0 },
             { "grid-auto-flow", false, [](S& to, S const& from) { to.grid_auto_flow = from.grid_auto_flow; }, 0 },
+            { "grid-lanes-direction", false,
+                [](S& to, S const& from) { to.grid_lanes_direction = from.grid_lanes_direction; }, 0 },
+            { "grid-lanes-pack", false, [](S& to, S const& from) { to.grid_lanes_dense = from.grid_lanes_dense; }, 0 },
+            { "flow-tolerance", false, [](S& to, S const& from) { to.flow_tolerance = from.flow_tolerance; }, 0 },
+            { "fit-tolerance", false, [](S& to, S const& from) { to.flow_tolerance = from.flow_tolerance; }, 0 },
+            { "grid-lanes", false,
+                [](S& to, S const& from) {
+                    to.grid_template_columns = from.grid_template_columns;
+                    to.grid_template_rows = from.grid_template_rows;
+                    to.grid_template_areas = from.grid_template_areas;
+                    to.grid_lanes_direction = from.grid_lanes_direction;
+                },
+                0 },
             { "grid", false,
                 [](S& to, S const& from) {
                     to.grid_template_columns = from.grid_template_columns;
@@ -6261,6 +6279,7 @@ struct Resolver {
                     || property.name == "grid-column-gap" || property.name == "place-items"
                     || property.name == "place-self" || property.name == "place-content"
                     || property.name == "grid-template" || property.name == "grid"
+                    || property.name == "grid-lanes" || property.name == "fit-tolerance"
                     || property.name == "grid-row" || property.name == "grid-column"
                     || property.name == "grid-area"
                     || property.name == "columns" || property.name == "column-rule"
@@ -7615,6 +7634,8 @@ struct Resolver {
                     keyword = inline_outer ? "inline-flex" : "flex";
                 else if (ascii_ci_equals(inner, "grid"))
                     keyword = inline_outer ? "inline-grid" : "grid";
+                else if (ascii_ci_equals(inner, "grid-lanes"))
+                    keyword = inline_outer ? "inline-grid-lanes" : "grid-lanes";
                 else if (ascii_ci_equals(inner, "table"))
                     keyword = inline_outer ? "inline-table" : "table";
                 else
@@ -7631,9 +7652,11 @@ struct Resolver {
             for (std::string_view const known : { "none", "contents", "inline", "list-item", "flow-root", "flex",
                      "inline-flex", "block", "grid", "inline-grid", "table", "inline-table", "inline-block",
                      "table-cell", "table-caption", "table-column", "table-column-group", "table-row-group",
-                     "table-header-group", "table-footer-group", "table-row" }) {
-                if (ascii_ci_equals(keyword, known))
+                     "table-header-group", "table-footer-group", "table-row", "grid-lanes", "inline-grid-lanes" }) {
+                if (ascii_ci_equals(keyword, known)) {
                     style.webkit_box = false;
+                    style.grid_lanes = false;
+                }
             }
             if (ascii_ci_equals(keyword, "none"))
                 style.display = Display::None;
@@ -7658,6 +7681,11 @@ struct Resolver {
                 style.display = Display::Grid;
             else if (ascii_ci_equals(keyword, "inline-grid"))
                 style.display = Display::InlineGrid;
+            else if (ascii_ci_equals(keyword, "grid-lanes") || ascii_ci_equals(keyword, "inline-grid-lanes")) {
+                // A grid container whose items stack in lanes (css-grid-3 §2.2).
+                style.display = ascii_ci_equals(keyword, "grid-lanes") ? Display::Grid : Display::InlineGrid;
+                style.grid_lanes = true;
+            }
             else if (ascii_ci_equals(keyword, "table"))
                 style.display = Display::Table;
             else if (ascii_ci_equals(keyword, "inline-table"))
@@ -9132,6 +9160,48 @@ struct Resolver {
         if (name == "grid-auto-flow") {
             if (std::optional<GridAutoFlow> const flow = parse_grid_auto_flow(values))
                 style.grid_auto_flow = *flow;
+            return;
+        }
+        if (name == "grid-lanes-direction") {
+            if (std::optional<GridLanesDirection> const direction = parse_grid_lanes_direction(values))
+                style.grid_lanes_direction = *direction;
+            return;
+        }
+        if (name == "grid-lanes-pack") {
+            // normal | dense
+            if (values.size() == 1 && is_ident(values[0], "normal"))
+                style.grid_lanes_dense = false;
+            else if (values.size() == 1 && is_ident(values[0], "dense"))
+                style.grid_lanes_dense = true;
+            return;
+        }
+        if (name == "flow-tolerance" || name == "fit-tolerance") {
+            // normal | <length-percentage [0,∞]> | infinite
+            if (values.size() != 1)
+                return;
+            FlowTolerance tolerance;
+            if (is_ident(values[0], "normal")) {
+                tolerance.kind = FlowTolerance::Kind::Normal;
+            } else if (is_ident(values[0], "infinite")) {
+                tolerance.kind = FlowTolerance::Kind::Infinite;
+            } else {
+                std::optional<LengthPercent> const length = parse_length_percent(*values[0], context, false);
+                if (!length || length->value < 0 || length->percent < 0)
+                    return;
+                tolerance.kind = FlowTolerance::Kind::Length;
+                tolerance.length = *length;
+            }
+            style.flow_tolerance = tolerance;
+            return;
+        }
+        if (name == "grid-lanes") {
+            std::optional<GridLanesShorthand> const parsed = parse_grid_lanes_shorthand(values, length_parser);
+            if (!parsed)
+                return;
+            style.grid_template_columns = parsed->columns;
+            style.grid_template_rows = parsed->rows;
+            style.grid_template_areas = parsed->areas;
+            style.grid_lanes_direction = parsed->direction;
             return;
         }
         if (name == "grid-template" || name == "grid") {
@@ -12523,7 +12593,8 @@ ComputedStyle const& perturbed_style_baseline()
                  "mix-blend-mode: multiply; column-count: 2; column-width: 7px; column-rule: 2px solid rgb(1, 2, 3); "
                  "column-span: all; column-fill: auto; break-before: column; break-after: column; "
                  "break-inside: avoid; orphans: 3; widows: 3; box-decoration-break: clone; writing-mode: vertical-rl; "
-                 "-webkit-box-orient: vertical; line-clamp: 3;"))
+                 "-webkit-box-orient: vertical; line-clamp: 3; grid-lanes-direction: row track-reverse; "
+                 "grid-lanes-pack: dense; flow-tolerance: 3px;"))
             resolver.apply(style, declaration, nullptr, a, b, c, d);
         return style;
     }();

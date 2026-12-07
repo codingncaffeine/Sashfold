@@ -26,7 +26,8 @@ using LengthParser = std::function<std::optional<LengthPercent>(ComponentValue c
 std::optional<TrackSize> parse_track_size(ComponentValue const& value, LengthParser const& length);
 
 // grid-template-columns / grid-template-rows: none | <track-list> |
-// <auto-track-list>. An empty list is none; subgrid and masonry are declined.
+// <auto-track-list>, whose auto-repeat may hold intrinsic sizes (css-grid-3).
+// An empty list is none; subgrid is declined.
 std::optional<GridTrackList> parse_track_list(std::vector<ComponentValue const*> const& values,
     LengthParser const& length);
 
@@ -51,6 +52,24 @@ std::optional<std::array<GridLine, 4>> parse_grid_area(std::vector<ComponentValu
 
 // grid-auto-flow: [ row | column ] || dense.
 std::optional<GridAutoFlow> parse_grid_auto_flow(std::vector<ComponentValue const*> const& values);
+
+// grid-lanes-direction (css-grid-3): normal | [ row | column ] &&
+// track-reverse? && fill-reverse?
+std::optional<GridLanesDirection> parse_grid_lanes_direction(std::vector<ComponentValue const*> const& values);
+
+// The grid-lanes shorthand: none, or the lanes' names (one string), their
+// track list and grid-lanes-direction in any order. The tracks and names
+// go to the axis the direction names (columns unless it says row); the
+// direction left out is column.
+struct GridLanesShorthand {
+    std::shared_ptr<GridTrackList const> rows;
+    std::shared_ptr<GridTrackList const> columns;
+    std::shared_ptr<GridAreas const> areas;
+    GridLanesDirection direction;
+};
+
+std::optional<GridLanesShorthand> parse_grid_lanes_shorthand(std::vector<ComponentValue const*> const& values,
+    LengthParser const& length);
 
 // What the grid-template and grid shorthands set: null lists and areas are
 // none. The auto-flow parts are grid's alone; grid-template leaves them.
