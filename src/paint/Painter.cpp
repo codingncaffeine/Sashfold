@@ -251,7 +251,11 @@ Color gradient_color(std::vector<std::pair<float, Color>> const& stops, float t,
             continue;
         auto const& [p0, c0] = stops[i - 1];
         auto const& [p1, c1] = stops[i];
-        float const f = p1 > p0 ? (t - p0) / (p1 - p0) : 1.0f;
+        float f = p1 > p0 ? (t - p0) / (p1 - p0) : 1.0f;
+        // A position past what a float holds (a length or a calc() that
+        // overflowed) leaves no fraction to blend by: the far stop.
+        if (!(f >= 0.0f && f <= 1.0f))
+            f = f < 0.0f ? 0.0f : 1.0f;
         // Premultiplied (css-images-3 §3.5.2): a stop going transparent
         // fades its neighbor's color out, not toward black.
         float const a0 = static_cast<float>(c0.a);
@@ -281,7 +285,12 @@ std::vector<std::pair<float, Color>> settle_stops(css::Gradient const& gradient,
             continue;
         }
         float const px = resolve_length(*stop.position, length);
-        positions.emplace_back(length > 0 ? px / length : 0.0f);
+        float const at = length > 0 ? px / length : 0.0f;
+        // One that resolved to no number is placed as if unwritten.
+        if (std::isfinite(at))
+            positions.emplace_back(at);
+        else
+            positions.emplace_back();
     }
     if (!positions.front())
         positions.front() = 0.0f;
