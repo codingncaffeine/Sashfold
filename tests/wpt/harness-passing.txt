@@ -39649,6 +39649,15 @@ css/css-display/parsing/display-valid.html	e.style['display'] = "table-footer-gr
 css/css-display/parsing/display-valid.html	e.style['display'] = "table-header-group" should set the property value
 css/css-display/parsing/display-valid.html	e.style['display'] = "table-row" should set the property value
 css/css-display/parsing/display-valid.html	e.style['display'] = "table-row-group" should set the property value
+css/css-display/parsing/tentative/display-computed.html	Property display value 'block grid-lanes'
+css/css-display/parsing/tentative/display-computed.html	Property display value 'grid-lanes block'
+css/css-display/parsing/tentative/display-computed.html	Property display value 'grid-lanes'
+css/css-display/parsing/tentative/display-computed.html	Property display value 'inline-grid-lanes'
+css/css-display/parsing/tentative/display-computed.html	position absolute affects computed display
+css/css-display/parsing/tentative/display-computed.html	position fixed affects computed display
+css/css-display/parsing/tentative/display-valid.html	e.style['display'] = "grid-lanes" should set the property value
+css/css-display/parsing/tentative/display-valid.html	e.style['display'] = "inline grid-lanes" should set the property value
+css/css-display/parsing/tentative/display-valid.html	e.style['display'] = "inline-grid-lanes" should set the property value
 css/css-display/reading-flow/tentative/reading-flow-invalid.html	e.style['reading-flow'] = "100%" should not set the property value
 css/css-display/reading-flow/tentative/reading-flow-invalid.html	e.style['reading-flow'] = "10px" should not set the property value
 css/css-display/reading-flow/tentative/reading-flow-invalid.html	e.style['reading-flow'] = "auto" should not set the property value

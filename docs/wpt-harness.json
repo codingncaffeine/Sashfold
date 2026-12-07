@@ -1,7 +1,7 @@
 {
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
   "date": "2026-12-07",
-  "passed": 349172,
+  "passed": 349181,
   "total": 439986,
   "files": 11099,
   "completed": 11062,
@@ -34,7 +34,7 @@
     { "path": "html/webappapis/dynamic-markup-insertion", "passed": 130, "total": 363, "files": 163, "completed": 163 },
     { "path": "css/css-conditional", "passed": 2438, "total": 3017, "files": 226, "completed": 226 },
     { "path": "css/css-fonts/parsing", "passed": 848, "total": 1610, "files": 84, "completed": 84 },
-    { "path": "css/css-display", "passed": 341, "total": 555, "files": 33, "completed": 33 },
+    { "path": "css/css-display", "passed": 350, "total": 555, "files": 33, "completed": 33 },
     { "path": "IndexedDB", "passed": 1587, "total": 1618, "files": 226, "completed": 226 },
     { "path": "html/canvas/element", "passed": 1937, "total": 3417, "files": 1286, "completed": 1286 },
     { "path": "media-source", "passed": 335, "total": 552, "files": 83, "completed": 83 },
