@@ -148,6 +148,15 @@ void Node::mark_style_ancestors(std::uint32_t clock)
         node->m_style_marks.descendants = clock;
 }
 
+void Node::mark_style_animated()
+{
+    std::uint32_t const clock = m_document->style_clock();
+    if (m_style_marks.animated == clock)
+        return;
+    m_style_marks.animated = clock;
+    mark_style_ancestors(clock);
+}
+
 void Node::mark_style_self()
 {
     std::uint32_t const clock = m_document->style_clock();

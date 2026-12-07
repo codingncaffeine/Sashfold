@@ -4,6 +4,7 @@
 
 #include "css/Parser.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -314,9 +315,17 @@ bool same_custom_properties(CustomProperties const& a, CustomProperties const& b
 
 std::optional<std::string_view> first_style_difference(ComputedStyle const& a, ComputedStyle const& b)
 {
+    return first_style_difference_beyond(a, b, {});
+}
+
+std::optional<std::string_view> first_style_difference_beyond(
+    ComputedStyle const& a, ComputedStyle const& b, std::span<std::string_view const> allowed)
+{
     std::optional<std::string_view> found;
-    auto const field = [&found](std::string_view name, auto const& left, auto const& right) {
-        if (!found && !same(left, right))
+    auto const field = [&found, allowed](std::string_view name, auto const& left, auto const& right) {
+        if (found || std::find(allowed.begin(), allowed.end(), name) != allowed.end())
+            return;
+        if (!same(left, right))
             found = name;
     };
     field("display", a.display, b.display);

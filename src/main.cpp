@@ -1434,6 +1434,7 @@ ui::Profile profile_since(ui::Profile const& now, ui::Profile const& base)
     d.restyled_elements -= base.restyled_elements;
     d.whole_restyles -= base.whole_restyles;
     d.relayouts -= base.relayouts;
+    d.layouts_kept -= base.layouts_kept;
     d.fonts_asked -= base.fonts_asked;
     d.paints -= base.paints;
     d.painted_pixels -= base.painted_pixels;
@@ -2892,7 +2893,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                           << ", caches " << engine.ic_hits << " hits of " << engine.ic_hits + engine.ic_misses
                           << ")"
                           << ", frame " << wall_ms(frame_done - scripts_done).count() << " ms [styles " << spent.restyles
-                          << " in " << spent.restyle_ms << " ms, layouts " << spent.relayouts << " in " << spent.relayout_ms
+                          << " in " << spent.restyle_ms << " ms, layouts " << spent.relayouts << " (" << spent.layouts_kept << " kept) in " << spent.relayout_ms
                           << " ms, frames' documents " << spent.frames_ms << " ms, sheets " << spent.sheets_ms
                           << " ms (fonts " << spent.fonts_ms << " ms, compile " << spent.style_compile_ms
                           << " ms), pictures " << spent.images_ms << " ms, paint " << spent.paint_ms << " ms, present "

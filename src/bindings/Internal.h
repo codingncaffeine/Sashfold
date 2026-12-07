@@ -1520,6 +1520,9 @@ struct Realm::Internals {
     dom::Element* current_script = nullptr;
     js::Value current_event; // window.event
     std::uint64_t mutations = 0;
+    // Of those, the ones an animation's or a transition's step made: a
+    // change to styles alone, no node, attribute or text touched.
+    std::uint64_t style_mutations = 0;
     ScriptStats stats;
     std::vector<std::pair<std::string, std::string>> cookies; // the fallback jar
     // A control's value and checkedness set by script when the host gave no

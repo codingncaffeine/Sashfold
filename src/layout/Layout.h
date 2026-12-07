@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -345,6 +346,9 @@ struct LayoutResult {
     // cells, an inline-table in a line): fragments point at them, so they
     // live as long as the result does.
     std::vector<std::shared_ptr<css::ComputedStyle const>> owned_styles;
+    // Some boxes were laid out in a turned frame (a vertical writing mode
+    // inside the page) and point at turned copies of their styles.
+    bool turned_styles = false;
 };
 
 // A decoded picture and the density its source was chosen at: a 400-pixel
@@ -447,6 +451,19 @@ css::ContainerSizes container_sizes(LayoutResult const& page);
 // whose answers never settle (a query on a box its own answer resizes
 // through a sibling) still ends.
 void settle_containers(css::StyleSet& set, LayoutResult const& page, std::function<void()> const& again);
+
+// Brings a laid-out page up to date with styles whose changes are paint's
+// alone (css::RestyleOutcome::layout false): the boxes of `repainted`
+// already read their updated styles, so what is left is what layout made
+// from a style — a box's transform when it turns or scales the box, and
+// the picture of an <svg> whose content changed, drawn again at its size.
+// False, having changed nothing that matters, when the boxes cannot take
+// the change where they stand (a transform that moves the box, or that
+// came or went; a page in a vertical mode): the caller lays out again.
+// With no `images` (a caller that measures and never paints) no picture is
+// drawn again.
+bool restyle_in_place(LayoutResult& page, std::span<dom::Element const* const> repainted, css::StyleMap const& styles,
+    ImageMap const* images);
 
 
 // Faults in a finished fragment tree that no reference picture can show:

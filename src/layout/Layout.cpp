@@ -13144,7 +13144,87 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
     }
     // The anonymous boxes' styles go with the fragments that point at them.
     result.owned_styles = std::move(layouter.owned_styles);
+    result.turned_styles = !layouter.turned_styles.empty();
     return result;
+}
+
+bool restyle_in_place(LayoutResult& page, std::span<dom::Element const* const> repainted, css::StyleMap const& styles,
+    ImageMap const* images)
+{
+    // Boxes laid out in a turned frame point at turned copies of their
+    // styles, which this cannot reach.
+    if (page.vertical || page.turned_styles)
+        return false;
+    std::unordered_set<dom::Element const*> boxes;
+    std::unordered_set<dom::Element const*> pictures;
+    for (dom::Element const* element : repainted) {
+        if (element->namespace_uri() != dom::ns::svg) {
+            boxes.insert(element);
+            continue;
+        }
+        // Inside an <svg> drawn in the page, the change is in its picture,
+        // which is drawn again; the outermost <svg> is a box of the page too.
+        dom::Element const* outermost = element;
+        for (dom::Node const* node = element->parent_or_host(); node && node->is_element(); node = node->parent_or_host()) {
+            auto const& above = static_cast<dom::Element const&>(*node);
+            if (above.namespace_uri() != dom::ns::svg)
+                break;
+            outermost = &above;
+        }
+        if (!outermost->is_svg("svg"))
+            return false;
+        pictures.insert(outermost);
+        if (outermost == element)
+            boxes.insert(element);
+    }
+    bool fits = true;
+    std::function<void(Fragment&, ComputedStyle const*)> walk = [&](Fragment& box, ComputedStyle const* parent) {
+        if (!fits)
+            return;
+        if (box.element && box.style && boxes.contains(box.element)) {
+            ComputedStyle const& style = *box.style;
+            if (style.transformed()) {
+                // A box laid out with a transform that turns or scales it
+                // takes the new one where it stands; one that was only
+                // moved was moved by layout, and must be laid out again,
+                // as must one measured against its content box or seen
+                // through its parent's perspective.
+                css::Transforms const& transforms = *style.transforms;
+                bool const turned = (transforms.frame & css::Transforms::frame_turned) != 0;
+                bool const content_box = transforms.box == css::TransformBox::ContentBox || transforms.box == css::TransformBox::FillBox;
+                if (!box.transform || turned || content_box || (parent && parent->perspective)) {
+                    fits = false;
+                    return;
+                }
+                css::Matrix4 const matrix = Layouter::transform_matrix(box, style, 0);
+                if (matrix.is_translation_2d()) {
+                    fits = false;
+                    return;
+                }
+                box.transform = std::make_shared<css::PlaneTransform const>(css::PlaneTransform::of(matrix));
+                box.back_hidden = transforms.backface_hidden && matrix.shows_back();
+            } else if (box.transform) {
+                fits = false;
+                return;
+            }
+        }
+        if (images && box.element && box.image && box.image->bitmap && pictures.contains(box.element)) {
+            svg::Pictures const fetched = [images](dom::Element const& image) -> std::shared_ptr<Bitmap const> {
+                auto const had = images->find(&image);
+                return had == images->end() ? nullptr : had->second.bitmap;
+            };
+            Bitmap const& was = *box.image->bitmap;
+            box.image->bitmap = std::make_shared<Bitmap const>(svg::render(*box.element, styles,
+                static_cast<float>(was.width()), static_cast<float>(was.height()), &fetched));
+        }
+        ComputedStyle const* const own = box.element && box.style ? box.style : parent;
+        for (Fragment& child : box.children)
+            walk(child, own);
+        for (Fragment& child : box.skipped)
+            walk(child, own);
+    };
+    walk(page.root, nullptr);
+    return fits;
 }
 
 

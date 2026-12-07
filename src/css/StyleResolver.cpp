@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <iostream>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -4635,6 +4636,9 @@ struct Resolver {
     // (css-transitions-1 §3). The map being brought up to date, for an
     // update; the one being replaced, for a whole resolution.
     StyleMap const* previous_styles = nullptr;
+    // The ::first-line styles give_first_line_styles made anew rather than
+    // keeping the equal ones the boxes as laid out point at.
+    std::size_t first_lines_replaced = 0;
     float root_font_size = 16;
     float initial_font_size = 16; // `medium`, in device px
     // The parent's font-weight while an element's declarations are
@@ -5507,9 +5511,14 @@ struct Resolver {
                     line.background_sizes = style.background_sizes;
                     line.background_origins = style.background_origins;
                     line.background_clips = style.background_clips;
-                    style.first_line = std::make_shared<ComputedStyle const>(std::move(line));
-                } else {
+                    // An equal one stays the object it was.
+                    if (!style.first_line || first_style_difference(*style.first_line, line)) {
+                        style.first_line = std::make_shared<ComputedStyle const>(std::move(line));
+                        ++first_lines_replaced;
+                    }
+                } else if (style.first_line) {
                     style.first_line.reset();
+                    ++first_lines_replaced;
                 }
                 child_line = style.first_line.get();
             } else if (is_block_container_display(style.display)) {
@@ -11866,6 +11875,8 @@ bool same_counter_work(ComputedStyle const& before, ComputedStyle const& after)
 // Brings a kept map up to date in place, walking only where the style marks
 // say something changed since `since`. A change it cannot bound stops it,
 // with the reason, and the caller computes everything instead.
+std::string describe(dom::Element const& element);
+
 struct Updater {
     Resolver& resolver;
     StyleUses const& uses;
@@ -11881,6 +11892,15 @@ struct Updater {
     std::size_t computed = 0;
     std::string_view bail;
     bool root_or_body_computed = false;
+    // Whether what changed can move a box: an element came or went, or one
+    // computed again differs in more than what is painted. Else
+    // `repainted` names the elements whose paint alone changed.
+    bool layout = false;
+    std::vector<dom::Element const*> repainted;
+    // The first element that moved boxes, and the field, for a trace.
+    dom::Element const* moved = nullptr;
+    std::string_view moved_field;
+    int traced_count = 0;
 
     // What is asked of an element: nothing; itself (its inherited values,
     // what it inherits explicitly or what an ancestor's change reaches may
@@ -12142,6 +12162,7 @@ struct Updater {
                 return;
             }
             resolver.map.erase(kept);
+            layout = true;
         }
         find_inside_readers(document);
         dom::Element const* root = nullptr;
@@ -12263,11 +12284,19 @@ struct Updater {
                 || (uses.empty && changed(marks.children)) || (hosted != nullptr && changed(hosted->style_marks().subtree));
             Redo redo = Redo::None;
             if (all || after_change || arrived || after_changed_sibling.contains(&element)
-                || (forced_subtrees.contains(&element) && anchor_reach(element).any))
+                || (forced_subtrees.contains(&element) && anchor_reach(element).any)) {
                 redo = Redo::Subtree;
+                static bool const traced_subtrees = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_RESTYLE"); return asked && *asked && *asked != '0'; }();
+                if (traced_subtrees && traced_count < 6) {
+                    ++traced_count;
+                    std::cerr << "restyle subtree: " << describe(element) << (all ? " all" : "") << (after_change ? " after-change" : "")
+                              << (arrived ? (kept == resolver.map.end() ? " new" : changed(marks.subtree) ? " marked-subtree" : " marked-children") : "")
+                              << (after_changed_sibling.contains(&element) ? " after-changed-sibling" : "") << "\n";
+                }
+            }
             else if (changed(marks.self) || forced.contains(&element))
                 redo = Redo::Own;
-            else if (from_parent == Redo::Self || (parent_recomputed && kept->second.inherits_explicitly)
+            else if (changed(marks.animated) || from_parent == Redo::Self || (parent_recomputed && kept->second.inherits_explicitly)
                 || reached(element, reaching))
                 redo = Redo::Self;
             if (arrived && uses.sibling_combinators)
@@ -12294,6 +12323,29 @@ struct Updater {
             for (std::uint32_t const hash : offered)
                 resolver.ancestors.pop(hash);
         }
+    }
+
+    // Whether a style computed again can move or resize a box, or make or
+    // unmake one: anything beyond what the painter reads from the style as
+    // it draws. A transform is let through only while the box has one before
+    // and after; whether the boxes as laid out can take the new one is
+    // layout's to say (layout::restyle_in_place). An effect that makes a
+    // stacking context or a containing block must keep doing so.
+    static bool moves_boxes(ComputedStyle const& before, ComputedStyle const& after)
+    {
+        static constexpr std::string_view painted[] = {
+            "opacity", "transforms", "filter", "backdrop_filter", "clip_path", "mask", "box_shadow", "outline",
+            "background_color", "background_color_current", "background_repeats", "background_positions",
+            "background_sizes", "background_origins", "background_clips", "fill", "stroke", "fill_opacity",
+            "stroke_opacity", "stroke_width", "fill_rule", "stroke_linecap", "stroke_linejoin", "stroke_miterlimit",
+            "stroke_dasharray", "stroke_dashoffset", "stop_color", "stop_opacity", "custom", "animation",
+            "transition", "cursor",
+        };
+        if (first_style_difference_beyond(before, after, painted))
+            return true;
+        return before.effects_stack() != after.effects_stack() || before.transformed() != after.transformed()
+            || before.paints_through_effects() != after.paints_through_effects()
+            || before.contains_absolute() != after.contains_absolute() || before.contains_fixed() != after.contains_fixed();
     }
 
     // Computes an element again and walks on into it; says whether the
@@ -12392,6 +12444,27 @@ struct Updater {
             record.body_cascaded = style;
             root_or_body_computed = true;
         }
+        if (!old) {
+            if (!layout) {
+                moved = &element;
+                moved_field = "a new style";
+            }
+            layout = true;
+        } else if (!layout) {
+            if (moves_boxes(*old, style)) {
+                layout = true;
+                moved = &element;
+                moved_field = first_style_difference(*old, style).value_or("a stacking context or containing block");
+            } else if (first_style_difference(*old, style)) {
+                repainted.push_back(&element);
+                // Equal as they are, the pseudo-elements' styles stay the
+                // objects the boxes laid out from them point at.
+                style.generated = old->generated;
+                style.first_letter = old->first_letter;
+                style.first_line = old->first_line;
+                style.placeholder = old->placeholder;
+            }
+        }
         resolver.map.insert_or_assign(&element, std::move(style));
         ComputedStyle const& for_children = kept_style(element);
         std::vector<std::uint32_t> const offered = Resolver::identifier_hashes(element);
@@ -12486,7 +12559,7 @@ struct Restyler {
             Resolver resolver(rules);
             resolver.map = std::move(styles);
             resolver.previous_styles = &resolver.map;
-            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, {} };
+            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, nullptr, {}, 0, {} };
             updater.run(document);
             if (updater.bail.empty()) {
                 if (rules.uses.first_letter) {
@@ -12494,14 +12567,26 @@ struct Restyler {
                     resolver.give_first_line_styles(document, nullptr);
                 }
                 styles = std::move(resolver.map);
-                return RestyleOutcome { updater.computed, false, {} };
+                RestyleOutcome outcome { updater.computed, false, {}, true, {}, {} };
+                // The handed-down ::first-letter styles are their owners'
+                // objects, kept by a change that only paints; a ::first-line
+                // style made anew is another object than the boxes hold.
+                outcome.layout = updater.layout || resolver.first_lines_replaced > 0;
+                outcome.repainted = std::move(updater.repainted);
+                if (updater.moved)
+                    outcome.moved = describe(*updater.moved) + ": " + std::string(updater.moved_field);
+                else if (updater.layout)
+                    outcome.moved = "an element left the tree";
+                else if (resolver.first_lines_replaced > 0)
+                    outcome.moved = "a ::first-line style changed";
+                return outcome;
             }
             styles = std::move(resolver.map);
             reason = updater.bail;
         }
         StyleMap const before = std::move(styles);
         styles = resolve_whole(document, set, &record, &before);
-        return RestyleOutcome { styles.size(), true, reason };
+        return RestyleOutcome { styles.size(), true, reason, true, {}, {} };
     }
 
     static std::optional<std::string> check(dom::Document const& document, StyleSet const& set, StyleMap const& styles)

@@ -886,7 +886,7 @@ void DocumentAnimations::mark_target(Animation const& animation)
 {
     if (!animation.effect || !animation.effect->target)
         return;
-    animation.effect->target->mark_style_self();
+    animation.effect->target->mark_style_animated();
 }
 
 bool DocumentAnimations::animates(dom::Element const& element, PseudoElement pseudo) const

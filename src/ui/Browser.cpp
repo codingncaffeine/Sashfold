@@ -652,6 +652,9 @@ struct Browser::Impl {
         // The realm's mutation count the styles and layout below reflect;
         // when the realm has moved on, they are computed again before use.
         std::uint64_t page_mutations = 0;
+        // And the realm's count of changes its animations made to styles
+        // alone, read at the same time (Realm::style_mutation_count).
+        std::uint64_t page_style_mutations = 0;
         // And the count its title was last read at, for a tab that is not
         // the one shown: its styles and layout wait until it is, its title
         // in the strip does not (keep_title).
@@ -2518,6 +2521,7 @@ struct Browser::Impl {
         sum.restyled_elements += page.restyled_elements;
         sum.whole_restyles += page.whole_restyles;
         sum.relayouts += page.relayouts;
+        sum.layouts_kept += page.layouts_kept;
         sum.video_paints += page.video_paints;
         sum.video_paint_ms += page.video_paint_ms;
         sum.sheet_collections += page.sheet_collections;
@@ -3981,10 +3985,10 @@ struct Browser::Impl {
     // differ — a breakpoint crossed, or a length of theirs taken against the
     // viewport. Between breakpoints, for a page with no such length, a new
     // size costs a layout and nothing else.
-    void restyle(Tab& tab, bool for_the_viewport = false)
+    std::optional<css::RestyleOutcome> restyle(Tab& tab, bool for_the_viewport = false)
     {
         if (!tab.document)
-            return;
+            return std::nullopt;
         text::FontManager::instance().set_page_fonts(tab.fonts);
         css::MediaContext const media = media_context();
         bool const width_changed = tab.style_media.width != media.width;
@@ -4014,22 +4018,24 @@ struct Browser::Impl {
         bool const touched = (width_changed && tab.style_set->viewport_width_lengths())
             || (height_changed && tab.style_set->viewport_height_lengths());
         if (for_the_viewport && !compiled && !tab.styles.empty() && !touched)
-            return;
+            return std::nullopt;
+        std::optional<css::RestyleOutcome> outcome;
         {
             // Only what changed since the last restyle is computed again,
             // unless nothing bounds the change; layout stays whole.
             Stopwatch const resolving(profile.restyle_ms);
             tab.styled_states = tab.document->state_version();
-            css::RestyleOutcome const outcome = css::update_styles(*tab.document, *tab.style_set, tab.styles, tab.style_record);
-            profile.restyled_elements += outcome.computed;
-            profile.whole_restyles += outcome.whole ? 1 : 0;
+            outcome = css::update_styles(*tab.document, *tab.style_set, tab.styles, tab.style_record);
+            profile.restyled_elements += outcome->computed;
+            profile.whole_restyles += outcome->whole ? 1 : 0;
             // SASHFOLD_TRACE_FRAMES: why a restyle computed the whole
             // document, when it did.
             static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
-            if (traced && outcome.whole)
-                std::cerr << "restyle: " + trace_stamp() + "whole, " + std::to_string(outcome.computed) + " elements: " + std::string(outcome.reason) + "\n";
+            if (traced && outcome->whole)
+                std::cerr << "restyle: " + trace_stamp() + "whole, " + std::to_string(outcome->computed) + " elements: " + std::string(outcome->reason) + "\n";
         }
         ++profile.restyles;
+        return outcome;
     }
 
     // Fetches for a tab's frames through the loader, with the page as first
@@ -4604,12 +4610,55 @@ struct Browser::Impl {
 
     // Styles and layout are brought up to date with what scripts changed
     // since they were last computed. Called before anything reads them.
+    // What moved since the page was last styled is its animations' styles
+    // and nothing else, at the size it was laid out for: the styles are
+    // brought up to date, and when what changed is only painted the boxes
+    // as laid out take it (layout::restyle_in_place) — a spinner's turn
+    // costs its restyle and a paint, not a layout of the page. Otherwise
+    // the page is laid out again, and no more: nothing in the tree moved.
+    // False when anything else changed.
+    bool restyle_alone(Tab& tab)
+    {
+        std::uint64_t const tree = tab.realm->tree_mutation_count();
+        std::uint64_t const own_styles = tab.realm->style_mutation_count();
+        bool const alone = tab.page_mutations != ~std::uint64_t(0) && tab.style_set && tab.page_style_mutations <= own_styles
+            && tree - tab.page_mutations == own_styles - tab.page_style_mutations;
+        ChromeLayout const c = layout_chrome();
+        if (!alone || tab.laid_out_width != c.content.width || tab.laid_out_height != c.content.height
+            || tab.laid_out_scale != scale) {
+            static bool const traced_not = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+            if (traced_not)
+                std::cerr << "restyle alone: " + trace_stamp() + "no: " + std::to_string(tree - tab.page_mutations) + " changes, "
+                        + std::to_string(own_styles - tab.page_style_mutations) + " of styles\n";
+            return false;
+        }
+        std::optional<css::RestyleOutcome> const outcome = restyle(tab);
+        tab.page_mutations = tree;
+        tab.page_style_mutations = own_styles;
+        bool kept = false;
+        if (outcome && !outcome->whole && !outcome->layout) {
+            Stopwatch const laying_out(profile.relayout_ms);
+            kept = layout::restyle_in_place(tab.layout, outcome->repainted, tab.styles, &tab.images);
+        }
+        static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+        if (traced && outcome)
+            std::cerr << "restyle alone: " + trace_stamp() + std::to_string(outcome->computed) + " computed, "
+                    + (outcome->whole ? "whole" : outcome->layout ? "boxes move (" + outcome->moved + ")" : std::to_string(outcome->repainted.size()) + " repainted")
+                    + (kept ? ", layout kept\n" : ", laid out\n");
+        if (kept)
+            ++profile.layouts_kept;
+        else
+            relayout(tab);
+        return true;
+    }
+
     void ensure_fresh(Tab& tab)
     {
         if (!tab.document)
             return;
         if (tab.realm && tab.page_mutations != tab.realm->tree_mutation_count()) {
-            refresh_page(tab); // styles and layout both, for the viewport as it is
+            if (!restyle_alone(tab))
+                refresh_page(tab); // styles and layout both, for the viewport as it is
             dirty = true;
             return;
         }
@@ -6198,6 +6247,7 @@ struct Browser::Impl {
         }
         relayout(tab);
         tab.page_mutations = tab.realm ? tab.realm->tree_mutation_count() : 0;
+        tab.page_style_mutations = tab.realm ? tab.realm->style_mutation_count() : 0;
     }
 
     // (An entry a session restored keeps the title it was saved with until

@@ -586,6 +586,11 @@ void LayoutOracle::ensure()
     std::uint64_t const mutations = m_realm ? m_realm->mutation_count() : 0;
     if (m_computed && mutations == m_mutations)
         return;
+    // Only animations moved styles since the last answer: what they changed
+    // may be paint's alone, which the boxes as laid out take.
+    std::uint64_t const style_mutations = m_realm ? m_realm->style_mutation_count() : 0;
+    bool const styles_alone = m_computed && style_mutations >= m_style_mutations
+        && mutations - m_mutations == style_mutations - m_style_mutations;
     sheets_up_to_date();
     // A frame's document is laid out in its own fonts, and the page's are put
     // back: the process has one set at a time, and it is the page's between
@@ -608,6 +613,12 @@ void LayoutOracle::ensure()
     css::RestyleOutcome const outcome = css::update_styles(*m_document, *m_style_set, m_styles, m_style_record);
     if (outcome.whole && frames_traced())
         std::cerr << "measure restyle: whole, " + std::to_string(outcome.computed) + " elements: " + std::string(outcome.reason) + "\n";
+    if (styles_alone && !outcome.whole && !outcome.layout
+        && layout::restyle_in_place(m_layout, outcome.repainted, m_styles, nullptr)) {
+        m_mutations = mutations;
+        m_style_mutations = style_mutations;
+        return;
+    }
     // The objects and embeds as the realm has decided them, so that a script
     // measuring an object's fallback, or an embed that represents nothing,
     // measures what is drawn.
@@ -622,6 +633,7 @@ void LayoutOracle::ensure()
     });
     m_computed = true;
     m_mutations = mutations;
+    m_style_mutations = style_mutations;
     // A fresh layout stands at the top of the page.
     m_page_applied = {};
     settle_page_scroll();

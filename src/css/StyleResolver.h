@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -165,6 +166,17 @@ struct RestyleOutcome {
     std::size_t computed = 0;
     bool whole = false;
     std::string_view reason;
+    // Whether the boxes laid out before may no longer stand: true after a
+    // whole restyle, an element added or removed, or a change to anything
+    // but what is painted. When false, `repainted` names the elements whose
+    // paint alone changed, their styles updated where they were kept (the
+    // boxes' style pointers stay good). A tree change that touched no style
+    // (a text node's data) is not seen here: the caller knows of those.
+    bool layout = true;
+    std::vector<dom::Element const*> repainted;
+    // What first made `layout` true in an incremental update, for a trace:
+    // the element and the field.
+    std::string moved;
 };
 
 // Brings `styles` up to date with the document: the elements the style
@@ -185,6 +197,10 @@ std::optional<std::string> check_incremental(dom::Document const& document, Styl
 // The first field, by name, in which two computed styles differ: lists by
 // what they hold, custom properties by the values an element sees.
 std::optional<std::string_view> first_style_difference(ComputedStyle const& a, ComputedStyle const& b);
+// The same, leaving out the fields named in `allowed`: whether two styles
+// differ in anything else.
+std::optional<std::string_view> first_style_difference_beyond(
+    ComputedStyle const& a, ComputedStyle const& b, std::span<std::string_view const> allowed);
 
 // Whether two sets of custom properties give an element the same values.
 bool same_custom_properties(CustomProperties const& a, CustomProperties const& b);

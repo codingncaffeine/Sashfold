@@ -114,6 +114,9 @@ private:
     net::ContentSecurityPolicy* m_policy = nullptr;
     bool m_computed = false;
     std::uint64_t m_mutations = 0;
+    // The realm's count of style-only changes (its animations') at the same
+    // time: what tells a frame's animation step from a change to the tree.
+    std::uint64_t m_style_mutations = 0;
     // The sheets parsed and compiled once per set of stylesheet elements:
     // a script that reads a box after every write to the tree must not
     // pay for a re-parse each time, only for the cascade and the layout.

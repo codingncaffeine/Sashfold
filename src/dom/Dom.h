@@ -162,9 +162,14 @@ public:
         std::uint32_t children = 0;
         std::uint32_t subtree = 0;
         std::uint32_t descendants = 0;
+        // An animation's or a transition's value moved: the element is
+        // computed again, and nothing a selector tests has changed, so the
+        // change reaches no sibling and no feature of the selectors.
+        std::uint32_t animated = 0;
     };
     StyleMarks const& style_marks() const { return m_style_marks; }
     void mark_style_self();
+    void mark_style_animated();
     void mark_style_children();
     void mark_style_subtree();
     // This node's text changed: its parent's children are marked, since

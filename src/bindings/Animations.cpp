@@ -1427,8 +1427,10 @@ bool run_rendering_update(Realm::Internals& page, double now)
                 }
                 return false;
             };
-            if (animations->update(now - owner->time_origin, skipped))
+            if (animations->update(now - owner->time_origin, skipped)) {
                 ++owner->mutations;
+                ++owner->style_mutations;
+            }
         }
         if (agent.interpreter.terminated())
             return true;

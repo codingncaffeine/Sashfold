@@ -405,6 +405,9 @@ struct Profile {
     std::uint64_t restyled_elements = 0;
     std::uint64_t whole_restyles = 0;
     std::uint64_t relayouts = 0;
+    // Frames whose changes were paint's alone, taken by the boxes as laid
+    // out without a layout (layout::restyle_in_place).
+    std::uint64_t layouts_kept = 0;
     std::uint64_t paints = 0;
     // The frames for which the header alone was drawn again — a theme's
     // picture moved and nothing else had changed — and the page was not.

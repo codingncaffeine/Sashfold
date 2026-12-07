@@ -2574,6 +2574,7 @@ std::uint64_t Realm::tree_mutation_count() const
         count += listed.realm->tree_mutation_count();
     return count;
 }
+std::uint64_t Realm::style_mutation_count() const { return m_internals->style_mutations; }
 void Realm::note_mutation() { ++m_internals->mutations; }
 std::vector<VideoFrame> Realm::video_frames()
 {
