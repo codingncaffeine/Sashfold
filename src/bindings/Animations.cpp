@@ -889,7 +889,7 @@ std::optional<std::vector<css::Keyframe>> process_keyframes(Realm::Internals& in
             std::vector<css::ComponentValue> value = css::parse_component_value_list(text);
             if (!name.starts_with("--") && !css::declaration_is_supported(name, value))
                 continue;
-            keyframe.values.push_back({ name, std::move(value), trimmed_text(text), std::nullopt });
+            keyframe.values.push_back({ name, std::move(value), trimmed_text(text), std::nullopt, nullptr });
         }
         keyframes.push_back(std::move(keyframe));
     }

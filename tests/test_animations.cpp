@@ -203,8 +203,8 @@ std::shared_ptr<css::Animation> paused_at(css::DocumentAnimations& animations, d
     effect->timing.duration = 1000;
     effect->composite = composite;
     std::vector<css::Keyframe> keyframes(2);
-    keyframes[0].values.push_back({ property, value(from), std::string(from), std::nullopt });
-    keyframes[1].values.push_back({ property, value(to), std::string(to), std::nullopt });
+    keyframes[0].values.push_back({ property, value(from), std::string(from), std::nullopt, nullptr });
+    keyframes[1].values.push_back({ property, value(to), std::string(to), std::nullopt, nullptr });
     effect->set_keyframes(std::move(keyframes));
     auto animation = std::make_shared<css::Animation>(animations, css::Animation::Kind::Script);
     animation->set_timeline(animations.timeline);

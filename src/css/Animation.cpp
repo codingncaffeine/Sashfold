@@ -1,7 +1,11 @@
 #include "css/Animation.h"
 
+#include "css/StyleResolver.h"
+
+
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <cmath>
 #include <limits>
@@ -1504,6 +1508,58 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
             }
         }
     }
+    // The longhands an item with transition-behavior: allow-discrete names,
+    // any the cascade knows, discrete ones included (css-transitions-2
+    // §2.1), unless a later item names them without it.
+    auto const allows_discrete = [&](std::size_t i) {
+        return !lists.allow_discrete.empty() && lists.allow_discrete[i % lists.allow_discrete.size()];
+    };
+    std::map<std::string, std::size_t> discrete;
+    if (displayed && after.transition) {
+        for (std::size_t i = 0; i < lists.properties.size(); ++i) {
+            // Only an item that allows discrete transitions, or one that
+            // takes back what an earlier one allowed, has anything to say.
+            if (!allows_discrete(i) && discrete.empty())
+                continue;
+            std::string const& name = lists.properties[i];
+            std::vector<std::string> longhands_named;
+            if (name == "all") {
+                for (std::string_view const longhand : copied_longhands())
+                    longhands_named.emplace_back(longhand);
+            } else {
+                for (std::string const& physical : names.physical_names(name)) {
+                    if (std::vector<std::string_view> const* const longhands = shorthand_longhands(physical)) {
+                        for (std::string_view const longhand : *longhands)
+                            longhands_named.emplace_back(longhand);
+                    } else {
+                        longhands_named.push_back(physical);
+                    }
+                }
+            }
+            for (std::string const& longhand : longhands_named) {
+                if (is_not_animatable(longhand))
+                    continue;
+                if (allows_discrete(i))
+                    discrete[longhand] = i;
+                else
+                    discrete.erase(longhand);
+            }
+        }
+    }
+    // Whether a longhand's value differs between two styles.
+    // The bytes first: the same bytes are the same value; different ones
+    // may only be padding, which the fields settle.
+    // Each side's value copied onto the same style, so that a copy that
+    // makes a record of its own (the mask layers) makes it on both.
+    auto const differs = [&](std::string const& name, ComputedStyle const& a, ComputedStyle const& b) {
+        ComputedStyle with_a = after;
+        ComputedStyle with_b = after;
+        if (!copy_longhand(name, with_a, a) || !copy_longhand(name, with_b, b))
+            return false;
+        if (std::memcmp(static_cast<void const*>(&with_a), static_cast<void const*>(&with_b), sizeof(ComputedStyle)) == 0)
+            return false;
+        return first_style_difference(with_a, with_b).has_value();
+    };
     // What another animation of this box animates does not transition: its
     // value is that animation's.
     std::vector<std::string> animated;
@@ -1548,9 +1604,40 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
         AnimatableProperty const* const property = animatable_property(name);
         std::vector<Keyframe> keyframes(2);
         keyframes[0].offset = 0;
-        keyframes[0].values.push_back({ name, {}, property ? serialize_animated(*property, from) : std::string(), from });
+        keyframes[0].values.push_back({ name, {}, property ? serialize_animated(*property, from) : std::string(), from, nullptr });
         keyframes[1].offset = 1;
-        keyframes[1].values.push_back({ name, {}, property ? serialize_animated(*property, to) : std::string(), to });
+        keyframes[1].values.push_back({ name, {}, property ? serialize_animated(*property, to) : std::string(), to, nullptr });
+        effect->set_keyframes(std::move(keyframes));
+        effect->animation = transition.get();
+        transition->effect = std::move(effect);
+        track(*transition);
+        static_cast<void>(transition->play());
+        kept.push_back(std::move(transition));
+    };
+    // A discrete one: the property's value from the style before to the
+    // style after, flipping halfway (display keeps its box throughout).
+    auto const start_discrete = [&](std::string const& name, ComputedStyle const& from, std::size_t i) {
+        auto [duration, delay] = timing_of(i);
+        auto transition = std::make_shared<Animation>(*this, Animation::Kind::CssTransition);
+        transition->owning_element = &element;
+        transition->owning_pseudo = pseudo;
+        transition->css_name = name;
+        transition->timeline = timeline;
+        auto const to = std::make_shared<ComputedStyle const>(after);
+        transition->transition_discrete_end = to;
+        auto effect = std::make_shared<KeyframeEffect>();
+        effect->set_target(&element);
+        effect->pseudo = pseudo;
+        effect->pseudo_name = pseudo_name_of(pseudo);
+        effect->timing.duration = duration;
+        effect->timing.delay = delay;
+        effect->timing.fill = FillMode::Backwards;
+        effect->timing.easing = item_at(lists.timing_functions, i);
+        std::vector<Keyframe> keyframes(2);
+        keyframes[0].offset = 0;
+        keyframes[0].values.push_back({ name, {}, std::string(), std::nullopt, std::make_shared<ComputedStyle const>(from) });
+        keyframes[1].offset = 1;
+        keyframes[1].values.push_back({ name, {}, std::string(), std::nullopt, to });
         effect->set_keyframes(std::move(keyframes));
         effect->animation = transition.get();
         transition->effect = std::move(effect);
@@ -1563,6 +1650,23 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
     // where it had got to â shortened when it runs back to where it began.
     for (std::shared_ptr<Animation> const& transition : running) {
         std::string const& name = transition->css_name;
+        if (transition->transition_discrete_end) {
+            auto const allowed = discrete.find(name);
+            if (!displayed || allowed == discrete.end()) {
+                transition->cancel();
+                continue;
+            }
+            handled.push_back(name);
+            if (!differs(name, *transition->transition_discrete_end, after)) {
+                kept.push_back(transition);
+                continue;
+            }
+            transition->cancel();
+            auto const [duration, delay] = timing_of(allowed->second);
+            if (before && duration + delay > 0 && differs(name, *before, after))
+                start_discrete(name, *before, allowed->second);
+            continue;
+        }
         AnimatableProperty const* const property = animatable_property(name);
         auto const found = matched.find(name);
         if (!displayed || !property || found == matched.end()) {
@@ -1596,6 +1700,14 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
     }
     // A completed transition stays while the value is its end.
     for (std::shared_ptr<Animation> const& transition : completed) {
+        if (transition->transition_discrete_end) {
+            if (!displayed || differs(transition->css_name, *transition->transition_discrete_end, after)
+                || std::find(handled.begin(), handled.end(), transition->css_name) != handled.end())
+                continue;
+            handled.push_back(transition->css_name);
+            kept.push_back(transition);
+            continue;
+        }
         AnimatableProperty const* const property = animatable_property(transition->css_name);
         std::optional<AnimatedValue> const end = property ? read_animated(*property, after) : std::nullopt;
         if (!displayed || !end || !transition->transition_end || !same_animated(*end, *transition->transition_end))
@@ -1620,9 +1732,28 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
                 continue;
             std::optional<AnimatedValue> const from = read_animated(*property, *before);
             std::optional<AnimatedValue> const to = read_animated(*property, after);
-            if (!from || !to || same_animated(*from, *to) || !interpolate_animated(*property, *from, *to, 0.5))
+            if (from && to && same_animated(*from, *to))
                 continue;
+            if (!from || !to || !interpolate_animated(*property, *from, *to, 0.5)) {
+                // A value that does not interpolate goes discretely, when allowed.
+                if (auto const allowed = discrete.find(name); allowed != discrete.end() && differs(name, *before, after)) {
+                    handled.push_back(name);
+                    start_discrete(name, *before, allowed->second);
+                }
+                continue;
+            }
+            handled.push_back(name);
             start(name, *from, *to, i, *from, 1);
+        }
+        // The discrete properties an allow-discrete item names.
+        for (auto const& [name, i] : discrete) {
+            if (std::find(handled.begin(), handled.end(), name) != handled.end()
+                || std::find(animated.begin(), animated.end(), name) != animated.end() || matched.contains(name))
+                continue;
+            auto const [duration, delay] = timing_of(i);
+            if (duration + delay <= 0 || !differs(name, *before, after))
+                continue;
+            start_discrete(name, *before, i);
         }
     }
     entry = std::find_if(m_transitions.begin(), m_transitions.end(),
@@ -1705,6 +1836,12 @@ StackValue keyframe_value(KeyframeValues& values, Keyframe::Value const& value, 
     StackValue out;
     if (value.typed) {
         out.typed = value.typed;
+        return out;
+    }
+    if (value.style) {
+        out.style = value.style;
+        if (property)
+            out.typed = read_animated(*property, *out.style);
         return out;
     }
     if (longhand.starts_with("--")) {
@@ -1855,6 +1992,15 @@ StackValue effect_value(KeyframeEffect const& effect, ComputedTiming const& timi
         bool const to_none = to.value.style->display == Display::None;
         if (from_none != to_none)
             return from_none ? to.value : from.value;
+    }
+    // content-visibility the same: between hidden and a shown value, the
+    // shown one throughout (css-contain-2 §4.2), so content fades before it
+    // is skipped.
+    if (longhand == "content-visibility" && from.value.style && to.value.style && eased > 0 && eased < 1) {
+        bool const from_hidden = from.value.style->content_visibility == ComputedStyle::ContentVisibility::Hidden;
+        bool const to_hidden = to.value.style->content_visibility == ComputedStyle::ContentVisibility::Hidden;
+        if (from_hidden != to_hidden)
+            return from_hidden ? to.value : from.value;
     }
     return eased < 0.5 ? from.value : to.value;
 }

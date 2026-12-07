@@ -120,6 +120,9 @@ struct Keyframe {
         // A computed value given as it is (a transition's ends), which is
         // then not computed from `value`.
         std::optional<AnimatedValue> typed;
+        // A whole computed style given as it is, the property read from it:
+        // the ends of a discrete transition.
+        std::shared_ptr<ComputedStyle const> style;
     };
     std::vector<Value> values;
 };
@@ -294,6 +297,9 @@ public:
     // runs to, where a reversal measures from, and how much shorter than
     // its transition-duration a reversal made it.
     std::optional<AnimatedValue> transition_end;
+    // A discrete transition's end (transition-behavior: allow-discrete):
+    // the style whose value of css_name it goes to.
+    std::shared_ptr<ComputedStyle const> transition_discrete_end;
     std::optional<AnimatedValue> transition_reversing_start;
     double transition_shortening = 1;
     // What the last rendering step saw, so that a box is restyled while its

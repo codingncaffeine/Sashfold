@@ -3466,7 +3466,7 @@ std::shared_ptr<KeyframesRule const> keyframes_rule(AtRule const& at)
                 continue;
             hash_text(declaration.name, hash);
             hash_values(declaration.value, hash);
-            frame.values.push_back({ declaration.name.starts_with("--") ? declaration.name : name, declaration.value, {}, std::nullopt });
+            frame.values.push_back({ declaration.name.starts_with("--") ? declaration.name : name, declaration.value, {}, std::nullopt, nullptr });
         }
         if (frame.easing)
             hash_text(frame.easing->serialize(), hash);
@@ -12317,6 +12317,30 @@ bool at_rule_is_supported(std::vector<ComponentValue> const& arguments)
 // resolver's own cascade logic on a scratch style, so this can never drift
 // from what apply() and compile_rules actually do, the way a hand-kept
 // list of properties and value shapes would.
+bool copy_longhand(std::string_view name, ComputedStyle& to, ComputedStyle const& from)
+{
+    for (Resolver::PropertyCopy const& property : Resolver::property_copies()) {
+        if (property.name == name) {
+            property.copy(to, from);
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string_view> const& copied_longhands()
+{
+    static std::vector<std::string_view> const names = [] {
+        std::vector<std::string_view> list;
+        for (Resolver::PropertyCopy const& property : Resolver::property_copies()) {
+            if (!shorthand_longhands(property.name) && !property_alias_of(property.name))
+                list.push_back(property.name);
+        }
+        return list;
+    }();
+    return names;
+}
+
 bool declaration_is_supported(std::string_view property, std::vector<ComponentValue> const& value)
 {
     // Custom properties take any token soup: there is no value grammar to

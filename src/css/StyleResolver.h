@@ -254,6 +254,11 @@ std::vector<std::string> physical_property_names(std::string_view name, Computed
 // CSS.supports(property, value) answers.
 bool declaration_is_supported(std::string_view property, std::vector<ComponentValue> const& value);
 
+// One property's computed value copied from `from` into `to`; false for a
+// name the cascade does not know. And the longhands it knows.
+bool copy_longhand(std::string_view name, ComputedStyle& to, ComputedStyle const& from);
+std::vector<std::string_view> const& copied_longhands();
+
 // CSS.supports(conditionText): `text` as a <supports-condition>, or else
 // (§8) the same wrapped in parentheses — which is what makes a bare
 // declaration like "display: grid" work, and what the two-argument form of
