@@ -8432,6 +8432,12 @@ struct Layouter {
         float cross = 0; // the content cross size, once known
         bool cross_is_auto = true;
         bool frozen = false;
+        // Baseline alignment (css-flexbox-1 §8.3): the item shares its line's
+        // baseline, `baseline_shift` past where its group starts, the group
+        // packed to the line's cross end when its lines stack leftwards.
+        bool baseline_shares = false;
+        bool baseline_from_end = false;
+        float baseline_shift = 0;
         int order = 0;
 
         float outer_main() const { return margin_start + edges_main + main + margin_end; }
@@ -8507,6 +8513,65 @@ struct Layouter {
             options);
         return box.first_baseline;
     }
+    // Whether a container in this frame aligns its items by their central
+    // baseline: down the page with the glyphs turned or stood up — not
+    // sideways — the dominant baseline is the central one
+    // (css-writing-modes-4 §4.2), as the lines themselves use.
+    bool aligns_by_central(ComputedStyle const& container) const
+    {
+        return (frame_mode == css::WritingMode::VerticalRl || frame_mode == css::WritingMode::VerticalLr)
+            && container.text_orientation != css::TextOrientation::Sideways;
+    }
+
+    // An item's alignment baseline from its border box's block start, given
+    // the alphabetic one its first line reports (or none) and its border
+    // box's block size: the central baseline where the container aligns by
+    // it — half of what the item's font's ascent exceeds its descent by
+    // towards the line's over side, which is the block end in vertical-lr
+    // — and, with no line, the synthesized one: the border box's middle, or
+    // its line-under edge.
+    float item_alignment_baseline(std::optional<float> alphabetic, ComputedStyle const& item_style,
+        ComputedStyle const& container, float border_box) const
+    {
+        bool const central = aligns_by_central(container);
+        if (!alphabetic)
+            return central ? border_box / 2.0f : line_over_at_block_start(frame_mode) ? border_box : 0.0f;
+        if (!central)
+            return *alphabetic;
+        text::FaceMetrics const metrics = fonts_for(item_style).primary().metrics(item_style.font_size);
+        float const half = (metrics.ascent - metrics.descent) / 2.0f;
+        return line_over_at_block_start(frame_mode) ? *alphabetic - half : *alphabetic + half;
+    }
+
+    // Where an item's first line's baseline stands across the page — the x
+    // of the alphabetic baseline of a vertical item's first line, from the
+    // left of its margin box — laid out at the content width it is going to
+    // have; nothing when it makes no vertical line. Its first line is the
+    // leftmost where its lines stack rightwards, the rightmost otherwise.
+    std::optional<float> measure_item_vertical_baseline(dom::Element const& element, ComputedStyle const& s,
+        float width, float containing_width, int list_depth, bool lines_stack_left) const
+    {
+        FloatContext scratch_floats;
+        BlockOptions options;
+        options.content_width = width;
+        options.zero_auto_margins = true;
+        options.own_context = true;
+        Fragment const box = layout_block(element, s, 0, 0, containing_width, list_depth, scratch_floats, options);
+        std::optional<float> found;
+        auto const walk = [&](auto const& self, Fragment const& fragment) -> void {
+            for (TextRun const& run : fragment.runs) {
+                if (!css::is_vertical(run.mode) || !run.swapped)
+                    continue;
+                if (!found || (lines_stack_left ? run.baseline_y > *found : run.baseline_y < *found))
+                    found = run.baseline_y;
+            }
+            for (Fragment const& child : fragment.children)
+                self(self, child);
+        };
+        walk(walk, box);
+        return found;
+    }
+
     float measure_item_height(FlexItem const& item, float width, float containing_width,
         int list_depth) const
     {
@@ -9824,6 +9889,78 @@ struct Layouter {
     // across an area this wide: stretched to it, sized as written, or
     // shrink-to-fit and placed by justify-self (auto margins take the
     // free space first).
+    // css-align-3 §9 across the page, for a grid's items or a grid lanes
+    // container's column lanes: `widths` are the items' area widths, and an
+    // item's column_start names the column (or lane) it shares in.
+    void share_column_baselines(std::vector<GridItem>& items, std::vector<float> const& widths,
+        ComputedStyle const& style, float content_width, int list_depth) const
+    {
+        // css-align-3 §9 across the page: the items of a column aligned by
+        // justify-self: baseline share a baseline that runs down it. A
+        // vertical item's is its first line's; a horizontal one, which has
+        // none across, has one synthesized at its left border edge (the
+        // line-under edge of vertical-lr, the mode assumed for it; its right
+        // under rtl, read as vertical-rl). Items whose lines stack rightwards
+        // and those whose lines stack leftwards want opposite sides, so each
+        // kind is a group of its own (§9.2), packed to its own start: the
+        // left, or the right.
+        if (frame_mode == css::WritingMode::HorizontalTb) {
+            struct Sharing {
+                std::size_t index;
+                float from_start; // margin-box start edge to the baseline
+                float margin_box;
+                bool own; // a baseline of its own, not synthesized
+            };
+            std::map<std::pair<int, bool>, std::vector<Sharing>> columns_sharing;
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                GridItem const& item = items[i];
+                if (!item.element)
+                    continue;
+                ComputedStyle const& is = *item.style;
+                css::AlignItems const folded = is.justify_self == css::AlignItems::Auto ? style.justify_items : is.justify_self;
+                bool const last = is.justify_self_keyword != css::AlignmentKeyword::Auto ? is.justify_self_last : false;
+                if (folded != css::AlignItems::Baseline || last)
+                    continue;
+                css::WritingMode const mode = physical(item.style)->writing_mode;
+                bool const vertical = css::is_vertical(mode);
+                // Lines stacking leftwards: vertical-rl and sideways-rl; a
+                // horizontal item reads as vertical-rl under rtl.
+                bool const stack_left = vertical ? css::blocks_run_left(mode) : is.direction == css::Direction::Rtl;
+                float const margin_left = resolve(is.margin_left, content_width);
+                float const margin_right = resolve(is.margin_right, content_width);
+                float const border_box = item.content_width + resolve(is.padding_left, content_width)
+                    + resolve(is.padding_right, content_width) + is.border_left.width + is.border_right.width;
+                float const margin_box = margin_left + border_box + margin_right;
+                std::optional<float> baseline_x;
+                if (vertical && (is.used_contain() & ComputedStyle::contain_layout) == 0)
+                    baseline_x = measure_item_vertical_baseline(*item.element, is, item.content_width, content_width,
+                        list_depth, stack_left);
+                // Synthesized at the line-under edge: the left border edge
+                // of a vertical box (its ascenders face the right).
+                float const at = baseline_x.value_or(margin_left);
+                float const from_start = stack_left ? margin_box - at : at;
+                columns_sharing[{ item.area.column_start, stack_left }].push_back({ i, from_start, margin_box, baseline_x.has_value() });
+            }
+            for (auto const& [key, group] : columns_sharing) {
+                // A column of boxes none of which has a baseline across it
+                // has nothing to share: each keeps the start, as browsers
+                // draw it (the grid lanes references hold them so).
+                if (std::none_of(group.begin(), group.end(), [](Sharing const& member) { return member.own; }))
+                    continue;
+                float furthest = 0;
+                for (Sharing const& member : group)
+                    furthest = std::max(furthest, member.from_start);
+                bool const stack_left = key.second;
+                for (Sharing const& member : group) {
+                    GridItem& item = items[member.index];
+                    float const shift = furthest - member.from_start;
+                    float const free = widths[member.index] - member.margin_box;
+                    item.x_offset = stack_left ? free - shift : shift;
+                }
+            }
+    }
+    }
+
     void size_grid_item_width(GridItem& item, float area_width, ComputedStyle const& container,
         std::optional<float> settled_content = std::nullopt) const
     {
@@ -10635,17 +10772,11 @@ struct Layouter {
                     if (!orthogonal && !contained)
                         baseline = measure_item_baseline(item.element, *item.style, item.inline_items,
                             item.content_width, content_width, list_depth);
-                    if (!baseline) {
-                        if (!line_over_at_block_start(frame_mode)) {
-                            baseline = 0.0f;
-                        } else {
-                            ComputedStyle const& is = *item.style;
-                            baseline = item.measured_height + resolve(is.padding_top, content_width)
-                                + resolve(is.padding_bottom, content_width) + is.border_top.width
-                                + is.border_bottom.width;
-                        }
-                    }
-                    ascents[k] = resolve(item.style->margin_top, content_width) + *baseline;
+                    ComputedStyle const& is = *item.style;
+                    float const border_box = item.measured_height + resolve(is.padding_top, content_width)
+                        + resolve(is.padding_bottom, content_width) + is.border_top.width + is.border_bottom.width;
+                    ascents[k] = resolve(item.style->margin_top, content_width)
+                        + item_alignment_baseline(baseline, is, style, border_box);
                     furthest = any ? std::max(furthest, *ascents[k]) : *ascents[k];
                     any = true;
                 }
@@ -10657,6 +10788,7 @@ struct Layouter {
                 }
             }
         }
+        share_column_baselines(items, widths, style, content_width, list_depth);
         };
         columns_pass();
 
@@ -11257,6 +11389,24 @@ struct Layouter {
                 rooms[i] = std::max(0.0f, until - from);
             }
         }
+        // Column lanes: each item's width in its lane settled first, so that
+        // the items of a lane aligned by justify-self: baseline share one.
+        if (!rows) {
+            std::vector<float> lane_widths(items.size(), 0.0f);
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                GridItem& item = items[i];
+                grid::LanePlacement const& at = placed.items[i];
+                int const end = at.start + std::clamp(lanes.items[i].span, 1, std::max(1, count));
+                float const lane_extent = span_extent(sizes, positions, lanes.tracks, at.start, end).second;
+                if (std::abs(area_sizes[i] - lane_extent) > 0.01f || !item.element) {
+                    size_grid_item_width(item, lane_extent, style);
+                    item.measured_height = grid_item_height(item, lane_extent, list_depth);
+                }
+                item.area = { 0, 1, at.start, end };
+                lane_widths[i] = lane_extent;
+            }
+            share_column_baselines(items, lane_widths, style, content_width, list_depth);
+        }
         for (std::size_t i = 0; i < items.size(); ++i) {
             GridItem& item = items[i];
             grid::LanePlacement const& at = placed.items[i];
@@ -11295,10 +11445,7 @@ struct Layouter {
                 if (lane_subgrid(item))
                     subgrid_frames.erase(item.element);
             } else {
-                if (std::abs(area_sizes[i] - lane_extent) > 0.01f || !item.element) {
-                    size_grid_item_width(item, lane_extent, style);
-                    item.measured_height = grid_item_height(item, lane_extent, list_depth);
-                }
+                // (Sized in its lane above.)
                 item.baseline_shift = 0;
                 float const outer = row_contribution(item, lane_extent).min_content;
                 float const room = std::max(rooms[i], outer);
@@ -11904,6 +12051,74 @@ struct Layouter {
             for (std::size_t const i : lines[l])
                 line_cross[l] = std::max(line_cross[l], items[i].outer_cross());
         }
+        // Baseline alignment (css-flexbox-1 §8.3, §9.4 step 8): the items of
+        // a line aligned by baseline share one, the line as tall as the
+        // furthest any of them reaches above it plus the furthest below. An
+        // item takes part when its lines run along the main axis — a row's
+        // horizontal items, a column's vertical ones; one that makes no line
+        // has a baseline synthesized at its border box's line-under edge.
+        // Across the page, items whose lines stack leftwards share from the
+        // line's right edge, apart from those stacking rightwards (§9.2).
+        // Auto margins across the line keep an item out of it.
+        for (std::size_t l = 0; l < lines.size(); ++l) {
+            struct Member {
+                std::size_t index;
+                float from_start; // margin-box cross-start edge to the baseline
+            };
+            std::vector<Member> groups[2];
+            for (std::size_t const i : lines[l]) {
+                FlexItem& item = items[i];
+                item.baseline_shares = false;
+                if (item_alignment(item, style) != css::AlignItems::Baseline || item.auto_cross_start
+                    || item.auto_cross_end || item.generated)
+                    continue;
+                if (item.element && item.style->align_self != css::AlignItems::Auto && item.style->align_self_last)
+                    continue;
+                css::WritingMode const mode = item.element ? physical(item.style)->writing_mode : frame_mode;
+                bool const contained = item.element && (item.style->used_contain() & ComputedStyle::contain_layout) != 0;
+                if (horizontal) {
+                    if (css::is_vertical(mode) != css::is_vertical(frame_mode))
+                        continue;
+                    std::optional<float> baseline;
+                    if (!contained)
+                        baseline = measure_item_baseline(item.element, *item.style, item.inline_items, item.main,
+                            content_width, list_depth);
+                    groups[0].push_back({ i, item.margin_cross_start
+                            + item_alignment_baseline(baseline, *item.style, style, item.edges_cross + item.cross) });
+                } else {
+                    if (frame_mode != css::WritingMode::HorizontalTb || !css::is_vertical(mode) || !item.element)
+                        continue;
+                    bool const stack_left = css::blocks_run_left(mode);
+                    std::optional<float> baseline_x;
+                    if (!contained)
+                        baseline_x = measure_item_vertical_baseline(*item.element, *item.style, item.cross,
+                            content_width, list_depth, stack_left);
+                    // Synthesized at the left border edge, the line-under
+                    // side of a vertical box.
+                    float const at = baseline_x.value_or(item.margin_cross_start);
+                    groups[stack_left ? 1 : 0].push_back({ i, stack_left ? item.outer_cross() - at : at });
+                }
+            }
+            for (int g = 0; g < 2; ++g) {
+                if (groups[g].empty())
+                    continue;
+                // The largest distance each way, either of which may be
+                // negative: a baseline outside its own item (§9.4 step 8).
+                float above = groups[g].front().from_start;
+                float below = items[groups[g].front().index].outer_cross() - above;
+                for (Member const& member : groups[g]) {
+                    above = std::max(above, member.from_start);
+                    below = std::max(below, items[member.index].outer_cross() - member.from_start);
+                }
+                line_cross[l] = std::max(line_cross[l], above + below);
+                for (Member const& member : groups[g]) {
+                    FlexItem& item = items[member.index];
+                    item.baseline_shares = true;
+                    item.baseline_from_end = g == 1;
+                    item.baseline_shift = above - member.from_start;
+                }
+            }
+        }
         // A single-line container (flex-wrap: nowrap) with a definite cross
         // size gives its one line that size; a wrapping container whose
         // items happened to fit one line keeps that line its items' size.
@@ -12067,9 +12282,8 @@ struct Layouter {
                 // The line is filled from its low edge, so an item asking
                 // for the cross start of a backwards axis sits at the far
                 // side of its line, and one asking for the end at the near.
-                // Baseline is not swapped: it is stood in for by flex-start
-                // here, and a stand-in is no truer at the other end — it
-                // only moves the items away from the baseline they share.
+                // Baseline is not swapped: the group keeps the side its
+                // items' lines put it on, whichever way the lines wrap.
                 if (cross_reversed) {
                     if (alignment == AlignItems::FlexStart)
                         alignment = AlignItems::FlexEnd;
@@ -12089,10 +12303,14 @@ struct Layouter {
                 case AlignItems::Center:
                     cross_pos = (height_of_line - item.outer_cross()) / 2;
                     break;
+                case AlignItems::Baseline:
+                    if (item.baseline_shares)
+                        cross_pos = item.baseline_from_end ? height_of_line - item.outer_cross() - item.baseline_shift
+                                                           : item.baseline_shift;
+                    break;
                 case AlignItems::Auto:
                 case AlignItems::Normal: // never here: item_alignment made it stretch
                 case AlignItems::FlexStart:
-                case AlignItems::Baseline: // as flex-start until baselines are gathered
                     break;
                 }
                 float const x = horizontal ? content_x + main_cursor
