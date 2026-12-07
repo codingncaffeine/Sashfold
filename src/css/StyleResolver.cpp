@@ -7261,6 +7261,10 @@ struct Resolver {
             else if (!unboxes(element))
                 style.display = Display::None;
         }
+        // css-writing-modes-4 §3.1: an inline box whose writing mode is not
+        // its parent's starts a flow of its own, as an inline-block.
+        if (target == 0 && !root && style.display == Display::Inline && style.writing_mode != parent.writing_mode)
+            style.display = Display::InlineBlock;
         // CSS 2.1 §9.7: an absolutely positioned box does not float, and
         // an inline-level one becomes the block-level kind of itself; its
         // static position stays where the inline box would have begun.
