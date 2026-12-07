@@ -10267,7 +10267,10 @@ struct Layouter {
         } else {
             float const inner = std::max(0.0f, subgrid_width - subgrid_edges(s, true, 0).start - subgrid_edges(s, true, 0).end);
             float const gap = resolve(s.column_gap, inner);
-            std::vector<grid::Track> tracks = implicit_tracks(children.columns, children.placed.columns,
+            // Its own columns, their percentages of its content width.
+            AxisTracks const own = explicit_tracks(s.grid_template_columns.get(), s.grid_template_areas.get(), true,
+                inner, std::nullopt, std::nullopt, gap, s.grid_auto_columns.get());
+            std::vector<grid::Track> tracks = implicit_tracks(own, children.placed.columns,
                 children.placed.column_offset, s.grid_auto_columns.get(), inner);
             grid::SizingInput input;
             input.tracks = tracks;
@@ -11232,8 +11235,27 @@ struct Layouter {
         }
         grid::SizingInput input;
         input.tracks = lanes.tracks;
-        for (std::size_t i = 0; i < items.size(); ++i)
-            add_lane_contributions(input.items, column_contribution(items[i]), lanes.items[i], count, &lanes.tracks);
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!items[i].element || !subgrids(*items[i].style, true)) {
+                add_lane_contributions(input.items, column_contribution(items[i]), lanes.items[i], count, &lanes.tracks);
+                continue;
+            }
+            // A subgrid's items, wherever it could land (§3.4.1).
+            int const span = std::clamp(lanes.items[i].span, 1, std::max(1, count));
+            GridItem at_zero = items[i];
+            at_zero.area.column_start = 0;
+            at_zero.area.column_end = span;
+            std::vector<grid::Contribution> const own = subgrid_column_contributions(at_zero, lanes.gap);
+            for (int s = 0; s + span <= count; ++s) {
+                if (lanes.items[i].start && *lanes.items[i].start != s)
+                    continue;
+                for (grid::Contribution c : own) {
+                    c.start += s;
+                    c.end += s;
+                    input.items.push_back(c);
+                }
+            }
+        }
         input.gap = lanes.gap;
         input.stretch = false;
         auto const total = [&](grid::Constraint constraint) {
