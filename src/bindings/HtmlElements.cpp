@@ -1550,7 +1550,7 @@ void reset_form(Realm::Internals& in, dom::Element& form)
     }
 }
 
-enum class Activation : std::uint8_t { None, Checkbox, Radio, Submit, Reset, Hyperlink, Label, Summary, File };
+enum class Activation : std::uint8_t { None, Checkbox, Radio, Submit, Reset, Hyperlink, Label, Summary, File, PopoverTarget };
 
 // What a click sets off at an element (the activation behaviours of HTML's
 // elements): a disabled control's nothing.
@@ -1572,6 +1572,8 @@ Activation activation_of(dom::Element const& element)
             return Activation::Reset;
         if (type == "file")
             return Activation::File;
+        if (type == "button" && element.has_attribute("popovertarget"))
+            return Activation::PopoverTarget;
         return Activation::None;
     }
     if (element.is_html("button")) {
@@ -1583,7 +1585,7 @@ Activation activation_of(dom::Element const& element)
         if (type == "reset")
             return Activation::Reset;
         if (type == "button")
-            return Activation::None;
+            return element.has_attribute("popovertarget") ? Activation::PopoverTarget : Activation::None;
         if (type != "submit" && (element.has_attribute("commandfor") || element.has_attribute("command")))
             return Activation::None;
         return Activation::Submit;
@@ -1630,6 +1632,234 @@ std::vector<dom::Element const*>& clicks_in_progress()
 }
 
 } // namespace
+
+// --- Popovers (HTML §6.12) ---------------------------------------------------------------
+
+namespace {
+
+enum class PopoverKind : std::uint8_t { None, Auto, Manual, Hint };
+
+// The popover attribute's state: auto when empty or "auto", manual and hint
+// by name, manual for any other value; none without the attribute.
+PopoverKind popover_kind(dom::Element const& element)
+{
+    dom::Attr const* const attribute = element.find_attribute("popover");
+    if (attribute == nullptr)
+        return PopoverKind::None;
+    std::string const value = dom::forms::attribute_lower(element, "popover");
+    if (value.empty() || value == "auto")
+        return PopoverKind::Auto;
+    if (value == "hint")
+        return PopoverKind::Hint;
+    return PopoverKind::Manual;
+}
+
+// "Check popover validity": an error answers the script; nullopt with
+// `valid` false is a popover already in the state asked for, which is no
+// error and does nothing.
+struct PopoverCheck {
+    bool valid = false;
+    std::optional<std::pair<std::string_view, std::string_view>> error;
+};
+
+PopoverCheck check_popover_validity(dom::Element const& element, bool expected_open)
+{
+    if (popover_kind(element) == PopoverKind::None)
+        return { false, std::pair<std::string_view, std::string_view> { "NotSupportedError", "The element is not a popover." } };
+    if (element.popover_open() != expected_open)
+        return { false, std::nullopt };
+    if (!element.is_connected())
+        return { false, std::pair<std::string_view, std::string_view> { "InvalidStateError", "The popover is not in a document." } };
+    if (element.document().fullscreen() == &element)
+        return { false, std::pair<std::string_view, std::string_view> { "InvalidStateError", "The popover is the fullscreen element." } };
+    if (!expected_open && element.is_html("dialog") && element.has_attribute("open"))
+        return { false, std::pair<std::string_view, std::string_view> { "InvalidStateError", "The popover is an open dialog." } };
+    return { true, std::nullopt };
+}
+
+// beforetoggle at the popover (a ToggleEvent, cancelable on the way open);
+// true unless a listener canceled the opening.
+bool fire_beforetoggle(Realm::Internals& in, dom::Element& element, bool opening)
+{
+    Realm::Internals::Entry const entry(in);
+    js::Interpreter::Roots const roots(in.interpreter);
+    EventObject* event = in.new_event("ToggleEvent", "beforetoggle", false, opening);
+    in.interpreter.root(js::Value::object(event));
+    event->is_trusted = true;
+    event->old_state = opening ? "closed" : "open";
+    event->new_state = opening ? "open" : "closed";
+    in.dispatch(*event, in.wrap(element));
+    return !opening || !event->default_prevented;
+}
+
+// The document's open popovers of a kind, in tree order (the shadow trees
+// included), each as it stands now.
+std::vector<dom::Element*> open_popovers(dom::Document& document, PopoverKind kind)
+{
+    std::vector<dom::Element*> found;
+    std::vector<dom::Node*> pending { &document };
+    while (!pending.empty()) {
+        dom::Node* const current = pending.back();
+        pending.pop_back();
+        if (current->is_element()) {
+            auto& element = static_cast<dom::Element&>(*current);
+            if (element.popover_open() && popover_kind(element) == kind)
+                found.push_back(&element);
+            if (dom::ShadowRoot* const shadow = element.shadow_root())
+                pending.push_back(shadow);
+        }
+        auto const& children = current->children();
+        for (auto it = children.rbegin(); it != children.rend(); ++it)
+            pending.push_back(*it);
+    }
+    return found;
+}
+
+bool shadow_including_inclusive_ancestor(dom::Node const& ancestor, dom::Node const* node)
+{
+    for (; node != nullptr; node = node->parent_or_host()) {
+        if (node == &ancestor)
+            return true;
+    }
+    return false;
+}
+
+// "Hide popover": beforetoggle (unless told not to fire events), closed,
+// and the toggle event queued.
+void hide_popover(Realm::Internals& in, dom::Element& element, bool fire_events)
+{
+    if (!element.popover_open())
+        return;
+    if (fire_events) {
+        fire_beforetoggle(in, element, false);
+        // A listener may have closed it, or taken it away, meanwhile.
+        if (!element.popover_open())
+            return;
+    }
+    element.set_popover_open(false);
+    if (fire_events)
+        queue_toggle_event(in, element, true, false);
+}
+
+// "Show popover". Opening an auto popover (or a hint) closes the others of
+// its kind that are not its ancestors — the stack its light dismiss keeps,
+// here kept as the open popovers' tree; an auto popover closes the hints.
+Native show_popover(Realm::Internals& in, dom::Element& element, bool throw_exceptions)
+{
+    PopoverCheck const check = check_popover_validity(element, false);
+    if (!check.valid) {
+        if (check.error && throw_exceptions)
+            return in.throw_dom_exception(check.error->first, check.error->second);
+        return js::Value::undefined();
+    }
+    if (!fire_beforetoggle(in, element, true))
+        return js::Value::undefined();
+    // The listeners may have changed everything.
+    PopoverCheck const again = check_popover_validity(element, false);
+    if (!again.valid) {
+        if (again.error && throw_exceptions)
+            return in.throw_dom_exception(again.error->first, again.error->second);
+        return js::Value::undefined();
+    }
+    PopoverKind const kind = popover_kind(element);
+    if (kind == PopoverKind::Auto || kind == PopoverKind::Hint) {
+        std::vector<dom::Element*> others = open_popovers(element.document(), PopoverKind::Hint);
+        if (kind == PopoverKind::Auto) {
+            std::vector<dom::Element*> const autos = open_popovers(element.document(), PopoverKind::Auto);
+            others.insert(others.end(), autos.begin(), autos.end());
+        }
+        js::Interpreter::Roots const roots(in.interpreter);
+        for (dom::Element* other : others)
+            in.interpreter.root(js::Value::object(in.wrap(*other)));
+        // Innermost first, as the stack is unwound.
+        for (auto it = others.rbegin(); it != others.rend(); ++it) {
+            if (*it != &element && !shadow_including_inclusive_ancestor(**it, &element))
+                hide_popover(in, **it, true);
+        }
+        if (popover_kind(element) == PopoverKind::None || element.popover_open() || !element.is_connected())
+            return js::Value::undefined();
+    }
+    element.set_popover_open(true);
+    queue_toggle_event(in, element, false, true);
+    return js::Value::undefined();
+}
+
+Native hide_popover_checked(Realm::Internals& in, dom::Element& element, bool throw_exceptions)
+{
+    PopoverCheck const check = check_popover_validity(element, true);
+    if (!check.valid) {
+        if (check.error && throw_exceptions)
+            return in.throw_dom_exception(check.error->first, check.error->second);
+        return js::Value::undefined();
+    }
+    // An auto popover's descendants in the stack go with it.
+    if (popover_kind(element) == PopoverKind::Auto) {
+        std::vector<dom::Element*> const autos = open_popovers(element.document(), PopoverKind::Auto);
+        js::Interpreter::Roots const roots(in.interpreter);
+        for (dom::Element* other : autos)
+            in.interpreter.root(js::Value::object(in.wrap(*other)));
+        for (auto it = autos.rbegin(); it != autos.rend(); ++it) {
+            if (*it != &element && shadow_including_inclusive_ancestor(element, *it))
+                hide_popover(in, **it, true);
+        }
+    }
+    hide_popover(in, element, true);
+    return js::Value::undefined();
+}
+
+// A popover target button's activation (§6.12.3): its popovertarget's
+// element in the same tree, shown, hidden or toggled as popovertargetaction
+// says — nothing for a click from inside that popover.
+void run_popover_target(Realm::Internals& in, dom::Element& button, dom::Node const& event_target)
+{
+    dom::Attr const* const target_id = button.find_attribute("popovertarget");
+    if (target_id == nullptr || dom::forms::actually_disabled(button))
+        return;
+    dom::Element* const popover = element_by_id(button.root(), target_id->value);
+    if (popover == nullptr || popover_kind(*popover) == PopoverKind::None)
+        return;
+    if (shadow_including_inclusive_ancestor(*popover, &event_target)
+        && shadow_including_inclusive_ancestor(button, popover))
+        return;
+    std::string const action = dom::forms::attribute_lower(button, "popovertargetaction");
+    bool const open = popover->popover_open();
+    if (open && (action == "hide" || (action != "show" && action != "hide")))
+        (void)hide_popover_checked(in, *popover, false);
+    else if (!open && (action == "show" || (action != "show" && action != "hide")))
+        (void)show_popover(in, *popover, false);
+    if (in.interpreter.has_exception())
+        in.interpreter.clear_exception();
+}
+
+} // namespace
+
+void popover_attribute_written(Realm::Internals& in, dom::Element& element, std::optional<std::string> const& old_value)
+{
+    if (!element.popover_open())
+        return;
+    // The kind it was shown as is the one it stays: a change hides it.
+    dom::Attr const* const now = element.find_attribute("popover");
+    if (now != nullptr && old_value && ascii_lower(*old_value) == ascii_lower(now->value))
+        return;
+    hide_popover(in, element, true);
+}
+
+void popovers_removed(dom::Node& subtree)
+{
+    std::vector<dom::Node*> pending { &subtree };
+    while (!pending.empty()) {
+        dom::Node* const current = pending.back();
+        pending.pop_back();
+        if (current->is_element()) {
+            auto& element = static_cast<dom::Element&>(*current);
+            element.set_popover_open(false);
+            if (dom::ShadowRoot* const shadow = element.shadow_root())
+                pending.push_back(shadow);
+        }
+        for (dom::Node* const child : current->children())
+            pending.push_back(child);
+    }
+}
 
 bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool bubbles, std::function<bool()> const& dispatch)
 {
@@ -1695,7 +1925,13 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
         if (dom::Element* const form = form_owner_of(in, *subject); form != nullptr && subject->is_connected()) {
             if (request_submission(in, *form, subject) && in.hooks.submit_form)
                 in.hooks.submit_form(*form, subject);
+        } else if (form == nullptr) {
+            // A submit button with no form to submit targets its popover.
+            run_popover_target(in, *subject, target);
         }
+        break;
+    case Activation::PopoverTarget:
+        run_popover_target(in, *subject, target);
         break;
     case Activation::Reset:
         if (dom::Element* const form = form_owner_of(in, *subject); form != nullptr && subject->is_connected())
@@ -2015,8 +2251,43 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
         in_progress.pop_back();
         return js::Value::undefined();
     });
-    for (std::string_view const name : { "showPopover", "hidePopover", "togglePopover" })
-        element_method(in, html_element, name, 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::undefined(); });
+    // HTML §6.12.1: showPopover(options), hidePopover(), togglePopover(force
+    // or options) — the options' source is the invoker, which only anchors.
+    element_method(in, html_element, "showPopover", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        return show_popover(internals, e, true);
+    });
+    element_method(in, html_element, "hidePopover", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        return hide_popover_checked(internals, e, true);
+    });
+    element_method(in, html_element, "togglePopover", 0, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+        js::Value const given = js::argument(args, 0);
+        std::optional<bool> force;
+        if (given.is_object()) {
+            std::optional<js::Value> const value = internals.interpreter.get(given, "force");
+            if (!value)
+                return std::nullopt;
+            if (!value->is_undefined())
+                force = js::Interpreter::to_boolean(*value);
+        } else if (!given.is_undefined()) {
+            force = js::Interpreter::to_boolean(given);
+        }
+        if (e.popover_open() && force != true) {
+            Native const done = hide_popover_checked(internals, e, true);
+            if (!done)
+                return std::nullopt;
+        } else if (!e.popover_open() && force != false) {
+            Native const done = show_popover(internals, e, true);
+            if (!done)
+                return std::nullopt;
+        } else {
+            // Already as asked: the validity check still answers a
+            // non-popover or one out of a document.
+            PopoverCheck const check = check_popover_validity(e, !e.popover_open());
+            if (check.error && popover_kind(e) == PopoverKind::None)
+                return internals.throw_dom_exception(check.error->first, check.error->second);
+        }
+        return js::Value::boolean(e.popover_open());
+    });
 
     // One interface per tag family, and every attribute reflected from a
     // content attribute: generated from idl/html-elements.idl (see

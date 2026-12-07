@@ -338,18 +338,18 @@ constexpr PseudoName pseudo_classes[] = {
     { "out-of-range", SimpleSelector::PseudoKind::OutOfRange },
     { "open", SimpleSelector::PseudoKind::Open },
     { "defined", SimpleSelector::PseudoKind::Defined },
+    { "popover-open", SimpleSelector::PseudoKind::PopoverOpen },
     { "host", SimpleSelector::PseudoKind::Host },
     { "scope", SimpleSelector::PseudoKind::ScopeRoot },
     // Valid, and nothing here is ever in the state: a visited link (no
     // history is shown to a page), a field the browser filled, a modal
-    // dialog or an open popover, a field the user has touched, a picture
+    // dialog, a field the user has touched, a picture
     // in its own window, and Blink's vendor names, which a page writes in
     // a list beside others — an unknown one would drop the whole list.
     { "visited", SimpleSelector::PseudoKind::NeverMatches },
     { "autofill", SimpleSelector::PseudoKind::NeverMatches },
     { "-webkit-autofill", SimpleSelector::PseudoKind::NeverMatches },
     { "modal", SimpleSelector::PseudoKind::NeverMatches },
-    { "popover-open", SimpleSelector::PseudoKind::NeverMatches },
     { "user-valid", SimpleSelector::PseudoKind::NeverMatches },
     { "user-invalid", SimpleSelector::PseudoKind::NeverMatches },
     { "picture-in-picture", SimpleSelector::PseudoKind::NeverMatches },
@@ -1380,6 +1380,8 @@ bool matches_simple(SimpleSelector const& simple, dom::Element const& element)
         return (element.is_html("details") || element.is_html("dialog")) && element.has_attribute("open");
     case SimpleSelector::PseudoKind::Defined:
         return !element.is_html() || !is_custom_element_name(element.local_name()) || element.custom_defined();
+    case SimpleSelector::PseudoKind::PopoverOpen:
+        return element.popover_open();
     case SimpleSelector::PseudoKind::Lang: {
         std::string const language = language_of(element);
         for (std::string const& range : simple.languages) {

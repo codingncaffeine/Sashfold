@@ -224,6 +224,10 @@ video { object-fit: contain }
 frameset, frame { display: block }
 noframes { display: none }
 dialog:not([open]) { display: none }
+[popover]:not(:popover-open):not(dialog[open]) { display: none }
+dialog:popover-open { display: block }
+[popover] { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid;
+  padding: 0.25em; overflow: auto; color: CanvasText; background-color: Canvas }
 datalist { display: none }
 :focus-visible { outline: auto 1px }
 )CSS";
@@ -3695,6 +3699,7 @@ struct RuleSet {
         case K::OutOfRange: return ":in-range";
         case K::Open: return "[open";
         case K::Defined: return ":defined";
+        case K::PopoverOpen: return ":popover-open";
         case K::Lang: return "[lang";
         case K::Dir: return "[dir";
         default: return {};
@@ -3719,6 +3724,7 @@ struct RuleSet {
         { ":valid", SimpleSelector::PseudoKind::Valid },
         { ":in-range", SimpleSelector::PseudoKind::InRange },
         { ":defined", SimpleSelector::PseudoKind::Defined },
+        { ":popover-open", SimpleSelector::PseudoKind::PopoverOpen },
     };
 
     // A simple selector's feature, when it tests one an element can change.
@@ -4134,6 +4140,7 @@ struct RuleSet {
                 case SimpleSelector::PseudoKind::Optional:
                 case SimpleSelector::PseudoKind::Open:
                 case SimpleSelector::PseudoKind::Defined:
+                case SimpleSelector::PseudoKind::PopoverOpen:
                 case SimpleSelector::PseudoKind::None:
                 case SimpleSelector::PseudoKind::Root:
                 case SimpleSelector::PseudoKind::AnyLink:

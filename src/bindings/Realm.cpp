@@ -330,6 +330,8 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
     window_handler_attribute_written(in, element, local_name);
     if (local_name == "open" && element.is_html("details"))
         details_open_written(in, element, old_value.has_value());
+    if (local_name == "popover")
+        popover_attribute_written(in, element, old_value);
     switch (container_kind(element)) {
     case ContainerKind::IFrame:
         if (local_name == "srcdoc" || (local_name == "src" && !element.find_attribute("srcdoc")))
@@ -3340,6 +3342,9 @@ void Realm::Internals::adopt_into(dom::Document& target, dom::Node& node)
 
 void Realm::Internals::frames_removed(dom::Node& subtree)
 {
+    // A popover leaving its document is hidden, without events (HTML
+    // §6.12, the removing steps).
+    popovers_removed(subtree);
     std::vector<dom::Node*> nodes;
     walk_subtree(subtree, nodes);
     for (dom::Node* const node : nodes) {

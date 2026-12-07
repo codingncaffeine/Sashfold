@@ -4906,6 +4906,50 @@ void test_the_small_things_a_page_asks_for()
     page->eval("d.removeAttribute('open');");
     pump();
     CHECK_EQ(page->string("out.join(' | ')"), "closed>open true true false | open>open true true false | open>closed true true false");
+    // Popovers (HTML §6.12): beforetoggle at once, cancelable on the way
+    // open; toggle in a task, coalesced; :popover-open; an auto popover
+    // closes the open ones that are not its ancestors and takes its own
+    // descendants down with it; a manual one is left alone; removal and a
+    // changed popover attribute close it; a popovertarget button toggles.
+    page->eval(R"JS(
+        var pops = [];
+        document.body.insertAdjacentHTML('beforeend', '<div id=pa popover>A</div><div id=pb popover>B<div id=pc popover>C</div></div>'
+            + '<div id=pm popover=manual>M</div><button id=pt popovertarget=pm>t</button><div id=plain></div>');
+        var pa = document.getElementById('pa'), pb = document.getElementById('pb'), pc = document.getElementById('pc'),
+            pm = document.getElementById('pm'), pt = document.getElementById('pt'), plain = document.getElementById('plain');
+        ['pa', 'pb', 'pc', 'pm'].forEach(function (id) {
+            var el = document.getElementById(id);
+            el.addEventListener('beforetoggle', function (e) { pops.push('bt ' + id + ' ' + e.oldState + '>' + e.newState + (e.cancelable ? ' c' : '')); });
+            el.addEventListener('toggle', function (e) { pops.push('t ' + id + ' ' + e.oldState + '>' + e.newState); });
+        });
+    )JS");
+    CHECK_EQ(page->string("[pa.matches(':popover-open'), pa.popover, pm.popover, plain.popover, (pm.popover = 'bogus', pm.popover)].join()"),
+        "false,auto,manual,,manual");
+    page->eval("pm.popover = 'manual';");
+    page->eval("pa.showPopover(); pb.showPopover(); pc.showPopover(); pm.showPopover();");
+    CHECK_EQ(page->string("pops.join(' | ')"), "bt pa closed>open c | bt pb closed>open c | bt pa open>closed | bt pc closed>open c | bt pm closed>open c");
+    CHECK_EQ(page->string("[pa, pb, pc, pm].map(function (e) { return e.matches(':popover-open'); }).join()"), "false,true,true,true");
+    pump();
+    CHECK_EQ(page->string("pops.slice(5).join(' | ')"), "t pa closed>closed | t pb closed>open | t pc closed>open | t pm closed>open");
+    page->eval("pops = []; pb.hidePopover();");
+    CHECK_EQ(page->string("pops.join(' | ')"), "bt pc open>closed | bt pb open>closed");
+    CHECK(page->boolean("!pc.matches(':popover-open') && pm.matches(':popover-open')"));
+    CHECK(page->boolean("pm.togglePopover(true) === true && pm.togglePopover() === false && pm.togglePopover({ force: true }) === true"));
+    page->eval("pops = []; pt.click();");
+    CHECK(page->boolean("!pm.matches(':popover-open')"));
+    page->eval("pt.click();");
+    CHECK(page->boolean("pm.matches(':popover-open')"));
+    page->eval("pops = []; pm.setAttribute('popover', 'auto');");
+    CHECK(page->boolean("!pm.matches(':popover-open')"));
+    CHECK_EQ(page->string("pops.join(' | ')"), "bt pm open>closed");
+    page->eval("pa.addEventListener('beforetoggle', function (e) { if (e.newState === 'open') e.preventDefault(); }, { once: true }); pa.showPopover();");
+    CHECK(page->boolean("!pa.matches(':popover-open')"));
+    page->eval("pops = []; pa.showPopover(); pa.remove();");
+    CHECK(page->boolean("!pa.matches(':popover-open')"));
+    CHECK_EQ(page->string("pops.join(' | ')"), "bt pa closed>open c");
+    CHECK(page->throws("plain.showPopover()").starts_with("NotSupportedError"));
+    CHECK(page->throws("pa.showPopover()").starts_with("InvalidStateError"));
+    CHECK(page->boolean("pa.hidePopover() === undefined && pb.hidePopover() === undefined"));
     // AbortSignal.any: a dependent signal follows its sources.
     CHECK(page->boolean("!AbortSignal.any([]).aborted && AbortSignal.any([]) instanceof AbortSignal"));
     CHECK(page->boolean("(function () { var s = AbortSignal.any([new AbortController().signal, AbortSignal.abort('r')]); return s.aborted && s.reason === 'r'; })()"));

@@ -378,7 +378,13 @@ std::string reflection_of(Interface const& interface, Attribute const& attribute
                 + head + "    ReflectedEnum { {";
             std::string line;
             for (std::size_t i = 0; i < keywords->values.size(); ++i) {
-                std::string const piece = " { " + string_literal(keywords->values[i]) + ", \"\" }"
+                // "keyword=state": a keyword that maps to another's state
+                // (popover's "" is the auto state).
+                std::string const& written = keywords->values[i];
+                std::size_t const equals = written.find('=');
+                std::string const keyword = equals == std::string::npos ? written : written.substr(0, equals);
+                std::string const canonical = equals == std::string::npos ? std::string() : written.substr(equals + 1);
+                std::string const piece = " { " + string_literal(keyword) + ", " + string_literal(canonical) + " }"
                     + (i + 1 < keywords->values.size() ? "," : "");
                 if (line.size() + piece.size() > 100) {
                     out += line + "\n";

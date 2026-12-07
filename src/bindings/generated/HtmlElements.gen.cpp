@@ -179,7 +179,9 @@ void install_reflected_attributes(Realm::Internals& in)
                 std::nullopt, std::nullopt, false });
         reflect_string(in, proto, "accessKey", "accesskey");
         reflect_string(in, proto, "nonce", "nonce");
-        reflect_string(in, proto, "popover", "popover");
+        reflect_enum(in, proto, "popover", "popover",
+            ReflectedEnum { { { "auto", "" }, { "", "auto" }, { "manual", "" }, { "hint", "" } },
+                std::nullopt, "manual", true });
         reflect_boolean(in, proto, "hidden", "hidden");
         reflect_boolean(in, proto, "inert", "inert");
         reflect_boolean(in, proto, "autofocus", "autofocus");

@@ -16,7 +16,8 @@
 //   [Reflect=name]    ... of that name
 //   [URL]             a reflected attribute read resolved against the document
 //   [OrDocumentUrl]   ... which reads as the document's URL when absent or empty (form action)
-//   [Enum=(a, b)]     an enumerated attribute limited to those keywords
+//   [Enum=(a, b)]     an enumerated attribute limited to those keywords; "k=s" is a
+//                     keyword k in the state of keyword s
 //   [Missing=a]       ... the state it is in when absent (default: a state with no keyword)
 //   [Invalid=a]       ... the state it is in when its value is no keyword (default: the same)
 //   [LegacyNullToEmptyString]  null written to the attribute writes the empty string
@@ -37,7 +38,7 @@ interface HTMLElement {
   [Reflect, Enum=("ltr", "rtl", "auto")] attribute DOMString dir;
   [Reflect] attribute DOMString accessKey;
   [Reflect] attribute DOMString nonce;
-  [Reflect] attribute DOMString popover;
+  [Reflect, Enum=("auto", "=auto", "manual", "hint"), Invalid="manual"] attribute DOMString? popover;
   [Reflect] attribute boolean hidden;
   [Reflect] attribute boolean inert;
   [Reflect] attribute boolean autofocus;

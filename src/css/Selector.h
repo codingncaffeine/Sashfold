@@ -122,6 +122,7 @@ struct SimpleSelector {
         OutOfRange,
         Open,
         Defined,
+        PopoverOpen,
         Lang, // :lang(), its list in `languages`
         Dir, // :dir(), `languages` holds the one direction
         State, // :state(), `languages` holds the custom state's name

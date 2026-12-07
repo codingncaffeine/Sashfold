@@ -1264,6 +1264,24 @@ struct Layouter {
         return style;
     }
 
+    // In the top layer (CSS Positioned Layout 4 §3): a popover showing, unless
+    // it is inside contents content-visibility: hidden skips, where it is
+    // skipped with them. Its containing block is the viewport whatever its
+    // ancestors contain, transform or clip, and it paints over the page.
+    bool in_top_layer(dom::Element const& element) const
+    {
+        if (!element.popover_open())
+            return false;
+        for (dom::Node const* node = element.parent_or_host(); node != nullptr; node = node->parent_or_host()) {
+            if (!node->is_element())
+                continue;
+            ComputedStyle const* const style = style_of(static_cast<dom::Element const&>(*node));
+            if (style != nullptr && style->content_visibility == ComputedStyle::ContentVisibility::Hidden)
+                return false;
+        }
+        return true;
+    }
+
     // Remembers an out-of-flow child for its containing block, and answers
     // with the serial of the record so a caller that is not finished with
     // the position can move it later. A scratch layout may record the same
@@ -1276,7 +1294,9 @@ struct Layouter {
         // (css-transforms-1 §3, css-contain-2 §3.3), and to the viewport
         // when none does.
         std::vector<OutOfFlow>* home = &fixed_boxes;
-        if (style.position == css::Position::Fixed) {
+        if (in_top_layer(element)) {
+            // The viewport's, wherever it stands.
+        } else if (style.position == css::Position::Fixed) {
             for (std::size_t i = std::min(absolute_stack.size(), absolute_holds_fixed.size()); i-- > 0;) {
                 if (absolute_holds_fixed[i] != 0) {
                     home = &absolute_stack[i];
@@ -2048,6 +2068,11 @@ struct Layouter {
             fragment.fixed = viewport && s.position == css::Position::Fixed;
             fragment.z_index = s.z_index.value_or(0);
             fragment.stacking_context = s.z_index.has_value() || s.effects_stack();
+            if (in_top_layer(*box.element)) {
+                // Over everything the page stacks, z-index or not.
+                fragment.z_index = std::numeric_limits<int>::max();
+                fragment.stacking_context = true;
+            }
             if (s.transformed())
                 apply_transform(fragment, s, cb_width);
             parent.children.push_back(std::move(fragment));

@@ -257,6 +257,17 @@ public:
         }
     }
 
+    // A popover showing (HTML §6.12, "popover visibility state"): what
+    // :popover-open asks. The bindings open and close it, and mark the change.
+    bool popover_open() const { return m_popover_open; }
+    void set_popover_open(bool open)
+    {
+        if (open != m_popover_open) {
+            m_popover_open = open;
+            mark_style_self();
+        }
+    }
+
     // The shadow root this element hosts (DOM §4.9, "shadow host"), or
     // null; attach_shadow makes it, once.
     ShadowRoot* shadow_root() const { return m_slotting ? m_slotting->shadow_root : nullptr; }
@@ -298,6 +309,7 @@ private:
     Node* m_template_content = nullptr;
     std::unique_ptr<Slotting> m_slotting;
     bool m_custom_defined = false;
+    bool m_popover_open = false;
 };
 
 class Text : public Node {

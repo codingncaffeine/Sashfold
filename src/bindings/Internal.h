@@ -2444,6 +2444,15 @@ bool notify_rejection(Realm::Internals&, js::PromiseObject&, std::string_view ty
 // toggle event task (HTML §4.11.1), one at a time per element, the queued
 // one taking the newest state.
 void details_open_written(Realm::Internals&, dom::Element&, bool was_open);
+// The toggle event task for an element that opened or closed (a details
+// element, a popover), coalesced: one queued per element, firing with the
+// state it was in before the first change and the one it is in now.
+void queue_toggle_event(Realm::Internals&, dom::Element&, bool was_open, bool is_open);
+// Popovers (HTML §6.12): told of a popover attribute set, changed or removed
+// (an open popover whose kind changed is hidden), and of a subtree leaving
+// its document (every open popover in it hidden, without events).
+void popover_attribute_written(Realm::Internals&, dom::Element&, std::optional<std::string> const& old_value);
+void popovers_removed(dom::Node& subtree);
 // What the media element says of a MIME type (Media.cpp, the answer
 // behind canPlayType and isTypeSupported): 0 for no, 1 for maybe, 2 for
 // probably.

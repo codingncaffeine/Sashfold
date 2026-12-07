@@ -1082,6 +1082,11 @@ void details_open_written(Realm::Internals& in, dom::Element& element, bool was_
     bool const is_open = element.find_attribute("open") != nullptr;
     if (was_open == is_open)
         return; // the value changed; the state did not
+    queue_toggle_event(in, element, was_open, is_open);
+}
+
+void queue_toggle_event(Realm::Internals& in, dom::Element& element, bool was_open, bool is_open)
+{
     js::Object* const wrapper = in.wrap(element);
     std::string const new_state = is_open ? "open" : "closed";
     if (auto const queued = in.toggle_tasks.find(wrapper); queued != in.toggle_tasks.end()) {
