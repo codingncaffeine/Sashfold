@@ -4105,7 +4105,7 @@ struct Browser::Impl {
             Stopwatch const laying_out(profile.relayout_ms);
             tab.layout = layout::layout_document(*tab.document, tab.styles,
                 static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
-                static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr);
+                static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds);
         }
         ++profile.relayouts;
         // The frames' documents, drawn into the layout; a frame drawn before

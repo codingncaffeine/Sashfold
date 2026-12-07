@@ -5169,7 +5169,7 @@ struct Resolver {
         &ComputedStyle::font_synthesis_style, &ComputedStyle::font_synthesis_small_caps,
         &ComputedStyle::font_synthesis_position, &ComputedStyle::font_feature_settings, &ComputedStyle::font_variant, &ComputedStyle::font_language_override,
         &ComputedStyle::language, &ComputedStyle::text_transform, &ComputedStyle::text_shadow, &ComputedStyle::list_style_type,
-        &ComputedStyle::list_style_position, &ComputedStyle::quotes, &ComputedStyle::custom, &ComputedStyle::visibility,
+        &ComputedStyle::list_style_position, &ComputedStyle::list_style_image, &ComputedStyle::quotes, &ComputedStyle::custom, &ComputedStyle::visibility,
         &ComputedStyle::pointer_events, &ComputedStyle::cursor, &ComputedStyle::inert, &ComputedStyle::border_collapse, &ComputedStyle::border_spacing_horizontal,
         &ComputedStyle::border_spacing_vertical, &ComputedStyle::caption_side, &ComputedStyle::empty_cells,
         &ComputedStyle::fill, &ComputedStyle::stroke, &ComputedStyle::fill_opacity, &ComputedStyle::stroke_opacity,
@@ -5817,8 +5817,10 @@ struct Resolver {
                 [](S& to, S const& from) {
                     to.list_style_type = from.list_style_type;
                     to.list_style_position = from.list_style_position;
+                    to.list_style_image = from.list_style_image;
                 },
                 0 },
+            { "list-style-image", true, [](S& to, S const& from) { to.list_style_image = from.list_style_image; }, 0 },
             { "text-decoration", false,
                 [](S& to, S const& from) {
                     to.text_decoration_line = from.text_decoration_line;
@@ -9765,6 +9767,26 @@ struct Resolver {
             if (auto length = parse_length_percent(*values[0], context, false))
                 style.vertical_align = VerticalAlign { VerticalAlign::Kind::Length, *length };
             return;
+        }
+        if (name == "list-style-image") {
+            if (values.size() == 1)
+                if (std::optional<BackgroundImage> image = parse_background_image(*values[0], context, style.color, base))
+                    style.list_style_image = image->none() ? std::nullopt : std::optional<BackgroundImage>(std::move(*image));
+            return;
+        }
+        if (name == "list-style") {
+            // The shorthand's picture: the one value that is an image; it
+            // resets to none when none is written.
+            style.list_style_image.reset();
+            for (ComponentValue const* value : values) {
+                if (is_ident(value, "none"))
+                    continue;
+                if (std::optional<BackgroundImage> image = parse_background_image(*value, context, style.color, base);
+                    image && !image->none()) {
+                    style.list_style_image = std::move(*image);
+                    break;
+                }
+            }
         }
         if (name == "list-style-position" || name == "list-style") {
             // The shorthand carries the type and the image as well, so each

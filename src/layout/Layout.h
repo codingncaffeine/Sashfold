@@ -384,6 +384,9 @@ void apply_page_scroll(LayoutResult& page, float viewport_width, float viewport_
 // painter draws through this.
 using BackgroundImages = std::unordered_map<std::string, std::shared_ptr<Bitmap const>>;
 
+// `css_images` are the pictures the stylesheets name, as the painter is
+// given them, for what layout sizes by a picture of a style's (a list
+// item's marker); without them such a box lays out as if it had none.
 // `controls` is the live state of the page's form controls (values typed,
 // boxes checked, the focused one); without it the markup's defaults show.
 // `viewport_height` sizes the initial containing block for absolutely and
@@ -394,7 +397,7 @@ using BackgroundImages = std::unordered_map<std::string, std::shared_ptr<Bitmap 
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images = nullptr,
     ControlStates const* controls = nullptr, float viewport_height = 0, float device_scale = 1,
-    EmbeddedStates const* embedded = nullptr);
+    EmbeddedStates const* embedded = nullptr, BackgroundImages const* css_images = nullptr);
 
 
 // Faults in a finished fragment tree that no reference picture can show:

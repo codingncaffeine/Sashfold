@@ -5,6 +5,7 @@
 #include "css/StyleResolver.h"
 #include "css/Stylesheets.h"
 #include "dom/Dom.h"
+#include "html/DocumentBase.h"
 #include "html/TreeBuilder.h"
 #include "layout/Layout.h"
 #include "net/DataUrl.h"
@@ -483,7 +484,12 @@ private:
         css::FontsOnDemand const fonts_on_demand(fetch_sheet);
         std::vector<text::PageFont> const fonts = fonts_on_demand.collect(sheets, media);
         text::FontManager::instance().set_page_fonts(fonts);
-        css::StyleMap const styles = css::resolve_styles(*document, sheets, media);
+        // A URL in a style attribute is resolved against the document's
+        // base, as the browser resolves it: without one an inline
+        // background or marker picture was never fetched.
+        net::Url const base = html::document_base_url(*document, *url);
+        css::StyleSet const style_set(sheets, media, &base);
+        css::StyleMap const styles = css::resolve_styles(*document, style_set);
         // The objects and embeds as the page's realm decided them; a page with no
         // script has no realm, and each is the replaced box it always was.
         layout::EmbeddedStates const embedded = realm ? bindings::embedded_states(*realm) : layout::EmbeddedStates {};
@@ -500,7 +506,7 @@ private:
             = ui::collect_background_images(styles, fetch_image);
         layout::LayoutResult page = layout::layout_document(*document, styles,
             static_cast<float>(viewport_width), &images, nullptr, static_cast<float>(viewport_height), 1,
-            realm ? &embedded : nullptr);
+            realm ? &embedded : nullptr, &backgrounds);
         // The boxes the page's scripts scrolled are shown where they left
         // them, and what sticks inside them is stuck again where they stand.
         layout::ScrollOffsets scrolled;

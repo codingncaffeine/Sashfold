@@ -237,6 +237,10 @@ layout::BackgroundImages collect_background_images(css::StyleMap const& styles, 
             for (css::BackgroundImage const& image : style.mask->images)
                 take(image);
         }
+        // A list item's marker picture (css-lists-3 §3.1), fetched as a
+        // background is.
+        if (style.list_style_image && style.display == css::Display::ListItem)
+            take(*style.list_style_image);
     };
     for (auto const& [element, style] : styles) {
         consider(style);

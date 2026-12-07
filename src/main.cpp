@@ -1169,7 +1169,7 @@ int render_page(std::string const& path, std::string const& output, int viewport
     auto const t4 = clock::now();
     layout::LayoutResult page = layout::layout_document(*document, styles,
         static_cast<float>(viewport_width), &images, nullptr, static_cast<float>(viewport_height), g_device_scale,
-        realm ? &embedded : nullptr);
+        realm ? &embedded : nullptr, &backgrounds);
     // The boxes the page's scripts scrolled are shown where they left them,
     // and what sticks inside them is stuck again where they stand.
     layout::ScrollOffsets scrolled;

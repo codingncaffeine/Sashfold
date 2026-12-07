@@ -7272,13 +7272,73 @@ struct Layouter {
         dom::Element const& list_parent, int index) const
     {
         (void)list_parent;
+        float const gap = style.font_size * 0.4f;
+        float const baseline = item_fragment.y + style.border_top.width
+            + resolve(style.padding_top, 0) + ascent_in_line(style);
+        // A picture for a marker (css-lists-3 §3.1), when it could be
+        // fetched: at its natural size, standing on the first line's
+        // baseline as a picture in a line does; while it cannot be shown
+        // the list-style-type's marker stands in for it.
+        if (style.list_style_image && !style.list_style_image->url.empty() && css_images) {
+            auto const found = css_images->find(style.list_style_image->url);
+            if (found != css_images->end() && found->second && found->second->width() > 0 && found->second->height() > 0) {
+                // Its natural size, a side it lacks taken from the other by
+                // its ratio, else from the default object size of 1em square
+                // (css-images-3 §5.2): an SVG picture may give no size.
+                Bitmap const& bitmap = *found->second;
+                Bitmap::NaturalSize const& natural = bitmap.natural;
+                float const per_pixel = device_scale / (natural.density > 0 ? natural.density : 1.0f);
+                float const ratio = static_cast<float>(bitmap.width()) / static_cast<float>(bitmap.height());
+                float width = static_cast<float>(bitmap.width()) * per_pixel;
+                float height = static_cast<float>(bitmap.height()) * per_pixel;
+                if (!natural.width && !natural.height) {
+                    width = style.font_size;
+                    height = natural.ratio ? width / ratio : style.font_size;
+                } else if (!natural.width) {
+                    width = natural.ratio ? height * ratio : style.font_size;
+                } else if (!natural.height) {
+                    height = natural.ratio ? width / ratio : style.font_size;
+                }
+                float const x = style.direction == css::Direction::Rtl ? item_fragment.x + item_fragment.width + gap
+                                                                       : item_fragment.x - width - gap;
+                // Its own plain style: the item's would paint the item's
+                // background and borders around the picture.
+                std::shared_ptr<ComputedStyle> const plain = owned_copy(ComputedStyle {});
+                plain->visibility = style.visibility;
+                Fragment picture;
+                picture.style = plain.get();
+                picture.x = x;
+                picture.y = baseline - height;
+                picture.width = width;
+                picture.height = height;
+                picture.image = Fragment::ImageBox { found->second, x, baseline - height, width, height, std::nullopt };
+                item_fragment.children.insert(item_fragment.children.begin(), std::move(picture));
+                return;
+            }
+        }
+        // A gradient has no size of its own: the marker is 1em square
+        // (css-lists-3 §3.1, the default object size), drawn as the one
+        // background layer of a plain box.
+        if (style.list_style_image && style.list_style_image->gradient) {
+            float const side = style.font_size;
+            float const x = style.direction == css::Direction::Rtl ? item_fragment.x + item_fragment.width + gap
+                                                                   : item_fragment.x - side - gap;
+            std::shared_ptr<ComputedStyle> const plain = owned_copy(ComputedStyle {});
+            plain->visibility = style.visibility;
+            plain->background_images = std::make_shared<std::vector<css::BackgroundImage> const>(1, *style.list_style_image);
+            Fragment picture;
+            picture.style = plain.get();
+            picture.x = x;
+            picture.y = baseline - side;
+            picture.width = side;
+            picture.height = side;
+            item_fragment.children.insert(item_fragment.children.begin(), std::move(picture));
+            return;
+        }
         std::u32string marker = marker_text(style, index);
         if (marker.empty())
             return;
         float const width = measure(style, marker);
-        float const gap = style.font_size * 0.4f;
-        float const baseline = item_fragment.y + style.border_top.width
-            + resolve(style.padding_top, 0) + ascent_in_line(style);
         // The marker hangs off the start edge, which is the right one in a
         // right-to-left item (css-lists-3 §3.2).
         float const x = style.direction == css::Direction::Rtl
@@ -10395,6 +10455,9 @@ struct Layouter {
         MeasuringHeight(MeasuringHeight const&) = delete;
         MeasuringHeight& operator=(MeasuringHeight const&) = delete;
     };
+    // Declared after the aggregate's initialisers too: the pictures the
+    // stylesheets name, by URL, for a marker drawn as one.
+    BackgroundImages const* css_images = nullptr;
 };
 
 // ---- HTML §15.6: frames and framesets
@@ -10671,7 +10734,7 @@ Fragment* fragment_of(Fragment& within, dom::Element const& element)
 
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images, ControlStates const* controls, float viewport_height,
-    float device_scale, EmbeddedStates const* embedded)
+    float device_scale, EmbeddedStates const* embedded, BackgroundImages const* css_images)
 {
     LayoutResult result;
     result.canvas_background = Color::rgb(255, 255, 255);
@@ -10687,6 +10750,7 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
 
     Layouter layouter { styles, {}, images, controls, embedded, device_scale > 0 ? device_scale : 1.0f, {}, {}, {}, 0, {}, {},
         css::WritingMode::HorizontalTb, 0, 0, {}, {}, {}, {}, 0, {}, {} };
+    layouter.css_images = css_images;
     // The whole page is laid out in the root's own writing mode — which the
     // resolver has already taken from body where there is one — so the
     // frame is settled before a single style is read: everything after this

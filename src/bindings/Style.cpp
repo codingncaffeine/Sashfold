@@ -1506,6 +1506,10 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         }
         return out;
     }
+    if (name == "list-style-image")
+        return style.list_style_image ? image_text(*style.list_style_image) : "none";
+    if (name == "list-style-position")
+        return style.list_style_position == css::ListStylePosition::Inside ? "inside" : "outside";
     if (name == "clip") {
         if (!style.clip)
             return "auto";
@@ -1764,7 +1768,7 @@ constexpr std::string_view computed_longhands[] = { "align-content", "align-item
     "font-variant-position", "font-weight", "grid-auto-columns",
     "grid-auto-flow", "grid-auto-rows", "grid-column-end", "grid-column-start", "grid-row-end", "grid-row-start",
     "grid-template-areas", "grid-template-columns", "grid-template-rows", "height", "hyphenate-character", "hyphens",
-    "interactivity", "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break", "line-height", "margin-bottom",
+    "interactivity", "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break", "line-height", "list-style-image", "list-style-position", "margin-bottom",
     "margin-left", "margin-right", "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position", "mask-repeat", "mask-size", "max-height", "max-width", "min-height", "min-width", "object-fit",
     "object-position", "opacity", "order", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap",
     "overflow-x", "overflow-y", "padding-bottom", "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events", "position",

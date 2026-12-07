@@ -269,7 +269,7 @@ Rendered render_document(dom::Document& document, net::Url const& document_url, 
     layout::ImageMap images = collect_images(document, &document_url, fetch_image, media, decided, ImagePass { nullptr, 64, nullptr, {} });
     layout::BackgroundImages backgrounds = collect_background_images(styles, fetch_image);
     layout::LayoutResult page = layout::layout_document(document, styles, static_cast<float>(width), &images,
-        realm ? walk.controls : nullptr, static_cast<float>(height), walk.device_scale, decided);
+        realm ? walk.controls : nullptr, static_cast<float>(height), walk.device_scale, decided, &backgrounds);
     if (!realm) {
         if (depth < max_depth)
             draw_in(document_url, page, &policy, walk, depth, nullptr, nullptr);

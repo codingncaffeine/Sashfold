@@ -1826,6 +1826,21 @@ namespace {
 
 // A decoded SVG document kept to draw its picture again at the size it is
 // shown, the last few sizes kept.
+// An SVG document shown as a picture paints its root element's background
+// color under everything in it, as a document's canvas does (css-backgrounds
+// on the root element); an inline <svg> in a page is a box the page's
+// painter gives its background, so only a picture decoded whole takes it.
+Bitmap over_root_background(Bitmap picture, dom::Element const& root, css::StyleMap const& styles)
+{
+    auto const found = styles.find(&root);
+    if (found == styles.end() || found->second.background_color.a == 0)
+        return picture;
+    Bitmap under(picture.width(), picture.height(), found->second.background_color);
+    under.draw(picture, 0, 0);
+    under.natural = picture.natural;
+    return under;
+}
+
 class SvgVector final : public VectorSource {
 public:
     SvgVector(std::shared_ptr<dom::Document const> document, css::StyleMap styles, dom::Element const& root,
@@ -1848,8 +1863,8 @@ public:
             if (size.first == width && size.second == height)
                 return picture;
         }
-        auto picture = std::make_shared<Bitmap const>(render_zoomed(m_root, m_styles, m_width, m_height, nullptr,
-            static_cast<float>(width) / m_width, static_cast<float>(height) / m_height, m_view));
+        auto picture = std::make_shared<Bitmap const>(over_root_background(render_zoomed(m_root, m_styles, m_width, m_height,
+            nullptr, static_cast<float>(width) / m_width, static_cast<float>(height) / m_height, m_view), m_root, m_styles));
         if (m_drawn.size() >= 4)
             m_drawn.erase(m_drawn.begin());
         m_drawn.emplace_back(std::pair { width, height }, picture);
@@ -1941,7 +1956,7 @@ std::optional<Bitmap> decode_svg(std::vector<std::uint8_t> const& bytes, std::si
             factor -= 1;
         *scale = factor;
     }
-    Bitmap picture = render_zoomed(*root, styles, width, height, nullptr, factor, factor, view);
+    Bitmap picture = over_root_background(render_zoomed(*root, styles, width, height, nullptr, factor, factor, view), *root, styles);
     // A size of its own is a width or a height it writes, or one that its
     // ratio gives from the other (SVG 2 §8.2); with neither, the viewBox's
     // ratio is all it has, and without a viewBox not even that.

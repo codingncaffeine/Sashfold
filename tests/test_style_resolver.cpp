@@ -1530,5 +1530,29 @@ int main()
         CHECK(!style_of("bad3").clip); // no percentages
     }
 
+    // --- list-style-image (css-lists-3 §3.1): an image or none, inherited,
+    // and the shorthand's picture ---------------------------------------------
+    {
+        g_document = html::parse_document(std::string_view(R"HTML(<!doctype html>
+<html><head><style>
+  #img { list-style-image: url(https://example.test/dot.png) }
+  #none { list-style-image: url(https://example.test/dot.png); list-style-image: none }
+  #short { list-style: square inside url(https://example.test/b.png) }
+  #reset { list-style-image: url(https://example.test/dot.png); list-style: disc }
+  #grad { list-style-image: linear-gradient(red, blue) }
+</style></head><body>
+  <ul id="img"><li id="inherits">x</li></ul><ul id="none"></ul><ul id="short"></ul><ul id="reset"></ul><ul id="grad"></ul>
+</body></html>)HTML"));
+        g_styles = css::resolve_styles(*g_document);
+        CHECK(style_of("img").list_style_image && style_of("img").list_style_image->url == "https://example.test/dot.png");
+        CHECK(style_of("inherits").list_style_image && style_of("inherits").list_style_image->url == "https://example.test/dot.png");
+        CHECK(!style_of("none").list_style_image);
+        CHECK(style_of("short").list_style_image && style_of("short").list_style_image->url == "https://example.test/b.png");
+        CHECK(style_of("short").list_style_type == css::ListStyleType::Square);
+        CHECK(style_of("short").list_style_position == css::ListStylePosition::Inside);
+        CHECK(!style_of("reset").list_style_image); // the shorthand resets what it leaves out
+        CHECK(style_of("grad").list_style_image && style_of("grad").list_style_image->gradient);
+    }
+
     return sashfold::test::report("style-resolver");
 }

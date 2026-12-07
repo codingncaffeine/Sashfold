@@ -465,6 +465,9 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("text_shadow", a.text_shadow, b.text_shadow);
     field("list_style_type", a.list_style_type, b.list_style_type);
     field("list_style_position", a.list_style_position, b.list_style_position);
+    field("list_style_image", a.list_style_image.has_value(), b.list_style_image.has_value());
+    if (!found && a.list_style_image && b.list_style_image && !same(*a.list_style_image, *b.list_style_image))
+        found = "list_style_image";
     field("list_item_value", a.list_item_value, b.list_item_value);
     field("text_decoration_line", static_cast<int>(a.text_decoration_line), static_cast<int>(b.text_decoration_line));
     field("text_decoration_style", a.text_decoration_style, b.text_decoration_style);

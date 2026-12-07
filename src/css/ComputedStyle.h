@@ -1143,6 +1143,9 @@ struct BackgroundImage {
     std::shared_ptr<Gradient const> gradient;
 
     bool none() const { return url.empty() && !gradient; }
+    // The same URL, or the very same gradient: two gradients written alike
+    // apart compare unequal, which costs a restyle and nothing else.
+    bool operator==(BackgroundImage const& other) const { return url == other.url && gradient == other.gradient; }
 };
 
 enum class BackgroundRepeat : std::uint8_t {
@@ -1649,6 +1652,10 @@ struct ComputedStyle {
     std::shared_ptr<Shadows const> text_shadow;
     ListStyleType list_style_type = ListStyleType::Disc;
     ListStylePosition list_style_position = ListStylePosition::Outside;
+    // list-style-image (css-lists-3 §3.1): the picture a list item's marker
+    // is, in place of its list-style-type while the picture can be shown.
+    // Inherited; none without one.
+    std::optional<BackgroundImage> list_style_image;
     // What this list item's marker counts to: the `list-item` counter as it
     // stood once this box had its turn (css-lists-3 §4.2 increments it by one
     // on every `display: list-item` box). Meaningless on anything else.
