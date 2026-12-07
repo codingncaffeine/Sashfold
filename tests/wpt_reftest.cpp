@@ -488,8 +488,8 @@ private:
         // base, as the browser resolves it: without one an inline
         // background or marker picture was never fetched.
         net::Url const base = html::document_base_url(*document, *url);
-        css::StyleSet const style_set(sheets, media, &base);
-        css::StyleMap const styles = css::resolve_styles(*document, style_set);
+        css::StyleSet style_set(sheets, media, &base);
+        css::StyleMap styles = css::resolve_styles(*document, style_set);
         // The objects and embeds as the page's realm decided them; a page with no
         // script has no realm, and each is the replaced box it always was.
         layout::EmbeddedStates const embedded = realm ? bindings::embedded_states(*realm) : layout::EmbeddedStates {};
@@ -502,11 +502,18 @@ private:
         // The pictures the stylesheets ask for. The painter draws them from a
         // map of its own, and without it every background-image in the suite
         // is a blank box.
-        layout::BackgroundImages const backgrounds
+        layout::BackgroundImages backgrounds
             = ui::collect_background_images(styles, fetch_image);
         layout::LayoutResult page = layout::layout_document(*document, styles,
             static_cast<float>(viewport_width), &images, nullptr, static_cast<float>(viewport_height), 1,
             realm ? &embedded : nullptr, &backgrounds);
+        // Container queries answered against the boxes the layout made.
+        layout::settle_containers(style_set, page, [&] {
+            styles = css::resolve_styles(*document, style_set);
+            backgrounds = ui::collect_background_images(styles, fetch_image);
+            page = layout::layout_document(*document, styles, static_cast<float>(viewport_width), &images, nullptr,
+                static_cast<float>(viewport_height), 1, realm ? &embedded : nullptr, &backgrounds);
+        });
         // The boxes the page's scripts scrolled are shown where they left
         // them, and what sticks inside them is stuck again where they stand.
         layout::ScrollOffsets scrolled;

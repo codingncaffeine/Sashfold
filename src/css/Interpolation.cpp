@@ -605,6 +605,7 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
         { "outline", { "outline-color", "outline-style", "outline-width" } },
         { "flex", { "flex-grow", "flex-shrink", "flex-basis" } },
         { "flex-flow", { "flex-direction", "flex-wrap" } },
+        { "container", { "container-name", "container-type" } },
         { "gap", { "row-gap", "column-gap" } },
         { "grid-gap", { "row-gap", "column-gap" } },
         { "overflow", { "overflow-x", "overflow-y" } },

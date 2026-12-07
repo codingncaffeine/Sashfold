@@ -9,6 +9,8 @@
 
 #include "css/ComputedStyle.h"
 #include "css/StyleResolver.h"
+
+#include <functional>
 #include "layout/Controls.h"
 
 #include <cstdint>
@@ -398,6 +400,23 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
     float viewport_width, ImageMap const* images = nullptr,
     ControlStates const* controls = nullptr, float viewport_height = 0, float device_scale = 1,
     EmbeddedStates const* embedded = nullptr, BackgroundImages const* css_images = nullptr);
+
+// The content boxes of the size query containers (css-conditional-5 §6.1)
+// a layout made, by element: what a StyleSet answers container queries
+// and cq lengths against. A caller whose set reads_containers() hands
+// these to set_container_sizes and, when they changed, restyles and lays
+// out again, until they settle — a container's box never depends on what
+// its queries change inside it, so each round settles at least one more
+// level of nested containers.
+css::ContainerSizes container_sizes(LayoutResult const& page);
+
+// The loop above: while the set's styles read a query container and the
+// containers' boxes in `page` are not the ones the set answered against,
+// hands the set the new boxes and calls `again`, which brings the styles
+// up to date with them and lays `page` out anew. Bounded, so that a page
+// whose answers never settle (a query on a box its own answer resizes
+// through a sibling) still ends.
+void settle_containers(css::StyleSet& set, LayoutResult const& page, std::function<void()> const& again);
 
 
 // Faults in a finished fragment tree that no reference picture can show:

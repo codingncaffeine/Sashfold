@@ -9,6 +9,7 @@
 #include "bindings/Internal.h"
 
 #include "core/Ascii.h"
+#include "css/ContainerQueries.h"
 #include "css/Parser.h"
 #include "css/Selector.h"
 #include "dom/Dom.h"
@@ -329,6 +330,10 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
     };
     if (name == "media" || name == "supports" || name == "container" || name == "scope" || name == "starting-style") {
         if (!at.has_block)
+            return nullptr;
+        // An @container whose prelude does not parse is dropped, as the
+        // cascade drops it (css-conditional-5 §3).
+        if (name == "container" && !css::parse_container_prelude(at.prelude))
             return nullptr;
         made->kind = name == "media" ? RuleKind::Media
             : name == "supports"     ? RuleKind::Supports

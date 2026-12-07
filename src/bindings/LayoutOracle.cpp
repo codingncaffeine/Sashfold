@@ -543,6 +543,12 @@ void LayoutOracle::ensure()
     layout::EmbeddedStates const embedded = m_realm ? embedded_states(*m_realm) : layout::EmbeddedStates {};
     m_layout = layout::layout_document(*m_document, m_styles, m_media.width, nullptr, nullptr, m_media.height, 1,
         m_realm ? &embedded : nullptr);
+    // Container queries answered against the boxes the layout made.
+    layout::settle_containers(*m_style_set, m_layout, [&] {
+        css::update_styles(*m_document, *m_style_set, m_styles, m_style_record);
+        m_layout = layout::layout_document(*m_document, m_styles, m_media.width, nullptr, nullptr, m_media.height, 1,
+            m_realm ? &embedded : nullptr);
+    });
     m_computed = true;
     m_mutations = mutations;
     // A fresh layout stands at the top of the page.

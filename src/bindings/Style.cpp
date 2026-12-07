@@ -1626,6 +1626,29 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         }
         return out;
     }
+    if (name == "container-type" || name == "container-name" || name == "container") {
+        using S = css::ComputedStyle;
+        std::string type;
+        if ((style.container_type & S::container_size) != 0)
+            type = "size";
+        else if ((style.container_type & S::container_inline_size) != 0)
+            type = "inline-size";
+        if ((style.container_type & S::container_scroll_state) != 0)
+            type += type.empty() ? "scroll-state" : " scroll-state";
+        if (type.empty())
+            type = "normal";
+        std::string names;
+        for (std::string const& each : style.container_names)
+            names += (names.empty() ? "" : " ") + each;
+        if (names.empty())
+            names = "none";
+        if (name == "container-type")
+            return type;
+        if (name == "container-name")
+            return names;
+        // The shortest form: the type is left out when it is the initial one.
+        return type == "normal" ? names : names + " / " + type;
+    }
     if (name == "cursor")
         return std::string(css::cursor_keywords[static_cast<std::size_t>(style.cursor)]);
     if (name == "user-select" || name == "-webkit-user-select") {
@@ -1774,7 +1797,7 @@ constexpr std::string_view computed_longhands[] = { "align-content", "align-item
     "border-bottom-color", "border-bottom-left-radius", "border-bottom-right-radius", "border-bottom-style", "border-bottom-width",
     "border-collapse", "border-left-color", "border-left-style", "border-left-width", "border-right-color", "border-right-style",
     "border-right-width", "border-spacing", "border-top-color", "border-top-left-radius", "border-top-right-radius",
-    "border-top-style", "border-top-width", "bottom", "box-shadow", "box-sizing", "clear", "clip", "clip-path", "color", "column-gap", "contain", "content",
+    "border-top-style", "border-top-width", "bottom", "box-shadow", "box-sizing", "clear", "clip", "clip-path", "color", "column-gap", "contain", "container-name", "container-type", "content",
     "cursor", "direction", "display", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap", "float",
     "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size", "font-stretch", "font-style", "font-synthesis-position",
     "font-synthesis-small-caps", "font-synthesis-style", "font-synthesis-weight", "font-variant-alternates",

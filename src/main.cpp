@@ -1147,7 +1147,7 @@ int render_page(std::string const& path, std::string const& output, int viewport
     net::Url const base = html::document_base_url(*document, loaded.url);
     css::StyleSet style_set(sheets, media, &base);
     style_set.set_style_attribute_check(style_attribute_check(*loaded.policy));
-    css::StyleMap const styles = css::resolve_styles(*document, style_set);
+    css::StyleMap styles = css::resolve_styles(*document, style_set);
     auto const t3 = clock::now();
     // The objects and embeds as the page's realm decided them; without scripts
     // nothing is decided, and each is the replaced box it always was.
@@ -1164,12 +1164,19 @@ int render_page(std::string const& path, std::string const& output, int viewport
         for (bindings::VideoFrame const& frame : realm->video_frames())
             images[frame.element] = layout::PageImage { frame.bitmap, 1 };
     }
-    layout::BackgroundImages const backgrounds
+    layout::BackgroundImages backgrounds
         = ui::collect_background_images(styles, image_fetcher(loaded, &image_failures), nullptr, decodes.get());
     auto const t4 = clock::now();
     layout::LayoutResult page = layout::layout_document(*document, styles,
         static_cast<float>(viewport_width), &images, nullptr, static_cast<float>(viewport_height), g_device_scale,
         realm ? &embedded : nullptr, &backgrounds);
+    // Container queries answered against the boxes the layout made.
+    layout::settle_containers(style_set, page, [&] {
+        styles = css::resolve_styles(*document, style_set);
+        backgrounds = ui::collect_background_images(styles, image_fetcher(loaded, &image_failures), nullptr, decodes.get());
+        page = layout::layout_document(*document, styles, static_cast<float>(viewport_width), &images, nullptr,
+            static_cast<float>(viewport_height), g_device_scale, realm ? &embedded : nullptr, &backgrounds);
+    });
     // The boxes the page's scripts scrolled are shown where they left them,
     // and what sticks inside them is stuck again where they stand.
     layout::ScrollOffsets scrolled;

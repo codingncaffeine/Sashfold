@@ -5,6 +5,7 @@
 // and value computation produce a ComputedStyle per element.
 
 #include "css/ComputedStyle.h"
+#include "css/ContainerQueries.h"
 #include "css/PropertyAliases.h"
 #include "css/Stylesheets.h"
 
@@ -108,6 +109,15 @@ public:
     // style that measured only its height.
     bool viewport_width_lengths() const;
     bool viewport_height_lengths() const;
+    // Container queries (css-conditional-5): whether the last resolution
+    // against the set asked a query container anything — a query or a cq
+    // length — and so whether a layout must measure the containers.
+    bool reads_containers() const;
+    // The query containers' content boxes as a layout left them. Each one
+    // whose box differs from what the set held is marked, with everything
+    // in it, to be computed again by the next update_styles; the answer is
+    // whether any did, i.e. whether styles and layout must go round again.
+    bool set_container_sizes(ContainerSizes sizes);
     // The page's say on style attributes, asked for each one at every
     // resolution; none set means every attribute applies.
     void set_style_attribute_check(StyleAttributeCheck check);

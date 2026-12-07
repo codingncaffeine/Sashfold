@@ -376,6 +376,8 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("isolate", a.isolate, b.isolate);
     field("perspective", a.perspective, b.perspective);
     field("contain", static_cast<int>(a.contain), static_cast<int>(b.contain));
+    field("container_type", static_cast<int>(a.container_type), static_cast<int>(b.container_type));
+    field("container_names", a.container_names, b.container_names);
     field("will_change", a.will_change, b.will_change);
     field("filter", a.filter, b.filter);
     field("backdrop_filter", a.backdrop_filter, b.backdrop_filter);

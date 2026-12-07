@@ -5,6 +5,7 @@
 #include "core/Unicode.h"
 #include "css/Animation.h"
 #include "css/FontFeatures.h"
+#include "css/ContainerQueries.h"
 #include "css/Grid.h"
 #include "css/Parser.h"
 #include "css/Selector.h"
@@ -309,6 +310,13 @@ std::shared_ptr<PreparedSheet const> prepared_sheet(std::string_view text)
     return prepared;
 }
 
+// An @container block's conditions — any one true is enough — and the
+// block it is inside.
+struct ContainerRules {
+    std::vector<ContainerCondition> conditions;
+    std::shared_ptr<ContainerRules const> outer;
+};
+
 struct CompiledRule {
     // In a prepared sheet, which the rule set keeps for as long as it lives.
     SelectorList const* selectors = nullptr;
@@ -320,6 +328,9 @@ struct CompiledRule {
     // come last of all. While the sheets are compiled, the layer's node.
     int layer = 0;
     std::shared_ptr<net::Url const> base; // the sheet's URL: what its url() values resolve against
+    // The @container blocks the rule is inside, innermost first: it applies
+    // to an element only when each block's condition is true for it.
+    std::shared_ptr<ContainerRules const> containers;
 };
 
 struct MatchedDeclaration {
@@ -1440,6 +1451,11 @@ struct LengthContext {
     // its height (vh), or both (vmin, vmax): a style that did so is a style
     // that side of the viewport changes. Bit 1 the width, bit 2 the height.
     unsigned* used_viewport = nullptr;
+    // The container query lengths (css-conditional-5 §5.1): one cq unit —
+    // 'w', 'h', 'i', 'b', 'n' (cqmin) or 'x' (cqmax) — in px, measured from
+    // the element being styled; none set answers the small viewport's.
+    float (*container_length)(void const* source, char unit) = nullptr;
+    void const* container_source = nullptr;
 };
 
 // How much of a font size one `ex` and one `ch` are, for a face: ratios, not
@@ -1809,6 +1825,28 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
         char const size = viewport_unit[0];
         if (size == 's' || size == 'S' || size == 'l' || size == 'L' || size == 'd' || size == 'D')
             viewport_unit.remove_prefix(1);
+    }
+    // The container query lengths: a query container's size along an axis.
+    if (unit.size() >= 3 && (unit[0] == 'c' || unit[0] == 'C') && (unit[1] == 'q' || unit[1] == 'Q')) {
+        std::string_view const which = unit.substr(2);
+        char const code = ascii_ci_equals(which, "w") ? 'w'
+            : ascii_ci_equals(which, "h")             ? 'h'
+            : ascii_ci_equals(which, "i")             ? 'i'
+            : ascii_ci_equals(which, "b")             ? 'b'
+            : ascii_ci_equals(which, "min")           ? 'n'
+            : ascii_ci_equals(which, "max")           ? 'x'
+                                                      : '\0';
+        if (code == '\0')
+            return std::nullopt;
+        if (context.container_length)
+            return LengthPercent::px(static_cast<float>(number * static_cast<double>(context.container_length(context.container_source, code)) / 100.0));
+        double const width = static_cast<double>(context.viewport_width);
+        double const height = static_cast<double>(context.viewport_height);
+        double const whole = code == 'w' || code == 'i' ? width
+            : code == 'h' || code == 'b'               ? height
+            : code == 'n'                              ? std::min(width, height)
+                                                       : std::max(width, height);
+        return LengthPercent::px(static_cast<float>(number * whole / 100.0));
     }
     bool const across = ascii_ci_equals(viewport_unit, "vw") || ascii_ci_equals(viewport_unit, "vi");
     bool const down = ascii_ci_equals(viewport_unit, "vh") || ascii_ci_equals(viewport_unit, "vb");
@@ -4082,6 +4120,12 @@ struct RuleSet {
     // Whether the last resolution against this set took a length against
     // the viewport. Said by the resolver; the set itself never changes.
     mutable unsigned viewport_lengths = 0; // bit 1: against its width; bit 2: its height
+    // Container queries (css-conditional-5): the query containers' content
+    // boxes as the last layout left them, which the queries and the cq
+    // units are answered against; and whether the last resolution asked a
+    // container anything, without which the boxes need not be measured.
+    ContainerSizes container_sizes;
+    mutable bool reads_containers = false;
     std::optional<net::Url> document_url; // the base for style attributes' URLs
     StyleAttributeCheck attribute_check; // the page's say on each style attribute; none passes all
 
@@ -4230,6 +4274,7 @@ struct RuleSet {
         bool user_agent = false;
         std::shared_ptr<net::Url const> base;
         int layer = 0; // the layer node
+        std::shared_ptr<ContainerRules const> containers; // the @container blocks the rules are inside
     };
 
     void add_rule(SelectorList const* selectors, std::vector<Declaration> const* declarations, Context const& context,
@@ -4242,6 +4287,7 @@ struct RuleSet {
         compiled.order = order++;
         compiled.layer = context.layer;
         compiled.base = context.base;
+        compiled.containers = context.containers;
         rules.push_back(std::move(compiled));
     }
 
@@ -4261,6 +4307,20 @@ struct RuleSet {
                         media_conditions.emplace_back(at.prelude, matches);
                     if (at.has_block && matches)
                         compile_rules(prepared, at.child_rules, context, order);
+                } else if (ascii_ci_equals(at.name, "container")) {
+                    // css-conditional-5 §3: the rules inside apply to an
+                    // element when the condition is true for the query
+                    // container its ancestors offer, which waits for the
+                    // element; one whose prelude does not parse is dropped.
+                    if (!at.has_block)
+                        continue;
+                    std::optional<std::vector<ContainerCondition>> conditions = parse_container_prelude(at.prelude);
+                    if (!conditions)
+                        continue;
+                    Context inner = context;
+                    inner.containers = std::make_shared<ContainerRules const>(
+                        ContainerRules { std::move(*conditions), context.containers });
+                    compile_rules(prepared, at.child_rules, inner, order);
                 } else if (ascii_ci_equals(at.name, "supports")) {
                     // Never a --gaps entry, matched or not: an unmet
                     // condition is exactly as unremarkable as an unmet
@@ -4676,7 +4736,7 @@ struct Resolver {
     LengthContext length_context(ComputedStyle const& style, FontRatios const& ratios) const
     {
         return LengthContext { style.font_size, root_font_size, set.media.width, set.media.height, &ratios,
-            set.media.device_scale, &set.viewport_lengths };
+            set.media.device_scale, &set.viewport_lengths, styling ? &container_length_of : nullptr, this };
     }
 
     explicit Resolver(RuleSet const& the_set)
@@ -4687,6 +4747,192 @@ struct Resolver {
         root_font_size = initial_font_size;
         // A resolution reads each shadow tree's sheets afresh, once.
         ++set.pass;
+    }
+
+    // The element whose declarations are being applied, and whether for one
+    // of its pseudo-elements: whom the cq units measure from.
+    dom::Element const* styling = nullptr;
+    bool styling_pseudo = false;
+
+    // One cq unit for the element being styled (css-conditional-5 §5.1):
+    // 1% of the nearest query container that answers size queries on the
+    // unit's axis — a size container on either, an inline-size container
+    // on its inline axis — and of the viewport's size there when none
+    // does (the small viewport: the same as the others here).
+    static float container_length_of(void const* source, char unit)
+    {
+        Resolver const& self = *static_cast<Resolver const*>(source);
+        self.set.reads_containers = true;
+        // The size along one physical axis: true for the width.
+        auto const along = [&](bool width_axis) -> float {
+            dom::Node const* node = self.styling_pseudo ? self.styling : dom::flat_parent(*self.styling);
+            for (; node; node = dom::flat_parent(*node)) {
+                if (!node->is_element())
+                    continue;
+                auto const& candidate = static_cast<dom::Element const&>(*node);
+                auto const found = self.map.find(&candidate);
+                if (found == self.map.end())
+                    continue;
+                ComputedStyle const& style = found->second;
+                bool const both = (style.container_type & ComputedStyle::container_size) != 0;
+                bool const inline_axis = (style.container_type & ComputedStyle::container_inline_size) != 0;
+                bool const inline_is_width = !is_vertical(style.writing_mode);
+                if (!both && !(inline_axis && inline_is_width == width_axis))
+                    continue;
+                auto const measured = self.set.container_sizes.find(&candidate);
+                if (measured == self.set.container_sizes.end())
+                    break; // a container not laid out yet: the viewport's, until it is
+                return width_axis ? measured->second.width : measured->second.height;
+            }
+            return width_axis ? self.set.media.width : self.set.media.height;
+        };
+        // The logical units read the element's writing mode, which its
+        // parent's stands for while its own is being computed.
+        bool vertical = false;
+        dom::Node const* const holder = self.styling_pseudo ? self.styling : dom::flat_parent(*self.styling);
+        if (holder && holder->is_element()) {
+            if (auto const found = self.map.find(static_cast<dom::Element const*>(holder)); found != self.map.end())
+                vertical = is_vertical(found->second.writing_mode);
+        }
+        switch (unit) {
+        case 'w': return along(true);
+        case 'h': return along(false);
+        case 'i': return along(!vertical);
+        case 'b': return along(vertical);
+        case 'n': return std::min(along(true), along(false));
+        default: return std::max(along(true), along(false));
+        }
+    }
+
+    // Two values the same, whitespace aside: what a style feature compares
+    // a custom property's computed value with (css-conditional-5 §2.3).
+    static bool same_values(std::span<ComponentValue const> a, std::span<ComponentValue const> b)
+    {
+        auto const skip = [](std::span<ComponentValue const> values, std::size_t i) {
+            while (i < values.size() && values[i].is_token(Token::Type::Whitespace))
+                ++i;
+            return i;
+        };
+        std::size_t i = skip(a, 0);
+        std::size_t j = skip(b, 0);
+        while (i < a.size() && j < b.size()) {
+            ComponentValue const& x = a[i];
+            ComponentValue const& y = b[j];
+            if (x.is_token() != y.is_token() || x.is_function() != y.is_function())
+                return false;
+            if (x.is_token()) {
+                Token const& p = x.token();
+                Token const& q = y.token();
+                if (p.type != q.type || p.value != q.value || p.delim != q.delim || p.unit != q.unit
+                    || p.numeric_value != q.numeric_value)
+                    return false;
+            } else if (x.is_function()) {
+                if (!ascii_ci_equals(x.function().name, y.function().name)
+                    || !same_values(x.function().values, y.function().values))
+                    return false;
+            } else if (x.block().open != y.block().open || !same_values(x.block().values, y.block().values)) {
+                return false;
+            }
+            i = skip(a, i + 1);
+            j = skip(b, j + 1);
+        }
+        return i == a.size() && j == b.size();
+    }
+
+    // The query container a condition asks (css-conditional-5 §2.1): the
+    // nearest flat-tree ancestor — the originating element itself for a
+    // pseudo-element — that has the condition's name, when it gives one,
+    // and whose container type answers what the query asks.
+    std::pair<dom::Element const*, ComputedStyle const*> query_container(ContainerCondition const& condition,
+        dom::Element const& element, bool pseudo) const
+    {
+        dom::Node const* node = pseudo ? &element : dom::flat_parent(element);
+        for (; node; node = dom::flat_parent(*node)) {
+            if (!node->is_element())
+                continue;
+            auto const& candidate = static_cast<dom::Element const&>(*node);
+            auto const found = map.find(&candidate);
+            if (found == map.end())
+                continue;
+            ComputedStyle const& style = found->second;
+            if (!condition.name.empty()
+                && std::find(style.container_names.begin(), style.container_names.end(), condition.name)
+                    == style.container_names.end())
+                continue;
+            if (condition.needs_size
+                && (style.container_type & (ComputedStyle::container_size | ComputedStyle::container_inline_size)) == 0)
+                continue;
+            if (condition.needs_scroll_state && (style.container_type & ComputedStyle::container_scroll_state) == 0)
+                continue;
+            return { &candidate, &style };
+        }
+        return { nullptr, nullptr };
+    }
+
+    QueryTruth answer(ContainerCondition const& condition, dom::Element const& element, bool pseudo) const
+    {
+        auto const [container, style] = query_container(condition, element, pseudo);
+        if (!container)
+            return QueryTruth::Unknown;
+        if (!condition.query)
+            return QueryTruth::True;
+        ContainerProbe probe;
+        if ((style->container_type & (ComputedStyle::container_size | ComputedStyle::container_inline_size)) != 0) {
+            if (auto const measured = set.container_sizes.find(container); measured != set.container_sizes.end())
+                probe.size = measured->second;
+            probe.inline_only = (style->container_type & ComputedStyle::container_size) == 0;
+            probe.vertical = is_vertical(style->writing_mode);
+        }
+        FontRatios const ratios(*style);
+        LengthContext const context = length_context(*style, ratios);
+        probe.length = [&](std::vector<ComponentValue> const& values) -> std::optional<double> {
+            ComponentValue const* only = nullptr;
+            for (ComponentValue const& value : values) {
+                if (value.is_token(Token::Type::Whitespace))
+                    continue;
+                if (only)
+                    return std::nullopt;
+                only = &value;
+            }
+            if (!only)
+                return std::nullopt;
+            std::optional<LengthPercent> const length = parse_length_percent(*only, context, false, false);
+            if (!length || (length->kind != LengthPercent::Kind::Px && !(length->kind == LengthPercent::Kind::Calc && length->percent == 0)))
+                return std::nullopt;
+            return static_cast<double>(length->value);
+        };
+        probe.style = [&](std::string const& property, std::vector<ComponentValue> const* value) -> QueryTruth {
+            // Custom properties, as the shipping engines answer: a
+            // standard property's is not asked of the style here.
+            if (!property.starts_with("--"))
+                return QueryTruth::Unknown;
+            std::vector<ComponentValue> const* const have = style->custom ? style->custom->find(property) : nullptr;
+            if (!value)
+                return have ? QueryTruth::True : QueryTruth::False;
+            if (!have)
+                return QueryTruth::False;
+            return same_values(*have, *value) ? QueryTruth::True : QueryTruth::False;
+        };
+        return evaluate(*condition.query, probe);
+    }
+
+    // Whether every @container block around a rule holds for the element:
+    // in each, one condition true.
+    bool containers_hold(ContainerRules const& rules, dom::Element const& element, bool pseudo) const
+    {
+        set.reads_containers = true;
+        for (ContainerRules const* block = &rules; block; block = block->outer.get()) {
+            bool any = false;
+            for (ContainerCondition const& condition : block->conditions) {
+                if (answer(condition, element, pseudo) == QueryTruth::True) {
+                    any = true;
+                    break;
+                }
+            }
+            if (!any)
+                return false;
+        }
+        return true;
     }
 
     static std::size_t target_of(ComplexSelector const& selector)
@@ -4738,6 +4984,8 @@ struct Resolver {
                 if (!accepts(rule, selector))
                     continue;
                 std::size_t const target = target_of(selector);
+                if (rule.containers && !containers_hold(*rule.containers, element, target != 0))
+                    continue;
                 if (marks.stamp[target][candidate.rule] != stamp) {
                     marks.stamp[target][candidate.rule] = stamp;
                     marks.best[target][candidate.rule] = selector.specificity;
@@ -5436,6 +5684,14 @@ struct Resolver {
             { "isolation", false, [](S& to, S const& from) { to.isolate = from.isolate; }, 0 },
             { "perspective", false, [](S& to, S const& from) { to.perspective = from.perspective; }, 0 },
             { "contain", false, [](S& to, S const& from) { to.contain = from.contain; }, 0 },
+            { "container-type", false, [](S& to, S const& from) { to.container_type = from.container_type; }, 0 },
+            { "container-name", false, [](S& to, S const& from) { to.container_names = from.container_names; }, 0 },
+            { "container", false,
+                [](S& to, S const& from) {
+                    to.container_type = from.container_type;
+                    to.container_names = from.container_names;
+                },
+                0 },
             { "will-change", false,
                 [](S& to, S const& from) {
                     to.will_change = from.will_change;
@@ -5904,6 +6160,7 @@ struct Resolver {
                     || property.name == "border-color" || property.name == "border-radius"
                     || property.name == "inset"
                     || property.name == "flex-flow" || property.name == "flex" || property.name == "gap"
+                    || property.name == "container"
                     || property.name == "grid-gap" || property.name == "grid-row-gap"
                     || property.name == "grid-column-gap" || property.name == "place-items"
                     || property.name == "place-self" || property.name == "place-content"
@@ -6465,6 +6722,8 @@ struct Resolver {
     {
         ComputedStyle style = inherited_from(parent);
         inherited_weight = parent.font_weight;
+        styling = &element;
+        styling_pseudo = target != 0;
         // The element's language: its own declaration, else its parent's.
         if (std::optional<std::string_view> const declared = declared_language(element))
             style.language = *declared;
@@ -7748,6 +8007,79 @@ struct Resolver {
             if (bits == 0 || (bits & (ComputedStyle::contain_size | ComputedStyle::contain_inline_size)) == (ComputedStyle::contain_size | ComputedStyle::contain_inline_size))
                 return;
             style.contain = bits;
+            return;
+        }
+        if (name == "container-type" || name == "container-name" || name == "container") {
+            // container-type: normal | [ [ size | inline-size ] || scroll-state ];
+            // container-name: none | <custom-ident>+; container: the name,
+            // then a slash and the type (css-conditional-5 §6).
+            auto const parse_type = [](std::span<ComponentValue const* const> words) -> std::optional<std::uint8_t> {
+                if (words.size() == 1 && is_ident(words[0], "normal"))
+                    return std::uint8_t { 0 };
+                std::uint8_t type = 0;
+                for (ComponentValue const* word : words) {
+                    std::uint8_t bit = 0;
+                    if (is_ident(word, "size"))
+                        bit = ComputedStyle::container_size;
+                    else if (is_ident(word, "inline-size"))
+                        bit = ComputedStyle::container_inline_size;
+                    else if (is_ident(word, "scroll-state"))
+                        bit = ComputedStyle::container_scroll_state;
+                    if (bit == 0 || (type & bit) != 0)
+                        return std::nullopt;
+                    type |= bit;
+                }
+                if (type == 0 || (type & (ComputedStyle::container_size | ComputedStyle::container_inline_size)) == (ComputedStyle::container_size | ComputedStyle::container_inline_size))
+                    return std::nullopt;
+                return type;
+            };
+            auto const parse_names = [](std::span<ComponentValue const* const> words) -> std::optional<std::vector<std::string>> {
+                if (words.size() == 1 && is_ident(words[0], "none"))
+                    return std::vector<std::string> {};
+                std::vector<std::string> names;
+                for (ComponentValue const* word : words) {
+                    if (!word->is_token(Token::Type::Ident))
+                        return std::nullopt;
+                    std::string_view const text = word->token().value;
+                    // <custom-ident> excludes the CSS-wide keywords and
+                    // `default`; a container name excludes none, and, or and
+                    // not too, which a query would read as its own words.
+                    for (std::string_view const reserved : { "none", "and", "or", "not", "default", "initial", "inherit",
+                             "unset", "revert", "revert-layer" }) {
+                        if (ascii_ci_equals(text, reserved))
+                            return std::nullopt;
+                    }
+                    names.emplace_back(text);
+                }
+                if (names.empty())
+                    return std::nullopt;
+                return names;
+            };
+            if (name == "container-type") {
+                if (std::optional<std::uint8_t> const type = parse_type(values))
+                    style.container_type = *type;
+                return;
+            }
+            if (name == "container-name") {
+                if (std::optional<std::vector<std::string>> names = parse_names(values))
+                    style.container_names = std::move(*names);
+                return;
+            }
+            std::size_t slash = values.size();
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                if (values[i]->is_token(Token::Type::Delim) && values[i]->token().delim == U'/') {
+                    slash = i;
+                    break;
+                }
+            }
+            std::span<ComponentValue const* const> const all(values);
+            std::optional<std::vector<std::string>> names = parse_names(all.first(slash));
+            std::optional<std::uint8_t> const type
+                = slash == values.size() ? std::optional<std::uint8_t>(0) : parse_type(all.subspan(slash + 1));
+            if (!names || !type)
+                return;
+            style.container_names = std::move(*names);
+            style.container_type = *type;
             return;
         }
         if (name == "will-change") {
@@ -11511,6 +11843,7 @@ struct Restyler {
     static StyleMap resolve_whole(dom::Document const& document, StyleSet const& set, StyleRecord* record, StyleMap const* previous = nullptr)
     {
         set.m_rules->viewport_lengths = 0; // said again by this resolution
+        set.m_rules->reads_containers = false;
         Resolver resolver(*set.m_rules);
         resolver.previous_styles = previous;
         ComputedStyle initial;
@@ -11767,6 +12100,7 @@ ComputedStyle const& perturbed_style_baseline()
                  // Every keyword property off its initial value too, so that
                  // a value naming the initial one (object-fit: fill) is seen
                  // to be taken.
+                 "container-name: perturbed; container-type: size; "
                  "object-fit: cover; object-position: 10% 20%; hyphens: auto; text-align-last: center; "
                  "text-justify: inter-word; table-layout: fixed; border-collapse: collapse; caption-side: bottom; "
                  "empty-cells: hide; list-style-position: inside; flex-wrap: wrap; align-self: center; "
@@ -12122,6 +12456,32 @@ void StyleSet::set_viewport(float width, float height)
     m_rules->media.width = width;
     m_rules->media.height = height;
     m_rules->generation = RuleSet::next_generation();
+}
+
+bool StyleSet::reads_containers() const { return m_rules->reads_containers; }
+
+bool StyleSet::set_container_sizes(ContainerSizes sizes)
+{
+    ContainerSizes& held = m_rules->container_sizes;
+    bool changed = false;
+    // A container whose box came, went or changed: it and everything in it
+    // are computed again by the next update, since anything inside may ask
+    // it (a query, a cq length).
+    auto const remark = [&](dom::Element const* element) {
+        const_cast<dom::Element*>(element)->mark_style_subtree();
+        changed = true;
+    };
+    for (auto const& [element, size] : sizes) {
+        auto const was = held.find(element);
+        if (was == held.end() || !(was->second == size))
+            remark(element);
+    }
+    for (auto const& [element, size] : held) {
+        if (!sizes.contains(element))
+            remark(element);
+    }
+    held = std::move(sizes);
+    return changed;
 }
 
 bool StyleSet::viewport_lengths() const { return m_rules->viewport_lengths != 0; }

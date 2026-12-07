@@ -1418,6 +1418,32 @@ struct ComputedStyle {
     static constexpr std::uint8_t contain_style = 8;
     static constexpr std::uint8_t contain_paint = 16;
     std::uint8_t contain = 0;
+    // container-type (css-conditional-5 §6.1): a set of the bits below,
+    // none being `normal`. A size container answers size queries on both
+    // axes, an inline-size one on its inline axis; either is a query
+    // container for the cq units. Each applies style and size (or
+    // inline-size) containment, which used_contain() adds to `contain` —
+    // not layout containment, which the specification dropped in 2023, so
+    // a container holds no positioned boxes and starts no formatting
+    // context by being one.
+    static constexpr std::uint8_t container_size = 1;
+    static constexpr std::uint8_t container_inline_size = 2;
+    static constexpr std::uint8_t container_scroll_state = 4;
+    std::uint8_t container_type = 0;
+    // container-name (css-conditional-5 §6.2): the names the box answers
+    // to in @container, as written; none when empty.
+    std::vector<std::string> container_names;
+    // The containment the box is under: what `contain` says, and what its
+    // container type applies.
+    std::uint8_t used_contain() const
+    {
+        std::uint8_t used = contain;
+        if ((container_type & container_size) != 0)
+            used = static_cast<std::uint8_t>((used & ~contain_inline_size) | contain_size | contain_style);
+        else if ((container_type & container_inline_size) != 0)
+            used |= ((contain & contain_size) != 0 ? 0 : contain_inline_size) | contain_style;
+        return used;
+    }
     // will-change (css-will-change-1 §3): what the page says is about to
     // change, kept as written for its computed value; and what the hint
     // itself does — naming a property whose non-initial value would make
@@ -1471,7 +1497,7 @@ struct ComputedStyle {
     // transform or perspective is about to change.
     bool contains_fixed() const
     {
-        return transformed() || perspective.has_value() || will_change_contains || (contain & (contain_layout | contain_paint)) != 0
+        return transformed() || perspective.has_value() || will_change_contains || (used_contain() & (contain_layout | contain_paint)) != 0
             || filter != nullptr || backdrop_filter != nullptr;
     }
     // Whether the box is the containing block of the absolutely positioned
@@ -1483,7 +1509,7 @@ struct ComputedStyle {
     bool effects_stack() const
     {
         return opacity < 1 || transformed() || isolate || perspective.has_value() || will_change_stacks
-            || (contain & (contain_layout | contain_paint)) != 0 || paints_through_effects();
+            || (used_contain() & (contain_layout | contain_paint)) != 0 || paints_through_effects();
     }
     // Whether the box and everything in it is painted as one picture that
     // is then changed before it reaches the page: filtered, cut to a shape,

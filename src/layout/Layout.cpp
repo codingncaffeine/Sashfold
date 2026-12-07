@@ -101,7 +101,7 @@ bool establishes_bfc(ComputedStyle const& style)
         || style.display == Display::Flex || style.display == Display::Grid
         || style.display == Display::Table || is_atomic_inline(style)
         || style.overflow != css::Overflow::Visible
-        || (style.contain & (ComputedStyle::contain_layout | ComputedStyle::contain_paint)) != 0;
+        || (style.used_contain() & (ComputedStyle::contain_layout | ComputedStyle::contain_paint)) != 0;
 }
 
 // A control drawn whole, from what it holds, with nothing inside it laid
@@ -11136,6 +11136,65 @@ std::vector<std::string> check_fragments(LayoutResult const& result)
     if (!sane(result.page_height) || result.page_height < 0)
         faults.push_back("the page: a height that is not a number at or above zero");
     return faults;
+}
+
+}
+
+namespace sashfold::layout {
+
+namespace {
+
+void gather_container_sizes(Fragment const& fragment, float containing_width, css::ContainerSizes& out)
+{
+    float inner_width = containing_width;
+    if (css::ComputedStyle const* const style = fragment.style) {
+        // Padding percentages are all of the containing block's width.
+        float const padding_left = std::max(0.0f, resolve(style->padding_left, containing_width));
+        float const padding_right = std::max(0.0f, resolve(style->padding_right, containing_width));
+        float const padding_top = std::max(0.0f, resolve(style->padding_top, containing_width));
+        float const padding_bottom = std::max(0.0f, resolve(style->padding_bottom, containing_width));
+        float const width = std::max(0.0f,
+            fragment.width - style->border_left.width - style->border_right.width - padding_left - padding_right);
+        float const height = std::max(0.0f,
+            fragment.height - style->border_top.width - style->border_bottom.width - padding_top - padding_bottom);
+        inner_width = width;
+        constexpr std::uint8_t sized = css::ComputedStyle::container_size | css::ComputedStyle::container_inline_size;
+        // Size containment, and so a size to query, is had by no
+        // non-atomic inline box and no table-internal box (css-contain-2
+        // §3.2): a container of those answers every size feature unknown.
+        // A box split into several fragments is measured by its first.
+        dom::Element const* const element = fragment.element;
+        bool const atomic_inline = element
+            && (element->is_html("img") || element->is_html("video") || element->is_html("canvas")
+                || element->is_html("iframe") || element->is_html("embed") || element->is_html("object")
+                || element->is_html("input") || element->is_html("select") || element->is_html("textarea")
+                || element->is_svg("svg"));
+        bool const contained = !(style->display == css::Display::Inline && !atomic_inline)
+            && !(css::is_table_internal(style->display) && style->display != css::Display::TableCaption);
+        if (element && contained && (style->container_type & sized) != 0)
+            out.try_emplace(element, css::ContainerSize { width, height });
+    }
+    for (Fragment const& child : fragment.children)
+        gather_container_sizes(child, inner_width, out);
+}
+
+}
+
+css::ContainerSizes container_sizes(LayoutResult const& page)
+{
+    css::ContainerSizes sizes;
+    gather_container_sizes(page.root, page.root.width, sizes);
+    return sizes;
+}
+
+void settle_containers(css::StyleSet& set, LayoutResult const& page, std::function<void()> const& again)
+{
+    constexpr int most_rounds = 8;
+    for (int round = 0; round < most_rounds; ++round) {
+        if (!set.reads_containers() || !set.set_container_sizes(container_sizes(page)))
+            return;
+        again();
+    }
 }
 
 }

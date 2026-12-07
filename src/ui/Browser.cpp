@@ -4106,6 +4106,16 @@ struct Browser::Impl {
             tab.layout = layout::layout_document(*tab.document, tab.styles,
                 static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
                 static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds);
+            // Container queries answered against the boxes the layout made:
+            // the containers whose boxes changed are restyled, with what is
+            // in them, and the page laid out again.
+            layout::settle_containers(*tab.style_set, tab.layout, [&] {
+                css::RestyleOutcome const outcome = css::update_styles(*tab.document, *tab.style_set, tab.styles, tab.style_record);
+                profile.restyled_elements += outcome.computed;
+                tab.layout = layout::layout_document(*tab.document, tab.styles,
+                    static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
+                    static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds);
+            });
         }
         ++profile.relayouts;
         // The frames' documents, drawn into the layout; a frame drawn before
