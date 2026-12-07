@@ -2917,10 +2917,21 @@ struct Layouter {
         for (Fragment& child : fragment.skipped)
             to_page(child, t);
         for (TextRun& run : fragment.runs) {
-            float const y = page_y(t, run.x, run.width);
-            float const x = page_x(t, run.baseline_y, 0);
-            run.x = y;
-            run.baseline_y = x;
+            // A run turned once already, by an orthogonal box inside this
+            // frame, runs along the frame's block axis: `x` holds where it
+            // starts on that axis and `baseline_y` the inline position, so
+            // the block axis's flip lands on its extent, not its baseline.
+            if (run.swapped) {
+                float const x = page_x(t, run.x, run.width);
+                float const y = page_y(t, run.baseline_y, 0);
+                run.x = x;
+                run.baseline_y = y;
+            } else {
+                float const y = page_y(t, run.x, run.width);
+                float const x = page_x(t, run.baseline_y, 0);
+                run.x = y;
+                run.baseline_y = x;
+            }
             run.swapped = !run.swapped;
             run.style = style_in(t.destination, run.style);
         }
@@ -4984,10 +4995,15 @@ struct Layouter {
                     // Laid out with its margin box's left edge and its
                     // border box's top at the origin: moved so the margin
                     // box's top-left lands at (x, own baseline − ascent),
-                    // with the static positions recorded inside it.
+                    // with the static positions recorded inside it. Where
+                    // the line is turned over when it is finished the box
+                    // is moved rigidly, so the margin that ends up on its
+                    // block-start side is the one set here at its end.
                     float const dx = x;
                     float const dy = own_baseline - extent_of(placed).above
-                        + resolve(placed.style->margin_top, content_width);
+                        + resolve(line_over_at_block_start(frame_mode) ? placed.style->margin_top
+                                                                       : placed.style->margin_bottom,
+                            content_width);
                     shift_fragment(*placed.block, dx, dy);
                     shift_recorded(placed.since, placed.until, dx, dy);
                     mark_positioned(*placed.block, *placed.style, content_width, block_rtl, containing_height);
@@ -5670,7 +5686,14 @@ struct Layouter {
                 float const margin_height = margin_top + box.height + margin_bottom;
                 placed.ascent = margin_height;
                 if (box.last_baseline) {
-                    float const line_ascent = margin_top + (*box.last_baseline - box.y);
+                    // The line is set as if its over side were the block
+                    // start and turned over when it is finished; the box is
+                    // moved rigidly, not mirrored, so in a frame whose
+                    // ascenders face the block end its baseline is measured
+                    // from that end before the line turns it.
+                    float line_ascent = margin_top + (*box.last_baseline - box.y);
+                    if (!line_over_at_block_start(frame_mode))
+                        line_ascent = margin_height - line_ascent;
                     bool const clips = item.style->overflow != css::Overflow::Visible
                         && item.style->overflow_applies;
                     placed.ascent = clips ? std::min(line_ascent, margin_height) : line_ascent;
@@ -6263,8 +6286,12 @@ struct Layouter {
         frame_mode = inner_mode;
         unsigned const serial_before_children = next_serial;
         ComputedStyle const* const inner_style = style_of(element);
+        // Two vertical modes are parallel, not orthogonal (css-writing-modes-4
+        // §7.3): the box's lines run the length its own width gives them,
+        // and only the directions inside it differ.
+        bool const parallel = css::is_vertical(inner_mode) == css::is_vertical(outer_mode);
         float const inner_inline
-            = orthogonal_inline_size(element, *inner_style, inner_mode, own_height);
+            = parallel ? content_width : orthogonal_inline_size(element, *inner_style, inner_mode, own_height);
         Fragment inner;
         inner.element = fragment.element;
         inner.style = inner_style;
@@ -6305,6 +6332,37 @@ struct Layouter {
                 inner_style->direction == css::Direction::Rtl);
         }
         frame_mode = outer_mode;
+        if (parallel) {
+            // Out into a parallel frame: a quarter turn onto the page and a
+            // quarter turn from it into the frame around, which together
+            // keep each axis and flip the ones that run the other way.
+            Axes const in = axes_of(inner_mode);
+            Axes const page = axes_of(css::WritingMode::HorizontalTb);
+            Axes const out = axes_of(outer_mode);
+            ToPage onto;
+            onto.destination = css::WritingMode::HorizontalTb;
+            onto.flip_block = in.block_x * page.inline_x + in.block_y * page.inline_y < 0;
+            onto.flip_inline = in.inline_x * page.block_x + in.inline_y * page.block_y < 0;
+            // Flipped across the box's own block size, where it has one.
+            float const block_extent = own_height.value_or(inner.height);
+            onto.block_edge = onto.flip_block ? block_extent : 0.0f;
+            onto.inline_edge = onto.flip_inline ? inner_inline : 0.0f;
+            to_page(inner, onto);
+            turn_recorded(serial_before_children, onto);
+            ToPage into;
+            into.destination = outer_mode;
+            into.flip_block = page.block_x * out.inline_x + page.block_y * out.inline_y < 0;
+            into.flip_inline = page.inline_x * out.block_x + page.inline_y * out.block_y < 0;
+            into.block_edge = into.flip_block ? content_x + content_width : content_x;
+            into.inline_edge = into.flip_inline ? content_y + block_extent : content_y;
+            to_page(inner, into);
+            turn_recorded(serial_before_children, into);
+            for (Fragment& child : inner.children)
+                fragment.children.push_back(std::move(child));
+            for (TextRun& run : inner.runs)
+                fragment.runs.push_back(std::move(run));
+            return inner.height;
+        }
         // Out into the frame around it: the inner block axis is read off
         // the outer inline axis and the inner inline axis off the outer
         // block one, each with the sign the two modes' axes give it.
@@ -10455,14 +10513,50 @@ struct Layouter {
         // css-align-3 §9: the items of a row that are aligned by baseline
         // share one. Each is measured at the width it is about to have, the
         // furthest first baseline from the row's start edge wins, and the
-        // others are pushed down to meet it. An item whose content makes no
-        // line has no baseline to share and keeps the start edge, which is
-        // what the fallback alignment says. A group of one has nothing to
-        // meet and is left alone.
+        // others are pushed down to meet it, the group kept at the start as
+        // the fallback alignment says. An item with no baseline across the
+        // row — one that makes no line, or one whose lines run across the
+        // row's axis — has one synthesized at the line-under edge of its
+        // border box (css-align-3 §9.1): the block end, or the block start
+        // where the frame's ascenders face its block end. A group of one has
+        // nothing to meet and is left alone.
         {
+            // css-grid-2 §11.4: an item whose height hangs on an intrinsically
+            // sized row (a flexible one too, under an indefinite height)
+            // would move the baseline that sizes that row, so it keeps its
+            // fallback alignment instead. A percentage height always hangs
+            // on its row; an orthogonal item's auto height is its line
+            // length, which hangs on the row only where the rows may end up
+            // other than the items ask, stretched by align-content.
+            auto const rows_intrinsic = [&](GridItem const& item) {
+                for (int r = item.area.row_start; r < item.area.row_end; ++r) {
+                    if (r < 0 || r >= static_cast<int>(fixed_rows.size()))
+                        return true;
+                    grid::Track const& track = fixed_rows[static_cast<std::size_t>(r)];
+                    if (track.min.intrinsic() || track.max.intrinsic())
+                        return true;
+                    if (!own_height
+                        && (track.min.kind == grid::Breadth::Kind::Flex || track.max.kind == grid::Breadth::Kind::Flex))
+                        return true;
+                }
+                return false;
+            };
+            auto const percentage = [](css::LengthPercent const& length) {
+                return length.kind == css::LengthPercent::Kind::Percent || length.kind == css::LengthPercent::Kind::Calc;
+            };
+            auto const cyclic = [&](GridItem const& item) {
+                if (!item.element)
+                    return false;
+                ComputedStyle const& is = *item.style;
+                bool const by_percentage = percentage(is.height) || percentage(is.min_height) || percentage(is.max_height);
+                bool const by_lines = is.height.is_auto()
+                    && css::is_vertical(physical(item.style)->writing_mode) != css::is_vertical(frame_mode)
+                    && style.align_content == css::AlignContent::Stretch;
+                return (by_percentage || by_lines) && rows_intrinsic(item);
+            };
             std::map<int, std::vector<std::size_t>> sharing;
             for (std::size_t i = 0; i < items.size(); ++i) {
-                if (grid_block_alignment(*items[i].style, style) == css::AlignItems::Baseline)
+                if (grid_block_alignment(*items[i].style, style) == css::AlignItems::Baseline && !cyclic(items[i]))
                     sharing[items[i].area.row_start].push_back(i);
             }
             for (auto const& [row, group] : sharing) {
@@ -10473,10 +10567,25 @@ struct Layouter {
                 bool any = false;
                 for (std::size_t k = 0; k < group.size(); ++k) {
                     GridItem const& item = items[group[k]];
-                    std::optional<float> const baseline = measure_item_baseline(item.element, *item.style,
-                        item.inline_items, item.content_width, content_width, list_depth);
-                    if (!baseline)
-                        continue;
+                    bool const orthogonal = item.element
+                        && css::is_vertical(physical(item.style)->writing_mode) != css::is_vertical(frame_mode);
+                    // Layout containment keeps the content's baselines in
+                    // (css-contain-2 §3.3): the item has none of its own.
+                    bool const contained = (item.style->used_contain() & ComputedStyle::contain_layout) != 0;
+                    std::optional<float> baseline;
+                    if (!orthogonal && !contained)
+                        baseline = measure_item_baseline(item.element, *item.style, item.inline_items,
+                            item.content_width, content_width, list_depth);
+                    if (!baseline) {
+                        if (!line_over_at_block_start(frame_mode)) {
+                            baseline = 0.0f;
+                        } else {
+                            ComputedStyle const& is = *item.style;
+                            baseline = item.measured_height + resolve(is.padding_top, content_width)
+                                + resolve(is.padding_bottom, content_width) + is.border_top.width
+                                + is.border_bottom.width;
+                        }
+                    }
                     ascents[k] = resolve(item.style->margin_top, content_width) + *baseline;
                     furthest = any ? std::max(furthest, *ascents[k]) : *ascents[k];
                     any = true;

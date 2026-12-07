@@ -1501,8 +1501,9 @@ void paint_vertical_run(Context& context, TextRun const& run)
         float y = from;
         for (text::PlacedGlyph const& glyph : shaped->glyphs) {
             float const glyph_size = style.font_size * glyph.scale;
-            float const advance = glyph.face->advance(glyph.glyph, glyph_size);
-            float const along = clockwise ? y + glyph.x_offset : y - glyph.x_offset - advance;
+            // The pen: a glyph turned counter-clockwise is drawn up the page
+            // from it, so its advance is not taken off again here.
+            float const along = clockwise ? y + glyph.x_offset : y - glyph.x_offset;
             float const across = clockwise ? line - glyph.y_offset : line + glyph.y_offset;
             bool const designed = glyph.face->designs_every_style();
             glyph.face->draw_glyph_turned(onto, glyph.glyph, across, along, glyph_size,
