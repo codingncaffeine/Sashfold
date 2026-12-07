@@ -36127,6 +36127,9 @@ css/css-fonts/parsing/font-width-valid.html	e.style['font-width'] = "semi-conden
 css/css-fonts/parsing/font-width-valid.html	e.style['font-width'] = "semi-expanded" should set the property value
 css/css-fonts/parsing/font-width-valid.html	e.style['font-width'] = "ultra-condensed" should set the property value
 css/css-fonts/parsing/font-width-valid.html	e.style['font-width'] = "ultra-expanded" should set the property value
+css/css-masking/parsing/clip-computed.html	Property clip value 'rect(10px, -20px, auto, auto)'
+css/css-masking/parsing/clip-computed.html	Property clip value 'rect(10px, 20px, -30px, 40px)'
+css/css-masking/parsing/clip-computed.html	Property clip value 'rect(10px, 20px, calc(-1em + 10px), 1em)'
 css/css-masking/parsing/clip-path-computed.html	Property clip-path value 'circle(calc(10px + 0.5em) at -50% 50%)'
 css/css-masking/parsing/clip-path-computed.html	Property clip-path value 'ellipse(60% closest-side at 50% 50%)'
 css/css-masking/parsing/clip-path-shape-parsing.html	e.style['clip-path'] = "shape(evenodd from 0px 0px, close)" should set the property value
@@ -36403,14 +36406,59 @@ css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: pro
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-line> from [initial] to [underline] at (0.6) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-line> from [initial] to [underline] at (1) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-line> from [initial] to [underline] at (1.5) should be [underline]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-style> from [initial] to [dashed] at (-0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-style> from [initial] to [dashed] at (0) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-style> from [initial] to [dashed] at (0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-style> from [initial] to [dashed] at (0.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-style> from [initial] to [dashed] at (0.6) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-style> from [initial] to [dashed] at (1) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-style> from [initial] to [dashed] at (1.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (-0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (0) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (0.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-underline-position> from [initial] to [under] at (-0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-underline-position> from [initial] to [under] at (0) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-underline-position> from [initial] to [under] at (0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-underline-position> from [initial] to [under] at (0.5) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-underline-position> from [initial] to [under] at (0.6) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-underline-position> from [initial] to [under] at (1) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Animations: property <text-underline-position> from [initial] to [under] at (1.5) should be [under]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-line> from [initial] to [underline] at (0.5) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-line> from [initial] to [underline] at (0.6) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-line> from [initial] to [underline] at (1) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-line> from [initial] to [underline] at (1.5) should be [underline]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-style> from [initial] to [dashed] at (0.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-style> from [initial] to [dashed] at (0.6) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-style> from [initial] to [dashed] at (1) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-style> from [initial] to [dashed] at (1.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (0.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-underline-position> from [initial] to [under] at (0.5) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-underline-position> from [initial] to [under] at (0.6) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-underline-position> from [initial] to [under] at (1) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-behavior:allow-discrete: property <text-underline-position> from [initial] to [under] at (1.5) should be [under]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-line> from [initial] to [underline] at (0.5) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-line> from [initial] to [underline] at (0.6) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-line> from [initial] to [underline] at (1) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-line> from [initial] to [underline] at (1.5) should be [underline]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-style> from [initial] to [dashed] at (0.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-style> from [initial] to [dashed] at (0.6) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-style> from [initial] to [dashed] at (1) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-style> from [initial] to [dashed] at (1.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (0.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-underline-position> from [initial] to [under] at (0.5) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-underline-position> from [initial] to [under] at (0.6) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-underline-position> from [initial] to [under] at (1) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <text-underline-position> from [initial] to [under] at (1.5) should be [under]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-line> from [initial] to [underline] at (-0.3) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-line> from [initial] to [underline] at (0) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-line> from [initial] to [underline] at (0.3) should be [underline]
@@ -36418,6 +36466,27 @@ css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions wit
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-line> from [initial] to [underline] at (0.6) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-line> from [initial] to [underline] at (1) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-line> from [initial] to [underline] at (1.5) should be [underline]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-style> from [initial] to [dashed] at (-0.3) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-style> from [initial] to [dashed] at (0) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-style> from [initial] to [dashed] at (0.3) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-style> from [initial] to [dashed] at (0.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-style> from [initial] to [dashed] at (0.6) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-style> from [initial] to [dashed] at (1) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-style> from [initial] to [dashed] at (1.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (-0.3) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (0) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (0.3) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (0.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (-0.3) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (0) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (0.3) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (0.5) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (0.6) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (1) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions with transition: all: property <text-underline-position> from [initial] to [under] at (1.5) should be [under]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-line> from [initial] to [underline] at (-0.3) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-line> from [initial] to [underline] at (0) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-line> from [initial] to [underline] at (0.3) should be [underline]
@@ -36425,6 +36494,27 @@ css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: pr
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-line> from [initial] to [underline] at (0.6) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-line> from [initial] to [underline] at (1) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-line> from [initial] to [underline] at (1.5) should be [underline]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-style> from [initial] to [dashed] at (-0.3) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-style> from [initial] to [dashed] at (0) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-style> from [initial] to [dashed] at (0.3) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-style> from [initial] to [dashed] at (0.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-style> from [initial] to [dashed] at (0.6) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-style> from [initial] to [dashed] at (1) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-style> from [initial] to [dashed] at (1.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (-0.3) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (0) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (0.3) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (0.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-underline-position> from [initial] to [under] at (-0.3) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-underline-position> from [initial] to [under] at (0) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-underline-position> from [initial] to [under] at (0.3) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-underline-position> from [initial] to [under] at (0.5) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-underline-position> from [initial] to [under] at (0.6) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-underline-position> from [initial] to [under] at (1) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	CSS Transitions: property <text-underline-position> from [initial] to [under] at (1.5) should be [under]
 css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-line> from [initial] to [underline] at (-0.3) should be [initial]
 css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-line> from [initial] to [underline] at (0) should be [initial]
 css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-line> from [initial] to [underline] at (0.3) should be [initial]
@@ -36432,14 +36522,270 @@ css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: pro
 css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-line> from [initial] to [underline] at (0.6) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-line> from [initial] to [underline] at (1) should be [underline]
 css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-line> from [initial] to [underline] at (1.5) should be [underline]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-style> from [initial] to [dashed] at (-0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-style> from [initial] to [dashed] at (0) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-style> from [initial] to [dashed] at (0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-style> from [initial] to [dashed] at (0.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-style> from [initial] to [dashed] at (0.6) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-style> from [initial] to [dashed] at (1) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-style> from [initial] to [dashed] at (1.5) should be [dashed]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (-0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (0) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (0.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (0.6) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (1) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-decoration-thickness> from [initial] to [123px] at (1.5) should be [123px]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-underline-position> from [initial] to [under] at (-0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-underline-position> from [initial] to [under] at (0) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-underline-position> from [initial] to [under] at (0.3) should be [initial]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-underline-position> from [initial] to [under] at (0.5) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-underline-position> from [initial] to [under] at (0.6) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-underline-position> from [initial] to [under] at (1) should be [under]
+css/css-text-decor/animations/discrete-no-interpolation.html	Web Animations: property <text-underline-position> from [initial] to [under] at (1.5) should be [under]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [0%] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [0em] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [0px] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [200%] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [2em] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [32px] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [0em] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [0px] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [2em] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [32px] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [16px] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [0em] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [0px] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [2em] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [32px] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Animations: property <text-decoration-thickness> from [1em] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [16px] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions with transition: all: property <text-decoration-thickness> from [1em] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [100%] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [100%] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [16px] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [16px] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [16px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [16px] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [16px] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [16px] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [1em] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [1em] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [1em] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [1em] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [1em] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	CSS Transitions: property <text-decoration-thickness> from [1em] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [0%] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [0em] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [0px] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [200%] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [2em] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [32px] at (0) should be [100%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [0em] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [0px] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [2em] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [32px] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [16px] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [0em] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [0px] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [2em] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [32px] at (0) should be [16px]
+css/css-text-decor/animations/text-decoration-thickness-interpolation.html	Web Animations: property <text-decoration-thickness> from [1em] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [0%] to [100%] at (0) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [0%] to [100%] at (1) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [0%] at (0) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [0em] at (0) should be [calc(100% + 0em)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [0em] at (1) should be [calc(0% + 0em)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [0px] at (0) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [200%] at (0) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [2em] at (0) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [32px] at (0) should be [calc(100% + 0px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [15px] to [0px] at (0) should be [15px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [15px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [0em] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [0px] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [2em] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [32px] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [16px] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [0em] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [0px] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [2em] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [32px] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Animations: property <text-underline-offset> from [1em] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [0%] to [100%] at (1) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [0em] at (1) should be [calc(0% + 0em)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [15px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [16px] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions with transition: all: property <text-underline-offset> from [1em] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [0%] to [100%] at (1) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [100%] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [100%] to [0em] at (1) should be [calc(0% + 0em)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [100%] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [15px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [16px] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [16px] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [16px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [16px] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [16px] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [16px] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [1em] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [1em] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [1em] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [1em] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [1em] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	CSS Transitions: property <text-underline-offset> from [1em] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [0%] to [100%] at (0) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [0%] to [100%] at (1) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [0%] at (0) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [0em] at (0) should be [calc(100% + 0em)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [0em] at (1) should be [calc(0% + 0em)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [0px] at (0) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [200%] at (0) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [2em] at (0) should be [100%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [2em] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [32px] at (0) should be [calc(100% + 0px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [100%] to [32px] at (1) should be [calc(0% + 32px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [15px] to [0px] at (0) should be [15px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [15px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [0%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [0em] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [0px] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [200%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [2em] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [32px] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [16px] to [32px] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [0%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [0%] at (1) should be [0%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [0em] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [0em] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [0px] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [0px] at (1) should be [0px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [200%] at (0) should be [calc(0% + 16px)]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [200%] at (1) should be [200%]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [2em] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [2em] at (1) should be [32px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [32px] at (0) should be [16px]
+css/css-text-decor/animations/text-underline-offset-interpolation.html	Web Animations: property <text-underline-offset> from [1em] to [32px] at (1) should be [32px]
 css/css-text-decor/inheritance.html	Property text-decoration-line does not inherit
 css/css-text-decor/inheritance.html	Property text-decoration-line has initial value none
+css/css-text-decor/inheritance.html	Property text-decoration-skip-ink has initial value auto
+css/css-text-decor/inheritance.html	Property text-decoration-skip-ink inherits
+css/css-text-decor/inheritance.html	Property text-decoration-style does not inherit
+css/css-text-decor/inheritance.html	Property text-decoration-style has initial value solid
 css/css-text-decor/inheritance.html	Property text-shadow has initial value none
+css/css-text-decor/inheritance.html	Property text-underline-position has initial value auto
+css/css-text-decor/inheritance.html	Property text-underline-position inherits
+css/css-text-decor/parsing/text-decoration-color-computed.html	Property text-decoration-color value 'inherit'
+css/css-text-decor/parsing/text-decoration-color-computed.html	Property text-decoration-color value 'rgb(0, 0, 255)'
 css/css-text-decor/parsing/text-decoration-color-valid.html	e.style['text-decoration-color'] = "currentcolor" should set the property value
 css/css-text-decor/parsing/text-decoration-color-valid.html	e.style['text-decoration-color'] = "red" should set the property value
 css/css-text-decor/parsing/text-decoration-color-valid.html	e.style['text-decoration-color'] = "rgba(10, 20, 30, 0.4)" should set the property value
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value '10px'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'auto'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'currentcolor'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'double overline underline'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'from-font'
 css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'line-through'
 css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'none'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'rgba(10, 20, 30, 0.4) dotted'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'solid'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'underline dashed rgb(0, 255, 0)'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'underline overline line-through blink red'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'underline overline line-through blink'
+css/css-text-decor/parsing/text-decoration-computed.html	Property text-decoration value 'underline overline line-through red'
 css/css-text-decor/parsing/text-decoration-inset-valid.html	e.style['text-decoration-inset'] = "-1em" should set the property value
 css/css-text-decor/parsing/text-decoration-inset-valid.html	e.style['text-decoration-inset'] = "0.5em" should set the property value
 css/css-text-decor/parsing/text-decoration-inset-valid.html	e.style['text-decoration-inset'] = "0px" should set the property value
@@ -36450,8 +36796,21 @@ css/css-text-decor/parsing/text-decoration-inset-valid.html	e.style['text-decora
 css/css-text-decor/parsing/text-decoration-inset-valid.html	e.style['text-decoration-inset'] = "1px 2px" should set the property value
 css/css-text-decor/parsing/text-decoration-inset-valid.html	e.style['text-decoration-inset'] = "auto" should set the property value
 css/css-text-decor/parsing/text-decoration-inset-valid.html	e.style['text-decoration-inset'] = "calc(10% + 1ch) calc(-20%)" should set the property value
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'blink'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'line-through blink'
 css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'line-through'
 css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'none'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'overline blink'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'overline line-through blink'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'overline line-through'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'overline'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'underline blink'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'underline line-through blink'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'underline line-through'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'underline overline blink'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'underline overline line-through blink'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'underline overline line-through'
+css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'underline overline'
 css/css-text-decor/parsing/text-decoration-line-computed.html	Property text-decoration-line value 'underline'
 css/css-text-decor/parsing/text-decoration-line-valid.html	e.style['text-decoration-line'] = "blink" should set the property value
 css/css-text-decor/parsing/text-decoration-line-valid.html	e.style['text-decoration-line'] = "grammar-error" should set the property value
@@ -36471,6 +36830,8 @@ css/css-text-decor/parsing/text-decoration-line-valid.html	e.style['text-decorat
 css/css-text-decor/parsing/text-decoration-line-valid.html	e.style['text-decoration-line'] = "underline overline line-through" should set the property value
 css/css-text-decor/parsing/text-decoration-line-valid.html	e.style['text-decoration-line'] = "underline overline" should set the property value
 css/css-text-decor/parsing/text-decoration-line-valid.html	e.style['text-decoration-line'] = "underline" should set the property value
+css/css-text-decor/parsing/text-decoration-skip-ink-computed.html	Property text-decoration-skip-ink value 'all'
+css/css-text-decor/parsing/text-decoration-skip-ink-computed.html	Property text-decoration-skip-ink value 'none'
 css/css-text-decor/parsing/text-decoration-skip-ink-valid.html	e.style['text-decoration-skip-ink'] = "all" should set the property value
 css/css-text-decor/parsing/text-decoration-skip-ink-valid.html	e.style['text-decoration-skip-ink'] = "auto" should set the property value
 css/css-text-decor/parsing/text-decoration-skip-ink-valid.html	e.style['text-decoration-skip-ink'] = "none" should set the property value
@@ -36479,6 +36840,10 @@ css/css-text-decor/parsing/text-decoration-skip-spaces-valid.html	e.style['text-
 css/css-text-decor/parsing/text-decoration-skip-spaces-valid.html	e.style['text-decoration-skip-spaces'] = "none" should set the property value
 css/css-text-decor/parsing/text-decoration-skip-spaces-valid.html	e.style['text-decoration-skip-spaces'] = "start end" should set the property value
 css/css-text-decor/parsing/text-decoration-skip-spaces-valid.html	e.style['text-decoration-skip-spaces'] = "start" should set the property value
+css/css-text-decor/parsing/text-decoration-style-computed.html	Property text-decoration-style value 'dashed'
+css/css-text-decor/parsing/text-decoration-style-computed.html	Property text-decoration-style value 'dotted'
+css/css-text-decor/parsing/text-decoration-style-computed.html	Property text-decoration-style value 'double'
+css/css-text-decor/parsing/text-decoration-style-computed.html	Property text-decoration-style value 'wavy'
 css/css-text-decor/parsing/text-decoration-style-valid.html	e.style['text-decoration-style'] = "dashed" should set the property value
 css/css-text-decor/parsing/text-decoration-style-valid.html	e.style['text-decoration-style'] = "dotted" should set the property value
 css/css-text-decor/parsing/text-decoration-style-valid.html	e.style['text-decoration-style'] = "double" should set the property value
@@ -36498,6 +36863,12 @@ css/css-text-decor/parsing/text-emphasis-position-valid.html	e.style['text-empha
 css/css-text-decor/parsing/text-emphasis-position-valid.html	e.style['text-emphasis-position'] = "over left" should set the property value
 css/css-text-decor/parsing/text-emphasis-position-valid.html	e.style['text-emphasis-position'] = "over" should set the property value
 css/css-text-decor/parsing/text-emphasis-position-valid.html	e.style['text-emphasis-position'] = "under" should set the property value
+css/css-text-decor/parsing/text-underline-position-computed.html	Property text-underline-position value 'from-font left'
+css/css-text-decor/parsing/text-underline-position-computed.html	Property text-underline-position value 'from-font'
+css/css-text-decor/parsing/text-underline-position-computed.html	Property text-underline-position value 'left'
+css/css-text-decor/parsing/text-underline-position-computed.html	Property text-underline-position value 'right'
+css/css-text-decor/parsing/text-underline-position-computed.html	Property text-underline-position value 'under left'
+css/css-text-decor/parsing/text-underline-position-computed.html	Property text-underline-position value 'under'
 css/css-text-decor/parsing/text-underline-position-valid.html	e.style['text-underline-position'] = "auto" should set the property value
 css/css-text-decor/parsing/text-underline-position-valid.html	e.style['text-underline-position'] = "from-font left" should set the property value
 css/css-text-decor/parsing/text-underline-position-valid.html	e.style['text-underline-position'] = "from-font" should set the property value
@@ -36505,6 +36876,20 @@ css/css-text-decor/parsing/text-underline-position-valid.html	e.style['text-unde
 css/css-text-decor/parsing/text-underline-position-valid.html	e.style['text-underline-position'] = "right" should set the property value
 css/css-text-decor/parsing/text-underline-position-valid.html	e.style['text-underline-position'] = "under left" should set the property value
 css/css-text-decor/parsing/text-underline-position-valid.html	e.style['text-underline-position'] = "under" should set the property value
+css/css-text-decor/text-decoration-skip-ink.html	Body must have text-decoration-skip-ink auto by default.
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value '200%'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value '2em'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value '32px'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'calc(0.5em - 0px)'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'calc(10px - 8px)'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'calc(200% - 0px)'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'calc(200% - 50%)'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'calc(2em - 0.5em)'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'calc(2em - 0px)'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'calc(2em - 8px)'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'calc(50% - 0px)'
+css/css-text-decor/text-decoration-thickness-computed.html	Property text-decoration-thickness value 'from-font'
+css/css-text-decor/text-decoration-thickness-initial.html	Initial value of text-decoration-thickness should be auto
 css/css-text-decor/text-decoration-thickness-valid.html	e.style['text-decoration-thickness'] = "-10px" should set the property value
 css/css-text-decor/text-decoration-thickness-valid.html	e.style['text-decoration-thickness'] = "-27%" should set the property value
 css/css-text-decor/text-decoration-thickness-valid.html	e.style['text-decoration-thickness'] = "-49em" should set the property value
@@ -36534,6 +36919,18 @@ css/css-text-decor/text-shadow/parsing/text-shadow-valid.html	e.style['text-shad
 css/css-text-decor/text-shadow/parsing/text-shadow-valid.html	e.style['text-shadow'] = "lime 10px 20px 30px, blue 40px 50px" should set the property value
 css/css-text-decor/text-shadow/parsing/text-shadow-valid.html	e.style['text-shadow'] = "none" should set the property value
 css/css-text-decor/text-shadow/parsing/text-shadow-valid.html	e.style['text-shadow'] = "rgb(255, 0, 0) 10px 20px" should set the property value
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value '200%'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value '2em'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value '32px'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value 'calc(0.5em - 0px)'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value 'calc(10px - 8px)'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value 'calc(200% - 0px)'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value 'calc(200% - 50%)'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value 'calc(2em - 0.5em)'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value 'calc(2em - 0px)'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value 'calc(2em - 8px)'
+css/css-text-decor/text-underline-offset-computed.html	Property text-underline-offset value 'calc(50% - 0px)'
+css/css-text-decor/text-underline-offset-initial.html	Initial value of text-underline-offset
 css/css-text-decor/text-underline-offset-valid.html	e.style['text-underline-offset'] = "-10px" should set the property value
 css/css-text-decor/text-underline-offset-valid.html	e.style['text-underline-offset'] = "-30%" should set the property value
 css/css-text-decor/text-underline-offset-valid.html	e.style['text-underline-offset'] = "-49em" should set the property value
@@ -42631,6 +43028,8 @@ css/css-transitions/properties-value-003.html	column-gap length(px) / events
 css/css-transitions/properties-value-003.html	column-gap length(px) / values
 css/css-transitions/properties-value-003.html	font-stretch font-stretch(keyword) / events
 css/css-transitions/properties-value-003.html	font-stretch font-stretch(keyword) / values
+css/css-transitions/properties-value-003.html	text-decoration-color color(rgba) / events
+css/css-transitions/properties-value-003.html	text-decoration-color color(rgba) / values
 css/css-transitions/properties-value-003.html	transform transform(rotate) / events
 css/css-transitions/properties-value-003.html	transform transform(rotate) / values
 css/css-transitions/properties-value-003.html	transform-origin horizontal(keyword) / events
@@ -43932,8 +44331,13 @@ css/cssom-view/elementFromPoint-ellipsis-in-inline-box.html	elementFromPoint-ell
 css/cssom-view/elementFromPoint-float-in-relative.html	elementFromPoint-float-in-relative
 css/cssom-view/elementFromPoint-float-in-table.html	float-in-div
 css/cssom-view/elementFromPoint-float-in-table.html	float-in-table
+css/cssom-view/elementFromPoint-list-001.html	<li>Image Inside 1</li>
+css/cssom-view/elementFromPoint-list-001.html	<li>Image Inside 2</li>
 css/cssom-view/elementFromPoint-list-001.html	<li>Image Outside 1</li>
 css/cssom-view/elementFromPoint-list-001.html	<li>Image Outside 2</li>
+css/cssom-view/elementFromPoint-list-001.html	<li>Inside 1</li>
+css/cssom-view/elementFromPoint-list-001.html	<li>Inside 2</li>
+css/cssom-view/elementFromPoint-list-001.html	<li>Inside 3</li>
 css/cssom-view/elementFromPoint-list-001.html	<li>Outside 1</li>
 css/cssom-view/elementFromPoint-list-001.html	<li>Outside 2</li>
 css/cssom-view/elementFromPoint-list-001.html	<li>Outside 3</li>
@@ -328714,6 +329118,11 @@ web-animations/animation-model/animation-types/accumulation-per-property-001.htm
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	clear (type: discrete) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	clear: "left" onto "right"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	clear: "right" onto "left"
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	clip (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	clip (type: rect) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	clip: "rect(10px, 10px, 10px, 10px)" onto "auto"
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	clip: "rect(10px, 10px, 10px, 10px)" onto "rect(10px, 10px, 10px, auto)"
+web-animations/animation-model/animation-types/accumulation-per-property-001.html	clip: "rect(10px, 10px, 10px, auto)" onto "rect(10px, 10px, 10px, 10px)"
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	color (type: color) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	color supports animating as color of #RGB
 web-animations/animation-model/animation-types/accumulation-per-property-001.html	color supports animating as color of #RGBa
@@ -328866,7 +329275,12 @@ web-animations/animation-model/animation-types/accumulation-per-property-002.htm
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	line-height: "normal" onto "10"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	line-height: "normal" onto "10px"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	list-style (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	list-style-image (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	list-style-image: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	list-style-image: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	list-style-position (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	list-style-position: "inside" onto "outside"
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	list-style-position: "outside" onto "inside"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	list-style-type (type: discrete) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	mask (type: discrete) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	mask-clip (type: discrete) has testAccumulation function
@@ -328959,8 +329373,21 @@ web-animations/animation-model/animation-types/accumulation-per-property-002.htm
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-align: "end" onto "start"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-align: "start" onto "end"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-color (type: color) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-color supports animating as color of #RGB
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-color supports animating as color of #RGBa
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-color supports animating as color of hsl()
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-color supports animating as color of hsla()
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-color supports animating as color of rgb() with overflowed  from and to values
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-line (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-line: "overline" onto "underline"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-line: "underline" onto "overline"
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-skip-ink (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-skip-ink: "none" onto "auto"
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-style (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration-style: "dotted" onto "solid"
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration: "overline" onto "underline"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-decoration: "underline" onto "overline"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-overflow (type: discrete) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	text-overflow: "ellipsis" onto "clip"
@@ -329099,6 +329526,11 @@ web-animations/animation-model/animation-types/addition-per-property-001.html	ca
 web-animations/animation-model/animation-types/addition-per-property-001.html	clear (type: discrete) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-001.html	clear: "left" onto "right"
 web-animations/animation-model/animation-types/addition-per-property-001.html	clear: "right" onto "left"
+web-animations/animation-model/animation-types/addition-per-property-001.html	clip (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-001.html	clip (type: rect) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-001.html	clip: "rect(10px, 10px, 10px, 10px)" onto "auto"
+web-animations/animation-model/animation-types/addition-per-property-001.html	clip: "rect(10px, 10px, 10px, 10px)" onto "rect(10px, 10px, 10px, auto)"
+web-animations/animation-model/animation-types/addition-per-property-001.html	clip: "rect(10px, 10px, 10px, auto)" onto "rect(10px, 10px, 10px, 10px)"
 web-animations/animation-model/animation-types/addition-per-property-001.html	color (type: color) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-001.html	color supports animating as color of #RGB
 web-animations/animation-model/animation-types/addition-per-property-001.html	color supports animating as color of #RGBa
@@ -329250,7 +329682,12 @@ web-animations/animation-model/animation-types/addition-per-property-002.html	li
 web-animations/animation-model/animation-types/addition-per-property-002.html	line-height: "normal" onto "10"
 web-animations/animation-model/animation-types/addition-per-property-002.html	line-height: "normal" onto "10px"
 web-animations/animation-model/animation-types/addition-per-property-002.html	list-style (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	list-style-image (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	list-style-image: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
+web-animations/animation-model/animation-types/addition-per-property-002.html	list-style-image: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 web-animations/animation-model/animation-types/addition-per-property-002.html	list-style-position (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	list-style-position: "inside" onto "outside"
+web-animations/animation-model/animation-types/addition-per-property-002.html	list-style-position: "outside" onto "inside"
 web-animations/animation-model/animation-types/addition-per-property-002.html	list-style-type (type: discrete) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-002.html	mask (type: discrete) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-002.html	mask-clip (type: discrete) has testAddition function
@@ -329343,8 +329780,21 @@ web-animations/animation-model/animation-types/addition-per-property-002.html	te
 web-animations/animation-model/animation-types/addition-per-property-002.html	text-align: "end" onto "start"
 web-animations/animation-model/animation-types/addition-per-property-002.html	text-align: "start" onto "end"
 web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-color (type: color) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-color supports animating as color of #RGB
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-color supports animating as color of #RGBa
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-color supports animating as color of hsl()
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-color supports animating as color of hsla()
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-color supports animating as color of rgb() with overflowed  from and to values
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-line (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-line: "overline" onto "underline"
 web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-line: "underline" onto "overline"
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-skip-ink (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-skip-ink: "none" onto "auto"
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-style (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration-style: "dotted" onto "solid"
+web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration: "overline" onto "underline"
 web-animations/animation-model/animation-types/addition-per-property-002.html	text-decoration: "underline" onto "overline"
 web-animations/animation-model/animation-types/addition-per-property-002.html	text-overflow (type: discrete) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-002.html	text-overflow: "ellipsis" onto "clip"
@@ -329504,6 +329954,14 @@ web-animations/animation-model/animation-types/interpolation-per-property-001.ht
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	clear uses discrete animation when animating between "left" and "right" with effect easing
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	clear uses discrete animation when animating between "left" and "right" with keyframe easing
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	clear uses discrete animation when animating between "left" and "right" with linear easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	clip (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	clip (type: rect) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	clip uses discrete animation when animating between "rect(10px, 10px, 10px, 10px)" and "auto" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	clip uses discrete animation when animating between "rect(10px, 10px, 10px, 10px)" and "auto" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	clip uses discrete animation when animating between "rect(10px, 10px, 10px, 10px)" and "auto" with linear easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	clip uses discrete animation when animating between "rect(10px, 10px, 10px, 10px)" and "rect(10px, 10px, 10px, auto)" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	clip uses discrete animation when animating between "rect(10px, 10px, 10px, 10px)" and "rect(10px, 10px, 10px, auto)" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-001.html	clip uses discrete animation when animating between "rect(10px, 10px, 10px, 10px)" and "rect(10px, 10px, 10px, auto)" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	color (type: color) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	color supports animating as color of #RGB
 web-animations/animation-model/animation-types/interpolation-per-property-001.html	color supports animating as color of #RGBa
@@ -329680,7 +330138,14 @@ web-animations/animation-model/animation-types/interpolation-per-property-002.ht
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	line-height uses discrete animation when animating between "normal" and "10px" with keyframe easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	line-height uses discrete animation when animating between "normal" and "10px" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-image (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-image uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-image uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-image uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-position (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-position uses discrete animation when animating between "inside" and "outside" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-position uses discrete animation when animating between "inside" and "outside" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-position uses discrete animation when animating between "inside" and "outside" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	list-style-type (type: discrete) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	mask (type: discrete) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	mask uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
@@ -329794,7 +330259,26 @@ web-animations/animation-model/animation-types/interpolation-per-property-002.ht
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-align uses discrete animation when animating between "start" and "end" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-align-last (type: discrete) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration uses discrete animation when animating between "underline" and "overline" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration uses discrete animation when animating between "underline" and "overline" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration uses discrete animation when animating between "underline" and "overline" with linear easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-color (type: color) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-color supports animating as color of #RGB
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-color supports animating as color of #RGBa
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-color supports animating as color of hsl()
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-color supports animating as color of hsla()
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-color supports animating as color of rgb()
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-color supports animating as color of rgba()
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-line (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-line uses discrete animation when animating between "underline" and "overline" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-line uses discrete animation when animating between "underline" and "overline" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-line uses discrete animation when animating between "underline" and "overline" with linear easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-skip-ink (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-skip-ink uses discrete animation when animating between "auto" and "none" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-skip-ink uses discrete animation when animating between "auto" and "none" with linear easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-style (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-style uses discrete animation when animating between "solid" and "dotted" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-decoration-style uses discrete animation when animating between "solid" and "dotted" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-overflow (type: discrete) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-overflow uses discrete animation when animating between "clip" and "ellipsis" with effect easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	text-overflow uses discrete animation when animating between "clip" and "ellipsis" with linear easing
@@ -330991,6 +331475,7 @@ web-animations/responsive/to-color-change.html	Color animations do not expose pa
 web-animations/responsive/to-color-change.html	Color animations do not expose visited status
 web-animations/responsive/to-color-change.html	Color interpolation uses pre-multiplied colors
 web-animations/responsive/to-color-change.html	Outline color responsive to currentColor changes
+web-animations/responsive/to-color-change.html	Text decoration color responsive to currentColor changes
 web-animations/responsive/to-inherited-change.html	Font size responsive to inherited changes
 web-animations/responsive/to-style-change.html	Lengths responsive to style changes
 web-animations/responsive/to-style-change.html	Numbers responsive to style changes
