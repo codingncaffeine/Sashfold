@@ -12229,6 +12229,15 @@ bool declaration_is_supported(std::string_view property, std::vector<ComponentVa
     // this probes directly.
     if (Resolver::wide_keyword(significant(value)))
         return true;
+    // font-size is taken in the cascade's first pass, which apply() leaves
+    // it to: asked there, with a sentinel only a valid size replaces.
+    if (ascii_ci_equals(property, "font-size")) {
+        ComputedStyle parent;
+        ComputedStyle style = inherited_style(parent);
+        style.font_size = -1;
+        resolver.apply_font_size(style, parent, declaration);
+        return style.font_size >= 0;
+    }
     return applying_changes_style(resolver, perturbed_style_baseline(), declaration);
 }
 

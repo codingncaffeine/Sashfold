@@ -631,6 +631,10 @@ void test_css_supports()
     CHECK(page->boolean("CSS.supports('display', 'block')"));
     CHECK(!page->boolean("CSS.supports('totally-not-a-real-property', '42')"));
     CHECK(!page->boolean("CSS.supports('display', 'not-a-real-keyword-xyz')"));
+    // font-size is computed in a pass of its own, before the other
+    // properties: the probe asks that pass.
+    CHECK(page->boolean("CSS.supports('font-size', '12px') && CSS.supports('font-size', 'larger') && CSS.supports('font-size', '150%') && CSS.supports('font-size', 'inherit')"));
+    CHECK(!page->boolean("CSS.supports('font-size', 'red') || CSS.supports('font-size', '-3px')"));
     CHECK(page->boolean("CSS.supports('(display: block)')"));
     CHECK(page->boolean("CSS.supports('display: block')")); // a bare declaration is wrapped in parens
     CHECK(!page->boolean("CSS.supports('totally-not-a-real-property: 42')"));
