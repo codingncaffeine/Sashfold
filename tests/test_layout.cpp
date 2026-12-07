@@ -875,6 +875,55 @@ int main(int argc, char** argv)
         }
     }
 
+    // --- the central baseline of a vertical line (css-writing-modes-4 §4.2) ---
+    {
+        // Down the page, with text-orientation mixed, a line's boxes align
+        // on their central baselines: the runs of two sizes stand with
+        // their em boxes' middles on one line, each drawn on its own
+        // alphabetic baseline, which in vertical-rl lies half of what its
+        // ascent exceeds its descent by to the LEFT of the central one; an
+        // inline-block without lines is centered on it.
+        text::FontManager::instance().set_system_fonts(false);
+        Page const page = lay_out(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0; font-family: "Sashfold Mono"; font-size: 20px; line-height: 1 }
+  div { writing-mode: vertical-rl; height: 400px }
+  .big { font-size: 40px }
+  .ib { display: inline-block; width: 30px; height: 10px }
+</style></head><body><div>aa<span class="big">bb</span><span class="ib" id="ib"></span></div></body></html>)HTML", 400);
+        std::vector<layout::TextRun const*> runs;
+        collect(page.result.root, runs);
+        layout::TextRun const* aa = nullptr;
+        layout::TextRun const* bb = nullptr;
+        for (layout::TextRun const* const run : runs) {
+            if (run->text == U"aa")
+                aa = run;
+            else if (run->text == U"bb")
+                bb = run;
+        }
+        std::function<layout::Fragment const*(layout::Fragment const&)> find_ib
+            = [&](layout::Fragment const& fragment) -> layout::Fragment const* {
+            if (fragment.element) {
+                if (dom::Attr const* attribute = fragment.element->find_attribute("id"); attribute && attribute->value == "ib")
+                    return &fragment;
+            }
+            for (layout::Fragment const& child : fragment.children) {
+                if (layout::Fragment const* found = find_ib(child))
+                    return found;
+            }
+            return nullptr;
+        };
+        layout::Fragment const* ib = find_ib(page.result.root);
+        if (CHECK(aa && bb && ib && aa->fonts && bb->fonts)) {
+            auto const central_of = [](layout::TextRun const& run) {
+                text::FaceMetrics const metrics = run.fonts->primary().metrics(run.style->font_size);
+                return run.baseline_y + (metrics.ascent - metrics.descent) / 2.0f;
+            };
+            CHECK(std::abs(central_of(*aa) - central_of(*bb)) < 0.01f); // one central baseline
+            CHECK(std::abs(aa->baseline_y - bb->baseline_y) > 1.0f); // and so two alphabetic ones
+            CHECK(std::abs(ib->x + ib->width / 2.0f - central_of(*aa)) < 0.01f); // the box astride it
+        }
+    }
+
     // --- vertical-align: where a box sits on its line (CSS 2.1 §10.8) ---------
     {
         text::FontManager::instance().set_system_fonts(false);
@@ -936,15 +985,16 @@ int main(int argc, char** argv)
         layout::Fragment const* m = find_box(page.result.root, "m");
         if (CHECK(ff && gg && t && b && m)) {
             // The first paragraph's line holds three 36 px boxes: the
-            // middle one reaches 18 + 4 above the baseline and 18 − 4
-            // below, more than the text's own ascent and descent, so the
-            // line is 22 + 14 = 36 tall and the top and bottom boxes fit
-            // within it.
+            // middle one's midpoint stands half the face's x-height (7.5 px
+            // at 16 px) above the baseline, so it reaches 18 + 3.75 above it
+            // and 18 − 3.75 below, more than the text's own ascent and
+            // descent: the line is 21.75 + 14.25 = 36 tall and the top and
+            // bottom boxes fit within it.
             CHECK_EQ(t->y, 0.0f); // top-aligned: at the line's top
             CHECK_EQ(b->y + b->height, 36.0f); // bottom-aligned: at the line's bottom
-            CHECK_EQ(ff->baseline_y, 22.0f); // the baseline 22 below the line's top
+            CHECK_EQ(ff->baseline_y, 21.75f); // the baseline 21.75 below the line's top
             CHECK_EQ(gg->baseline_y, ff->baseline_y);
-            CHECK_EQ(m->y + m->height / 2, ff->baseline_y - 4); // its midpoint 4 px above the baseline
+            CHECK_EQ(m->y + m->height / 2, ff->baseline_y - 3.75f); // its midpoint half the x-height above the baseline
             CHECK_EQ(m->y, 0.0f); // so a 36 px box tops out at the line's top
         }
         layout::TextRun const* hh = run_of(U"hh");

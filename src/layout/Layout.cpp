@@ -4259,6 +4259,10 @@ struct Layouter {
             std::optional<Fragment> block;
             float ascent = 0;
             float descent = 0;
+            // On a line whose baseline is the central one: how far the
+            // central baseline of its last line lies below the margin box's
+            // top; none synthesizes it at the middle of the margin box.
+            std::optional<float> central_ascent;
             unsigned since = 0;
             unsigned until = 0;
             // The inline box whose vertical-align places this on the line
@@ -4488,19 +4492,41 @@ struct Layouter {
             auto const image_above = [&](float height) {
                 return css::is_vertical(frame_mode) ? height / 2.0f : height;
             };
+            // Down the page, with the glyphs of a horizontal script turned or
+            // stood up, the line's dominant baseline is the central one
+            // (css-writing-modes-4 §4.2): text reaches half its line height
+            // each way from it, an inline-block sits on its last line's
+            // central baseline (or astride it, with none), and each run
+            // is drawn on its alphabetic baseline, which lies half of what
+            // its ascent exceeds its descent by below the central one.
+            // Sideways text keeps the alphabetic baseline.
+            bool const central = (frame_mode == css::WritingMode::VerticalRl || frame_mode == css::WritingMode::VerticalLr)
+                && block_style.text_orientation != css::TextOrientation::Sideways;
+            auto const alphabetic_below = [&](ComputedStyle const& of) {
+                if (!central)
+                    return 0.0f;
+                text::FaceMetrics const metrics = fonts_for(of).primary().metrics(of.font_size);
+                return (metrics.ascent - metrics.descent) / 2.0f;
+            };
             auto const atomic_above = [&](Placed const& placed) {
                 if (placed.text_baseline && !css::is_vertical(frame_mode))
                     return std::min(*placed.text_baseline, placed.image_height);
                 return image_above(placed.image_height);
             };
             auto const extent_of = [&](Placed const& placed) -> Extent {
-                if (placed.block)
+                if (placed.block) {
+                    if (central) {
+                        float const height = placed.ascent + placed.descent;
+                        float const over = placed.central_ascent.value_or(height / 2.0f);
+                        return { over, height - over };
+                    }
                     return { placed.ascent, placed.descent };
+                }
                 if (placed.is_image) {
                     float const above = atomic_above(placed);
                     return { above, placed.image_height - above };
                 }
-                float const ascent = ascent_in_line(*placed.style);
+                float const ascent = central ? line_height_of(*placed.style) / 2.0f : ascent_in_line(*placed.style);
                 Extent extent { ascent, line_height_of(*placed.style) - ascent };
                 // Under line-height: normal, text drawn from a fallback face
                 // reaches as far as that face's own metrics say (CSS 2.1
@@ -4516,8 +4542,11 @@ struct Layouter {
                             continue;
                         seen = glyph.face;
                         text::FaceMetrics const metrics = glyph.face->metrics(placed.style->font_size);
-                        extent.above = std::max(extent.above, metrics.ascent + metrics.line_gap / 2.0f);
-                        extent.below = std::max(extent.below, metrics.descent + metrics.line_gap / 2.0f);
+                        // About the central baseline a face's em box is
+                        // centered: it reaches half of it each way.
+                        float const half = (metrics.ascent + metrics.descent) / 2.0f;
+                        extent.above = std::max(extent.above, (central ? half : metrics.ascent) + metrics.line_gap / 2.0f);
+                        extent.below = std::max(extent.below, (central ? half : metrics.descent) + metrics.line_gap / 2.0f);
                     }
                 }
                 return extent;
@@ -4526,6 +4555,11 @@ struct Layouter {
             // the block's face stands in for the nearest inline ancestor.
             text::FaceMetrics const parent
                 = fonts_for(block_style).primary().metrics(block_style.font_size);
+            // How far the parent's em box reaches above and below the line's
+            // baseline: its ascent and descent, or half its height each way
+            // about the central baseline.
+            float const parent_over = central ? (parent.ascent + parent.descent) / 2.0f : parent.ascent;
+            float const parent_under = central ? (parent.ascent + parent.descent) / 2.0f : parent.descent;
             // The alignment of a box on the line: that of the nearest
             // inline box around it (an atomic box's own included) with a
             // vertical-align; the block's direct text has no inline box, so
@@ -4547,19 +4581,21 @@ struct Layouter {
                 case Kind::Super:
                     return block_style.font_size / 3.0f;
                 case Kind::TextTop:
-                    return parent.ascent - extent.above;
+                    return parent_over - extent.above;
                 case Kind::TextBottom:
-                    return extent.below - parent.descent;
+                    return extent.below - parent_under;
                 case Kind::Middle:
                     // The box's midpoint half the parent's x-height above
-                    // the baseline, the x-height taken as half an em.
-                    return block_style.font_size / 4.0f - (extent.above - extent.below) / 2.0f;
+                    // the baseline (the central one, on a vertical line),
+                    // the x-height its face's own or else half an em.
+                    return (parent.x_height > 0 ? parent.x_height : block_style.font_size / 2.0f) / 2.0f
+                        - (extent.above - extent.below) / 2.0f;
                 case Kind::Length:
                     return resolve(align.offset, line_height_of(*placed.style));
                 }
                 return 0;
             };
-            float above = ascent_in_line(block_style);
+            float above = central ? line_height_of(block_style) / 2.0f : ascent_in_line(block_style);
             float below = line_height_of(block_style) - above;
             std::vector<float> shifts(line.size(), 0.0f);
             for (std::size_t i = 0; i < line.size(); ++i) {
@@ -4832,7 +4868,7 @@ struct Layouter {
                     // box's top-left lands at (x, own baseline − ascent),
                     // with the static positions recorded inside it.
                     float const dx = x;
-                    float const dy = own_baseline - placed.ascent
+                    float const dy = own_baseline - extent_of(placed).above
                         + resolve(placed.style->margin_top, content_width);
                     shift_fragment(*placed.block, dx, dy);
                     shift_recorded(placed.since, placed.until, dx, dy);
@@ -4880,7 +4916,7 @@ struct Layouter {
                         for (char32_t& code_point : placed.text)
                             code_point = bidi_mirrored(code_point);
                     }
-                    out.runs.push_back(TextRun { x, own_baseline, std::move(placed.text), placed.style,
+                    out.runs.push_back(TextRun { x, own_baseline + alphabetic_below(*placed.style), std::move(placed.text), placed.style,
                         placed.element, &fonts_for(*placed.style), width, frame_mode });
                     out.runs.back().source = placed.source;
                     out.runs.back().source_from = placed.source_from;
@@ -4933,9 +4969,10 @@ struct Layouter {
                 left += left_edge ? resolve(s.margin_left, content_width) : 0.0f;
                 right -= right_edge ? resolve(s.margin_right, content_width) : 0.0f;
                 text::FaceMetrics const face = fonts_for(s).primary().metrics(s.font_size);
-                float const top = baseline - face.ascent - resolve(s.padding_top, content_width)
+                float const text_baseline = baseline + alphabetic_below(s);
+                float const top = text_baseline - face.ascent - resolve(s.padding_top, content_width)
                     - s.border_top.width;
-                float const bottom = baseline + face.descent + resolve(s.padding_bottom, content_width)
+                float const bottom = text_baseline + face.descent + resolve(s.padding_bottom, content_width)
                     + s.border_bottom.width;
                 // Where the box was broken it has no edge: the line it
                 // carries on to draws neither the border it never reached
@@ -5015,7 +5052,9 @@ struct Layouter {
             // own box — the baselines and, rigidly, the boxes that sat on
             // it — so that the quarter turn the glyphs take on the page
             // lands their ink back inside the line.
-            float line_baseline = baseline;
+            // The line's own baseline, as the block reports it, is the
+            // alphabetic one of its first available font.
+            float line_baseline = baseline + alphabetic_below(block_style);
             if (!line_over_at_block_start(frame_mode)) {
                 float const across = 2 * y + line_height;
                 for (std::size_t r = runs_before; r < out.runs.size(); ++r)
@@ -5024,7 +5063,7 @@ struct Layouter {
                     Fragment& box = out.children[c];
                     shift_fragment(box, 0, across - 2 * box.y - box.height);
                 }
-                line_baseline = across - baseline;
+                line_baseline = across - line_baseline;
             }
             // The line's number goes on every run it made, and the clamp
             // around it, if any, counts it (css-overflow-4 §6).
@@ -5512,6 +5551,13 @@ struct Layouter {
                     bool const clips = item.style->overflow != css::Overflow::Visible
                         && item.style->overflow_applies;
                     placed.ascent = clips ? std::min(line_ascent, margin_height) : line_ascent;
+                    // Its lines' central baseline, where they run the way the
+                    // line it sits on does: half of what its font's ascent
+                    // exceeds its descent by above the alphabetic one.
+                    if (!clips && physical(item.style)->writing_mode == frame_mode) {
+                        text::FaceMetrics const metrics = fonts_for(*item.style).primary().metrics(item.style->font_size);
+                        placed.central_ascent = line_ascent - (metrics.ascent - metrics.descent) / 2.0f;
+                    }
                 }
                 placed.descent = margin_height - placed.ascent;
                 placed.block = std::move(box);
