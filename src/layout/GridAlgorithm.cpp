@@ -976,8 +976,9 @@ LanesResult place_lanes(LanesInput const& input, std::function<float(std::size_t
 
         // §4.3 dense: an opening a spanning item left above, of the same
         // size across as this item's lanes, that holds it and a gap: the
-        // highest one (the startmost within the tolerance of it).
-        if (input.dense && !item.start) {
+        // highest one (the startmost within the tolerance of it). A
+        // definite item only looks in its own lanes.
+        if (input.dense) {
             float const across = size_of(start, span);
             struct Opening {
                 int start;
@@ -985,6 +986,8 @@ LanesResult place_lanes(LanesInput const& input, std::function<float(std::size_t
             };
             std::vector<Opening> fits;
             for (int s = 0; s + span <= n; ++s) {
+                if (item.start && s != start)
+                    continue;
                 if (std::abs(size_of(s, span) - across) > epsilon)
                     continue;
                 // The highest top every lane of the span has room under.
