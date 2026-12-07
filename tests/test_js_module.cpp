@@ -754,6 +754,52 @@ void test_import_meta()
 
 } // namespace
 
+// The graph is fetched a level at a time: every module a parsed module
+// imports is handed to the prefetcher before the first of them is fetched,
+// each key once, none already in the map; the walk's own fetches then come
+// level by level, and the graph evaluates as it did depth first.
+void test_module_graph_prefetched_by_level()
+{
+    ModuleRealm realm;
+    realm.files["main"] = "import './a'; import './b'; console.log('main');";
+    realm.files["./a"] = "import './c'; console.log('a');";
+    realm.files["./b"] = "import './d'; import './a'; console.log('b');";
+    realm.files["./c"] = "import './e'; console.log('c');";
+    realm.files["./d"] = "import 'main'; console.log('d');";
+    realm.files["./e"] = "console.log('e');";
+    std::string log;
+    realm.interpreter.set_module_prefetcher([&log](std::string_view key) { log += "p" + std::string(key) + " "; });
+    realm.interpreter.set_module_hooks(
+        [&realm](std::string_view, std::string_view specifier, std::string& error) -> std::optional<std::string> {
+            if (!realm.files.contains(std::string(specifier))) {
+                error = "no module named '" + std::string(specifier) + "'";
+                return std::nullopt;
+            }
+            return std::string(specifier);
+        },
+        [&realm, &log](std::string_view key, std::string& error) -> std::optional<std::u16string> {
+            log += "f" + std::string(key) + " ";
+            auto const found = realm.files.find(std::string(key));
+            if (found == realm.files.end()) {
+                error = "no source for '" + std::string(key) + "'";
+                return std::nullopt;
+            }
+            return js::utf16_from_utf8(found->second);
+        });
+    CHECK_EQ(realm.run("main"), std::string());
+    CHECK_EQ(log, std::string("p./a p./b f./a p./c f./b p./d f./c p./e f./d f./e "));
+    CHECK_EQ(realm.console, std::string("e\nc\na\nd\nb\nmain\n"));
+
+    // A failure deep in the graph is still the load's TypeError.
+    ModuleRealm broken;
+    broken.files["main"] = "import './a';";
+    broken.files["./a"] = "import './missing';";
+    std::string told;
+    broken.interpreter.set_module_prefetcher([&told](std::string_view key) { told += std::string(key) + " "; });
+    CHECK_EQ(broken.run("main"), std::string("load: TypeError: no module named './missing'"));
+    CHECK_EQ(told, std::string("./a "));
+}
+
 int main()
 {
     test_exports_and_imports();
@@ -775,5 +821,6 @@ int main()
     test_dynamic_import_of_a_failed_module();
     test_dynamic_import_of_the_running_module();
     test_import_meta();
+    test_module_graph_prefetched_by_level();
     return sashfold::test::report("js_module");
 }

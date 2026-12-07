@@ -370,6 +370,20 @@ void test_global_functions()
         in.on_console = [&captured](std::string_view level, std::string_view message) { captured += std::string(level) + ":" + std::string(message) + "|"; };
         test::run_js(in, "console.log('a', 1, null, undefined, [1, 2], { toString() { return 'o'; } }); console.warn(Symbol('s')); console.error(new TypeError('t'))");
         CHECK_EQ(captured, std::string("log:a 1 null undefined 1,2 o|warn:Symbol(s)|error:TypeError: t|"));
+        // The rest of the Console Standard: assert says only what fails,
+        // counters and groups keep their state, timers warn when unknown.
+        captured.clear();
+        test::run_js(in, "console.assert(1, 'no'); console.assert(0); console.assert(false, 'x', 2);"
+                         "console.count(); console.count('k'); console.count(); console.countReset('k'); console.count('k');"
+                         "console.countReset('none');"
+                         "console.group('g'); console.log('in'); console.groupCollapsed(); console.info('deeper'); console.groupEnd();"
+                         "console.groupEnd(); console.groupEnd(); console.log('out');"
+                         "console.timeEnd('t'); console.time('t'); console.time('t'); console.table([1]); console.dir('d');");
+        CHECK_EQ(captured, std::string("error:Assertion failed|error:Assertion failed: x 2|info:default: 1|info:k: 1|info:default: 2|"
+                                       "info:k: 1|warn:Count for 'none' does not exist|log:g|log:  in|info:    deeper|log:out|"
+                                       "warn:Timer 't' does not exist|warn:Timer 't' already exists|log:1|log:d|"));
+        CHECK_JS_TRUE(in, "['assert', 'count', 'countReset', 'group', 'groupCollapsed', 'groupEnd', 'time', 'timeLog', 'timeEnd',"
+                          " 'table', 'dir', 'dirxml', 'clear'].every(name => typeof console[name] === 'function')");
         in.on_console = nullptr;
     }
 }
