@@ -628,7 +628,14 @@ void test_version_choice()
         CHECK_EQ(hello.suites.size(), std::size_t(6));
         CHECK_EQ(hex(hello.data(43)), std::string("0403040303"));
         CHECK(hello.has(11) && hello.has(23) && hello.has(0xff01));
-        CHECK_EQ(hex(hello.data(10)), std::string("0006001d00170018"));
+        CHECK_EQ(hex(hello.data(10)), std::string("000811ec001d00170018"));
+        // Two key shares: the post-quantum hybrid (ML-KEM-768's 1,184-byte
+        // encapsulation key, then the 32-byte X25519 key) and a plain x25519
+        // one for a server that does not know the hybrid.
+        Bytes const shares = hello.data(51);
+        CHECK_EQ(shares.size(), std::size_t(2 + (4 + 1216) + (4 + 32)));
+        CHECK_EQ(hex(Bytes(shares.begin(), shares.begin() + 6)), std::string("04e811ec04c0"));
+        CHECK_EQ(hex(Bytes(shares.begin() + 6 + 1216, shares.begin() + 6 + 1216 + 4)), std::string("001d0020"));
     }
     // A 1.2 answer — no supported_versions — is taken as TLS 1.2.
     {

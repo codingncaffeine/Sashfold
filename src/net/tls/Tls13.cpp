@@ -5,6 +5,7 @@
 #include "crypto/Ec.h"
 #include "crypto/Hkdf.h"
 #include "crypto/Hmac.h"
+#include "crypto/MlKem.h"
 #include "crypto/Sha2.h"
 
 #include <algorithm>
@@ -80,6 +81,11 @@ constexpr CipherSuite default_suites12[] = { CipherSuite::EcdheEcdsaChaCha20Poly
 constexpr std::uint16_t group_x25519 = 0x001d;
 constexpr std::uint16_t group_secp256r1 = 0x0017;
 constexpr std::uint16_t group_secp384r1 = 0x0018;
+// draft-ietf-tls-ecdhe-mlkem: ML-KEM-768 with X25519, the key share the
+// ML-KEM encapsulation key (client) or ciphertext (server) followed by the
+// X25519 public key, the shared secret the ML-KEM one followed by the X25519
+// one. TLS 1.3 only.
+constexpr std::uint16_t group_x25519mlkem768 = 0x11ec;
 // The groups a key exchange can happen over, in the order of preference.
 // A 1.3 hello carries a share for the first alone, so a server that wants
 // the second asks for another hello (§4.2.8) — and a hello with no share
@@ -87,7 +93,7 @@ constexpr std::uint16_t group_secp384r1 = 0x0018;
 // secp384r1 too: under TLS 1.2 the list also names the curves a server's
 // ECDSA certificate may be on (RFC 8422 §5.1.1), and a server whose only
 // certificate is P-384 otherwise has none to offer.
-constexpr std::uint16_t offered_groups[] = { group_x25519, group_secp256r1, group_secp384r1 };
+constexpr std::uint16_t offered_groups[] = { group_x25519mlkem768, group_x25519, group_secp256r1, group_secp384r1 };
 constexpr std::uint16_t version_tls13 = 0x0304;
 constexpr std::uint16_t version_tls12 = 0x0303;
 constexpr std::size_t max_plaintext = 16384;
@@ -493,6 +499,10 @@ struct TlsEngine::Impl {
     Bytes cookie; // the server's cookie, echoed in the second hello
     bool share_sent = true; // whether the hello carried a key share at all
     std::uint16_t share_group = group_x25519;
+    // The first hello's second share, a plain x25519 one beside the hybrid:
+    // the server may answer either.
+    bool x25519_beside = false;
+    mutable std::optional<crypto::MlKem768KeyPair> mlkem_keys; // made when first needed
     TrafficKeys read_keys;
     TrafficKeys write_keys;
     Bytes shared_secret; // the ECDH output: 1.3's input to the schedule, 1.2's pre-master secret
@@ -529,6 +539,10 @@ struct TlsEngine::Impl {
                 offered_suites.insert(offered_suites.end(), std::begin(default_suites12), std::end(default_suites12));
         }
         share_sent = !config.empty_key_share;
+        if (config.offer_post_quantum && config.offer_tls13 && share_sent) {
+            share_group = group_x25519mlkem768;
+            x25519_beside = true;
+        }
     }
 
     // The ECDH of the group in hand: x25519 as RFC 7748 §6.1, with a
@@ -537,6 +551,18 @@ struct TlsEngine::Impl {
     // secret and 1.2's pre-master secret alike.
     bool derive_shared_secret(std::uint16_t group, View peer)
     {
+        if (group == group_x25519mlkem768) {
+            if (peer.size() != crypto::mlkem768_ciphertext_size + 32)
+                return false;
+            std::optional<crypto::MlKemSharedSecret> const kem
+                = crypto::mlkem768_decapsulate(mlkem_key_pair().decapsulation_key, peer.subspan(0, crypto::mlkem768_ciphertext_size));
+            if (!kem || !derive_shared_secret(group_x25519, peer.subspan(crypto::mlkem768_ciphertext_size)))
+                return false;
+            Bytes hybrid(kem->begin(), kem->end());
+            hybrid.insert(hybrid.end(), shared_secret.begin(), shared_secret.end());
+            shared_secret = std::move(hybrid);
+            return true;
+        }
         if (group == group_x25519) {
             if (peer.size() != 32)
                 return false;
@@ -564,6 +590,14 @@ struct TlsEngine::Impl {
         return false;
     }
 
+    crypto::MlKem768KeyPair const& mlkem_key_pair() const
+    {
+        if (!mlkem_keys)
+            mlkem_keys = crypto::mlkem768_keygen(std::span<std::uint8_t const, 32>(config.mlkem_seed.data(), 32),
+                std::span<std::uint8_t const, 32>(config.mlkem_seed.data() + 32, 32));
+        return *mlkem_keys;
+    }
+
     // Our public key for the group, in the form the wire takes.
     Bytes own_public_key(std::uint16_t group) const
     {
@@ -576,6 +610,11 @@ struct TlsEngine::Impl {
             std::optional<crypto::EcPoint> const point = crypto::ec_public_point(crypto::CurveId::P384, config.p384_private_key);
             if (point)
                 out = crypto::ec_encode_point(crypto::CurveId::P384, *point);
+        } else if (group == group_x25519mlkem768) {
+            crypto::MlKem768KeyPair const& keys = mlkem_key_pair();
+            out.assign(keys.encapsulation_key.begin(), keys.encapsulation_key.end());
+            crypto::X25519Key const raw = crypto::x25519_public(config.private_key);
+            out.insert(out.end(), raw.begin(), raw.end());
         } else {
             crypto::X25519Key const raw = crypto::x25519_public(config.private_key);
             out.assign(raw.begin(), raw.end());
@@ -740,11 +779,18 @@ struct TlsEngine::Impl {
             // asks the server to name the group it wants instead.
             Bytes shares;
             if (share_sent) {
-                Bytes const public_key = own_public_key(share_group);
-                put16(shares, static_cast<std::uint16_t>(public_key.size() + 4));
-                put16(shares, share_group);
-                put16(shares, static_cast<std::uint16_t>(public_key.size()));
-                put_bytes(shares, public_key);
+                Bytes entries;
+                auto const entry = [&](std::uint16_t group) {
+                    Bytes const public_key = own_public_key(group);
+                    put16(entries, group);
+                    put16(entries, static_cast<std::uint16_t>(public_key.size()));
+                    put_bytes(entries, public_key);
+                };
+                entry(share_group);
+                if (x25519_beside)
+                    entry(group_x25519);
+                put16(shares, static_cast<std::uint16_t>(entries.size()));
+                put_bytes(shares, entries);
             } else {
                 put16(shares, 0);
             }
@@ -893,12 +939,13 @@ struct TlsEngine::Impl {
                 fail(out, illegal_parameter, "the server asked for a key-share group that was not offered");
                 return false;
             }
-            if (share_sent && selected_group == share_group) {
+            if (share_sent && (selected_group == share_group || (x25519_beside && selected_group == group_x25519))) {
                 fail(out, illegal_parameter, "the server asked again for the group it already had a share for");
                 return false;
             }
             share_group = selected_group;
             share_sent = true;
+            x25519_beside = false;
         }
         if (!share_sent) {
             fail(out, illegal_parameter, "the server asked for another hello without naming a group");
@@ -1025,7 +1072,8 @@ struct TlsEngine::Impl {
                 }
                 std::uint16_t group = 0;
                 View key;
-                if (!d.u16(group) || !d.vector16(key) || !d.done() || group != share_group) {
+                if (!d.u16(group) || !d.vector16(key) || !d.done()
+                    || (group != share_group && !(x25519_beside && group == group_x25519))) {
                     fail(out, illegal_parameter, "the server's key share is not for the group offered");
                     return false;
                 }
@@ -1335,7 +1383,9 @@ struct TlsEngine::Impl {
             fail(out, decode_error, "ServerKeyExchange did not decode");
             return false;
         }
-        if (std::find(std::begin(offered_groups), std::end(offered_groups), group) == std::end(offered_groups)) {
+        // The hybrid is a TLS 1.3 group only.
+        if (group == group_x25519mlkem768
+            || std::find(std::begin(offered_groups), std::end(offered_groups), group) == std::end(offered_groups)) {
             fail(out, illegal_parameter, "the server's key exchange uses a group that was not offered");
             return false;
         }

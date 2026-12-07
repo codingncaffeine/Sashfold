@@ -284,6 +284,7 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
     fill_random(config.private_key);
     fill_random(config.p256_private_key);
     fill_random(config.p384_private_key);
+    fill_random(config.mlkem_seed);
     fill_random(config.client_random);
     fill_random(config.session_id);
     apply_suite_request(config);

@@ -124,6 +124,11 @@ struct TlsConfig {
     // The secp384r1 scalar, for a server that picks that group (a 1.3
     // HelloRetryRequest or a 1.2 ServerKeyExchange); random like the others.
     std::array<std::uint8_t, 48> p384_private_key {};
+    // The ML-KEM-768 seeds d and z (FIPS 203 §7.1) for the post-quantum
+    // hybrid X25519MLKEM768, and whether the hello offers it first with a
+    // share of its own beside a plain x25519 one (as Chrome and Firefox do).
+    std::array<std::uint8_t, 64> mlkem_seed {};
+    bool offer_post_quantum = true;
     std::array<std::uint8_t, 32> client_random {};
     // Which versions the hello offers. With both, a server takes 1.3 when
     // it can; a hello for 1.2 alone is how a test or a probe reaches the
