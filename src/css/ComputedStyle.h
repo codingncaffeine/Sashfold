@@ -1879,6 +1879,10 @@ struct ComputedStyle {
     // first letter of this block's first line wears, cascaded from the
     // element. Null when nothing addresses it.
     std::shared_ptr<ComputedStyle const> first_letter;
+    // ::first-line (css-pseudo-4 §2.3): the style the block's first formatted
+    // line wears, cascaded from this element's ::first-line rules (or handed
+    // down to the block box that holds that line), null for none.
+    std::shared_ptr<ComputedStyle const> first_line;
     // What ::placeholder asks for, on a field: the style of the text it shows
     // while it holds none, cascaded from the field. Null when nothing
     // addresses it.

@@ -1255,6 +1255,49 @@ struct Layouter {
         return *style;
     }
 
+    // What an item on a block's first line wears (css-pseudo-4 §2.3.1): the
+    // block's own text the ::first-line style itself; an inline element's,
+    // its own style with the ::first-line values in the properties that
+    // reach it from the block — those it holds as the block does, which is
+    // how inheriting shows once styles are settled.
+    // `made` keeps the variants already made, by the item's style.
+    ComputedStyle const* first_line_variant(ComputedStyle const* item_style, ComputedStyle const& block_style,
+        std::map<ComputedStyle const*, ComputedStyle const*>& made) const
+    {
+        ComputedStyle const& line = *block_style.first_line;
+        if (item_style == &block_style)
+            return &line;
+        // An inline element's own first-line style, cascaded by the resolver.
+        if (item_style->first_line && !css::is_block_container_display(item_style->display))
+            return item_style->first_line.get();
+        if (auto const found = made.find(item_style); found != made.end())
+            return found->second;
+        std::shared_ptr<ComputedStyle> const copy = owned_copy(*item_style);
+        ComputedStyle const& b = block_style;
+        if (item_style->font_size == b.font_size)
+            copy->font_size = line.font_size;
+        if (item_style->font_weight == b.font_weight)
+            copy->font_weight = line.font_weight;
+        if (item_style->font_style == b.font_style)
+            copy->font_style = line.font_style;
+        if (item_style->font_stretch == b.font_stretch)
+            copy->font_stretch = line.font_stretch;
+        if (item_style->font_family == b.font_family)
+            copy->font_family = line.font_family;
+        if (item_style->color == b.color)
+            copy->color = line.color;
+        if (item_style->letter_spacing == b.letter_spacing)
+            copy->letter_spacing = line.letter_spacing;
+        if (item_style->word_spacing == b.word_spacing)
+            copy->word_spacing = line.word_spacing;
+        if (item_style->text_transform == b.text_transform)
+            copy->text_transform = line.text_transform;
+        if (item_style->line_height == b.line_height)
+            copy->line_height = line.line_height;
+        made.emplace(item_style, copy.get());
+        return copy.get();
+    }
+
     // A copy of a settled style this layouter owns, for a box whose used
     // values are not what the cascade wrote — a collapsed table's borders.
     std::shared_ptr<ComputedStyle> owned_copy(ComputedStyle const& from) const
@@ -2798,6 +2841,11 @@ struct Layouter {
             auto letter = std::make_shared<ComputedStyle>(*from.first_letter);
             turn_style(*letter, *from.first_letter, mode);
             to.first_letter = letter;
+        }
+        if (from.first_line) {
+            auto line = std::make_shared<ComputedStyle>(*from.first_line);
+            turn_style(*line, *from.first_line, mode);
+            to.first_line = line;
         }
         if (from.generated) {
             auto made = std::make_shared<css::GeneratedContent>(*from.generated);
@@ -5563,8 +5611,25 @@ struct Layouter {
         // An opportunity is only ever noted with something on the line, so
         // the item to read again is never the first: stepping back one and
         // letting the loop step forward lands on it.
+        std::map<ComputedStyle const*, ComputedStyle const*> first_line_made;
         for (std::size_t index = 0; index < items.size(); ++index) {
-            InlineItem const& item = items[index];
+            // On the first line, with a ::first-line style, each item wears
+            // its first-line variant; an item taken up again for the next
+            // line, after the first ended in front of it, wears its own.
+            std::optional<InlineItem> first_line_item;
+            InlineItem const* source_item = &items[index];
+            // Only what is on the line takes it: text and the inline boxes
+            // around it, not a float, an out-of-flow box or an atomic box.
+            InlineItem::Kind const kind = source_item->kind;
+            bool const on_line = kind == InlineItem::Kind::Word || kind == InlineItem::Kind::Space
+                || kind == InlineItem::Kind::BoxStart || kind == InlineItem::Kind::BoxEnd
+                || kind == InlineItem::Kind::HardBreak;
+            if (first_line && block_style.first_line && source_item->style && on_line) {
+                first_line_item.emplace(*source_item);
+                first_line_item->style = first_line_variant(source_item->style, block_style, first_line_made);
+                source_item = &*first_line_item;
+            }
+            InlineItem const& item = *source_item;
             current_level = item_levels.empty() ? 0 : item_levels[index];
             if (item.kind == InlineItem::Kind::Absolute) {
                 // Its static position. The two are different rectangles
@@ -5841,7 +5906,10 @@ struct Layouter {
             std::u32string context_before;
             std::u32string context_after;
             word_context(index, word, context_before, context_after);
-            std::shared_ptr<text::ShapedText const> shaped = shaped_across_boxes(index, current_level);
+            // (Shaped across boxes from the items' own styles: not on a line
+            // that wears other ones.)
+            std::shared_ptr<text::ShapedText const> shaped
+                = first_line && block_style.first_line ? nullptr : shaped_across_boxes(index, current_level);
             if (!shaped || shaped->length != word.size())
                 shaped = shaped_word(*item.style, word, current_level, context_before, context_after);
             float width = shaped->width;
@@ -7836,6 +7904,37 @@ struct Layouter {
     // `indent` is the block's text-indent when these items open its first
     // line: that line is longer by it, so the widest line is, and so is
     // the narrowest when its first piece is what sets it.
+    // With `first_line_of` a block whose ::first-line style dresses this run
+    // (its first line), the run is measured as that line would draw it:
+    // whole, for the widest line, which puts it all on the first line; and
+    // for the narrowest, its first piece dressed and the rest as they are.
+    Intrinsic inline_intrinsic(std::vector<InlineItem> const& source_items, float indent,
+        ComputedStyle const* first_line_of) const
+    {
+        if (!first_line_of || !first_line_of->first_line)
+            return inline_intrinsic(source_items, indent);
+        std::map<ComputedStyle const*, ComputedStyle const*> made;
+        std::vector<InlineItem> dressed = source_items;
+        for (InlineItem& item : dressed) {
+            bool const on_line = item.kind == InlineItem::Kind::Word || item.kind == InlineItem::Kind::Space
+                || item.kind == InlineItem::Kind::BoxStart || item.kind == InlineItem::Kind::BoxEnd;
+            if (item.style && on_line)
+                item.style = first_line_variant(item.style, *first_line_of, made);
+        }
+        Intrinsic const whole = inline_intrinsic(dressed, indent);
+        std::vector<InlineItem> first_piece;
+        for (std::size_t i = 0; i < dressed.size(); ++i) {
+            if (i > 0 && (dressed[i].kind == InlineItem::Kind::Space || dressed[i].kind == InlineItem::Kind::HardBreak))
+                break;
+            first_piece.push_back(dressed[i]);
+        }
+        Intrinsic const own = inline_intrinsic(source_items, indent);
+        Intrinsic result;
+        result.max = whole.max;
+        result.min = std::max(own.min, inline_intrinsic(first_piece, indent).min);
+        return result;
+    }
+
     Intrinsic inline_intrinsic(std::vector<InlineItem> const& source_items, float indent = 0) const
     {
         std::vector<std::uint8_t> no_levels;
@@ -8166,14 +8265,16 @@ struct Layouter {
         if (!contains_block_in(children)) {
             collect_inline_nodes(children, owner, &style, pending, anonymous);
             apply_first_letter(pending, style);
-            return inline_intrinsic(pending, indent_owed);
+            return inline_intrinsic(pending, indent_owed, &style);
         }
         Intrinsic result;
         bool first_letter_owed = style.first_letter != nullptr;
         auto const flush = [&] {
             if (first_letter_owed && apply_first_letter(pending, style))
                 first_letter_owed = false;
-            Intrinsic const run = inline_intrinsic(pending, indent_owed);
+            // The first run that puts anything on a line is the first line.
+            bool const opens = result.min == 0 && result.max == 0 && !pending.empty();
+            Intrinsic const run = inline_intrinsic(pending, indent_owed, opens ? &style : nullptr);
             if (!pending.empty())
                 indent_owed = 0;
             result.min = std::max(result.min, run.min);

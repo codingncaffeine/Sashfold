@@ -4034,8 +4034,9 @@ struct RuleSet {
     void note_uses(ComplexSelector const& selector, bool subject = true, bool in_has = false, bool top = true, bool relative = false,
         bool anchored = false)
     {
-        if (selector.pseudo_element == ComplexSelector::PseudoElement::FirstLetter)
-            uses.first_letter = true;
+        if (selector.pseudo_element == ComplexSelector::PseudoElement::FirstLetter
+            || selector.pseudo_element == ComplexSelector::PseudoElement::FirstLine)
+            uses.first_letter = true; // both are handed down the same way
         for (std::size_t i = 0; i < selector.combinators.size(); ++i) {
             Combinator const combinator = selector.combinators[i];
             if (combinator == Combinator::NextSibling || combinator == Combinator::SubsequentSibling) {
@@ -4649,7 +4650,7 @@ struct Resolver {
     // ::before, its ::after, its ::first-letter and its ::placeholder — since
     // one selector walk serves all five. Per target and rule: the element (stamp) it last
     // matched and its best matching selector for that element.
-    static constexpr int target_count = 5;
+    static constexpr int target_count = 6;
     // The marks are kept per rule set: the document's, and one for each
     // kind of shadow tree met (RuleSet::scope_rules).
     struct Scratch {
@@ -5016,6 +5017,8 @@ struct Resolver {
             return 3;
         case ComplexSelector::PseudoElement::Placeholder:
             return 4;
+        case ComplexSelector::PseudoElement::FirstLine:
+            return 5;
         }
         return 0;
     }
@@ -5328,6 +5331,9 @@ struct Resolver {
         // way.
         if (is_block_container_display(style.display) && !matched_rules[3].empty())
             style.first_letter = std::make_shared<ComputedStyle const>(cascade(3, element, style, false));
+        // ::first-line, the same way: a block container's.
+        if (is_block_container_display(style.display) && !matched_rules[5].empty())
+            style.first_line = std::make_shared<ComputedStyle const>(cascade(5, element, style, false));
         // ::placeholder addresses a field: an input that takes text, or a
         // textarea.
         if (!matched_rules[4].empty() && (element.is_html("input") || element.is_html("textarea")))
@@ -5445,9 +5451,68 @@ struct Resolver {
                     target = first_block_child(*target);
                 }
             }
+            // ::first-line goes down the same chain (css-pseudo-4 §2.3.1).
+            if (it != map.end() && it->second.first_line) {
+                std::shared_ptr<ComputedStyle const> const line = it->second.first_line;
+                for (dom::Element const* target = first_block_child(element); target;) {
+                    auto const child = map.find(target);
+                    if (child == map.end() || child->second.first_line)
+                        break;
+                    child->second.first_line = line;
+                    if (handed)
+                        handed->emplace_back(target, line);
+                    target = first_block_child(*target);
+                }
+            }
         }
         for (dom::Node const* child : dom::flat_children(node))
             hand_down_first_letters(*child, handed);
+    }
+
+    // ::first-line's fictional tag sequence (css-pseudo-4 §2.3.1): an inline
+    // element on a block's first line inherits from ::first-line, so it has
+    // a style there of its own — cascaded again with that parent, em units
+    // and all — kept as its first_line. Its inline children take theirs from
+    // it; a block-level or atomic box starts again. An inline element under
+    // no such block holds none.
+    void give_first_line_styles(dom::Node const& node, ComputedStyle const* parent_line)
+    {
+        for (dom::Node const* child : dom::flat_children(node)) {
+            if (!child->is_element())
+                continue;
+            auto const& element = static_cast<dom::Element const&>(*child);
+            auto const it = map.find(&element);
+            if (it == map.end())
+                continue;
+            ComputedStyle& style = it->second;
+            ComputedStyle const* child_line = nullptr;
+            if (style.display == Display::Contents) {
+                child_line = parent_line;
+            } else if (style.display == Display::Inline && !style.out_of_flow() && style.floating == Float::None) {
+                if (parent_line) {
+                    ComputedStyle line = compute_for(element, *parent_line);
+                    // Its background is its own: what inherits from
+                    // ::first-line are the properties that pass down to text
+                    // (css-pseudo-4 §2.3.1), and even background: inherit
+                    // takes the element's real parent's.
+                    line.background_color = style.background_color;
+                    line.background_color_current = style.background_color_current;
+                    line.background_images = style.background_images;
+                    line.background_repeats = style.background_repeats;
+                    line.background_positions = style.background_positions;
+                    line.background_sizes = style.background_sizes;
+                    line.background_origins = style.background_origins;
+                    line.background_clips = style.background_clips;
+                    style.first_line = std::make_shared<ComputedStyle const>(std::move(line));
+                } else {
+                    style.first_line.reset();
+                }
+                child_line = style.first_line.get();
+            } else if (is_block_container_display(style.display)) {
+                child_line = style.first_line.get();
+            }
+            give_first_line_styles(element, child_line);
+        }
     }
 
     // After an update: the handed-down styles of the elements it did not
@@ -5461,6 +5526,8 @@ struct Resolver {
             auto const it = map.find(target);
             if (it != map.end() && it->second.first_letter == letter)
                 it->second.first_letter.reset();
+            if (it != map.end() && it->second.first_line == letter)
+                it->second.first_line.reset();
         }
         handed.clear();
         hand_down_first_letters(document, &handed);
@@ -12328,6 +12395,8 @@ struct Restyler {
         } else {
             resolver.hand_down_first_letters(document);
         }
+        if (set.m_rules->uses.first_letter)
+            resolver.give_first_line_styles(document, nullptr);
         RootAndBody const pair = root_and_body(document);
         if (record) {
             record->document = &document;
@@ -12373,8 +12442,10 @@ struct Restyler {
             Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, {} };
             updater.run(document);
             if (updater.bail.empty()) {
-                if (rules.uses.first_letter)
+                if (rules.uses.first_letter) {
                     resolver.hand_down_first_letters_again(document, record.handed_first_letters);
+                    resolver.give_first_line_styles(document, nullptr);
+                }
                 styles = std::move(resolver.map);
                 return RestyleOutcome { updater.computed, false, {} };
             }

@@ -825,6 +825,8 @@ bool settle_pseudo_elements(ComplexSelector& selector)
             selector.pseudo_element = ComplexSelector::PseudoElement::After;
         else if (last[i].name == "first-letter")
             selector.pseudo_element = ComplexSelector::PseudoElement::FirstLetter;
+        else if (last[i].name == "first-line")
+            selector.pseudo_element = ComplexSelector::PseudoElement::FirstLine;
         else if (last[i].name == "placeholder" || last[i].name == "-webkit-input-placeholder" || last[i].name == "-moz-placeholder")
             selector.pseudo_element = ComplexSelector::PseudoElement::Placeholder;
         else if (last[i].name == "slotted" && last[i].argument && i + 1 == last.size()) {
