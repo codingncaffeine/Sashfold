@@ -1,10 +1,10 @@
 {
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
   "date": "2026-12-07",
-  "passed": 332411,
-  "total": 403758,
-  "files": 9569,
-  "completed": 9536,
+  "passed": 344497,
+  "total": 438736,
+  "files": 11099,
+  "completed": 11062,
   "directories": [
     { "path": "dom/nodes", "passed": 10786, "total": 13069, "files": 316, "completed": 316 },
     { "path": "dom/events", "passed": 529, "total": 832, "files": 192, "completed": 190 },
@@ -94,6 +94,24 @@
     { "path": "html/semantics/interactive-elements", "passed": 85, "total": 540, "files": 104, "completed": 104 },
     { "path": "uievents", "passed": 168, "total": 375, "files": 71, "completed": 63 },
     { "path": "webauthn", "passed": 489, "total": 529, "files": 54, "completed": 54 },
-    { "path": "css/css-masking/parsing", "passed": 204, "total": 474, "files": 28, "completed": 28 }
+    { "path": "css/css-masking/parsing", "passed": 204, "total": 474, "files": 28, "completed": 28 },
+    { "path": "css/css-multicol", "passed": 73, "total": 1616, "files": 94, "completed": 94 },
+    { "path": "css/css-sizing", "passed": 3437, "total": 5960, "files": 213, "completed": 213 },
+    { "path": "css/css-tables", "passed": 588, "total": 904, "files": 135, "completed": 135 },
+    { "path": "css/css-lists", "passed": 500, "total": 970, "files": 35, "completed": 35 },
+    { "path": "css/css-images", "passed": 929, "total": 3587, "files": 41, "completed": 41 },
+    { "path": "css/css-ui", "passed": 864, "total": 1932, "files": 113, "completed": 113 },
+    { "path": "css/css-contain", "passed": 181, "total": 494, "files": 95, "completed": 95 },
+    { "path": "css/css-inline", "passed": 228, "total": 852, "files": 58, "completed": 58 },
+    { "path": "css/css-pseudo", "passed": 255, "total": 817, "files": 59, "completed": 59 },
+    { "path": "css/css-align", "passed": 1748, "total": 5220, "files": 234, "completed": 234 },
+    { "path": "css/css-scroll-snap", "passed": 139, "total": 813, "files": 167, "completed": 167 },
+    { "path": "css/css-counter-styles", "passed": 70, "total": 154, "files": 11, "completed": 11 },
+    { "path": "css/css-shapes", "passed": 1926, "total": 7515, "files": 146, "completed": 145 },
+    { "path": "css/css-break", "passed": 70, "total": 701, "files": 48, "completed": 48 },
+    { "path": "css/css-content", "passed": 99, "total": 253, "files": 9, "completed": 9 },
+    { "path": "css/css-ruby", "passed": 28, "total": 87, "files": 20, "completed": 20 },
+    { "path": "css/filter-effects", "passed": 850, "total": 2936, "files": 34, "completed": 34 },
+    { "path": "css/compositing", "passed": 101, "total": 167, "files": 18, "completed": 15 }
   ]
 }
