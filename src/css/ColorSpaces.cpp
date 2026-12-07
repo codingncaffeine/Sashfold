@@ -810,4 +810,69 @@ std::optional<ColorF> parse_color_function(FunctionValue const& function,
     return std::nullopt;
 }
 
+std::optional<InterpolationMethod> parse_interpolation_method(std::vector<ComponentValue const*> const& items,
+    std::size_t& at)
+{
+    std::size_t i = at;
+    if (i + 1 >= items.size() || !items[i]->is_token(Token::Type::Ident) || !ascii_ci_equals(items[i]->token().value, "in")
+        || !items[i + 1]->is_token(Token::Type::Ident))
+        return std::nullopt;
+    std::optional<Space> const space = space_named(items[i + 1]->token().value, false);
+    if (!space)
+        return std::nullopt;
+    InterpolationMethod method;
+    method.space = static_cast<InterpolationSpace>(*space);
+    i += 2;
+    if (is_polar(*space) && i + 1 < items.size() && items[i]->is_token(Token::Type::Ident)
+        && items[i + 1]->is_token(Token::Type::Ident) && ascii_ci_equals(items[i + 1]->token().value, "hue")) {
+        std::string_view const word = items[i]->token().value;
+        if (ascii_ci_equals(word, "shorter"))
+            method.hue = HueInterpolation::Shorter;
+        else if (ascii_ci_equals(word, "longer"))
+            method.hue = HueInterpolation::Longer;
+        else if (ascii_ci_equals(word, "increasing"))
+            method.hue = HueInterpolation::Increasing;
+        else if (ascii_ci_equals(word, "decreasing"))
+            method.hue = HueInterpolation::Decreasing;
+        else
+            return std::nullopt;
+        i += 2;
+    }
+    at = i;
+    return method;
+}
+
+bool is_non_legacy_color(ComponentValue const& value)
+{
+    if (!value.is_function())
+        return false;
+    for (std::string_view const name : { "lab", "lch", "oklab", "oklch", "color", "color-mix" }) {
+        if (ascii_ci_equals(value.function().name, name))
+            return true;
+    }
+    return false;
+}
+
+ColorF interpolate_colors(ColorF a, ColorF b, double t, InterpolationMethod method)
+{
+    auto const space = static_cast<Space>(method.space);
+    Vec ca = from_srgb(space, { a.r, a.g, a.b });
+    Vec cb = from_srgb(space, { b.r, b.g, b.b });
+    int const hue = is_polar(space) ? hue_index(space) : -1;
+    if (hue >= 0)
+        fix_hues(ca[static_cast<std::size_t>(hue)], cb[static_cast<std::size_t>(hue)], static_cast<HueMethod>(method.hue));
+    double const alpha = a.alpha + (b.alpha - a.alpha) * t;
+    Vec mixed {};
+    for (int i = 0; i < 3; ++i) {
+        auto const index = static_cast<std::size_t>(i);
+        if (i == hue) {
+            mixed[index] = ca[index] + (cb[index] - ca[index]) * t;
+            continue;
+        }
+        double const premultiplied = ca[index] * a.alpha + (cb[index] * b.alpha - ca[index] * a.alpha) * t;
+        mixed[index] = alpha > 0 ? premultiplied / alpha : ca[index] + (cb[index] - ca[index]) * t;
+    }
+    return from_space(space, mixed, alpha);
+}
+
 }

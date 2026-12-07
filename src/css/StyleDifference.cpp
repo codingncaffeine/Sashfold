@@ -179,7 +179,10 @@ bool same(GridAreas const& a, GridAreas const& b)
     return same(a.areas, b.areas) && a.rows == b.rows && a.columns == b.columns;
 }
 
-bool same(GradientStop const& a, GradientStop const& b) { return a.color == b.color && same(a.position, b.position); }
+bool same(GradientStop const& a, GradientStop const& b)
+{
+    return a.color == b.color && a.wide == b.wide && same(a.position, b.position);
+}
 
 bool same(Gradient const& a, Gradient const& b)
 {

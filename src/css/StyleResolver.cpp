@@ -1272,6 +1272,21 @@ std::uint8_t clamp_channel(double value)
     return static_cast<std::uint8_t>(value + 0.5);
 }
 
+std::optional<Color> parse_color_component(ComponentValue const& value, Color current);
+
+// Any color, before it is mapped into sRGB's gamut: the spaces past sRGB
+// keep what sRGB cannot show, the rest are their 8-bit selves.
+std::optional<ColorF> parse_color_component_wide(ComponentValue const& value, Color current)
+{
+    if (value.is_function() && is_color_space_function(value.function().name)) {
+        std::function<std::optional<ColorF>(ComponentValue const&)> nested;
+        nested = [&](ComponentValue const& inner) { return parse_color_component_wide(inner, current); };
+        return parse_color_function(value.function(), nested);
+    }
+    std::optional<Color> const plain = parse_color_component(value, current);
+    return plain ? std::optional<ColorF>(to_color_f(*plain)) : std::nullopt;
+}
+
 // rgb()/rgba(), modern or legacy syntax. `current` feeds currentcolor.
 std::optional<Color> parse_color_component(ComponentValue const& value, Color current)
 {
@@ -1297,14 +1312,7 @@ std::optional<Color> parse_color_component(ComponentValue const& value, Color cu
         // worked in floating point, any color syntax inside, then mapped
         // into sRGB's gamut.
         if (is_color_space_function(function.name)) {
-            std::function<std::optional<ColorF>(ComponentValue const&)> nested;
-            nested = [&](ComponentValue const& inner) -> std::optional<ColorF> {
-                if (inner.is_function() && is_color_space_function(inner.function().name))
-                    return parse_color_function(inner.function(), nested);
-                std::optional<Color> const plain = parse_color_component(inner, current);
-                return plain ? std::optional<ColorF>(to_color_f(*plain)) : std::nullopt;
-            };
-            std::optional<ColorF> const color = parse_color_function(function, nested);
+            std::optional<ColorF> const color = parse_color_component_wide(value, current);
             return color ? std::optional<Color>(to_display_color(*color)) : std::nullopt;
         }
         if (!is_hsl && !is_rgb)
@@ -3162,7 +3170,22 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
     if (args.empty())
         return std::nullopt;
     std::size_t first_stop = 0;
-    Values const& head = args[0];
+    // The interpolation method may stand before or after the direction or
+    // shape (css-images-4 §3.1): taken out, the rest is read as before.
+    Values head = args[0];
+    std::optional<InterpolationMethod> method;
+    for (std::size_t at = 0; at < head.size(); ++at) {
+        std::size_t end = at;
+        if (std::optional<InterpolationMethod> const found = parse_interpolation_method(head, end)) {
+            if (method || (at != 0 && end != head.size()))
+                return std::nullopt;
+            method = found;
+            head.erase(head.begin() + static_cast<std::ptrdiff_t>(at), head.begin() + static_cast<std::ptrdiff_t>(end));
+            if (head.empty())
+                first_stop = 1;
+            break;
+        }
+    }
     if (gradient.kind == Gradient::Kind::Linear && !head.empty()) {
         if (std::optional<float> const angle = parse_angle(*head[0]); angle && head.size() == 1) {
             gradient.angle = *angle;
@@ -3240,14 +3263,16 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
         Values const& arg = args[a];
         if (arg.empty() || arg.size() > 3)
             return std::nullopt;
-        std::optional<Color> const color = parse_color_component(*arg[0], current);
-        if (!color) {
+        std::optional<ColorF> const wide = parse_color_component_wide(*arg[0], current);
+        if (!wide) {
             if (arg.size() == 1 && parse_length_percent(*arg[0], context, false))
                 continue; // a hint
             return std::nullopt;
         }
         GradientStop stop;
-        stop.color = *color;
+        stop.color = to_display_color(*wide);
+        stop.wide = { static_cast<float>(wide->r), static_cast<float>(wide->g), static_cast<float>(wide->b),
+            static_cast<float>(wide->alpha) };
         if (arg.size() >= 2) {
             std::optional<LengthPercent> const position = parse_length_percent(*arg[1], context, false);
             if (!position)
@@ -3266,6 +3291,19 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
     }
     if (gradient.stops.size() < 2)
         return std::nullopt;
+    if (method && first_stop == 0)
+        return std::nullopt; // a method and nothing else read as a direction or shape
+    if (!method) {
+        // OKLab when any stop is written past the legacy syntaxes (css-color-4 §12.2).
+        for (std::size_t a = first_stop; a < args.size() && !method; ++a) {
+            if (!args[a].empty() && is_non_legacy_color(*args[a][0]))
+                method = InterpolationMethod { InterpolationSpace::Oklab, HueInterpolation::Shorter };
+        }
+    }
+    if (method) {
+        gradient.interpolation_space = static_cast<std::uint8_t>(method->space);
+        gradient.hue_interpolation = static_cast<std::uint8_t>(method->hue);
+    }
     return gradient;
 }
 

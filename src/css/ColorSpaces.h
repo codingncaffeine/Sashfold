@@ -9,8 +9,10 @@
 #include "core/Bitmap.h"
 #include "css/Parser.h"
 
+#include <cstdint>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace sashfold::css {
 
@@ -36,5 +38,42 @@ std::optional<ColorF> parse_color_function(FunctionValue const& function,
 
 // Whether parse_color_function answers for this name.
 bool is_color_space_function(std::string_view name);
+
+// A <color-interpolation-method> (css-color-4 §12): the space colors are
+// mixed in, and for a polar one how the hue goes round.
+enum class InterpolationSpace : std::uint8_t {
+    Srgb,
+    SrgbLinear,
+    DisplayP3,
+    A98Rgb,
+    ProphotoRgb,
+    Rec2020,
+    XyzD50,
+    XyzD65,
+    Lab,
+    Lch,
+    Oklab,
+    Oklch,
+    Hsl,
+    Hwb,
+};
+enum class HueInterpolation : std::uint8_t { Shorter, Longer, Increasing, Decreasing };
+struct InterpolationMethod {
+    InterpolationSpace space = InterpolationSpace::Srgb;
+    HueInterpolation hue = HueInterpolation::Shorter;
+};
+
+// `in <space> [<hue-method> hue]?` starting at items[at]; on success `at`
+// is past it. Nullopt (and `at` unmoved) when the items there are not one.
+std::optional<InterpolationMethod> parse_interpolation_method(std::vector<ComponentValue const*> const& items,
+    std::size_t& at);
+
+// Whether a color value is written in a syntax past the legacy sRGB ones
+// (css-color-4 §12.2): then gradients mix in OKLab by default.
+bool is_non_legacy_color(ComponentValue const& value);
+
+// The color `t` of the way from `a` to `b`, mixed premultiplied in the
+// method's space (css-color-4 §12.3), in sRGB terms.
+ColorF interpolate_colors(ColorF a, ColorF b, double t, InterpolationMethod method);
 
 }

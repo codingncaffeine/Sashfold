@@ -8,6 +8,7 @@
 #include "css/Transform.h"
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <iterator>
 #include <memory>
@@ -1109,6 +1110,10 @@ enum class GridAutoFlow : std::uint8_t {
 struct GradientStop {
     Color color;
     std::optional<LengthPercent> position;
+    // The color before it was mapped into sRGB, as sRGB-encoded r, g, b
+    // (past 0..1 when outside the gamut) and alpha: what a mix in another
+    // space starts from (css-color-4 §13: mapped only for display).
+    std::array<float, 4> wide { 0, 0, 0, 1 };
 };
 
 // A gradient image (css-images-3): linear along an angle or toward a side
@@ -1147,6 +1152,12 @@ struct Gradient {
     LengthPercent center_x = LengthPercent::percent_of(50);
     LengthPercent center_y = LengthPercent::percent_of(50);
     std::vector<GradientStop> stops;
+    // The <color-interpolation-method> (css-images-4 §3.4): the space the
+    // stops mix in and the hue method, as css::InterpolationSpace and
+    // css::HueInterpolation; sRGB unless written, or OKLab when a stop is
+    // written in a color syntax past the legacy ones.
+    std::uint8_t interpolation_space = 0;
+    std::uint8_t hue_interpolation = 0;
 };
 
 // One background image: a picture by its resolved URL, or a gradient;

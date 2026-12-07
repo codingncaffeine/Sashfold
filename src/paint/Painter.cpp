@@ -1,6 +1,7 @@
 #include "paint/Painter.h"
 
 #include "core/Unicode.h"
+#include "css/ColorSpaces.h"
 #include "dom/Dom.h"
 #include "paint/Blur.h"
 #include "layout/RunGlyphs.h"
@@ -241,17 +242,29 @@ Color gradient_color(std::vector<std::pair<float, Color>> const& stops, float t,
         return stops.front().second;
     if (t >= stops.back().first)
         return stops.back().second;
-    for (std::size_t i = 1; i < stops.size(); ++i) {
+    // The first stop at or past t, found by halving: a gradient mixed in
+    // another space carries many.
+    auto const past = std::lower_bound(stops.begin() + 1, stops.end(), t,
+        [](std::pair<float, Color> const& stop, float at) { return stop.first < at; });
+    for (auto i = static_cast<std::size_t>(past - stops.begin()); i < stops.size(); ++i) {
         if (t > stops[i].first)
             continue;
         auto const& [p0, c0] = stops[i - 1];
         auto const& [p1, c1] = stops[i];
         float const f = p1 > p0 ? (t - p0) / (p1 - p0) : 1.0f;
-        auto const mix = [f](std::uint8_t a, std::uint8_t b) {
-            return static_cast<std::uint8_t>(std::clamp(
-                static_cast<int>(static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * f + 0.5f), 0, 255));
+        // Premultiplied (css-images-3 §3.5.2): a stop going transparent
+        // fades its neighbor's color out, not toward black.
+        float const a0 = static_cast<float>(c0.a);
+        float const a1 = static_cast<float>(c1.a);
+        float const alpha = a0 + (a1 - a0) * f;
+        auto const mix = [&](std::uint8_t a, std::uint8_t b) {
+            float const value = alpha > 0
+                ? (static_cast<float>(a) * a0 + (static_cast<float>(b) * a1 - static_cast<float>(a) * a0) * f) / alpha
+                : static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * f;
+            return static_cast<std::uint8_t>(std::clamp(static_cast<int>(value + 0.5f), 0, 255));
         };
-        return Color::rgba(mix(c0.r, c1.r), mix(c0.g, c1.g), mix(c0.b, c1.b), mix(c0.a, c1.a));
+        return Color::rgba(mix(c0.r, c1.r), mix(c0.g, c1.g), mix(c0.b, c1.b),
+            static_cast<std::uint8_t>(std::clamp(static_cast<int>(alpha + 0.5f), 0, 255)));
     }
     return stops.back().second;
 }
@@ -298,6 +311,32 @@ std::vector<std::pair<float, Color>> settle_stops(css::Gradient const& gradient,
     std::vector<std::pair<float, Color>> settled;
     for (std::size_t i = 0; i < positions.size(); ++i)
         settled.emplace_back(*positions[i], gradient.stops[i].color);
+    auto const wide = [&](std::size_t i) {
+        std::array<float, 4> const& w = gradient.stops[i].wide;
+        return css::ColorF { w[0], w[1], w[2], w[3] };
+    };
+    // Mixed in another space (css-images-4 §3.4): each span between two
+    // stops gets stops of its own, worked in that space, so the sRGB blend
+    // between them follows its curve.
+    if (gradient.interpolation_space != 0) {
+        css::InterpolationMethod const method { static_cast<css::InterpolationSpace>(gradient.interpolation_space),
+            static_cast<css::HueInterpolation>(gradient.hue_interpolation) };
+        constexpr int pieces = 512;
+        std::vector<std::pair<float, Color>> dense;
+        for (std::size_t i = 0; i < settled.size(); ++i) {
+            dense.push_back(settled[i]);
+            if (i + 1 == settled.size() || settled[i + 1].first <= settled[i].first)
+                continue;
+            css::ColorF const from = wide(i);
+            css::ColorF const to = wide(i + 1);
+            for (int k = 1; k < pieces; ++k) {
+                double const t = static_cast<double>(k) / pieces;
+                float const at = settled[i].first + (settled[i + 1].first - settled[i].first) * static_cast<float>(t);
+                dense.emplace_back(at, css::to_display_color(css::interpolate_colors(from, to, t, method)));
+            }
+        }
+        return dense;
+    }
     return settled;
 }
 
