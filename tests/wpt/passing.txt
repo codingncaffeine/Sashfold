@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (15348 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT CSS reference tests passing (15349 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -7227,6 +7227,7 @@ css/css-display/display-contents-whitespace-inside-inline.html
 css/css-display/display-flow-root-001.html
 css/css-display/display-flow-root-dynamic.html
 css/css-display/display-inline-dynamic-001.html
+css/css-display/display-math-on-pseudo-elements-002.html
 css/css-display/display-none-inline-img.html
 css/css-display/order-dynamic.html
 css/css-display/run-in/counter-increment-applies-to-011.xht

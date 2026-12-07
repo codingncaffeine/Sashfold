@@ -36492,8 +36492,11 @@ css/css-conditional/container-queries/container-for-shadow-dom.html	Match contai
 css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in ::slotted selector's originating element tree
 css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in outer tree
 css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in outer tree for :host
+css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in outer tree for :host::before
 css/css-conditional/container-queries/container-for-shadow-dom.html	Match container in walking flat tree ancestors
+css/css-conditional/container-queries/container-for-shadow-dom.html	Search flat tree anchestors of the originating element of ::before
 css/css-conditional/container-queries/container-for-shadow-dom.html	Should match container inside shadow tree for ::part()
+css/css-conditional/container-queries/container-for-shadow-dom.html	The originating element should be the first container candidate of ::before
 css/css-conditional/container-queries/container-inheritance.html	Property container-name does not inherit
 css/css-conditional/container-queries/container-inheritance.html	Property container-name has initial value none
 css/css-conditional/container-queries/container-inheritance.html	Property container-type does not inherit
@@ -36801,6 +36804,41 @@ css/css-conditional/container-queries/orthogonal-wm-container-query.html	Initial
 css/css-conditional/container-queries/orthogonal-wm-container-query.html	Orthogonal width
 css/css-conditional/container-queries/percentage-padding-orthogonal.html	#container width 399x after padding is applied. #second is removed from the rendering
 css/css-conditional/container-queries/percentage-padding-orthogonal.html	#container width 400px after padding is applied. #second is removed from the rendering
+css/css-conditional/container-queries/pseudo-elements-001.html	Pseudo-elements ::before and ::after respond to container size changes
+css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::after
+css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::before
+css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::first-letter
+css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::first-line
+css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for outer ::first-letter
+css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for outer ::first-line
+css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::after depending on container
+css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::before depending on container
+css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::first-letter depending on container
+css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::first-line depending on container
+css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::after
+css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::before
+css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::first-letter
+css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::first-line
+css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::after
+css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::before
+css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::first-letter
+css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::first-line
+css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for outer ::first-letter
+css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for outer ::first-line
+css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::after
+css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::before
+css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::first-letter
+css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::first-line
+css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::after depending on container
+css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::before depending on container
+css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::first-letter depending on container
+css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::first-line depending on container
+css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::after
+css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::before
+css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::first-letter
+css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::first-line
+css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for outer ::first-letter
+css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for outer ::first-line
 css/css-conditional/container-queries/query-container-name-dynamic.html	Remove #couter --foo container-name, none match
 css/css-conditional/container-queries/query-container-name.html	no match for unused container name
 css/css-conditional/container-queries/query-content-box.html	Size queries with border-box sizing
@@ -39100,6 +39138,8 @@ css/css-contain/parsing/contain-valid.html	e.style['contain'] = "paint" should s
 css/css-contain/parsing/contain-valid.html	e.style['contain'] = "size" should set the property value
 css/css-contain/parsing/contain-valid.html	e.style['contain'] = "strict" should set the property value
 css/css-contain/parsing/contain-valid.html	e.style['contain'] = "style" should set the property value
+css/css-content/computed-value.html	initial computed value of content for elements is not none
+css/css-content/content-animation.html	The content property can be animated with a discrete animation type.
 css/css-content/content-no-interpolation.html	CSS Animations: property <content> from [initial] to ["b"] at (-0.3) should be [initial]
 css/css-content/content-no-interpolation.html	CSS Animations: property <content> from [initial] to ["b"] at (0) should be [initial]
 css/css-content/content-no-interpolation.html	CSS Animations: property <content> from [initial] to ["b"] at (0.3) should be [initial]
@@ -39144,6 +39184,34 @@ css/css-content/content-no-interpolation.html	Web Animations: property <content>
 css/css-content/content-no-interpolation.html	Web Animations: property <content> from [initial] to ["b"] at (1.5) should be ["b"]
 css/css-content/inheritance.html	Property quotes has initial value auto
 css/css-content/inheritance.html	Property quotes inherits
+css/css-content/parsing/content-computed.html	Property content value '"hello" / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value '"hello"'
+css/css-content/parsing/content-computed.html	Property content value 'close-quote / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'close-quote'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name) "potato" / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name) "potato"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name)'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, DECIMAL) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, DECIMAL)'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, dECiMaL) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, dECiMaL)'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".") "potato" / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".") "potato"'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".") / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".")'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", DECIMAL) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", DECIMAL)'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", dECiMaL) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", dECiMaL)'
+css/css-content/parsing/content-computed.html	Property content value 'no-close-quote / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'no-close-quote'
+css/css-content/parsing/content-computed.html	Property content value 'no-open-quote / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'no-open-quote'
+css/css-content/parsing/content-computed.html	Property content value 'open-quote "hello" "world" close-quote / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'open-quote "hello" "world" close-quote'
+css/css-content/parsing/content-computed.html	Property content value 'open-quote / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'open-quote'
 css/css-content/parsing/content-counter-valid.html	e.style['content'] = "\\"\\" / counter(cnt)" should set the property value
 css/css-content/parsing/content-counter-valid.html	e.style['content'] = "\\"regular text\\" / \\"alt text 1\\" counter(cnt) \\"alt text 2\\"" should set the property value
 css/css-content/parsing/content-counter-valid.html	e.style['content'] = "\\"regular text\\" / counter(cnt) \\"alt text\\"" should set the property value
@@ -39512,14 +39580,23 @@ css/css-display/display-contents-focusable-001.html	element with display:content
 css/css-display/display-contents-parsing-001.html	Tests that the 'contents' value for the 'display' property is correctly parsed
 css/css-display/display-contents-svg-anchor-child.html	Loading this page should not cause a crash.
 css/css-display/display-contents-svg-switch-child.html	Loading this page should not cause a crash.
+css/css-display/display-first-line-001.html	display of first-line
 css/css-display/display-list-item-height-after-dom-change.html	List item height after DOM change.
 css/css-display/display-math-on-non-mathml-elements.html	computed display on <div style="display: block math;">
+css/css-display/display-math-on-non-mathml-elements.html	computed display on <div style="display: inline math;">
 css/css-display/display-math-on-non-mathml-elements.html	computed display on <div style="display: math block;">
+css/css-display/display-math-on-non-mathml-elements.html	computed display on <div style="display: math inline;">
+css/css-display/display-math-on-non-mathml-elements.html	computed display on <div style="display: math;">
+css/css-display/display-math-on-non-mathml-elements.html	computed display on <svg style="display: block math;">
 css/css-display/display-math-on-non-mathml-elements.html	computed display on <svg style="display: inline math;">
+css/css-display/display-math-on-non-mathml-elements.html	computed display on <svg style="display: math block;">
 css/css-display/display-math-on-non-mathml-elements.html	computed display on <svg style="display: math inline;">
 css/css-display/display-math-on-non-mathml-elements.html	computed display on <svg style="display: math;">
 css/css-display/display-math-on-pseudo-elements-001.html	computed display on ::before and ::after for <div class="block">
+css/css-display/display-math-on-pseudo-elements-001.html	computed display on ::before and ::after for <div class="inline">
+css/css-display/display-math-on-pseudo-elements-001.html	computed display on ::before and ::after for <math class="block">
 css/css-display/display-math-on-pseudo-elements-001.html	computed display on ::before and ::after for <math class="inline">
+css/css-display/display-math-on-pseudo-elements-001.html	computed display on ::before and ::after for <mrow class="block">
 css/css-display/display-math-on-pseudo-elements-001.html	computed display on ::before and ::after for <mrow class="inline">
 css/css-display/display-with-float-dynamic.html	computed style for float
 css/css-display/display-with-float.html	computed style for float
@@ -44295,11 +44372,37 @@ css/css-nesting/top-level-is-scope.html	& as direct ancestor
 css/css-nesting/top-level-parent-pseudo-specificity.html	CSS Nesting: Specificity of top-level '&'
 css/css-pseudo/before-in-display-none-thcrash.html	Invalidating style inside display:none with ::before should not crash.
 css/css-pseudo/chrome-486467574.html	computed ::selection color should follow the configured rule
+css/css-pseudo/first-letter-allowed-properties.html	backgroundClip should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	backgroundColor should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	backgroundImage should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	backgroundOrigin should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	backgroundPosition should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	backgroundRepeat should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	backgroundSize should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	border should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	borderRadius should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	boxShadow should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	color should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	float should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	font should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	fontFeatureSettings should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	fontKerning should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	letterSpacing should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	margin should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	opacity should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	padding should be applied to first-letter pseudo elements.
 css/css-pseudo/first-letter-allowed-properties.html	position should not be applied to first-letter pseudo elements.
 css/css-pseudo/first-letter-allowed-properties.html	pre test setup
+css/css-pseudo/first-letter-allowed-properties.html	textDecoration should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	textJustify should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	textShadow should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	textTransform should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	textUnderlinePosition should be applied to first-letter pseudo elements.
 css/css-pseudo/first-letter-allowed-properties.html	transform should not be applied to first-letter pseudo elements.
 css/css-pseudo/first-letter-allowed-properties.html	transition should not be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	verticalAlign should be applied to first-letter pseudo elements.
 css/css-pseudo/first-letter-allowed-properties.html	wordBreak should not be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-allowed-properties.html	wordSpacing should be applied to first-letter pseudo elements.
 css/css-pseudo/first-letter-crash.html	first-letter-crash
 css/css-pseudo/first-letter-punctuation-and-space.html	Following punctuation ! (\\u+0021) of category Po should be included
 css/css-pseudo/first-letter-punctuation-and-space.html	Following punctuation " (\\u+0022) of category Po should be included
@@ -44328,6 +44431,27 @@ css/css-pseudo/first-letter-punctuation-and-space.html	Preceding punctuation ‘
 css/css-pseudo/first-letter-punctuation-and-space.html	Preceding punctuation ’ (\\u+2019) of category Pf should be included
 css/css-pseudo/first-letter-punctuation-and-space.html	Preceding punctuation “ (\\u+201c) of category Pi should be included
 css/css-pseudo/first-letter-punctuation-and-space.html	Preceding punctuation ” (\\u+201d) of category Pf should be included
+css/css-pseudo/first-line-allowed-properties.html	backgroundClip should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	backgroundClip should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	backgroundClip should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	backgroundColor should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	backgroundColor should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	backgroundColor should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	backgroundImage should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	backgroundImage should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	backgroundImage should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	backgroundOrigin should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	backgroundOrigin should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	backgroundOrigin should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	backgroundPosition should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	backgroundPosition should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	backgroundPosition should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	backgroundRepeat should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	backgroundRepeat should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	backgroundRepeat should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	backgroundSize should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	backgroundSize should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	backgroundSize should be applied to first-line pseudo elements (display:inline)
 css/css-pseudo/first-line-allowed-properties.html	border should not be applied to first-line pseudo elements (display:block)
 css/css-pseudo/first-line-allowed-properties.html	border should not be applied to first-line pseudo elements (display:flex)
 css/css-pseudo/first-line-allowed-properties.html	border should not be applied to first-line pseudo elements (display:inline)
@@ -44337,9 +44461,39 @@ css/css-pseudo/first-line-allowed-properties.html	borderImage should not be appl
 css/css-pseudo/first-line-allowed-properties.html	borderRadius should not be applied to first-line pseudo elements (display:block)
 css/css-pseudo/first-line-allowed-properties.html	borderRadius should not be applied to first-line pseudo elements (display:flex)
 css/css-pseudo/first-line-allowed-properties.html	borderRadius should not be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	color should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	color should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	color should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	fontFamily should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	fontFamily should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	fontFamily should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	fontFeatureSettings should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	fontFeatureSettings should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	fontFeatureSettings should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	fontKerning should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	fontKerning should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	fontKerning should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	fontSize should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	fontSize should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	fontSize should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	fontStyle should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	fontStyle should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	fontStyle should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	fontVariant should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	fontVariant should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	fontVariant should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	fontWeight should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	fontWeight should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	fontWeight should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	letterSpacing should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	letterSpacing should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	letterSpacing should be applied to first-line pseudo elements (display:inline)
 css/css-pseudo/first-line-allowed-properties.html	margin should not be applied to first-line pseudo elements (display:block)
 css/css-pseudo/first-line-allowed-properties.html	margin should not be applied to first-line pseudo elements (display:flex)
 css/css-pseudo/first-line-allowed-properties.html	margin should not be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	opacity should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	opacity should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	opacity should be applied to first-line pseudo elements (display:inline)
 css/css-pseudo/first-line-allowed-properties.html	padding should not be applied to first-line pseudo elements (display:block)
 css/css-pseudo/first-line-allowed-properties.html	padding should not be applied to first-line pseudo elements (display:flex)
 css/css-pseudo/first-line-allowed-properties.html	padding should not be applied to first-line pseudo elements (display:inline)
@@ -44347,15 +44501,36 @@ css/css-pseudo/first-line-allowed-properties.html	position should not be applied
 css/css-pseudo/first-line-allowed-properties.html	position should not be applied to first-line pseudo elements (display:flex)
 css/css-pseudo/first-line-allowed-properties.html	position should not be applied to first-line pseudo elements (display:inline)
 css/css-pseudo/first-line-allowed-properties.html	retrieve style rule
+css/css-pseudo/first-line-allowed-properties.html	textDecoration should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	textDecoration should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	textDecoration should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	textJustify should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	textJustify should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	textJustify should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	textShadow should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	textShadow should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	textShadow should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	textTransform should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	textTransform should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	textTransform should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	textUnderlinePosition should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	textUnderlinePosition should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	textUnderlinePosition should be applied to first-line pseudo elements (display:inline)
 css/css-pseudo/first-line-allowed-properties.html	transform should not be applied to first-line pseudo elements (display:block)
 css/css-pseudo/first-line-allowed-properties.html	transform should not be applied to first-line pseudo elements (display:flex)
 css/css-pseudo/first-line-allowed-properties.html	transform should not be applied to first-line pseudo elements (display:inline)
 css/css-pseudo/first-line-allowed-properties.html	transition should not be applied to first-line pseudo elements (display:block)
 css/css-pseudo/first-line-allowed-properties.html	transition should not be applied to first-line pseudo elements (display:flex)
 css/css-pseudo/first-line-allowed-properties.html	transition should not be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	verticalAlign should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	verticalAlign should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	verticalAlign should be applied to first-line pseudo elements (display:inline)
 css/css-pseudo/first-line-allowed-properties.html	wordBreak should not be applied to first-line pseudo elements (display:block)
 css/css-pseudo/first-line-allowed-properties.html	wordBreak should not be applied to first-line pseudo elements (display:flex)
 css/css-pseudo/first-line-allowed-properties.html	wordBreak should not be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-allowed-properties.html	wordSpacing should be applied to first-line pseudo elements (display:block)
+css/css-pseudo/first-line-allowed-properties.html	wordSpacing should be applied to first-line pseudo elements (display:flex)
+css/css-pseudo/first-line-allowed-properties.html	wordSpacing should be applied to first-line pseudo elements (display:inline)
 css/css-pseudo/first-line-first-letter-insert-crash.html	Should not crash when inserting an element inside a :first-line pseudo.
 css/css-pseudo/highlight-cascade/highlight-cascade-007.html	M span::selection’s font-size is the same as in M span
 css/css-pseudo/highlight-cascade/highlight-cascade-007.html	M::selection’s font-size is the same as in M
@@ -44432,6 +44607,12 @@ css/css-pseudo/marker-computed-content.html	Computed 'content' for list-item ::m
 css/css-pseudo/marker-computed-content.html	Computed 'content' for list-item ::marker, variant normal
 css/css-pseudo/marker-computed-content.html	Computed 'content' for non-list-item ::marker, variant default
 css/css-pseudo/marker-computed-content.html	Computed 'content' for non-list-item ::marker, variant normal
+css/css-pseudo/marker-computed-size.html	::marker with no box due to 'content'
+css/css-pseudo/marker-computed-size.html	::marker with no box due to 'list-style'
+css/css-pseudo/marker-display-computed.html	Computed 'display' for inside ::marker, variant color
+css/css-pseudo/marker-display-computed.html	Computed 'display' for inside ::marker, variant content
+css/css-pseudo/marker-display-computed.html	Computed 'display' for inside ::marker, variant default
+css/css-pseudo/marker-display-computed.html	Computed 'display' for inside ::marker, variant string
 css/css-pseudo/marker-intrinsic-contribution-001.html	Intrinsic contribution of outside content marker
 css/css-pseudo/marker-intrinsic-contribution-001.html	Intrinsic contribution of outside decimal marker
 css/css-pseudo/marker-intrinsic-contribution-001.html	Intrinsic contribution of outside string marker
@@ -44501,17 +44682,20 @@ css/css-pseudo/parsing/highlight-pseudos.html	"div ::selection" should be a vali
 css/css-pseudo/parsing/highlight-pseudos.html	"div ::spelling-error" should be a valid selector
 css/css-pseudo/parsing/highlight-pseudos.html	"div ::target-text" should be a valid selector
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of direction in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of display in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of float in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of list-style-image in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of list-style-position in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of list-style-type in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of position in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of unicode-bidi in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of display in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of float in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of list-style-image in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of list-style-position in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of list-style-type in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of position in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property display value 'none' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property float value 'right' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property list-style-image value 'url('foo')' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property list-style-position value 'inside' in ::marker
@@ -44549,8 +44733,29 @@ css/css-pseudo/parsing/tree-abiding-pseudo-elements.html	"foo.bar[baz]::after" s
 css/css-pseudo/parsing/tree-abiding-pseudo-elements.html	"foo.bar[baz]::before" should be a valid selector
 css/css-pseudo/parsing/tree-abiding-pseudo-elements.html	"foo.bar[baz]::marker" should be a valid selector
 css/css-pseudo/parsing/tree-abiding-pseudo-elements.html	"foo.bar[baz]::placeholder" should be a valid selector
+css/css-pseudo/placeholder-inherit.html	::placeholder should inherit from its originating element
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  checkbox
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  color
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  date
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  datetime-local
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  file
 css/css-pseudo/pseudo-replaced-elements.html	INPUT  hidden
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  radio
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  range
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  search
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  text
+css/css-pseudo/pseudo-replaced-elements.html	INPUT  time
+css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; color
+css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; date
+css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; datetime-local
+css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; file
 css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; hidden
+css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; range
+css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; search
+css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; text
+css/css-pseudo/pseudo-replaced-elements.html	INPUT appearance: none; time
+css/css-pseudo/pseudo-replaced-elements.html	VIDEO  
+css/css-pseudo/pseudo-replaced-elements.html	VIDEO  true
 css/css-ruby/br-clear-all-000.html	#container 1
 css/css-ruby/line-spacing.html	An atomic-inline should not overlap with an annotation in the next line
 css/css-ruby/line-spacing.html	Consume half-leading of the next line
@@ -58374,6 +58579,11 @@ css/css-transitions/properties-value-inherit-003.html	width length-em(em) / even
 css/css-transitions/properties-value-inherit-003.html	width length-em(em) / values
 css/css-transitions/properties-value-inherit-003.html	word-spacing length-em(em) / events
 css/css-transitions/properties-value-inherit-003.html	word-spacing length-em(em) / values
+css/css-transitions/pseudo-elements-001.html	transition padding-left on :after / values
+css/css-transitions/pseudo-elements-001.html	transition padding-left on :after, changing content / values
+css/css-transitions/pseudo-elements-001.html	transition padding-left on :before / values
+css/css-transitions/pseudo-elements-001.html	transition padding-left on :before, changing content / values
+css/css-transitions/pseudo-elements-002.html	Check that transitions run on a pseudo element whose ancestor changes display type.
 css/css-transitions/retargetted-transition-with-box-sizing.html	Retargeting transitions on box size relative transitions should work.
 css/css-transitions/shadow-root-insertion.html	addition of a shadow root should not cancel in-flight transitions
 css/css-transitions/starting-of-transitions-001.html	changes to transition-property should cancel in-flight transitions
@@ -62643,10 +62853,19 @@ css/cssom/getComputedStyle-pseudo-with-argument.html	This pseudo-element should 
 css/cssom/getComputedStyle-pseudo-with-argument.html	This pseudo-element should not parse: :view-transition-new(name)
 css/cssom/getComputedStyle-pseudo-with-argument.html	This pseudo-element should not parse: :view-transition-old(name)
 css/cssom/getComputedStyle-pseudo.html	CSSStyleDeclaration is immutable
+css/cssom/getComputedStyle-pseudo.html	Dynamically change to display: contents on pseudo-elements
+css/cssom/getComputedStyle-pseudo.html	Item-based blockification of pseudo-elements
 css/cssom/getComputedStyle-pseudo.html	Prefixed ::-webkit-file-upload-button does not resolve in getComputedStyle
+css/cssom/getComputedStyle-pseudo.html	Resolution of nonexistent pseudo-element styles
+css/cssom/getComputedStyle-pseudo.html	Resolution of pseudo-element styles in display: none elements
+css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct for ::before and ::after pseudo-elements (double-colon)
+css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct for ::before and ::after pseudo-elements (single-colon)
+css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct for ::before and ::after pseudo-elements of display: contents elements
 css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct when pseudo-element argument is ignored (due to no colon)
 css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct when pseudo-element argument is invalid (due to a trailing token)
+css/cssom/getComputedStyle-pseudo.html	Unknown pseudo-element with a known identifier: placeholder
 css/cssom/getComputedStyle-pseudo.html	Unknown pseudo-elements
+css/cssom/getComputedStyle-pseudo.html	display: contents on pseudo-elements
 css/cssom/getComputedStyle-resolved-colors.html	The resolved value for 'background-color' is the used value
 css/cssom/getComputedStyle-resolved-colors.html	The resolved value for 'border-block-end-color' is the used value
 css/cssom/getComputedStyle-resolved-colors.html	The resolved value for 'border-block-start-color' is the used value
@@ -223137,6 +223356,25 @@ html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MessagePort inte
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MessagePort interface: operation postMessage(any, optional StructuredSerializeOptions)
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MessagePort interface: operation postMessage(any, sequence<object>)
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MessagePort interface: operation start()
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface object length
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface object name
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface: attribute description
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface: attribute enabledPlugin
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface: attribute suffixes
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface: attribute type
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface: existence and properties of interface object
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface: existence and properties of interface prototype object
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface: existence and properties of interface prototype object's "constructor" property
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeType interface: existence and properties of interface prototype object's @@unscopables property
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface object length
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface object name
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface: attribute length
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface: existence and properties of interface object
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface: existence and properties of interface prototype object
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface: existence and properties of interface prototype object's "constructor" property
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface: existence and properties of interface prototype object's @@unscopables property
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface: operation item(unsigned long)
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	MimeTypeArray interface: operation namedItem(DOMString)
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Navigator includes NavigatorConcurrentHardware: member names are unique
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Navigator includes NavigatorContentUtils: member names are unique
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Navigator includes NavigatorCookies: member names are unique
@@ -223265,6 +223503,28 @@ html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Path2D interface
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Path2D interface: operation quadraticCurveTo(unrestricted double, unrestricted double, unrestricted double, unrestricted double)
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Path2D interface: operation rect(unrestricted double, unrestricted double, unrestricted double, unrestricted double)
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Path2D interface: operation roundRect(unrestricted double, unrestricted double, unrestricted double, unrestricted double, optional (unrestricted double or DOMPointInit or sequence<(unrestricted double or DOMPointInit)>))
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface object length
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface object name
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: attribute description
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: attribute filename
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: attribute length
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: attribute name
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: existence and properties of interface object
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: existence and properties of interface prototype object
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: existence and properties of interface prototype object's "constructor" property
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: existence and properties of interface prototype object's @@unscopables property
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: operation item(unsigned long)
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	Plugin interface: operation namedItem(DOMString)
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface object length
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface object name
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface: attribute length
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface: existence and properties of interface object
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface: existence and properties of interface prototype object
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface: existence and properties of interface prototype object's "constructor" property
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface: existence and properties of interface prototype object's @@unscopables property
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface: operation item(unsigned long)
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface: operation namedItem(DOMString)
+html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PluginArray interface: operation refresh()
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PopStateEvent interface object length
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PopStateEvent interface object name
 html/dom/idlharness.https.html?exclude=(Document|Window|HTML.+)	PopStateEvent interface: attribute state
@@ -348220,6 +348480,14 @@ web-animations/interfaces/KeyframeEffect/style-change-events.html	KeyframeEffect
 web-animations/interfaces/KeyframeEffect/style-change-events.html	KeyframeEffect.setKeyframes does NOT trigger a style change event
 web-animations/interfaces/KeyframeEffect/style-change-events.html	KeyframeEffect.target does NOT trigger a style change event
 web-animations/interfaces/KeyframeEffect/style-change-events.html	KeyframeEffect.updateTiming does NOT trigger a style change event
+web-animations/interfaces/KeyframeEffect/target.html	Change target from a non-existing pseudo-element to the originating element.
+web-animations/interfaces/KeyframeEffect/target.html	Change target from a non-existing to a different existing pseudo-element by setting pseudoElement.
+web-animations/interfaces/KeyframeEffect/target.html	Change target from a non-existing to a different existing pseudo-element by setting target.
+web-animations/interfaces/KeyframeEffect/target.html	Change target from an existing pseudo-element to the originating element.
+web-animations/interfaces/KeyframeEffect/target.html	Change target from an existing to a different existing pseudo-element by setting pseudoElement.
+web-animations/interfaces/KeyframeEffect/target.html	Change target from an existing to a different existing pseudo-element by setting target.
+web-animations/interfaces/KeyframeEffect/target.html	Change target from null to an existing pseudoElement setting pseudoElement first.
+web-animations/interfaces/KeyframeEffect/target.html	Change target from null to an existing pseudoElement setting target first.
 web-animations/interfaces/KeyframeEffect/target.html	Changing pseudoElement to ::placeHOLDER works
 web-animations/interfaces/KeyframeEffect/target.html	Changing pseudoElement to a non-null invalid pseudo-selector '' throws a SyntaxError
 web-animations/interfaces/KeyframeEffect/target.html	Changing pseudoElement to a non-null invalid pseudo-selector '::abc' throws a SyntaxError

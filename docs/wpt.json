@@ -2,7 +2,7 @@
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
   "date": "2026-12-07",
   "viewport": [800, 600],
-  "passed": 15348,
+  "passed": 15349,
   "total": 22658,
   "directories": [
     { "path": "css/CSS2", "passed": 5338, "total": 6169 },
@@ -10,7 +10,7 @@
     { "path": "css/css-box", "passed": 4, "total": 69 },
     { "path": "css/css-cascade", "passed": 21, "total": 43 },
     { "path": "css/css-color", "passed": 234, "total": 307 },
-    { "path": "css/css-display", "passed": 114, "total": 213 },
+    { "path": "css/css-display", "passed": 115, "total": 213 },
     { "path": "css/css-flexbox", "passed": 686, "total": 1003 },
     { "path": "css/css-fonts", "passed": 225, "total": 371 },
     { "path": "css/css-grid", "passed": 1206, "total": 1643 },
