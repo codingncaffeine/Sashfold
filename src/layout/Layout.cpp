@@ -10710,6 +10710,55 @@ struct Layouter {
                     fragment, std::nullopt, true, fill_reverse);
             }
         }
+        // §8: an absolutely positioned child this container contains takes
+        // its area from the lanes as in a grid; along the stacking axis
+        // only lines 1 and 2 (-2 and -1) exist, the stacked content's
+        // start and end edges, and any other line is auto.
+        if (style.positioned() && !absolute_stack.empty()) {
+            float const range_low = shift;
+            float const range_high = shift + extent;
+            auto const stacking_line = [&](css::GridLine const& line) -> std::optional<float> {
+                if (line.kind != css::GridLine::Kind::Line || !line.name.empty())
+                    return std::nullopt;
+                bool const start_edge = line.number == 1 || line.number == -2;
+                if (!start_edge && line.number != 2 && line.number != -1)
+                    return std::nullopt;
+                return start_edge != flipped ? range_low : range_high;
+            };
+            bool const lanes_reversed = !rows && rtl;
+            for (OutOfFlow& box : absolute_stack.back()) {
+                if (!box.element || box_parent(*box.element) != &container)
+                    continue;
+                ComputedStyle const& s = *box.style;
+                css::GridLine const& lane_start = rows ? s.grid_row_start : s.grid_column_start;
+                css::GridLine const& lane_end = rows ? s.grid_row_end : s.grid_column_end;
+                AbsEdges const across = abspos_edges(lane_start, lane_end, lanes.axis.lines, lanes.offset,
+                    sizes.size());
+                auto const lane_edge = [&](int line) {
+                    float const at = line_position(sizes, positions, lanes.tracks, line);
+                    return rows ? content_y + at : content_x + (lanes_reversed ? content_width - at : at);
+                };
+                if (across.start)
+                    (rows ? box.area_top : lanes_reversed ? box.area_right : box.area_left) = lane_edge(*across.start);
+                if (across.end)
+                    (rows ? box.area_bottom : lanes_reversed ? box.area_left : box.area_right) = lane_edge(*across.end);
+                std::optional<float> const from = stacking_line(rows ? s.grid_column_start : s.grid_row_start);
+                std::optional<float> const to = stacking_line(rows ? s.grid_column_end : s.grid_row_end);
+                float const origin = rows ? content_x : content_y;
+                // The edge line 1 names is the box's low side unless the
+                // stacking runs the other way.
+                if (from) {
+                    bool const low = !flipped;
+                    (rows ? (low ? box.area_left : box.area_right) : (low ? box.area_top : box.area_bottom))
+                        = origin + *from;
+                }
+                if (to) {
+                    bool const low = flipped;
+                    (rows ? (low ? box.area_left : box.area_right) : (low ? box.area_top : box.area_bottom))
+                        = origin + *to;
+                }
+            }
+        }
         return content_height;
     }
 
