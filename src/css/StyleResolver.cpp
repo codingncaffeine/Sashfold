@@ -6909,6 +6909,41 @@ struct Resolver {
         std::vector<AnimatedProperty> const* transitions;
     };
 
+    // The properties that apply to ::first-line (css-pseudo-4 §2.3.1: the
+    // font, color, opacity and background ones, and the inline typographic
+    // ones), and ::first-letter's besides (§3.1.1: its box — margins,
+    // padding, borders, box-shadow — and float). A declaration of any other
+    // is passed by in the pseudo-element's cascade, so the property is what
+    // the element has, as every engine does it. Custom properties apply.
+    static bool applies_to_first_line_or_letter(std::string_view written, bool letter)
+    {
+        std::string name(written);
+        for (char& c : name)
+            c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+        if (name.starts_with("--"))
+            return true;
+        std::string_view family = name;
+        if (family.starts_with("-webkit-"))
+            family.remove_prefix(8);
+        auto const is_or_under = [&](std::string_view base) {
+            return family == base || (family.size() > base.size() && family.starts_with(base) && family[base.size()] == '-');
+        };
+        for (std::string_view const base : { "font", "background", "text-decoration", "text-emphasis", "text-underline" })
+            if (is_or_under(base))
+                return true;
+        for (std::string_view const one : { "color", "opacity", "letter-spacing", "word-spacing", "line-height",
+                 "text-shadow", "text-transform", "text-justify", "vertical-align", "ruby-position", "text-fill-color",
+                 "text-stroke", "text-stroke-color", "text-stroke-width" })
+            if (family == one)
+                return true;
+        if (!letter)
+            return false;
+        for (std::string_view const base : { "margin", "padding", "border" })
+            if (is_or_under(base))
+                return true;
+        return family == "box-shadow" || family == "float";
+    }
+
     ComputedStyle cascade_with(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
         bool with_style_attribute, AnimatedLayers const* layers)
     {
@@ -6931,6 +6966,8 @@ struct Resolver {
             CompiledRule const& rule = matched_rule.rules->rules[matched_rule.rule];
             Specificity const specificity = scratch_of(*matched_rule.rules).best[target][matched_rule.rule];
             for (Declaration const& declaration : *rule.declarations) {
+                if ((target == 3 || target == 5) && !applies_to_first_line_or_letter(declaration.name, target == 3))
+                    continue;
                 MatchedDeclaration entry;
                 entry.declaration = &declaration;
                 entry.base = rule.base.get();
@@ -7716,8 +7753,14 @@ struct Resolver {
                     keyword = inline_outer ? "inline-grid-lanes" : "grid-lanes";
                 else if (ascii_ci_equals(inner, "table"))
                     keyword = inline_outer ? "inline-table" : "table";
+                // css-display-3 §2.2: math computes to flow on anything but a
+                // MathML element, and no box here lays MathML out as math.
+                else if (ascii_ci_equals(inner, "math"))
+                    keyword = inline_outer ? "inline" : "block";
                 else
                     return;
+            } else if (ascii_ci_equals(keyword, "math")) {
+                keyword = "inline"; // `math` alone is `inline math`
             }
             // The legacy flexible box (css-overflow-4 §6.1): a flex container
             // now, settled once the cascade knows its orientation and clamp.
