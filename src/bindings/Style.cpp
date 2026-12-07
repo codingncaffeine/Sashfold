@@ -1139,6 +1139,195 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             return out.empty() ? "none" : out;
         }
     }
+    // The logical properties read as the physical ones they map to in the
+    // element's own writing mode (css-logical-1 §4).
+    {
+        bool const vertical = is_vertical(style.writing_mode);
+        bool const rtl = style.direction == Direction::Rtl;
+        bool const blocks_left = style.writing_mode == WritingMode::VerticalRl || style.writing_mode == WritingMode::SidewaysRl;
+        std::string_view const block_start = vertical ? (blocks_left ? "right" : "left") : "top";
+        std::string_view const block_end = vertical ? (blocks_left ? "left" : "right") : "bottom";
+        std::string_view const inline_start = vertical ? (rtl ? "bottom" : "top") : (rtl ? "right" : "left");
+        std::string_view const inline_end = vertical ? (rtl ? "top" : "bottom") : (rtl ? "left" : "right");
+        auto const physical = [&](std::string_view logical) -> std::optional<std::string> {
+            std::string_view const sides[4] = { block_start, block_end, inline_start, inline_end };
+            static constexpr std::string_view suffixes[4] = { "block-start", "block-end", "inline-start", "inline-end" };
+            for (std::string_view const prefix : { std::string_view("inset-"), std::string_view("margin-"), std::string_view("padding-") }) {
+                if (!logical.starts_with(prefix))
+                    continue;
+                for (int i = 0; i < 4; ++i) {
+                    if (logical.substr(prefix.size()) == suffixes[i])
+                        return (prefix == "inset-" ? std::string() : std::string(prefix)) + std::string(sides[i]);
+                }
+            }
+            for (int i = 0; i < 4; ++i) {
+                std::string const border = "border-" + std::string(suffixes[i]);
+                for (std::string_view const part : { "-color", "-style", "-width" }) {
+                    if (logical == border + std::string(part))
+                        return "border-" + std::string(sides[i]) + std::string(part);
+                }
+            }
+            std::string_view const inline_size = vertical ? "height" : "width";
+            std::string_view const block_size = vertical ? "width" : "height";
+            if (logical == "inline-size") return std::string(inline_size);
+            if (logical == "block-size") return std::string(block_size);
+            if (logical == "min-inline-size") return "min-" + std::string(inline_size);
+            if (logical == "min-block-size") return "min-" + std::string(block_size);
+            if (logical == "max-inline-size") return "max-" + std::string(inline_size);
+            if (logical == "max-block-size") return "max-" + std::string(block_size);
+            return std::nullopt;
+        };
+        if (std::optional<std::string> const mapped = physical(name))
+            return computed_property(in, element, style, *mapped, resolved);
+    }
+    if (name == "vertical-align") {
+        switch (style.vertical_align.kind) {
+        case VerticalAlign::Kind::Baseline: return "baseline";
+        case VerticalAlign::Kind::Sub: return "sub";
+        case VerticalAlign::Kind::Super: return "super";
+        case VerticalAlign::Kind::TextTop: return "text-top";
+        case VerticalAlign::Kind::TextBottom: return "text-bottom";
+        case VerticalAlign::Kind::Middle: return "middle";
+        case VerticalAlign::Kind::Top: return "top";
+        case VerticalAlign::Kind::Bottom: return "bottom";
+        case VerticalAlign::Kind::Length: return length_text(style.vertical_align.offset);
+        }
+    }
+    if (name == "writing-mode") {
+        switch (style.writing_mode) {
+        case WritingMode::HorizontalTb: return "horizontal-tb";
+        case WritingMode::VerticalRl: return "vertical-rl";
+        case WritingMode::VerticalLr: return "vertical-lr";
+        case WritingMode::SidewaysRl: return "sideways-rl";
+        case WritingMode::SidewaysLr: return "sideways-lr";
+        }
+    }
+    if (name == "text-orientation")
+        return style.text_orientation == TextOrientation::Mixed ? "mixed"
+            : style.text_orientation == TextOrientation::Upright ? "upright" : "sideways";
+    if (name == "unicode-bidi") {
+        switch (style.unicode_bidi) {
+        case UnicodeBidi::Normal: return "normal";
+        case UnicodeBidi::Embed: return "embed";
+        case UnicodeBidi::Isolate: return "isolate";
+        case UnicodeBidi::BidiOverride: return "bidi-override";
+        case UnicodeBidi::IsolateOverride: return "isolate-override";
+        case UnicodeBidi::Plaintext: return "plaintext";
+        }
+    }
+    if (name == "text-align-last") {
+        switch (style.text_align_last) {
+        case TextAlignLast::Auto: return "auto";
+        case TextAlignLast::Start: return "start";
+        case TextAlignLast::End: return "end";
+        case TextAlignLast::Left: return "left";
+        case TextAlignLast::Right: return "right";
+        case TextAlignLast::Center: return "center";
+        case TextAlignLast::Justify: return "justify";
+        case TextAlignLast::MatchParent: return "match-parent";
+        }
+    }
+    if (name == "text-justify") {
+        switch (style.text_justify) {
+        case TextJustify::Auto: return "auto";
+        case TextJustify::None: return "none";
+        case TextJustify::InterWord: return "inter-word";
+        case TextJustify::InterCharacter: return "inter-character";
+        }
+    }
+    if (name == "text-indent")
+        return length_text(style.text_indent);
+    if (name == "caption-side")
+        return style.caption_side == CaptionSide::Top ? "top" : "bottom";
+    if (name == "empty-cells")
+        return style.empty_cells == EmptyCells::Show ? "show" : "hide";
+    if (name == "table-layout")
+        return style.table_layout == TableLayout::Auto ? "auto" : "fixed";
+    if (name == "list-style-type") {
+        switch (style.list_style_type) {
+        case ListStyleType::Disc: return "disc";
+        case ListStyleType::Circle: return "circle";
+        case ListStyleType::Square: return "square";
+        case ListStyleType::Decimal: return "decimal";
+        case ListStyleType::DecimalLeadingZero: return "decimal-leading-zero";
+        case ListStyleType::LowerRoman: return "lower-roman";
+        case ListStyleType::UpperRoman: return "upper-roman";
+        case ListStyleType::LowerAlpha: return "lower-alpha";
+        case ListStyleType::UpperAlpha: return "upper-alpha";
+        case ListStyleType::LowerGreek: return "lower-greek";
+        case ListStyleType::Armenian: return "armenian";
+        case ListStyleType::Georgian: return "georgian";
+        case ListStyleType::None: return "none";
+        }
+    }
+    if (name == "quotes") {
+        if (!style.quotes)
+            return "auto";
+        if (style.quotes->empty())
+            return "none";
+        std::string text;
+        for (auto const& [open, close] : *style.quotes) {
+            if (!text.empty())
+                text += ' ';
+            text += css_string_text(open) + ' ' + css_string_text(close);
+        }
+        return text;
+    }
+    if (name == "counter-reset" || name == "counter-increment" || name == "counter-set") {
+        CounterOps const* const ops = name == "counter-reset" ? style.counter_reset.get()
+            : name == "counter-increment"                     ? style.counter_increment.get()
+                                                              : style.counter_set.get();
+        if (!ops || ops->empty())
+            return "none";
+        std::string text;
+        for (CounterOp const& op : *ops) {
+            if (!text.empty())
+                text += ' ';
+            text += op.name + ' ' + std::to_string(op.value);
+        }
+        return text;
+    }
+    if (name == "fill" || name == "stroke") {
+        SvgPaint const& paint = name == "fill" ? style.fill : style.stroke;
+        switch (paint.kind) {
+        case SvgPaint::Kind::None: return "none";
+        case SvgPaint::Kind::Color: return color_text(paint.color);
+        case SvgPaint::Kind::CurrentColor: return color_text(style.color);
+        case SvgPaint::Kind::Reference:
+            return "url(\"#" + paint.reference + "\")" + (paint.has_fallback ? " " + color_text(paint.color) : std::string());
+        }
+    }
+    if (name == "fill-opacity")
+        return js::number_to_utf8(static_cast<double>(style.fill_opacity));
+    if (name == "stroke-opacity")
+        return js::number_to_utf8(static_cast<double>(style.stroke_opacity));
+    if (name == "stop-opacity")
+        return js::number_to_utf8(static_cast<double>(style.stop_opacity));
+    if (name == "stop-color")
+        return color_text(style.stop_color);
+    if (name == "fill-rule")
+        return style.fill_rule == FillRule::NonZero ? "nonzero" : "evenodd";
+    if (name == "stroke-width")
+        return length_text(style.stroke_width);
+    if (name == "stroke-linecap")
+        return style.stroke_linecap == StrokeLineCap::Butt ? "butt" : style.stroke_linecap == StrokeLineCap::Round ? "round" : "square";
+    if (name == "stroke-linejoin")
+        return style.stroke_linejoin == StrokeLineJoin::Miter ? "miter" : style.stroke_linejoin == StrokeLineJoin::Round ? "round" : "bevel";
+    if (name == "stroke-miterlimit")
+        return js::number_to_utf8(static_cast<double>(style.stroke_miterlimit));
+    if (name == "stroke-dashoffset")
+        return px(style.stroke_dashoffset);
+    if (name == "stroke-dasharray") {
+        if (!style.stroke_dasharray || style.stroke_dasharray->empty())
+            return "none";
+        std::string text;
+        for (float const dash : *style.stroke_dasharray) {
+            if (!text.empty())
+                text += ", ";
+            text += px(dash);
+        }
+        return text;
+    }
     if (name == "text-transform") {
         switch (style.text_transform) {
         case TextTransform::None: return "none";
@@ -1821,28 +2010,49 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
 // The longhands a computed style lists, in the alphabetical order the
 // shipping engines list theirs in: what its length counts and item() names,
 // before the custom properties in force.
-constexpr std::string_view computed_longhands[] = { "align-content", "align-items", "align-self", "animation-composition", "animation-delay",
-    "animation-direction", "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
-    "animation-play-state", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio", "backdrop-filter", "backface-visibility", "background-clip", "background-color", "background-image", "background-origin", "background-position", "background-repeat", "background-size",
-    "border-bottom-color", "border-bottom-left-radius", "border-bottom-right-radius", "border-bottom-style", "border-bottom-width",
-    "border-collapse", "border-left-color", "border-left-style", "border-left-width", "border-right-color", "border-right-style",
-    "border-right-width", "border-spacing", "border-top-color", "border-top-left-radius", "border-top-right-radius",
-    "border-top-style", "border-top-width", "bottom", "box-shadow", "box-sizing", "clear", "clip", "clip-path", "color", "column-gap", "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size", "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",
-    "cursor", "direction", "display", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap", "float",
-    "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size", "font-stretch", "font-style", "font-synthesis-position",
-    "font-synthesis-small-caps", "font-synthesis-style", "font-synthesis-weight", "font-variant-alternates",
-    "font-variant-caps", "font-variant-east-asian", "font-variant-ligatures", "font-variant-numeric",
-    "font-variant-position", "font-weight", "grid-auto-columns",
+constexpr std::string_view computed_longhands[] = {
+    "align-content", "align-items", "align-self", "animation-composition", "animation-delay", "animation-direction",
+    "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
+    "animation-play-state", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio",
+    "backdrop-filter", "backface-visibility", "background-clip", "background-color", "background-image",
+    "background-origin", "background-position", "background-repeat", "background-size", "block-size",
+    "border-block-end-color", "border-block-end-style", "border-block-end-width", "border-block-start-color",
+    "border-block-start-style", "border-block-start-width", "border-bottom-color", "border-bottom-left-radius",
+    "border-bottom-right-radius", "border-bottom-style", "border-bottom-width", "border-collapse",
+    "border-inline-end-color", "border-inline-end-style", "border-inline-end-width", "border-inline-start-color",
+    "border-inline-start-style", "border-inline-start-width", "border-left-color", "border-left-style",
+    "border-left-width", "border-right-color", "border-right-style", "border-right-width", "border-spacing",
+    "border-top-color", "border-top-left-radius", "border-top-right-radius", "border-top-style", "border-top-width",
+    "bottom", "box-shadow", "box-sizing", "caption-side", "clear", "clip", "clip-path", "color", "column-gap",
+    "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size",
+    "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",
+    "counter-increment", "counter-reset", "counter-set", "cursor", "direction", "display", "empty-cells", "fill",
+    "fill-opacity", "fill-rule", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap",
+    "float", "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size",
+    "font-stretch", "font-style", "font-synthesis-position", "font-synthesis-small-caps", "font-synthesis-style",
+    "font-synthesis-weight", "font-variant-alternates", "font-variant-caps", "font-variant-east-asian",
+    "font-variant-ligatures", "font-variant-numeric", "font-variant-position", "font-weight", "grid-auto-columns",
     "grid-auto-flow", "grid-auto-rows", "grid-column-end", "grid-column-start", "grid-row-end", "grid-row-start",
     "grid-template-areas", "grid-template-columns", "grid-template-rows", "height", "hyphenate-character", "hyphens",
-    "interactivity", "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break", "line-height", "list-style-image", "list-style-position", "margin-bottom",
-    "margin-left", "margin-right", "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position", "mask-repeat", "mask-size", "max-height", "max-width", "min-height", "min-width", "object-fit",
-    "object-position", "opacity", "order", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap",
-    "overflow-x", "overflow-y", "padding-bottom", "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events", "position",
-    "right", "rotate", "row-gap", "scale", "text-align", "text-decoration-color", "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness", "text-overflow", "text-shadow", "text-transform", "text-underline-offset", "text-underline-position", "top", "transform",
-    "transform-box", "transform-origin", "transform-style",
-    "transition-behavior", "transition-delay", "transition-duration", "transition-property", "transition-timing-function", "translate",
-    "user-select", "visibility", "white-space", "width", "will-change", "word-break", "word-spacing", "z-index" };
+    "inline-size", "inset-block-end", "inset-block-start", "inset-inline-end", "inset-inline-start", "interactivity",
+    "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break",
+    "line-height", "list-style-image", "list-style-position", "list-style-type", "margin-block-end",
+    "margin-block-start", "margin-bottom", "margin-inline-end", "margin-inline-start", "margin-left", "margin-right",
+    "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position",
+    "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-width", "min-block-size",
+    "min-height", "min-inline-size", "min-width", "object-fit", "object-position", "opacity", "order",
+    "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap", "overflow-x", "overflow-y",
+    "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
+    "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events",
+    "position", "quotes", "right", "rotate", "row-gap", "scale", "stop-color", "stop-opacity", "stroke",
+    "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+    "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-decoration-color",
+    "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness",
+    "text-indent", "text-justify", "text-orientation", "text-overflow", "text-shadow", "text-transform",
+    "text-underline-offset", "text-underline-position", "top", "transform", "transform-box", "transform-origin",
+    "transform-style", "transition-behavior", "transition-delay", "transition-duration", "transition-property",
+    "transition-timing-function", "translate", "unicode-bidi", "user-select", "vertical-align", "visibility",
+    "white-space", "width", "will-change", "word-break", "word-spacing", "writing-mode", "z-index" };
 
 // Whether getComputedStyle's second argument leaves a style to answer
 // (CSSOM §9.1): one that does not start with a colon is ignored, so the

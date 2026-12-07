@@ -264,6 +264,22 @@ std::vector<AnimatableProperty> const& property_table()
         LENGTH("column-gap", column_gap, NonNegative),
         AnimatableProperty { "text-indent", true, V::Kind::Length, Any, false, [](S const& s) { return length(s.text_indent); },
             [](V const& v, S& s, unsigned&) { s.text_indent = to_length(v.px, v.percent, Any); } },
+        // vertical-align: a length or percentage raises the box by that much;
+        // baseline is no raise at all (css-inline-3 makes it the shorthand of
+        // baseline-shift, whose initial value is 0), and the other keywords
+        // are discrete.
+        AnimatableProperty { "vertical-align", false, V::Kind::Length, Any, false,
+            [](S const& s) -> std::optional<V> {
+                if (s.vertical_align.kind == VerticalAlign::Kind::Baseline)
+                    return length(LengthPercent::px(0));
+                if (s.vertical_align.kind != VerticalAlign::Kind::Length)
+                    return std::nullopt;
+                return length(s.vertical_align.offset);
+            },
+            [](V const& v, S& s, unsigned&) {
+                s.vertical_align.kind = VerticalAlign::Kind::Length;
+                s.vertical_align.offset = to_length(v.px, v.percent, Any);
+            } },
         AnimatableProperty { "stroke-width", true, V::Kind::Length, NonNegative, false,
             [](S const& s) { return length(s.stroke_width); },
             [](V const& v, S& s, unsigned&) { s.stroke_width = to_length(v.px, v.percent, NonNegative); } },

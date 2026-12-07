@@ -1372,6 +1372,11 @@ void test_layout_and_style_hooks()
     // A maximum that is no maximum reads as none (css-sizing-3 §5.2).
     CHECK_EQ(page.string("(function () { var c = getComputedStyle(document.getElementById('p')); return [c.maxWidth, c.maxHeight, c.minWidth].join('|'); })()"),
         "none|none|auto");
+    // Properties that read empty before, and the logical ones as the
+    // physical ones they map to.
+    CHECK_EQ(page.string("(function () { var c = getComputedStyle(document.getElementById('p')); return [c.verticalAlign, c.writingMode, c.textIndent, c.listStyleType, "
+                         "c.quotes, c.counterReset, c.strokeWidth, c.fillRule, c.tableLayout, c.inlineSize, c.marginInlineStart === c.marginLeft, c.length > 230].join('|'); })()"),
+        "baseline|horizontal-tb|0px|disc|auto|none|1px|nonzero|auto|300px|true|true");
     CHECK(page.throws("getComputedStyle(document.body).display = 'none'").starts_with("NoModificationAllowedError"));
     CHECK(page.boolean("scrollY === 30 && pageYOffset === 30 && scrollX === 0"));
     CHECK(page.boolean("(function () { var r = document.getElementById('p').getBoundingClientRect(); return JSON.stringify(r.toJSON()).indexOf('\"width\":300') > 0; })()"));
