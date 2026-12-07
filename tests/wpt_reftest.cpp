@@ -462,12 +462,32 @@ private:
         html::parse_document_bytes_into(*document, *source, realm.get());
         if (realm) {
             realm->document_parsed();
-            for (int i = 0; i < 200 && realm->has_pending_timers(); ++i) {
-                double const due = *realm->next_timer_due();
-                if (due > 20000)
-                    break;
-                script_clock = std::max(script_clock, due);
-                realm->run_pending();
+            auto const settle = [&] {
+                for (int i = 0; i < 200 && realm->has_pending_timers(); ++i) {
+                    double const due = *realm->next_timer_due();
+                    if (due > 20000)
+                        break;
+                    script_clock = std::max(script_clock, due);
+                    realm->run_pending();
+                }
+            };
+            settle();
+            // wptrunner's reftest-wait protocol: once the page has loaded
+            // and rendered with the class still on its root, the root is
+            // sent a bubbling TestRendered event — the cue a test waits on
+            // to change the page it drew — and the screenshot waits again.
+            for (dom::Node* child : document->children()) {
+                if (!child->is_element())
+                    continue;
+                auto& root = static_cast<dom::Element&>(*child);
+                bool waiting = false;
+                for (std::string const& token : split(attribute_of(root, "class"), ' '))
+                    waiting = waiting || token == "reftest-wait";
+                if (waiting) {
+                    realm->dispatch_event(&root, "TestRendered", bindings::EventInit { .bubbles = true });
+                    settle();
+                }
+                break;
             }
         }
         auto rendered = std::make_shared<Rendered>();
