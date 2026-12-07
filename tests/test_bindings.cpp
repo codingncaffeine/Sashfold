@@ -1357,6 +1357,9 @@ void test_layout_and_style_hooks()
     CHECK_EQ(page.string("(function () { var s = document.getElementById('s'); var r = s.getBoundingClientRect(); return [s.offsetWidth, r.width, s.getClientRects().length, s.checkVisibility()].join(); })()"), "0,0,0,false");
     CHECK_EQ(page.string("(function () { var c = getComputedStyle(document.getElementById('p')); return [c.display, c.color, c.fontSize, c.position, c.opacity, c.getPropertyValue('font-size'), c.width, c.height].join('|'); })()"),
         "block|rgb(255, 0, 0)|24px|relative|0.5|24px|300px|20px");
+    // A maximum that is no maximum reads as none (css-sizing-3 §5.2).
+    CHECK_EQ(page.string("(function () { var c = getComputedStyle(document.getElementById('p')); return [c.maxWidth, c.maxHeight, c.minWidth].join('|'); })()"),
+        "none|none|auto");
     CHECK(page.throws("getComputedStyle(document.body).display = 'none'").starts_with("NoModificationAllowedError"));
     CHECK(page.boolean("scrollY === 30 && pageYOffset === 30 && scrollX === 0"));
     CHECK(page.boolean("(function () { var r = document.getElementById('p').getBoundingClientRect(); return JSON.stringify(r.toJSON()).indexOf('\"width\":300') > 0; })()"));

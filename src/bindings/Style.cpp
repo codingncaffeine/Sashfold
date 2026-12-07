@@ -975,9 +975,11 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         return length_text(name == "width" ? style.width : style.height);
     }
     if (name == "min-width") return length_text(style.min_width);
-    if (name == "max-width") return length_text(style.max_width);
+    // A maximum that is no maximum is none (css-sizing-3 §5.2); the style
+    // holds it as auto.
+    if (name == "max-width") return style.max_width.kind == css::LengthPercent::Kind::Auto ? "none" : length_text(style.max_width);
     if (name == "min-height") return length_text(style.min_height);
-    if (name == "max-height") return length_text(style.max_height);
+    if (name == "max-height") return style.max_height.kind == css::LengthPercent::Kind::Auto ? "none" : length_text(style.max_height);
     if (name == "margin-top") return length_text(style.margin_top);
     if (name == "margin-right") return length_text(style.margin_right);
     if (name == "margin-bottom") return length_text(style.margin_bottom);
