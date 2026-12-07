@@ -49,6 +49,7 @@ endif()
 # same runtimes without libFuzzer's main.
 option(SASHFOLD_FUZZ "Build libFuzzer harnesses (requires clang)" OFF)
 option(SASHFOLD_PORTABLE "Link the C++ runtime into the sashfold binary, for a release that runs on older distributions" OFF)
+option(SASHFOLD_DEV_BIN "Copy each build of sashfold to bin/sashfold at the top of the source tree, the one dev build to run (on for the developer's own build only: other builds never write into the tree)" OFF)
 option(SASHFOLD_VM_COUNTS "Count the script run loop's instructions by opcode, for js_probe --vm-profile (costs every page about 2 per cent)" OFF)
 if(SASHFOLD_FUZZ)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -463,6 +464,16 @@ target_link_libraries(sashfold_core PRIVATE sashfold_warnings)
 
 add_executable(sashfold src/main.cpp)
 target_link_libraries(sashfold PRIVATE sashfold_core sashfold_warnings)
+if(SASHFOLD_DEV_BIN)
+  # Written beside the old copy and renamed over it, so a copy that is
+  # running keeps running. It finds themes/, assets/ and dictionaries/ one
+  # folder up, at the top of the tree.
+  add_custom_command(TARGET sashfold POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/bin
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:sashfold> ${CMAKE_SOURCE_DIR}/bin/.sashfold.new
+    COMMAND ${CMAKE_COMMAND} -E rename ${CMAKE_SOURCE_DIR}/bin/.sashfold.new ${CMAKE_SOURCE_DIR}/bin/sashfold
+    VERBATIM)
+endif()
 if(MINGW)
   # Ship a binary that imports only OS libraries: the language runtime is
   # linked statically, so tools/pledge-check's allowlist stays kernel32+msvcrt.

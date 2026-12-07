@@ -64,6 +64,8 @@ On musl the same steps build and run it; CI builds and tests every change on Alp
 
 `bash tools/buildall.sh` runs the gcc and clang lanes plus the pledge and egress checks.
 
+Configure with `-DSASHFOLD_DEV_BIN=ON` and every build also puts the browser at `bin/sashfold`, ready to run from the top of the tree.
+
 ## Running
 
 Downloads are on the [releases page](https://github.com/codingncaffeine/Sashfold/releases): a Windows x64 zip, a Linux x64 tarball and a Debian package, or `sashfold-bin` on the AUR.

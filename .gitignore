@@ -1,6 +1,7 @@
-# Build output
+# Build output, and the dev build to run (bin/sashfold, see SASHFOLD_DEV_BIN)
 build/
 build-*/
+/bin/
 
 # Local planning documents (never published)
 _plans/
