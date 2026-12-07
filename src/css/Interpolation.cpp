@@ -603,8 +603,6 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
             { "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
                 "border-bottom-left-radius" } },
         { "outline", { "outline-color", "outline-style", "outline-width" } },
-        { "text-decoration",
-            { "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness" } },
         { "flex", { "flex-grow", "flex-shrink", "flex-basis" } },
         { "flex-flow", { "flex-direction", "flex-wrap" } },
         { "gap", { "row-gap", "column-gap" } },

@@ -191,10 +191,21 @@ std::string css_property_name(std::string_view camel)
     return out;
 }
 
+// The name a declaration is kept under: lowercase, and a vendor-prefixed
+// alias as its standard property, as the parser keeps it, so that a value
+// set or read through the alias is the standard property's.
+std::string declaration_key(std::string const& name)
+{
+    std::string const lower = ascii_lower(name);
+    if (std::optional<std::string_view> const standard = css::property_alias_of(lower))
+        return std::string(*standard);
+    return lower;
+}
+
 // Sets or removes one declaration of a list; whether the list changed.
 bool edit_declaration(std::vector<css::Declaration>& declarations, std::string const& name, std::string const& value, bool important)
 {
-    std::string const lower = ascii_lower(name);
+    std::string const lower = declaration_key(name);
     auto const existing = std::find_if(declarations.begin(), declarations.end(),
         [&lower](css::Declaration const& d) { return d.name == lower; });
     if (value.empty()) {
@@ -242,7 +253,7 @@ void set_declaration(Realm::Internals& in, StyleDeclarationObject& style, std::s
 
 std::string declaration_value(StyleDeclarationObject const& style, std::string const& name)
 {
-    std::string const lower = ascii_lower(name);
+    std::string const lower = declaration_key(name);
     for (css::Declaration const& declaration : declarations_of(style)) {
         if (declaration.name == lower)
             return value_text(declaration);
@@ -2463,7 +2474,7 @@ void install_style(Realm::Internals& in)
         if (!(*s)->writable())
             return internals.string("");
         for (css::Declaration const& declaration : declarations_of(**s)) {
-            if (declaration.name == ascii_lower(*name))
+            if (declaration.name == declaration_key(*name))
                 return internals.string(declaration.important ? "important" : "");
         }
         return internals.string("");
