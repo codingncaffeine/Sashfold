@@ -67,7 +67,9 @@ ComputedStyle const* borders_of(dom::Element const* element, ComputedStyle const
 CollapsedEdge const& CollapsedBorders::above(int line, int column) const
 {
     static CollapsedEdge const nothing;
-    if (line < 0 || line > rows || column < 0 || column >= columns)
+    // A grid of rows and no columns (rows whose cells are all gone) has
+    // counts but no segments: nothing lies on any of its lines.
+    if (line < 0 || line > rows || column < 0 || column >= columns || horizontal.empty())
         return nothing;
     return horizontal[static_cast<std::size_t>(line) * static_cast<std::size_t>(columns)
         + static_cast<std::size_t>(column)];
@@ -76,7 +78,7 @@ CollapsedEdge const& CollapsedBorders::above(int line, int column) const
 CollapsedEdge const& CollapsedBorders::left_of(int row, int line) const
 {
     static CollapsedEdge const nothing;
-    if (row < 0 || row >= rows || line < 0 || line > columns)
+    if (row < 0 || row >= rows || line < 0 || line > columns || vertical.empty())
         return nothing;
     return vertical[static_cast<std::size_t>(row) * static_cast<std::size_t>(columns + 1)
         + static_cast<std::size_t>(line)];

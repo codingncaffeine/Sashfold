@@ -378,6 +378,12 @@ int main()
         }
     }
     {
+        // Rows with no cells make a grid of rows and no columns: there is
+        // no segment on any line, and the edges read as none.
+        Page const page = lay_out(page_with(R"(<table id="t" style="border-collapse:collapse; border:4px solid #000"><tr><td style="display:none">x</td></tr><tr></tr></table>)"));
+        CHECK(find_box(page.result.root, "t") != nullptr);
+    }
+    {
         // The separated model is untouched: each box keeps its own border
         // whole, and the table's padding and gutters stand.
         Page const page = lay_out(page_with(R"(<table id="t" style="border-collapse:separate; border-spacing:0; border:2px solid #000"><tr><td id="a" style="border:2px solid #000">x</td><td id="b" style="border:2px solid #000">y</td></tr></table>)"));
