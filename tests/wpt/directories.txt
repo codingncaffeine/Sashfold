@@ -35,3 +35,24 @@ css/css-text-decor
 css/css-transforms
 # Added 2026-12-06 with CSS masks (mask-image and the mask layers).
 css/css-masking
+
+# Widened 2026-12-06: the CSS modules the corpus writes that were not scored at all, so the
+# reference-test total measures the whole of CSS layout and painting, not the part begun.
+css/css-multicol
+css/css-sizing
+css/css-tables
+css/css-lists
+css/css-images
+css/css-ui
+css/css-contain
+css/css-inline
+css/css-pseudo
+css/css-align
+css/css-scroll-snap
+css/css-counter-styles
+css/css-shapes
+css/css-break
+css/css-content
+css/css-ruby
+css/filter-effects
+css/compositing

@@ -193,3 +193,24 @@ webauthn
 # Added 2026-12-06 with CSS masks: the masking properties' values,
 # computed values and shorthands.
 css/css-masking/parsing
+
+# Widened 2026-12-06 with the reference list: the same CSS modules' scripted tests
+# (parsing, computed values, the CSSOM of each).
+css/css-multicol
+css/css-sizing
+css/css-tables
+css/css-lists
+css/css-images
+css/css-ui
+css/css-contain
+css/css-inline
+css/css-pseudo
+css/css-align
+css/css-scroll-snap
+css/css-counter-styles
+css/css-shapes
+css/css-break
+css/css-content
+css/css-ruby
+css/filter-effects
+css/compositing
