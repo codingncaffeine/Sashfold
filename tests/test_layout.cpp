@@ -658,6 +658,44 @@ int main(int argc, char** argv)
         CHECK_EQ(page.result.page_height, 258.0f);
     }
 
+    // --- An empty box a min-height holds open takes its room (CSS 2.1
+    // §8.3.1: only a zero min-height collapses through) ----------------------
+    {
+        Page const page = lay_out(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0 }
+  div { margin: 10px 0 }
+  .held { min-height: 50px }
+  .calc { min-height: calc(20px + 0%) }
+  .percent { min-height: 50% }
+</style></head><body>
+<div id="a" class="held"></div><div id="b" class="held"></div><div id="c" class="calc"></div>
+<div id="d" class="percent"></div><div id="e"></div>
+</body></html>)HTML", 400);
+        std::function<layout::Fragment const*(layout::Fragment const&, std::string_view)> find_box
+            = [&](layout::Fragment const& fragment, std::string_view id) -> layout::Fragment const* {
+            if (fragment.element) {
+                if (dom::Attr const* attribute = fragment.element->find_attribute("id");
+                    attribute && attribute->value == id)
+                    return &fragment;
+            }
+            for (layout::Fragment const& child : fragment.children) {
+                if (layout::Fragment const* found = find_box(child, id))
+                    return found;
+            }
+            return nullptr;
+        };
+        auto const top_of = [&](std::string_view id) {
+            layout::Fragment const* box = find_box(page.result.root, id);
+            return box ? box->y : -1.0f;
+        };
+        CHECK_EQ(top_of("a"), 10.0f);
+        CHECK_EQ(top_of("b"), 70.0f);
+        CHECK_EQ(top_of("c"), 130.0f);
+        // A percentage of an auto height is none: d collapses through, and
+        // its margins with e's leave one margin of 10.
+        CHECK_EQ(top_of("e"), 160.0f);
+    }
+
     // --- min-width, max-width, min-height, max-height -------------------------------
     {
         Page const page = lay_out(R"HTML(<!doctype html><html><head><style>

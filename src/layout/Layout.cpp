@@ -5897,6 +5897,14 @@ struct Layouter {
         if (!top_edge_collapses(element, style, containing_width, {})
             || !bottom_edge_collapses(element, style, containing_width, {}))
             return false;
+        // Only a box of zero min-height collapses through (CSS 2.1 §8.3.1):
+        // one a min-height holds open takes its room in the flow. A
+        // percentage has no base here and is none, as it is in layout.
+        LengthPercent const& min_height = style.min_height;
+        if (!min_height.is_auto() && !min_height.is_content_size()
+            && ((min_height.kind == LengthPercent::Kind::Px && min_height.value > 0)
+                || (min_height.kind == LengthPercent::Kind::Calc && min_height.value > 0)))
+            return false;
         float const inner_width = content_width_of(style, containing_width);
         return holds_nothing_in_flow(element, inner_width);
     }
