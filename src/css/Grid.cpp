@@ -310,6 +310,55 @@ std::optional<TrackSize> parse_track_size(ComponentValue const& value, LengthPar
     return size;
 }
 
+// subgrid <line-name-list>?: [ <line-names> | repeat( [ <integer [1,∞]> |
+// auto-fill ], <line-names>+ ) ]+, at most one auto-fill.
+std::optional<GridTrackList> parse_subgrid(Values const& values)
+{
+    GridTrackList list;
+    list.subgrid = true;
+    bool fill = false;
+    for (std::size_t i = 1; i < values.size(); ++i) {
+        ComponentValue const& value = *values[i];
+        if (is_line_names(value)) {
+            std::optional<std::vector<std::string>> names = parse_line_names(value);
+            if (!names)
+                return std::nullopt;
+            list.subgrid_names.push_back(std::move(*names));
+            continue;
+        }
+        if (!is_function(value, "repeat"))
+            return std::nullopt;
+        std::vector<Values> const arguments = split_arguments(value.function());
+        if (arguments.size() != 2 || arguments[0].size() != 1 || arguments[1].empty())
+            return std::nullopt;
+        std::vector<std::vector<std::string>> body;
+        for (ComponentValue const* item : arguments[1]) {
+            if (!is_line_names(*item))
+                return std::nullopt;
+            std::optional<std::vector<std::string>> names = parse_line_names(*item);
+            if (!names)
+                return std::nullopt;
+            body.push_back(std::move(*names));
+        }
+        ComponentValue const& count = *arguments[0][0];
+        if (is_ident(count, "auto-fill")) {
+            if (fill)
+                return std::nullopt;
+            fill = true;
+            list.subgrid_fill_at = list.subgrid_names.size();
+            list.subgrid_fill_names = std::move(body);
+            continue;
+        }
+        if (!count.is_token(Token::Type::Number) || count.token().numeric_type != Token::NumericType::Integer
+            || count.token().numeric_value < 1)
+            return std::nullopt;
+        auto const repetitions = static_cast<std::size_t>(std::min(count.token().numeric_value, 10000.0));
+        for (std::size_t r = 0; r < repetitions; ++r)
+            list.subgrid_names.insert(list.subgrid_names.end(), body.begin(), body.end());
+    }
+    return list;
+}
+
 std::optional<GridTrackList> parse_track_list(Values const& values, LengthParser const& length)
 {
     GridTrackList list;
@@ -317,6 +366,8 @@ std::optional<GridTrackList> parse_track_list(Values const& values, LengthParser
         return std::nullopt;
     if (values.size() == 1 && is_ident(*values[0], "none"))
         return list;
+    if (is_ident(*values[0], "subgrid"))
+        return parse_subgrid(values);
     constexpr std::size_t track_limit = 10000;
     std::vector<std::string> pending; // line names waiting for the next track
     auto const append = [&](std::vector<std::string> const& names, TrackSize const& size) {

@@ -1059,8 +1059,16 @@ struct GridTrackList {
     std::vector<std::string> auto_repeat_leading_names; // before the first repetition
     std::vector<Track> auto_repeat_tracks; // one repetition, names as written
     std::vector<std::string> auto_repeat_trailing_names; // after each repetition
+    // subgrid <line-name-list>? (css-grid-2 §9): the tracks are the parent
+    // grid's; the lists name the subgrid's lines from its first, with a
+    // repeat(auto-fill, …) of lists going at `subgrid_fill_at` when there
+    // is one.
+    bool subgrid = false;
+    std::vector<std::vector<std::string>> subgrid_names;
+    std::size_t subgrid_fill_at = 0;
+    std::vector<std::vector<std::string>> subgrid_fill_names;
 
-    bool empty() const { return tracks.empty() && auto_repeat == AutoRepeat::None; }
+    bool empty() const { return !subgrid && tracks.empty() && auto_repeat == AutoRepeat::None; }
 };
 
 // grid-template-areas: the named areas, each a rectangle of cells in

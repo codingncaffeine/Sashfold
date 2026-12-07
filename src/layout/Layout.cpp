@@ -9140,6 +9140,78 @@ struct Layouter {
         float baseline_shift = 0;
     };
 
+    // css-grid-2 §9: a subgrid's tracks in an axis it subgrids, as its
+    // parent gives them: each one's start and end from the subgrid's
+    // content edge.
+    using LineNames = std::vector<std::vector<std::string>>;
+
+    struct SubgridAxis {
+        std::vector<float> starts;
+        std::vector<float> ends;
+        LineNames names; // the parent's names of the lines it spans (§9.6)
+    };
+
+    // The names a parent's lines carry over a subgrid's span, one entry per
+    // line of the subgrid; `offset` is where the parent's explicit grid
+    // starts in its implicit one.
+    static LineNames inherited_names(grid::AxisLines const& lines, int offset, int first, int count)
+    {
+        LineNames names(static_cast<std::size_t>(std::max(0, count)) + 1);
+        for (int k = 0; k <= count; ++k) {
+            int const line = first + k - offset;
+            if (line >= 0 && line < static_cast<int>(lines.names.size()))
+                names[static_cast<std::size_t>(k)] = lines.names[static_cast<std::size_t>(line)];
+        }
+        return names;
+    }
+
+    struct SubgridFrame {
+        std::optional<SubgridAxis> columns;
+        std::optional<SubgridAxis> rows;
+    };
+
+    // Whether a grid item subgrids its columns (or rows): it is a grid
+    // container itself and its template there says subgrid.
+    static bool subgrids(ComputedStyle const& item, bool columns)
+    {
+        if (!is_grid_container(item) || item.grid_lanes)
+            return false;
+        css::GridTrackList const* const list = (columns ? item.grid_template_columns : item.grid_template_rows).get();
+        return list && list->subgrid;
+    }
+
+    // Pulls each item's area into a subgridded axis's tracks: a subgrid
+    // has no implicit tracks there (§9.2), so a line past its edge is its
+    // edge.
+    static void clamp_to_subgrid(std::vector<GridItem>& items, grid::PlacedGrid& placed, std::optional<int> columns,
+        std::optional<int> rows)
+    {
+        for (GridItem& item : items) {
+            if (columns) {
+                int const n = std::max(1, *columns);
+                int const start = std::clamp(item.area.column_start - placed.column_offset, 0, n - 1);
+                int const span = std::max(1, item.area.column_end - item.area.column_start);
+                item.area.column_start = start;
+                item.area.column_end = std::min(n, start + span);
+            }
+            if (rows) {
+                int const n = std::max(1, *rows);
+                int const start = std::clamp(item.area.row_start - placed.row_offset, 0, n - 1);
+                int const span = std::max(1, item.area.row_end - item.area.row_start);
+                item.area.row_start = start;
+                item.area.row_end = std::min(n, start + span);
+            }
+        }
+        if (columns) {
+            placed.columns = std::max(1, *columns);
+            placed.column_offset = 0;
+        }
+        if (rows) {
+            placed.rows = std::max(1, *rows);
+            placed.row_offset = 0;
+        }
+    }
+
     // The items in order-modified document order. Out-of-flow children are
     // recorded against the container — but only by a caller that is laying
     // the grid out. One that is merely measuring its intrinsic widths has no
@@ -9311,6 +9383,37 @@ struct Layouter {
         std::size_t repeat_count = 0;
         bool fit = false;
     };
+
+    // A subgrid's explicit grid in an axis it subgrids: as many auto tracks
+    // as it spans, its lines named by its line-name list (an auto-fill
+    // repetition filling what the listed names leave).
+    static AxisTracks subgrid_axis(css::GridTrackList const* list, int count, LineNames const* inherited = nullptr)
+    {
+        AxisTracks axis;
+        axis.tracks.assign(static_cast<std::size_t>(std::max(0, count)), grid::Track {});
+        axis.lines.names.assign(static_cast<std::size_t>(std::max(0, count)) + 1, {});
+        if (inherited) {
+            for (std::size_t i = 0; i < inherited->size() && i < axis.lines.names.size(); ++i)
+                axis.lines.names[i] = (*inherited)[i];
+        }
+        if (!list)
+            return axis;
+        std::vector<std::vector<std::string>> names = list->subgrid_names;
+        if (!list->subgrid_fill_names.empty()) {
+            std::size_t const lines = axis.lines.names.size();
+            std::size_t const room = lines > names.size() ? lines - names.size() : 0;
+            std::size_t const per = list->subgrid_fill_names.size();
+            std::vector<std::vector<std::string>> filled;
+            for (std::size_t r = 0; r + per <= room; r += per)
+                filled.insert(filled.end(), list->subgrid_fill_names.begin(), list->subgrid_fill_names.end());
+            std::size_t const at = std::min(list->subgrid_fill_at, names.size());
+            names.insert(names.begin() + static_cast<std::ptrdiff_t>(at), filled.begin(), filled.end());
+        }
+        for (std::size_t i = 0; i < names.size() && i < axis.lines.names.size(); ++i)
+            axis.lines.names[i].insert(axis.lines.names[i].begin(), names[i].begin(), names[i].end());
+        return axis;
+    }
+
 
     // `available` is the container's definite content size in this axis;
     // while it is indefinite an auto-repeat is counted against the maximum
@@ -10027,6 +10130,202 @@ struct Layouter {
         }
     }
 
+    // A subgrid's own items, placed in its grid: the axes it subgrids have
+    // the tracks it spans in its parent, the others its own template's.
+    struct SubgridChildren {
+        std::vector<GridItem> items;
+        grid::PlacedGrid placed;
+        AxisTracks columns;
+    };
+
+    SubgridChildren subgrid_children(GridItem const& subgrid, LineNames const* column_names = nullptr,
+        LineNames const* row_names = nullptr) const
+    {
+        ComputedStyle const& s = *subgrid.style;
+        SubgridChildren out;
+        out.items = collect_grid_items(*subgrid.element, s, 0, 0, std::nullopt);
+        bool const columns = subgrids(s, true);
+        bool const rows = subgrids(s, false);
+        int const column_count = std::max(1, subgrid.area.column_end - subgrid.area.column_start);
+        int const row_count = std::max(1, subgrid.area.row_end - subgrid.area.row_start);
+        css::GridAreas const* const areas = s.grid_template_areas.get();
+        out.columns = columns ? subgrid_axis(s.grid_template_columns.get(), column_count, column_names)
+                              : explicit_tracks(s.grid_template_columns.get(), areas, true, std::nullopt, std::nullopt,
+                                    std::nullopt, resolve(s.column_gap, 0), s.grid_auto_columns.get());
+        AxisTracks const row_axis = rows ? subgrid_axis(s.grid_template_rows.get(), row_count, row_names)
+                                         : explicit_tracks(s.grid_template_rows.get(), areas, false, std::nullopt,
+                                               std::nullopt, std::nullopt, resolve(s.row_gap, 0), s.grid_auto_rows.get());
+        out.placed = place_grid(out.items, out.columns, row_axis, s.grid_auto_flow);
+        clamp_to_subgrid(out.items, out.placed, columns ? std::optional<int>(column_count) : std::nullopt,
+            rows ? std::optional<int>(row_count) : std::nullopt);
+        return out;
+    }
+
+    // What a subgrid adds to its items' contributions at its edges in one
+    // axis (§9.3): its margin, border and padding on the outer sides, and
+    // half the difference between its gap and its parent's beside each
+    // inner line.
+    struct SubgridEdges {
+        float start = 0;
+        float end = 0;
+        float half_gap = 0;
+        float gap = 0; // its own
+    };
+
+    static SubgridEdges subgrid_edges(ComputedStyle const& s, bool columns, float parent_gap)
+    {
+        SubgridEdges edges;
+        if (columns) {
+            edges.start = resolve(s.margin_left, 0) + s.border_left.width + resolve(s.padding_left, 0);
+            edges.end = resolve(s.margin_right, 0) + s.border_right.width + resolve(s.padding_right, 0);
+            edges.gap = s.column_gap_normal ? parent_gap : resolve(s.column_gap, 0);
+        } else {
+            edges.start = resolve(s.margin_top, 0) + s.border_top.width + resolve(s.padding_top, 0);
+            edges.end = resolve(s.margin_bottom, 0) + s.border_bottom.width + resolve(s.padding_bottom, 0);
+            edges.gap = s.row_gap_normal ? parent_gap : resolve(s.row_gap, 0);
+        }
+        edges.half_gap = (edges.gap - parent_gap) / 2;
+        return edges;
+    }
+
+    // Moves a contribution from a subgrid's tracks to its parent's,
+    // widened by the subgrid's edges where it touches them.
+    static grid::Contribution lifted(grid::Contribution c, SubgridEdges const& edges, int count, int first)
+    {
+        float const by = (c.start <= 0 ? edges.start : edges.half_gap) + (c.end >= count ? edges.end : edges.half_gap);
+        c.minimum = std::max(0.0f, c.minimum + by);
+        c.min_content = std::max(0.0f, c.min_content + by);
+        c.max_content = std::max(0.0f, c.max_content + by);
+        c.start += first;
+        c.end += first;
+        return c;
+    }
+
+    // §9.3: a subgrid with no item at an edge still asks its edge track
+    // for its margin, border and padding there, as an empty item would.
+    static void add_edge_items(std::vector<grid::Contribution>& out, SubgridEdges const& edges, int count, int first)
+    {
+        grid::Contribution start;
+        start.start = first;
+        start.end = first + 1;
+        start.minimum = start.min_content = start.max_content = std::max(0.0f, edges.start);
+        out.push_back(start);
+        grid::Contribution end;
+        end.start = first + count - 1;
+        end.end = first + count;
+        end.minimum = end.min_content = end.max_content = std::max(0.0f, edges.end);
+        out.push_back(end);
+    }
+
+    // §9.3: a subgrid's items size its parent's columns, nested subgrids'
+    // items too, as contributions to the parent's tracks.
+    std::vector<grid::Contribution> subgrid_column_contributions(GridItem const& subgrid, float parent_gap,
+        LineNames const* names = nullptr) const
+    {
+        SubgridChildren const children = subgrid_children(subgrid, names);
+        int const count = std::max(1, subgrid.area.column_end - subgrid.area.column_start);
+        SubgridEdges const edges = subgrid_edges(*subgrid.style, true, parent_gap);
+        std::vector<grid::Contribution> out;
+        for (GridItem const& kid : children.items) {
+            std::vector<grid::Contribution> own;
+            if (kid.element && subgrids(*kid.style, true)) {
+                LineNames const kid_names = inherited_names(children.columns.lines, children.placed.column_offset,
+                    kid.area.column_start, kid.area.column_end - kid.area.column_start);
+                own = subgrid_column_contributions(kid, edges.gap, &kid_names);
+            }
+            else
+                own.push_back(column_contribution(kid));
+            for (grid::Contribution const& c : own)
+                out.push_back(lifted(c, edges, count, subgrid.area.column_start));
+        }
+        add_edge_items(out, edges, count, subgrid.area.column_start);
+        return out;
+    }
+
+    // §9.3 down the page: a subgrid's items at their widths — the parent's
+    // columns when it subgrids them too, else its own, sized in its
+    // content box — size its parent's rows.
+    std::vector<grid::Contribution> subgrid_row_contributions(GridItem const& subgrid, float subgrid_width,
+        float parent_column_gap, float parent_row_gap, std::vector<float> const& column_sizes,
+        grid::TrackPositions const& column_positions, std::vector<grid::Track> const& column_tracks,
+        int list_depth, LineNames const* column_names = nullptr, LineNames const* row_names = nullptr) const
+    {
+        SubgridChildren children = subgrid_children(subgrid, column_names, row_names);
+        ComputedStyle const& s = *subgrid.style;
+        std::vector<float> widths(children.items.size(), 0.0f);
+        if (subgrids(s, true)) {
+            SubgridEdges const across = subgrid_edges(s, true, parent_column_gap);
+            int const count = std::max(1, subgrid.area.column_end - subgrid.area.column_start);
+            for (std::size_t k = 0; k < children.items.size(); ++k) {
+                grid::Area const& area = children.items[k].area;
+                float width = span_extent(column_sizes, column_positions, column_tracks,
+                    subgrid.area.column_start + area.column_start, subgrid.area.column_start + area.column_end).second;
+                width -= (area.column_start <= 0 ? across.start : across.half_gap)
+                    + (area.column_end >= count ? across.end : across.half_gap);
+                widths[k] = std::max(0.0f, width);
+            }
+        } else {
+            float const inner = std::max(0.0f, subgrid_width - subgrid_edges(s, true, 0).start - subgrid_edges(s, true, 0).end);
+            float const gap = resolve(s.column_gap, inner);
+            std::vector<grid::Track> tracks = implicit_tracks(children.columns, children.placed.columns,
+                children.placed.column_offset, s.grid_auto_columns.get(), inner);
+            grid::SizingInput input;
+            input.tracks = tracks;
+            for (GridItem const& kid : children.items)
+                input.items.push_back(column_contribution(kid));
+            input.available = inner;
+            input.gap = gap;
+            input.stretch = s.justify_content == css::JustifyContent::Normal || s.justify_content == css::JustifyContent::Stretch;
+            std::vector<float> const sizes = grid::size_tracks(input);
+            std::vector<bool> collapsed(sizes.size(), false);
+            grid::TrackPositions const positions
+                = grid::distribute_tracks(sizes, collapsed, gap, inner, distribution_of(s.justify_content));
+            for (std::size_t k = 0; k < children.items.size(); ++k) {
+                grid::Area const& area = children.items[k].area;
+                widths[k] = span_extent(sizes, positions, tracks, area.column_start, area.column_end).second;
+            }
+        }
+        int const count = std::max(1, subgrid.area.row_end - subgrid.area.row_start);
+        SubgridEdges const down = subgrid_edges(s, false, parent_row_gap);
+        std::vector<grid::Contribution> out;
+        for (std::size_t k = 0; k < children.items.size(); ++k) {
+            GridItem& kid = children.items[k];
+            size_grid_item_width(kid, widths[k], s);
+            kid.measured_height = grid_item_height(kid, widths[k], list_depth);
+            out.push_back(lifted(row_contribution(kid, widths[k]), down, count, subgrid.area.row_start));
+        }
+        add_edge_items(out, down, count, subgrid.area.row_start);
+        return out;
+    }
+
+    // The tracks a parent gives a subgrid in one axis: its own tracks over
+    // the subgrid's span, less half the gap difference beside inner lines,
+    // measured from the subgrid's content edge and kept inside its content
+    // box. `area_start` is where the subgrid's margin box starts.
+    static SubgridAxis subgrid_tracks_for(GridItem const& subgrid, bool columns, float area_start, float parent_gap,
+        std::vector<float> const& sizes, grid::TrackPositions const& positions, float content_size)
+    {
+        SubgridEdges const edges = subgrid_edges(*subgrid.style, columns, parent_gap);
+        int const first = columns ? subgrid.area.column_start : subgrid.area.row_start;
+        int const count = std::max(1, (columns ? subgrid.area.column_end : subgrid.area.row_end) - first);
+        float const content_start = area_start + edges.start;
+        SubgridAxis axis;
+        for (int k = 0; k < count; ++k) {
+            auto const t = static_cast<std::size_t>(first + k);
+            float start = t < positions.offsets.size() ? positions.offsets[t] : 0.0f;
+            float end = start + (t < sizes.size() ? sizes[t] : 0.0f);
+            if (k > 0)
+                start += edges.half_gap;
+            if (k < count - 1)
+                end -= edges.half_gap;
+            start = std::clamp(start - content_start, 0.0f, content_size);
+            end = std::clamp(end - content_start, start, content_size);
+            axis.starts.push_back(start);
+            axis.ends.push_back(end);
+        }
+        return axis;
+    }
+
     float layout_grid(dom::Element const& container, ComputedStyle const& style, float content_x,
         float content_y, float content_width, Fragment& fragment, int list_depth,
         std::optional<float> own_height) const
@@ -10036,15 +10335,48 @@ struct Layouter {
                 own_height);
         std::vector<GridItem> items = collect_grid_items(container, style, content_x, content_y, content_width);
         bool const rtl = style.direction == css::Direction::Rtl;
+        // A subgrid's tracks in the axes it subgrids, as its parent gave
+        // them (copied: laying out the items may give their own).
+        std::optional<SubgridAxis> given_columns;
+        std::optional<SubgridAxis> given_rows;
+        if (auto const frame = subgrid_frames.find(&container); frame != subgrid_frames.end()) {
+            if (subgrids(style, true))
+                given_columns = frame->second.columns;
+            if (subgrids(style, false))
+                given_rows = frame->second.rows;
+        }
+        auto const given_count = [](std::optional<SubgridAxis> const& axis) {
+            return axis ? std::optional<int>(static_cast<int>(axis->starts.size())) : std::nullopt;
+        };
         float const column_gap = resolve(style.column_gap, content_width);
         float const row_gap = resolve(style.row_gap, own_height.value_or(0.0f));
         css::GridAreas const* const areas = style.grid_template_areas.get();
-        AxisTracks const columns = explicit_tracks(style.grid_template_columns.get(), areas, true, content_width,
-            std::nullopt, std::nullopt, column_gap, style.grid_auto_columns.get());
-        AxisTracks const rows = explicit_tracks(style.grid_template_rows.get(), areas, false, own_height,
-            own_height ? std::nullopt : px_of(style.max_height), own_height ? std::nullopt : px_of(style.min_height),
-            row_gap, style.grid_auto_rows.get());
-        grid::PlacedGrid const placed = place_grid(items, columns, rows, style.grid_auto_flow);
+        AxisTracks const columns = given_columns
+            ? subgrid_axis(style.grid_template_columns.get(), *given_count(given_columns), &given_columns->names)
+            : explicit_tracks(style.grid_template_columns.get(), areas, true, content_width, std::nullopt,
+                  std::nullopt, column_gap, style.grid_auto_columns.get());
+        AxisTracks const rows = given_rows
+            ? subgrid_axis(style.grid_template_rows.get(), *given_count(given_rows), &given_rows->names)
+            : explicit_tracks(style.grid_template_rows.get(), areas, false, own_height,
+                  own_height ? std::nullopt : px_of(style.max_height),
+                  own_height ? std::nullopt : px_of(style.min_height), row_gap, style.grid_auto_rows.get());
+        grid::PlacedGrid placed = place_grid(items, columns, rows, style.grid_auto_flow);
+        if (given_columns || given_rows)
+            clamp_to_subgrid(items, placed, given_count(given_columns), given_count(given_rows));
+        // The tracks a parent gave: their sizes, and their offsets from the
+        // content edge.
+        auto const given_sizes = [](SubgridAxis const& axis) {
+            std::vector<float> sizes;
+            for (std::size_t k = 0; k < axis.starts.size(); ++k)
+                sizes.push_back(std::max(0.0f, axis.ends[k] - axis.starts[k]));
+            return sizes;
+        };
+        auto const given_positions = [](SubgridAxis const& axis) {
+            grid::TrackPositions positions;
+            positions.offsets = axis.starts;
+            positions.extent = axis.ends.empty() ? 0.0f : axis.ends.back();
+            return positions;
+        };
 
         std::vector<grid::Track> column_tracks = implicit_tracks(columns, placed.columns, placed.column_offset,
             style.grid_auto_columns.get(), content_width);
@@ -10064,6 +10396,16 @@ struct Layouter {
         // intrinsic widths); its columns are still sized with the items.
         for (std::size_t i = 0; i < items.size(); ++i)
             column_input.items.push_back(column_contribution(items[i], row_rooms[i]));
+        // A subgrid asks nothing of the columns itself; its items do (§9.3).
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!items[i].element || !subgrids(*items[i].style, true))
+                continue;
+            column_input.items[i] = emptied(column_input.items[i]);
+            LineNames const names = inherited_names(columns.lines, placed.column_offset, items[i].area.column_start,
+                items[i].area.column_end - items[i].area.column_start);
+            for (grid::Contribution const& c : subgrid_column_contributions(items[i], column_gap, &names))
+                column_input.items.push_back(c);
+        }
         column_input.available = content_width;
         column_input.gap = column_gap;
         column_input.stretch = style.justify_content == css::JustifyContent::Normal
@@ -10078,9 +10420,14 @@ struct Layouter {
         // widths, and the baselines the rows share — once, and again when
         // the rows' sizes change what an item asks of the columns.
         auto const columns_pass = [&] {
-        column_sizes = grid::size_tracks(column_input);
-        column_positions = grid::distribute_tracks(column_sizes, column_collapsed,
-            column_gap, content_width, distribution_of(style.justify_content));
+        if (given_columns) {
+            column_sizes = given_sizes(*given_columns);
+            column_positions = given_positions(*given_columns);
+        } else {
+            column_sizes = grid::size_tracks(column_input);
+            column_positions = grid::distribute_tracks(column_sizes, column_collapsed,
+                column_gap, content_width, distribution_of(style.justify_content));
+        }
         for (std::size_t i = 0; i < items.size(); ++i) {
             GridItem& item = items[i];
             auto const [x, width]
@@ -10090,6 +10437,13 @@ struct Layouter {
                 // its width from that height, where it is known.
                 MeasuringHeight const area(measuring_height, row_rooms[i]);
                 size_grid_item_width(item, width, style);
+            }
+            if (item.element && subgrids(*item.style, true)) {
+                // Given before the subgrid is measured, so it measures in them.
+                SubgridAxis& given = subgrid_frames[item.element].columns.emplace(subgrid_tracks_for(item, true,
+                    x + item.x_offset, column_gap, column_sizes, column_positions, std::max(0.0f, item.content_width)));
+                given.names = inherited_names(columns.lines, placed.column_offset, item.area.column_start,
+                    item.area.column_end - item.area.column_start);
             }
             item.measured_height = grid_item_height(item, width, list_depth);
             item.baseline_shift = 0;
@@ -10147,6 +10501,12 @@ struct Layouter {
         };
         auto const size_rows = [&](std::optional<float> height, bool as_empty = false) {
             RowPass pass;
+            if (given_rows) {
+                pass.tracks = rows.tracks;
+                pass.sizes = given_sizes(*given_rows);
+                pass.positions = given_positions(*given_rows);
+                return pass;
+            }
             pass.gap = resolve(style.row_gap, height.value_or(0.0f));
             AxisTracks const axis = explicit_tracks(style.grid_template_rows.get(), areas, false, height,
                 height ? std::nullopt : px_of(style.max_height), height ? std::nullopt : px_of(style.min_height),
@@ -10158,6 +10518,18 @@ struct Layouter {
             for (std::size_t i = 0; i < items.size(); ++i)
                 input.items.push_back(as_empty ? emptied(row_contribution(items[i], widths[i]))
                                                : row_contribution(items[i], widths[i]));
+            for (std::size_t i = 0; i < items.size() && !as_empty; ++i) {
+                if (!items[i].element || !subgrids(*items[i].style, false))
+                    continue;
+                input.items[i] = emptied(input.items[i]);
+                LineNames const column_names = inherited_names(columns.lines, placed.column_offset,
+                    items[i].area.column_start, items[i].area.column_end - items[i].area.column_start);
+                LineNames const row_names = inherited_names(rows.lines, placed.row_offset, items[i].area.row_start,
+                    items[i].area.row_end - items[i].area.row_start);
+                for (grid::Contribution const& c : subgrid_row_contributions(items[i], widths[i], column_gap, pass.gap,
+                         column_sizes, column_positions, column_tracks, list_depth, &column_names, &row_names))
+                    input.items.push_back(c);
+            }
             input.available = height;
             input.gap = pass.gap;
             input.stretch = style.align_content == css::AlignContent::Stretch;
@@ -10249,8 +10621,20 @@ struct Layouter {
             auto const [y, height]
                 = span_extent(row_pass.sizes, row_pass.positions, row_pass.tracks, item.area.row_start, item.area.row_end);
             float const left = rtl ? content_width - x - width : x;
+            bool const subgrid = item.element && (subgrids(*item.style, true) || subgrids(*item.style, false));
+            if (subgrid && subgrids(*item.style, false)) {
+                ComputedStyle const& s = *item.style;
+                float const inner_height = std::max(0.0f, height - subgrid_edges(s, false, 0).start
+                        - subgrid_edges(s, false, 0).end);
+                SubgridAxis& given = subgrid_frames[item.element].rows.emplace(subgrid_tracks_for(item, false, y,
+                    row_pass.gap, row_pass.sizes, row_pass.positions, inner_height));
+                given.names = inherited_names(rows.lines, placed.row_offset, item.area.row_start,
+                    item.area.row_end - item.area.row_start);
+            }
             place_grid_item(item, content_x + left, content_y + y, width, height, style, list_depth, fragment,
                 automatic_minimum_height(item, row_pass.tracks));
+            if (subgrid)
+                subgrid_frames.erase(item.element);
         }
         // An absolutely positioned child this container contains is laid
         // out in the area its placement named, not in the padding box.
@@ -10568,8 +10952,38 @@ struct Layouter {
         sizing.tracks = lanes.tracks;
         sizing.available = lane_size;
         sizing.gap = lanes.gap;
-        for (std::size_t i = 0; i < items.size(); ++i)
-            add_lane_contributions(sizing.items, contributions[i], lanes.items[i], count, &lanes.tracks);
+        // css-grid-3 §3.4.1: a subgrid of the lanes asks nothing itself;
+        // its items ask it of the lanes they would span, wherever the
+        // subgrid could land.
+        auto const lane_subgrid = [&](GridItem const& item) {
+            return item.element && subgrids(*item.style, !rows);
+        };
+        auto const in_lanes = [&](GridItem item, int start, int span) {
+            (rows ? item.area.row_start : item.area.column_start) = start;
+            (rows ? item.area.row_end : item.area.column_end) = start + span;
+            return item;
+        };
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!lane_subgrid(items[i])) {
+                add_lane_contributions(sizing.items, contributions[i], lanes.items[i], count, &lanes.tracks);
+                continue;
+            }
+            int const span = std::clamp(lanes.items[i].span, 1, std::max(1, count));
+            GridItem const at_zero = in_lanes(items[i], 0, span);
+            std::vector<grid::Contribution> const own = rows
+                ? subgrid_row_contributions(at_zero, outer_width(items[i], content_width), 0, lanes.gap, {}, {}, {},
+                      list_depth)
+                : subgrid_column_contributions(at_zero, lanes.gap);
+            for (int s = 0; s + span <= count; ++s) {
+                if (lanes.items[i].start && *lanes.items[i].start != s)
+                    continue;
+                for (grid::Contribution c : own) {
+                    c.start += s;
+                    c.end += s;
+                    sizing.items.push_back(c);
+                }
+            }
+        }
         if (rows) {
             sizing.stretch = style.align_content == css::AlignContent::Stretch;
         } else {
@@ -10601,7 +11015,14 @@ struct Layouter {
             if (rows)
                 return outer_width(item, content_width);
             size_grid_item_width(item, area, style);
+            if (lane_subgrid(item)) {
+                float const x = span_extent(sizes, positions, lanes.tracks, start, end).first;
+                subgrid_frames[item.element].columns = subgrid_tracks_for(in_lanes(item, start, end - start), true,
+                    x + item.x_offset, lanes.gap, sizes, positions, std::max(0.0f, item.content_width));
+            }
             item.measured_height = grid_item_height(item, area, list_depth);
+            if (lane_subgrid(item))
+                subgrid_frames.erase(item.element);
             item.baseline_shift = 0;
             return row_contribution(item, area).min_content;
         };
@@ -10693,8 +11114,15 @@ struct Layouter {
                         item.x_offset = flipped ? room - outer : 0.0f;
                 }
                 item.area = { at.start, end, 0, 1 };
+                if (lane_subgrid(item)) {
+                    SubgridEdges const edges = subgrid_edges(*item.style, false, 0);
+                    subgrid_frames[item.element].rows = subgrid_tracks_for(item, false, lane_at, lanes.gap, sizes,
+                        positions, std::max(0.0f, lane_extent - edges.start - edges.end));
+                }
                 place_grid_item(item, content_x + along, content_y + lane_at, content_width, lane_extent, style,
                     list_depth, fragment);
+                if (lane_subgrid(item))
+                    subgrid_frames.erase(item.element);
             } else {
                 if (std::abs(area_sizes[i] - lane_extent) > 0.01f || !item.element) {
                     size_grid_item_width(item, lane_extent, style);
@@ -10706,8 +11134,14 @@ struct Layouter {
                 float const down = low_edge(at.position, room);
                 float const left = rtl ? content_width - lane_at - lane_extent : lane_at;
                 item.area = { 0, 1, at.start, end };
+                if (lane_subgrid(item)) {
+                    subgrid_frames[item.element].columns = subgrid_tracks_for(item, true, lane_at + item.x_offset,
+                        lanes.gap, sizes, positions, std::max(0.0f, item.content_width));
+                }
                 place_grid_item(item, content_x + left, content_y + down, lane_extent, room, style, list_depth,
                     fragment, std::nullopt, true, fill_reverse);
+                if (lane_subgrid(item))
+                    subgrid_frames.erase(item.element);
             }
         }
         // §8: an absolutely positioned child this container contains takes
@@ -10857,8 +11291,17 @@ struct Layouter {
         float const row_gap = resolve(style.row_gap, 0);
         grid::SizingInput input;
         input.tracks = column_tracks;
-        for (GridItem const& item : items)
+        for (GridItem const& item : items) {
+            if (item.element && subgrids(*item.style, true)) {
+                input.items.push_back(emptied(column_contribution(item)));
+                LineNames const names = inherited_names(columns.lines, placed.column_offset, item.area.column_start,
+                    item.area.column_end - item.area.column_start);
+                for (grid::Contribution const& c : subgrid_column_contributions(item, column_gap, &names))
+                    input.items.push_back(c);
+                continue;
+            }
             input.items.push_back(column_contribution(item, fixed_row_room(item, fixed_rows, row_gap)));
+        }
         input.gap = column_gap;
         input.stretch = false;
         auto const total = [&](grid::Constraint constraint) {
@@ -11513,6 +11956,8 @@ struct Layouter {
     // Where the intrinsic widths of spanners go while a multi-column
     // container measures its columns' content.
     mutable Intrinsic* spanner_sink = nullptr;
+    // The tracks a parent grid gives each subgrid it is laying out.
+    mutable std::map<dom::Element const*, SubgridFrame> subgrid_frames = {};
 };
 
 // ---- HTML §15.6: frames and framesets

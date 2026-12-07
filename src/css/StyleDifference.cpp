@@ -168,7 +168,9 @@ bool same(GridTrackList const& a, GridTrackList const& b)
     return same(a.tracks, b.tracks) && same(a.trailing_names, b.trailing_names) && a.auto_repeat == b.auto_repeat
         && a.auto_repeat_at == b.auto_repeat_at && same(a.auto_repeat_leading_names, b.auto_repeat_leading_names)
         && same(a.auto_repeat_tracks, b.auto_repeat_tracks)
-        && same(a.auto_repeat_trailing_names, b.auto_repeat_trailing_names);
+        && same(a.auto_repeat_trailing_names, b.auto_repeat_trailing_names) && a.subgrid == b.subgrid
+        && same(a.subgrid_names, b.subgrid_names) && a.subgrid_fill_at == b.subgrid_fill_at
+        && same(a.subgrid_fill_names, b.subgrid_fill_names);
 }
 
 bool same(GridAreas::Area const& a, GridAreas::Area const& b)

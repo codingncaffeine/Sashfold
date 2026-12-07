@@ -600,6 +600,24 @@ std::string track_list_text(std::shared_ptr<css::GridTrackList const> const& lis
     if (!list || list->empty())
         return "none";
     std::string out;
+    if (list->subgrid) {
+        // An empty list of names is written out too: it holds a line's place.
+        auto const names_text = [](std::vector<std::string> const& names) {
+            return names.empty() ? std::string("[]") : line_names_text(names);
+        };
+        out = "subgrid";
+        for (std::size_t i = 0; i <= list->subgrid_names.size(); ++i) {
+            if (!list->subgrid_fill_names.empty() && list->subgrid_fill_at == i) {
+                out += " repeat(auto-fill,";
+                for (std::vector<std::string> const& names : list->subgrid_fill_names)
+                    out += " " + names_text(names);
+                out += ")";
+            }
+            if (i < list->subgrid_names.size())
+                out += " " + names_text(list->subgrid_names[i]);
+        }
+        return out;
+    }
     auto const add = [&](std::string const& part) {
         if (part.empty())
             return;
