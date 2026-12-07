@@ -11,6 +11,10 @@
 #include "js/Strings.h"
 
 #include <algorithm>
+#include <unordered_map>
+#include <memory>
+#include <cstdio>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -1268,34 +1272,146 @@ void install_reflect(Interpreter& in)
 
 // ------------------------------------------------------------ console
 
+// The Console Standard's namespace (console.spec.whatwg.org): every line goes
+// to the shell's listener at its level, indented two spaces for each group
+// it is inside. The counters, timers and groups are this realm's own.
+struct ConsoleState {
+    std::unordered_map<std::string, std::uint64_t> counts;
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point> timers;
+    std::size_t depth = 0;
+};
+
+// The arguments from `from` on, each its ToString — or its description, for
+// what cannot say one — separated by spaces.
+std::string console_message(Interpreter& interp, Args args, std::size_t from = 0)
+{
+    std::string message;
+    for (std::size_t i = from; i < args.size(); ++i) {
+        if (i > from)
+            message += ' ';
+        if (args[i].is_object() && !args[i].as_object()->is_error()) {
+            std::optional<JsString*> const text = interp.to_string(args[i]);
+            if (!text) {
+                interp.clear_exception();
+                message += interp.describe(args[i]);
+            } else {
+                message += (*text)->to_utf8();
+            }
+        } else {
+            message += interp.describe(args[i]);
+        }
+    }
+    return message;
+}
+
 void install_console(Interpreter& in)
 {
     Heap::NoCollect const guard(in.heap());
     Object* console = in.new_object();
     in.global()->put(in.key("console"), Value::object(console), builtin_attributes);
-    for (std::string_view level : { "log", "info", "warn", "error", "debug", "trace" }) {
-        define_method(in, *console, level, 0, [level](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
-            // Every argument's ToString, space-separated, handed to the
-            // shell's listener; a page that logs an object sees its
-            // description rather than a throw.
-            std::string message;
-            for (std::size_t i = 0; i < args.size(); ++i) {
-                if (i > 0)
-                    message += ' ';
-                if (args[i].is_object() && !args[i].as_object()->is_error()) {
-                    std::optional<JsString*> const text = interp.to_string(args[i]);
-                    if (!text) {
-                        interp.clear_exception();
-                        message += interp.describe(args[i]);
-                    } else {
-                        message += (*text)->to_utf8();
-                    }
-                } else {
-                    message += interp.describe(args[i]);
-                }
+    auto const state = std::make_shared<ConsoleState>();
+    auto const say = [state](Interpreter& interp, std::string_view level, std::string const& message) {
+        if (interp.on_console)
+            interp.on_console(level, std::string(state->depth * 2, ' ') + message);
+    };
+    // A label is its argument's ToString, "default" when none is given.
+    auto const label_of = [](Interpreter& interp, Args args) -> std::optional<std::string> {
+        if (args.empty() || args[0].is_undefined())
+            return std::string("default");
+        std::optional<JsString*> const text = interp.to_string(args[0]);
+        if (!text)
+            return std::nullopt;
+        return (*text)->to_utf8();
+    };
+    // Logger(level, data). table, dir and dirxml print what they are given
+    // as log does, which the standard allows where the data is not drawn.
+    for (std::string_view level : { "log", "info", "warn", "error", "debug", "trace", "table", "dir", "dirxml" }) {
+        std::string_view const said = level == "table" || level == "dir" || level == "dirxml" ? "log" : level;
+        define_method(in, *console, level, 0, [said, say](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+            say(interp, said, console_message(interp, args));
+            return Value::undefined();
+        });
+    }
+    // assert(condition, ...data): nothing when it holds; otherwise an error
+    // line, "Assertion failed" ahead of the data.
+    define_method(in, *console, "assert", 0, [say](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        if (!args.empty() && Interpreter::to_boolean(args[0]))
+            return Value::undefined();
+        std::string const data = console_message(interp, args, 1);
+        say(interp, "error", data.empty() ? std::string("Assertion failed") : "Assertion failed: " + data);
+        return Value::undefined();
+    });
+    define_method(in, *console, "count", 0, [state, say, label_of](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        std::optional<std::string> const label = label_of(interp, args);
+        if (!label)
+            return std::nullopt;
+        say(interp, "info", *label + ": " + std::to_string(++state->counts[*label]));
+        return Value::undefined();
+    });
+    define_method(in, *console, "countReset", 0, [state, say, label_of](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        std::optional<std::string> const label = label_of(interp, args);
+        if (!label)
+            return std::nullopt;
+        if (auto const it = state->counts.find(*label); it != state->counts.end())
+            it->second = 0;
+        else
+            say(interp, "warn", "Count for '" + *label + "' does not exist");
+        return Value::undefined();
+    });
+    // group / groupCollapsed: the label, if any, then everything after it
+    // indented until groupEnd. A shell without a folded view shows both open.
+    for (std::string_view name : { "group", "groupCollapsed" }) {
+        define_method(in, *console, name, 0, [state, say](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+            std::string const label = console_message(interp, args);
+            if (!label.empty())
+                say(interp, "log", label);
+            ++state->depth;
+            return Value::undefined();
+        });
+    }
+    define_method(in, *console, "groupEnd", 0, [state](Interpreter&, Value const&, Args) -> std::optional<Value> {
+        if (state->depth > 0)
+            --state->depth;
+        return Value::undefined();
+    });
+    define_method(in, *console, "clear", 0, [state](Interpreter&, Value const&, Args) -> std::optional<Value> {
+        state->depth = 0;
+        return Value::undefined();
+    });
+    // time / timeLog / timeEnd: milliseconds since the label's time(), the
+    // timer kept until timeEnd; a label already timing, or not timing, is a
+    // warning.
+    define_method(in, *console, "time", 0, [state, say, label_of](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        std::optional<std::string> const label = label_of(interp, args);
+        if (!label)
+            return std::nullopt;
+        if (!state->timers.try_emplace(*label, std::chrono::steady_clock::now()).second)
+            say(interp, "warn", "Timer '" + *label + "' already exists");
+        return Value::undefined();
+    });
+    for (std::string_view name : { "timeLog", "timeEnd" }) {
+        bool const ends = name == "timeEnd";
+        define_method(in, *console, name, 0, [state, say, label_of, ends](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+            std::optional<std::string> const label = label_of(interp, args);
+            if (!label)
+                return std::nullopt;
+            auto const it = state->timers.find(*label);
+            if (it == state->timers.end()) {
+                say(interp, "warn", "Timer '" + *label + "' does not exist");
+                return Value::undefined();
             }
-            if (interp.on_console)
-                interp.on_console(level, message);
+            double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - it->second).count();
+            char elapsed[32];
+            std::snprintf(elapsed, sizeof elapsed, "%.3f ms", ms);
+            std::string message = *label + ": " + elapsed;
+            if (!ends) {
+                std::string const data = console_message(interp, args, 1);
+                if (!data.empty())
+                    message += " " + data;
+            } else {
+                state->timers.erase(it);
+            }
+            say(interp, ends ? "info" : "log", message);
             return Value::undefined();
         });
     }
