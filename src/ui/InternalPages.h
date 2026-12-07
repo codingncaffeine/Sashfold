@@ -50,8 +50,13 @@ std::string new_tab_page(NewTabPage const& page);
 // A load that failed before any document arrived.
 std::string error_page(std::string_view heading, std::string_view detail, std::string_view url);
 
-// Certificate validation failed: scary, specific, and final — no override.
-std::string certificate_error_page(std::string_view host, std::string_view url);
+// Certificate validation failed: what failed, in words, from the
+// validator's reason; and under Advanced, the way on to the site anyway when
+// `proceed` (an address the shell honors from this page alone) is given,
+// or why there is none (`no_proceed`: the site's HSTS, a revoked
+// certificate), as Chrome and Firefox offer and refuse it.
+std::string certificate_error_page(std::string_view host, std::string_view url, std::string_view reason = {},
+    std::string_view proceed = {}, std::string_view no_proceed = {});
 
 // A navigation one of the session's blocklists refused: which list, which
 // rule, and where the lists live. A site named as nefarious gets no way

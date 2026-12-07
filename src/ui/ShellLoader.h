@@ -16,6 +16,7 @@
 #include "ui/Browser.h"
 
 #include <atomic>
+#include <ctime>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -46,6 +47,10 @@ public:
     std::shared_ptr<net::FetchTicket> load_ahead(net::Url const& url, std::string const& referrer,
         bool bypass_cache, std::string_view container = {}, std::shared_ptr<net::BodyTap> tap = nullptr) override;
     bool ahead_pending(net::Url const& url, net::ResourceKind kind, std::string_view container = {}) override;
+    bool requires_https(std::string_view host) const override
+    {
+        return m_transport_security.known(host, static_cast<std::int64_t>(std::time(nullptr)));
+    }
     void preconnect(net::Url const& url, net::Url const& first_party, bool name_only, std::string_view container = {}) override;
     net::FetchResult submit(net::Url const& url, std::string const& referrer, PostedForm const& form,
         std::string_view container = {}) override;

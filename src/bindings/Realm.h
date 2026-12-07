@@ -681,6 +681,12 @@ public:
     // canceled it (then false). keyboard_activates says which key activates
     // what (key as KeyInit::key names it, "Enter" or " ").
     bool keyboard_click(dom::Element& element, KeyInit const& keys);
+    // A pointer's click that the page let through, at `target`: when the
+    // nearest element with an activation behavior is a details' summary
+    // (HTML §4.11.1), its details opens or closes, as keyboard and script
+    // clicks already do. False, doing nothing, for any other — a link or a
+    // control nearer the target takes the click, and the host acts on it.
+    bool activate_summary_at(dom::Element& target);
     // The focused element of the page and its frames, as the realm knows it
     // (the host's, through HostHooks::focused, where it keeps one): an
     // element of this realm's document or of a frame's; null when the

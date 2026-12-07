@@ -13,9 +13,14 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sashfold::tls {
+
+// The reason a revoked certificate is refused with: the one refusal no
+// exception the reader made may pass.
+inline constexpr std::string_view revoked_reason = "the certificate has been revoked";
 
 struct Verdict {
     bool trusted = false;

@@ -163,6 +163,10 @@ std::string format_counter(int value, ListStyleType style)
         return "◦";
     case ListStyleType::Square:
         return "▪";
+    case ListStyleType::DisclosureClosed:
+        return "\u25B8"; // ▸
+    case ListStyleType::DisclosureOpen:
+        return "\u25BE"; // ▾
     case ListStyleType::Decimal:
         return decimal(value);
     case ListStyleType::DecimalLeadingZero:

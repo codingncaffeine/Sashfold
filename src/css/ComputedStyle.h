@@ -72,7 +72,19 @@ enum class ListStyleType : std::uint8_t {
     Armenian,
     Georgian,
     None,
+    // css-counter-styles-3 §6.1.4: the marker of a details' summary, closed
+    // and open.
+    DisclosureClosed,
+    DisclosureOpen,
 };
+
+// A summary's disclosure triangle is a control's state drawn as a marker, not
+// text: it takes no part in the summary's accessible name, as in every engine
+// (HTML-AAM: a summary's name comes from its contents).
+constexpr bool is_disclosure_marker(ListStyleType type)
+{
+    return type == ListStyleType::DisclosureClosed || type == ListStyleType::DisclosureOpen;
+}
 
 // Where a list item's marker sits (CSS 2.1 §12.5.1): outside the principal
 // box, hanging in the margin, or inside it as the first thing on the item's

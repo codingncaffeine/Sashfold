@@ -1524,6 +1524,67 @@ int main(int argc, char** argv)
         CHECK(!has(U"7.")); // the item after value=20 is not 7
     }
 
+    // --- A closed details shows its summary; the rest is laid out, not shown ---
+    {
+        text::FontManager::instance().set_system_fonts(false);
+        // HTML §15.3.11: the details-content slot of a closed details is
+        // content-visibility: hidden, so what it holds has boxes scripts can
+        // measure (below the summary, at the details' width) but none that
+        // paint, and the details is only as tall as its summary. Open and
+        // laid out as a flex column, the summary keeps its marker.
+        Page const page = lay_out(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0; font-family: "Sashfold Mono"; font-size: 16px; line-height: 20px }
+  #inner { width: 100px; height: 100px }
+  #flex { display: flex; flex-direction: column }
+</style></head><body>
+  <details id="closed"><summary>sum</summary><div id="inner"></div>hidden words</details>
+  <details id="flex" open><summary>open</summary>shown</details>
+</body></html>)HTML", 400);
+        std::function<layout::Fragment const*(layout::Fragment const&, std::string_view, bool)> find_box
+            = [&](layout::Fragment const& f, std::string_view id, bool skipped) -> layout::Fragment const* {
+            if (f.element) {
+                dom::Attr const* attribute = f.element->find_attribute("id");
+                if (attribute && attribute->value == id && f.style)
+                    return &f;
+            }
+            for (layout::Fragment const& child : f.children) {
+                if (layout::Fragment const* found = find_box(child, id, skipped))
+                    return found;
+            }
+            if (skipped) {
+                for (layout::Fragment const& child : f.skipped) {
+                    if (layout::Fragment const* found = find_box(child, id, skipped))
+                        return found;
+                }
+            }
+            return nullptr;
+        };
+        layout::Fragment const* closed = find_box(page.result.root, "closed", false);
+        CHECK(closed != nullptr);
+        CHECK(find_box(page.result.root, "inner", false) == nullptr); // nothing painted
+        layout::Fragment const* inner = find_box(page.result.root, "inner", true);
+        CHECK(inner != nullptr);
+        if (closed && inner) {
+            CHECK_EQ(closed->height, 20.0f); // the summary's line alone
+            CHECK_EQ(inner->y, closed->y + 20.0f); // measured below the summary
+            CHECK_EQ(inner->width, 100.0f);
+            CHECK_EQ(inner->height, 100.0f);
+        }
+        std::vector<layout::TextRun const*> runs;
+        collect(page.result.root, runs);
+        auto const has = [&](std::u32string_view text) {
+            for (layout::TextRun const* const candidate : runs) {
+                if (candidate->text.find(text) != std::u32string::npos)
+                    return true;
+            }
+            return false;
+        };
+        CHECK(!has(U"hidden")); // the closed details' text paints nowhere
+        CHECK(has(U"▸")); // the closed summary's marker
+        CHECK(has(U"▾")); // the open flex item's marker
+        CHECK(has(U"shown"));
+    }
+
     // --- A justified line fills the width it was given -------------------------
     {
         text::FontManager::instance().set_system_fonts(false);

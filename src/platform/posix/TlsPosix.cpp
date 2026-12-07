@@ -1,5 +1,6 @@
 #include "platform/Tls.h"
 
+#include "crypto/Sha2.h"
 #include "crypto/X25519.h"
 #include "net/tls/TrustStore.h"
 #include "net/tls/Tls13.h"
@@ -146,6 +147,18 @@ tls::HttpFetch revocation_fetcher(std::int64_t now)
         cache.set_directory(revocation_directory());
         return cache.get(url, now);
     };
+}
+
+// A certificate's SHA-256, lower-case hex: what an exception names.
+std::string certificate_fingerprint(tls::Certificate const& certificate)
+{
+    crypto::Sha256::Digest const digest = crypto::Sha256::hash(certificate.der);
+    std::string hex;
+    for (std::uint8_t const byte : digest) {
+        hex += "0123456789abcdef"[byte >> 4];
+        hex += "0123456789abcdef"[byte & 15];
+    }
+    return hex;
 }
 
 // The issuers' certificates a chain's caIssuers URLs serve, fetched through
@@ -344,7 +357,14 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
         std::int64_t const now = static_cast<std::int64_t>(std::time(nullptr));
         tls::Verdict const verdict = tls::validate_chain(chain, host_copy, now, store, revocation_fetcher(now), issuer_fetcher(now));
         if (!verdict.trusted) {
+            // The certificate the reader chose to go on to anyway, from this
+            // host: taken, unless it has since been revoked.
+            std::string const fingerprint = chain.empty() ? std::string() : certificate_fingerprint(chain[0]);
+            if (!fingerprint.empty() && verdict.reason != tls::revoked_reason && has_certificate_exception(host_copy, fingerprint))
+                return true;
             reason = "certificate validation failed: " + verdict.reason;
+            if (!fingerprint.empty())
+                reason += " [sha256 " + fingerprint + "]";
             return false;
         }
         return true;

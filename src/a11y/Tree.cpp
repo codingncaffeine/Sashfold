@@ -445,7 +445,8 @@ struct Builder {
     void marker(Element const& element, NodeId parent)
     {
         css::ComputedStyle const* computed = style(element);
-        if (!computed || computed->display != css::Display::ListItem || computed->list_style_type == css::ListStyleType::None)
+        if (!computed || computed->display != css::Display::ListItem || computed->list_style_type == css::ListStyleType::None
+            || css::is_disclosure_marker(computed->list_style_type))
             return;
         css::ListStyleType const type = computed->list_style_type;
         std::string text = css::format_counter(computed->list_item_value, type);

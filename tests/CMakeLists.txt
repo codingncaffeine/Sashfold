@@ -760,6 +760,11 @@ add_executable(test_validate test_validate.cpp)
 target_link_libraries(test_validate PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_validate COMMAND test_validate ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
 
+# The certificate warning page and the exceptions made from it.
+add_executable(test_certificate_warning test_certificate_warning.cpp)
+target_link_libraries(test_certificate_warning PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME test_certificate_warning COMMAND test_certificate_warning)
+
 # A whole TLS 1.3 handshake against the openssl command's own server on the
 # loopback interface, when the configure step finds an openssl: a development
 # tool, never linked, and the test SKIPs its live half without one. The

@@ -269,7 +269,7 @@ Verdict validate_chain(std::vector<Certificate> const& chain, std::string const&
             if (std::optional<Crl> const crl = parse_crl(bytes); crl && crl->covers_leaf(point)) {
                 bool const signed_ok = issuer && verify_signature(issuer->public_key, crl->signature_algorithm, crl->tbs(), crl->signature);
                 if (signed_ok && crl->revokes(leaf.serial))
-                    return { false, "the certificate has been revoked" };
+                    return { false, std::string(revoked_reason) };
             }
         }
     }

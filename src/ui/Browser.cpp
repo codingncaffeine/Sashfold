@@ -32,6 +32,8 @@
 #include "platform/CaretBlink.h"
 #include "platform/Clipboard.h"
 #include "platform/MemoryWatch.h"
+#include "platform/Random.h"
+#include "platform/Tls.h"
 #include "platform/ScriptThread.h"
 #include "storage/IndexedDb.h"
 #include "text/Face.h"
@@ -65,6 +67,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <array>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -6505,13 +6508,48 @@ struct Browser::Impl {
         entry.content_type = "text/html";
     }
 
-    static void fail_entry(HistoryEntry& entry, net::Url const& url, std::string const& error)
+    void fail_entry(HistoryEntry& entry, net::Url const& url, std::string const& error)
     {
         entry.internal = true;
         entry.error = error;
         std::string const host = host_of(url);
         if (error.find("certificate validation failed") != std::string::npos) {
-            set_document(entry, certificate_error_page(host, url.serialize()));
+            // "certificate validation failed: <reason> [sha256 <hex>]", the
+            // fingerprint where the validator is ours (TlsPosix).
+            std::size_t const after = error.rfind("certificate validation failed");
+            std::string reason = error.substr(after + 29);
+            if (reason.starts_with(": "))
+                reason.erase(0, 2);
+            std::string fingerprint;
+            if (std::size_t const mark = reason.find(" [sha256 "); mark != std::string::npos) {
+                std::size_t const end = reason.find(']', mark);
+                fingerprint = reason.substr(mark + 9, end == std::string::npos ? std::string::npos : end - mark - 9);
+                reason.erase(mark);
+            }
+            // The way on, unless the site asked to be reached securely only
+            // (HSTS: neither Chrome nor Firefox lets it be passed) or the
+            // certificate is revoked.
+            std::string proceed;
+            std::string no_proceed;
+            if (reason.find("revoked") != std::string::npos) {
+                no_proceed = "A revoked certificate cannot be passed.";
+            } else if (loader.requires_https(host)) {
+                no_proceed = host + " normally uses encryption to protect your information and has asked browsers to "
+                                    "connect to it securely only, so you cannot go on to it now.";
+            } else if (!fingerprint.empty()) {
+                std::array<std::uint8_t, 16> secret {};
+                platform::fill_random(secret);
+                std::string token;
+                for (std::uint8_t const byte : secret) {
+                    token += "0123456789abcdef"[byte >> 4];
+                    token += "0123456789abcdef"[byte & 15];
+                }
+                entry.certificate_token = token;
+                entry.certificate_host = host;
+                entry.certificate_sha256 = fingerprint;
+                proceed = "about:certificate?proceed=" + token;
+            }
+            set_document(entry, certificate_error_page(host, url.serialize(), reason, proceed, no_proceed));
             entry.error = "Certificate validation failed for " + host;
         } else if (error.starts_with("kept off by ") || error.starts_with("blocked by ")) {
             // The loader's blocklists refused the navigation: "<why> <list>: <rule>".
@@ -6730,6 +6768,22 @@ struct Browser::Impl {
                     tab.status = saved.error.empty() ? "Downloaded " + saved.file_name + " (" + std::to_string(bytes.size()) + " bytes)"
                                                      : "Download failed: " + saved.error;
                 }
+            }
+            dirty = true;
+            return true;
+        }
+        // The certificate warning's "Proceed": honored only while the tab
+        // shows that warning, by the random token its own link carries — a
+        // page that names the address cannot know it. The exception is made
+        // for that host and that certificate, and the site is loaded again in
+        // the warning's place; any other use of the address is let go.
+        if (load.url.scheme == "about" && load.url.serialize_path() == "certificate") {
+            HistoryEntry const* const shown = tab.current();
+            std::string const asked = load.url.query && load.url.query->starts_with("proceed=") ? load.url.query->substr(8) : std::string();
+            if (shown && shown->internal && !shown->certificate_token.empty() && asked == shown->certificate_token) {
+                platform::add_certificate_exception(shown->certificate_host, shown->certificate_sha256);
+                net::Url const site = shown->url;
+                queue(load.tab, site, Mode::Replace);
             }
             dirty = true;
             return true;
@@ -10612,6 +10666,12 @@ struct Browser::Impl {
         }
         if (button != 1 || !release.proceed || !tab->document || !same_document)
             return;
+        // A details' summary: it opens or closes, and nothing else is done.
+        if (!pre && release.click_target && realm_alive(*tab, realm) && realm->activate_summary_at(*release.click_target)) {
+            ensure_fresh(*tab);
+            dirty = true;
+            return;
+        }
         update_hover(mouse_x, mouse_y); // the page may have changed under the pointer
         if (pre) {
             finish_pre_activation(*tab, *pre);
@@ -16550,10 +16610,20 @@ struct Browser::Impl {
             c.address.width - 2 * t.border_width, c.address.height - 2 * t.border_width };
         int text_left = inner.x + t.padding + 2;
         if (url && is_web_scheme(url->scheme) && !address_focus) {
+            // A site reached only through a certificate exception the reader
+            // made is not secure, and says so in words, as Chrome does.
+            bool const excepted = url->scheme == "https" && platform::host_has_certificate_exception(host_of(*url));
             int const dot = std::max(4, t.address_height / 4);
             frame.fill_round_rect(Rect { text_left, inner.y + (inner.height - dot) / 2, dot, dot },
-                dot / 2, url->scheme == "https" ? t.secure_indicator : t.insecure_indicator);
+                dot / 2, url->scheme == "https" && !excepted ? t.secure_indicator : t.insecure_indicator);
             text_left += dot + t.padding;
+            if (excepted) {
+                std::u32string const words = U"Not secure";
+                Rect const local { 0, 0, inner.width, inner.height };
+                draw_text(frame, words, static_cast<float>(text_left), static_cast<float>(inner.y) + centered_baseline(local, t.font_size),
+                    t.font_size, t.insecure_indicator);
+                text_left += static_cast<int>(text_width(words, t.font_size) + 0.5f) + 2 * t.padding;
+            }
         }
         Rect const text_area { text_left, inner.y, std::max(0, inner.right() - t.padding - text_left),
             inner.height };

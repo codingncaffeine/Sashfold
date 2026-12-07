@@ -84,19 +84,43 @@ std::string error_page(std::string_view heading, std::string_view detail, std::s
     return wrap(heading, body);
 }
 
-std::string certificate_error_page(std::string_view host, std::string_view url)
+std::string certificate_error_page(std::string_view host, std::string_view url, std::string_view reason,
+    std::string_view proceed, std::string_view no_proceed)
 {
-    std::string body = "<h1>Sashfold stopped this connection</h1>";
-    body += "<div class=warn><p><b>" + html_escape(host)
-        + "</b> presented a certificate that did not check out, so Sashfold could not verify "
-          "that you are talking to the real site. Someone could be intercepting the connection, "
-          "or the site is misconfigured.</p>";
-    body += "<p>Nothing was sent. There is no way to continue past this page in this version, "
-            "on purpose.</p>";
+    // The validator's reason, said as what it means for the reader.
+    std::string what = "Its certificate did not check out.";
+    if (reason.find("not valid for this host") != std::string_view::npos)
+        what = "Its certificate is for a different site, not " + std::string(host) + ".";
+    else if (reason.find("expired") != std::string_view::npos)
+        what = "Its certificate has expired.";
+    else if (reason.find("not yet valid") != std::string_view::npos)
+        what = "Its certificate is not valid yet, or this computer's clock is wrong.";
+    else if (reason.find("trusted anchor") != std::string_view::npos)
+        what = "Its certificate was not issued by an authority Sashfold trusts: it may be self-signed, or "
+               "the site left out part of its chain.";
+    else if (reason.find("revoked") != std::string_view::npos)
+        what = "Its certificate has been revoked by the authority that issued it.";
+    else if (reason.find("weak") != std::string_view::npos || reason.find("unsupported") != std::string_view::npos)
+        what = "Its certificate uses a key or signature too weak to trust.";
+    std::string body = "<h1>Your connection is not private</h1>";
+    body += "<div class=warn><p>Sashfold could not confirm that this is the real <b>" + html_escape(host)
+        + "</b>. " + html_escape(what) + " Someone could be trying to intercept what you send, or the site "
+          "is misconfigured.</p>";
+    body += "<p>Nothing was sent to the site.</p>";
     body += "<p class=url>" + html_escape(url) + "</p></div>";
-    body += "<p class=muted>Expired, self-signed, wrong-host, and untrusted-root certificates all "
-            "land here; if this is your own site, fix the certificate rather than the browser.</p>";
-    return wrap("Connection not secure", body);
+    body += "<details><summary>Advanced</summary>";
+    if (!reason.empty())
+        body += "<p class=muted>The check that failed: " + html_escape(reason) + ".</p>";
+    if (!proceed.empty()) {
+        body += "<p>If you understand the risk and know this site, you can go on. Sashfold will accept this "
+                "certificate from this site until you close the browser, and the address field will say "
+                "Not secure.</p>";
+        body += "<p><a id=proceed href=\"" + html_escape(proceed) + "\">Proceed to " + html_escape(host) + " (unsafe)</a></p>";
+    } else if (!no_proceed.empty()) {
+        body += "<p>" + html_escape(no_proceed) + "</p>";
+    }
+    body += "</details>";
+    return wrap("Privacy error", body);
 }
 
 std::string about_sashfold_page(std::string_view newer_version, bool update_checks, bool update_waits, bool update_installs)

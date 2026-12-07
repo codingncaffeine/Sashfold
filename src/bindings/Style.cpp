@@ -1041,6 +1041,8 @@ std::string_view list_style_name(css::ListStyleType type)
     case ListStyleType::Armenian: return "armenian";
     case ListStyleType::Georgian: return "georgian";
     case ListStyleType::None: return "none";
+    case ListStyleType::DisclosureClosed: return "disclosure-closed";
+    case ListStyleType::DisclosureOpen: return "disclosure-open";
     }
     return "decimal";
 }

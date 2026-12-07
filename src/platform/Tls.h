@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sashfold::platform {
@@ -77,5 +78,16 @@ RevocationFetch const& revocation_fetch();
 // them in memory. Windows' validator keeps its own (CryptnetUrlCache).
 void set_revocation_directory(std::string directory);
 std::string revocation_directory();
+
+// The certificates the reader chose to go on to anyway, from the warning
+// page, for this run of the browser (as Chrome keeps them): a host with
+// the SHA-256 of the certificate it showed, lower-case hex. A backend that
+// validates chains itself accepts that certificate from that host, and no
+// other, unless it is revoked. Safe from any thread.
+void add_certificate_exception(std::string const& host, std::string const& sha256_hex);
+bool has_certificate_exception(std::string_view host, std::string_view sha256_hex);
+// Whether the reader made any exception for the host: the address field
+// says Not secure for it.
+bool host_has_certificate_exception(std::string_view host);
 
 }

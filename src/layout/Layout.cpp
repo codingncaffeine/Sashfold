@@ -2625,8 +2625,66 @@ struct Layouter {
         return extra;
     }
 
+    // What a closed details shows is its first summary alone (HTML §15.3.11):
+    // every other child — elements and text — makes no box until it opens.
+    // Their styles are computed all the same, as in every engine.
+    bool hidden_by_details(dom::Node const& node) const
+    {
+        dom::Node const* const parent = node.parent();
+        if (!parent || !parent->is_element() || parent == details_shown)
+            return false;
+        auto const& details = static_cast<dom::Element const&>(*parent);
+        if (!details.is_html("details") || details.has_attribute("open"))
+            return false;
+        if (!node.is_element() || !static_cast<dom::Element const&>(node).is_html("summary"))
+            return true;
+        for (dom::Node const* child : details.children()) {
+            if (child->is_element() && static_cast<dom::Element const*>(child)->is_html("summary"))
+                return child != &node;
+        }
+        return true;
+    }
+
+    // What a closed details hides is laid out all the same (HTML §15.3.11:
+    // its ::details-content slot is display: block with content-visibility:
+    // hidden, so size-contained, zero tall): below the summary, at the
+    // details' width, set aside where only measuring finds it — the boxes
+    // scripts ask about, never painted or hit. Its out-of-flow boxes stay
+    // inside with it, as that containment makes the slot their containing
+    // block, fixed ones too.
+    void lay_out_closed_details(dom::Element const& details, ComputedStyle const& style, float x, float y,
+        float width, Fragment& fragment, int list_depth) const
+    {
+        std::vector<dom::Node const*> hidden;
+        for (dom::Node const* child : dom::flat_children(details)) {
+            if (hidden_by_details(*child))
+                hidden.push_back(child);
+        }
+        if (hidden.empty())
+            return;
+        dom::Element const* const outer = details_shown;
+        details_shown = &details;
+        absolute_stack.emplace_back();
+        absolute_holds_fixed.push_back(1);
+        Fragment content;
+        content.x = x;
+        content.y = y;
+        content.width = width;
+        FloatContext floats;
+        content.height = layout_children(details, style, x, y, width, content, list_depth, floats, false, false,
+            std::nullopt, &hidden, true);
+        std::vector<OutOfFlow> const boxes = std::move(absolute_stack.back());
+        absolute_stack.pop_back();
+        absolute_holds_fixed.pop_back();
+        place_out_of_flow(boxes, x, y, width, 0, content, list_depth, style.direction == css::Direction::Rtl);
+        details_shown = outer;
+        fragment.skipped.push_back(std::move(content));
+    }
+
     ComputedStyle const* style_of(dom::Element const& element) const
     {
+        if (hidden_by_details(element))
+            return nullptr;
         auto const it = styles.find(&element);
         return it == styles.end() ? nullptr : &turned(it->second);
     }
@@ -2684,6 +2742,8 @@ struct Layouter {
             return false;
         bool any = false;
         for (dom::Node const* child : dom::flat_children(element)) {
+            if (hidden_by_details(*child))
+                continue;
             if (child->is_text()) {
                 if (!is_blank(static_cast<dom::Text const*>(child)->data))
                     return false;
@@ -3494,6 +3554,8 @@ struct Layouter {
         }
         for (std::size_t i = 0; i < children.size(); ++i) {
             dom::Node const* child = children[i];
+            if (hidden_by_details(*child))
+                continue;
             if (child->is_text()) {
                 std::u32string const text = decode_utf8(static_cast<dom::Text const*>(child)->data);
                 if (!text.empty())
@@ -6155,6 +6217,8 @@ struct Layouter {
     bool holds_nothing_in_flow(dom::Element const& element, float inner_width) const
     {
         for (dom::Node const* child : dom::flat_children(element)) {
+            if (hidden_by_details(*child))
+                continue;
             if (child->is_text()) {
                 if (!is_blank(static_cast<dom::Text const*>(child)->data))
                     return false;
@@ -6278,6 +6342,8 @@ struct Layouter {
         float const inner_width = content_width_of(style, containing_width);
         float margin = 0;
         for (dom::Node const* child : box_children(element)) {
+            if (hidden_by_details(*child))
+                continue;
             if (child->is_text()) {
                 if (!is_blank(static_cast<dom::Text const*>(child)->data))
                     break;
@@ -6934,6 +7000,9 @@ struct Layouter {
                 top_edge_collapses(element, style, containing_width, options),
                 bottom_edge_collapses(element, style, containing_width, options), children_base, nullptr,
                 false, options.inside_marker);
+            if (element.is_html("details") && !element.has_attribute("open"))
+                lay_out_closed_details(element, style, content_x, content_y + content_height, content_width,
+                    fragment, list_depth);
         }
         // content-visibility: hidden (css-contain-2 §4): the contents are
         // skipped — set aside where only measuring finds them, never to be
@@ -7372,6 +7441,8 @@ struct Layouter {
                    ComputedStyle const& parent_style) {
         for (std::size_t i = 0; i < siblings.size(); ++i) {
             dom::Node const* child = siblings[i];
+            if (hidden_by_details(*child))
+                continue;
             if (child->is_text()) {
                 std::u32string const text = decode_utf8(static_cast<dom::Text const*>(child)->data);
                 if (!text.empty())
@@ -7803,10 +7874,26 @@ struct Layouter {
             return {};
         bool const is_glyph = style.list_style_type == css::ListStyleType::Disc
             || style.list_style_type == css::ListStyleType::Circle
-            || style.list_style_type == css::ListStyleType::Square;
+            || style.list_style_type == css::ListStyleType::Square
+            || css::is_disclosure_marker(style.list_style_type);
         if (!is_glyph)
             written += ".";
         return decode_utf8(written);
+    }
+
+    // A flex or grid item keeps display: list-item (css-display-3 §2.7
+    // blockifies it to itself) and with it its marker: written inside its
+    // box before it is laid out, or hung beside it after.
+    static void inside_item_marker(ComputedStyle const& style, BlockOptions& options)
+    {
+        if (style.display == Display::ListItem && style.list_style_position == css::ListStylePosition::Inside)
+            options.inside_marker = marker_text(style, style.list_item_value);
+    }
+
+    void hang_item_marker(Fragment& box, ComputedStyle const& style, dom::Element const& element) const
+    {
+        if (style.display == Display::ListItem && style.list_style_position != css::ListStylePosition::Inside)
+            add_list_marker(box, style, element, style.list_item_value);
     }
 
     void add_list_marker(Fragment& item_fragment, ComputedStyle const& style,
@@ -8289,6 +8376,8 @@ struct Layouter {
                    ComputedStyle const& parent_style) {
             for (std::size_t i = 0; i < nodes.size(); ++i) {
                 dom::Node const* child = nodes[i];
+                if (hidden_by_details(*child))
+                    continue;
                 if (child->is_text()) {
                     std::u32string const text = decode_utf8(static_cast<dom::Text const*>(child)->data);
                     if (!text.empty())
@@ -8727,8 +8816,10 @@ struct Layouter {
         options.content_height = content_h;
         options.zero_auto_margins = true;
         options.own_context = true;
+        inside_item_marker(*item.style, options);
         Fragment box = layout_block(*item.element, *item.style, x + lead_extra, y + margin_top,
             containing_width, list_depth, scratch_floats, options);
+        hang_item_marker(box, *item.style, *item.element);
         mark_positioned(box, *item.style, containing_width, cb_rtl);
         mark_item_layer(box, *item.style);
         parent.children.push_back(std::move(box));
@@ -8775,6 +8866,8 @@ struct Layouter {
             if (css::GeneratedBox const* const before = before_of(&parent_style); before && !before->style.out_of_flow())
                 append_generated(*before, parent, pending);
             for (dom::Node const* child : dom::flat_children(parent)) {
+                if (hidden_by_details(*child))
+                    continue;
                 if (child->is_text()) {
                     std::u32string const text = decode_utf8(static_cast<dom::Text const*>(child)->data);
                     if (!text.empty())
@@ -9564,6 +9657,8 @@ struct Layouter {
         if (css::GeneratedBox const* const before = before_of(&parent_style))
             add_generated(*before, parent);
         for (dom::Node const* child : dom::flat_children(parent)) {
+            if (hidden_by_details(*child))
+                continue;
             if (child->is_text()) {
                 std::u32string const text = decode_utf8(static_cast<dom::Text const*>(child)->data);
                 if (!text.empty())
@@ -10312,8 +10407,10 @@ struct Layouter {
         options.zero_auto_margins = true;
         options.own_context = true;
         options.containing_height = area_height;
+        inside_item_marker(s, options);
         Fragment box = layout_block(*item.element, s, area_x + across.x_offset, y, area_width, list_depth,
             scratch_floats, options);
+        hang_item_marker(box, s, *item.element);
         mark_positioned(box, s, area_width, container.direction == css::Direction::Rtl);
         mark_item_layer(box, s);
         parent.children.push_back(std::move(box));
@@ -11871,6 +11968,8 @@ struct Layouter {
         if (css::GeneratedBox const* const before = before_of(&parent_style))
             add_generated(*before, parent);
         for (dom::Node const* child : dom::flat_children(parent)) {
+            if (hidden_by_details(*child))
+                continue;
             if (child->is_text()) {
                 std::u32string const text = decode_utf8(static_cast<dom::Text const*>(child)->data);
                 if (!text.empty())
@@ -12479,6 +12578,10 @@ struct Layouter {
     mutable Intrinsic* spanner_sink = nullptr;
     // The tracks a parent grid gives each subgrid it is laying out.
     mutable std::map<dom::Element const*, SubgridFrame> subgrid_frames = {};
+
+    // The closed details whose hidden contents are being laid out, where
+    // hidden_by_details lets them through.
+    mutable dom::Element const* details_shown = nullptr;
 };
 
 // ---- HTML §15.6: frames and framesets

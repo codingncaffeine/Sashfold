@@ -1991,6 +1991,28 @@ bool dispatch_with_activation(Realm::Internals& in, dom::Element& target, bool b
     return true;
 }
 
+bool Realm::activate_summary_at(dom::Element& target)
+{
+    Internals& in = *m_internals;
+    for (dom::Node* node = &target; node != nullptr; node = node->parent_or_host()) {
+        if (!node->is_element())
+            continue;
+        auto& element = static_cast<dom::Element&>(*node);
+        Activation const kind = activation_of(element);
+        if (kind == Activation::None)
+            continue;
+        if (kind != Activation::Summary)
+            return false;
+        auto& details = static_cast<dom::Element&>(*element.parent());
+        if (details.has_attribute("open"))
+            remove_attribute(in, details, "open");
+        else
+            set_attribute(in, details, "open", "");
+        return true;
+    }
+    return false;
+}
+
 bool Realm::keyboard_click(dom::Element& element, KeyInit const& keys)
 {
     // A click from the keyboard (HTML §6.4 "fire a synthetic pointer event"

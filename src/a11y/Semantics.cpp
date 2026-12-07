@@ -1172,7 +1172,8 @@ std::string Semantics::name_from_content(Element const& element, NameContext& co
     // the ::marker pseudo-element's text): the number with its period, or
     // the bullet.
     if (css::ComputedStyle const* computed = style(element);
-        computed && computed->display == css::Display::ListItem && computed->list_style_type != css::ListStyleType::None) {
+        computed && computed->display == css::Display::ListItem && computed->list_style_type != css::ListStyleType::None
+        && !css::is_disclosure_marker(computed->list_style_type)) {
         css::ListStyleType const type = computed->list_style_type;
         out = css::format_counter(computed->list_item_value, type);
         if (type != css::ListStyleType::Disc && type != css::ListStyleType::Circle && type != css::ListStyleType::Square)

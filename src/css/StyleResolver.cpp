@@ -168,6 +168,8 @@ main, menu, nav, ol, p, plaintext, pre, search, section, summary, ul, xmp,
 h1, h2, h3, h4, h5, h6, dir { display: block }
 [hidden] { display: none }
 [inert] { interactivity: inert }
+details > summary:first-of-type { display: list-item; counter-increment: list-item 0; list-style: inside disclosure-closed }
+details[open] > summary:first-of-type { list-style-type: disclosure-open }
 table { display: table; border-collapse: separate; border-spacing: 2px; border-color: gray }
 caption { display: table-caption }
 tbody { display: table-row-group; vertical-align: middle }
@@ -930,6 +932,8 @@ std::optional<ListStyleType> parse_list_style_type(ComponentValue const* value)
         { "armenian", ListStyleType::Armenian },
         { "georgian", ListStyleType::Georgian },
         { "none", ListStyleType::None },
+        { "disclosure-closed", ListStyleType::DisclosureClosed },
+        { "disclosure-open", ListStyleType::DisclosureOpen },
     };
     for (auto const& [name, type] : names) {
         if (ascii_ci_equals(value->token().value, name))
