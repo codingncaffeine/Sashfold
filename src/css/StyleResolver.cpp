@@ -12191,7 +12191,8 @@ ComputedStyle const& perturbed_style_baseline()
                  "text-decoration-style: wavy; text-decoration-thickness: 2px; text-overflow: ellipsis; "
                  "text-underline-offset: 3px; text-underline-position: under; user-select: none; "
                  "will-change: transform; content-visibility: hidden; contain-intrinsic-size: 15px 16px; "
-                 "mix-blend-mode: multiply; column-count: 2;"))
+                 "mix-blend-mode: multiply; column-count: 2; writing-mode: vertical-rl; "
+                 "-webkit-box-orient: vertical; line-clamp: 3;"))
             resolver.apply(style, declaration, nullptr, a, b, c, d);
         return style;
     }();
@@ -12269,6 +12270,10 @@ bool declaration_is_supported(std::string_view property, std::vector<ComponentVa
         return true;
     if (property.empty() || value.empty())
         return false;
+    // `all` takes the CSS-wide keywords alone (css-cascade-4 §3.2), and the
+    // cascade expands it before apply() would see it.
+    if (ascii_ci_equals(property, "all"))
+        return Resolver::wide_keyword(significant(value)).has_value();
 
     Declaration declaration;
     declaration.name = std::string(property);
