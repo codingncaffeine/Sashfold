@@ -7004,6 +7004,15 @@ struct Resolver {
                 lowered += static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
             return lowered;
         }();
+        // A vendor-prefixed alias is read as its standard property, in its
+        // place in cascade order: whichever of the two comes later wins.
+        if (std::optional<std::string_view> const standard = property_alias_of(name)) {
+            Declaration renamed = declaration;
+            renamed.name = std::string(*standard);
+            apply(style, renamed, base, border_top_color_set, border_right_color_set, border_bottom_color_set,
+                border_left_color_set);
+            return;
+        }
         auto const values = significant(declaration.value);
         if (values.empty())
             return;

@@ -886,6 +886,9 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     bool resolved = true)
 {
     using namespace css;
+    // A vendor-prefixed alias answers as its standard property.
+    if (std::optional<std::string_view> const standard = property_alias_of(name))
+        return computed_property(in, element, style, std::string(*standard), resolved);
     std::optional<LayoutBox> box;
     auto const box_of = [&]() -> std::optional<LayoutBox> {
         if (!box && resolved && in.hooks.layout_box)

@@ -1554,5 +1554,35 @@ int main()
         CHECK(style_of("grad").list_style_image && style_of("grad").list_style_image->gradient);
     }
 
+    // --- -webkit- aliases (Compatibility Standard §4): read as the standard
+    // property, in cascade order, whatever their case, keywords included ----
+    {
+        g_document = html::parse_document(std::string_view(R"HTML(<!doctype html>
+<html><head><style>
+  #shadow { -webkit-box-shadow: 1px 2px 3px red }
+  #sizing { -WEBKIT-BOX-SIZING: border-box }
+  #order1 { -webkit-box-sizing: border-box; box-sizing: content-box }
+  #order2 { box-sizing: content-box; -webkit-box-sizing: border-box }
+  #parent { box-sizing: border-box }
+  #child { -webkit-box-sizing: inherit }
+  #radius { -webkit-border-radius: 7px }
+  #flex { display: flex; -webkit-flex-direction: column; -webkit-justify-content: center }
+  #unknown { -webkit-made-up: 1px }
+</style></head><body>
+  <div id="shadow"></div><div id="sizing"></div><div id="order1"></div><div id="order2"></div>
+  <div id="parent"><div id="child"></div></div><div id="radius"></div><div id="flex"></div><div id="unknown"></div>
+</body></html>)HTML"));
+        g_styles = css::resolve_styles(*g_document);
+        CHECK(style_of("shadow").box_shadow && style_of("shadow").box_shadow->size() == 1);
+        CHECK(style_of("sizing").box_sizing == css::BoxSizing::BorderBox);
+        CHECK(style_of("order1").box_sizing == css::BoxSizing::ContentBox); // the later of the two wins
+        CHECK(style_of("order2").box_sizing == css::BoxSizing::BorderBox);
+        CHECK(style_of("child").box_sizing == css::BoxSizing::BorderBox); // inherit through the alias
+        CHECK(close(style_of("radius").border_top_left_radius.x.value, 7));
+        CHECK(style_of("flex").flex_direction == css::FlexDirection::Column);
+        CHECK(css::property_alias_of("-webkit-made-up") == std::nullopt);
+        CHECK(css::property_alias_of("-webkit-transition") == std::optional<std::string_view>("transition"));
+    }
+
     return sashfold::test::report("style-resolver");
 }

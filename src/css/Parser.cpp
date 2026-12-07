@@ -1,11 +1,13 @@
 #include "css/Parser.h"
 
 #include "core/Ascii.h"
+#include "css/PropertyAliases.h"
 #include "css/Tokenizer.h"
 
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace sashfold::css {
@@ -189,6 +191,16 @@ struct Parser {
             return false;
         }
         out.name = input.consume().value;
+        // A vendor-prefixed alias is the standard property under another
+        // name: read, cascaded and serialized as that property, as other
+        // browsers treat it.
+        if (out.name.size() > 8 && out.name[0] == '-') {
+            std::string lowered;
+            for (char const c : out.name)
+                lowered += static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
+            if (std::optional<std::string_view> const standard = property_alias_of(lowered))
+                out.name = std::string(*standard);
+        }
         input.discard_whitespace();
         if (input.peek().type != Token::Type::Colon) {
             if (!rewound)

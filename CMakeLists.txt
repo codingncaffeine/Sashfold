@@ -169,6 +169,7 @@ add_library(sashfold_core STATIC
   src/css/Interpolation.cpp
   src/css/Transform.cpp
   src/css/Parser.cpp
+  src/css/PropertyAliases.cpp
   src/css/Selector.cpp
   src/css/StyleDifference.cpp
   src/css/StyleResolver.cpp

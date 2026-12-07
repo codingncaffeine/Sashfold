@@ -1,0 +1,62 @@
+#include "css/PropertyAliases.h"
+
+#include <utility>
+
+namespace sashfold::css {
+
+std::optional<std::string_view> property_alias_of(std::string_view name)
+{
+    // The WHATWG Compatibility Standard's -webkit- aliases (§4), and
+    // -webkit-writing-mode and -webkit-text-orientation, which Chrome and
+    // Safari read too, for properties this engine reads. The -webkit- names with behavior of their own
+    // (line-clamp, box-orient, the mask longhands, appearance) are read
+    // where those are.
+    static constexpr std::pair<std::string_view, std::string_view> aliases[] = {
+        { "-webkit-align-content", "align-content" },
+        { "-webkit-align-items", "align-items" },
+        { "-webkit-align-self", "align-self" },
+        { "-webkit-animation", "animation" },
+        { "-webkit-animation-delay", "animation-delay" },
+        { "-webkit-animation-direction", "animation-direction" },
+        { "-webkit-animation-duration", "animation-duration" },
+        { "-webkit-animation-fill-mode", "animation-fill-mode" },
+        { "-webkit-animation-iteration-count", "animation-iteration-count" },
+        { "-webkit-animation-name", "animation-name" },
+        { "-webkit-animation-play-state", "animation-play-state" },
+        { "-webkit-animation-timing-function", "animation-timing-function" },
+        { "-webkit-background-clip", "background-clip" },
+        { "-webkit-background-origin", "background-origin" },
+        { "-webkit-background-size", "background-size" },
+        { "-webkit-border-bottom-left-radius", "border-bottom-left-radius" },
+        { "-webkit-border-bottom-right-radius", "border-bottom-right-radius" },
+        { "-webkit-border-radius", "border-radius" },
+        { "-webkit-border-top-left-radius", "border-top-left-radius" },
+        { "-webkit-border-top-right-radius", "border-top-right-radius" },
+        { "-webkit-box-shadow", "box-shadow" },
+        { "-webkit-box-sizing", "box-sizing" },
+        { "-webkit-flex", "flex" },
+        { "-webkit-flex-basis", "flex-basis" },
+        { "-webkit-flex-direction", "flex-direction" },
+        { "-webkit-flex-flow", "flex-flow" },
+        { "-webkit-flex-grow", "flex-grow" },
+        { "-webkit-flex-shrink", "flex-shrink" },
+        { "-webkit-flex-wrap", "flex-wrap" },
+        { "-webkit-justify-content", "justify-content" },
+        { "-webkit-order", "order" },
+        { "-webkit-perspective", "perspective" },
+        { "-webkit-text-orientation", "text-orientation" },
+        { "-webkit-transition", "transition" },
+        { "-webkit-transition-delay", "transition-delay" },
+        { "-webkit-transition-duration", "transition-duration" },
+        { "-webkit-transition-property", "transition-property" },
+        { "-webkit-transition-timing-function", "transition-timing-function" },
+        { "-webkit-writing-mode", "writing-mode" },
+    };
+    for (auto const& [alias, standard] : aliases) {
+        if (alias == name)
+            return standard;
+    }
+    return std::nullopt;
+}
+
+}

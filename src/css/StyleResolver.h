@@ -5,6 +5,7 @@
 // and value computation produce a ComputedStyle per element.
 
 #include "css/ComputedStyle.h"
+#include "css/PropertyAliases.h"
 #include "css/Stylesheets.h"
 
 #include <cstddef>
