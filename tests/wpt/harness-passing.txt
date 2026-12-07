@@ -36021,9 +36021,16 @@ css/css-break/relpos-inline-hit-testing.html	line2
 css/css-break/relpos-inline-hit-testing.html	line3
 css/css-break/relpos-inline-hit-testing.html	line4
 css/css-break/remove-inline-child.html	no crash
+css/css-break/table/border-spacing.html	Table with border spacing
 css/css-break/table/repeated-section/hit-test-relative-in-transform.tentative.html	first
 css/css-break/table/repeated-section/hit-test-relative.tentative.html	first
 css/css-break/table/repeated-section/hit-test.tentative.html	first
+css/css-break/table/table-parts-offsetheight.html	cell
+css/css-break/table/table-parts-offsetheight.html	content
+css/css-break/table/table-parts-offsetheight.html	row
+css/css-break/table/table-parts-offsetheight.html	rowgroup
+css/css-break/table/table-parts-offsetheight.html	table
+css/css-break/table/table-parts-offsets.tentative.html	table
 css/css-break/transform-010.html	Changing a transformed element should update overflow area.
 css/css-break/widows-orphans-005.html	[data-offset-x] 1
 css/css-break/widows-orphans-005.html	[data-offset-x] 2
@@ -43999,6 +44006,10 @@ css/css-multicol/getclientrects-002.html	#0 width
 css/css-multicol/getclientrects-003.html	#0 left
 css/css-multicol/getclientrects-003.html	#0 width
 css/css-multicol/getclientrects-004.html	#0 height
+css/css-multicol/getclientrects-005.html	#col1
+css/css-multicol/getclientrects-005.html	#col2
+css/css-multicol/getclientrects-005.html	#col3
+css/css-multicol/getclientrects-005.html	#col4
 css/css-multicol/getclientrects-008.html	#monolith1
 css/css-multicol/getclientrects-008.html	#monolith2
 css/css-multicol/getclientrects-008.html	#monolith3
@@ -44189,6 +44200,8 @@ css/css-multicol/subpixel-column-progression.html	Fractional column gaps and wid
 css/css-multicol/subpixel-column-progression.html	No space for columns, only gaps
 css/css-multicol/subpixel-column-progression.html	Should be exactly to the right of the multicol container
 css/css-multicol/subpixel-column-progression.html	Should equal to two multicol container widths
+css/css-multicol/table/balance-table-with-border-spacing.html	Balanced multicol with table with border spacing
+css/css-multicol/table/balance-table-with-fractional-height-row.html	If we have room for the line, we have room for all we need
 css/css-multicol/with-custom-layout-on-same-element-crash.https.html	No crash
 css/css-multicol/zero-column-width-computed-style.html	column-width:0 is a valid CSS declaration
 css/css-nesting/block-skipping.html	CSS Nesting bug: Block ignored after lack of whitespace
