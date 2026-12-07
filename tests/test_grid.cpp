@@ -809,5 +809,68 @@ int main()
         }
     }
 
+    // css-grid-3 §4.4: grid lanes placement on plain numbers. Heights are
+    // the items' outer sizes along the stacking axis.
+    {
+        auto const place = [](layout::grid::LanesInput input, std::vector<float> heights) {
+            return layout::grid::place_lanes(input,
+                [heights](std::size_t i, int, int) { return heights[i]; });
+        };
+        layout::grid::LanesInput input;
+        input.tracks = 3;
+        input.track_sizes = { 50, 50, 50 };
+        for (int i = 0; i < 4; ++i)
+            input.items.push_back({});
+        // Each to the least-filled lane; a tie goes at or after the cursor,
+        // else to the first lane tied.
+        layout::grid::LanesResult r = place(input, { 20, 10, 30, 5 });
+        CHECK_EQ(r.items[0].start, 0);
+        CHECK_EQ(r.items[1].start, 1);
+        CHECK_EQ(r.items[2].start, 2);
+        CHECK_EQ(r.items[3].start, 1);
+        CHECK_EQ(r.items[3].position, 10.0f);
+        CHECK_EQ(r.running[1], 15.0f);
+        // Lanes within the tolerance of the least filled are tied: 20 is
+        // within 15 of 10, and the first tied lane wins once the cursor
+        // has passed the end.
+        input.tolerance = 15;
+        r = place(input, { 20, 10, 30, 5 });
+        CHECK_EQ(r.items[3].start, 0);
+        CHECK_EQ(r.items[3].position, 20.0f);
+        input.tolerance = 0;
+        // A span goes where the highest of its lanes is lowest: lanes 0-1
+        // (20) rather than 1-2 (30).
+        input.items[3].span = 2;
+        r = place(input, { 20, 10, 30, 5 });
+        CHECK_EQ(r.items[3].start, 0);
+        CHECK_EQ(r.items[3].position, 20.0f);
+        CHECK_EQ(r.running[1], 25.0f);
+        input.items[3].span = 1;
+        // track-reverse: placement starts from the last lane.
+        input.reverse = true;
+        r = place(input, { 10, 10, 10, 10 });
+        CHECK_EQ(r.items[0].start, 2);
+        CHECK_EQ(r.items[1].start, 1);
+        CHECK_EQ(r.items[2].start, 0);
+        input.reverse = false;
+        // A collapsed lane takes no auto-placed item.
+        input.closed = { false, true, false };
+        r = place(input, { 10, 10, 10, 10 });
+        CHECK_EQ(r.items[0].start, 0);
+        CHECK_EQ(r.items[1].start, 2);
+        CHECK_EQ(r.items[2].start, 0);
+        input.closed.clear();
+        // Dense: the opening the spanning item left in lane 2 (0 to 10)
+        // takes the last item, and the running positions stay as they were.
+        input.dense = true;
+        input.items = { {}, {}, { std::nullopt, 2 }, {} };
+        r = place(input, { 50, 10, 10, 5 });
+        CHECK_EQ(r.items[2].start, 1);
+        CHECK_EQ(r.items[2].position, 10.0f);
+        CHECK_EQ(r.items[3].start, 2);
+        CHECK_EQ(r.items[3].position, 0.0f);
+        CHECK_EQ(r.running[2], 20.0f);
+    }
+
     return sashfold::test::report("grid");
 }
