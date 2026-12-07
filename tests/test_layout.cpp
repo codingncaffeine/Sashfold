@@ -2994,5 +2994,84 @@ int main(int argc, char** argv)
         CHECK_EQ(wrapped, 0);
     }
 
+    // --- Columns (css-multicol-1) -------------------------------------------------
+    // Six lines in three balanced columns stand two to a column, side by side
+    // at the column width and gap; a spanner stands across the box between
+    // two rows of columns; the rules are drawn between columns that hold
+    // content; break-before: column starts a column; a block taller than
+    // its column is cut into pieces that each fill their column.
+    {
+        Page const page = lay_out(R"HTML(<!doctype html><html><head><style>
+  body { margin: 0; font-family: "Sashfold Mono"; font-size: 16px; line-height: 20px }
+  .m { columns: 3; column-gap: 30px; width: 300px; column-rule: 2px solid red }
+  p { margin: 0 }
+  h2 { column-span: all; margin: 0; height: 10px }
+  .tall { height: 120px; background: blue }
+</style></head><body>
+<div id=a class=m>l1<br>l2<br>l3<br>l4<br>l5<br>l6</div>
+<div id=b class=m><p>p1</p><p>p2</p><p>p3</p><h2 id=s></h2><p>q1</p><p>q2</p></div>
+<div id=c class=m><p>r1</p><p style="break-before: column">r2</p></div>
+<div id=d class=m><div id=t class=tall></div></div>
+</body></html>)HTML", 400);
+        std::vector<layout::Fragment const*> boxes;
+        std::function<void(layout::Fragment const&, std::string_view)> find;
+        auto const by_id = [&](std::string_view id) {
+            boxes.clear();
+            find = [&](layout::Fragment const& f, std::string_view want) {
+                if (f.element) {
+                    if (dom::Attr const* attribute = f.element->find_attribute("id"); attribute && attribute->value == want)
+                        boxes.push_back(&f);
+                }
+                for (layout::Fragment const& child : f.children)
+                    find(child, want);
+            };
+            find(page.result.root, id);
+            return boxes;
+        };
+        auto const runs_of = [](layout::Fragment const* f) {
+            std::vector<layout::TextRun const*> runs;
+            collect(*f, runs);
+            return runs;
+        };
+        // 300 wide, 3 columns, 30 gaps: columns 80 wide at x 0, 110, 220.
+        layout::Fragment const* a = by_id("a").front();
+        CHECK_EQ(a->height, 40.0f);
+        std::vector<float> xs;
+        for (layout::TextRun const* run : runs_of(a))
+            xs.push_back(run->x);
+        CHECK_EQ(xs.size(), std::size_t { 6 });
+        if (xs.size() == 6) {
+            CHECK_EQ(xs[0], 0.0f);
+            CHECK_EQ(xs[2], 110.0f);
+            CHECK_EQ(xs[4], 220.0f);
+        }
+        CHECK_EQ(a->column_rules.size(), std::size_t { 2 });
+        if (a->column_rules.size() == 2)
+            CHECK_EQ(a->column_rules[0].x, 95.0f);
+        // Three paragraphs, one to a column, then the spanner across, then a row of two.
+        layout::Fragment const* b = by_id("b").front();
+        layout::Fragment const* spanner = by_id("s").front();
+        CHECK_EQ(spanner->width, 300.0f);
+        CHECK_EQ(spanner->y, b->y + 20.0f);
+        CHECK_EQ(b->height, 20.0f + 10.0f + 20.0f);
+        // A forced break: r2 tops the second column.
+        layout::Fragment const* c = by_id("c").front();
+        std::vector<layout::TextRun const*> const c_runs = runs_of(c);
+        CHECK_EQ(c_runs.size(), std::size_t { 2 });
+        if (c_runs.size() == 2) {
+            CHECK_EQ(c_runs[1]->x, 110.0f);
+            CHECK_EQ(c_runs[1]->baseline_y, c_runs[0]->baseline_y);
+        }
+        // A 120px block balanced over three columns: three 40px pieces.
+        std::vector<layout::Fragment const*> const pieces = by_id("t");
+        CHECK_EQ(pieces.size(), std::size_t { 3 });
+        if (pieces.size() == 3) {
+            CHECK_EQ(pieces[1]->x, pieces[0]->x + 110.0f);
+            CHECK_EQ(pieces[2]->height, 40.0f);
+            CHECK(pieces[2]->slice.has_value());
+        }
+        CHECK(layout::check_fragments(page.result).empty());
+    }
+
     return test::report("layout");
 }

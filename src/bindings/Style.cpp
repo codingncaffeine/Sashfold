@@ -205,10 +205,50 @@ std::string declaration_key(std::string const& name)
     return lower;
 }
 
+// The legacy shorthands page-break-before, -after and -inside (css-break-3
+// §3.4): each sets and reads one break longhand, `always` standing for
+// `page`; a value they cannot say reads as nothing.
+std::optional<std::string> legacy_break_longhand(std::string const& lower)
+{
+    if (lower == "page-break-before")
+        return "break-before";
+    if (lower == "page-break-after")
+        return "break-after";
+    if (lower == "page-break-inside")
+        return "break-inside";
+    return std::nullopt;
+}
+
+bool edit_declaration(std::vector<css::Declaration>& declarations, std::string const& name, std::string const& value, bool important);
+
+std::optional<bool> edit_legacy_break(std::vector<css::Declaration>& declarations, std::string const& lower,
+    std::string const& value, bool important)
+{
+    std::optional<std::string> const longhand = legacy_break_longhand(lower);
+    if (!longhand)
+        return std::nullopt;
+    if (value.empty())
+        return edit_declaration(declarations, *longhand, value, important);
+    std::string_view text = value;
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\n'))
+        text.remove_prefix(1);
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\n'))
+        text.remove_suffix(1);
+    std::string const word = ascii_lower(std::string(text));
+    bool const inside = lower == "page-break-inside";
+    bool const known = word == "auto" || word == "avoid"
+        || (!inside && (word == "left" || word == "right" || word == "always"));
+    if (!known)
+        return false;
+    return edit_declaration(declarations, *longhand, word == "always" ? "page" : word, important);
+}
+
 // Sets or removes one declaration of a list; whether the list changed.
 bool edit_declaration(std::vector<css::Declaration>& declarations, std::string const& name, std::string const& value, bool important)
 {
     std::string const lower = declaration_key(name);
+    if (std::optional<bool> const legacy = edit_legacy_break(declarations, lower, value, important))
+        return *legacy;
     auto const existing = std::find_if(declarations.begin(), declarations.end(),
         [&lower](css::Declaration const& d) { return d.name == lower; });
     if (value.empty()) {
@@ -261,6 +301,20 @@ void set_declaration(Realm::Internals& in, StyleDeclarationObject& style, std::s
 std::string declaration_value(StyleDeclarationObject const& style, std::string const& name)
 {
     std::string const lower = declaration_key(name);
+    if (std::optional<std::string> const longhand = legacy_break_longhand(lower)) {
+        // Written under its own name (in the style attribute's text), it
+        // reads back as written.
+        for (css::Declaration const& declaration : declarations_of(style)) {
+            if (declaration.name == lower)
+                return value_text(declaration);
+        }
+        std::string const value = declaration_value(style, *longhand);
+        if (value == "page")
+            return "always";
+        if (value == "auto" || value == "avoid" || (lower != "page-break-inside" && (value == "left" || value == "right")))
+            return value;
+        return "";
+    }
     for (css::Declaration const& declaration : declarations_of(style)) {
         if (declaration.name == lower)
             return value_text(declaration);
@@ -1602,6 +1656,64 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "column-gap" || name == "grid-column-gap") return gap_text(style.column_gap, style.column_gap_normal);
     if (name == "gap" || name == "grid-gap")
         return pair_text(gap_text(style.row_gap, style.row_gap_normal), gap_text(style.column_gap, style.column_gap_normal));
+    // Columns (css-multicol-1) and breaks (css-break-3).
+    if (name == "column-count") return style.column_count > 0 ? std::to_string(style.column_count) : "auto";
+    if (name == "column-width") return style.column_width ? px(*style.column_width) : "auto";
+    if (name == "columns") {
+        if (!style.column_width && style.column_count == 0)
+            return "auto";
+        if (!style.column_width)
+            return std::to_string(style.column_count);
+        if (style.column_count == 0)
+            return px(*style.column_width);
+        return px(*style.column_width) + " " + std::to_string(style.column_count);
+    }
+    if (name == "column-rule-width") return px(style.column_rule.width);
+    if (name == "column-rule-style") return border_style_text(style.column_rule.style);
+    if (name == "column-rule-color")
+        return color_text(style.column_rule.current_color ? style.color : style.column_rule.color);
+    if (name == "column-rule") {
+        std::string out = px(style.column_rule.width);
+        if (style.column_rule.style != css::BorderStyle::None)
+            out += " " + border_style_text(style.column_rule.style);
+        return out + " " + color_text(style.column_rule.current_color ? style.color : style.column_rule.color);
+    }
+    if (name == "column-span") return style.column_span_all ? "all" : "none";
+    if (name == "column-fill") {
+        switch (style.column_fill) {
+        case css::ComputedStyle::ColumnFill::Balance: return "balance";
+        case css::ComputedStyle::ColumnFill::Auto: return "auto";
+        case css::ComputedStyle::ColumnFill::BalanceAll: return "balance-all";
+        }
+    }
+    if (name == "break-before" || name == "break-after" || name == "page-break-before" || name == "page-break-after") {
+        using B = css::ComputedStyle::BreakBetween;
+        B const value = name.ends_with("before") ? style.break_before : style.break_after;
+        if (name.starts_with("page-break")) {
+            // The legacy name reads back what it can say (css-break-3 §3.4).
+            switch (value) {
+            case B::Auto: return "auto";
+            case B::Avoid: return "avoid";
+            case B::Page: return "always";
+            case B::Left: return "left";
+            case B::Right: return "right";
+            default: return "";
+            }
+        }
+        static constexpr char const* words[] = { "auto", "avoid", "avoid-page", "avoid-column", "avoid-region", "page",
+            "left", "right", "recto", "verso", "column", "region", "always", "all" };
+        return words[static_cast<std::size_t>(value)];
+    }
+    if (name == "break-inside" || name == "page-break-inside") {
+        using B = css::ComputedStyle::BreakInside;
+        if (name == "page-break-inside")
+            return style.break_inside == B::Auto ? "auto" : style.break_inside == B::Avoid ? "avoid" : "";
+        static constexpr char const* words[] = { "auto", "avoid", "avoid-page", "avoid-column", "avoid-region" };
+        return words[static_cast<std::size_t>(style.break_inside)];
+    }
+    if (name == "orphans") return std::to_string(style.orphans);
+    if (name == "widows") return std::to_string(style.widows);
+    if (name == "box-decoration-break") return style.box_decoration_clone ? "clone" : "slice";
     // Grid containers and items.
     if (name == "grid-template-columns") return track_list_text(style.grid_template_columns);
     if (name == "grid-template-rows") return track_list_text(style.grid_template_rows);
@@ -2029,7 +2141,9 @@ constexpr std::string_view computed_longhands[] = {
     "border-inline-start-style", "border-inline-start-width", "border-left-color", "border-left-style",
     "border-left-width", "border-right-color", "border-right-style", "border-right-width", "border-spacing",
     "border-top-color", "border-top-left-radius", "border-top-right-radius", "border-top-style", "border-top-width",
-    "bottom", "box-shadow", "box-sizing", "caption-side", "clear", "clip", "clip-path", "color", "column-gap",
+    "bottom", "box-decoration-break", "box-shadow", "box-sizing", "break-after", "break-before", "break-inside",
+    "caption-side", "clear", "clip", "clip-path", "color", "column-count", "column-fill", "column-gap",
+    "column-rule-color", "column-rule-style", "column-rule-width", "column-span", "column-width",
     "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size",
     "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",
     "counter-increment", "counter-reset", "counter-set", "cursor", "direction", "display", "empty-cells", "fill",
@@ -2047,7 +2161,7 @@ constexpr std::string_view computed_longhands[] = {
     "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position",
     "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-width", "min-block-size",
     "min-height", "min-inline-size", "min-width", "object-fit", "object-position", "opacity", "order",
-    "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap", "overflow-x", "overflow-y",
+    "orphans", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap", "overflow-x", "overflow-y",
     "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
     "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events",
     "position", "quotes", "right", "rotate", "row-gap", "scale", "stop-color", "stop-opacity", "stroke",
@@ -2058,7 +2172,7 @@ constexpr std::string_view computed_longhands[] = {
     "text-underline-offset", "text-underline-position", "top", "transform", "transform-box", "transform-origin",
     "transform-style", "transition-behavior", "transition-delay", "transition-duration", "transition-property",
     "transition-timing-function", "translate", "unicode-bidi", "user-select", "vertical-align", "visibility",
-    "white-space", "width", "will-change", "word-break", "word-spacing", "writing-mode", "z-index" };
+    "white-space", "widows", "width", "will-change", "word-break", "word-spacing", "writing-mode", "z-index" };
 
 // Whether getComputedStyle's second argument leaves a style to answer
 // (CSSOM §9.1): one that does not start with a colon is ignored, so the

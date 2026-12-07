@@ -291,6 +291,17 @@ std::vector<AnimatableProperty> const& property_table()
         PX("border-left-width", false, border_left.width, NonNegative),
         PX("outline-width", false, outline.width, NonNegative),
         PX("outline-offset", false, outline.offset, Any),
+        PX("column-rule-width", false, column_rule.width, NonNegative),
+        AnimatableProperty { "column-width", false, V::Kind::Length, NonNegative, false,
+            [](S const& s) -> std::optional<V> {
+                if (!s.column_width)
+                    return std::nullopt;
+                V value;
+                value.kind = V::Kind::Length;
+                value.px = static_cast<double>(*s.column_width);
+                return value;
+            },
+            [](V const& v, S& s, unsigned&) { s.column_width = static_cast<float>(std::max(0.0, v.px)); } },
         PX("letter-spacing", true, letter_spacing, Any),
         PX("word-spacing", true, word_spacing, Any),
         // Numbers.
@@ -305,6 +316,15 @@ std::vector<AnimatableProperty> const& property_table()
         NUMBER("font-weight", true, font_weight, Weight, true),
         NUMBER("font-stretch", true, font_stretch, NonNegative, true),
         NUMBER("order", false, order, Any, true),
+        NUMBER("orphans", true, orphans, AtLeastOne, true),
+        NUMBER("widows", true, widows, AtLeastOne, true),
+        AnimatableProperty { "column-count", false, V::Kind::Number, AtLeastOne, true,
+            [](S const& s) -> std::optional<V> {
+                if (s.column_count <= 0)
+                    return std::nullopt;
+                return number(s.column_count);
+            },
+            [](V const& v, S& s, unsigned&) { s.column_count = std::max(1, static_cast<int>(round_half_up(v.number))); } },
         AnimatableProperty { "z-index", false, V::Kind::Number, Any, true,
             [](S const& s) -> std::optional<V> {
                 if (!s.z_index)
@@ -330,6 +350,12 @@ std::vector<AnimatableProperty> const& property_table()
             [](V const& v, S& s, unsigned&) {
                 s.outline.color = to_color(v);
                 s.outline.current_color = false;
+            } },
+        AnimatableProperty { "column-rule-color", false, V::Kind::Color, Any, false,
+            [](S const& s) { return color(s.column_rule.color); },
+            [](V const& v, S& s, unsigned&) {
+                s.column_rule.color = to_color(v);
+                s.column_rule.current_color = false;
             } },
         AnimatableProperty { "text-decoration-color", false, V::Kind::Color, Any, false,
             [](S const& s) { return color(s.text_decoration_current_color ? s.color : s.text_decoration_color); },
@@ -619,6 +645,8 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
             { "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
                 "border-bottom-left-radius" } },
         { "outline", { "outline-color", "outline-style", "outline-width" } },
+        { "column-rule", { "column-rule-color", "column-rule-style", "column-rule-width" } },
+        { "columns", { "column-width", "column-count" } },
         { "flex", { "flex-grow", "flex-shrink", "flex-basis" } },
         { "flex-flow", { "flex-direction", "flex-wrap" } },
         { "container", { "container-name", "container-type" } },
@@ -1038,6 +1066,8 @@ bool is_current_color(AnimatableProperty const& property, ComputedStyle const& s
         return style.border_left.current_color;
     if (name == "outline-color")
         return style.outline.current_color;
+    if (name == "column-rule-color")
+        return style.column_rule.current_color;
     if (name == "text-decoration-color")
         return style.text_decoration_current_color;
     if (name == "background-color")

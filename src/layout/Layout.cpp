@@ -1,4 +1,5 @@
 #include "layout/Layout.h"
+#include "layout/Columns.h"
 
 #include "core/Ascii.h"
 #include "core/Bidi.h"
@@ -15,6 +16,7 @@
 #include "text/FontManager.h"
 
 #include <cmath>
+#include <iostream>
 #include <algorithm>
 #include <functional>
 #include <limits>
@@ -102,6 +104,7 @@ bool establishes_bfc(ComputedStyle const& style)
         || style.display == Display::Flex || style.display == Display::Grid
         || style.display == Display::Table || is_atomic_inline(style)
         || style.overflow != css::Overflow::Visible
+        || (style.multicol() && (style.display == Display::Block || style.display == Display::ListItem))
         || (style.used_contain() & (ComputedStyle::contain_layout | ComputedStyle::contain_paint)) != 0;
 }
 
@@ -1448,8 +1451,11 @@ struct Layouter {
             fragment.elision->left += dx;
             fragment.elision->right += dx;
         }
-        for (Fragment::LineBox& line : fragment.lines)
+        for (Fragment::LineBox& line : fragment.lines) {
             line.baseline += dy;
+            line.top += dy;
+            line.bottom += dy;
+        }
         for (TextRun& run : fragment.runs) {
             // A run that has already been turned holds the page's y in `x`
             // and the page's x in `baseline_y`, so it takes the two steps
@@ -1492,6 +1498,11 @@ struct Layouter {
                 for (float& stop : text_line.stops)
                     stop += dx;
             }
+        }
+        for (Fragment::ColumnRule& rule : fragment.column_rules) {
+            rule.x += dx;
+            rule.top += dy;
+            rule.bottom += dy;
         }
         for (Fragment& child : fragment.children)
             shift_fragment(child, dx, dy);
@@ -2352,6 +2363,27 @@ struct Layouter {
         bool more = false; // a line came after it
     };
     mutable std::vector<LineClamp> line_clamps;
+    // The multi-column containers being laid out, innermost last: where a
+    // spanner inside one stands across it (css-multicol-1 §6) and the
+    // stretches of the flow the spanners took. `depth` is the formatting
+    // context depth (line_clamps' size) of the container's own content: a
+    // box with column-span: all is a spanner only there, not inside a
+    // formatting context of its own.
+    struct SpanScope {
+        float x = 0;
+        float width = 0;
+        std::size_t depth = 0;
+        struct Span {
+            dom::Element const* element = nullptr;
+            float top = 0;
+            float bottom = 0;
+        };
+        std::vector<Span> spans;
+        // Boxes standing open between the container and what is laid out
+        // that hold fixed-position boxes (a transform, a filter, paint
+        // containment): none of their descendants spans (§6.1).
+        std::size_t blocked = 0;
+    };
     mutable std::uint32_t next_line = 0;
     // Which of the boxes of `absolute_stack` hold the fixed boxes inside
     // them as well (a transformed box, one with a filter, with
@@ -3765,8 +3797,15 @@ struct Layouter {
                 shift_fragment(child, 0, dy);
             for (TextRun& run : fragment.runs)
                 run.baseline_y += dy;
-            for (Fragment::LineBox& line : fragment.lines)
+            for (Fragment::LineBox& line : fragment.lines) {
                 line.baseline += dy;
+                line.top += dy;
+                line.bottom += dy;
+            }
+            for (Fragment::ColumnRule& rule : fragment.column_rules) {
+                rule.top += dy;
+                rule.bottom += dy;
+            }
             if (fragment.first_baseline)
                 *fragment.first_baseline += dy;
             if (fragment.last_baseline)
@@ -5153,7 +5192,10 @@ struct Layouter {
                 float const box_left = line_left - start;
                 float const box_right = line_left + line_avail + end;
                 out.lines.push_back(Fragment::LineBox { line_number, line_baseline,
-                    std::max(0.0f, box_left - content_x), std::max(0.0f, content_x + content_width - box_right) });
+                    std::max(0.0f, box_left - content_x), std::max(0.0f, content_x + content_width - box_right),
+                    y, y + line_height });
+            } else if (frame_mode == css::WritingMode::HorizontalTb) {
+                out.lines.push_back(Fragment::LineBox { line_number, line_baseline, 0, 0, y, y + line_height });
             }
             if (!line_clamps.empty() && !line_clamps.back().barrier) {
                 LineClamp& clamp = line_clamps.back();
@@ -6643,7 +6685,7 @@ struct Layouter {
         // formatting context (css-overflow-4 §6); any other box with a
         // formatting context of its own keeps its lines from the clamp
         // around it. In-flow blocks inside pass their lines up.
-        bool const clamps = style.line_clamp > 0 && !flex && !grid && !style.multicol;
+        bool const clamps = style.line_clamp > 0 && !flex && !grid && !style.multicol();
         struct ClampScope {
             std::vector<LineClamp>* stack = nullptr;
             ~ClampScope()
@@ -6658,6 +6700,18 @@ struct Layouter {
             entered.remaining = clamps ? style.line_clamp : 0;
             line_clamps.push_back(entered);
             clamp_scope.stack = &line_clamps;
+        }
+        struct SpanBlock {
+            std::vector<SpanScope>* scopes = nullptr;
+            ~SpanBlock()
+            {
+                if (scopes && !scopes->empty())
+                    --scopes->back().blocked;
+            }
+        } span_block;
+        if (!span_scopes.empty() && style.contains_fixed()) {
+            ++span_scopes.back().blocked;
+            span_block.scopes = &span_scopes;
         }
         // This box's definite content height, when it has one — settled by
         // its formatting context, written as a length, or a percentage of a
@@ -6699,6 +6753,19 @@ struct Layouter {
         } else if (grid) {
             content_height = layout_grid(element, style, content_x, content_y, content_width, fragment,
                 list_depth, children_base);
+        } else if (style.multicol() && frame_mode == css::WritingMode::HorizontalTb) {
+            // The most the columns may be tall: the box's own height, else
+            // its max-height.
+            float ceiling = std::numeric_limits<float>::infinity();
+            if (children_base)
+                ceiling = *children_base;
+            else if (!style.max_height.is_auto()
+                && (style.max_height.kind == LengthPercent::Kind::Px || options.containing_height))
+                ceiling = std::max(0.0f,
+                    as_content_size(style, resolve(style.max_height, options.containing_height.value_or(0)),
+                        vertical_edges));
+            content_height = layout_multicol(element, style, content_x, content_y, content_width, fragment,
+                list_depth, children_base, ceiling, options.inside_marker);
         } else {
             content_height = layout_children(element, style, content_x, content_y, content_width, fragment,
                 list_depth, own_context ? own_floats : floats,
@@ -6812,6 +6879,139 @@ struct Layouter {
                 style.direction == css::Direction::Rtl);
         }
         return fragment;
+    }
+
+    // A multi-column container's content (css-multicol-1): laid out once
+    // as one column of the column width, then cut into columns of a height
+    // that balances them (or that the box's own height gives), the slices
+    // moved side by side. A child with column-span: all ends the columns
+    // above it and stands across the whole box; the columns after it start
+    // below. Returns the content height.
+    float layout_multicol(dom::Element const& element, ComputedStyle const& style, float content_x,
+        float content_y, float content_width, Fragment& fragment, int list_depth,
+        std::optional<float> definite_height, float ceiling, std::u32string_view inside_marker) const
+    {
+        // §3.4: the used column count and width.
+        float const gap = style.column_gap_normal ? style.font_size : resolve(style.column_gap, content_width);
+        float const room = content_width;
+        int count = 1;
+        float column_width = room;
+        if (style.column_width) {
+            float const wanted = std::max(*style.column_width, 0.0f);
+            int fit = 1;
+            if (wanted + gap > 0)
+                fit = std::max(1, static_cast<int>(std::floor((room + gap) / (wanted + gap))));
+            else
+                fit = style.column_count > 0 ? style.column_count : 1;
+            count = style.column_count > 0 ? std::min(style.column_count, fit) : fit;
+            column_width = std::max(0.0f, (room + gap) / static_cast<float>(count) - gap);
+        } else {
+            count = std::max(1, style.column_count);
+            column_width = std::max(0.0f, (room - static_cast<float>(count - 1) * gap) / static_cast<float>(count));
+        }
+        bool const rtl = style.direction == css::Direction::Rtl;
+        // column-fill: auto fills each column to the height before the next
+        // one: the box's own height, its max-height, else no end at all.
+        bool const fill_auto = style.column_fill == ComputedStyle::ColumnFill::Auto;
+        bool const ruled = style.column_rule.width > 0 && style.column_rule.style != css::BorderStyle::None
+            && style.column_rule.style != css::BorderStyle::Hidden;
+
+        // The content as one column, the spanners in it across the box.
+        Fragment flow;
+        flow.style = &style;
+        flow.x = content_x;
+        flow.y = content_y;
+        flow.width = column_width;
+        FloatContext column_floats;
+        span_scopes.push_back(SpanScope { content_x, content_width, line_clamps.size(), {} });
+        float const height = layout_children(element, style, content_x, content_y, column_width, flow, list_depth,
+            column_floats, false, false, definite_height, nullptr, false, inside_marker);
+        std::vector<SpanScope::Span> spans = std::move(span_scopes.back().spans);
+        span_scopes.pop_back();
+        float end = content_y + height;
+        if (std::optional<float> const bottom = column_floats.lowest_bottom())
+            end = std::max(end, *bottom);
+        std::sort(spans.begin(), spans.end(),
+            [](SpanScope::Span const& a, SpanScope::Span const& b) { return a.top < b.top; });
+
+        // Cut into columns, stretch by stretch between the spanners.
+        columns::Breaks const breaks = columns::break_points(flow);
+        std::vector<columns::Placement> placements;
+        float cursor = content_y;
+        float from = content_y;
+        for (std::size_t r = 0; r <= spans.size(); ++r) {
+            float const to = r < spans.size() ? std::max(from, spans[r].top) : std::max(from, end);
+            if (to > from) {
+                columns::Breaks const inside = columns::within(breaks, from, to);
+                float const most = std::isfinite(ceiling) ? std::max(0.0f, ceiling - (cursor - content_y))
+                                                          : to - from;
+                bool const filled = fill_auto && spans.empty();
+                float column_height = filled ? (definite_height ? *definite_height : most)
+                                             : columns::balanced_height(inside, from, to, count, most);
+                std::vector<float> const starts = columns::cut(inside, from, to, column_height);
+                if (!filled) {
+                    // Balanced: as tall as the tallest column's content, and
+                    // no taller than the room there is.
+                    float tallest = 0;
+                    for (std::size_t k = 0; k < starts.size(); ++k)
+                        tallest = std::max(tallest, (k + 1 < starts.size() ? starts[k + 1] : to) - starts[k]);
+                    column_height = std::min(tallest, std::max(column_height, std::isfinite(most) ? most : tallest));
+                }
+                for (std::size_t k = 0; k < starts.size(); ++k) {
+                    // Each column's offset worked whole, not summed step by
+                    // step, so the hundredth column lands where it should.
+                    double const along = static_cast<double>(k) * (static_cast<double>(column_width) + static_cast<double>(gap));
+                    double const last = static_cast<double>(count - 1) * (static_cast<double>(column_width) + static_cast<double>(gap));
+                    float const dx = static_cast<float>(rtl ? last - along : along);
+                    placements.push_back({ starts[k], dx, cursor - starts[k], false, starts[k] + column_height });
+                    // The rules, between columns that both hold content.
+                    // The last row's run to the end of a box of definite
+                    // height, the room its columns have.
+                    if (ruled && k + 1 < starts.size()) {
+                        float const left_edge = content_x + dx;
+                        float const x = rtl ? left_edge - gap / 2 : left_edge + column_width + gap / 2;
+                        float bottom = cursor + column_height;
+                        if (r == spans.size() && definite_height)
+                            bottom = std::max(bottom, content_y + *definite_height);
+                        fragment.column_rules.push_back({ x, cursor, bottom });
+                    }
+                }
+                cursor += column_height;
+            } else {
+                placements.push_back({ from, 0, cursor - from, false, from });
+            }
+            if (r < spans.size()) {
+                // The spanner's stretch, across the box below the columns.
+                float const top = std::max(from, spans[r].top);
+                float const bottom = std::max(top, spans[r].bottom);
+                placements.push_back({ top, 0, cursor - top, true, bottom });
+                cursor += bottom - top;
+                from = bottom;
+            }
+        }
+        // SASHFOLD_COLUMNS_TRACE=1: each multi-column container's flow end,
+        // its spanners' stretches and where each stretch of the flow went.
+        static bool const traced = [] {
+            char const* const set = std::getenv("SASHFOLD_COLUMNS_TRACE");
+            return set != nullptr && set[0] == '1';
+        }();
+        if (traced) {
+            std::cerr << "columns: flow end " << end << " spans";
+            for (auto const& sp : spans) std::cerr << " [" << sp.top << "," << sp.bottom << "]";
+            std::cerr << " placements";
+            for (auto const& pl : placements) std::cerr << " (" << pl.start << " dx " << pl.dx << " dy " << pl.dy << (pl.spanner ? " S" : "") << ")";
+            std::cerr << " kids";
+            for (auto const& kid : flow.children) std::cerr << " " << kid.y << "+" << kid.height;
+            std::cerr << "\n";
+        }
+        columns::distribute(flow, placements);
+        for (Fragment& child : flow.children)
+            fragment.children.push_back(std::move(child));
+        for (TextRun& run : flow.runs)
+            fragment.runs.push_back(std::move(run));
+        for (Fragment::LineBox const& line : flow.lines)
+            fragment.lines.push_back(line);
+        return cursor - content_y;
     }
 
     // Lays out the children of a block container; returns the content height.
@@ -7128,6 +7328,30 @@ struct Layouter {
                 child_x = band.left;
                 child_width = std::max(0.0f, band.right - band.left);
             }
+            // A spanner stands across its multi-column container, all of
+            // its width, clear of the columns' floats.
+            // So does a multi-column fieldset's rendered legend: it belongs
+            // to the fieldset, not to the columns its content fills (HTML
+            // §15.3.13).
+            auto const rendered_legend = [&] {
+                if (!style.multicol() || !element.is_html("fieldset") || !child_element.is_html("legend")
+                    || is_floating(*child_style) || child_style->out_of_flow())
+                    return false;
+                for (dom::Node const* sibling : dom::flat_children(element)) {
+                    if (sibling->is_element() && static_cast<dom::Element const*>(sibling)->is_html("legend"))
+                        return sibling == &child_element;
+                }
+                return false;
+            };
+            bool const spanner = !span_scopes.empty() && span_scopes.back().depth == line_clamps.size()
+                && span_scopes.back().blocked == 0
+                && ((child_style->column_span_all
+                        && (style.multicol() || style.display == Display::Block || style.display == Display::ListItem))
+                    || rendered_legend());
+            if (spanner) {
+                child_x = span_scopes.back().x;
+                child_width = span_scopes.back().width;
+            }
             BlockOptions child_options;
             child_options.containing_height = containing_height;
             child_options.containing_rtl = style.direction == css::Direction::Rtl;
@@ -7148,7 +7372,7 @@ struct Layouter {
             }
             Fragment child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                 child_width, child_list_depth, floats, child_options);
-            if (establishes_bfc(*child_style) && !floats.floats.empty()) {
+            if (establishes_bfc(*child_style) && !floats.floats.empty() && !spanner) {
                 // Its border box must not overlap a float anywhere along its
                 // height (§9.5): a float starting lower narrows it (an auto
                 // width is laid out again in the narrower room) or, when a
@@ -7222,6 +7446,20 @@ struct Layouter {
                 add_list_marker(child_fragment, *child_style, element, child_style->list_item_value);
 
             float const effective_bottom = collapse_margins(margin_bottom, child_fragment.collapsed_bottom);
+            if (spanner) {
+                // The stretch of the flow it takes: from the end of what
+                // came before it to its bottom margin edge. Laid out again
+                // (a measuring pass, a float beside it), it is the same one.
+                SpanScope& scope = span_scopes.back();
+                SpanScope::Span const span { &child_element, cursor,
+                    child_fragment.y + child_fragment.height + std::max(0.0f, margin_bottom) };
+                auto const it = std::find_if(scope.spans.begin(), scope.spans.end(),
+                    [&](SpanScope::Span const& known) { return known.element == &child_element; });
+                if (it != scope.spans.end())
+                    *it = span;
+                else
+                    scope.spans.push_back(span);
+            }
             if (empty) {
                 // The box takes no room and its margins meet: they join the
                 // running margin — unless the caller holds them already,
@@ -7683,13 +7921,33 @@ struct Layouter {
 
     Intrinsic content_intrinsic_widths(dom::Element const& element, ComputedStyle const& style) const
     {
+        // A spanner belongs to the multi-column container only through
+        // boxes of its formatting context that hold no fixed boxes.
+        struct SinkScope {
+            Intrinsic*& sink;
+            Intrinsic* saved;
+            ~SinkScope() { sink = saved; }
+        } sink_scope { spanner_sink, spanner_sink };
+        if (spanner_sink && (establishes_bfc(style) || style.contains_fixed()))
+            spanner_sink = nullptr;
         // Size containment across (css-contain-2 §3.2): the box is sized as
         // if it held nothing, or what contain-intrinsic-width says. A grid
         // with nothing in it still has its explicit tracks, which the grid
         // measures below with its items left out.
         if (std::optional<float> const contained = contained_width(style, &element);
-            contained && (!is_grid_container(style) || intrinsic_given(style, &element, true, vertical_frame())))
+            contained && (!is_grid_container(style) || intrinsic_given(style, &element, true, vertical_frame()))) {
+            // An empty multi-column container still has its columns' gaps.
+            if (style.multicol() && !intrinsic_given(style, &element, true, vertical_frame())) {
+                int const count = std::max(1, style.column_count);
+                float const gap = style.column_gap_normal ? style.font_size : resolve(style.column_gap, 0);
+                float const gaps = static_cast<float>(count - 1) * gap;
+                float const max = static_cast<float>(count) * style.column_width.value_or(0.0f) + gaps;
+                // §3.4.1 with nothing inside: one empty column at the least
+                // with a column width, else every column's gap.
+                return { style.column_width ? 0.0f : gaps, max };
+            }
             return { *contained, *contained };
+        }
         if (shows_replaced(element)) {
             PageImage const image = image_for(element);
             std::optional<ReplacedSize> const size
@@ -7736,6 +7994,27 @@ struct Layouter {
             return { std::max(0.0f, box.min - edges), std::max(0.0f, box.max - edges) };
         }
         std::vector<dom::Node const*> const children(dom::flat_children(element).begin(), dom::flat_children(element).end());
+        if (style.multicol() && frame_mode == css::WritingMode::HorizontalTb && !lays_out_contents(element)) {
+            // The spanners stand across the columns: their widths are the
+            // container's own, not a column's.
+            Intrinsic across;
+            Intrinsic* const outer = spanner_sink;
+            spanner_sink = &across;
+            Intrinsic const content = nodes_intrinsic_widths(children, style, &element, false);
+            spanner_sink = outer;
+            // css-multicol-1 §3.4.1: a column is as wide as the content
+            // asks, or the column width; the container holds column-count
+            // of them (one when auto) and the gaps between. Its min-content
+            // with a column width is one column, no wider than that width.
+            int const count = std::max(1, style.column_count);
+            float const gap = style.column_gap_normal ? style.font_size : resolve(style.column_gap, 0);
+            float const gaps = static_cast<float>(count - 1) * gap;
+            float const column = std::max(content.max, style.column_width.value_or(0.0f));
+            float const max = static_cast<float>(count) * column + gaps;
+            float const min = style.column_width ? std::min(content.min, *style.column_width)
+                                                 : static_cast<float>(count) * content.min + gaps;
+            return { std::max(std::min(min, max), across.min), std::max(max, across.max) };
+        }
         return nodes_intrinsic_widths(children, style, &element, false);
     }
 
@@ -7821,6 +8100,11 @@ struct Layouter {
                 }
                 flush();
                 Intrinsic const box = block_intrinsic(child_element, *child_style);
+                if (spanner_sink && child_style->column_span_all && !child_style->out_of_flow()) {
+                    spanner_sink->min = std::max(spanner_sink->min, box.min);
+                    spanner_sink->max = std::max(spanner_sink->max, box.max);
+                    continue;
+                }
                 result.min = std::max(result.min, box.min);
                 result.max = std::max(result.max, box.max);
             }
@@ -10624,6 +10908,10 @@ struct Layouter {
     // Declared after the aggregate's initialisers too: the pictures the
     // stylesheets name, by URL, for a marker drawn as one.
     BackgroundImages const* css_images = nullptr;
+    mutable std::vector<SpanScope> span_scopes = {};
+    // Where the intrinsic widths of spanners go while a multi-column
+    // container measures its columns' content.
+    mutable Intrinsic* spanner_sink = nullptr;
 };
 
 // ---- HTML §15.6: frames and framesets
@@ -11236,7 +11524,7 @@ void check_box(Fragment const& fragment, std::vector<std::string>& faults,
     // a box in its style is one that should never have been made.
     if (fragment.style && fragment.style->display == css::Display::Contents)
         faults.push_back(name + ": a box for a display: contents element");
-    if (fragment.element && placed_once(fragment.style)) {
+    if (fragment.element && placed_once(fragment.style) && (!fragment.slice || fragment.slice->index == 0)) {
         int& count = seen[fragment.style];
         ++count;
         if (count == 2)
@@ -11280,8 +11568,16 @@ void shift_contents(Fragment& box, float dx, float dy)
     }
     // Its lines go up and down with their words. The edges it ends them at
     // are its own box's, and stay.
-    for (Fragment::LineBox& line : box.lines)
+    for (Fragment::LineBox& line : box.lines) {
         line.baseline += dy;
+        line.top += dy;
+        line.bottom += dy;
+    }
+    for (Fragment::ColumnRule& rule : box.column_rules) {
+        rule.x += dx;
+        rule.top += dy;
+        rule.bottom += dy;
+    }
     for (Fragment& child : box.children) {
         if (child.fixed)
             continue;
@@ -11356,6 +11652,8 @@ ScrollOffset scroll_of(Fragment const& fragment, ScrollOffsets const* offsets)
     return ScrollOffset { std::clamp(it->second.x, 0.0f, fragment.scroll_range_x),
         std::clamp(it->second.y, 0.0f, fragment.scroll_range_y) };
 }
+
+void shift_fragment(Fragment& fragment, float dx, float dy) { Layouter::shift_fragment(fragment, dx, dy); }
 
 std::vector<std::string> check_fragments(LayoutResult const& result)
 {

@@ -396,7 +396,17 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("webkit_box_vertical", a.webkit_box_vertical, b.webkit_box_vertical);
     field("line_clamp", a.line_clamp, b.line_clamp);
     field("line_clamp_webkit", a.line_clamp_webkit, b.line_clamp_webkit);
-    field("multicol", a.multicol, b.multicol);
+    field("column_width", a.column_width, b.column_width);
+    field("column_count", a.column_count, b.column_count);
+    field("column_rule", a.column_rule, b.column_rule);
+    field("orphans", a.orphans, b.orphans);
+    field("widows", a.widows, b.widows);
+    field("break_before", static_cast<int>(a.break_before), static_cast<int>(b.break_before));
+    field("break_after", static_cast<int>(a.break_after), static_cast<int>(b.break_after));
+    field("break_inside", static_cast<int>(a.break_inside), static_cast<int>(b.break_inside));
+    field("column_fill", static_cast<int>(a.column_fill), static_cast<int>(b.column_fill));
+    field("column_span_all", a.column_span_all, b.column_span_all);
+    field("box_decoration_clone", a.box_decoration_clone, b.box_decoration_clone);
     field("flex_wrap", a.flex_wrap, b.flex_wrap);
     field("justify_content", a.justify_content, b.justify_content);
     field("align_items", a.align_items, b.align_items);

@@ -1614,5 +1614,53 @@ int main()
         CHECK(!color("color-mix(in srgb longer hue, red, blue)"));
     }
 
+    // --- Columns and breaks (css-multicol-1, css-break-3) ----------------------
+    // The shorthand in either order, the rule read as a border is with its
+    // color following `color`, the legacy page-break names mapped onto the
+    // break longhands, orphans and widows inherited, and the -webkit- names.
+    {
+        auto document = html::parse_document(R"HTML(<!doctype html><style>
+  #a { columns: 12em 3; column-rule: dotted 4px; color: rgb(1, 2, 3) }
+  #b { columns: auto 4; column-rule: thin solid rgb(9, 9, 9); column-span: all; column-fill: auto }
+  #c { -webkit-columns: 100px; page-break-before: always; page-break-inside: avoid; orphans: 4; widows: 5 }
+  #d { break-after: column; box-decoration-break: clone; columns: 0 2 }
+  #e { column-count: 0; column-width: -3px; orphans: 0 }
+</style><div id=a></div><div id=b></div><div id=c><p id=cc></p></div><div id=d></div><div id=e></div>)HTML");
+        css::StyleMap const styles = css::resolve_styles(*document);
+        auto const style = [&](std::string_view id) -> ComputedStyle const& { return styles.at(find_by_id(*document, id)); };
+        ComputedStyle const& a = style("a");
+        CHECK_EQ(a.column_count, 3);
+        CHECK(a.column_width && close(*a.column_width, 192.0f));
+        CHECK(a.multicol());
+        CHECK(a.column_rule.style == css::BorderStyle::Dotted);
+        CHECK_EQ(a.column_rule.width, 4.0f);
+        CHECK(a.column_rule.current_color && a.column_rule.color == Color::rgb(1, 2, 3));
+        ComputedStyle const& b = style("b");
+        CHECK_EQ(b.column_count, 4);
+        CHECK(!b.column_width);
+        CHECK_EQ(b.column_rule.width, 1.0f);
+        CHECK(b.column_rule.color == Color::rgb(9, 9, 9));
+        CHECK(b.column_span_all);
+        CHECK(b.column_fill == ComputedStyle::ColumnFill::Auto);
+        ComputedStyle const& c = style("c");
+        CHECK(c.column_width && close(*c.column_width, 100.0f));
+        CHECK(c.break_before == ComputedStyle::BreakBetween::Page);
+        CHECK(c.break_inside == ComputedStyle::BreakInside::Avoid);
+        CHECK_EQ(style("cc").orphans, 4);
+        CHECK_EQ(style("cc").widows, 5);
+        CHECK(!style("cc").multicol());
+        ComputedStyle const& d = style("d");
+        CHECK(d.break_after == ComputedStyle::BreakBetween::Column);
+        CHECK(d.box_decoration_clone);
+        CHECK(d.column_width && close(*d.column_width, 0.0f));
+        CHECK_EQ(d.column_count, 2);
+        // Out of range: ignored, the initial values stay.
+        ComputedStyle const& e = style("e");
+        CHECK_EQ(e.column_count, 0);
+        CHECK(!e.column_width);
+        CHECK_EQ(e.orphans, 2);
+        CHECK(!e.multicol());
+    }
+
     return sashfold::test::report("style-resolver");
 }

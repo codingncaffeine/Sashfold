@@ -1606,10 +1606,34 @@ struct ComputedStyle {
     // discards it (continue: discard).
     int line_clamp = 0;
     bool line_clamp_webkit = false;
-    // A multi-column container (css-multicol-1: columns, column-count or
-    // column-width other than auto). Columns are not laid out yet; a line
-    // clamp does not apply to one (css-overflow-4 §6).
-    bool multicol = false;
+    // css-multicol-1 §3: the column width (nullopt for auto) and count (0
+    // for auto). Either one set makes a block container a multi-column
+    // container; a line clamp does not apply to one (css-overflow-4 §6).
+    std::optional<float> column_width;
+    int column_count = 0;
+    bool multicol() const { return column_count > 0 || column_width.has_value(); }
+    // §4: the rule drawn between columns that both hold content. Its width
+    // reads as written whatever its style (csswg-drafts#11494), and draws
+    // only with a style that draws.
+    BorderSide column_rule { 3, BorderStyle::None, Color {}, true };
+    // css-break-3 §3 and §4: where a fragmentation context may, must or
+    // should not break. widows and orphans inherit.
+    int orphans = 2;
+    int widows = 2;
+    enum class BreakBetween : std::uint8_t { Auto, Avoid, AvoidPage, AvoidColumn, AvoidRegion, Page, Left, Right,
+        Recto, Verso, Column, Region, Always, All };
+    enum class BreakInside : std::uint8_t { Auto, Avoid, AvoidPage, AvoidColumn, AvoidRegion };
+    BreakBetween break_before = BreakBetween::Auto;
+    BreakBetween break_after = BreakBetween::Auto;
+    BreakInside break_inside = BreakInside::Auto;
+    // §5.1 column-fill and §6 column-span (`all` lifts the box out of the
+    // columns, across all of them).
+    enum class ColumnFill : std::uint8_t { Balance, Auto, BalanceAll };
+    ColumnFill column_fill = ColumnFill::Balance;
+    bool column_span_all = false;
+    // css-break-3 §5.4: `clone` wraps each fragment of a box in its own
+    // borders, padding and background; `slice` cuts the one box apart.
+    bool box_decoration_clone = false;
     FlexWrap flex_wrap = FlexWrap::NoWrap;
     JustifyContent justify_content = JustifyContent::Normal;
     AlignItems align_items = AlignItems::Normal;

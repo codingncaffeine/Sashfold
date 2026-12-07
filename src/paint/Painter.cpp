@@ -2082,6 +2082,33 @@ void paint_outlines(Context& context, Fragment const& box)
 
 // The box's own background and borders — nothing when its visibility is
 // hidden (the box keeps its room).
+Rect intersect(Rect const& a, Rect const& b);
+
+// css-multicol-1 §4: the rules between columns, each drawn as a left
+// border of the rule's width and style would be, centred in its gap.
+void paint_column_rules(Context& context, Fragment const& fragment)
+{
+    css::BorderSide const& rule = fragment.style->column_rule;
+    if (rule.width <= 0 || rule.style == css::BorderStyle::None || rule.style == css::BorderStyle::Hidden
+        || rule.color.a == 0)
+        return;
+    css::BorderSide none;
+    none.width = 0;
+    for (Fragment::ColumnRule const& line : fragment.column_rules) {
+        RoundedRect ring;
+        ring.x = line.x - rule.width / 2 + context.dx;
+        ring.y = line.top + context.dy;
+        ring.width = rule.width;
+        ring.height = line.bottom - line.top;
+        if (ring.height <= 0)
+            continue;
+        if (rule.style == css::BorderStyle::Solid)
+            context.target.fill_rect(snap(ring.x, ring.y, ring.width, ring.height), rule.color);
+        else
+            paint_border_ring(context, ring, { &none, &none, &none, &rule });
+    }
+}
+
 void paint_box_background(Context& context, Fragment const& fragment, bool skip_background)
 {
     // A table's row, row group or column: a background under the cells.
@@ -2092,11 +2119,35 @@ void paint_box_background(Context& context, Fragment const& fragment, bool skip_
             *fragment.background);
     if (!fragment.style || fragment.style->hidden())
         return;
-    paint_background_and_borders(context, fragment, skip_background);
+    if (fragment.slice && fragment.slice->bare)
+        return;
+    if (fragment.slice && !fragment.style->box_decoration_clone) {
+        // One piece of a box a fragmentation context broke apart: its slice
+        // of the box as a whole (css-break-3 §5.4), the whole painted and
+        // cut to the piece across the block axis.
+        Fragment whole;
+        whole.element = fragment.element;
+        whole.style = fragment.style;
+        whole.x = fragment.x;
+        whole.width = fragment.width;
+        whole.y = fragment.y - fragment.slice->before;
+        whole.height = fragment.slice->whole_height;
+        std::optional<Rect> const before = context.target.clip();
+        int const top = round_px(fragment.y + context.dy);
+        int const bottom = round_px(fragment.y + fragment.height + context.dy);
+        Rect cut { -(1 << 24), top, 1 << 25, std::max(0, bottom - top) };
+        context.target.set_clip(before ? intersect(*before, cut) : cut);
+        paint_background_and_borders(context, whole, skip_background);
+        context.target.set_clip(before);
+    } else {
+        paint_background_and_borders(context, fragment, skip_background);
+    }
     // A <button>'s face is its background: under everything inside it,
     // the backgrounds of the blocks it holds among them.
     if (fragment.control && fragment.control->contents)
         paint_control(context, fragment);
+    if (!fragment.column_rules.empty())
+        paint_column_rules(context, fragment);
 }
 
 // Where a picture went, for a host that asked: its rectangle as far as the

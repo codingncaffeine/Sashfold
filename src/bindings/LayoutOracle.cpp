@@ -7,6 +7,7 @@
 #include "text/FontManager.h"
 
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -394,6 +395,27 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
     }
     if (fragment != nullptr) {
         LayoutBox box { fragment->x, fragment->y, fragment->width, fragment->height };
+        // A box broken into pieces across columns (css-break-3): its border
+        // box is the one around all of them, as CSSOM View takes the union
+        // of the fragments' boxes.
+        if (fragment->slice) {
+            float left = box.x;
+            float top = box.y;
+            float right = box.x + box.width;
+            float bottom = box.y + box.height;
+            std::function<void(layout::Fragment const&)> gather = [&](layout::Fragment const& at) {
+                if (at.element == &element) {
+                    left = std::min(left, at.x);
+                    top = std::min(top, at.y);
+                    right = std::max(right, at.x + at.width);
+                    bottom = std::max(bottom, at.y + at.height);
+                }
+                for (layout::Fragment const& child : at.children)
+                    gather(child);
+            };
+            gather(root);
+            box = LayoutBox { left, top, right - left, bottom - top };
+        }
         if (through) {
             Seen seen;
             seen.take(box.x, box.y, box.width, box.height, &*through);

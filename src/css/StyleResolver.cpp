@@ -5483,7 +5483,8 @@ struct Resolver {
         &ComputedStyle::stroke_width, &ComputedStyle::fill_rule, &ComputedStyle::stroke_linecap,
         &ComputedStyle::stroke_linejoin, &ComputedStyle::stroke_miterlimit, &ComputedStyle::stroke_dasharray,
         &ComputedStyle::stroke_dashoffset, &ComputedStyle::undisplayed, &ComputedStyle::text_underline_offset,
-        &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink>;
+        &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink, &ComputedStyle::orphans,
+        &ComputedStyle::widows>;
 
     // Inherited properties flow in from the parent; the rest start at
     // their initial values.
@@ -5831,7 +5832,34 @@ struct Resolver {
             { "transform-style", false, &copy_transform_part<&Transforms::preserve_3d>, 0 },
             { "backface-visibility", false, &copy_transform_part<&Transforms::backface_hidden>, 0 },
             { "flex-direction", false, [](S& to, S const& from) { to.flex_direction = from.flex_direction; }, 0 },
-            { "column-count", false, [](S& to, S const& from) { to.multicol = from.multicol; }, 0 },
+            { "column-count", false, [](S& to, S const& from) { to.column_count = from.column_count; }, 0 },
+            { "column-width", false, [](S& to, S const& from) { to.column_width = from.column_width; }, 0 },
+            { "columns", false,
+                [](S& to, S const& from) {
+                    to.column_count = from.column_count;
+                    to.column_width = from.column_width;
+                },
+                0 },
+            { "column-rule-width", false, [](S& to, S const& from) { to.column_rule.width = from.column_rule.width; }, 0 },
+            { "column-rule-style", false, [](S& to, S const& from) { to.column_rule.style = from.column_rule.style; }, 0 },
+            { "column-rule-color", false,
+                [](S& to, S const& from) {
+                    to.column_rule.color = from.column_rule.color;
+                    to.column_rule.current_color = from.column_rule.current_color;
+                },
+                0 },
+            { "column-rule", false, [](S& to, S const& from) { to.column_rule = from.column_rule; }, 0 },
+            { "column-span", false, [](S& to, S const& from) { to.column_span_all = from.column_span_all; }, 0 },
+            { "column-fill", false, [](S& to, S const& from) { to.column_fill = from.column_fill; }, 0 },
+            { "break-before", false, [](S& to, S const& from) { to.break_before = from.break_before; }, 0 },
+            { "break-after", false, [](S& to, S const& from) { to.break_after = from.break_after; }, 0 },
+            { "break-inside", false, [](S& to, S const& from) { to.break_inside = from.break_inside; }, 0 },
+            { "page-break-before", false, [](S& to, S const& from) { to.break_before = from.break_before; }, 0 },
+            { "page-break-after", false, [](S& to, S const& from) { to.break_after = from.break_after; }, 0 },
+            { "page-break-inside", false, [](S& to, S const& from) { to.break_inside = from.break_inside; }, 0 },
+            { "orphans", true, [](S& to, S const& from) { to.orphans = from.orphans; }, 0 },
+            { "widows", true, [](S& to, S const& from) { to.widows = from.widows; }, 0 },
+            { "box-decoration-break", false, [](S& to, S const& from) { to.box_decoration_clone = from.box_decoration_clone; }, 0 },
             { "-webkit-box-orient", false, [](S& to, S const& from) { to.webkit_box_vertical = from.webkit_box_vertical; }, 0 },
             { "-webkit-line-clamp", false, [](S& to, S const& from) { to.line_clamp = from.line_clamp; to.line_clamp_webkit = from.line_clamp_webkit; }, 0 },
             { "line-clamp", false, [](S& to, S const& from) { to.line_clamp = from.line_clamp; to.line_clamp_webkit = from.line_clamp_webkit; }, 0 },
@@ -6235,6 +6263,9 @@ struct Resolver {
                     || property.name == "grid-template" || property.name == "grid"
                     || property.name == "grid-row" || property.name == "grid-column"
                     || property.name == "grid-area"
+                    || property.name == "columns" || property.name == "column-rule"
+                    || property.name == "page-break-before" || property.name == "page-break-after"
+                    || property.name == "page-break-inside"
                     || property.name == "background" || property.name == "font"
                     || property.name == "list-style" || property.name == "-webkit-transform"
                     || property.name == "animation" || property.name == "transition"
@@ -7111,6 +7142,8 @@ struct Resolver {
         // the painter draws nothing then.
         if (style.outline.current_color)
             style.outline.color = style.color;
+        if (style.column_rule.current_color)
+            style.column_rule.color = style.color;
         // currentColor is the border default.
         style.border_top.current_color = !border_top_color_set;
         style.border_right.current_color = !border_right_color_set;
@@ -9209,19 +9242,257 @@ struct Resolver {
                 style.table_layout = TableLayout::Fixed;
             return;
         }
+        // css-multicol-1 §3: the column width, a non-negative length or
+        // auto, and the count, a positive integer or auto. The shorthand
+        // takes one or both in either order, an auto standing for whichever
+        // it does not name.
+        auto const column_width_of = [&](ComponentValue const& value) -> std::optional<std::optional<float>> {
+            if (is_ident(&value, "auto"))
+                return std::optional<float> {};
+            std::optional<LengthPercent> const length = parse_length_percent(value, context, false, false);
+            if (!length || length->kind != LengthPercent::Kind::Px)
+                return std::nullopt;
+            // A calculation clamps to the range; a plain negative is invalid.
+            if (length->value < 0 && !value.is_function())
+                return std::nullopt;
+            return std::optional<float>(std::max(0.0f, length->value));
+        };
+        auto const column_count_of = [&](ComponentValue const& value) -> std::optional<int> {
+            if (is_ident(&value, "auto"))
+                return 0;
+            if (value.is_token(Token::Type::Number)) {
+                Token const& token = value.token();
+                if (token.numeric_type != Token::NumericType::Integer || token.numeric_value < 1)
+                    return std::nullopt;
+                return static_cast<int>(std::min(token.numeric_value, 2147483647.0));
+            }
+            std::optional<double> const number = parse_number_value(value);
+            if (!number)
+                return std::nullopt;
+            return static_cast<int>(std::clamp(std::round(*number), 1.0, 2147483647.0));
+        };
+        if (name == "column-width") {
+            if (values.size() == 1)
+                if (auto const width = column_width_of(*values[0]))
+                    style.column_width = *width;
+            return;
+        }
+        if (name == "column-count") {
+            if (values.size() == 1)
+                if (auto const count = column_count_of(*values[0]))
+                    style.column_count = *count;
+            return;
+        }
+        if (name == "columns") {
+            if (values.empty() || values.size() > 2)
+                return;
+            std::optional<float> width;
+            int count = 0;
+            bool width_seen = false;
+            bool count_seen = false;
+            for (ComponentValue const* value : values) {
+                if (is_ident(value, "auto"))
+                    continue; // whichever is left over
+                if (!count_seen) {
+                    if (auto const parsed = column_count_of(*value)) {
+                        count = *parsed;
+                        count_seen = true;
+                        continue;
+                    }
+                }
+                if (!width_seen) {
+                    if (auto const parsed = column_width_of(*value)) {
+                        width = *parsed;
+                        width_seen = true;
+                        continue;
+                    }
+                }
+                return;
+            }
+            style.column_width = width;
+            style.column_count = count;
+            return;
+        }
+        // §4 the column rule, read as a border is; its color is
+        // currentColor until one is written.
+        auto const rule_width_of = [&](ComponentValue const& value) -> std::optional<float> {
+            if (std::optional<float> const width = parse_border_width(value, context))
+                return width;
+            if (value.is_function()) {
+                std::optional<LengthPercent> const length = parse_length_percent(value, context, false, false);
+                if (length && length->kind == LengthPercent::Kind::Px)
+                    return std::max(0.0f, length->value);
+            }
+            return std::nullopt;
+        };
+        if (name == "column-rule-width") {
+            if (values.size() == 1)
+                if (std::optional<float> const width = rule_width_of(*values[0]))
+                    style.column_rule.width = *width;
+            return;
+        }
+        if (name == "column-rule-style") {
+            if (values.size() == 1)
+                if (std::optional<BorderStyle> const parsed = parse_border_style(*values[0]))
+                    style.column_rule.style = *parsed;
+            return;
+        }
+        if (name == "column-rule-color") {
+            if (values.size() != 1)
+                return;
+            if (is_ident(values[0], "currentcolor")) {
+                style.column_rule.color = style.color;
+                style.column_rule.current_color = true;
+            } else if (std::optional<Color> const parsed = parse_color_component(*values[0], style.color)) {
+                style.column_rule.color = *parsed;
+                style.column_rule.current_color = false;
+            }
+            return;
+        }
+        if (name == "column-rule") {
+            BorderSide rule { 3, BorderStyle::None, style.color, true };
+            bool width_seen = false;
+            bool style_seen = false;
+            bool color_seen = false;
+            for (ComponentValue const* value : values) {
+                if (!style_seen) {
+                    if (std::optional<BorderStyle> const parsed = parse_border_style(*value)) {
+                        rule.style = *parsed;
+                        style_seen = true;
+                        continue;
+                    }
+                }
+                if (!width_seen) {
+                    if (std::optional<float> const width = rule_width_of(*value)) {
+                        rule.width = *width;
+                        width_seen = true;
+                        continue;
+                    }
+                }
+                if (!color_seen) {
+                    if (is_ident(value, "currentcolor")) {
+                        color_seen = true;
+                        continue;
+                    }
+                    if (std::optional<Color> const parsed = parse_color_component(*value, style.color)) {
+                        rule.color = *parsed;
+                        rule.current_color = false;
+                        color_seen = true;
+                        continue;
+                    }
+                }
+                return;
+            }
+            if (values.empty())
+                return;
+            style.column_rule = rule;
+            return;
+        }
+        if (name == "column-span") {
+            if (values.size() != 1)
+                return;
+            if (is_ident(values[0], "all"))
+                style.column_span_all = true;
+            else if (is_ident(values[0], "none"))
+                style.column_span_all = false;
+            return;
+        }
+        if (name == "column-fill") {
+            if (values.size() != 1)
+                return;
+            if (is_ident(values[0], "balance"))
+                style.column_fill = ComputedStyle::ColumnFill::Balance;
+            else if (is_ident(values[0], "auto"))
+                style.column_fill = ComputedStyle::ColumnFill::Auto;
+            else if (is_ident(values[0], "balance-all"))
+                style.column_fill = ComputedStyle::ColumnFill::BalanceAll;
+            return;
+        }
+        // css-break-3 §3.1: the breaks between boxes and inside them; the
+        // page-break-* names of CSS 2 are legacy shorthands of the same
+        // (§3.4), `always` there being `page`.
+        if (name == "break-before" || name == "break-after" || name == "page-break-before"
+            || name == "page-break-after" || name == "-webkit-column-break-before"
+            || name == "-webkit-column-break-after") {
+            if (values.size() != 1 || !values[0]->is_token(Token::Type::Ident))
+                return;
+            using B = ComputedStyle::BreakBetween;
+            std::string_view const word = values[0]->token().value;
+            bool const legacy = name.starts_with("page-break");
+            bool const webkit = name.starts_with("-webkit");
+            static constexpr std::pair<std::string_view, B> modern[] = { { "auto", B::Auto }, { "avoid", B::Avoid },
+                { "avoid-page", B::AvoidPage }, { "avoid-column", B::AvoidColumn }, { "avoid-region", B::AvoidRegion },
+                { "page", B::Page }, { "left", B::Left }, { "right", B::Right }, { "recto", B::Recto },
+                { "verso", B::Verso }, { "column", B::Column }, { "region", B::Region }, { "always", B::Always },
+                { "all", B::All } };
+            static constexpr std::pair<std::string_view, B> old[] = { { "auto", B::Auto }, { "avoid", B::Avoid },
+                { "always", B::Page }, { "left", B::Left }, { "right", B::Right } };
+            static constexpr std::pair<std::string_view, B> column_old[] = { { "auto", B::Auto },
+                { "avoid", B::AvoidColumn }, { "always", B::Column } };
+            std::optional<B> found;
+            auto const look = [&](auto const& table) {
+                for (auto const& [keyword, value] : table)
+                    if (ascii_ci_equals(word, keyword))
+                        found = value;
+            };
+            if (legacy)
+                look(old);
+            else if (webkit)
+                look(column_old);
+            else
+                look(modern);
+            if (!found)
+                return;
+            (name.ends_with("before") ? style.break_before : style.break_after) = *found;
+            return;
+        }
+        if (name == "break-inside" || name == "page-break-inside" || name == "-webkit-column-break-inside") {
+            if (values.size() != 1 || !values[0]->is_token(Token::Type::Ident))
+                return;
+            using B = ComputedStyle::BreakInside;
+            std::string_view const word = values[0]->token().value;
+            if (ascii_ci_equals(word, "auto"))
+                style.break_inside = B::Auto;
+            else if (ascii_ci_equals(word, "avoid"))
+                style.break_inside = name == "-webkit-column-break-inside" ? B::AvoidColumn : B::Avoid;
+            else if (name != "break-inside")
+                return;
+            else if (ascii_ci_equals(word, "avoid-page"))
+                style.break_inside = B::AvoidPage;
+            else if (ascii_ci_equals(word, "avoid-column"))
+                style.break_inside = B::AvoidColumn;
+            else if (ascii_ci_equals(word, "avoid-region"))
+                style.break_inside = B::AvoidRegion;
+            return;
+        }
+        if (name == "orphans" || name == "widows") {
+            if (values.size() != 1)
+                return;
+            std::optional<int> count;
+            if (values[0]->is_token(Token::Type::Number)) {
+                Token const& token = values[0]->token();
+                if (token.numeric_type == Token::NumericType::Integer && token.numeric_value >= 1)
+                    count = static_cast<int>(std::min(token.numeric_value, 2147483647.0));
+            } else if (std::optional<double> const number = parse_number_value(*values[0])) {
+                count = static_cast<int>(std::clamp(std::round(*number), 1.0, 2147483647.0));
+            }
+            if (count)
+                (name == "orphans" ? style.orphans : style.widows) = *count;
+            return;
+        }
+        if (name == "box-decoration-break" || name == "-webkit-box-decoration-break") {
+            if (values.size() != 1)
+                return;
+            if (is_ident(values[0], "clone"))
+                style.box_decoration_clone = true;
+            else if (is_ident(values[0], "slice"))
+                style.box_decoration_clone = false;
+            return;
+        }
         // The legacy box's orientation, and the line clamp in both spellings
         // (css-overflow-4 §6): `none` or a positive integer; the standard
         // shorthand may name its block-ellipsis after the count, which is
         // the ellipsis either way here.
-        if (name == "columns" || name == "column-count" || name == "column-width") {
-            // Every value but auto (alone, or twice in the shorthand) asks for columns.
-            bool any = false;
-            for (ComponentValue const* value : values)
-                any = any || !is_ident(value, "auto");
-            style.multicol = any;
-            note_gap("css property", name); // read for the clamp; columns are not laid out yet
-            return;
-        }
         if (name == "-webkit-box-orient") {
             if (values.size() != 1 || !values[0]->is_token(Token::Type::Ident))
                 return;
@@ -12249,7 +12520,9 @@ ComputedStyle const& perturbed_style_baseline()
                  "text-decoration-style: wavy; text-decoration-thickness: 2px; text-overflow: ellipsis; "
                  "text-underline-offset: 3px; text-underline-position: under; user-select: none; "
                  "will-change: transform; content-visibility: hidden; contain-intrinsic-size: 15px 16px; "
-                 "mix-blend-mode: multiply; column-count: 2; writing-mode: vertical-rl; "
+                 "mix-blend-mode: multiply; column-count: 2; column-width: 7px; column-rule: 2px solid rgb(1, 2, 3); "
+                 "column-span: all; column-fill: auto; break-before: column; break-after: column; "
+                 "break-inside: avoid; orphans: 3; widows: 3; box-decoration-break: clone; writing-mode: vertical-rl; "
                  "-webkit-box-orient: vertical; line-clamp: 3;"))
             resolver.apply(style, declaration, nullptr, a, b, c, d);
         return style;

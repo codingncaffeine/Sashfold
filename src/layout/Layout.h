@@ -231,6 +231,28 @@ struct Fragment {
     // own bottom margin. Zero when the edge lets nothing through.
     float collapsed_bottom = 0;
 
+    // One piece of a box a fragmentation context broke apart (css-break-3
+    // §5.4): `before` is how much of the whole box lies above this piece,
+    // `whole_height` the whole box's height, so the piece paints as its
+    // slice of the whole; `index` counts the pieces from 0.
+    struct Slice {
+        float before = 0;
+        float whole_height = 0;
+        std::uint32_t index = 0;
+        bool bare = false; // beside a spanner: the piece paints nothing of its own
+    };
+    std::optional<Slice> slice;
+
+    // The rules a multi-column container draws between columns that both
+    // hold content (css-multicol-1 §4): each one's centre line and its ends,
+    // drawn with the container's column-rule.
+    struct ColumnRule {
+        float x = 0;
+        float top = 0;
+        float bottom = 0;
+    };
+    std::vector<ColumnRule> column_rules;
+
     // A box of a table's own making — a row, a row group, a column — has
     // no style of its own to paint by, only a background color under the
     // cells. Null paints nothing.
@@ -274,16 +296,19 @@ struct Fragment {
     };
     std::optional<Elision> elision;
 
-    // The line boxes whose runs and boxes this fragment holds, kept only
-    // inside a block that ends its lines in an ellipsis: where the block's
-    // own text stands on the line (absolute page y), which is where the
-    // ellipsis stands, and how far floats beside the line hold its box in
-    // from the block's content edges.
+    // The line boxes whose runs and boxes this fragment holds: where the
+    // block's own text stands on the line (absolute page y), which is where
+    // an ellipsis stands; how far floats beside the line hold its box in
+    // from the block's content edges (kept only in a block that ends its
+    // lines in an ellipsis); and the line box's top and bottom, where a
+    // fragmentation context may break between lines.
     struct LineBox {
         std::uint32_t number = 0;
         float baseline = 0;
         float left_inset = 0;
         float right_inset = 0;
+        float top = 0;
+        float bottom = 0;
     };
     std::vector<LineBox> lines;
 };
@@ -434,4 +459,7 @@ void settle_containers(css::StyleSet& set, LayoutResult const& page, std::functi
 // is a tree with none of them. Cheap enough to run on every page a test
 // renders, which is where it earns its keep — the picture cannot tell.
 std::vector<std::string> check_fragments(LayoutResult const& result);
+
+// Moves a fragment and everything it holds by (dx, dy).
+void shift_fragment(Fragment& fragment, float dx, float dy);
 }
