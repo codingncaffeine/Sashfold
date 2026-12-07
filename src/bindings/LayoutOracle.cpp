@@ -495,6 +495,11 @@ std::string sheet_signature(dom::Node const& node)
                 if (child->is_text())
                     signature += std::to_string(static_cast<dom::Text const*>(child)->data.size()) + ",";
             }
+            // Its type and media say whether it applies at all.
+            for (char const* const name : { "type", "media" }) {
+                if (dom::Attr const* attribute = element.find_attribute(name))
+                    signature += std::string(name) + "=" + attribute->value + ";";
+            }
         } else if (element.is_html("link")) {
             signature += "l" + std::to_string(reinterpret_cast<std::uintptr_t>(&element)) + ":";
             if (dom::Attr const* href = element.find_attribute("href"))
@@ -503,6 +508,8 @@ std::string sheet_signature(dom::Node const& node)
                 signature += rel->value;
             if (dom::Attr const* media = element.find_attribute("media"))
                 signature += media->value;
+            if (dom::Attr const* type = element.find_attribute("type"))
+                signature += "|" + type->value;
             signature += ";";
         }
     }
