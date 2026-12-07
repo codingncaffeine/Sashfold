@@ -42774,6 +42774,8 @@ css/css-lists/parsing/list-style-type-computed.html	Property list-style-type val
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'decimal'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'decimal-leading-zero'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'disc'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'disclosure-closed'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'disclosure-open'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'georgian'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'lower-alpha'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'lower-greek'
@@ -42795,6 +42797,8 @@ css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "c
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "decimal" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "decimal-leading-zero" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "disc" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "disclosure-closed" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "disclosure-open" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "georgian" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "lower-alpha" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "lower-greek" should set the property value
@@ -63848,6 +63852,8 @@ css/cssom/serialize-values.html	list-style-type: circle
 css/cssom/serialize-values.html	list-style-type: decimal
 css/cssom/serialize-values.html	list-style-type: decimal-leading-zero
 css/cssom/serialize-values.html	list-style-type: disc
+css/cssom/serialize-values.html	list-style-type: disclosure-closed
+css/cssom/serialize-values.html	list-style-type: disclosure-open
 css/cssom/serialize-values.html	list-style-type: georgian
 css/cssom/serialize-values.html	list-style-type: inherit
 css/cssom/serialize-values.html	list-style-type: lower-alpha
