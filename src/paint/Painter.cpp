@@ -655,21 +655,147 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
     }
 }
 
-// The four borders of a box whose corners are curved: the ring between
-// the border box's shape and the padding box's, every pixel taking the
-// color of the side whose edge is nearest measured in that side's own
-// width — which puts the seam between two colors on the corner's
-// diagonal, where CSS 2.1 §8.5.4 asks for it.
-void paint_rounded_borders(Context& context, Fragment const& fragment, RoundedRect const& outer)
+// The darker and the lighter shade of a color, for the sides of an inset,
+// outset, groove or ridge border that face away from the light or toward
+// it (css-backgrounds-3 §4.2 leaves the shades to the engine; these are the
+// shipping engines'): darker by a third of the brightest channel, lighter
+// by a third, with black lightened to a dark gray and white darkened to a
+// light one so that neither vanishes.
+Color darker_shade(Color color)
 {
-    ComputedStyle const& style = *fragment.style;
-    auto const drawn = [](css::BorderSide const& side) {
-        return side.style == BorderStyle::Solid && side.width > 0 ? side.width : 0.0f;
+    auto const scaled = [&](float multiplier) {
+        auto const channel = [&](std::uint8_t value) {
+            return static_cast<std::uint8_t>(std::clamp(static_cast<float>(value) * multiplier, 0.0f, 255.0f));
+        };
+        Color out = Color::rgb(channel(color.r), channel(color.g), channel(color.b));
+        out.a = color.a;
+        return out;
     };
-    float const top = drawn(style.border_top);
-    float const right = drawn(style.border_right);
-    float const bottom = drawn(style.border_bottom);
-    float const left = drawn(style.border_left);
+    if (color.r == 255 && color.g == 255 && color.b == 255) {
+        Color out = Color::rgb(0xab, 0xab, 0xab);
+        out.a = color.a;
+        return out;
+    }
+    float const brightest = static_cast<float>(std::max({ color.r, color.g, color.b })) / 255.0f;
+    if (brightest <= 0)
+        return color;
+    return scaled(std::max(0.0f, (brightest - 0.33f) / brightest));
+}
+
+Color lighter_shade(Color color)
+{
+    float const brightest = static_cast<float>(std::max({ color.r, color.g, color.b })) / 255.0f;
+    if (brightest <= 0) {
+        Color out = Color::rgb(0x54, 0x54, 0x54);
+        out.a = color.a;
+        return out;
+    }
+    float const multiplier = std::min(1.0f, brightest + 0.33f) / brightest;
+    auto const channel = [&](std::uint8_t value) {
+        return static_cast<std::uint8_t>(std::clamp(static_cast<float>(value) * multiplier, 0.0f, 255.0f));
+    };
+    Color out = Color::rgb(channel(color.r), channel(color.g), channel(color.b));
+    out.a = color.a;
+    return out;
+}
+
+// A color toward the shadow or toward the light — but one already nearly
+// black is not darkened further, and one already nearly white not
+// lightened.
+Color shaded(Color color, bool dark)
+{
+    auto const distance = [](Color a, int r, int g, int b) {
+        int const dr = a.r - r;
+        int const dg = a.g - g;
+        int const db = a.b - b;
+        return dr * dr + dg * dg + db * db;
+    };
+    if (dark)
+        return distance(color, 0, 0, 0) > 3 * 0x20 * 0x20 ? darker_shade(color) : color;
+    return distance(color, 255, 255, 255) > 3 * (255 - 0xeb) * (255 - 0xeb) ? lighter_shade(color) : color;
+}
+
+// What one side of a border, or of an outline, draws at a point `depth`
+// into it from its outer edge and `along` it from its start, on a side
+// `length` long: whether the point is inked, and in what color. The light
+// falls from the top left, which decides the 3D styles' shades.
+bool border_ink(css::BorderSide const& side, float depth, float along, float length, bool top_or_left, Color& out)
+{
+    float const width = side.width;
+    switch (side.style) {
+    case BorderStyle::None:
+    case BorderStyle::Hidden:
+        return false;
+    case BorderStyle::Solid:
+        out = side.color;
+        return true;
+    case BorderStyle::Double:
+        // Two lines and the space between them, a third each; too thin
+        // for three thirds, one line.
+        out = side.color;
+        return width < 3 || depth < width / 3 || depth >= width - width / 3;
+    case BorderStyle::Inset:
+    case BorderStyle::Outset:
+        out = shaded(side.color, top_or_left == (side.style == BorderStyle::Inset));
+        return true;
+    case BorderStyle::Groove:
+    case BorderStyle::Ridge: {
+        // The outer half as an inset (groove) or outset (ridge) border, the
+        // inner half the other way.
+        bool const outer_half = depth < width / 2;
+        bool const inset_half = outer_half == (side.style == BorderStyle::Groove);
+        out = shaded(side.color, top_or_left == inset_half);
+        return true;
+    }
+    case BorderStyle::Dotted: {
+        // Dots a border's width across, one centred at each end and the
+        // rest spread evenly between, at least a dot apart; round once
+        // they are big enough to be seen round, square below.
+        out = side.color;
+        float const span = length - width;
+        if (span <= 0)
+            return true;
+        float const gaps = std::max(1.0f, std::round(span / (2 * width)));
+        float const spacing = span / gaps;
+        float const nearest = std::clamp(std::round((along - width / 2) / spacing), 0.0f, gaps);
+        float const dx = along - (width / 2 + nearest * spacing);
+        float const dy = depth - width / 2;
+        float const radius = width / 2;
+        if (width < 3)
+            return std::fabs(dx) <= radius;
+        return dx * dx + dy * dy <= radius * radius;
+    }
+    case BorderStyle::Dashed: {
+        // Dashes three widths long, one at each end, and gaps near that
+        // long between them.
+        out = side.color;
+        float const dash = 3 * width;
+        if (length <= 2 * dash)
+            return true;
+        float const count = std::max(2.0f, std::round((length + dash) / (2 * dash)));
+        float const gap = (length - count * dash) / (count - 1);
+        if (gap <= 0)
+            return true;
+        return std::fmod(along, dash + gap) < dash;
+    }
+    }
+    return false;
+}
+
+// The ring between a shape and the same shape inset by four sides' widths:
+// every pixel takes the side whose edge is nearest measured in that side's
+// own width — which puts the seam between two sides on the corner's
+// diagonal, where CSS 2.1 §8.5.4 asks for it — and is drawn as that side's
+// style says there. Sides are top, right, bottom, left.
+void paint_border_ring(Context& context, RoundedRect const& outer, std::array<css::BorderSide const*, 4> const& sides)
+{
+    auto const drawn = [](css::BorderSide const& side) {
+        return css::border_style_draws(side.style) && side.width > 0 ? side.width : 0.0f;
+    };
+    float const top = drawn(*sides[0]);
+    float const right = drawn(*sides[1]);
+    float const bottom = drawn(*sides[2]);
+    float const left = drawn(*sides[3]);
     if (top <= 0 && right <= 0 && bottom <= 0 && left <= 0)
         return;
     RoundedRect const inner = outer.inset(left, top, right, bottom);
@@ -677,42 +803,50 @@ void paint_rounded_borders(Context& context, Fragment const& fragment, RoundedRe
     float const outer_bottom = outer.y + outer.height;
     auto const side_at = [&](float px, float py, Color& color) {
         float nearest = 0;
-        bool found = false;
-        auto const consider = [&](float width, Color const& candidate, float distance) {
+        int chosen = -1;
+        float depth = 0;
+        auto const consider = [&](int index, float width, float distance) {
             if (width <= 0)
                 return;
             float const reach = distance / width;
-            if (found && reach >= nearest)
+            if (chosen >= 0 && reach >= nearest)
                 return;
             nearest = reach;
-            color = candidate;
-            found = true;
+            chosen = index;
+            depth = distance;
         };
-        consider(top, style.border_top.color, py - outer.y);
-        consider(right, style.border_right.color, outer_right - px);
-        consider(bottom, style.border_bottom.color, outer_bottom - py);
-        consider(left, style.border_left.color, px - outer.x);
-        return found;
+        consider(0, top, py - outer.y);
+        consider(1, right, outer_right - px);
+        consider(2, bottom, outer_bottom - py);
+        consider(3, left, px - outer.x);
+        if (chosen < 0)
+            return false;
+        bool const across = chosen == 0 || chosen == 2;
+        float const along = across ? px - outer.x : py - outer.y;
+        float const length = across ? outer.width : outer.height;
+        return border_ink(*sides[static_cast<std::size_t>(chosen)], depth, along, length, chosen == 0 || chosen == 3, color);
     };
-    // One color all round has no seam to find.
-    bool const one_color = [&] {
+    // Solid sides of one color all round have no seam to find, and no
+    // pattern inside them.
+    bool const plain = [&] {
         Color const* first = nullptr;
-        for (auto const& [width, color] : { std::pair { top, &style.border_top.color }, std::pair { right, &style.border_right.color },
-                 std::pair { bottom, &style.border_bottom.color }, std::pair { left, &style.border_left.color } }) {
-            if (width <= 0)
+        for (std::size_t i = 0; i < 4; ++i) {
+            if (drawn(*sides[i]) <= 0)
                 continue;
-            if (first && !(*first == *color))
+            if (sides[i]->style != BorderStyle::Solid)
                 return false;
-            first = color;
+            if (first && !(*first == sides[i]->color))
+                return false;
+            first = &sides[i]->color;
         }
         return true;
     }();
-    if (one_color) {
+    if (plain) {
         context.target.fill_ring(outer, inner, side_at);
         return;
     }
-    // The seam between two colors runs along the corner's diagonal: a
-    // pixel it crosses takes its share of each side's color.
+    // A seam between two colors, and the edge of a dot or a dash, crosses
+    // pixels: each takes its share of what its quarters are inked with.
     context.target.fill_ring(outer, inner, [&](float px, float py, Color& color) {
         float red = 0;
         float green = 0;
@@ -744,6 +878,14 @@ void paint_rounded_borders(Context& context, Fragment const& fragment, RoundedRe
         color.a = static_cast<std::uint8_t>(std::clamp(alpha / 4 * 255.0f + 0.5f, 0.0f, 255.0f));
         return true;
     });
+}
+
+// A box's four borders around the shape given (its border box, curved or
+// not).
+void paint_rounded_borders(Context& context, Fragment const& fragment, RoundedRect const& outer)
+{
+    ComputedStyle const& style = *fragment.style;
+    paint_border_ring(context, outer, { &style.border_top, &style.border_right, &style.border_bottom, &style.border_left });
 }
 
 // --- Shadows ----------------------------------------------------------------------
@@ -963,16 +1105,19 @@ void paint_background_and_borders(Context& context, Fragment const& fragment,
         bool same = true;
         bool opaque = true;
         Color const* first = nullptr;
+        bool patterned = false;
         for (css::BorderSide const* const side : { &style.border_top, &style.border_right, &style.border_bottom, &style.border_left }) {
-            if (side->style != BorderStyle::Solid || side->width <= 0)
+            if (!css::border_style_draws(side->style) || side->width <= 0)
                 continue;
             ++drawn;
+            patterned = patterned || side->style != BorderStyle::Solid;
             opaque = opaque && side->color.a == 255;
             if (first && !(*first == side->color))
                 same = false;
             first = &side->color;
         }
-        if (drawn > 1 && (!same || !opaque)) {
+        // Dots, dashes, two lines and shades are drawn by the ring too.
+        if (patterned || (drawn > 1 && (!same || !opaque))) {
             paint_rounded_borders(context, fragment, rounded_box(context, fragment));
             return;
         }
@@ -1680,7 +1825,7 @@ void paint_control(Context& context, Fragment const& fragment)
     if (rect.width <= 0 || rect.height <= 0)
         return;
     auto const solid = [](css::BorderSide const& side) {
-        return side.style == BorderStyle::Solid && side.width > 0;
+        return css::border_style_draws(side.style) && side.width > 0;
     };
     // A background picture is the author's look as much as a colour is: a
     // button that is an icon — `border: 0; background: url(…)` — has no face
@@ -1847,6 +1992,16 @@ void paint_outline(Context& context, Fragment const& fragment)
             return true;
         };
     };
+    if (!outline.automatic && outline.style != css::BorderStyle::Solid) {
+        // Dotted, dashed, double and the shaded styles, drawn as a border
+        // of the outline's style on all four sides would be.
+        css::BorderSide side;
+        side.width = width;
+        side.style = outline.style;
+        side.color = color;
+        paint_border_ring(context, ring, { &side, &side, &side, &side });
+        return;
+    }
     context.target.fill_ring(ring, inside, solid(color));
     if (outline.automatic) {
         RoundedRect const halo = spread_shape(border, 0, 0, outline.offset + width + scale);

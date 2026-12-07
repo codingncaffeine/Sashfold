@@ -1888,10 +1888,11 @@ std::optional<BorderStyle> parse_border_style(ComponentValue const& value)
         return BorderStyle::None;
     if (ascii_ci_equals(name, "hidden"))
         return BorderStyle::Hidden;
-    for (std::string_view solid_ish :
-        { "solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset" }) {
-        if (ascii_ci_equals(name, solid_ish))
-            return BorderStyle::Solid;
+    for (auto const& [word, style] : { std::pair { "solid", BorderStyle::Solid }, { "dotted", BorderStyle::Dotted },
+             { "dashed", BorderStyle::Dashed }, { "double", BorderStyle::Double }, { "groove", BorderStyle::Groove },
+             { "ridge", BorderStyle::Ridge }, { "inset", BorderStyle::Inset }, { "outset", BorderStyle::Outset } }) {
+        if (ascii_ci_equals(name, word))
+            return style;
     }
     return std::nullopt;
 }

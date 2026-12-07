@@ -246,5 +246,42 @@ int main()
         CHECK(same(canvas.pixel(12, 12), Color::rgb(255, 255, 255)));
     }
 
+    // Border styles (css-backgrounds-3 §4.2): dots and dashes leave the
+    // page showing between them, a double border's middle third is empty,
+    // and an inset border is darker above than below.
+    {
+        Page const page = lay_out(R"html(<body style="margin:0; background:#fff">
+            <div style="width:100px; height:40px; border:9px dotted rgb(0,0,255)"></div>
+            <div style="width:100px; height:40px; border:9px double rgb(0,0,255)"></div>
+            <div style="width:100px; height:40px; border:4px dashed rgb(0,0,255)"></div>
+            <div style="width:100px; height:40px; border:6px inset rgb(0,0,200)"></div></body>)html");
+        Bitmap const canvas = paint_canvas(page, 200, 240);
+        Color const blue = Color::rgb(0, 0, 255);
+        Color const white = Color::rgb(255, 255, 255);
+        // Dotted: along the middle of the top border, ink and page alternate.
+        int changes = 0;
+        for (int x = 1; x < 118; ++x) {
+            bool const inked = canvas.pixel(x, 4).r < 128;
+            if (inked != (canvas.pixel(x - 1, 4).r < 128))
+                ++changes;
+        }
+        CHECK(changes >= 10);
+        CHECK(same(canvas.pixel(4, 4), blue, 8)); // a dot at the corner
+        // Double: two lines a third wide each, the page between them.
+        CHECK(same(canvas.pixel(50, 58 + 1), blue, 8));
+        CHECK(same(canvas.pixel(50, 58 + 4), white, 8));
+        CHECK(same(canvas.pixel(50, 58 + 7), blue, 8));
+        // Dashed: a dash from each corner, gaps between.
+        bool gap = false;
+        for (int x = 0; x < 108; ++x)
+            gap = gap || same(canvas.pixel(x, 116 + 1), white, 8);
+        CHECK(gap);
+        CHECK(same(canvas.pixel(1, 116 + 1), blue, 8));
+        // Inset: the top darker than the color, the bottom lighter.
+        Color const top = canvas.pixel(50, 164 + 2);
+        Color const bottom = canvas.pixel(50, 164 + 52 - 3);
+        CHECK(top.b < 200 && bottom.b > 200);
+    }
+
     return sashfold::test::report("backgrounds");
 }

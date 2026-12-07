@@ -8209,11 +8209,11 @@ struct Layouter {
         table::CollapsedBorders const& borders = setup.collapsed;
         int const rows = borders.rows;
         int const columns = borders.columns;
-        auto const set = [](css::BorderSide& side, float width, Color color) {
+        auto const set = [](css::BorderSide& side, float width, table::CollapsedEdge const& edge) {
             side.width = width;
-            side.color = color;
+            side.color = edge.color;
             side.current_color = false;
-            side.style = width > 0 ? css::BorderStyle::Solid : css::BorderStyle::None;
+            side.style = width > 0 && edge.drawn ? edge.style : css::BorderStyle::None;
         };
         for (std::size_t i = 0; i < structure.cells.size(); ++i) {
             table::Cell& cell = structure.cells[i];
@@ -8225,10 +8225,10 @@ struct Layouter {
             int const last_column = std::min(cell.column + cell.column_span, columns);
             TableSetup::CellEdges const& edges = setup.cell_edges[i];
             std::shared_ptr<ComputedStyle> const copy = owned_copy(*cell.style);
-            set(copy->border_top, edges.top, borders.color_horizontal(first_row, first_column, last_column));
-            set(copy->border_bottom, edges.bottom, borders.color_horizontal(last_row, first_column, last_column));
-            set(copy->border_left, edges.left, borders.color_vertical(first_column, first_row, last_row));
-            set(copy->border_right, edges.right, borders.color_vertical(last_column, first_row, last_row));
+            set(copy->border_top, edges.top, borders.edge_horizontal(first_row, first_column, last_column));
+            set(copy->border_bottom, edges.bottom, borders.edge_horizontal(last_row, first_column, last_column));
+            set(copy->border_left, edges.left, borders.edge_vertical(first_column, first_row, last_row));
+            set(copy->border_right, edges.right, borders.edge_vertical(last_column, first_row, last_row));
             cell.style = copy.get();
         }
         auto const strip = [&](ComputedStyle const*& target, dom::Element const* element) {
@@ -8237,7 +8237,7 @@ struct Layouter {
             std::shared_ptr<ComputedStyle> const copy = owned_copy(*target);
             for (css::BorderSide* side : { &copy->border_top, &copy->border_right, &copy->border_bottom,
                      &copy->border_left })
-                set(*side, 0, side->color);
+                set(*side, 0, table::CollapsedEdge {});
             target = copy.get();
         };
         for (table::Row& row : structure.rows)
@@ -8249,10 +8249,10 @@ struct Layouter {
         for (table::ColumnGroup& group : structure.column_groups)
             strip(group.style, group.element);
         std::shared_ptr<ComputedStyle> const box = owned_copy(style);
-        set(box->border_top, setup.edges_top, borders.color_horizontal(0, 0, columns));
-        set(box->border_bottom, setup.edges_bottom, borders.color_horizontal(rows, 0, columns));
-        set(box->border_left, setup.edges_left, borders.color_vertical(0, 0, rows));
-        set(box->border_right, setup.edges_right, borders.color_vertical(columns, 0, rows));
+        set(box->border_top, setup.edges_top, borders.edge_horizontal(0, 0, columns));
+        set(box->border_bottom, setup.edges_bottom, borders.edge_horizontal(rows, 0, columns));
+        set(box->border_left, setup.edges_left, borders.edge_vertical(0, 0, rows));
+        set(box->border_right, setup.edges_right, borders.edge_vertical(columns, 0, rows));
         setup.box_style = box.get();
     }
 

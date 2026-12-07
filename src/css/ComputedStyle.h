@@ -875,8 +875,21 @@ enum class BorderStyle : std::uint8_t {
     // border model it beats every other border at its edge, and it is the
     // only way to take one away.
     Hidden,
-    Solid, // every visible style draws solid for now
+    Solid,
+    Dotted,
+    Dashed,
+    Double,
+    Groove,
+    Ridge,
+    Inset,
+    Outset,
 };
+
+// Whether a border or outline of this style draws anything (given a width).
+constexpr bool border_style_draws(BorderStyle style)
+{
+    return style != BorderStyle::None && style != BorderStyle::Hidden;
+}
 
 // css-text-3 §2.1: what the rendered text is turned into, without touching
 // the document. `math-auto` (css-text-4, for MathML) draws a text node of

@@ -18,6 +18,7 @@ namespace sashfold::layout::table {
 struct CollapsedEdge {
     float width = 0;
     Color color;
+    css::BorderStyle style = css::BorderStyle::None;
     bool drawn = false;
 };
 
@@ -40,9 +41,10 @@ struct CollapsedBorders {
     // stretch is [from, to) in the axis the line is cut along.
     float widest_horizontal(int line, int from_column, int to_column) const;
     float widest_vertical(int line, int from_row, int to_row) const;
-    // The color to draw a stretch with: the widest segment's.
-    Color color_horizontal(int line, int from_column, int to_column) const;
-    Color color_vertical(int line, int from_row, int to_row) const;
+    // The segment a stretch is drawn as: the widest, the first of those
+    // equally wide.
+    CollapsedEdge edge_horizontal(int line, int from_column, int to_column) const;
+    CollapsedEdge edge_vertical(int line, int from_row, int to_row) const;
 };
 
 CollapsedBorders collapse_borders(Structure const& structure, css::ComputedStyle const& table_style);

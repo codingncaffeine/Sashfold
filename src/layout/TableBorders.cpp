@@ -26,11 +26,27 @@ struct Candidate {
     Source source = FromCell;
 };
 
+// §17.6.2.1's style priority between borders equally wide: double,
+// solid, dashed, dotted, ridge, outset, groove, inset.
+int style_rank(BorderStyle style)
+{
+    switch (style) {
+    case BorderStyle::Double: return 8;
+    case BorderStyle::Solid: return 7;
+    case BorderStyle::Dashed: return 6;
+    case BorderStyle::Dotted: return 5;
+    case BorderStyle::Ridge: return 4;
+    case BorderStyle::Outset: return 3;
+    case BorderStyle::Groove: return 2;
+    case BorderStyle::Inset: return 1;
+    default: return 0;
+    }
+}
+
 // §17.6.2.1: a `hidden` border takes the edge away outright; `none`
-// loses to every other; else the widest wins, and equal widths go to the
-// box that comes first in the list above. (Style priority — double over
-// solid over dashed and the rest — decides nothing here: every visible
-// style draws solid until the painter knows the others.)
+// loses to every other; else the widest wins, then the style that comes
+// first in the priority above, and then the box that comes first in the
+// list above.
 CollapsedEdge resolve(std::vector<Candidate> const& candidates)
 {
     for (Candidate const& candidate : candidates) {
@@ -40,13 +56,18 @@ CollapsedEdge resolve(std::vector<Candidate> const& candidates)
     CollapsedEdge edge;
     Source winner = FromTable;
     for (Candidate const& candidate : candidates) {
-        if (!candidate.side || candidate.side->style != BorderStyle::Solid || candidate.side->width <= 0)
+        if (!candidate.side || !css::border_style_draws(candidate.side->style) || candidate.side->width <= 0)
             continue;
         bool const wider = candidate.side->width > edge.width;
-        bool const sooner = candidate.side->width == edge.width && candidate.source < winner;
-        if (!edge.drawn || wider || sooner) {
+        bool const same_width = candidate.side->width == edge.width;
+        int const rank = style_rank(candidate.side->style);
+        int const held = style_rank(edge.style);
+        bool const stronger = same_width && rank > held;
+        bool const sooner = same_width && rank == held && candidate.source < winner;
+        if (!edge.drawn || wider || stronger || sooner) {
             edge.width = candidate.side->width;
             edge.color = candidate.side->color;
+            edge.style = candidate.side->style;
             edge.drawn = true;
             winner = candidate.source;
         }
@@ -100,32 +121,26 @@ float CollapsedBorders::widest_vertical(int line, int from_row, int to_row) cons
     return widest;
 }
 
-Color CollapsedBorders::color_horizontal(int line, int from_column, int to_column) const
+CollapsedEdge CollapsedBorders::edge_horizontal(int line, int from_column, int to_column) const
 {
-    Color color;
-    float widest = -1;
+    CollapsedEdge widest;
     for (int column = from_column; column < to_column; ++column) {
         CollapsedEdge const& edge = above(line, column);
-        if (edge.drawn && edge.width > widest) {
-            widest = edge.width;
-            color = edge.color;
-        }
+        if (edge.drawn && (!widest.drawn || edge.width > widest.width))
+            widest = edge;
     }
-    return color;
+    return widest;
 }
 
-Color CollapsedBorders::color_vertical(int line, int from_row, int to_row) const
+CollapsedEdge CollapsedBorders::edge_vertical(int line, int from_row, int to_row) const
 {
-    Color color;
-    float widest = -1;
+    CollapsedEdge widest;
     for (int row = from_row; row < to_row; ++row) {
         CollapsedEdge const& edge = left_of(row, line);
-        if (edge.drawn && edge.width > widest) {
-            widest = edge.width;
-            color = edge.color;
-        }
+        if (edge.drawn && (!widest.drawn || edge.width > widest.width))
+            widest = edge;
     }
-    return color;
+    return widest;
 }
 
 CollapsedBorders collapse_borders(Structure const& structure, ComputedStyle const& table_style)

@@ -1194,7 +1194,7 @@ int main()
         CHECK(close(style_of("f").min_height.value, 5));
         CHECK(close(style_of("g").border_left.width, 4));
         CHECK(close(style_of("g").border_right.width, 8));
-        CHECK(style_of("g").border_top.style == css::BorderStyle::Solid); // dashed draws solid
+        CHECK(style_of("g").border_top.style == css::BorderStyle::Dashed);
         CHECK(close(style_of("h").left.value, 15));
         CHECK(close(style_of("h").bottom.value, 45));
         CHECK(close(style_of("o").border_left.width, 5)); // one border, both inline edges
