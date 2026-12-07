@@ -1347,6 +1347,9 @@ struct Realm::Internals {
     // frames of the iframes in it.
     void adopt_into(dom::Document& target, dom::Node& node);
     void frames_removed(dom::Node& subtree);
+    // HTML §7.4.6.4: the element the URL's fragment indicates becomes the
+    // document's target (:target), or none.
+    void indicate_fragment();
     // A subtree inserted into a connected tree: each iframe in it navigates,
     // in a task after the script that inserted it, as does an iframe whose
     // src or srcdoc a script changed.

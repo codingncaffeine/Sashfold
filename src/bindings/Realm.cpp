@@ -2749,6 +2749,11 @@ void Realm::document_parsed()
         else
             in.execute_script(*pending.element, pending.source, pending.name);
     }
+    // A frame's document is scrolled to its fragment once parsed (HTML
+    // §7.4.6.3): its indicated element becomes its target. A page's own is
+    // the host's to do, with the scrolling.
+    if (in.parent_realm != nullptr)
+        in.indicate_fragment();
     in.navigation_timing.dom_content_loaded_start = in.now() - in.time_origin;
     dispatch_event(in.document, "DOMContentLoaded", EventInit { true, false, false });
     in.navigation_timing.dom_content_loaded_end = in.now() - in.time_origin;
@@ -3340,6 +3345,80 @@ void Realm::Internals::adopt_into(dom::Document& target, dom::Node& node)
     }
 }
 
+namespace {
+
+// "Find a potential indicated element": the element whose id is `name`, else
+// an a element whose name attribute is, in tree order.
+dom::Element* potential_indicated_element(dom::Node& node, std::string_view name)
+{
+    dom::Element* named_anchor = nullptr;
+    std::vector<dom::Node*> pending { &node };
+    while (!pending.empty()) {
+        dom::Node* const current = pending.back();
+        pending.pop_back();
+        if (current->is_element()) {
+            auto& element = static_cast<dom::Element&>(*current);
+            if (dom::Attr const* const id = element.find_attribute("id"); id && id->value == name)
+                return &element;
+            if (!named_anchor && element.is_html("a")) {
+                if (dom::Attr const* const anchor = element.find_attribute("name"); anchor && anchor->value == name)
+                    named_anchor = &element;
+            }
+        }
+        auto const& children = current->children();
+        for (auto it = children.rbegin(); it != children.rend(); ++it)
+            pending.push_back(*it);
+    }
+    return named_anchor;
+}
+
+std::string fragment_percent_decoded(std::string_view text)
+{
+    auto const hex = [](char c) -> int {
+        if (c >= '0' && c <= '9')
+            return c - '0';
+        if (c >= 'a' && c <= 'f')
+            return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F')
+            return c - 'A' + 10;
+        return -1;
+    };
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2 < text.size()) {
+            int const high = hex(text[i + 1]);
+            int const low = hex(text[i + 2]);
+            if (high >= 0 && low >= 0) {
+                out += static_cast<char>(high * 16 + low);
+                i += 2;
+                continue;
+            }
+        }
+        out += text[i];
+    }
+    return out;
+}
+
+} // namespace
+
+// HTML §7.4.6.4 "the indicated part of the document": the fragment as
+// written names an element, else the fragment percent-decoded does; an empty
+// fragment or "top" indicates the top of the document, which is no element.
+void Realm::Internals::indicate_fragment()
+{
+    if (!document)
+        return;
+    dom::Element* target = nullptr;
+    if (url.fragment && !url.fragment->empty()) {
+        target = potential_indicated_element(*document, *url.fragment);
+        if (!target) {
+            std::string const decoded = fragment_percent_decoded(*url.fragment);
+            target = potential_indicated_element(*document, decoded);
+        }
+    }
+    document->set_target(target);
+}
+
 void Realm::Internals::frames_removed(dom::Node& subtree)
 {
     // A popover leaving its document is hidden, without events (HTML
@@ -3901,6 +3980,8 @@ bool Realm::Internals::navigate_from_location(net::Url const& target_url, Intern
         url = target_url;
         if (parent_realm == nullptr && hooks.navigated_to_fragment)
             hooks.navigated_to_fragment(target_url);
+        else if (parent_realm != nullptr)
+            indicate_fragment();
         if (changed) {
             post_task([this, old_url = std::move(old_url), new_url = target_url.serialize()] {
                 Entry const entry(*this);
