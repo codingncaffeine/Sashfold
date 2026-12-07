@@ -176,6 +176,12 @@ void apply_suite_request(tls::TlsConfig& config)
     std::string const name(value);
     if (name == "aes128gcm" || name == "TLS_AES_128_GCM_SHA256")
         config.cipher_suites = { tls::CipherSuite::Aes128GcmSha256 };
+    else if (name == "aes256gcm" || name == "TLS_AES_256_GCM_SHA384")
+        config.cipher_suites = { tls::CipherSuite::Aes256GcmSha384 };
+    else if (name == "ecdhe-rsa-aes256gcm" || name == "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384")
+        config.cipher_suites = { tls::CipherSuite::EcdheRsaAes256GcmSha384 };
+    else if (name == "ecdhe-ecdsa-aes256gcm" || name == "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384")
+        config.cipher_suites = { tls::CipherSuite::EcdheEcdsaAes256GcmSha384 };
     else if (name == "chacha20" || name == "TLS_CHACHA20_POLY1305_SHA256")
         config.cipher_suites = { tls::CipherSuite::ChaCha20Poly1305Sha256 };
     else if (name == "ecdhe-rsa-aes128gcm" || name == "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256")

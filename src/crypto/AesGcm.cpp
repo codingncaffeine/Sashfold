@@ -141,7 +141,18 @@ GcmTag authenticate(Aes const& aes, AesBlock const& subkey, AesBlock const& j0,
 GcmTag aes128_gcm_seal(AesKey const& key, GcmNonce const& nonce, std::span<std::uint8_t const> aad,
     std::span<std::uint8_t const> plaintext, std::span<std::uint8_t> ciphertext)
 {
-    Aes128 const aes(key);
+    return aes_gcm_seal_in_place(Aes128(key), nonce, aad, plaintext, ciphertext);
+}
+
+bool aes128_gcm_open(AesKey const& key, GcmNonce const& nonce, std::span<std::uint8_t const> aad,
+    std::span<std::uint8_t const> ciphertext, GcmTag const& tag, std::span<std::uint8_t> plaintext)
+{
+    return aes_gcm_open_in_place(Aes128(key), nonce, aad, ciphertext, tag, plaintext);
+}
+
+GcmTag aes_gcm_seal_in_place(Aes const& aes, GcmNonce const& nonce, std::span<std::uint8_t const> aad,
+    std::span<std::uint8_t const> plaintext, std::span<std::uint8_t> ciphertext)
+{
     AesBlock const subkey = aes.encrypt(AesBlock {});
     AesBlock const j0 = pre_counter_block(subkey, nonce);
     if (ciphertext.data() != plaintext.data() && !plaintext.empty())
@@ -151,10 +162,9 @@ GcmTag aes128_gcm_seal(AesKey const& key, GcmNonce const& nonce, std::span<std::
     return authenticate(aes, subkey, j0, aad, body);
 }
 
-bool aes128_gcm_open(AesKey const& key, GcmNonce const& nonce, std::span<std::uint8_t const> aad,
+bool aes_gcm_open_in_place(Aes const& aes, GcmNonce const& nonce, std::span<std::uint8_t const> aad,
     std::span<std::uint8_t const> ciphertext, GcmTag const& tag, std::span<std::uint8_t> plaintext)
 {
-    Aes128 const aes(key);
     AesBlock const subkey = aes.encrypt(AesBlock {});
     AesBlock const j0 = pre_counter_block(subkey, nonce);
     GcmTag const expected = authenticate(aes, subkey, j0, aad, ciphertext);

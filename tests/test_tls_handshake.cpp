@@ -464,11 +464,11 @@ void test_retry_request()
         append(extensions, extension(44, cookie_value("twice")));
         CHECK_EQ(refusal(extensions, suite_chacha20), 47);
     }
-    // A suite that was never offered (0x1302 is AES-256-GCM, which is not ours).
+    // A suite that was never offered (0x1304 is AES-128-CCM, which is not ours).
     {
         Bytes extensions = supported_versions();
         append(extensions, extension(44, cookie_value("wrong-suite")));
-        CHECK_EQ(refusal(extensions, 0x1302), 47);
+        CHECK_EQ(refusal(extensions, 0x1304), 47);
     }
 
     // A second retry is fatal, and it is unexpected_message that says so.
@@ -625,7 +625,7 @@ void test_version_choice()
         tls::TlsEngine engine(config);
         Hello hello;
         CHECK(parse_hello(client_hello_body(engine.start()), hello));
-        CHECK_EQ(hello.suites.size(), std::size_t(6));
+        CHECK_EQ(hello.suites.size(), std::size_t(9));
         CHECK_EQ(hex(hello.data(43)), std::string("0403040303"));
         CHECK(hello.has(11) && hello.has(23) && hello.has(0xff01));
         CHECK_EQ(hex(hello.data(10)), std::string("000811ec001d00170018"));
@@ -673,7 +673,7 @@ void test_version_choice()
         tls::TlsEngine engine(only13);
         Hello hello;
         CHECK(parse_hello(client_hello_body(engine.start()), hello));
-        CHECK_EQ(hello.suites.size(), std::size_t(2));
+        CHECK_EQ(hello.suites.size(), std::size_t(3));
         CHECK_EQ(hex(hello.data(43)), std::string("020304"));
         CHECK(!hello.has(11) && !hello.has(23) && !hello.has(0xff01));
         tls::TlsOutput out;
@@ -687,7 +687,7 @@ void test_version_choice()
         tls::TlsEngine engine(only12);
         Hello hello;
         CHECK(parse_hello(client_hello_body(engine.start()), hello));
-        CHECK_EQ(hello.suites.size(), std::size_t(4));
+        CHECK_EQ(hello.suites.size(), std::size_t(6));
         CHECK_EQ(hex(hello.data(43)), std::string("020303"));
         CHECK(!hello.has(51) && !hello.has(45));
         CHECK(hello.has(11) && hello.has(23));
@@ -975,6 +975,10 @@ std::string openssl_name(tls::CipherSuite suite)
         return "ECDHE-RSA-AES128-GCM-SHA256";
     case tls::CipherSuite::EcdheRsaChaCha20Poly1305Sha256:
         return "ECDHE-RSA-CHACHA20-POLY1305";
+    case tls::CipherSuite::EcdheEcdsaAes256GcmSha384:
+        return "ECDHE-ECDSA-AES256-GCM-SHA384";
+    case tls::CipherSuite::EcdheRsaAes256GcmSha384:
+        return "ECDHE-RSA-AES256-GCM-SHA384";
     case tls::CipherSuite::EcdheEcdsaChaCha20Poly1305Sha256:
         return "ECDHE-ECDSA-CHACHA20-POLY1305";
     default:
@@ -1239,8 +1243,7 @@ void live_case(std::string const& name, std::vector<std::string> const& server_o
     CHECK(result.response.find("New, " + version_name + ", Cipher is " + openssl_name(expected_suite)) != std::string::npos);
     if (result.response.find("New, " + version_name + ", Cipher is " + openssl_name(expected_suite)) == std::string::npos)
         std::printf("  %s: the server's page does not name %s with %s\n", name.c_str(), version_name.c_str(), openssl_name(expected_suite).c_str());
-    std::string const other = expected_suite == tls::CipherSuite::Aes128GcmSha256 || expected_suite == tls::CipherSuite::EcdheRsaAes128GcmSha256
-            || expected_suite == tls::CipherSuite::EcdheEcdsaAes128GcmSha256
+    std::string const other = std::string_view(tls::cipher_suite_name(expected_suite)).find("_AES_") != std::string_view::npos
         ? "CHACHA20"
         : "AES";
     CHECK(result.response.find("Cipher is " + other) == std::string::npos && result.response.find("Cipher is ECDHE-RSA-" + other) == std::string::npos
@@ -1349,6 +1352,11 @@ void test_live_resumption()
         0x0304, tls::CipherSuite::ChaCha20Poly1305Sha256, false);
     live_resumption_case("resume-1.3-aes128gcm", { "-tls1_3", "-ciphersuites", "TLS_AES_128_GCM_SHA256" }, test_config(),
         0x0304, tls::CipherSuite::Aes128GcmSha256, false);
+    // A SHA-384 ticket: its key, its 48-byte binder.
+    live_resumption_case("resume-1.3-aes256gcm", { "-tls1_3", "-ciphersuites", "TLS_AES_256_GCM_SHA384" }, test_config(),
+        0x0304, tls::CipherSuite::Aes256GcmSha384, false);
+    live_resumption_case("resume-1.2-aes256gcm", { "-tls1_2", "-cipher", "ECDHE-RSA-AES256-GCM-SHA384" }, test_config(),
+        0x0303, tls::CipherSuite::EcdheRsaAes256GcmSha384, false);
     // A ticket from another server is declined, and the handshake goes on
     // in full: the control that "resumed" is the server's doing.
     live_resumption_case("stale-ticket-1.3", { "-tls1_3", "-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256" }, test_config(),
@@ -1415,6 +1423,9 @@ void test_live_handshake()
     // AES-128-GCM in 1.3: the server will speak nothing else.
     live_case("aes-128-gcm", { "-tls1_3", "-ciphersuites", "TLS_AES_128_GCM_SHA256" }, test_config(), true,
         tls::CipherSuite::Aes128GcmSha256, 0);
+    // AES-256-GCM in 1.3: the whole key schedule over SHA-384.
+    live_case("aes-256-gcm", { "-tls1_3", "-ciphersuites", "TLS_AES_256_GCM_SHA384" }, test_config(), true,
+        tls::CipherSuite::Aes256GcmSha384, 0);
     // ChaCha20-Poly1305, which the client has always had.
     live_case("chacha20-poly1305", { "-tls1_3", "-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256" }, test_config(), true,
         tls::CipherSuite::ChaCha20Poly1305Sha256, 0);
@@ -1444,6 +1455,14 @@ void test_live_handshake()
         retry.cipher_suites = { tls::CipherSuite::Aes128GcmSha256 };
         live_case("retry-then-aes", { "-tls1_3" }, retry, true, tls::CipherSuite::Aes128GcmSha256, 1);
     }
+    // ... and under SHA-384, where the first hello stands in the transcript
+    // as its SHA-384 hash.
+    {
+        tls::TlsConfig retry = test_config();
+        retry.empty_key_share = true;
+        live_case("retry-then-aes256", { "-tls1_3", "-ciphersuites", "TLS_AES_256_GCM_SHA384" }, retry, true,
+            tls::CipherSuite::Aes256GcmSha384, 1);
+    }
     {
         tls::TlsConfig retry = test_config();
         retry.empty_key_share = true;
@@ -1464,6 +1483,12 @@ void test_live_handshake()
     // layer with its explicit nonces.
     live_case("tls12-ecdhe-rsa-aes128gcm", { "-tls1_2", "-cipher", "ECDHE-RSA-AES128-GCM-SHA256" }, test_config(), true,
         tls::CipherSuite::EcdheRsaAes128GcmSha256, 0, nullptr, 0x0303);
+    // AES-256-GCM in 1.2: the PRF over SHA-384 (RFC 5289), from the master
+    // secret to both Finished messages.
+    live_case("tls12-ecdhe-rsa-aes256gcm", { "-tls1_2", "-cipher", "ECDHE-RSA-AES256-GCM-SHA384" }, test_config(), true,
+        tls::CipherSuite::EcdheRsaAes256GcmSha384, 0, nullptr, 0x0303);
+    live_case("tls12-ecdhe-ecdsa-aes256gcm", { "-tls1_2", "-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384" }, test_config(), true,
+        tls::CipherSuite::EcdheEcdsaAes256GcmSha384, 0, nullptr, 0x0303, true);
     // ChaCha20-Poly1305 in 1.2: the same AEAD, the 1.3-shaped nonce.
     live_case("tls12-ecdhe-rsa-chacha20", { "-tls1_2", "-cipher", "ECDHE-RSA-CHACHA20-POLY1305" }, test_config(), true,
         tls::CipherSuite::EcdheRsaChaCha20Poly1305Sha256, 0, nullptr, 0x0303);

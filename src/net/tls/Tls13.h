@@ -51,14 +51,18 @@ enum class TlsState : std::uint8_t {
 };
 
 // The suites a record can be protected with: the TLS 1.3 ones (§B.4) and
-// the TLS 1.2 ECDHE ones over the same two AEADs (RFC 5289, RFC 7905).
-// Every one keys its schedule with SHA-256, so the transcript hash does
-// not turn on the choice.
+// the TLS 1.2 ECDHE ones over the same AEADs (RFC 5289, RFC 7905). The
+// AES-256 ones key their schedule (1.3) or their PRF (1.2) with SHA-384,
+// the rest with SHA-256: the transcript is hashed both ways until the
+// server has chosen.
 enum class CipherSuite : std::uint16_t {
     Aes128GcmSha256 = 0x1301,
+    Aes256GcmSha384 = 0x1302,
     ChaCha20Poly1305Sha256 = 0x1303,
     EcdheEcdsaAes128GcmSha256 = 0xc02b,
+    EcdheEcdsaAes256GcmSha384 = 0xc02c,
     EcdheRsaAes128GcmSha256 = 0xc02f,
+    EcdheRsaAes256GcmSha384 = 0xc030,
     EcdheRsaChaCha20Poly1305Sha256 = 0xcca8,
     EcdheEcdsaChaCha20Poly1305Sha256 = 0xcca9,
 };
@@ -110,10 +114,12 @@ std::optional<NewSessionTicket> parse_new_session_ticket(std::span<std::uint8_t 
 // HKDF-Expand-Label of the resumption master secret with the ticket's
 // nonce), and the binder over a partial ClientHello (§4.2.11.2: the
 // Finished construction under the binder key, over the hash of the
-// transcript through the hello truncated before its binders).
+// transcript through the hello truncated before its binders). Both over the
+// hash of the suite the ticket came from.
 std::vector<std::uint8_t> resumption_psk(std::span<std::uint8_t const> resumption_master_secret,
-    std::span<std::uint8_t const> ticket_nonce);
-std::vector<std::uint8_t> psk_binder(std::span<std::uint8_t const> psk, std::span<std::uint8_t const> truncated_transcript_hash);
+    std::span<std::uint8_t const> ticket_nonce, CipherSuite suite = CipherSuite::Aes128GcmSha256);
+std::vector<std::uint8_t> psk_binder(std::span<std::uint8_t const> psk, std::span<std::uint8_t const> truncated_transcript_hash,
+    CipherSuite suite = CipherSuite::Aes128GcmSha256);
 
 struct TlsConfig {
     std::string server_name; // the SNI host; empty for an IP literal, which sends none

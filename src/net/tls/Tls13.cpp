@@ -15,9 +15,58 @@ namespace sashfold::tls {
 
 namespace {
 
-using Hash = crypto::Sha256;
 using Bytes = std::vector<std::uint8_t>;
 using View = std::span<std::uint8_t const>;
+// The hash a suite's schedule runs on: SHA-256 or SHA-384 (§B.4, RFC 5289).
+using HashId = crypto::HashId;
+
+std::size_t hash_size(HashId hash) { return crypto::digest_size(hash); }
+
+Bytes digest_of(HashId hash, View data) { return crypto::hash_with(hash, data); }
+
+Bytes hmac(HashId hash, View key, View data)
+{
+    if (hash == HashId::Sha384) {
+        crypto::Sha384::Digest const mac = crypto::Hmac<crypto::Sha384>::mac(key, data);
+        return Bytes(mac.begin(), mac.end());
+    }
+    crypto::Sha256::Digest const mac = crypto::Hmac<crypto::Sha256>::mac(key, data);
+    return Bytes(mac.begin(), mac.end());
+}
+
+// The handshake transcript, hashed both ways from the first byte: which
+// hash the schedule wants is known only once the server has chosen a
+// suite, and the hello it chose from is already in the transcript.
+class Transcript {
+public:
+    void update(View data)
+    {
+        m_sha256->update(data);
+        m_sha384->update(data);
+    }
+    // Back to no bytes at all (§4.4.1, after a retry request).
+    void restart()
+    {
+        m_sha256.emplace();
+        m_sha384.emplace();
+    }
+    // The hash of everything so far; the running state is kept.
+    Bytes digest(HashId hash) const
+    {
+        if (hash == HashId::Sha384) {
+            crypto::Sha384 copy = *m_sha384;
+            crypto::Sha384::Digest const d = copy.finish();
+            return Bytes(d.begin(), d.end());
+        }
+        crypto::Sha256 copy = *m_sha256;
+        crypto::Sha256::Digest const d = copy.finish();
+        return Bytes(d.begin(), d.end());
+    }
+
+private:
+    std::optional<crypto::Sha256> m_sha256 { std::in_place };
+    std::optional<crypto::Sha384> m_sha384 { std::in_place };
+};
 
 // RFC 8446 §5.1 ContentType, §4 HandshakeType, §4.2 ExtensionType, §6 AlertDescription;
 // the TLS 1.2 messages and extensions from RFC 5246 §7.4, RFC 8422 §5.1,
@@ -75,9 +124,12 @@ enum Alert : std::uint8_t {
 
 // ChaCha20-Poly1305 first: the AES beside it is software, and a client that
 // cannot reach for the instructions should say which it would rather have.
-constexpr CipherSuite default_suites13[] = { CipherSuite::ChaCha20Poly1305Sha256, CipherSuite::Aes128GcmSha256 };
+// AES-256 last, for the servers that will take nothing less.
+constexpr CipherSuite default_suites13[] = { CipherSuite::ChaCha20Poly1305Sha256, CipherSuite::Aes128GcmSha256,
+    CipherSuite::Aes256GcmSha384 };
 constexpr CipherSuite default_suites12[] = { CipherSuite::EcdheEcdsaChaCha20Poly1305Sha256, CipherSuite::EcdheRsaChaCha20Poly1305Sha256,
-    CipherSuite::EcdheEcdsaAes128GcmSha256, CipherSuite::EcdheRsaAes128GcmSha256 };
+    CipherSuite::EcdheEcdsaAes128GcmSha256, CipherSuite::EcdheRsaAes128GcmSha256, CipherSuite::EcdheEcdsaAes256GcmSha384,
+    CipherSuite::EcdheRsaAes256GcmSha384 };
 constexpr std::uint16_t group_x25519 = 0x001d;
 constexpr std::uint16_t group_secp256r1 = 0x0017;
 constexpr std::uint16_t group_secp384r1 = 0x0018;
@@ -106,24 +158,56 @@ constexpr std::uint32_t max_ticket_lifetime = 604800;
 
 bool is_tls12_suite(CipherSuite suite)
 {
-    return suite != CipherSuite::Aes128GcmSha256 && suite != CipherSuite::ChaCha20Poly1305Sha256;
+    return suite != CipherSuite::Aes128GcmSha256 && suite != CipherSuite::Aes256GcmSha384
+        && suite != CipherSuite::ChaCha20Poly1305Sha256;
 }
 
 // A 1.2 suite names how the server proves itself; the leaf's key must fit.
 bool suite_wants_ecdsa(CipherSuite suite)
 {
-    return suite == CipherSuite::EcdheEcdsaAes128GcmSha256 || suite == CipherSuite::EcdheEcdsaChaCha20Poly1305Sha256;
+    return suite == CipherSuite::EcdheEcdsaAes128GcmSha256 || suite == CipherSuite::EcdheEcdsaAes256GcmSha384
+        || suite == CipherSuite::EcdheEcdsaChaCha20Poly1305Sha256;
 }
 
-enum class Aead : std::uint8_t { Aes128Gcm, ChaCha20Poly1305 };
+// The hash of the suite's key schedule (1.3) or PRF (1.2).
+HashId hash_of(CipherSuite suite)
+{
+    switch (suite) {
+    case CipherSuite::Aes256GcmSha384:
+    case CipherSuite::EcdheEcdsaAes256GcmSha384:
+    case CipherSuite::EcdheRsaAes256GcmSha384:
+        return HashId::Sha384;
+    default:
+        return HashId::Sha256;
+    }
+}
 
-Aead aead_of(CipherSuite suite)
+// The length of the suite's record key: 16 bytes for AES-128, 32 for
+// AES-256 and ChaCha20.
+std::size_t key_size_of(CipherSuite suite)
 {
     switch (suite) {
     case CipherSuite::Aes128GcmSha256:
     case CipherSuite::EcdheEcdsaAes128GcmSha256:
     case CipherSuite::EcdheRsaAes128GcmSha256:
-        return Aead::Aes128Gcm;
+        return 16;
+    default:
+        return 32;
+    }
+}
+
+enum class Aead : std::uint8_t { AesGcm, ChaCha20Poly1305 };
+
+Aead aead_of(CipherSuite suite)
+{
+    switch (suite) {
+    case CipherSuite::Aes128GcmSha256:
+    case CipherSuite::Aes256GcmSha384:
+    case CipherSuite::EcdheEcdsaAes128GcmSha256:
+    case CipherSuite::EcdheEcdsaAes256GcmSha384:
+    case CipherSuite::EcdheRsaAes128GcmSha256:
+    case CipherSuite::EcdheRsaAes256GcmSha384:
+        return Aead::AesGcm;
     default:
         return Aead::ChaCha20Poly1305;
     }
@@ -228,9 +312,9 @@ struct Reader {
     }
 };
 
-// ---- the key schedule (§7.1) over HKDF-SHA256
+// ---- the key schedule (§7.1) over HKDF with the suite's hash
 
-Bytes hkdf_expand_label(View secret, std::string_view label, View context, std::size_t length)
+Bytes hkdf_expand_label(HashId hash, View secret, std::string_view label, View context, std::size_t length)
 {
     // HkdfLabel: uint16 length; opaque label<7..255> = "tls13 " + Label; opaque context<0..255>.
     Bytes info;
@@ -240,34 +324,36 @@ Bytes hkdf_expand_label(View secret, std::string_view label, View context, std::
     info.insert(info.end(), full.begin(), full.end());
     put8(info, static_cast<std::uint8_t>(context.size()));
     put_bytes(info, context);
-    return crypto::hkdf_expand<Hash>(secret, info, length);
+    if (hash == HashId::Sha384)
+        return crypto::hkdf_expand<crypto::Sha384>(secret, info, length);
+    return crypto::hkdf_expand<crypto::Sha256>(secret, info, length);
 }
 
-Bytes derive_secret(View secret, std::string_view label, View transcript_hash)
+Bytes derive_secret(HashId hash, View secret, std::string_view label, View transcript_hash)
 {
-    return hkdf_expand_label(secret, label, transcript_hash, Hash::digest_size);
+    return hkdf_expand_label(hash, secret, label, transcript_hash, hash_size(hash));
 }
 
-Bytes hkdf_extract(View salt, View ikm)
+Bytes hkdf_extract(HashId hash, View salt, View ikm)
 {
-    Hash::Digest const prk = crypto::hkdf_extract<Hash>(salt, ikm);
-    return Bytes(prk.begin(), prk.end());
+    return hmac(hash, salt, ikm);
 }
 
-// RFC 5246 §5: the TLS 1.2 pseudorandom function, P_SHA256 over
-// label || seed, as many blocks as the length asks.
-Bytes prf12(View secret, std::string_view label, View seed, std::size_t length)
+// RFC 5246 §5: the TLS 1.2 pseudorandom function, P_hash over label ||
+// seed with the suite's hash (SHA-256, or SHA-384 for the suites that name
+// it, RFC 5289 §3.2), as many blocks as the length asks.
+Bytes prf12(HashId hash, View secret, std::string_view label, View seed, std::size_t length)
 {
     Bytes label_seed(label.begin(), label.end());
     put_bytes(label_seed, seed);
     Bytes out;
-    Hash::Digest a = crypto::Hmac<Hash>::mac(secret, label_seed); // A(1)
+    Bytes a = hmac(hash, secret, label_seed); // A(1)
     while (out.size() < length) {
-        Bytes input(a.begin(), a.end());
+        Bytes input = a;
         put_bytes(input, label_seed);
-        Hash::Digest const block = crypto::Hmac<Hash>::mac(secret, input);
+        Bytes const block = hmac(hash, secret, input);
         out.insert(out.end(), block.begin(), block.end());
-        a = crypto::Hmac<Hash>::mac(secret, a);
+        a = hmac(hash, secret, a);
     }
     out.resize(length);
     return out;
@@ -292,9 +378,9 @@ struct TrafficKeys {
     {
         TrafficKeys keys;
         keys.aead = aead_of(suite);
-        keys.key_size = keys.aead == Aead::Aes128Gcm ? 16 : 32;
-        Bytes const key = hkdf_expand_label(secret, "key", {}, keys.key_size);
-        Bytes const iv = hkdf_expand_label(secret, "iv", {}, keys.iv.size());
+        keys.key_size = key_size_of(suite);
+        Bytes const key = hkdf_expand_label(hash_of(suite), secret, "key", {}, keys.key_size);
+        Bytes const iv = hkdf_expand_label(hash_of(suite), secret, "iv", {}, keys.iv.size());
         std::copy(key.begin(), key.end(), keys.key.begin());
         std::copy(iv.begin(), iv.end(), keys.iv.begin());
         keys.active = true;
@@ -315,7 +401,7 @@ struct TrafficKeys {
         return keys;
     }
 
-    static std::size_t iv_size12(Aead aead) { return aead == Aead::Aes128Gcm ? 4 : 12; }
+    static std::size_t iv_size12(Aead aead) { return aead == Aead::AesGcm ? 4 : 12; }
 
     std::array<std::uint8_t, 12> nonce() const
     {
@@ -340,10 +426,9 @@ using Nonce = std::array<std::uint8_t, 12>;
 
 Tag aead_seal(TrafficKeys const& keys, Nonce const& nonce, View aad, View plaintext, std::span<std::uint8_t> ciphertext)
 {
-    if (keys.aead == Aead::Aes128Gcm) {
-        crypto::AesKey key {};
-        std::copy_n(keys.key.begin(), key.size(), key.begin());
-        return crypto::aes128_gcm_seal(key, nonce, aad, plaintext, ciphertext);
+    if (keys.aead == Aead::AesGcm) {
+        std::optional<crypto::Aes> const aes = crypto::Aes::with_key(View(keys.key.data(), keys.key_size));
+        return crypto::aes_gcm_seal_in_place(*aes, nonce, aad, plaintext, ciphertext);
     }
     crypto::ChaChaKey key {};
     std::copy_n(keys.key.begin(), key.size(), key.begin());
@@ -352,10 +437,9 @@ Tag aead_seal(TrafficKeys const& keys, Nonce const& nonce, View aad, View plaint
 
 bool aead_open(TrafficKeys const& keys, Nonce const& nonce, View aad, View ciphertext, Tag const& tag, std::span<std::uint8_t> plaintext)
 {
-    if (keys.aead == Aead::Aes128Gcm) {
-        crypto::AesKey key {};
-        std::copy_n(keys.key.begin(), key.size(), key.begin());
-        return crypto::aes128_gcm_open(key, nonce, aad, ciphertext, tag, plaintext);
+    if (keys.aead == Aead::AesGcm) {
+        std::optional<crypto::Aes> const aes = crypto::Aes::with_key(View(keys.key.data(), keys.key_size));
+        return crypto::aes_gcm_open_in_place(*aes, nonce, aad, ciphertext, tag, plaintext);
     }
     crypto::ChaChaKey key {};
     std::copy_n(keys.key.begin(), key.size(), key.begin());
@@ -422,7 +506,7 @@ Bytes seal_record12(TrafficKeys& keys, std::uint8_t type, View content)
     Bytes const aad = aad12(keys.sequence, type, content.size());
     Nonce nonce {};
     Bytes explicit_part;
-    if (keys.aead == Aead::Aes128Gcm) {
+    if (keys.aead == Aead::AesGcm) {
         put64(explicit_part, keys.sequence);
         nonce = keys.nonce12(explicit_part);
     } else {
@@ -443,7 +527,7 @@ Bytes seal_record12(TrafficKeys& keys, std::uint8_t type, View content)
 
 bool open_record12(TrafficKeys& keys, std::uint8_t type, View body, Bytes& plaintext)
 {
-    std::size_t const explicit_size = keys.aead == Aead::Aes128Gcm ? 8 : 0;
+    std::size_t const explicit_size = keys.aead == Aead::AesGcm ? 8 : 0;
     if (body.size() < explicit_size + 16)
         return false;
     Nonce const nonce = explicit_size != 0 ? keys.nonce12(body.subspan(0, 8)) : keys.nonce();
@@ -491,7 +575,7 @@ struct TlsEngine::Impl {
 
     Bytes in; // socket bytes not yet a whole record
     Bytes handshake_buffer; // handshake bytes not yet a whole message
-    Hash transcript;
+    Transcript transcript;
     Bytes session_id_sent;
     std::vector<CipherSuite> offered_suites;
     CipherSuite negotiated_suite = CipherSuite::ChaCha20Poly1305Sha256;
@@ -622,11 +706,11 @@ struct TlsEngine::Impl {
         return out;
     }
 
-    Hash::Digest transcript_hash() const
-    {
-        Hash copy = transcript;
-        return copy.finish();
-    }
+    // The hash the schedule runs on: the chosen suite's, SHA-256 until
+    // the server has chosen.
+    HashId suite_hash() const { return hash_of(negotiated_suite); }
+
+    Bytes transcript_hash() const { return transcript.digest(suite_hash()); }
 
     bool was_offered(std::uint16_t suite) const
     {
@@ -840,20 +924,22 @@ struct TlsEngine::Impl {
             put16(psk, static_cast<std::uint16_t>(ticket->ticket.size()));
             put_bytes(psk, ticket->ticket);
             put32(psk, config.ticket_age_ms + ticket->age_add); // modulo 2^32, as §4.2.11.1 asks
-            put16(psk, static_cast<std::uint16_t>(Hash::digest_size + 1));
-            put8(psk, static_cast<std::uint8_t>(Hash::digest_size));
-            psk.resize(psk.size() + Hash::digest_size, 0);
+            std::size_t const binder_size = hash_size(hash_of(ticket->suite));
+            put16(psk, static_cast<std::uint16_t>(binder_size + 1));
+            put8(psk, static_cast<std::uint8_t>(binder_size));
+            psk.resize(psk.size() + binder_size, 0);
             extension(ext_pre_shared_key, psk);
         }
         put16(body, static_cast<std::uint16_t>(extensions.size()));
         put_bytes(body, extensions);
         Bytes message = handshake_message(client_hello, body);
         if (ticket != nullptr) {
-            std::size_t const truncated = message.size() - (2 + 1 + Hash::digest_size);
-            Hash partial = transcript;
+            std::size_t const binder_size = hash_size(hash_of(ticket->suite));
+            std::size_t const truncated = message.size() - (2 + 1 + binder_size);
+            Transcript partial = transcript;
             partial.update(View(message.data(), truncated));
-            Bytes const binder = psk_binder(ticket->psk, partial.finish());
-            std::copy(binder.begin(), binder.end(), message.end() - static_cast<std::ptrdiff_t>(Hash::digest_size));
+            Bytes const binder = psk_binder(ticket->psk, partial.digest(hash_of(ticket->suite)), ticket->suite);
+            std::copy(binder.begin(), binder.end(), message.end() - static_cast<std::ptrdiff_t>(binder_size));
         }
         return message;
     }
@@ -951,16 +1037,18 @@ struct TlsEngine::Impl {
             fail(out, illegal_parameter, "the server asked for another hello without naming a group");
             return false;
         }
-        Hash::Digest const first_hello = transcript_hash();
+        // §4.4.1: the first hello stands in the transcript as its hash under
+        // the suite the retry request chose.
+        negotiated_suite = static_cast<CipherSuite>(suite);
+        Bytes const first_hello = transcript_hash();
         Bytes synthetic;
         put8(synthetic, message_hash);
         put24(synthetic, static_cast<std::uint32_t>(first_hello.size()));
         put_bytes(synthetic, first_hello);
-        transcript = Hash();
+        transcript.restart();
         transcript.update(synthetic);
         transcript.update(raw_message);
         retries += 1;
-        negotiated_suite = static_cast<CipherSuite>(suite);
         cookie = std::move(new_cookie);
         // §D.4: the dummy record goes out before the second flight.
         if (config.compatibility_mode) {
@@ -1095,6 +1183,12 @@ struct TlsEngine::Impl {
                     fail(out, illegal_parameter, "the server selected a pre-shared key identity that was not offered");
                     return false;
                 }
+                // §4.2.11: the key goes with its suite's hash, and only a
+                // suite over the same hash may use it.
+                if (hash_of(config.resume_ticket->suite) != suite_hash()) {
+                    fail(out, illegal_parameter, "the server resumed under a suite whose hash is not the ticket's");
+                    return false;
+                }
                 resumed = true;
             } else {
                 refuse_extension(out, type, "ServerHello");
@@ -1119,14 +1213,15 @@ struct TlsEngine::Impl {
         // §7.1: the early secret from the pre-shared key the server took, or
         // from zeros when it took none — the binder was computed under the
         // key, and a declined offer goes on as a full handshake.
-        Bytes const zeros(Hash::digest_size, 0);
-        Bytes const early = resumed ? hkdf_extract(zeros, config.resume_ticket->psk) : hkdf_extract(zeros, zeros);
-        Hash::Digest const empty_hash = Hash::hash({});
-        Bytes const derived = derive_secret(early, "derived", empty_hash);
-        secrets.handshake_secret = hkdf_extract(derived, shared_secret);
-        Hash::Digest const hello_hash = transcript_hash();
-        secrets.client_handshake_traffic = derive_secret(secrets.handshake_secret, "c hs traffic", hello_hash);
-        secrets.server_handshake_traffic = derive_secret(secrets.handshake_secret, "s hs traffic", hello_hash);
+        HashId const hash = suite_hash();
+        Bytes const zeros(hash_size(hash), 0);
+        Bytes const early = resumed ? hkdf_extract(hash, zeros, config.resume_ticket->psk) : hkdf_extract(hash, zeros, zeros);
+        Bytes const empty_hash = digest_of(hash, {});
+        Bytes const derived = derive_secret(hash, early, "derived", empty_hash);
+        secrets.handshake_secret = hkdf_extract(hash, derived, shared_secret);
+        Bytes const hello_hash = transcript_hash();
+        secrets.client_handshake_traffic = derive_secret(hash, secrets.handshake_secret, "c hs traffic", hello_hash);
+        secrets.server_handshake_traffic = derive_secret(hash, secrets.handshake_secret, "s hs traffic", hello_hash);
         read_keys = TrafficKeys::from_secret(negotiated_suite, secrets.server_handshake_traffic);
         write_keys = TrafficKeys::from_secret(negotiated_suite, secrets.client_handshake_traffic);
         state = TlsState::WaitEncryptedExtensions;
@@ -1161,12 +1256,12 @@ struct TlsEngine::Impl {
     void derive_key_block_12()
     {
         Aead const aead = aead_of(negotiated_suite);
-        std::size_t const key_size = aead == Aead::Aes128Gcm ? 16 : 32;
+        std::size_t const key_size = key_size_of(negotiated_suite);
         std::size_t const iv_size = TrafficKeys::iv_size12(aead);
         Bytes randoms;
         put_bytes(randoms, server_random);
         put_bytes(randoms, config.client_random);
-        Bytes const block = prf12(secrets.master_secret, "key expansion", randoms, 2 * key_size + 2 * iv_size);
+        Bytes const block = prf12(suite_hash(), secrets.master_secret, "key expansion", randoms, 2 * key_size + 2 * iv_size);
         View const whole(block);
         write_keys = TrafficKeys::from_block(aead, whole.subspan(0, key_size), whole.subspan(2 * key_size, iv_size));
         pending_read_keys = TrafficKeys::from_block(aead, whole.subspan(key_size, key_size), whole.subspan(2 * key_size + iv_size, iv_size));
@@ -1463,13 +1558,13 @@ struct TlsEngine::Impl {
         put_bytes(flight, exchange_message);
 
         if (extended_master_secret) {
-            Hash::Digest const session_hash = transcript_hash();
-            secrets.master_secret = prf12(shared_secret, "extended master secret", session_hash, 48);
+            Bytes const session_hash = transcript_hash();
+            secrets.master_secret = prf12(suite_hash(), shared_secret, "extended master secret", session_hash, 48);
         } else {
             Bytes randoms;
             put_bytes(randoms, config.client_random);
             put_bytes(randoms, server_random);
-            secrets.master_secret = prf12(shared_secret, "master secret", randoms, 48);
+            secrets.master_secret = prf12(suite_hash(), shared_secret, "master secret", randoms, 48);
         }
         std::fill(shared_secret.begin(), shared_secret.end(), 0);
         derive_key_block_12();
@@ -1478,7 +1573,7 @@ struct TlsEngine::Impl {
         std::uint8_t const one = 1;
         put_bytes(out.to_send, plain_record(change_cipher_spec, View(&one, 1)));
         write_keys.active = true;
-        Bytes const verify_data = prf12(secrets.master_secret, "client finished", transcript_hash(), 12);
+        Bytes const verify_data = prf12(suite_hash(), secrets.master_secret, "client finished", transcript_hash(), 12);
         Bytes const finished_message = handshake_message(finished, verify_data);
         transcript.update(finished_message);
         put_bytes(out.to_send, seal_record12(write_keys, handshake, finished_message));
@@ -1494,7 +1589,7 @@ struct TlsEngine::Impl {
             fail(out, unexpected_message, "the server's Finished arrived before its ChangeCipherSpec");
             return false;
         }
-        Bytes const expected = prf12(secrets.master_secret, "server finished", transcript_hash(), 12);
+        Bytes const expected = prf12(suite_hash(), secrets.master_secret, "server finished", transcript_hash(), 12);
         if (body.size() != expected.size() || !crypto::constant_time_equal(body, expected)) {
             fail(out, decrypt_error, "the server's Finished did not verify");
             return false;
@@ -1507,7 +1602,7 @@ struct TlsEngine::Impl {
             std::uint8_t const one = 1;
             put_bytes(out.to_send, plain_record(change_cipher_spec, View(&one, 1)));
             write_keys.active = true;
-            Bytes const verify_data = prf12(secrets.master_secret, "client finished", transcript_hash(), 12);
+            Bytes const verify_data = prf12(suite_hash(), secrets.master_secret, "client finished", transcript_hash(), 12);
             Bytes const finished_message = handshake_message(finished, verify_data);
             transcript.update(finished_message);
             put_bytes(out.to_send, seal_record12(write_keys, handshake, finished_message));
@@ -1692,8 +1787,7 @@ struct TlsEngine::Impl {
             fail(out, unsupported_certificate, "the server's certificate carries a key of a kind not supported");
             return false;
         }
-        Hash::Digest const cert_hash = transcript_hash();
-        hash_before_certificate_verify.assign(cert_hash.begin(), cert_hash.end());
+        hash_before_certificate_verify = transcript_hash();
         state = TlsState::WaitCertificateVerify;
         return true;
     }
@@ -1754,11 +1848,11 @@ struct TlsEngine::Impl {
         return true;
     }
 
-    Bytes finished_mac(View traffic_secret, Hash::Digest const& hash) const
+    Bytes finished_mac(View traffic_secret, View transcript_digest) const
     {
-        Bytes const key = hkdf_expand_label(traffic_secret, "finished", {}, Hash::digest_size);
-        Hash::Digest const mac = crypto::Hmac<Hash>::mac(key, hash);
-        return Bytes(mac.begin(), mac.end());
+        HashId const hash = suite_hash();
+        Bytes const key = hkdf_expand_label(hash, traffic_secret, "finished", {}, hash_size(hash));
+        return hmac(hash, key, transcript_digest);
     }
 
     // The server's Finished (§4.4.4), then the application keys (§7.1),
@@ -1771,13 +1865,14 @@ struct TlsEngine::Impl {
             return false;
         }
         transcript.update(raw_message);
-        Hash::Digest const empty_hash = Hash::hash({});
-        Bytes const derived = derive_secret(secrets.handshake_secret, "derived", empty_hash);
-        Bytes const zeros(Hash::digest_size, 0);
-        secrets.master_secret = hkdf_extract(derived, zeros);
-        Hash::Digest const finished_hash = transcript_hash();
-        secrets.client_application_traffic = derive_secret(secrets.master_secret, "c ap traffic", finished_hash);
-        secrets.server_application_traffic = derive_secret(secrets.master_secret, "s ap traffic", finished_hash);
+        HashId const hash = suite_hash();
+        Bytes const empty_hash = digest_of(hash, {});
+        Bytes const derived = derive_secret(hash, secrets.handshake_secret, "derived", empty_hash);
+        Bytes const zeros(hash_size(hash), 0);
+        secrets.master_secret = hkdf_extract(hash, derived, zeros);
+        Bytes const finished_hash = transcript_hash();
+        secrets.client_application_traffic = derive_secret(hash, secrets.master_secret, "c ap traffic", finished_hash);
+        secrets.server_application_traffic = derive_secret(hash, secrets.master_secret, "s ap traffic", finished_hash);
 
         std::string reason;
         if (resumed) {
@@ -1814,7 +1909,7 @@ struct TlsEngine::Impl {
         put_bytes(out.to_send, seal_record(write_keys, handshake, flight));
         // §7.1: the resumption master secret is over the transcript through
         // our Finished; every ticket's key is expanded from it.
-        secrets.resumption_master = derive_secret(secrets.master_secret, "res master", transcript_hash());
+        secrets.resumption_master = derive_secret(suite_hash(), secrets.master_secret, "res master", transcript_hash());
 
         read_keys = TrafficKeys::from_secret(negotiated_suite, secrets.server_application_traffic);
         write_keys = TrafficKeys::from_secret(negotiated_suite, secrets.client_application_traffic);
@@ -1836,7 +1931,7 @@ struct TlsEngine::Impl {
             return true;
         Ticket ticket;
         ticket.ticket = std::move(parsed->ticket);
-        ticket.psk = resumption_psk(secrets.resumption_master, parsed->nonce);
+        ticket.psk = resumption_psk(secrets.resumption_master, parsed->nonce, negotiated_suite);
         ticket.age_add = parsed->age_add;
         ticket.lifetime_seconds = std::min(parsed->lifetime_seconds, max_ticket_lifetime);
         ticket.suite = negotiated_suite;
@@ -1854,13 +1949,13 @@ struct TlsEngine::Impl {
             fail(out, illegal_parameter, "KeyUpdate did not decode");
             return false;
         }
-        secrets.server_application_traffic = hkdf_expand_label(secrets.server_application_traffic, "traffic upd", {}, Hash::digest_size);
+        secrets.server_application_traffic = hkdf_expand_label(suite_hash(), secrets.server_application_traffic, "traffic upd", {}, hash_size(suite_hash()));
         read_keys = TrafficKeys::from_secret(negotiated_suite, secrets.server_application_traffic);
         if (body[0] == 1) {
             std::uint8_t const update_not_requested = 0;
             Bytes const message = handshake_message(key_update, View(&update_not_requested, 1));
             put_bytes(out.to_send, seal_record(write_keys, handshake, message));
-            secrets.client_application_traffic = hkdf_expand_label(secrets.client_application_traffic, "traffic upd", {}, Hash::digest_size);
+            secrets.client_application_traffic = hkdf_expand_label(suite_hash(), secrets.client_application_traffic, "traffic upd", {}, hash_size(suite_hash()));
             write_keys = TrafficKeys::from_secret(negotiated_suite, secrets.client_application_traffic);
         }
         return true;
@@ -2158,21 +2253,24 @@ std::optional<NewSessionTicket> parse_new_session_ticket(std::span<std::uint8_t 
     return ticket;
 }
 
-std::vector<std::uint8_t> resumption_psk(std::span<std::uint8_t const> resumption_master_secret, std::span<std::uint8_t const> ticket_nonce)
+std::vector<std::uint8_t> resumption_psk(std::span<std::uint8_t const> resumption_master_secret, std::span<std::uint8_t const> ticket_nonce,
+    CipherSuite suite)
 {
-    return hkdf_expand_label(resumption_master_secret, "resumption", ticket_nonce, Hash::digest_size);
+    HashId const hash = hash_of(suite);
+    return hkdf_expand_label(hash, resumption_master_secret, "resumption", ticket_nonce, hash_size(hash));
 }
 
-std::vector<std::uint8_t> psk_binder(std::span<std::uint8_t const> psk, std::span<std::uint8_t const> truncated_transcript_hash)
+std::vector<std::uint8_t> psk_binder(std::span<std::uint8_t const> psk, std::span<std::uint8_t const> truncated_transcript_hash,
+    CipherSuite suite)
 {
+    HashId const hash = hash_of(suite);
     // §4.2.11.2 with §7.1: the binder key is derived from the early secret
     // of the key, and the binder is the Finished construction under it.
-    Bytes const zeros(Hash::digest_size, 0);
-    Bytes const early = hkdf_extract(zeros, psk);
-    Bytes const binder_key = derive_secret(early, "res binder", Hash::hash({}));
-    Bytes const key = hkdf_expand_label(binder_key, "finished", {}, Hash::digest_size);
-    Hash::Digest const mac = crypto::Hmac<Hash>::mac(key, truncated_transcript_hash);
-    return Bytes(mac.begin(), mac.end());
+    Bytes const zeros(hash_size(hash), 0);
+    Bytes const early = hkdf_extract(hash, zeros, psk);
+    Bytes const binder_key = derive_secret(hash, early, "res binder", digest_of(hash, {}));
+    Bytes const key = hkdf_expand_label(hash, binder_key, "finished", {}, hash_size(hash));
+    return hmac(hash, key, truncated_transcript_hash);
 }
 
 char const* cipher_suite_name(CipherSuite suite)
@@ -2180,6 +2278,12 @@ char const* cipher_suite_name(CipherSuite suite)
     switch (suite) {
     case CipherSuite::Aes128GcmSha256:
         return "TLS_AES_128_GCM_SHA256";
+    case CipherSuite::Aes256GcmSha384:
+        return "TLS_AES_256_GCM_SHA384";
+    case CipherSuite::EcdheEcdsaAes256GcmSha384:
+        return "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384";
+    case CipherSuite::EcdheRsaAes256GcmSha384:
+        return "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384";
     case CipherSuite::ChaCha20Poly1305Sha256:
         return "TLS_CHACHA20_POLY1305_SHA256";
     case CipherSuite::EcdheEcdsaAes128GcmSha256:
