@@ -41880,12 +41880,16 @@ css/css-inline/baseline-source/baseline-source-first-002.html	.target > * 4
 css/css-inline/baseline-source/baseline-source-first-002.html	.target > * 6
 css/css-inline/baseline-source/baseline-source-first-002.html	.target > * 8
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 10
+css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 11
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 12
+css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 13
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 14
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 16
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 18
+css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 19
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 2
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 20
+css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 21
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 22
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 4
 css/css-inline/baseline-source/baseline-source-first-003.html	.target > * 6
@@ -41945,6 +41949,7 @@ css/css-inline/baseline-source/baseline-source-last-002.html	.target > * 5
 css/css-inline/baseline-source/baseline-source-last-002.html	.target > * 6
 css/css-inline/baseline-source/baseline-source-last-002.html	.target > * 7
 css/css-inline/baseline-source/baseline-source-last-002.html	.target > * 8
+css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 1
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 10
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 12
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 14
@@ -41954,6 +41959,7 @@ css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 2
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 20
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 22
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 4
+css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 5
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 6
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 8
 css/css-inline/baseline-source/baseline-source-last-textarea-001.tentative.html	.target > * 10
@@ -45304,9 +45310,12 @@ css/css-shapes/shape-outside/values/shape-outside-polygon-003.html	polygon(nonze
 css/css-shapes/shape-outside/values/shape-outside-polygon-003.html	polygon(nonzero) - invalid
 css/css-shapes/shape-outside/values/shape-outside-polygon-003.html	polygon(nonzero, 10 20) - invalid
 css/css-shapes/shape-outside/values/shape-outside-polygon-003.html	polygon(nonzero, bar foo) - invalid
+css/css-sizing/abspos-intrinsic-height-inset-percentage-child.html	fit-content + inset:0: child height:100% treated as auto, sizes to content
 css/css-sizing/abspos-intrinsic-height-inset-percentage-child.html	fit-content + top only: child height:100% treated as auto (sanity check)
 css/css-sizing/abspos-intrinsic-height-inset-percentage-child.html	height:auto + inset:0: constraint equation provides definite height
 css/css-sizing/abspos-intrinsic-height-inset-percentage-child.html	height:stretch + inset:0: stretch provides definite height (regression check)
+css/css-sizing/abspos-intrinsic-height-inset-percentage-child.html	max-content + inset:0: child height:100% treated as auto, sizes to content
+css/css-sizing/abspos-intrinsic-height-inset-percentage-child.html	min-content + inset:0: child height:100% treated as auto, sizes to content
 css/css-sizing/animation/aspect-ratio-interpolation.html	CSS Animations: property <aspect-ratio> from [0.5] to [2] at (0) should be [0.5 / 1]
 css/css-sizing/animation/aspect-ratio-interpolation.html	CSS Animations: property <aspect-ratio> from [0.5] to [2] at (1) should be [2 / 1]
 css/css-sizing/animation/aspect-ratio-interpolation.html	CSS Animations: property <aspect-ratio> from [1 / 0] to [1 / 1] at (-0.3) should be [1 / 0]
@@ -48965,11 +48974,17 @@ css/css-sizing/keyword-sizes-on-abspos.html	.test 21
 css/css-sizing/keyword-sizes-on-abspos.html	.test 22
 css/css-sizing/keyword-sizes-on-abspos.html	.test 26
 css/css-sizing/keyword-sizes-on-abspos.html	.test 31
+css/css-sizing/keyword-sizes-on-abspos.html	.test 32
+css/css-sizing/keyword-sizes-on-abspos.html	.test 33
+css/css-sizing/keyword-sizes-on-abspos.html	.test 34
 css/css-sizing/keyword-sizes-on-abspos.html	.test 35
 css/css-sizing/keyword-sizes-on-abspos.html	.test 36
 css/css-sizing/keyword-sizes-on-abspos.html	.test 4
 css/css-sizing/keyword-sizes-on-abspos.html	.test 41
 css/css-sizing/keyword-sizes-on-abspos.html	.test 46
+css/css-sizing/keyword-sizes-on-abspos.html	.test 47
+css/css-sizing/keyword-sizes-on-abspos.html	.test 48
+css/css-sizing/keyword-sizes-on-abspos.html	.test 49
 css/css-sizing/keyword-sizes-on-abspos.html	.test 5
 css/css-sizing/keyword-sizes-on-abspos.html	.test 50
 css/css-sizing/keyword-sizes-on-abspos.html	.test 51
@@ -284608,6 +284623,7 @@ html/interaction/focus/focusgroup/tentative/ax-role-inference-item-elementintern
 html/interaction/focus/focusgroup/tentative/ax-role-inference-item-elementinternals.html	accessibilityController not available (noop)
 html/interaction/focus/focusgroup/tentative/ax-role-inference-owner-elementinternals.html	accessibilityController not available (noop)
 html/interaction/focus/focusgroup/tentative/ax-role-inference-owner.html	accessibilityController not available (noop)
+html/interaction/focus/focusgroup/tentative/ax-role-inference-top-layer.html	Item inside a shown popover is excluded from ancestor focusgroup role inference
 html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-on-focusgroup-root.html	When the focus is set on the root of a focusgroup element, directional input shouldn't move the focus at all.
 html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-on-non-focusgroup-item.html	When the focus is set on a focusable element that isn't a focusgroup item, directional input shouldn't move the focus at all.
 html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-only-one-item-and-wraps.html	When the focus is set on the only focusgroup item and the focusgroup wraps in the axis of the directional input, the focus shouldn't move and we shouldn't get stuck in an infinite loop.
