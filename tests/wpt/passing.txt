@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (15298 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT CSS reference tests passing (15348 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -1002,6 +1002,7 @@ css/CSS2/cascade/cascade-005.xht
 css/CSS2/cascade/cascade-007.xht
 css/CSS2/cascade/cascade-009.xht
 css/CSS2/cascade/cascade-009a.xht
+css/CSS2/cascade/cascade-009b.xht
 css/CSS2/cascade/cascade-012.xht
 css/CSS2/cascade/html-attribute-009.xht
 css/CSS2/cascade/html-attribute-028.xht
@@ -1012,7 +1013,10 @@ css/CSS2/cascade/specificity-001.xht
 css/CSS2/cascade/specificity-002.xht
 css/CSS2/cascade/specificity-003.xht
 css/CSS2/cascade/specificity-004.xht
+css/CSS2/cascade/specificity-005.xht
+css/CSS2/cascade/specificity-006.xht
 css/CSS2/cascade/specificity-007.xht
+css/CSS2/cascade/specificity-008.xht
 css/CSS2/cascade/specificity-011.xht
 css/CSS2/cascade/specificity-013.xht
 css/CSS2/colors/color-129.xht
@@ -3866,6 +3870,7 @@ css/CSS2/sec5/descendant-selector-000.xht
 css/CSS2/sec5/descendant-selector-001.xht
 css/CSS2/sec5/first-child-000.xht
 css/CSS2/sec5/first-child-001.xht
+css/CSS2/sec5/first-line-000.xht
 css/CSS2/sec5/grouping-000.xht
 css/CSS2/sec5/grouping-001.xht
 css/CSS2/sec5/id-000.xht
@@ -3879,8 +3884,10 @@ css/CSS2/selectors/attribute-value-selector-003.xht
 css/CSS2/selectors/attribute-value-selector-004.xht
 css/CSS2/selectors/attribute-value-selector-005.html
 css/CSS2/selectors/attribute-value-selector-006.xht
+css/CSS2/selectors/attribute-value-selector-007.html
 css/CSS2/selectors/attribute-value-selector-008.xht
 css/CSS2/selectors/attribute-value-selector-009.xht
+css/CSS2/selectors/attribute-value-selector-010.html
 css/CSS2/selectors/before-after-selector-001.xht
 css/CSS2/selectors/before-first-letter-selector-001.xht
 css/CSS2/selectors/child-selector-001.xht
@@ -4286,15 +4293,24 @@ css/CSS2/selectors/first-letter-selector-007.xht
 css/CSS2/selectors/first-letter-selector-008.xht
 css/CSS2/selectors/first-letter-selector-019.xht
 css/CSS2/selectors/first-letter-selector-028.xht
+css/CSS2/selectors/first-line-001.xht
 css/CSS2/selectors/first-line-floats-001.xht
 css/CSS2/selectors/first-line-floats-003.xht
 css/CSS2/selectors/first-line-floats-004.xht
 css/CSS2/selectors/first-line-inherit-001.xht
 css/CSS2/selectors/first-line-inherit-002.xht
 css/CSS2/selectors/first-line-inherit-003.xht
+css/CSS2/selectors/first-line-pseudo-007.xht
+css/CSS2/selectors/first-line-pseudo-008.xht
 css/CSS2/selectors/first-line-pseudo-014.xht
 css/CSS2/selectors/first-line-pseudo-015.xht
+css/CSS2/selectors/first-line-pseudo-018.xht
+css/CSS2/selectors/first-line-pseudo-019.xht
+css/CSS2/selectors/first-line-pseudo-020.xht
+css/CSS2/selectors/first-line-pseudo-021.xht
+css/CSS2/selectors/first-line-selector-004.xht
 css/CSS2/selectors/first-line-selector-010.xht
+css/CSS2/selectors/first-line-selector-013.xht
 css/CSS2/selectors/grouping-002.xht
 css/CSS2/selectors/html-case-sensitivity-001.html
 css/CSS2/selectors/id-selector-001.xht
@@ -4308,6 +4324,7 @@ css/CSS2/selectors/lang-selector-002.xht
 css/CSS2/selectors/lang-selector-003.xht
 css/CSS2/selectors/lang-selector-004.xht
 css/CSS2/selectors/pseudo-001.xht
+css/CSS2/selectors/pseudo-002.xht
 css/CSS2/selectors/pseudo-006.xht
 css/CSS2/selectors/pseudo-008.xht
 css/CSS2/selectors/pseudo-015.xht
@@ -4408,6 +4425,7 @@ css/CSS2/syntax/blocks-006.xht
 css/CSS2/syntax/blocks-and-strings-001.xht
 css/CSS2/syntax/case-sensitive-000.xht
 css/CSS2/syntax/case-sensitive-001.xht
+css/CSS2/syntax/case-sensitive-003.xht
 css/CSS2/syntax/case-sensitive-005.xht
 css/CSS2/syntax/case-sensitive-006.html
 css/CSS2/syntax/character-encoding-041.xht
@@ -6105,6 +6123,7 @@ css/css-break/flexbox/single-line-row-flex-fragmentation-027.html
 css/css-break/flexbox/single-line-row-flex-fragmentation-029.html
 css/css-break/flexbox/single-line-row-flex-fragmentation-032.html
 css/css-break/flexbox/single-line-row-flex-fragmentation-033.html
+css/css-break/flexbox/single-line-row-flex-fragmentation-034.html
 css/css-break/flexbox/single-line-row-flex-fragmentation-037.html
 css/css-break/flexbox/single-line-row-flex-fragmentation-038.html
 css/css-break/flexbox/single-line-row-flex-fragmentation-039.html
@@ -6716,6 +6735,7 @@ css/css-conditional/container-queries/counters-in-container.html
 css/css-conditional/container-queries/dialog-backdrop-remove.html
 css/css-conditional/container-queries/fieldset-legend-change.html
 css/css-conditional/container-queries/flex-basis-with-container-type.html
+css/css-conditional/container-queries/inner-first-line-non-matching.html
 css/css-conditional/container-queries/multicol-inside-container.html
 css/css-conditional/container-queries/multiple-conditions-001.html
 css/css-conditional/container-queries/no-layout-containment-abspos-dynamic.html
@@ -6850,6 +6870,8 @@ css/css-contain/contain-layout-overflow-001.html
 css/css-contain/contain-layout-overflow-002.html
 css/css-contain/contain-layout-size-003.html
 css/css-contain/contain-layout-stacking-context-001.html
+css/css-contain/contain-layout-suppress-baseline-001.html
+css/css-contain/contain-layout-suppress-baseline-002.html
 css/css-contain/contain-paint-001.html
 css/css-contain/contain-paint-002.html
 css/css-contain/contain-paint-004.html
@@ -7099,6 +7121,7 @@ css/css-content/element-replacement-display-contents.html
 css/css-content/element-replacement-display-none.html
 css/css-content/quotes-032.html
 css/css-content/quotes-035.html
+css/css-content/quotes-first-line.html
 css/css-counter-styles/armenian/css3-counter-styles-006.html
 css/css-counter-styles/armenian/css3-counter-styles-007.html
 css/css-counter-styles/armenian/css3-counter-styles-008.html
@@ -7172,6 +7195,7 @@ css/css-display/display-contents-fieldset-nested-legend.html
 css/css-display/display-contents-fieldset.html
 css/css-display/display-contents-first-letter-001.html
 css/css-display/display-contents-first-letter-002.html
+css/css-display/display-contents-first-line-001.html
 css/css-display/display-contents-first-line-002.html
 css/css-display/display-contents-flex-001.html
 css/css-display/display-contents-flex-002.html
@@ -7293,6 +7317,7 @@ css/css-flexbox/align-content_stretch.html
 css/css-flexbox/align-items-001.htm
 css/css-flexbox/align-items-002.htm
 css/css-flexbox/align-items-003.htm
+css/css-flexbox/align-items-004.htm
 css/css-flexbox/align-items-005.htm
 css/css-flexbox/align-items-006.html
 css/css-flexbox/align-items-008.html
@@ -7611,6 +7636,7 @@ css/css-flexbox/flexbox_align-content-spacearound.html
 css/css-flexbox/flexbox_align-content-spacebetween.html
 css/css-flexbox/flexbox_align-content-stretch-2.html
 css/css-flexbox/flexbox_align-content-stretch.html
+css/css-flexbox/flexbox_align-items-baseline.html
 css/css-flexbox/flexbox_align-items-center-2.html
 css/css-flexbox/flexbox_align-items-center-3.html
 css/css-flexbox/flexbox_align-items-center.html
@@ -8379,6 +8405,7 @@ css/css-grid/alignment/grid-item-auto-margins-002.html
 css/css-grid/alignment/grid-item-no-aspect-ratio-stretch-1.html
 css/css-grid/alignment/grid-item-no-aspect-ratio-stretch-2.html
 css/css-grid/alignment/grid-item-no-aspect-ratio-stretch-3.html
+css/css-grid/alignment/grid-justify-baseline-001.html
 css/css-grid/alignment/grid-justify-content-end-001.html
 css/css-grid/alignment/grid-justify-content-space-between-001.html
 css/css-grid/alignment/grid-self-alignment-baseline-gfc-001.html
@@ -8407,6 +8434,7 @@ css/css-grid/alignment/self-baseline/grid-self-baseline-changes-grid-area-size-0
 css/css-grid/alignment/self-baseline/grid-self-baseline-horiz-001.html
 css/css-grid/alignment/self-baseline/grid-self-baseline-horiz-002.html
 css/css-grid/alignment/self-baseline/grid-self-baseline-horiz-003.html
+css/css-grid/alignment/self-baseline/grid-self-baseline-horiz-004.html
 css/css-grid/alignment/self-baseline/grid-self-baseline-vertical-lr-001.html
 css/css-grid/alignment/self-baseline/grid-self-baseline-vertical-lr-002.html
 css/css-grid/alignment/self-baseline/grid-self-baseline-vertical-lr-003.html
@@ -9217,6 +9245,7 @@ css/css-grid/grid-model/grid-first-letter-002.html
 css/css-grid/grid-model/grid-first-letter-003.html
 css/css-grid/grid-model/grid-first-line-001.html
 css/css-grid/grid-model/grid-first-line-002.html
+css/css-grid/grid-model/grid-first-line-003.html
 css/css-grid/grid-model/grid-float-001.html
 css/css-grid/grid-model/grid-floats-no-intrude-001.html
 css/css-grid/grid-model/grid-inline-first-letter-001.html
@@ -9224,6 +9253,7 @@ css/css-grid/grid-model/grid-inline-first-letter-002.html
 css/css-grid/grid-model/grid-inline-first-letter-003.html
 css/css-grid/grid-model/grid-inline-first-line-001.html
 css/css-grid/grid-model/grid-inline-first-line-002.html
+css/css-grid/grid-model/grid-inline-first-line-003.html
 css/css-grid/grid-model/grid-inline-float-001.html
 css/css-grid/grid-model/grid-inline-floats-no-intrude-001.html
 css/css-grid/grid-model/grid-inline-margins-no-collapse-001.html
@@ -9495,6 +9525,8 @@ css/css-inline/empty-span-size-002.html
 css/css-inline/empty-text-node-001.html
 css/css-inline/initial-letter/initial-letter-popover.html
 css/css-inline/text-box-trim/text-box-trim-end-001.html
+css/css-inline/text-box-trim/text-box-trim-first-line-pseudo-001.html
+css/css-inline/text-box-trim/text-box-trim-first-line-pseudo-004.html
 css/css-inline/text-box-trim/text-box-trim-float-clear-br-001.html
 css/css-inline/text-box-trim/text-box-trim-float-clear-br-002.html
 css/css-inline/text-box-trim/text-box-trim-fragmented-last-inline-box-001.html
@@ -9784,7 +9816,9 @@ css/css-multicol/baseline-000.html
 css/css-multicol/baseline-001.html
 css/css-multicol/baseline-002.html
 css/css-multicol/baseline-003.html
+css/css-multicol/baseline-004.html
 css/css-multicol/baseline-005.html
+css/css-multicol/baseline-006.html
 css/css-multicol/baseline-007.html
 css/css-multicol/baseline-008.html
 css/css-multicol/change-fragmentainer-size-000.html
@@ -10059,6 +10093,7 @@ css/css-multicol/resize-with-text-after-paint.html
 css/css-multicol/spanner-in-opacity.html
 css/css-multicol/subpixel-column-rule-width.tentative.html
 css/css-multicol/table/multicol-table-cell-001.xht
+css/css-multicol/table/table-cell-as-multicol.html
 css/css-multicol/table/table-cell-content-change-000.html
 css/css-multicol/table/table-cell-content-change-001.html
 css/css-nesting/conditional-properties.html
@@ -10527,13 +10562,25 @@ css/css-pseudo/first-letter-width.html
 css/css-pseudo/first-letter-with-before-after.html
 css/css-pseudo/first-letter-with-preceding-new-line.html
 css/css-pseudo/first-line-and-placeholder.html
+css/css-pseudo/first-line-below-float.html
+css/css-pseudo/first-line-change-inline-color-nested.html
+css/css-pseudo/first-line-change-inline-color.html
 css/css-pseudo/first-line-font-relative-units-001.html
+css/css-pseudo/first-line-inherited-no-transition.html
 css/css-pseudo/first-line-inherited.html
 css/css-pseudo/first-line-input-textarea.tentative.html
 css/css-pseudo/first-line-insert-text-node-dynamic.html
+css/css-pseudo/first-line-line-height-003.html
+css/css-pseudo/first-line-nested-gcs.html
+css/css-pseudo/first-line-on-ancestor-block.html
 css/css-pseudo/first-line-on-list-item-with-block-children.html
 css/css-pseudo/first-line-replaced-001.html
 css/css-pseudo/first-line-with-before-after.html
+css/css-pseudo/first-line-with-inline-block-before.html
+css/css-pseudo/first-line-with-inline-block.html
+css/css-pseudo/first-line-with-out-of-flow-and-nested-div.html
+css/css-pseudo/first-line-with-out-of-flow-and-nested-span.html
+css/css-pseudo/first-line-with-out-of-flow.html
 css/css-pseudo/highlight-cascade/highlight-cascade-001.html
 css/css-pseudo/highlight-cascade/highlight-cascade-003.html
 css/css-pseudo/highlight-cascade/highlight-cascade-004.html
@@ -10614,6 +10661,7 @@ css/css-ruby/empty-ruby-text-container.html
 css/css-ruby/improperly-contained-annotation-001.html
 css/css-ruby/nested-ruby-pairing-001.html
 css/css-ruby/pseudo-first-letter.html
+css/css-ruby/pseudo-first-line.html
 css/css-ruby/ruby-bidi-001.html
 css/css-ruby/ruby-dynamic-insertion-001.html
 css/css-ruby/ruby-dynamic-insertion-002.html
@@ -10638,10 +10686,6 @@ css/css-ruby/ruby-overhang-spaces-022.html
 css/css-ruby/ruby-reflow-001-opaqueruby.html
 css/css-ruby/ruby-reflow-001-transparentruby.html
 css/css-ruby/ruby-span-001.html
-css/css-ruby/ruby-text-combine-upright-001a.html
-css/css-ruby/ruby-text-combine-upright-001b.html
-css/css-ruby/ruby-text-combine-upright-002a.html
-css/css-ruby/ruby-text-combine-upright-002b.html
 css/css-ruby/ruby-text-dynamic-style.html
 css/css-ruby/ruby-with-floats-001.html
 css/css-ruby/ruby-with-floats-002.html
@@ -11097,10 +11141,10 @@ css/css-text-decor/invalidation/text-decoration-invalidation-wavy.html
 css/css-text-decor/line-through-vertical.html
 css/css-text-decor/text-decoration-color-recalc-002.html
 css/css-text-decor/text-decoration-color-recalc.html
-css/css-text-decor/text-decoration-color-selection-pseudo-01.html
 css/css-text-decor/text-decoration-decorating-box-001.html
 css/css-text-decor/text-decoration-dotted-001.html
 css/css-text-decor/text-decoration-dotted-002.html
+css/css-text-decor/text-decoration-inset-orthogonal-block-001.html
 css/css-text-decor/text-decoration-inset-percentage-slice-multiline.html
 css/css-text-decor/text-decoration-inset-svg-fragment-001.html
 css/css-text-decor/text-decoration-inset-svg-fragment-002.html
@@ -11205,6 +11249,8 @@ css/css-text-decor/text-underline-offset-overline-vertical.html
 css/css-text-decor/text-underline-offset-overline.html
 css/css-text-decor/text-underline-offset-percentage.html
 css/css-text-decor/text-underline-offset-scroll-001.html
+css/css-text-decor/text-underline-offset-vertical-001.html
+css/css-text-decor/text-underline-offset-vertical-002.html
 css/css-text-decor/text-underline-offset-zero-position.html
 css/css-text-decor/text-underline-position-001a.html
 css/css-text-decor/text-underline-position-001b.html
@@ -11748,6 +11794,7 @@ css/css-text/text-indent/anonymous-flex-item-001.html
 css/css-text/text-indent/anonymous-grid-item-001.html
 css/css-text/text-indent/below-float.html
 css/css-text/text-indent/below-float2.html
+css/css-text/text-indent/below-float3.html
 css/css-text/text-indent/text-indent-caret-001.html
 css/css-text/text-indent/text-indent-caret-hanging-001.html
 css/css-text/text-indent/text-indent-dynamic-each-line-001.html
@@ -14198,6 +14245,7 @@ css/css-writing-modes/block-flow-direction-vrl-019.xht
 css/css-writing-modes/block-flow-direction-vrl-021.xht
 css/css-writing-modes/block-flow-direction-vrl-024.xht
 css/css-writing-modes/block-flow-direction-vrl-025.xht
+css/css-writing-modes/block-flow-direction-vrl-026.xht
 css/css-writing-modes/block-override-001.html
 css/css-writing-modes/block-override-002.html
 css/css-writing-modes/block-override-003.html
@@ -14247,6 +14295,8 @@ css/css-writing-modes/contiguous-floated-table-vlr-007.xht
 css/css-writing-modes/contiguous-floated-table-vlr-009.xht
 css/css-writing-modes/contiguous-floated-table-vrl-006.xht
 css/css-writing-modes/contiguous-floated-table-vrl-008.xht
+css/css-writing-modes/different-block-flow-dir-001.xht
+css/css-writing-modes/different-block-flow-dir-002.xht
 css/css-writing-modes/direction-upright-001.html
 css/css-writing-modes/direction-vlr-003.xht
 css/css-writing-modes/direction-vlr-005.xht

@@ -38717,6 +38717,8 @@ css/css-contain/contain-flexbox-outline.html	Pass if no crash
 css/css-contain/contain-inline-size-replaced.html	.inline-contained 24
 css/css-contain/contain-inline-size-replaced.html	.inline-contained 9
 css/css-contain/contain-layout-dynamic-001.html	contain: layout
+css/css-contain/contain-layout-dynamic-001.html	contain: none
+css/css-contain/contain-layout-dynamic-001.html	switching contain from layout to none
 css/css-contain/contain-layout-dynamic-001.html	switching contain from none to layout
 css/css-contain/contain-paint-049.html	Scrolling overflow works when paint is contained
 css/css-contain/contain-paint-dynamic-001.html	contain: none
@@ -39003,6 +39005,9 @@ css/css-contain/content-visibility/content-visibility-interpolation.html	Web Ani
 css/css-contain/content-visibility/content-visibility-layout-containment-001.html	content-visibility: auto (close from viewport)
 css/css-contain/content-visibility/content-visibility-layout-containment-001.html	content-visibility: auto (far from viewport)
 css/css-contain/content-visibility/content-visibility-layout-containment-001.html	content-visibility: hidden
+css/css-contain/content-visibility/content-visibility-layout-containment-001.html	content-visibility: visible
+css/css-contain/content-visibility/content-visibility-layout-containment-001.html	switching content-visibility from auto to visible
+css/css-contain/content-visibility/content-visibility-layout-containment-001.html	switching content-visibility from hidden to visible
 css/css-contain/content-visibility/content-visibility-layout-containment-001.html	switching content-visibility from visible to auto
 css/css-contain/content-visibility/content-visibility-layout-containment-001.html	switching content-visibility from visible to hidden
 css/css-contain/content-visibility/content-visibility-layout-paint-containment-001.html	content-visibility: auto (close from viewport)
@@ -71551,6 +71556,7 @@ dom/nodes/Element-matches.html	In-document Element.matches: :pseudo-only-of-type
 dom/nodes/Element-matches.html	In-document Element.matches: :pseudo-only-of-type pseudo-class selector, matching em elements with no siblings of the same type (with no refNodes): #pseudo-only em:only-of-type
 dom/nodes/Element-matches.html	In-document Element.matches: :pseudo-only-of-type pseudo-class selector, matching em elements with no siblings of the same type (with refNode Element):  em:only-of-type
 dom/nodes/Element-matches.html	In-document Element.matches: :root pseudo-class selector, matching document root element (with no refNodes): :root
+dom/nodes/Element-matches.html	In-document Element.matches: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
 dom/nodes/Element-matches.html	In-document Element.matches: Adjacent sibling combinator, matching element that is an adjacent sibling of an element with id (1) (with no refNodes): #adjacent-div2+div
 dom/nodes/Element-matches.html	In-document Element.matches: Adjacent sibling combinator, matching element that is an adjacent sibling of an element with id (with no refNodes): #adjacent-div2+div
 dom/nodes/Element-matches.html	In-document Element.matches: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with class (1) (with no refNodes): .adjacent-div2+.adjacent-div4
@@ -72230,6 +72236,7 @@ dom/nodes/Element-webkitMatchesSelector.html	In-document Element.webkitMatchesSe
 dom/nodes/Element-webkitMatchesSelector.html	In-document Element.webkitMatchesSelector: :pseudo-only-of-type pseudo-class selector, matching em elements with no siblings of the same type (with no refNodes): #pseudo-only em:only-of-type
 dom/nodes/Element-webkitMatchesSelector.html	In-document Element.webkitMatchesSelector: :pseudo-only-of-type pseudo-class selector, matching em elements with no siblings of the same type (with refNode Element):  em:only-of-type
 dom/nodes/Element-webkitMatchesSelector.html	In-document Element.webkitMatchesSelector: :root pseudo-class selector, matching document root element (with no refNodes): :root
+dom/nodes/Element-webkitMatchesSelector.html	In-document Element.webkitMatchesSelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
 dom/nodes/Element-webkitMatchesSelector.html	In-document Element.webkitMatchesSelector: Adjacent sibling combinator, matching element that is an adjacent sibling of an element with id (1) (with no refNodes): #adjacent-div2+div
 dom/nodes/Element-webkitMatchesSelector.html	In-document Element.webkitMatchesSelector: Adjacent sibling combinator, matching element that is an adjacent sibling of an element with id (with no refNodes): #adjacent-div2+div
 dom/nodes/Element-webkitMatchesSelector.html	In-document Element.webkitMatchesSelector: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with class (1) (with no refNodes): .adjacent-div2+.adjacent-div4
@@ -77279,6 +77286,7 @@ dom/nodes/ParentNode-querySelector-All.html	Document.querySelector: :pseudo-only
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelector: :pseudo-only-of-type pseudo-class selector, matching all elements with no siblings of the same type: #pseudo-only :only-of-type
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelector: :pseudo-only-of-type pseudo-class selector, matching em elements with no siblings of the same type: #pseudo-only em:only-of-type
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelector: :root pseudo-class selector, matching document root element: :root
+dom/nodes/ParentNode-querySelector-All.html	Document.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelector: Adjacent sibling combinator, matching element that is an adjacent sibling of an element with id: #adjacent-div2+div
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelector: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with class: .adjacent-div2+.adjacent-div4
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelector: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with id: #adjacent-div2+.adjacent-div4
@@ -77510,6 +77518,7 @@ dom/nodes/ParentNode-querySelector-All.html	Document.querySelectorAll: :pseudo-o
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelectorAll: :pseudo-only-of-type pseudo-class selector, matching all elements with no siblings of the same type: #pseudo-only :only-of-type
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelectorAll: :pseudo-only-of-type pseudo-class selector, matching em elements with no siblings of the same type: #pseudo-only em:only-of-type
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelectorAll: :root pseudo-class selector, matching document root element: :root
+dom/nodes/ParentNode-querySelector-All.html	Document.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelectorAll: Adjacent sibling combinator, matching element that is an adjacent sibling of an element with id: #adjacent-div2+div
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelectorAll: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with class: .adjacent-div2+.adjacent-div4
 dom/nodes/ParentNode-querySelector-All.html	Document.querySelectorAll: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with id: #adjacent-div2+.adjacent-div4
@@ -78278,6 +78287,7 @@ dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelector: :
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelector: :pseudo-only-of-type pseudo-class selector, matching all elements with no siblings of the same type: #pseudo-only :only-of-type
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelector: :pseudo-only-of-type pseudo-class selector, matching em elements with no siblings of the same type: #pseudo-only em:only-of-type
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelector: :root pseudo-class selector, not matching document root element: :root
+dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelector: Adjacent sibling combinator, matching element that is an adjacent sibling of an element with id: #adjacent-div2+div
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelector: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with class: .adjacent-div2+.adjacent-div4
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelector: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with id: #adjacent-div2+.adjacent-div4
@@ -78510,6 +78520,7 @@ dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelectorAll
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelectorAll: :pseudo-only-of-type pseudo-class selector, matching all elements with no siblings of the same type: #pseudo-only :only-of-type
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelectorAll: :pseudo-only-of-type pseudo-class selector, matching em elements with no siblings of the same type: #pseudo-only em:only-of-type
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
+dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelectorAll: Adjacent sibling combinator, matching element that is an adjacent sibling of an element with id: #adjacent-div2+div
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelectorAll: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with class: .adjacent-div2+.adjacent-div4
 dom/nodes/ParentNode-querySelector-All.html	In-document Element.querySelectorAll: Adjacent sibling combinator, matching element with class that is an adjacent sibling of an element with id: #adjacent-div2+.adjacent-div4
@@ -79234,6 +79245,7 @@ dom/nodes/prepend-on-Document.html	Document.prepend() with only one element as a
 dom/nodes/prepend-on-Document.html	Document.prepend() with text as an argument, on a Document having no child.
 dom/nodes/prepend-on-Document.html	Document.prepend() with two elements as the argument, on a Document having no child.
 dom/nodes/prepend-on-Document.html	Document.prepend() without any argument, on a Document having no child.
+dom/nodes/query-target-in-load-event.html	document.querySelector(":target") must work when called in the window.load event
 dom/nodes/querySelector-empty-id.html	querySelector attribute matching empty id
 dom/nodes/querySelector-id-nth-child.html	querySelector matching #id + constant nth-child()
 dom/nodes/querySelector-id-nth-child.html	querySelectorAll matching #id + constant nth-child()
@@ -284911,6 +284923,8 @@ html/interaction/focus/tabindex-focus-flag.html	textarea should be focusable by 
 html/interaction/focus/the-autofocus-attribute/autofocus-in-not-fully-active-document.html	Autofocus element in not-fully-active document should not be queued.
 html/interaction/focus/the-autofocus-attribute/autofocus-not-processed-when-top-document-has-focused-element.html	If topDocument's focused area is topDocument but has a focused element, autofocus is not processed.
 html/interaction/focus/the-autofocus-attribute/autofocus-on-stable-document.html	Autofocus should work if an element with autofocus is inserted into a document which was loaded some time ago.
+html/interaction/focus/the-autofocus-attribute/document-with-fragment-valid.html	Autofocus elements in iframed documents with URL fragments should be skipped. (id matches)
+html/interaction/focus/the-autofocus-attribute/document-with-fragment-valid.html	Autofocus elements in iframed documents with URL fragments should be skipped.(a element)
 html/interaction/focus/the-autofocus-attribute/first-when-later.html	The first autofocus in the document wins, even if elements are inserted later.
 html/interaction/focus/the-autofocus-attribute/first.html	The first autofocus element in the document should win.
 html/interaction/focus/the-autofocus-attribute/focusable-area-in-top-document.html	If topDocument's focused area is not topDocument, autofocus is not processed.
@@ -339985,6 +339999,7 @@ url/a-element.html?include=javascript	Loading data…
 url/a-element.html?include=javascript	Test that embedded 0x0A is stripped
 url/a-element.html?include=mailto	Loading data…
 url/a-element.html?include=mailto	Test that embedded 0x0A is stripped
+url/data-uri-fragment.html	Data URI parsing of fragments
 url/failure.html	Loading data…
 url/failure.html	Location's href: asdf://%43|/ should throw
 url/failure.html	Location's href: data://:443 should throw
