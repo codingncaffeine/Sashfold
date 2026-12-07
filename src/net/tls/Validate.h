@@ -30,8 +30,17 @@ using HttpFetch = std::function<std::vector<std::uint8_t>(std::string const& url
 // `chain` is the server's Certificate message, leaf first. `host` is the
 // name being connected to (empty for an IP-literal connection, which then
 // matches an iPAddress SAN). `now` is seconds since the epoch.
+//
+// `fetch_issuer`, when given, fills a gap in the chain the way Chrome,
+// Windows and macOS do: a certificate whose issuer neither the server nor
+// the store has names where to get it (authority information access,
+// caIssuers), and what that URL serves joins the certificates the path may
+// be built through. Each fetched one must still be signed into a path to a
+// trust anchor, so a fetch can complete a chain but never vouch for one.
+// At most max_issuer_fetches per validation.
+inline constexpr int max_issuer_fetches = 4;
 Verdict validate_chain(std::vector<Certificate> const& chain, std::string const& host, std::int64_t now,
-    TrustStore const& store, HttpFetch const& fetch_crl);
+    TrustStore const& store, HttpFetch const& fetch_crl, HttpFetch const& fetch_issuer = nullptr);
 
 // Whether a presented dNSName matches the wanted host, with a single
 // leftmost wildcard label (exposed for testing).

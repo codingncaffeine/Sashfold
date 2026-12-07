@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -143,6 +144,23 @@ tls::HttpFetch revocation_fetcher(std::int64_t now)
     return [now](std::string const& url) {
         static tls::CrlCache cache([](std::string const& at) { return revocation_fetch()(at); });
         cache.set_directory(revocation_directory());
+        return cache.get(url, now);
+    };
+}
+
+// The issuers' certificates a chain's caIssuers URLs serve, fetched through
+// the same plain-HTTP client and kept the same way (an hour, in a folder of
+// their own beside the lists): a server that leaves out its intermediate
+// costs one download per run, not one per connection.
+tls::HttpFetch issuer_fetcher(std::int64_t now)
+{
+    RevocationFetch const& fetch = revocation_fetch();
+    if (!fetch)
+        return nullptr;
+    return [now](std::string const& url) {
+        static tls::CrlCache cache([](std::string const& at) { return revocation_fetch()(at); });
+        std::string const lists = revocation_directory();
+        cache.set_directory(lists.empty() ? std::string() : (std::filesystem::path(lists) / "issuers").string());
         return cache.get(url, now);
     };
 }
@@ -318,7 +336,7 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
         }
         static tls::TrustStore const store = tls::TrustStore::load();
         std::int64_t const now = static_cast<std::int64_t>(std::time(nullptr));
-        tls::Verdict const verdict = tls::validate_chain(chain, host_copy, now, store, revocation_fetcher(now));
+        tls::Verdict const verdict = tls::validate_chain(chain, host_copy, now, store, revocation_fetcher(now), issuer_fetcher(now));
         if (!verdict.trusted) {
             reason = "certificate validation failed: " + verdict.reason;
             return false;

@@ -352,6 +352,71 @@ void test_crl_cache_concurrency()
 
 }
 
+// A server that leaves out its intermediate: the leaf's caIssuers URL
+// serves it, as a DER certificate, a certs-only PKCS#7 or PEM text, and the
+// chain completes; only when the server's own certificates do not reach an
+// anchor, once per URL. What is fetched must still be signed into a path to
+// a trusted root: a certificate that did not sign the leaf, an empty answer
+// and an intermediate under a root the store does not hold are refused.
+// The fixtures: root-aia.pem → inter-aia.pem → leaf-aia.pem, whose
+// caIssuers is http://aia.sashfold.test/inter-aia.cer (inter-aia.cer and
+// inter-aia.p7c are the intermediate as DER and as PKCS#7).
+void test_issuer_fetching()
+{
+    auto const bytes_of = [](std::string const& name) {
+        std::string const text = read_file(name);
+        return std::vector<std::uint8_t>(text.begin(), text.end());
+    };
+    CHECK_EQ(tls::parse_issuer_certificates(bytes_of("inter-aia.cer")).size(), std::size_t(1));
+    CHECK_EQ(tls::parse_issuer_certificates(bytes_of("inter-aia.p7c")).size(), std::size_t(1));
+    CHECK_EQ(tls::parse_issuer_certificates(bytes_of("inter-aia.pem")).size(), std::size_t(1));
+    CHECK_EQ(tls::parse_issuer_certificates(bytes_of("root.pem")).size(), std::size_t(1));
+    CHECK(tls::parse_issuer_certificates(std::vector<std::uint8_t> { 0x30, 0x03, 0x02, 0x01, 0x01 }).empty());
+
+    tls::Certificate const leaf = cert("leaf-aia.pem");
+    CHECK_EQ(leaf.ca_issuers.size(), std::size_t(1));
+    CHECK_EQ(leaf.ca_issuers.at(0), std::string("http://aia.sashfold.test/inter-aia.cer"));
+    CHECK_EQ(leaf.ocsp_responders.size(), std::size_t(1));
+
+    tls::TrustStore const store = tls::TrustStore::from_pem(read_file("root-aia.pem"));
+    std::vector<std::string> asked;
+    auto const serving = [&](std::string const& name) -> tls::HttpFetch {
+        return [&asked, bytes = name.empty() ? std::vector<std::uint8_t>() : bytes_of(name)](std::string const& url) {
+            asked.push_back(url);
+            return bytes;
+        };
+    };
+    std::vector<tls::Certificate> const alone = { leaf };
+    tls::Verdict const without = tls::validate_chain(alone, "aia.sashfold.test", now, store, nullptr);
+    CHECK(!without.trusted);
+    CHECK_EQ(without.reason, std::string("the chain does not lead to a trusted anchor"));
+    for (std::string const name : { "inter-aia.cer", "inter-aia.p7c", "inter-aia.pem" }) {
+        asked.clear();
+        tls::Verdict const v = tls::validate_chain(alone, "aia.sashfold.test", now, store, nullptr, serving(name));
+        CHECK(v.trusted);
+        CHECK_EQ(v.reason, std::string());
+        CHECK_EQ(asked.size(), std::size_t(1));
+        CHECK_EQ(asked.empty() ? std::string() : asked[0], std::string("http://aia.sashfold.test/inter-aia.cer"));
+    }
+    // The server sent the intermediate: nothing is fetched.
+    asked.clear();
+    CHECK(tls::validate_chain({ leaf, cert("inter-aia.pem") }, "aia.sashfold.test", now, store, nullptr, serving("inter-aia.cer")).trusted);
+    CHECK(asked.empty());
+    // A certificate that is not the issuer, an empty answer: refused, asked once.
+    for (std::string const name : { "inter.pem", "" }) {
+        asked.clear();
+        tls::Verdict const v = tls::validate_chain(alone, "aia.sashfold.test", now, store, nullptr, serving(name));
+        CHECK(!v.trusted);
+        CHECK_EQ(v.reason, std::string("the chain does not lead to a trusted anchor"));
+        CHECK_EQ(asked.size(), std::size_t(1));
+    }
+    // The fetched intermediate is real, but its root is not trusted here.
+    tls::TrustStore const other = tls::TrustStore::from_pem(read_file("root.pem"));
+    CHECK(!tls::validate_chain(alone, "aia.sashfold.test", now, other, nullptr, serving("inter-aia.cer")).trusted);
+    // The host is still checked on a completed chain.
+    CHECK(!tls::validate_chain(alone, "sashfold.test", now, store, nullptr, serving("inter-aia.cer")).trusted);
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2) {
@@ -367,5 +432,6 @@ int main(int argc, char** argv)
     test_crl_cache();
     test_crl_cache_on_disk();
     test_crl_cache_concurrency();
+    test_issuer_fetching();
     return sashfold::test::report("validate");
 }

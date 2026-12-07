@@ -438,7 +438,7 @@ void install_revocation_fetch()
             options.max_body = 8u * 1024u * 1024u;
             options.follow_redirects = false;
             options.receive_timeout_ms = 5000;
-            options.headers.push_back({ "Accept", "application/pkix-crl, */*;q=0.1" });
+            options.headers.push_back({ "Accept", "application/pkix-crl, application/pkix-cert, application/pkcs7-mime, */*;q=0.1" });
             auto const started = std::chrono::steady_clock::now();
             FetchResult result = fetch(*url, options);
             {

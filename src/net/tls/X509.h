@@ -92,6 +92,9 @@ struct Certificate {
     std::vector<std::uint8_t> authority_key_identifier;
     std::vector<std::string> crl_distribution_points; // http URLs only
     std::vector<std::string> ocsp_responders;
+    // Authority information access, caIssuers (RFC 5280 §4.2.2.1): where
+    // the issuer's certificate may be had, http URLs only.
+    std::vector<std::string> ca_issuers;
     bool unknown_critical_extension = false;
 
     bool is_self_issued() const { return issuer == subject; }
@@ -139,6 +142,12 @@ struct Crl {
 std::optional<Certificate> parse_certificate(std::span<std::uint8_t const> der);
 std::optional<Crl> parse_crl(std::span<std::uint8_t const> der);
 
+// The certificates a caIssuers URL serves (RFC 5280 §4.2.2.1): one DER
+// certificate, or a "certs-only" PKCS#7 SignedData (RFC 5652 §5) holding
+// several; PEM text of either is read too, as browsers read it. Those that
+// do not parse are left out.
+std::vector<Certificate> parse_issuer_certificates(std::span<std::uint8_t const> bytes);
+
 // Every "-----BEGIN <label>-----" block's bytes, in order; blocks that do
 // not decode are skipped.
 std::vector<std::vector<std::uint8_t>> pem_decode(std::string_view text, std::string_view label = "CERTIFICATE");
@@ -182,6 +191,8 @@ inline constexpr std::string_view issuing_distribution_point = "2.5.29.28";
 inline constexpr std::string_view certificate_policies = "2.5.29.32";
 inline constexpr std::string_view authority_info_access = "1.3.6.1.5.5.7.1.1";
 inline constexpr std::string_view ocsp = "1.3.6.1.5.5.7.48.1";
+inline constexpr std::string_view ca_issuers = "1.3.6.1.5.5.7.48.2";
+inline constexpr std::string_view pkcs7_signed_data = "1.2.840.113549.1.7.2";
 inline constexpr std::string_view server_auth = "1.3.6.1.5.5.7.3.1";
 inline constexpr std::string_view any_extended_key_usage = "2.5.29.37.0";
 }

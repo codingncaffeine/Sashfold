@@ -443,6 +443,11 @@ bool parse_extensions(Certificate& cert, std::span<std::uint8_t const> content)
                     return false;
                 if (*method == oid::ocsp && location->tag.is_context(6))
                     cert.ocsp_responders.emplace_back(location->content.begin(), location->content.end());
+                if (*method == oid::ca_issuers && location->tag.is_context(6)) {
+                    std::string uri(location->content.begin(), location->content.end());
+                    if (uri.starts_with("http://"))
+                        cert.ca_issuers.push_back(std::move(uri));
+                }
             }
         } else if (*id == oid::certificate_policies || *id == "1.3.6.1.4.1.11129.2.4.2" || *id == "2.5.29.9" || *id == "2.5.29.16") {
             // Policies, the SCT list, directory attributes and the private
@@ -766,6 +771,71 @@ std::vector<std::vector<std::uint8_t>> pem_decode(std::string_view text, std::st
         if (std::optional<std::vector<std::uint8_t>> bytes = base64_decode(text.substr(body, stop - body)))
             out.push_back(std::move(*bytes));
         offset = stop + end.size();
+    }
+    return out;
+}
+
+namespace {
+
+// The certificates of a certs-only PKCS#7 (RFC 5652): ContentInfo {
+// contentType signedData, [0] EXPLICIT SignedData { version,
+// digestAlgorithms, encapContentInfo, certificates [0] IMPLICIT SET OF
+// Certificate, ... } }. Nothing when the bytes are not that.
+std::vector<Certificate> pkcs7_certificates(std::span<std::uint8_t const> der)
+{
+    std::vector<Certificate> out;
+    DerReader top(der);
+    std::optional<DerElement> const info = top.next(DerType::Sequence);
+    if (!info || !top.at_end())
+        return out;
+    DerReader i(info->content);
+    std::optional<DerElement> const type = i.next(DerType::Oid);
+    if (!type || der_oid(*type) != oid::pkcs7_signed_data)
+        return out;
+    std::optional<DerElement> const wrapped = i.next_context(0);
+    if (!wrapped)
+        return out;
+    DerReader w(wrapped->content);
+    std::optional<DerElement> const signed_data = w.next(DerType::Sequence);
+    if (!signed_data)
+        return out;
+    DerReader s(signed_data->content);
+    if (!s.next(DerType::Integer) || !s.next(DerType::Set) || !s.next(DerType::Sequence))
+        return out;
+    std::optional<DerElement> const certificates = s.next_context(0);
+    if (!certificates)
+        return out;
+    DerReader c(certificates->content);
+    while (!c.at_end()) {
+        std::optional<DerElement> const element = c.next();
+        if (!element)
+            break;
+        if (std::optional<Certificate> cert = parse_certificate(element->whole))
+            out.push_back(std::move(*cert));
+    }
+    return out;
+}
+
+}
+
+std::vector<Certificate> parse_issuer_certificates(std::span<std::uint8_t const> bytes)
+{
+    if (std::optional<Certificate> cert = parse_certificate(bytes)) {
+        std::vector<Certificate> one;
+        one.push_back(std::move(*cert));
+        return one;
+    }
+    if (std::vector<Certificate> many = pkcs7_certificates(bytes); !many.empty())
+        return many;
+    std::string_view const text(reinterpret_cast<char const*>(bytes.data()), bytes.size());
+    std::vector<Certificate> out;
+    for (std::vector<std::uint8_t> const& block : pem_decode(text, "CERTIFICATE")) {
+        if (std::optional<Certificate> cert = parse_certificate(block))
+            out.push_back(std::move(*cert));
+    }
+    for (std::vector<std::uint8_t> const& block : pem_decode(text, "PKCS7")) {
+        for (Certificate& cert : pkcs7_certificates(block))
+            out.push_back(std::move(cert));
     }
     return out;
 }

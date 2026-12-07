@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <string_view>
@@ -127,7 +128,7 @@ bool name_constraints_ok(NameConstraints const& constraints, GeneralNames const&
 }
 
 Verdict validate_chain(std::vector<Certificate> const& chain, std::string const& host, std::int64_t now,
-    TrustStore const& store, HttpFetch const& fetch_crl)
+    TrustStore const& store, HttpFetch const& fetch_crl, HttpFetch const& fetch_issuer)
 {
     if (chain.empty())
         return { false, "the server sent no certificate" };
@@ -147,6 +148,25 @@ Verdict validate_chain(std::vector<Certificate> const& chain, std::string const&
     std::vector<Certificate const*> pool;
     for (std::size_t i = 1; i < chain.size(); ++i)
         pool.push_back(&chain[i]);
+    // Issuers fetched by caIssuers: a deque, so the pool's pointers into it
+    // stay put as more arrive.
+    std::deque<Certificate> fetched;
+    std::vector<std::string> asked;
+    int fetches = 0;
+    auto const issuer_in_pool = [&](Certificate const& current) -> Certificate const* {
+        for (Certificate const* candidate : pool) {
+            if (!(candidate->subject == current.issuer))
+                continue;
+            if (!candidate->has_basic_constraints || !candidate->is_ca)
+                continue;
+            if (candidate->has_key_usage && !candidate->key_usage_key_cert_sign)
+                continue;
+            if (!verify_signature(candidate->public_key, current.signature_algorithm, current.tbs(), current.signature))
+                continue;
+            return candidate;
+        }
+        return nullptr;
+    };
 
     Certificate const* anchor = nullptr;
     for (int depth = 0; depth < 8; ++depth) {
@@ -166,19 +186,24 @@ Verdict validate_chain(std::vector<Certificate> const& chain, std::string const&
         }
         if (found_anchor)
             break;
-        // Otherwise an intermediate the server sent.
-        Certificate const* next = nullptr;
-        for (Certificate const* candidate : pool) {
-            if (!(candidate->subject == current->issuer))
-                continue;
-            if (!candidate->has_basic_constraints || !candidate->is_ca)
-                continue;
-            if (candidate->has_key_usage && !candidate->key_usage_key_cert_sign)
-                continue;
-            if (!verify_signature(candidate->public_key, current->signature_algorithm, current->tbs(), current->signature))
-                continue;
-            next = candidate;
-            break;
+        // Otherwise an intermediate the server sent, or failing that one
+        // its caIssuers URLs serve.
+        Certificate const* next = issuer_in_pool(*current);
+        if (next == nullptr && fetch_issuer) {
+            for (std::string const& url : current->ca_issuers) {
+                if (fetches >= max_issuer_fetches || std::find(asked.begin(), asked.end(), url) != asked.end())
+                    continue;
+                asked.push_back(url);
+                ++fetches;
+                std::vector<std::uint8_t> const bytes = fetch_issuer(url);
+                for (Certificate& cert : parse_issuer_certificates(bytes)) {
+                    fetched.push_back(std::move(cert));
+                    pool.push_back(&fetched.back());
+                }
+                next = issuer_in_pool(*current);
+                if (next)
+                    break;
+            }
         }
         if (next == nullptr)
             return { false, "the chain does not lead to a trusted anchor" };
