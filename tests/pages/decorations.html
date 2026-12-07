@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Text decorations</title>
+<style>
+  body { margin: 8px; font-family: "Sashfold Mono"; font-size: 16px; line-height: 26px; width: 560px; color: #222 }
+  p { margin: 0 0 6px }
+  .u { text-decoration: underline }
+  .o { text-decoration: overline }
+  .t { text-decoration: line-through }
+  .all { text-decoration: underline overline line-through }
+  .double { text-decoration: underline double }
+  .dotted { text-decoration: underline dotted 3px }
+  .dashed { text-decoration: underline dashed 2px }
+  .wavy { text-decoration: underline wavy #d0302a }
+  .red { text-decoration-color: #d0302a }
+  .thick { text-decoration-thickness: 4px }
+  .offset { text-underline-offset: 6px }
+  .under { text-underline-position: under }
+  .nonink { text-decoration-skip-ink: none }
+  a { color: #1f5fbf; text-decoration: underline }
+  .green { color: #2a8a3a }
+  .ib { display: inline-block; text-decoration: overline; color: #8a2a8a }
+  .big { font-size: 26px }
+</style>
+</head>
+<body>
+<p><span class="u">underline</span> <span class="o">overline</span> <span class="t">line-through</span> <span class="all">all three</span></p>
+<p><span class="double">double</span> <span class="dotted">dotted</span> <span class="dashed">dashed</span> <span class="wavy">wavy</span></p>
+<p><span class="u red thick">thick red</span> <span class="u offset">offset 6px</span> <span class="u under">under: jpq</span></p>
+<p><span class="u">skip ink: jpgy</span> <span class="u nonink">no skip: jpgy</span></p>
+<p><a href="#">a link <span class="green">with a green span</span> <b>and bold</b></a> stays one blue line</p>
+<p><a href="#">link <span class="ib">inline-block</span> after</a></p>
+<p class="u">a block: x<sup>2</sup> and H<sub>2</sub>O <span class="big">big</span> on one line</p>
+</body>
+</html>

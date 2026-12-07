@@ -100,8 +100,17 @@ public:
         // than its ascent and a baseline outside it; below the baseline
         // is at least nothing, as Gecko has it.
         float const scale = size / static_cast<float>(m_font.units_per_em());
-        return FaceMetrics { std::max(0.0f, m_font.ascender() * scale), std::max(0.0f, -m_font.descender() * scale),
+        FaceMetrics metrics { std::max(0.0f, m_font.ascender() * scale), std::max(0.0f, -m_font.descender() * scale),
             std::max(0.0f, m_font.line_gap() * scale), m_font.x_height() * scale };
+        if (m_font.underline_thickness() > 0) {
+            metrics.underline_offset = -m_font.underline_position() * scale;
+            metrics.underline_thickness = m_font.underline_thickness() * scale;
+        }
+        if (m_font.strikeout_thickness() > 0) {
+            metrics.strikeout_offset = m_font.strikeout_position() * scale;
+            metrics.strikeout_thickness = m_font.strikeout_thickness() * scale;
+        }
+        return metrics;
     }
 
     float advance(std::uint32_t glyph, float size) const override

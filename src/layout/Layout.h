@@ -72,6 +72,11 @@ struct TextRun {
     // `text` back to front when `source_reversed`. Null when layout left
     // it to be shaped from `text` (RunGlyphs.h, shaped_of).
     std::shared_ptr<text::ShapedText const> shaped = nullptr;
+    // How far the run's baseline lies from its line's own (the root inline
+    // box's), toward the side its descenders point at: a sub- or
+    // superscript's shift. Decorations a block draws across the line sit at
+    // the line's baseline, not the run's (CSS 2.1 §16.3.1).
+    float root_shift = 0;
 };
 
 struct Fragment {

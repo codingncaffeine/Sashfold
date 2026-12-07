@@ -751,10 +751,18 @@ std::string TrueTypeFont::name_string(std::uint16_t name_id) const
 
 void TrueTypeFont::load_os2()
 {
+    Reader const reader { m_bytes };
+    // The underline the font asks for: `post` holds its position and
+    // thickness at offsets 8 and 10, whatever the table's version.
+    if (m_post.present() && m_post.length >= 12) {
+        m_underline_position = reader.i16(m_post.offset + 8);
+        m_underline_thickness = reader.i16(m_post.offset + 10);
+    }
     if (m_os2.length < 78)
         return;
-    Reader const reader { m_bytes };
     std::size_t const base = m_os2.offset;
+    m_strikeout_thickness = reader.i16(base + 26);
+    m_strikeout_position = reader.i16(base + 28);
     std::uint16_t const weight = reader.u16(base + 4);
     if (weight >= 1 && weight <= 1000)
         m_weight_class = weight;

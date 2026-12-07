@@ -315,6 +315,12 @@ std::vector<AnimatableProperty> const& property_table()
                 s.outline.color = to_color(v);
                 s.outline.current_color = false;
             } },
+        AnimatableProperty { "text-decoration-color", false, V::Kind::Color, Any, false,
+            [](S const& s) { return color(s.text_decoration_current_color ? s.color : s.text_decoration_color); },
+            [](V const& v, S& s, unsigned&) {
+                s.text_decoration_color = to_color(v);
+                s.text_decoration_current_color = false;
+            } },
         AnimatableProperty { "box-shadow", false, V::Kind::ShadowList, Any, false,
             [](S const& s) { return shadows_of(s.box_shadow, s.color); },
             [](V const& v, S& s, unsigned&) { write_shadows(v, s.box_shadow); } },
@@ -597,6 +603,8 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
             { "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
                 "border-bottom-left-radius" } },
         { "outline", { "outline-color", "outline-style", "outline-width" } },
+        { "text-decoration",
+            { "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness" } },
         { "flex", { "flex-grow", "flex-shrink", "flex-basis" } },
         { "flex-flow", { "flex-direction", "flex-wrap" } },
         { "gap", { "row-gap", "column-gap" } },
@@ -1014,6 +1022,8 @@ bool is_current_color(AnimatableProperty const& property, ComputedStyle const& s
         return style.border_left.current_color;
     if (name == "outline-color")
         return style.outline.current_color;
+    if (name == "text-decoration-color")
+        return style.text_decoration_current_color;
     if (name == "background-color")
         return style.background_color_current;
     if (name == "fill")

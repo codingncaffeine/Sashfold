@@ -1044,11 +1044,76 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         case TextAlign::MatchParent: return "match-parent";
         }
     }
-    if (name == "text-decoration" || name == "text-decoration-line") {
-        switch (style.text_decoration) {
-        case TextDecorationLine::None: return "none";
-        case TextDecorationLine::Underline: return "underline";
-        case TextDecorationLine::LineThrough: return "line-through";
+    if (name.starts_with("text-decoration") || name.starts_with("text-underline")) {
+        // css-text-decor-4: each longhand as computed; the shorthand by its
+        // shortest form, what is at its initial value left out.
+        auto const lines_text = [&]() -> std::string {
+            std::string out;
+            auto const add = [&](std::uint8_t bit, char const* word) {
+                if (style.text_decoration_line & bit)
+                    out += (out.empty() ? "" : " ") + std::string(word);
+            };
+            add(DecorationLine::Underline, "underline");
+            add(DecorationLine::Overline, "overline");
+            add(DecorationLine::LineThrough, "line-through");
+            add(DecorationLine::Blink, "blink");
+            return out.empty() ? "none" : out;
+        };
+        auto const style_text = [&]() -> std::string {
+            switch (style.text_decoration_style) {
+            case DecorationStyle::Solid: return "solid";
+            case DecorationStyle::Double: return "double";
+            case DecorationStyle::Dotted: return "dotted";
+            case DecorationStyle::Dashed: return "dashed";
+            case DecorationStyle::Wavy: return "wavy";
+            }
+            return "solid";
+        };
+        auto const length_text = [&](DecorationLength const& length) -> std::string {
+            switch (length.kind) {
+            case DecorationLength::Kind::Auto: return "auto";
+            case DecorationLength::Kind::FromFont: return "from-font";
+            case DecorationLength::Kind::Length: return px(length.value);
+            case DecorationLength::Kind::Percent: return js::number_to_utf8(static_cast<double>(length.value)) + "%";
+            }
+            return "auto";
+        };
+        std::string const color = color_text(style.text_decoration_current_color ? style.color : style.text_decoration_color);
+        if (name == "text-decoration-line")
+            return lines_text();
+        if (name == "text-decoration-style")
+            return style_text();
+        if (name == "text-decoration-color")
+            return color;
+        if (name == "text-decoration-thickness")
+            return length_text(style.text_decoration_thickness);
+        if (name == "text-underline-offset")
+            return length_text(style.text_underline_offset);
+        if (name == "text-decoration-skip-ink")
+            return style.text_decoration_skip_ink == SkipInk::None ? "none"
+                : style.text_decoration_skip_ink == SkipInk::All   ? "all"
+                                                                    : "auto";
+        if (name == "text-underline-position") {
+            std::uint8_t const p = style.text_underline_position;
+            std::string out;
+            if (p & UnderlinePosition::FromFont)
+                out = "from-font";
+            else if (p & UnderlinePosition::Under)
+                out = "under";
+            if (p & (UnderlinePosition::Left | UnderlinePosition::Right))
+                out += (out.empty() ? "" : " ") + std::string((p & UnderlinePosition::Left) ? "left" : "right");
+            return out.empty() ? "auto" : out;
+        }
+        if (name == "text-decoration") {
+            std::string out = style.text_decoration_line != 0 ? lines_text() : "";
+            auto const add = [&](std::string const& part) { out += (out.empty() ? "" : " ") + part; };
+            if (style.text_decoration_style != DecorationStyle::Solid)
+                add(style_text());
+            if (!style.text_decoration_current_color)
+                add(color);
+            if (style.text_decoration_thickness.kind != DecorationLength::Kind::Auto)
+                add(length_text(style.text_decoration_thickness));
+            return out.empty() ? "none" : out;
         }
     }
     if (name == "text-transform") {
@@ -1696,7 +1761,7 @@ constexpr std::string_view computed_longhands[] = { "align-content", "align-item
     "margin-left", "margin-right", "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position", "mask-repeat", "mask-size", "max-height", "max-width", "min-height", "min-width", "object-fit",
     "object-position", "opacity", "order", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap",
     "overflow-x", "overflow-y", "padding-bottom", "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events", "position",
-    "right", "rotate", "row-gap", "scale", "text-align", "text-decoration-line", "text-overflow", "text-shadow", "text-transform", "top", "transform",
+    "right", "rotate", "row-gap", "scale", "text-align", "text-decoration-color", "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness", "text-overflow", "text-shadow", "text-transform", "text-underline-offset", "text-underline-position", "top", "transform",
     "transform-box", "transform-origin", "transform-style",
     "transition-behavior", "transition-delay", "transition-duration", "transition-property", "transition-timing-function", "translate",
     "user-select", "visibility", "white-space", "width", "will-change", "word-break", "word-spacing", "z-index" };

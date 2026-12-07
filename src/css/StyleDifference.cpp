@@ -46,6 +46,8 @@ bool same(BackgroundPosition const& a, BackgroundPosition const& b);
 bool same(BackgroundSize const& a, BackgroundSize const& b);
 bool same(CounterOp const& a, CounterOp const& b);
 bool same(Shadow const& a, Shadow const& b) { return a == b; }
+bool same(DecorationLength const& a, DecorationLength const& b) { return a == b; }
+bool same(Decoration const& a, Decoration const& b) { return a == b; }
 bool same(FontFeature const& a, FontFeature const& b) { return a == b; }
 bool same(FontVariant const& a, FontVariant const& b) { return a == b; }
 bool same(FilterFunction const& a, FilterFunction const& b) { return a == b; }
@@ -464,7 +466,16 @@ std::optional<std::string_view> first_style_difference(ComputedStyle const& a, C
     field("list_style_type", a.list_style_type, b.list_style_type);
     field("list_style_position", a.list_style_position, b.list_style_position);
     field("list_item_value", a.list_item_value, b.list_item_value);
-    field("text_decoration", a.text_decoration, b.text_decoration);
+    field("text_decoration_line", static_cast<int>(a.text_decoration_line), static_cast<int>(b.text_decoration_line));
+    field("text_decoration_style", a.text_decoration_style, b.text_decoration_style);
+    field("text_decoration_color", a.text_decoration_color, b.text_decoration_color);
+    field("text_decoration_current_color", a.text_decoration_current_color, b.text_decoration_current_color);
+    field("text_decoration_thickness", a.text_decoration_thickness, b.text_decoration_thickness);
+    field("text_underline_offset", a.text_underline_offset, b.text_underline_offset);
+    field("text_underline_position", static_cast<int>(a.text_underline_position), static_cast<int>(b.text_underline_position));
+    field("text_decoration_skip_ink", a.text_decoration_skip_ink, b.text_decoration_skip_ink);
+    field("decorations", a.decorations, b.decorations);
+    field("raised_inline", a.raised_inline, b.raised_inline);
     field("letter_spacing", a.letter_spacing, b.letter_spacing);
     field("word_spacing", a.word_spacing, b.word_spacing);
     field("text_indent", a.text_indent, b.text_indent);

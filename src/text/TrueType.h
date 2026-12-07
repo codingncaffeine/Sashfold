@@ -91,6 +91,13 @@ public:
     std::int16_t line_gap() const { return m_line_gap; }
     std::int16_t x_height() const { return m_x_height; } // 0 when the font does not say
     std::int16_t cap_height() const { return m_cap_height; }
+    // Where the font draws its own lines (font units; a thickness of 0 when
+    // it does not say): the underline from `post`, its top edge's distance
+    // from the baseline (negative below it), the strikeout from `OS/2`.
+    std::int16_t underline_position() const { return m_underline_position; }
+    std::int16_t underline_thickness() const { return m_underline_thickness; }
+    std::int16_t strikeout_position() const { return m_strikeout_position; }
+    std::int16_t strikeout_thickness() const { return m_strikeout_thickness; }
     std::uint16_t weight_class() const { return m_weight_class; } // 400 regular, 700 bold
     int stretch() const { return m_stretch; } // as FaceInfo::stretch
     bool is_italic() const { return m_italic; }
@@ -272,6 +279,10 @@ private:
     std::int16_t m_line_gap = 0;
     std::int16_t m_x_height = 0;
     std::int16_t m_cap_height = 0;
+    std::int16_t m_underline_position = 0;
+    std::int16_t m_underline_thickness = 0;
+    std::int16_t m_strikeout_position = 0;
+    std::int16_t m_strikeout_thickness = 0;
     std::uint16_t m_weight_class = 400;
     int m_stretch = 100;
     bool m_italic = false;

@@ -5175,7 +5175,8 @@ struct Resolver {
         &ComputedStyle::fill, &ComputedStyle::stroke, &ComputedStyle::fill_opacity, &ComputedStyle::stroke_opacity,
         &ComputedStyle::stroke_width, &ComputedStyle::fill_rule, &ComputedStyle::stroke_linecap,
         &ComputedStyle::stroke_linejoin, &ComputedStyle::stroke_miterlimit, &ComputedStyle::stroke_dasharray,
-        &ComputedStyle::stroke_dashoffset, &ComputedStyle::undisplayed>;
+        &ComputedStyle::stroke_dashoffset, &ComputedStyle::undisplayed, &ComputedStyle::text_underline_offset,
+        &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink>;
 
     // Inherited properties flow in from the parent; the rest start at
     // their initial values.
@@ -5183,7 +5184,23 @@ struct Resolver {
     {
         ComputedStyle style;
         InheritedFields::copy(style, parent);
+        style.decorations = propagated_decorations(parent);
         return style;
+    }
+
+    // css-text-decor-4 §2.1: what a box's in-flow children are decorated
+    // with: what reached the box, and then the box's own decoration, in its
+    // color (currentColor its own), style, thickness, and underline offset
+    // and position — a descendant's own values for those never change a
+    // line an ancestor draws.
+    static std::shared_ptr<std::vector<Decoration> const> propagated_decorations(ComputedStyle const& box)
+    {
+        std::optional<Decoration> const own = box.own_decoration();
+        if (!own)
+            return box.decorations;
+        std::vector<Decoration> list = box.decorations ? *box.decorations : std::vector<Decoration> {};
+        list.push_back(*own);
+        return std::make_shared<std::vector<Decoration> const>(std::move(list));
     }
 
     // --- The CSS-wide keywords --------------------------------------------------
@@ -5801,8 +5818,33 @@ struct Resolver {
                     to.list_style_position = from.list_style_position;
                 },
                 0 },
-            { "text-decoration", false, [](S& to, S const& from) { to.text_decoration = from.text_decoration; }, 0 },
-            { "text-decoration-line", false, [](S& to, S const& from) { to.text_decoration = from.text_decoration; }, 0 },
+            { "text-decoration", false,
+                [](S& to, S const& from) {
+                    to.text_decoration_line = from.text_decoration_line;
+                    to.text_decoration_style = from.text_decoration_style;
+                    to.text_decoration_color = from.text_decoration_color;
+                    to.text_decoration_current_color = from.text_decoration_current_color;
+                    to.text_decoration_thickness = from.text_decoration_thickness;
+                },
+                0 },
+            { "text-decoration-line", false,
+                [](S& to, S const& from) { to.text_decoration_line = from.text_decoration_line; }, 0 },
+            { "text-decoration-style", false,
+                [](S& to, S const& from) { to.text_decoration_style = from.text_decoration_style; }, 0 },
+            { "text-decoration-color", false,
+                [](S& to, S const& from) {
+                    to.text_decoration_color = from.text_decoration_color;
+                    to.text_decoration_current_color = from.text_decoration_current_color;
+                },
+                0 },
+            { "text-decoration-thickness", false,
+                [](S& to, S const& from) { to.text_decoration_thickness = from.text_decoration_thickness; }, 0 },
+            { "text-underline-offset", true,
+                [](S& to, S const& from) { to.text_underline_offset = from.text_underline_offset; }, 0 },
+            { "text-underline-position", true,
+                [](S& to, S const& from) { to.text_underline_position = from.text_underline_position; }, 0 },
+            { "text-decoration-skip-ink", true,
+                [](S& to, S const& from) { to.text_decoration_skip_ink = from.text_decoration_skip_ink; }, 0 },
             { "content", false, [](S& to, S const& from) { to.content = from.content; }, 0 },
             { "quotes", true, [](S& to, S const& from) { to.quotes = from.quotes; }, 0 },
             { "counter-reset", false, [](S& to, S const& from) { to.counter_reset = from.counter_reset; }, 0 },
@@ -5869,7 +5911,7 @@ struct Resolver {
                     || property.name == "list-style" || property.name == "-webkit-transform"
                     || property.name == "animation" || property.name == "transition"
                     || property.name == "overflow-x" || property.name == "overflow-y"
-                    || property.name == "text-decoration-line")
+                    || property.name == "text-decoration")
                     continue;
                 apply_one(property);
             }
@@ -6867,6 +6909,19 @@ struct Resolver {
                 break;
             }
         }
+        // Where decorations an inline box declares are drawn: at the line's
+        // baseline unless it or an inline box around it is moved off it.
+        style.raised_inline = style.display == Display::Inline
+            && (style.vertical_align.kind != VerticalAlign::Kind::Baseline
+                || (parent.display == Display::Inline && parent.raised_inline));
+        // css-text-decor-4 §2.1: decorations reach in-flow children alone,
+        // and never the inside of an atomic inline: a float, an absolutely
+        // positioned box and an inline-block start with none of their
+        // ancestors' (their own still decorate their text).
+        if (style.out_of_flow() || style.floating != Float::None || style.display == Display::InlineBlock
+            || style.display == Display::InlineFlex || style.display == Display::InlineGrid
+            || style.display == Display::InlineTable)
+            style.decorations = nullptr;
         // What ends a box's CSS animations and transitions: display: none on
         // it or on anything it is in.
         style.undisplayed = parent.undisplayed || style.display == Display::None;
@@ -9698,20 +9753,195 @@ struct Resolver {
             }
             return;
         }
-        if (name == "text-decoration" || name == "text-decoration-line") {
+        // css-text-decor-4 §2–§4: the decoration's lines, style, color and
+        // thickness, the shorthand that sets the four, and how underlines sit
+        // (offset, position) and skip the ink. A declaration that does not
+        // parse whole changes nothing.
+        auto const decoration_lines = [&](std::vector<ComponentValue const*> const& list) -> std::optional<std::uint8_t> {
+            if (list.size() == 1 && is_ident(list[0], "none"))
+                return 0;
+            std::uint8_t lines = 0;
+            for (ComponentValue const* value : list) {
+                std::uint8_t bit = 0;
+                if (is_ident(value, "underline"))
+                    bit = DecorationLine::Underline;
+                else if (is_ident(value, "overline"))
+                    bit = DecorationLine::Overline;
+                else if (is_ident(value, "line-through"))
+                    bit = DecorationLine::LineThrough;
+                else if (is_ident(value, "blink"))
+                    bit = DecorationLine::Blink;
+                if (bit == 0 || (lines & bit))
+                    return std::nullopt;
+                lines |= bit;
+            }
+            return lines == 0 ? std::nullopt : std::optional<std::uint8_t>(lines);
+        };
+        auto const decoration_style = [&](ComponentValue const* value) -> std::optional<DecorationStyle> {
+            if (is_ident(value, "solid"))
+                return DecorationStyle::Solid;
+            if (is_ident(value, "double"))
+                return DecorationStyle::Double;
+            if (is_ident(value, "dotted"))
+                return DecorationStyle::Dotted;
+            if (is_ident(value, "dashed"))
+                return DecorationStyle::Dashed;
+            if (is_ident(value, "wavy"))
+                return DecorationStyle::Wavy;
+            return std::nullopt;
+        };
+        // A length, or a percentage of 1em, in px; `auto` (and for the
+        // thickness `from-font`) as keywords.
+        auto const decoration_length = [&](ComponentValue const* value, bool from_font) -> std::optional<DecorationLength> {
+            if (is_ident(value, "auto"))
+                return DecorationLength {};
+            if (from_font && is_ident(value, "from-font"))
+                return DecorationLength { DecorationLength::Kind::FromFont, 0 };
+            std::optional<LengthPercent> const length = parse_length_percent(*value, context, false);
+            if (!length)
+                return std::nullopt;
+            switch (length->kind) {
+            case LengthPercent::Kind::Px:
+                return DecorationLength { DecorationLength::Kind::Length, length->value };
+            case LengthPercent::Kind::Percent:
+                return DecorationLength { DecorationLength::Kind::Percent, length->value };
+            case LengthPercent::Kind::Calc:
+                // A sum of a length and a percentage keeps the percentage
+                // when the length is nothing; otherwise it is resolved here.
+                if (length->value == 0)
+                    return DecorationLength { DecorationLength::Kind::Percent, length->percent };
+                return DecorationLength { DecorationLength::Kind::Length,
+                    length->value + length->percent / 100.0f * context.font_size };
+            default:
+                return std::nullopt;
+            }
+        };
+        auto const decoration_color = [&](ComponentValue const* value) -> std::optional<std::pair<Color, bool>> {
+            if (is_ident(value, "currentcolor"))
+                return std::pair { style.color, true };
+            if (std::optional<Color> const parsed = parse_color_component(*value, style.color))
+                return std::pair { *parsed, false };
+            return std::nullopt;
+        };
+        if (name == "text-decoration-line") {
+            if (std::optional<std::uint8_t> const lines = decoration_lines(values))
+                style.text_decoration_line = *lines;
+            return;
+        }
+        if (name == "text-decoration-style") {
+            if (values.size() == 1)
+                if (std::optional<DecorationStyle> const parsed = decoration_style(values[0]))
+                    style.text_decoration_style = *parsed;
+            return;
+        }
+        if (name == "text-decoration-color") {
+            if (values.size() == 1)
+                if (auto const color = decoration_color(values[0])) {
+                    style.text_decoration_color = color->first;
+                    style.text_decoration_current_color = color->second;
+                }
+            return;
+        }
+        if (name == "text-decoration-thickness" || name == "text-underline-offset") {
+            bool const thickness = name == "text-decoration-thickness";
+            if (values.size() == 1)
+                if (std::optional<DecorationLength> const length = decoration_length(values[0], thickness))
+                    (thickness ? style.text_decoration_thickness : style.text_underline_offset) = *length;
+            return;
+        }
+        if (name == "text-decoration") {
+            // <line> || <style> || <color> || <thickness>, each at most once;
+            // what is left out goes back to its initial value.
+            std::vector<ComponentValue const*> line_words;
+            std::optional<DecorationStyle> parsed_style;
+            std::optional<std::pair<Color, bool>> parsed_color;
+            std::optional<DecorationLength> parsed_thickness;
+            bool lines_closed = false; // the line keywords are one run
             for (ComponentValue const* value : values) {
-                if (is_ident(value, "none")) {
-                    style.text_decoration = TextDecorationLine::None;
-                    return;
+                bool const line_word = is_ident(value, "none") || is_ident(value, "underline") || is_ident(value, "overline")
+                    || is_ident(value, "line-through") || is_ident(value, "blink");
+                if (line_word) {
+                    if (lines_closed)
+                        return;
+                    line_words.push_back(value);
+                    continue;
                 }
-                if (is_ident(value, "underline")) {
-                    style.text_decoration = TextDecorationLine::Underline;
-                    return;
+                if (!line_words.empty())
+                    lines_closed = true;
+                if (!parsed_style)
+                    if (std::optional<DecorationStyle> const parsed = decoration_style(value)) {
+                        parsed_style = parsed;
+                        continue;
+                    }
+                if (!parsed_thickness && !value->is_token(Token::Type::Ident))
+                    if (std::optional<DecorationLength> const parsed = decoration_length(value, false)) {
+                        parsed_thickness = parsed;
+                        continue;
+                    }
+                if (!parsed_thickness && (is_ident(value, "auto") || is_ident(value, "from-font"))) {
+                    parsed_thickness = decoration_length(value, true);
+                    continue;
                 }
-                if (is_ident(value, "line-through")) {
-                    style.text_decoration = TextDecorationLine::LineThrough;
+                if (!parsed_color)
+                    if (auto const color = decoration_color(value)) {
+                        parsed_color = color;
+                        continue;
+                    }
+                return;
+            }
+            std::uint8_t lines = 0;
+            if (!line_words.empty()) {
+                std::optional<std::uint8_t> const parsed = decoration_lines(line_words);
+                if (!parsed)
                     return;
-                }
+                lines = *parsed;
+            }
+            if (values.empty())
+                return;
+            style.text_decoration_line = lines;
+            style.text_decoration_style = parsed_style.value_or(DecorationStyle::Solid);
+            style.text_decoration_color = parsed_color ? parsed_color->first : style.color;
+            style.text_decoration_current_color = parsed_color ? parsed_color->second : true;
+            style.text_decoration_thickness = parsed_thickness.value_or(DecorationLength {});
+            return;
+        }
+        if (name == "text-underline-position") {
+            // auto | [ from-font | under ] || [ left | right ]
+            if (values.size() == 1 && is_ident(values[0], "auto")) {
+                style.text_underline_position = 0;
+                return;
+            }
+            std::uint8_t position = 0;
+            for (ComponentValue const* value : values) {
+                std::uint8_t bit = 0;
+                if (is_ident(value, "from-font"))
+                    bit = UnderlinePosition::FromFont;
+                else if (is_ident(value, "under"))
+                    bit = UnderlinePosition::Under;
+                else if (is_ident(value, "left"))
+                    bit = UnderlinePosition::Left;
+                else if (is_ident(value, "right"))
+                    bit = UnderlinePosition::Right;
+                std::uint8_t const group = (bit & (UnderlinePosition::FromFont | UnderlinePosition::Under))
+                    ? (UnderlinePosition::FromFont | UnderlinePosition::Under)
+                    : (UnderlinePosition::Left | UnderlinePosition::Right);
+                if (bit == 0 || (position & group))
+                    return;
+                position |= bit;
+            }
+            if (values.empty() || values.size() > 2)
+                return;
+            style.text_underline_position = position;
+            return;
+        }
+        if (name == "text-decoration-skip-ink") {
+            if (values.size() == 1) {
+                if (is_ident(values[0], "auto"))
+                    style.text_decoration_skip_ink = SkipInk::Auto;
+                else if (is_ident(values[0], "none"))
+                    style.text_decoration_skip_ink = SkipInk::None;
+                else if (is_ident(values[0], "all"))
+                    style.text_decoration_skip_ink = SkipInk::All;
             }
             return;
         }
@@ -10891,7 +11121,17 @@ struct Updater {
 
     static bool inherited_differ(ComputedStyle const& before, ComputedStyle const& after)
     {
-        return !Resolver::InheritedFields::same(before, after);
+        if (!Resolver::InheritedFields::same(before, after))
+            return true;
+        // The decorations a box hands its children follow from fields that
+        // do not inherit (its own text-decoration): compared as lists.
+        auto const handed_before = Resolver::propagated_decorations(before);
+        auto const handed_after = Resolver::propagated_decorations(after);
+        if (handed_before == handed_after)
+            return false;
+        if (!handed_before || !handed_after)
+            return true;
+        return *handed_before != *handed_after;
     }
 
     void run(dom::Document const& document)

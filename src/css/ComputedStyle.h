@@ -890,10 +890,72 @@ enum class TextTransform : std::uint8_t {
     MathAuto,
 };
 
-enum class TextDecorationLine : std::uint8_t {
+// css-text-decor-4 §2: the lines a box decorates its text with, as bits
+// (none is no bit); blink is accepted and, as the specification allows,
+// never drawn.
+namespace DecorationLine {
+inline constexpr std::uint8_t Underline = 1;
+inline constexpr std::uint8_t Overline = 2;
+inline constexpr std::uint8_t LineThrough = 4;
+inline constexpr std::uint8_t Blink = 8;
+}
+
+enum class DecorationStyle : std::uint8_t {
+    Solid,
+    Double,
+    Dotted,
+    Dashed,
+    Wavy,
+};
+
+// text-decoration-thickness and text-underline-offset: `auto`, `from-font`
+// (thickness alone), a length in px, or a percentage of 1em, kept as one
+// (its computed value) and taken against the decorating box's font size.
+struct DecorationLength {
+    enum class Kind : std::uint8_t {
+        Auto,
+        FromFont,
+        Length,
+        Percent,
+    };
+    Kind kind = Kind::Auto;
+    float value = 0; // px, or percent
+    bool operator==(DecorationLength const&) const = default;
+    float px_at(float font_size) const { return kind == Kind::Percent ? value / 100.0f * font_size : value; }
+};
+
+// text-underline-position (css-text-decor-4 §4.1), as bits: none is `auto`.
+namespace UnderlinePosition {
+inline constexpr std::uint8_t FromFont = 1;
+inline constexpr std::uint8_t Under = 2;
+inline constexpr std::uint8_t Left = 4;
+inline constexpr std::uint8_t Right = 8;
+}
+
+enum class SkipInk : std::uint8_t {
+    Auto,
     None,
-    Underline,
-    LineThrough,
+    All,
+};
+
+// One box's decoration as it reaches the text it decorates (§2.1): drawn in
+// the decorating box's color, style and thickness, at its underline offset
+// and position, across every in-flow descendant's text. `font_size` is the
+// decorating box's, which a percentage thickness or offset is taken against.
+struct Decoration {
+    std::uint8_t lines = 0;
+    DecorationStyle style = DecorationStyle::Solid;
+    Color color;
+    DecorationLength thickness;
+    DecorationLength offset;
+    std::uint8_t position = 0;
+    float font_size = 16;
+    // Whether the lines sit at each line box's own baseline: a block
+    // container's always do, and an inline box's do while neither it nor
+    // an inline box around it is raised or lowered by vertical-align
+    // (otherwise they sit at the baseline of the text they cross).
+    bool on_line_baseline = false;
+    bool operator==(Decoration const&) const = default;
 };
 
 struct LineHeight {
@@ -1579,7 +1641,46 @@ struct ComputedStyle {
     // stood once this box had its turn (css-lists-3 §4.2 increments it by one
     // on every `display: list-item` box). Meaningless on anything else.
     int list_item_value = 0;
-    TextDecorationLine text_decoration = TextDecorationLine::None;
+    // css-text-decor-4: the decoration this box declares (line, style,
+    // color, thickness: not inherited) and how the lines it and its
+    // ancestors draw sit on its own text (offset, position, skip-ink:
+    // inherited). `decorations` is what the box's ancestors propagate to
+    // it (§2.1), settled after the cascade; its own text draws those and
+    // then its own.
+    std::uint8_t text_decoration_line = 0;
+    DecorationStyle text_decoration_style = DecorationStyle::Solid;
+    Color text_decoration_color;
+    bool text_decoration_current_color = true;
+    DecorationLength text_decoration_thickness;
+    DecorationLength text_underline_offset;
+    std::uint8_t text_underline_position = 0;
+    SkipInk text_decoration_skip_ink = SkipInk::Auto;
+    std::shared_ptr<std::vector<Decoration> const> decorations;
+    // Whether this is an inline box that it or an inline box around it
+    // moves off its parent's baseline (vertical-align other than baseline):
+    // where its decorations are drawn. Settled after the cascade.
+    bool raised_inline = false;
+    // The decoration this box declares, as it reaches its own text and its
+    // in-flow children's: none when it declares no line (blink alone is
+    // none, never being drawn).
+    std::optional<Decoration> own_decoration() const
+    {
+        std::uint8_t const lines = text_decoration_line & ~DecorationLine::Blink;
+        // A display: contents element has no box to decorate with: its
+        // ancestors' lines pass through it, its own reach nothing.
+        if (lines == 0 || display == Display::Contents)
+            return std::nullopt;
+        Decoration own;
+        own.lines = lines;
+        own.style = text_decoration_style;
+        own.color = text_decoration_current_color ? color : text_decoration_color;
+        own.thickness = text_decoration_thickness;
+        own.offset = text_underline_offset;
+        own.position = text_underline_position;
+        own.font_size = font_size;
+        own.on_line_baseline = display != Display::Inline || !raised_inline;
+        return own;
+    }
     // The spacing properties, all inherited: extra room after each character
     // and after each word separator (`normal` is none of either), and how far
     // the first line of a block starts in — a percentage of the containing

@@ -27,6 +27,13 @@ struct FaceMetrics {
     // Zero when the face does not say, and the caller falls back to the half
     // of the font size the specification allows.
     float x_height = 0;
+    // The font's own lines, px: the underline's top edge below the
+    // baseline and its thickness, the strikeout's top edge above it and its
+    // thickness. A thickness of 0 is a font that does not say.
+    float underline_offset = 0;
+    float underline_thickness = 0;
+    float strikeout_offset = 0;
+    float strikeout_thickness = 0;
 };
 
 class Face {

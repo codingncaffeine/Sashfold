@@ -2196,8 +2196,20 @@ std::vector<std::pair<std::string, std::string>> AtspiBridge::text_attributes(Re
             out.emplace_back("fg-color", color(computed->color));
             if (computed->background_color.a != 0)
                 out.emplace_back("bg-color", color(computed->background_color));
-            out.emplace_back("underline", computed->text_decoration == css::TextDecorationLine::Underline ? "single" : "none");
-            out.emplace_back("strikethrough", computed->text_decoration == css::TextDecorationLine::LineThrough ? "true" : "false");
+            // The lines on the text: its own and those its ancestors draw.
+            std::uint8_t lines = computed->text_decoration_line;
+            css::DecorationStyle underline_style = computed->text_decoration_style;
+            if (computed->decorations)
+                for (css::Decoration const& decoration : *computed->decorations) {
+                    if ((decoration.lines & css::DecorationLine::Underline) && !(lines & css::DecorationLine::Underline))
+                        underline_style = decoration.style;
+                    lines |= decoration.lines;
+                }
+            out.emplace_back("underline", !(lines & css::DecorationLine::Underline) ? "none"
+                    : underline_style == css::DecorationStyle::Double                ? "double"
+                    : underline_style == css::DecorationStyle::Wavy                  ? "error"
+                                                                                     : "single");
+            out.emplace_back("strikethrough", (lines & css::DecorationLine::LineThrough) ? "true" : "false");
             return out;
         });
     if (style)

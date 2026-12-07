@@ -994,6 +994,278 @@ void paint_background_and_borders(Context& context, Fragment const& fragment,
             style.border_right.color);
 }
 
+// --- Text decorations (css-text-decor-4) ------------------------------------
+
+// Every decoration a run's text wears: those its ancestors propagate to it
+// (§2.1), outermost first, then its own box's.
+std::vector<css::Decoration> decorations_of(ComputedStyle const& style)
+{
+    std::vector<css::Decoration> out;
+    if (style.decorations)
+        out = *style.decorations;
+    if (std::optional<css::Decoration> const own = style.own_decoration())
+        out.push_back(*own);
+    return out;
+}
+
+// One line of a decoration across a run, measured across the line from the
+// run's baseline, positive toward the side the descenders point at: where
+// the band the line takes begins, how thick each stroke is, and how far the
+// whole band reaches (a double or wavy line takes more than one stroke).
+struct DecorationBand {
+    std::uint8_t line = 0;
+    float top = 0;
+    float thickness = 1;
+    float extent = 1;
+    css::DecorationStyle style = css::DecorationStyle::Solid;
+    Color color;
+    bool from_line_baseline = false;
+};
+
+// The bands a run's decorations draw, the underlines and overlines or the
+// line-throughs (`through`): an `auto` or `from-font` thickness and position
+// from the decorated text's own font, its own lines where it gives them
+// (OpenType `post` and `OS/2`), as Chrome draws them; a length or a
+// percentage from the decorating box's.
+std::vector<DecorationBand> decoration_bands(TextRun const& run, ComputedStyle const& style, bool through)
+{
+    std::vector<DecorationBand> out;
+    if (!run.fonts)
+        return out;
+    text::Face const& face = run.fonts->primary();
+    text::FaceMetrics const own = face.metrics(style.font_size);
+    text::FaceMetrics const& font = own;
+    for (css::Decoration const& decoration : decorations_of(style)) {
+        float thickness = 0;
+        switch (decoration.thickness.kind) {
+        case css::DecorationLength::Kind::Auto:
+        case css::DecorationLength::Kind::FromFont:
+            thickness = font.underline_thickness > 0 ? font.underline_thickness : style.font_size / 14.0f;
+            break;
+        case css::DecorationLength::Kind::Length:
+        case css::DecorationLength::Kind::Percent:
+            thickness = decoration.thickness.px_at(decoration.font_size);
+            break;
+        }
+        // Whole device pixels, at least one, floored as Firefox floors it:
+        // a line of 2.3px or 2.7px is drawn 2px thick, every style alike.
+        thickness = std::max(1.0f, std::floor(thickness));
+        // A double line is two strokes a stroke apart; a wavy one swings a
+        // stroke and a half either side of its middle.
+        float const extent = decoration.style == css::DecorationStyle::Double ? 3 * thickness
+            : decoration.style == css::DecorationStyle::Wavy                ? 4 * thickness
+                                                                             : thickness;
+        bool const offset_given = decoration.offset.kind == css::DecorationLength::Kind::Length
+            || decoration.offset.kind == css::DecorationLength::Kind::Percent;
+        float const offset = offset_given ? decoration.offset.px_at(decoration.font_size) : 0;
+        // A block's lines run at the line's own baseline, wherever a
+        // sub- or superscript has moved this run's.
+        float const shift = decoration.on_line_baseline ? -run.root_shift : 0.0f;
+        auto const add = [&](std::uint8_t line, float top) {
+            out.push_back(DecorationBand { line, top + shift, thickness, extent, decoration.style, decoration.color,
+                decoration.on_line_baseline });
+        };
+        if (!through) {
+            if (decoration.lines & css::DecorationLine::Underline) {
+                // §4.1–§4.2: under the text's under edge with `under`, else
+                // the font's own position; a given offset is taken from the
+                // under edge or from the baseline instead.
+                float top = 0;
+                if (decoration.position & css::UnderlinePosition::Under)
+                    top = own.descent + offset;
+                else if (offset_given)
+                    top = offset;
+                else
+                    top = font.underline_thickness > 0 ? font.underline_offset : style.font_size / 16.0f + 1.0f;
+                add(css::DecorationLine::Underline, top);
+            }
+            if (decoration.lines & css::DecorationLine::Overline)
+                // Above the decorating box's em box (Firefox's position): one
+                // height across the line however small or raised the text
+                // under it, the band ending where the em box begins.
+                add(css::DecorationLine::Overline, -face.metrics(decoration.font_size).ascent - extent);
+        } else if (decoration.lines & css::DecorationLine::LineThrough) {
+            // Through the middle of the lower-case letters: the font's
+            // strikeout, else half the x-height, else a quarter em.
+            float const middle = font.strikeout_thickness > 0 ? font.strikeout_offset - font.strikeout_thickness / 2.0f
+                : font.x_height > 0                            ? font.x_height / 2.0f
+                                                               : style.font_size / 4.0f;
+            add(css::DecorationLine::LineThrough, -middle - extent / 2.0f);
+        }
+    }
+    return out;
+}
+
+// css-text-decor-4 §5.1 (skip-ink): the stretches along a horizontal run
+// where its glyphs' ink crosses a band, each widened along the line by a
+// stroke on either side. Only ink inside the band counts: a thick line just
+// under the baseline is not cut by the letters it sits under. The glyphs
+// are drawn once into a mask as tall as the band and read a column at a
+// time.
+std::vector<std::pair<float, float>> ink_gaps(ComputedStyle const& style, text::ShapedText const& shaped, float left,
+    DecorationBand const& band)
+{
+    // Widened by the line's thickness, but never by more than 13px (as
+    // Chrome does): a thicker line over a thinner one leaves the same gaps.
+    float const pad = std::min(band.thickness, 13.0f);
+    float const over = band.top;
+    float const under = band.top + band.extent;
+    float width = 0;
+    for (text::PlacedGlyph const& glyph : shaped.glyphs)
+        width += glyph.advance + glyph.word_space;
+    int const columns = static_cast<int>(std::ceil(width)) + 2;
+    int const rows = std::max(1, static_cast<int>(std::round(under - over)));
+    if (columns <= 2 || rows <= 0 || static_cast<long long>(columns) * rows > 4'000'000)
+        return {};
+    Bitmap ink(columns, rows, Color::rgba(0, 0, 0, 0));
+    float x = 1;
+    for (text::PlacedGlyph const& glyph : shaped.glyphs) {
+        bool const designed = glyph.face->designs_every_style();
+        glyph.face->draw_glyph(ink, glyph.glyph, x + glyph.x_offset, -over + glyph.y_offset, style.font_size * glyph.scale,
+            Color::rgb(0, 0, 0), style.drawn_bold(designed), style.drawn_slant(designed));
+        x += glyph.advance + glyph.word_space;
+    }
+    std::vector<std::uint8_t> const& pixels = ink.pixels();
+    std::vector<std::pair<float, float>> gaps;
+    for (int column = 0; column < columns; ++column) {
+        bool inked = false;
+        for (int row = 0; row < rows && !inked; ++row)
+            inked = pixels[(static_cast<std::size_t>(row) * static_cast<std::size_t>(columns) + static_cast<std::size_t>(column)) * 4 + 3] > 64;
+        if (!inked)
+            continue;
+        float const a = left + static_cast<float>(column - 1) - pad;
+        float const b = left + static_cast<float>(column) + pad;
+        if (!gaps.empty() && a <= gaps.back().second)
+            gaps.back().second = b;
+        else
+            gaps.emplace_back(a, b);
+    }
+    return gaps;
+}
+
+// Whether a style's text wears any decoration at all.
+bool decorated(ComputedStyle const& style)
+{
+    return (style.text_decoration_line & ~css::DecorationLine::Blink) != 0 || (style.decorations && !style.decorations->empty());
+}
+
+// Draws one band along [from, to) of the line, `place` taking a point
+// (along the line, across it from the baseline) to the target's pixels,
+// and `gaps` the stretches along the line it leaves out.
+template<typename Place>
+void draw_decoration_band(Bitmap& onto, DecorationBand const& band, float from, float to, Place const& place,
+    std::vector<std::pair<float, float>> const& gaps, Color ink)
+{
+    if (to <= from || ink.a == 0)
+        return;
+    float const t = band.thickness;
+    // The stretches drawn: [from, to) with the gaps cut out.
+    std::vector<std::pair<float, float>> pieces { { from, to } };
+    for (auto const& [gap_from, gap_to] : gaps) {
+        std::vector<std::pair<float, float>> kept;
+        for (auto const& [a, b] : pieces) {
+            if (gap_to <= a || gap_from >= b) {
+                kept.emplace_back(a, b);
+                continue;
+            }
+            if (gap_from > a)
+                kept.emplace_back(a, gap_from);
+            if (gap_to < b)
+                kept.emplace_back(gap_to, b);
+        }
+        pieces = std::move(kept);
+    }
+    auto const rect = [&](float a, float b, float across_from, float across_to) {
+        svg::Point const p = place(a, across_from);
+        svg::Point const q = place(b, across_to);
+        onto.fill_rect(snap(std::min(p.x, q.x), std::min(p.y, q.y), std::abs(q.x - p.x), std::abs(q.y - p.y)), ink);
+    };
+    auto const fill_polygons = [&](std::vector<svg::Polygon> const& polygons) {
+        std::optional<svg::Box> const box = svg::bounds_of(polygons);
+        if (!box)
+            return;
+        int const left = std::max(0, static_cast<int>(std::floor(box->left)) - 1);
+        int const top = std::max(0, static_cast<int>(std::floor(box->top)) - 1);
+        int const right = std::min(onto.width(), static_cast<int>(std::ceil(box->right)) + 1);
+        int const bottom = std::min(onto.height(), static_cast<int>(std::ceil(box->bottom)) + 1);
+        if (right <= left || bottom <= top)
+            return;
+        svg::Mask const mask = svg::rasterize(polygons, svg::FillRule::NonZero, left, top, right, bottom);
+        for (int y = 0; y < mask.height; ++y)
+            for (int x = 0; x < mask.width; ++x) {
+                std::uint8_t const coverage = mask.at(mask.left + x, mask.top + y);
+                if (coverage == 0)
+                    continue;
+                Color shade = ink;
+                shade.a = static_cast<std::uint8_t>((static_cast<int>(ink.a) * coverage + 127) / 255);
+                onto.blend_pixel(mask.left + x, mask.top + y, shade);
+            }
+    };
+    for (auto const& [a, b] : pieces) {
+        switch (band.style) {
+        case css::DecorationStyle::Solid:
+            rect(a, b, band.top, band.top + t);
+            break;
+        case css::DecorationStyle::Double:
+            rect(a, b, band.top, band.top + t);
+            rect(a, b, band.top + 2 * t, band.top + 3 * t);
+            break;
+        case css::DecorationStyle::Dashed: {
+            // Dashes three strokes long with two between, in step with the
+            // page rather than the run, so the runs of one decorating box
+            // (a line broken by direction, or by a span) read as one.
+            float const dash = 3 * t;
+            float const period = 5 * t;
+            // Each dash is drawn whole by the run it starts in, so one that
+            // crosses into the next run is neither cut nor drawn twice.
+            for (float at = std::ceil(a / period) * period; at < b; at += period)
+                rect(at, at + dash, band.top, band.top + t);
+            break;
+        }
+        case css::DecorationStyle::Dotted: {
+            // Dots a stroke wide with a stroke between: round from two px,
+            // square below that, where a circle would be a smudge.
+            float const period = 2 * t;
+            std::vector<svg::Polygon> dots;
+            for (float at = std::ceil(a / period) * period; at < b; at += period) {
+                if (t < 2) {
+                    rect(at, at + t, band.top, band.top + t);
+                    continue;
+                }
+                svg::Polygon circle;
+                int const steps = 16;
+                for (int i = 0; i < steps; ++i) {
+                    float const angle = static_cast<float>(i) * 6.2831853f / steps;
+                    circle.push_back(place(at + t / 2 + std::cos(angle) * t / 2, band.top + t / 2 + std::sin(angle) * t / 2));
+                }
+                dots.push_back(std::move(circle));
+            }
+            fill_polygons(dots);
+            break;
+        }
+        case css::DecorationStyle::Wavy: {
+            // A sine a stroke wide, swinging a stroke and a half either side
+            // of the band's middle, one wave every six strokes.
+            float const middle = band.top + band.extent / 2;
+            float const amplitude = 1.5f * t;
+            float const wavelength = 6 * t;
+            svg::Polyline wave;
+            float const step = std::max(0.5f, wavelength / 16);
+            for (float at = a; at <= b + step / 2; at += step) {
+                float const x = std::min(at, b);
+                float const phase = x / wavelength * 6.2831853f;
+                wave.points.push_back(place(x, middle - std::sin(phase) * amplitude));
+            }
+            svg::StrokeStyle stroke;
+            stroke.width = t;
+            stroke.join = svg::LineJoin::Round;
+            fill_polygons(svg::stroke({ wave }, stroke));
+            break;
+        }
+        }
+    }
+}
+
 // A run on a vertical line: the text advances down the page — up, in
 // `sideways-lr` — and every glyph is turned a quarter circle, clockwise
 // unless the line reads upwards. `x` is where the run's text begins along
@@ -1013,7 +1285,25 @@ void paint_vertical_run(Context& context, TextRun const& run)
     // offset along the line goes with the advance, its offset across it
     // with the ascenders.
     std::shared_ptr<text::ShapedText const> const shaped = layout::shaped_of(run);
-    auto const draw = [&](Bitmap& onto, float line, float from, Color ink) {
+    auto const draw = [&](Bitmap& onto, float line, float from, Color ink, std::optional<Color> decoration_ink) {
+        // The decorations, measured along the run (down the page, or up it
+        // in sideways-lr) and across it toward the side the descenders
+        // point at: the underlines and overlines under the glyphs, the
+        // line-throughs over them.
+        float length = 0;
+        for (text::PlacedGlyph const& glyph : shaped->glyphs)
+            length += glyph.advance + glyph.word_space;
+        float const top_along = clockwise ? from : from - length;
+        auto const place = [&](float along, float across) {
+            return svg::Point { clockwise ? line - across : line + across, along };
+        };
+        auto const decorate = [&](bool through) {
+            if (run.text.empty() || !decorated(style))
+                return;
+            for (DecorationBand const& band : decoration_bands(run, style, through))
+                draw_decoration_band(onto, band, top_along, top_along + length, place, {}, decoration_ink.value_or(band.color));
+        };
+        decorate(false);
         float y = from;
         for (text::PlacedGlyph const& glyph : shaped->glyphs) {
             float const glyph_size = style.font_size * glyph.scale;
@@ -1027,15 +1317,7 @@ void paint_vertical_run(Context& context, TextRun const& run)
             step += glyph.word_space;
             y += clockwise ? step : -step;
         }
-        if (style.text_decoration == css::TextDecorationLine::None || run.text.empty())
-            return;
-        float const thickness = std::max(1.0f, style.font_size / 14.0f);
-        // The line sits on the side the ascenders do not point at.
-        float const offset = style.text_decoration == css::TextDecorationLine::Underline
-            ? -(style.font_size * 2.0f / 32.0f + 1.0f)
-            : style.font_size * 8.0f / 32.0f;
-        float const line_x = clockwise ? line + offset : line - offset;
-        onto.fill_rect(snap(line_x, std::min(from, y), thickness, std::abs(y - from)), ink);
+        decorate(true);
     };
     // The shadows, as a horizontal run's: the run drawn apart in each,
     // blurred, and laid down in its color, the first on top.
@@ -1054,7 +1336,7 @@ void paint_vertical_run(Context& context, TextRun const& run)
             if (area.width <= 0 || area.height <= 0)
                 continue;
             Bitmap apart(area.width, area.height, Color::rgba(0, 0, 0, 0));
-            draw(apart, baseline_x + shadow.x - static_cast<float>(area.x), start + shadow.y - static_cast<float>(area.y), Color::rgb(0, 0, 0));
+            draw(apart, baseline_x + shadow.x - static_cast<float>(area.x), start + shadow.y - static_cast<float>(area.y), Color::rgb(0, 0, 0), Color::rgb(0, 0, 0));
             std::vector<float> mask(static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.height));
             std::vector<std::uint8_t> const& pixels = apart.pixels();
             for (std::size_t i = 0; i < mask.size(); ++i)
@@ -1064,7 +1346,7 @@ void paint_vertical_run(Context& context, TextRun const& run)
             paint_through_mask(context, mask, area, shade);
         }
     }
-    draw(context.target, baseline_x, start, style.color);
+    draw(context.target, baseline_x, start, style.color, std::nullopt);
 }
 
 void paint_whole_run(Context& context, TextRun const& run)
@@ -1104,7 +1386,31 @@ void paint_whole_run(Context& context, TextRun const& run)
     // The run drawn onto a target with its pen at (`left`, `line`): the
     // glyphs, then the decoration line. Measures it when `onto` is null.
     // Returns the run's width.
-    auto const draw = [&](Bitmap* onto, float left, float line, Color ink, Color decoration) {
+    auto const draw = [&](Bitmap* onto, float left, float line, Color ink, std::optional<Color> decoration_ink) {
+        float width = 0;
+        for (text::PlacedGlyph const& glyph : shaped->glyphs)
+            width += glyph.advance + glyph.word_space;
+        if (!onto)
+            return width;
+        // The decorations (css-text-decor-4 §2): underlines and overlines
+        // under the glyphs, leaving out where the ink crosses them unless
+        // skip-ink is none, and line-throughs over them.
+        auto const place = [&](float along, float across) { return svg::Point { along, line + across }; };
+        auto const decorate = [&](bool through) {
+            if (run.text.empty() || !decorated(style))
+                return;
+            for (DecorationBand const& band : decoration_bands(run, style, through)) {
+                std::vector<std::pair<float, float>> gaps;
+                // Ink is gone around where the line crosses glyphs standing on
+                // the baseline it is drawn from; text vertical-align moved
+                // off that baseline is crossed, as Chrome draws it.
+                bool const moved = band.from_line_baseline && run.root_shift != 0;
+                if (!through && style.text_decoration_skip_ink != css::SkipInk::None && !moved)
+                    gaps = ink_gaps(style, *shaped, left, band);
+                draw_decoration_band(*onto, band, left, left + width, place, gaps, decoration_ink.value_or(band.color));
+            }
+        };
+        decorate(false);
         float x = left;
         for (text::PlacedGlyph const& glyph : shaped->glyphs) {
             // The steps layout measured: the glyph drawn at the pen and its
@@ -1118,23 +1424,14 @@ void paint_whole_run(Context& context, TextRun const& run)
             x += glyph.advance;
             x += glyph.word_space;
         }
-        float const width = x - left;
-        if (!onto || style.text_decoration == css::TextDecorationLine::None || run.text.empty())
-            return width;
-        float const thickness = std::max(1.0f, style.font_size / 14.0f);
-        float line_y;
-        if (style.text_decoration == css::TextDecorationLine::Underline)
-            line_y = line + style.font_size * 2.0f / 32.0f + 1.0f;
-        else
-            line_y = line - style.font_size * 8.0f / 32.0f;
-        onto->fill_rect(snap(left, line_y, width, thickness), decoration);
+        decorate(true);
         return width;
     };
     // css-text-decor-4 §7: the shadows under the text, the first on top, each
     // the run and its decoration drawn apart, blurred, and laid down in the
     // shadow's color.
     if (style.text_shadow && !run.text.empty()) {
-        float const width = draw(nullptr, start_x, baseline, color, style.color);
+        float const width = draw(nullptr, start_x, baseline, color, std::nullopt);
         // The run's ink: an em and a quarter above the baseline, half an em
         // below, a third of an em to either side for slants and overhangs.
         float const pad = style.font_size / 3;
@@ -1162,7 +1459,7 @@ void paint_whole_run(Context& context, TextRun const& run)
             paint_through_mask(context, mask, area, shade);
         }
     }
-    draw(&context.target, start_x, baseline, color, style.color);
+    draw(&context.target, start_x, baseline, color, std::nullopt);
 }
 
 // A run as the page shows it: whole, or the part of it text-overflow left.

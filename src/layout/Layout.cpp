@@ -4919,6 +4919,8 @@ struct Layouter {
                     out.runs.push_back(TextRun { x, own_baseline + alphabetic_below(*placed.style), std::move(placed.text), placed.style,
                         placed.element, &fonts_for(*placed.style), width, frame_mode });
                     out.runs.back().source = placed.source;
+                    out.runs.back().root_shift
+                        = own_baseline + alphabetic_below(*placed.style) - (baseline + alphabetic_below(block_style));
                     out.runs.back().source_from = placed.source_from;
                     out.runs.back().source_reversed = (placed.level & 1) != 0;
                     out.runs.back().shaped = std::move(shaped);

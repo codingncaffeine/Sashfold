@@ -542,7 +542,7 @@ int main()
     CHECK(style_of("h1").bold());
     CHECK(close(style_of("h1").font_size, 40)); // 2em of body's 20px
     CHECK(close(style_of("h1").margin_top.value, 0.67f * 40)); // em of its own size
-    CHECK(style_of("link").text_decoration == css::TextDecorationLine::Underline);
+    CHECK(style_of("link").text_decoration_line == css::DecorationLine::Underline);
     CHECK(style_of("link").color.b == 238);
     CHECK(style_of("pre").white_space == css::WhiteSpace::Pre);
     CHECK(style_of("li").display == Display::ListItem);
@@ -553,7 +553,7 @@ int main()
     CHECK(style_of("plain").color.r == 20);
     CHECK(style_of("plain").color.g == 30);
     CHECK(close(style_of("plain").font_size, 20));
-    CHECK(style_of("plain").text_decoration == css::TextDecorationLine::None); // not inherited
+    CHECK(style_of("plain").text_decoration_line == 0); // not inherited
 
     // --- Shorthands and units ------------------------------------------------
     {
@@ -1413,6 +1413,91 @@ int main()
         CHECK(value_of("many", "--a") == value_of("root", "--a"));
         CHECK(value_of("many-child", "--m7") == value_of("many", "--m7"));
         CHECK(close(style_of("many-child").padding_left.value, 19));
+    }
+
+    // --- Text decorations (css-text-decor-4): the properties, and what a box
+    // propagates to its in-flow descendants (§2.1) ---------------------------
+    {
+        g_document = html::parse_document(std::string_view(R"HTML(<!doctype html>
+<html><head><style>
+  body { font-size: 20px; color: rgb(1, 2, 3) }
+  #all { text-decoration: underline overline wavy rgb(200, 0, 0) 3px }
+  #reset { text-decoration: dotted rgb(9, 9, 9) 4px; text-decoration: line-through }
+  #longhands { text-decoration-line: underline blink; text-decoration-style: double;
+               text-decoration-color: rgb(0, 100, 0); text-decoration-thickness: from-font;
+               text-underline-offset: 50%; text-underline-position: under left; text-decoration-skip-ink: none }
+  #bad { text-decoration: underline underline; text-decoration-line: sideways; text-decoration-style: zigzag;
+         text-underline-position: under from-font; text-decoration-skip-ink: some }
+  #pct { text-decoration-thickness: 25%; text-underline-offset: calc(0.5em - 2px) }
+  #link { text-decoration: underline; color: rgb(0, 0, 238) }
+  #ib { display: inline-block; text-decoration: overline }
+  #float { float: left }
+  #abs { position: absolute }
+  #contents { display: contents; text-decoration: line-through }
+  #raised { vertical-align: super; text-decoration: underline }
+</style></head><body>
+  <p id="all">x</p><p id="reset">x</p><p id="longhands">x</p><p id="bad">x</p><p id="pct">x</p>
+  <p><a id="link" href="#">a <span id="inner">b <b id="deeper">c</b></span>
+    <span id="ib">d <i id="in-ib">e</i></span> <span id="float">f</span> <span id="abs">g</span></a></p>
+  <div id="contents"><p id="through-contents">h</p></div>
+  <p><span id="raised">i <em id="under-raised">j</em></span></p>
+</body></html>)HTML"));
+        g_styles = css::resolve_styles(*g_document);
+        using namespace css;
+        ComputedStyle const& all = style_of("all");
+        CHECK(all.text_decoration_line == (DecorationLine::Underline | DecorationLine::Overline));
+        CHECK(all.text_decoration_style == DecorationStyle::Wavy);
+        CHECK(!all.text_decoration_current_color && all.text_decoration_color == Color::rgb(200, 0, 0));
+        CHECK(all.text_decoration_thickness == (DecorationLength { DecorationLength::Kind::Length, 3 }));
+        // The shorthand resets what it leaves out.
+        ComputedStyle const& reset = style_of("reset");
+        CHECK(reset.text_decoration_line == DecorationLine::LineThrough);
+        CHECK(reset.text_decoration_style == DecorationStyle::Solid);
+        CHECK(reset.text_decoration_current_color);
+        CHECK(reset.text_decoration_thickness.kind == DecorationLength::Kind::Auto);
+        ComputedStyle const& longhands = style_of("longhands");
+        CHECK(longhands.text_decoration_line == (DecorationLine::Underline | DecorationLine::Blink));
+        CHECK(longhands.text_decoration_style == DecorationStyle::Double);
+        CHECK(longhands.text_decoration_color == Color::rgb(0, 100, 0));
+        CHECK(longhands.text_decoration_thickness.kind == DecorationLength::Kind::FromFont);
+        CHECK(longhands.text_underline_offset == (DecorationLength { DecorationLength::Kind::Percent, 50 }));
+        CHECK(longhands.text_underline_position == (UnderlinePosition::Under | UnderlinePosition::Left));
+        CHECK(longhands.text_decoration_skip_ink == SkipInk::None);
+        // Declarations that do not parse whole change nothing.
+        ComputedStyle const& bad = style_of("bad");
+        CHECK(bad.text_decoration_line == 0);
+        CHECK(bad.text_decoration_style == DecorationStyle::Solid);
+        CHECK(bad.text_underline_position == 0);
+        CHECK(bad.text_decoration_skip_ink == SkipInk::Auto);
+        // A percentage stays one; a sum with a length is resolved at 1em.
+        CHECK(style_of("pct").text_decoration_thickness == (DecorationLength { DecorationLength::Kind::Percent, 25 }));
+        CHECK(style_of("pct").text_underline_offset == (DecorationLength { DecorationLength::Kind::Length, 8 }));
+        // Offset, position and skip-ink inherit; the rest does not.
+        CHECK(style_of("longhands").text_underline_offset.kind == DecorationLength::Kind::Percent);
+        CHECK(style_of("inner").text_decoration_line == 0);
+        // The link's underline reaches its in-flow descendants, in its own
+        // color, and stops at an inline-block, a float and an abspos box.
+        auto const handed = [](ComputedStyle const& style) { return style.decorations ? style.decorations->size() : 0u; };
+        CHECK_EQ(handed(style_of("inner")), 1u);
+        CHECK_EQ(handed(style_of("deeper")), 1u);
+        if (CHECK(style_of("deeper").decorations)) {
+            Decoration const& from_link = style_of("deeper").decorations->front();
+            CHECK(from_link.lines == DecorationLine::Underline);
+            CHECK(from_link.color == Color::rgb(0, 0, 238));
+            CHECK(from_link.on_line_baseline); // an inline box, not raised: on the line's baseline
+        }
+        CHECK_EQ(handed(style_of("ib")), 0u);
+        CHECK_EQ(handed(style_of("in-ib")), 1u); // the inline-block's own overline, not the link's underline
+        CHECK(style_of("in-ib").decorations && style_of("in-ib").decorations->front().lines == DecorationLine::Overline);
+        CHECK_EQ(handed(style_of("float")), 0u);
+        CHECK_EQ(handed(style_of("abs")), 0u);
+        // display: contents has no box: its own line reaches nothing.
+        CHECK_EQ(handed(style_of("through-contents")), 0u);
+        // A raised inline box draws its lines at its own baseline.
+        CHECK(style_of("raised").raised_inline);
+        CHECK(style_of("under-raised").raised_inline);
+        if (CHECK(style_of("under-raised").decorations))
+            CHECK(!style_of("under-raised").decorations->front().on_line_baseline);
     }
 
     return sashfold::test::report("style-resolver");
