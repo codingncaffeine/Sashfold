@@ -13,6 +13,7 @@
 #include "net/Http.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -835,6 +836,178 @@ bool apply_url_part(net::Url& target, std::string_view part, std::string const& 
     return true;
 }
 
+namespace {
+
+// navigator.plugins and navigator.mimeTypes (HTML §8.9.1.6): with a PDF
+// viewer, the five PDF plugins and the two PDF MIME types every engine
+// lists, in that order, each the same object on every read. A Plugin's
+// items are the MIME types, and each MIME type's enabledPlugin is the
+// first plugin. The lists are fixed, so the prototypes answer by which of
+// the realm's kept objects `this` is.
+constexpr std::string_view pdf_plugin_names[] = { "PDF Viewer", "Chrome PDF Viewer", "Chromium PDF Viewer",
+    "Microsoft Edge PDF Viewer", "WebKit built-in PDF" };
+constexpr std::string_view pdf_mime_types[] = { "application/pdf", "text/pdf" };
+
+struct PdfPlugins {
+    js::Object* plugin_array = nullptr;
+    js::Object* mime_type_array = nullptr;
+    std::array<js::Object*, 5> plugins {};
+    std::array<js::Object*, 2> mime_types {};
+};
+
+PdfPlugins pdf_plugins(js::Interpreter& interp)
+{
+    Realm::Internals& in = internals_of(interp);
+    auto const kept_as = [&in](std::string const& key) -> js::Object* {
+        auto const it = in.same_objects.find(key);
+        return it == in.same_objects.end() ? nullptr : it->second;
+    };
+    PdfPlugins out;
+    if (js::Object* const kept = kept_as("navigator.plugins")) {
+        out.plugin_array = kept;
+        out.mime_type_array = kept_as("navigator.mimeTypes");
+        for (std::size_t i = 0; i < out.plugins.size(); ++i)
+            out.plugins[i] = kept_as("navigator.plugins." + std::to_string(i));
+        for (std::size_t i = 0; i < out.mime_types.size(); ++i)
+            out.mime_types[i] = kept_as("navigator.mimeTypes." + std::to_string(i));
+        return out;
+    }
+    js::Interpreter::Roots const roots(interp);
+    auto const make = [&](std::string_view interface) {
+        js::Object* const made = interp.heap().allocate<PlainPlatformObject>(in.prototype(interface), in.realm_record);
+        interp.root(js::Value::object(made));
+        return made;
+    };
+    out.plugin_array = make("PluginArray");
+    out.mime_type_array = make("MimeTypeArray");
+    for (js::Object*& plugin : out.plugins)
+        plugin = make("Plugin");
+    for (js::Object*& mime : out.mime_types)
+        mime = make("MimeType");
+    constexpr std::uint8_t indexed = js::Enumerable | js::Configurable;
+    constexpr std::uint8_t named = js::Configurable;
+    for (std::size_t i = 0; i < out.plugins.size(); ++i) {
+        out.plugin_array->put(interp.key(std::to_string(i)), js::Value::object(out.plugins[i]), indexed);
+        for (std::size_t m = 0; m < out.mime_types.size(); ++m)
+            out.plugins[i]->put(interp.key(std::to_string(m)), js::Value::object(out.mime_types[m]), indexed);
+    }
+    for (std::size_t i = 0; i < out.plugins.size(); ++i)
+        out.plugin_array->put(interp.key(pdf_plugin_names[i]), js::Value::object(out.plugins[i]), named);
+    for (std::size_t m = 0; m < out.mime_types.size(); ++m) {
+        out.mime_type_array->put(interp.key(std::to_string(m)), js::Value::object(out.mime_types[m]), indexed);
+        out.mime_type_array->put(interp.key(pdf_mime_types[m]), js::Value::object(out.mime_types[m]), named);
+        for (js::Object* const plugin : out.plugins)
+            plugin->put(interp.key(pdf_mime_types[m]), js::Value::object(out.mime_types[m]), named);
+    }
+    in.same_objects.emplace("navigator.plugins", out.plugin_array);
+    in.same_objects.emplace("navigator.mimeTypes", out.mime_type_array);
+    for (std::size_t i = 0; i < out.plugins.size(); ++i)
+        in.same_objects.emplace("navigator.plugins." + std::to_string(i), out.plugins[i]);
+    for (std::size_t i = 0; i < out.mime_types.size(); ++i)
+        in.same_objects.emplace("navigator.mimeTypes." + std::to_string(i), out.mime_types[i]);
+    return out;
+}
+
+template<std::size_t N>
+std::optional<std::size_t> which_of(std::array<js::Object*, N> const& kept, js::Value const& this_value)
+{
+    for (std::size_t i = 0; i < N; ++i) {
+        if (this_value.is_object() && this_value.as_object() == kept[i])
+            return i;
+    }
+    return std::nullopt;
+}
+
+void install_pdf_plugins(Realm::Internals& in, js::Object& navigator_proto)
+{
+    js::Interpreter& interpreter = in.interpreter;
+    js::Object* const plugin_array = define_interface(in, "PluginArray", nullptr);
+    js::Object* const plugin = define_interface(in, "Plugin", nullptr);
+    js::Object* const mime_type_array = define_interface(in, "MimeTypeArray", nullptr);
+    js::Object* const mime_type = define_interface(in, "MimeType", nullptr);
+    define_getter(in, navigator_proto, "plugins", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        return js::Value::object(pdf_plugins(interp).plugin_array);
+    });
+    define_getter(in, navigator_proto, "mimeTypes", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        return js::Value::object(pdf_plugins(interp).mime_type_array);
+    });
+    // The arrays: length, item(), namedItem(), and refresh(), which has
+    // nothing to find again.
+    define_getter(in, *plugin_array, "length", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(5); });
+    define_getter(in, *mime_type_array, "length", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(2); });
+    define_getter(in, *plugin, "length", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(2); });
+    define_operation(interpreter, *plugin_array, "refresh", 0, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
+    define_operation(interpreter, *plugin_array, "item", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        std::optional<double> const index = interp.to_number(js::argument(args, 0));
+        if (!index)
+            return std::nullopt;
+        PdfPlugins const lists = pdf_plugins(interp);
+        return *index >= 0 && *index < 5 ? js::Value::object(lists.plugins[static_cast<std::size_t>(*index)]) : js::Value::null();
+    });
+    for (js::Object* const list : { mime_type_array, plugin }) {
+        define_operation(interpreter, *list, "item", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            std::optional<double> const index = interp.to_number(js::argument(args, 0));
+            if (!index)
+                return std::nullopt;
+            PdfPlugins const lists = pdf_plugins(interp);
+            return *index >= 0 && *index < 2 ? js::Value::object(lists.mime_types[static_cast<std::size_t>(*index)]) : js::Value::null();
+        });
+        define_operation(interpreter, *list, "namedItem", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+            if (!name)
+                return std::nullopt;
+            PdfPlugins const lists = pdf_plugins(interp);
+            for (std::size_t m = 0; m < 2; ++m) {
+                if (*name == pdf_mime_types[m])
+                    return js::Value::object(lists.mime_types[m]);
+            }
+            return js::Value::null();
+        });
+    }
+    define_operation(interpreter, *plugin_array, "namedItem", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        std::optional<std::string> const name = internals_of(interp).to_utf8(js::argument(args, 0));
+        if (!name)
+            return std::nullopt;
+        PdfPlugins const lists = pdf_plugins(interp);
+        for (std::size_t i = 0; i < 5; ++i) {
+            if (*name == pdf_plugin_names[i])
+                return js::Value::object(lists.plugins[i]);
+        }
+        return js::Value::null();
+    });
+    // A plugin: its name, and the description and file name all five share.
+    define_getter(in, *plugin, "name", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<std::size_t> const i = which_of(pdf_plugins(interp).plugins, this_value);
+        if (!i)
+            return interp.throw_type_error("Illegal invocation");
+        return internals_of(interp).string(pdf_plugin_names[*i]);
+    });
+    define_getter(in, *plugin, "description", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        return internals_of(interp).string("Portable Document Format");
+    });
+    define_getter(in, *plugin, "filename", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        return internals_of(interp).string("internal-pdf-viewer");
+    });
+    // A MIME type: its type, description and suffixes, and the first plugin.
+    define_getter(in, *mime_type, "type", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<std::size_t> const m = which_of(pdf_plugins(interp).mime_types, this_value);
+        if (!m)
+            return interp.throw_type_error("Illegal invocation");
+        return internals_of(interp).string(pdf_mime_types[*m]);
+    });
+    define_getter(in, *mime_type, "description", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        return internals_of(interp).string("Portable Document Format");
+    });
+    define_getter(in, *mime_type, "suffixes", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        return internals_of(interp).string("pdf");
+    });
+    define_getter(in, *mime_type, "enabledPlugin", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        return js::Value::object(pdf_plugins(interp).plugins[0]);
+    });
+}
+
+}
+
 void install_window(Realm::Internals& in)
 {
     js::Interpreter& interpreter = in.interpreter;
@@ -1402,7 +1575,8 @@ void install_window(Realm::Internals& in)
     define_getter(in, *navigator_proto, "onLine", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(true); });
     define_getter(in, *navigator_proto, "cookieEnabled", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(true); });
     define_getter(in, *navigator_proto, "webdriver", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });
-    define_getter(in, *navigator_proto, "pdfViewerEnabled", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });
+    // The PDF viewer opens a PDF a page links to, as in every browser (HTML §8.9.1.6).
+    define_getter(in, *navigator_proto, "pdfViewerEnabled", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(true); });
     define_getter(in, *navigator_proto, "doNotTrack", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::null(); });
     // GPC §3.3: what Sec-GPC tells the server, told the page.
     define_getter(in, *navigator_proto, "globalPrivacyControl", [](js::Interpreter&, js::Value const&, Args) -> Native {
@@ -1410,14 +1584,7 @@ void install_window(Realm::Internals& in)
     });
     define_getter(in, *navigator_proto, "hardwareConcurrency", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(4); });
     define_getter(in, *navigator_proto, "maxTouchPoints", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(0); });
-    define_getter(in, *navigator_proto, "deviceMemory", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(8); });
-    for (std::string_view const name : { "plugins", "mimeTypes" }) {
-        define_getter(in, *navigator_proto, name, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-            js::ArrayObject* empty = interp.new_array();
-            define_operation(interp, *empty, "refresh", 0, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
-            return js::Value::object(empty);
-        });
-    }
+    install_pdf_plugins(in, *navigator_proto);
     // navigator.userActivation (HTML §6.4.4): whether the reader is acting
     // on the page now (transient, the host's clock) and whether they ever
     // have (sticky).

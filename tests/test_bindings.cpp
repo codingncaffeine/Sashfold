@@ -1239,6 +1239,21 @@ void test_window_location_url_storage_navigator()
     CHECK_EQ(page->string("[navigator.appCodeName, navigator.appName, navigator.product, navigator.productSub, navigator.vendor, navigator.appVersion.slice(0, 5)].join()"),
         "Mozilla,Netscape,Gecko,20100101,,5.0 (");
     CHECK(page->boolean("navigator.userAgent === 'Mozilla/5.0 TestAgent Sashfold/0.0' && navigator.language === 'en-US' && navigator.languages.length === 2 && navigator.onLine && navigator.cookieEnabled && !('serviceWorker' in navigator)"));
+    // A PDF viewer, so pdfViewerEnabled and HTML §8.9.1.6's fixed lists:
+    // five plugins, two MIME types, the same objects on every read and
+    // through every path; no deviceMemory, which Gecko does not have; GPC.
+    CHECK(page->boolean("navigator.pdfViewerEnabled && !('deviceMemory' in navigator) && navigator.globalPrivacyControl === true"));
+    CHECK_EQ(page->string("Array.from(navigator.plugins, p => p.name).join('|')"),
+        "PDF Viewer|Chrome PDF Viewer|Chromium PDF Viewer|Microsoft Edge PDF Viewer|WebKit built-in PDF");
+    CHECK_EQ(page->string("(function () { var p = navigator.plugins, m = navigator.mimeTypes; return [p.length, m.length, p[1].length, p[1].description, p[1].filename,"
+                          " m[0].type, m[1].type, m[1].suffixes, m[1].description, m[0].enabledPlugin.name].join('|'); })()"),
+        "5|2|2|Portable Document Format|internal-pdf-viewer|application/pdf|text/pdf|pdf|Portable Document Format|PDF Viewer");
+    CHECK(page->boolean("navigator.plugins === navigator.plugins && navigator.plugins[0] === navigator.plugins.item(0)"
+                        " && navigator.plugins['Chrome PDF Viewer'] === navigator.plugins.namedItem('Chrome PDF Viewer')"
+                        " && navigator.plugins[2][0] === navigator.mimeTypes['application/pdf'] && navigator.mimeTypes.namedItem('text/pdf') === navigator.mimeTypes[1]"
+                        " && navigator.plugins instanceof PluginArray && navigator.plugins[0] instanceof Plugin && navigator.mimeTypes[0] instanceof MimeType"
+                        " && navigator.mimeTypes instanceof MimeTypeArray && navigator.plugins.item(5) === null && navigator.plugins.namedItem('x') === null"
+                        " && Object.keys(navigator.plugins).join() === '0,1,2,3,4' && navigator.plugins.refresh() === undefined"));
     CHECK(page->boolean("innerWidth === 1024 && innerHeight === 768 && screen.width === 1024 && devicePixelRatio === 1"));
     CHECK(page->boolean("matchMedia('(min-width: 500px)').matches && !matchMedia('(max-width: 500px)').matches && matchMedia('screen').media === 'screen'"));
     // A MediaQueryList answers for the viewport as it is, and when the host

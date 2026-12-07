@@ -196,8 +196,9 @@ int main()
         // 477 on 2026-10-11, after the SVG DOM's 85 interfaces, WebSocket,
         // CryptoKey, ValidityState and FileReader joined (420 before); 504
         // later that day with the performance timeline's entry interfaces,
-        // 506 with ResizeObserver's.
-        CHECK(census.natives_made_at_once <= 530);
+        // 506 with ResizeObserver's; 531 on 2026-12-07 with PluginArray,
+        // Plugin, MimeTypeArray and MimeType (their constructors).
+        CHECK(census.natives_made_at_once <= 535);
     }
 
     // --- What a realm is born with.

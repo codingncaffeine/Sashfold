@@ -953,7 +953,7 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
     js::Object* const worker_navigator_proto = define_interface(in, "WorkerNavigator", nullptr);
     if (navigator_proto != nullptr) {
         for (std::string_view const member : { "userAgent", "appCodeName", "appName", "appVersion", "platform", "product", "language",
-                 "languages", "onLine", "hardwareConcurrency", "deviceMemory", "globalPrivacyControl" })
+                 "languages", "onLine", "hardwareConcurrency", "globalPrivacyControl" })
             share_getter(interpreter, *navigator_proto, *worker_navigator_proto, member);
     }
     in.window_values["navigator"] = js::Value::object(interpreter.heap().allocate<PlainPlatformObject>(worker_navigator_proto, in.realm_record));
