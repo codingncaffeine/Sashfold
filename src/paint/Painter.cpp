@@ -82,6 +82,10 @@ struct Context {
     int origin_y = 0;
     // What text-overflow hides and adds in this painting; null hides nothing.
     Elisions* elisions = nullptr;
+    // The page's fixed boxes painted with the rest, left out, or alone; the
+    // root they stand at.
+    FixedBoxes fixed_boxes = FixedBoxes::All;
+    Fragment const* page_root = nullptr;
 };
 
 int round_px(float value)
@@ -2817,6 +2821,17 @@ void paint_opaque_context(Context& context, Fragment const& root, bool is_canvas
         context.target.truncate_round_clips(outer_rounds);
         context.target.set_clip(outer);
     };
+    // The page's fixed boxes over the flow, painted apart from the rest of
+    // the page or alone.
+    bool const split = context.fixed_boxes != FixedBoxes::All && &root == context.page_root;
+    auto const apart = [](Layer const& layer) { return layer.box->fixed && layer.box->z_index >= 0; };
+    if (split && context.fixed_boxes == FixedBoxes::Only) {
+        for (Layer const& layer : positioned) {
+            if (apart(layer))
+                paint_one(layer);
+        }
+        return;
+    }
     // The root's own box comes before its negative descendants, which come
     // before the rest of its flow; the positioned ones over it all.
     paint_box(context, root, is_canvas_background_owner);
@@ -2826,7 +2841,7 @@ void paint_opaque_context(Context& context, Fragment const& root, bool is_canvas
     }
     paint_contents(context, root);
     for (Layer const& layer : positioned) {
-        if (layer.box->z_index >= 0)
+        if (layer.box->z_index >= 0 && !(split && apart(layer)))
             paint_one(layer);
     }
     // The outlines, last of all (CSS 2.1 Appendix E, step 10).
@@ -3833,9 +3848,10 @@ std::optional<ScrollbarGeometry> horizontal_scrollbar(
 
 void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x, float offset_y,
     layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls, std::vector<PaintedPicture>* pictures,
-    std::vector<Bitmap const*> const* shown_apart)
+    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes)
 {
-    target.fill_rect(Rect { 0, 0, target.width(), target.height() }, page.canvas_background);
+    bool const alone = fixed_boxes == FixedBoxes::Only;
+    target.fill_rect(Rect { 0, 0, target.width(), target.height() }, alone ? Color::rgba(0, 0, 0, 0) : page.canvas_background);
     if (!page.root.style)
         return;
     // The html fragment's own background became the canvas, so it skips
@@ -3846,15 +3862,83 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
     Context context { target, offset_x, offset_y, backgrounds, owner, scrolls, page.device_scale, target.clip(), pictures, shown_apart };
     Elisions elisions;
     context.elisions = &elisions;
+    context.fixed_boxes = fixed_boxes;
+    context.page_root = &page.root;
     // The canvas takes the whole background of the box that owns it, its
     // pictures included: they cover the surface, sized and placed against
     // the root element's box whichever box they came from.
-    if (owner && owner->style && owner->style->background_images
+    if (!alone && owner && owner->style && owner->style->background_images
         && !owner->style->background_images->empty()) {
         Rect const whole { 0, 0, target.width(), target.height() };
         paint_background_layers(context, page.root, &whole, owner->style);
     }
     paint_stacking_context(context, page.root, true);
+}
+
+FixedApart fixed_apart(layout::LayoutResult const& page)
+{
+    if (!page.root.style)
+        return FixedApart::None;
+    // The root's positioned layers in the order they paint, as
+    // paint_opaque_context gathers them.
+    Bitmap scratch(1, 1);
+    Context context { scratch, 0, 0, nullptr, nullptr, nullptr, page.device_scale, std::nullopt, nullptr, nullptr };
+    std::vector<Layer> positioned;
+    std::vector<Layer> bars;
+    Clips const none { std::nullopt, {} };
+    collect_positioned(context, page.root, none, none, positioned, bars);
+    put_in_tree_order(positioned);
+    std::stable_sort(positioned.begin(), positioned.end(),
+        [](Layer const& a, Layer const& b) { return a.box->z_index < b.box->z_index; });
+    // A box that paints over a fixed one is tangled with it only where the
+    // two can meet: the page moves up and down under the fixed boxes, so
+    // what shares no column with one never comes under it.
+    std::vector<std::pair<float, float>> columns;
+    auto const across = [](Fragment const& box) {
+        float left = std::numeric_limits<float>::max();
+        float top = left;
+        float right = std::numeric_limits<float>::lowest();
+        float bottom = right;
+        ink_bounds(box, left, top, right, bottom);
+        return std::pair<float, float> { left, right };
+    };
+    for (Layer const& layer : positioned) {
+        if (layer.box->z_index < 0)
+            continue;
+        std::pair<float, float> column = across(*layer.box);
+        // Only as wide as what clips it lets show: a box kept for screen
+        // readers alone, clipped to nothing, paints over nothing.
+        if (layer.clip) {
+            column.first = std::max(column.first, static_cast<float>(layer.clip->x));
+            column.second = std::min(column.second, static_cast<float>(layer.clip->x + layer.clip->width));
+            if (layer.clip->height <= 0)
+                column.second = column.first;
+        }
+        if (column.second <= column.first)
+            continue;
+        if (layer.box->fixed) {
+            columns.push_back(column);
+            continue;
+        }
+        for (std::pair<float, float> const& fixed : columns) {
+            if (column.first < fixed.second && fixed.first < column.second) {
+                // SASHFOLD_TRACE_FRAMES: which box tangles the fixed ones.
+                static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+                if (traced) {
+                    auto const name = [](Fragment const& box) {
+                        if (!box.element)
+                            return std::string("(anonymous)");
+                        dom::Attr const* const classes = box.element->find_attribute("class");
+                        return "<" + box.element->local_name() + (classes ? " class=\"" + classes->value.substr(0, 60) + "\"" : std::string()) + ">";
+                    };
+                    std::cerr << "fixed boxes tangled: " + name(*layer.box) + " z " + std::to_string(layer.box->z_index) + " across "
+                            + std::to_string(static_cast<int>(column.first)) + ".." + std::to_string(static_cast<int>(column.second)) + "\n";
+                }
+                return FixedApart::Tangled;
+            }
+        }
+    }
+    return columns.empty() ? FixedApart::None : FixedApart::Apart;
 }
 
 CaretsShown::CaretsShown(bool shown)

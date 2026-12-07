@@ -50,10 +50,23 @@ private:
     bool m_was;
 };
 
+// The page's fixed boxes — those at the root's level that paint over the
+// flow (z-index 0 and up) — painted with the rest, left out, or alone on a
+// transparent target: the two parts of a picture the window scrolls itself
+// (the page moves under the fixed boxes, which stay where they are).
+enum class FixedBoxes : std::uint8_t { All, Without, Only };
+
 void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x = 0,
     float offset_y = 0, layout::BackgroundImages const* backgrounds = nullptr,
     layout::ScrollOffsets const* scrolls = nullptr, std::vector<PaintedPicture>* pictures = nullptr,
-    std::vector<Bitmap const*> const* shown_apart = nullptr);
+    std::vector<Bitmap const*> const* shown_apart = nullptr, FixedBoxes fixed_boxes = FixedBoxes::All);
+
+// Whether the page has fixed boxes of that kind, and whether they can be
+// painted apart: only when nothing else paints over any of them (a
+// positioned box with a higher z-index than a fixed one would end up under
+// it), else they are tangled with the page and go with it.
+enum class FixedApart : std::uint8_t { None, Apart, Tangled };
+FixedApart fixed_apart(layout::LayoutResult const& page);
 
 // The room a scrollbar takes inside a scrollport, in CSS px — one number
 // for both axes, as a desktop engine's default is.

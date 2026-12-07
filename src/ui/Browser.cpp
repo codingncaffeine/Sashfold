@@ -901,6 +901,22 @@ struct Browser::Impl {
         std::vector<std::weak_ptr<Engine>> engines;
     };
 
+    // What the window scrolls on its own while the page's thread is busy
+    // (async scrolling, as every engine does it): the page painted taller
+    // than its part of the window, without its fixed boxes, and those boxes
+    // on a layer of their own that stays where it is. `origin_y` is the
+    // page's y at the tall picture's top row, `scroll_y` where the page
+    // stood when it was painted, `wheels_applied` how many of the window's
+    // wheel steps it had taken by then. Device px throughout.
+    struct ScrollPicture {
+        std::shared_ptr<Bitmap const> page;
+        std::shared_ptr<Bitmap const> fixed;
+        int origin_y = 0;
+        int scroll_y = 0;
+        int max_scroll = 0;
+        std::uint64_t wheels_applied = 0;
+    };
+
     struct Engine {
         // The shell it is a tab of, which keeps what every tab shares: the
         // storage areas and the databases.
@@ -916,6 +932,7 @@ struct Browser::Impl {
         // either is new.
         std::shared_ptr<Bitmap const> picture;
         std::shared_ptr<PicturePatches const> patches;
+        std::shared_ptr<ScrollPicture const> scroll_picture; // said with `picture`
         std::uint64_t pictures = 0;
         std::uint64_t whole_pictures = 0;
         // What the shell that keeps the chrome has taken of those, and what
@@ -1023,6 +1040,20 @@ struct Browser::Impl {
 
     // This shell keeps the chrome, and each tab's page is in an engine.
     bool pages_in_engines = false;
+    // An engine's page: its last picture for the window to scroll, and how
+    // many of the window's wheel steps it has taken.
+    std::shared_ptr<ScrollPicture const> painted_scroll;
+    std::uint64_t wheels_applied = 0;
+    // When it was last painted whole, at which layout and width.
+    std::uint64_t painted_scroll_layouts = 0;
+    int painted_scroll_width = 0;
+    double painted_scroll_at = 0;
+    // The window: the wheel steps it sent the page in front, by number,
+    // with how far each moves the page, until the page's picture says it
+    // took them; the picture to scroll, taken with the page's picture.
+    std::deque<std::pair<std::uint64_t, int>> wheels_sent;
+    std::uint64_t wheels_numbered = 0;
+    std::shared_ptr<ScrollPicture const> shown_scroll;
     // This shell is an engine's: the page of one tab of `engine_shell`.
     Engine* engine_self = nullptr;
     // An engine's page: whether its tab is the one in front in the shell it
@@ -1779,6 +1810,8 @@ struct Browser::Impl {
                 picture_of = engine;
                 shown_picture = engine->picture;
                 shown_patches = engine->patches;
+                shown_scroll = engine->scroll_picture;
+                wheels_sent.clear();
                 engine->pictures_taken = engine->pictures;
                 engine->whole_pictures_taken = engine->whole_pictures;
                 return;
@@ -1791,6 +1824,13 @@ struct Browser::Impl {
                 engine->whole_pictures_taken = engine->whole_pictures;
                 shown_picture = engine->picture;
                 shown_patches = engine->patches;
+            }
+            if (shown_scroll != engine->scroll_picture) {
+                shown_scroll = engine->scroll_picture;
+                // The steps the page has taken are in its picture.
+                while (shown_scroll && !wheels_sent.empty() && wheels_sent.front().first <= shown_scroll->wheels_applied)
+                    wheels_sent.pop_front();
+                content_dirty = true;
             }
             return;
         }
@@ -2114,6 +2154,10 @@ struct Browser::Impl {
                     whole = page.profile.paints != paints;
                     if (whole || page.profile.video_paints != video_paints) {
                         picture = std::make_shared<Bitmap const>(painted);
+                        if (whole) {
+                            std::lock_guard<std::mutex> const lock(self->mutex);
+                            self->scroll_picture = page.painted_scroll;
+                        }
                         // Where the painting left a video's place open, and
                         // whose pictures go there.
                         Tab const& its = page.tabs.front();
@@ -2536,6 +2580,7 @@ struct Browser::Impl {
         sum.relayout_ms += page.relayout_ms;
         sum.frames_ms += page.frames_ms;
         sum.paint_ms += page.paint_ms;
+        sum.scroll_paint_ms += page.scroll_paint_ms;
     }
 
     // What the shell and its tabs' pages have done between them.
@@ -4610,8 +4655,9 @@ struct Browser::Impl {
 
     // Styles and layout are brought up to date with what scripts changed
     // since they were last computed. Called before anything reads them.
-    // What moved since the page was last styled is its animations' styles
-    // and nothing else, at the size it was laid out for: the styles are
+    // What moved since the page was last styled reaches its boxes only
+    // through the styles — its animations' steps, attributes layout does not
+    // read — at the size it was laid out for: the styles are
     // brought up to date, and when what changed is only painted the boxes
     // as laid out take it (layout::restyle_in_place) — a spinner's turn
     // costs its restyle and a paint, not a layout of the page. Otherwise
@@ -4650,6 +4696,38 @@ struct Browser::Impl {
         else
             relayout(tab);
         return true;
+    }
+
+    // A wheel step sent to the page in front, numbered, and shown at once
+    // by moving the page's last picture (scrolled_to), not when the page's
+    // thread gets to it.
+    std::uint64_t note_wheel(int delta)
+    {
+        std::uint64_t const step = ++wheels_numbered;
+        if (wheels_sent.size() >= 4096)
+            wheels_sent.pop_front();
+        wheels_sent.emplace_back(step, delta);
+        content_dirty = true;
+        return step;
+    }
+
+    // Where the window shows the page in front while the page has not yet
+    // taken every wheel step sent it: where its picture stood, moved by the
+    // steps after those, within how far it can go. None when that is where
+    // the page's own picture stands.
+    std::optional<int> scrolled_to() const
+    {
+        if (!shown_scroll || !shown_scroll->page || wheels_sent.empty() || (shown_patches && !shown_patches->empty()))
+            return std::nullopt;
+        long long moved = 0;
+        for (auto const& [step, delta] : wheels_sent) {
+            if (step > shown_scroll->wheels_applied)
+                moved += delta;
+        }
+        int const at = static_cast<int>(std::clamp<long long>(shown_scroll->scroll_y + moved, 0, shown_scroll->max_scroll));
+        if (at == shown_scroll->scroll_y)
+            return std::nullopt;
+        return at;
     }
 
     void ensure_fresh(Tab& tab)
@@ -16834,7 +16912,18 @@ struct Browser::Impl {
         if (pages_in_engines) {
             // The page as its engine last painted it, into the page's part
             // of the window and no further.
-            if (tab && tab->engine && shown_picture && !c.content.is_empty()) {
+            std::optional<int> const moved_to = tab && tab->engine ? scrolled_to() : std::nullopt;
+            if (moved_to && !c.content.is_empty()) {
+                // The page's thread has not caught up with the wheel: its
+                // taller picture, moved to where the wheel has taken the
+                // page, under its fixed boxes.
+                frame.set_clip(c.content);
+                frame.fill_rect(c.content, t.content_background);
+                frame.blit(*shown_scroll->page, c.content.x, c.content.y - (*moved_to - shown_scroll->origin_y));
+                if (shown_scroll->fixed)
+                    frame.draw(*shown_scroll->fixed, c.content.x, c.content.y);
+                frame.set_clip(std::nullopt);
+            } else if (tab && tab->engine && shown_picture && !c.content.is_empty()) {
                 frame.set_clip(c.content);
                 frame.blit(*shown_picture, c.content.x, c.content.y);
                 if (shown_patches)
@@ -16844,8 +16933,50 @@ struct Browser::Impl {
         } else if (tab && tab->document && !c.content.is_empty()) {
             Bitmap content(c.content.width, c.content.height, t.content_background);
             paint::CaretsShown const carets(caret_shown());
-            paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y),
-                &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart);
+            // An engine's page is painted taller than its part of the
+            // window, above and below as far as the page can go, and
+            // without its fixed boxes, which go on a layer of their own: the
+            // window scrolls the two itself while this thread is busy. The
+            // part in view is taken from the middle, and what is drawn over
+            // the page below goes back into it.
+            int const reach = max_scroll(*tab);
+            // The tall picture costs more than the view where the page is
+            // full of pictures, so it is painted again only when the one
+            // kept no longer serves: the boxes moved, the page went more than
+            // a screen from where it was painted around, or a second passed.
+            // Between, the view alone is painted, and the kept one is said
+            // again with where the page stands now.
+            double const now_ms = script_now();
+            paint::FixedApart const fixed_kind = engine_self != nullptr && active_tab() == tab
+                ? paint::fixed_apart(tab->layout) : paint::FixedApart::None;
+            // Fixed boxes tangled with the page (something else paints over
+            // one) cannot stay still apart from it: no picture to scroll.
+            if (fixed_kind == paint::FixedApart::Tangled)
+                painted_scroll.reset();
+            bool const scrolls_apart = engine_self != nullptr && active_tab() == tab && fixed_kind != paint::FixedApart::Tangled
+                && (!painted_scroll || painted_scroll_layouts != profile.relayouts || painted_scroll_width != c.content.width
+                    || std::abs(tab->scroll_y - painted_scroll->scroll_y) > c.content.height || now_ms - painted_scroll_at >= 1000);
+            // Two screens above and four below, as an engine keeps
+            // thousands of px around the view ready: painting the taller
+            // picture costs little more than the view alone (the walk of
+            // the boxes is most of a paint), and reading goes down.
+            int const above = scrolls_apart ? std::clamp(tab->scroll_y, 0, 2 * c.content.height) : 0;
+            int const below = scrolls_apart ? std::clamp(reach - tab->scroll_y, 0, 4 * c.content.height) : 0;
+            std::optional<Bitmap> tall;
+            if (scrolls_apart) {
+                Stopwatch const painting_apart(profile.scroll_paint_ms);
+                tall.emplace(c.content.width, c.content.height + above + below, t.content_background);
+                paint::paint_page(*tall, tab->layout, 0, -static_cast<float>(tab->scroll_y - above),
+                    &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart, paint::FixedBoxes::Without);
+                for (paint::PaintedPicture& placed : active_tab()->painted_pictures) {
+                    placed.rect.y -= above;
+                    placed.drawn.y -= above;
+                }
+                content.blit(*tall, 0, -above);
+            } else {
+                paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y),
+                    &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart);
+            }
             // The find bar's matches, the current one stronger; then the
             // selection over them, all as translucent bands.
             if (find_open) {
@@ -16982,6 +17113,8 @@ struct Browser::Impl {
                 }
             }
             int const page_height = static_cast<int>(tab->layout.page_height + 0.5f);
+            std::optional<Rect> thumb_rect;
+            Color thumb_paint;
             if (page_height > c.content.height && reader_scrolls(tab->layout)) {
                 int const track = c.content.height;
                 int const thumb = std::max(20, static_cast<int>(
@@ -16993,8 +17126,44 @@ struct Browser::Impl {
                     : 0;
                 Color const thumb_color = Color::rgba(t.chrome_text_muted.r, t.chrome_text_muted.g,
                     t.chrome_text_muted.b, 140);
-                content.fill_round_rect(Rect { c.content.width - 8, thumb_y + 2, 5, thumb - 4 }, 2,
-                    thumb_color);
+                thumb_rect = Rect { c.content.width - 8, thumb_y + 2, 5, thumb - 4 };
+                thumb_paint = thumb_color;
+                if (!scrolls_apart)
+                    content.fill_round_rect(*thumb_rect, 2, thumb_color);
+            }
+            if (scrolls_apart) {
+                // The fixed boxes and the scroll bar's thumb stay where they
+                // are while the page moves under them.
+                std::shared_ptr<Bitmap> fixed;
+                if (fixed_kind == paint::FixedApart::Apart || thumb_rect) {
+                    Stopwatch const painting_apart(profile.scroll_paint_ms);
+                    fixed = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
+                    if (fixed_kind == paint::FixedApart::Apart)
+                        paint::paint_page(*fixed, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds,
+                            &tab->scrolls, nullptr, &tab->shown_apart, paint::FixedBoxes::Only);
+                    if (thumb_rect)
+                        fixed->fill_round_rect(*thumb_rect, 2, thumb_paint);
+                }
+                tall->blit(content, 0, above);
+                if (fixed)
+                    content.draw(*fixed, 0, 0);
+                auto scrolled = std::make_shared<ScrollPicture>();
+                scrolled->page = std::make_shared<Bitmap const>(std::move(*tall));
+                scrolled->fixed = std::move(fixed);
+                scrolled->origin_y = tab->scroll_y - above;
+                scrolled->scroll_y = tab->scroll_y;
+                scrolled->max_scroll = reach;
+                scrolled->wheels_applied = wheels_applied;
+                painted_scroll = std::move(scrolled);
+                painted_scroll_layouts = profile.relayouts;
+                painted_scroll_width = c.content.width;
+                painted_scroll_at = now_ms;
+            } else if (engine_self != nullptr && active_tab() == tab && painted_scroll && fixed_kind != paint::FixedApart::Tangled) {
+                auto kept = std::make_shared<ScrollPicture>(*painted_scroll);
+                kept->scroll_y = tab->scroll_y;
+                kept->max_scroll = reach;
+                kept->wheels_applied = wheels_applied;
+                painted_scroll = std::move(kept);
             }
             frame.blit(content, c.content.x, c.content.y);
         }
@@ -17715,7 +17884,11 @@ void Browser::wheel(int x, int y, int notches)
     if (m_impl->pages_in_engines) {
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
-            m_impl->ask_front([px, py, notches](Browser& page) { page.wheel(px, py, notches); });
+            std::uint64_t const step = m_impl->note_wheel(-notches * m_impl->theme.scroll_step);
+            m_impl->ask_front([px, py, notches, step](Browser& page) {
+                page.wheel(px, py, notches);
+                page.m_impl->wheels_applied = step;
+            });
         }
         return;
     }
@@ -17733,7 +17906,11 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy)
     if (m_impl->pages_in_engines) {
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
-            m_impl->ask_front([px, py, dx, dy](Browser& page) { page.scroll_pixels(px, py, dx, dy); });
+            std::uint64_t const step = m_impl->note_wheel(dy);
+            m_impl->ask_front([px, py, dx, dy, step](Browser& page) {
+                page.scroll_pixels(px, py, dx, dy);
+                page.m_impl->wheels_applied = step;
+            });
         }
         return;
     }

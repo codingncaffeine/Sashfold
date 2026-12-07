@@ -54,6 +54,12 @@ sashfold_test(test_style_resolver)
 # Its cases are each a page checked whole after every one of hundreds of
 # changes: most of a minute on one thread, so they run as parts side by side
 # (the program alone, with no argument, runs them all).
+# The page's fixed boxes painted apart, for the window to scroll the page
+# under them.
+add_executable(test_fixed_apart test_fixed_apart.cpp)
+target_link_libraries(test_fixed_apart PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME test_fixed_apart COMMAND test_fixed_apart)
+
 # Restyles that only paint: the boxes as laid out take them.
 add_executable(test_paint_only_restyle test_paint_only_restyle.cpp)
 target_link_libraries(test_paint_only_restyle PRIVATE sashfold_core sashfold_warnings sashfold_test_support)

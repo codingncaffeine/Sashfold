@@ -439,6 +439,10 @@ struct Profile {
     double relayout_ms = 0; // the page's own layout
     double frames_ms = 0; // its frames' documents laid out and drawn
     double paint_ms = 0;
+    // Of paint_ms, what an engine spent on the picture the window scrolls
+    // itself: the page above and below its part of the window, and the
+    // fixed boxes apart.
+    double scroll_paint_ms = 0;
     double last_paint_ms = 0; // the most recent frame alone
 };
 
