@@ -61,6 +61,7 @@ struct AttributeSelector {
     Match match = Match::Presence;
     std::string value;
     bool case_insensitive = false; // [attr=v i]
+    bool case_sensitive = false; // [attr=v s]: not even an HTML attribute whose values ignore case
 };
 
 struct SimpleSelector {

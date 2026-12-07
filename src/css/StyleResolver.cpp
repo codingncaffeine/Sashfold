@@ -3949,7 +3949,7 @@ struct RuleSet {
                 break;
             case SimpleSelector::Kind::Attribute:
                 key += "[" + simple.attribute.name + "|" + std::to_string(static_cast<int>(simple.attribute.match)) + "|"
-                    + simple.attribute.value + (simple.attribute.case_insensitive ? "|i]" : "]");
+                    + simple.attribute.value + (simple.attribute.case_insensitive ? "|i]" : simple.attribute.case_sensitive ? "|s]" : "]");
                 break;
             case SimpleSelector::Kind::PseudoClass:
                 if (simple.argument || !simple.languages.empty())

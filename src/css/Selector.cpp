@@ -535,7 +535,9 @@ bool parse_compound(Cursor& cursor, CompoundSelector& compound, Specificity& spe
                     std::string const flag_name = lowercased(flag->token().value);
                     if (flag_name == "i")
                         simple.attribute.case_insensitive = true;
-                    else if (flag_name != "s")
+                    else if (flag_name == "s")
+                        simple.attribute.case_sensitive = true;
+                    else
                         return false;
                     inner.skip_whitespace();
                 }
@@ -1106,6 +1108,19 @@ bool an_plus_b_matches(int a, int b, int index)
     return delta % a == 0;
 }
 
+// HTML §4.16.2 "Case-sensitivity of selectors": the attributes whose values
+// an attribute selector matches without regard to ASCII case on an HTML
+// element in an HTML document.
+bool html_case_insensitive_attribute(std::string_view name)
+{
+    static constexpr std::string_view names[] = { "accept", "accept-charset", "align", "alink", "axis", "bgcolor",
+        "charset", "checked", "clear", "codetype", "color", "compact", "declare", "defer", "dir", "direction",
+        "disabled", "enctype", "face", "frame", "hreflang", "http-equiv", "lang", "language", "link", "media",
+        "method", "multiple", "nohref", "noresize", "noshade", "nowrap", "readonly", "rel", "rev", "rules", "scope",
+        "scrolling", "selected", "shape", "target", "text", "type", "valign", "valuetype", "vlink" };
+    return std::find(std::begin(names), std::end(names), name) != std::end(names);
+}
+
 bool attribute_value_matches(AttributeSelector const& selector, std::string_view actual)
 {
     auto const equals = [&](std::string_view a, std::string_view b) {
@@ -1277,7 +1292,19 @@ bool matches_simple(SimpleSelector const& simple, dom::Element const& element)
     }
     case SimpleSelector::Kind::Attribute: {
         dom::Attr const* attribute = element.find_attribute(simple.attribute.name);
-        return attribute && attribute_value_matches(simple.attribute, attribute->value);
+        if (!attribute)
+            return false;
+        // HTML §4.16.2: on an HTML element in an HTML document, the values
+        // of these attributes are compared without regard to ASCII case,
+        // unless the selector says s.
+        if (!simple.attribute.case_insensitive && !simple.attribute.case_sensitive && element.is_html()
+            && element.document().content_type == "text/html"
+            && html_case_insensitive_attribute(simple.attribute.name)) {
+            AttributeSelector insensitive = simple.attribute;
+            insensitive.case_insensitive = true;
+            return attribute_value_matches(insensitive, attribute->value);
+        }
+        return attribute_value_matches(simple.attribute, attribute->value);
     }
     case SimpleSelector::Kind::PseudoElement:
         return false; // no generated content yet
