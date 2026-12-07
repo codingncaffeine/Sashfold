@@ -306,5 +306,36 @@ int main()
         CHECK_EQ(count_of(server.asked(), "/arrives.js"), std::size_t { 1 });
     }
 
+    // Mixed Content: a secure page's script, stylesheet or fetch over an
+    // insecure connection is refused before anything is asked; its picture
+    // is asked for over HTTPS instead (here a host that does not exist, so
+    // the error names the upgraded address, not mixed content); this
+    // machine is exempt, and an insecure page is not judged at all.
+    {
+        SlowServer server(0);
+        ui::ShellLoader loader;
+        net::Url const secure_page = *net::parse_url("https://example.test/", nullptr);
+        net::Url const plain_page = *net::parse_url("http://example.test/", nullptr);
+        net::Url const insecure_script = *net::parse_url("http://insecure.invalid/x.js", nullptr);
+        net::Url const insecure_picture = *net::parse_url("http://insecure.invalid/x.png", nullptr);
+        std::string const script = body_of(loader.load_subresource(insecure_script, secure_page, "", net::ResourceKind::Script));
+        CHECK(script.find("mixed content") != std::string::npos);
+        net::ResourceRequest fetch_request;
+        net::FetchResult const fetched = loader.load_resource(insecure_script, secure_page, "", fetch_request);
+        CHECK(!fetched.response && fetched.error.find("mixed content") != std::string::npos);
+        std::string const picture = body_of(loader.load_subresource(insecure_picture, secure_page, "", net::ResourceKind::Image));
+        CHECK(picture.find("mixed content") == std::string::npos);
+        std::string const from_plain = body_of(loader.load_subresource(insecure_script, plain_page, "", net::ResourceKind::Script));
+        CHECK(from_plain.find("mixed content") == std::string::npos);
+        // A frame's own address decides, when the guard names it.
+        net::RequestGuard from_plain_frame;
+        from_plain_frame.client = plain_page;
+        std::string const in_frame = body_of(loader.load_subresource(insecure_script, secure_page, "", net::ResourceKind::Script, from_plain_frame));
+        CHECK(in_frame.find("mixed content") == std::string::npos);
+        // Local servers are trustworthy: a secure page may use one.
+        CHECK_EQ(body_of(loader.load_subresource(server.url("/local.js"), secure_page, "", net::ResourceKind::Script)),
+            std::string("body of /local.js"));
+    }
+
     return test::report("prefetch");
 }

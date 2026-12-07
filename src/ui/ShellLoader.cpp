@@ -310,9 +310,65 @@ net::FetchResult load_file(net::Url const& url)
 
 } // namespace
 
+namespace {
+
+// Mixed Content (W3C, §3 and §4): a page loaded over a secure connection — or
+// from this machine — asks for nothing over an insecure one. Its pictures,
+// sounds and videos are asked for over HTTPS instead ("upgradeable"); any
+// other request is refused ("blockable"). A navigation is not judged.
+bool host_is_local(net::Url const& url)
+{
+    std::string const& host = url.host;
+    return host == "localhost" || host.ends_with(".localhost") || host.starts_with("127.") || host == "[::1]" || host == "::1";
+}
+
+bool secure_requester(net::Url const& url)
+{
+    return url.scheme == "https" || url.scheme == "wss" || ((url.scheme == "http" || url.scheme == "ws") && host_is_local(url));
+}
+
+bool insecure_target(net::Url const& url)
+{
+    return (url.scheme == "http" || url.scheme == "ws") && !host_is_local(url);
+}
+
+// The document the request is for: the frame's own, when the guard says.
+net::Url const* requester_of(net::Url const* first_party, net::RequestGuard const& guard)
+{
+    return guard.client ? &*guard.client : first_party;
+}
+
+bool upgradeable(net::ResourceKind kind)
+{
+    return kind == net::ResourceKind::Image || kind == net::ResourceKind::Media;
+}
+
+// What a subresource request goes to: the policy's upgrade, then Mixed
+// Content's for an upgradeable request from a secure page.
+net::Url requested_url(net::Url const& requested, net::Url const* first_party, net::ResourceKind kind,
+    net::RequestGuard const& guard)
+{
+    net::Url url = guard.upgrade_insecure ? net::upgraded_insecure(requested) : requested;
+    net::Url const* const requester = requester_of(first_party, guard);
+    if (requester && upgradeable(kind) && secure_requester(*requester) && insecure_target(url))
+        url = net::upgraded_insecure(url);
+    return url;
+}
+
+} // namespace
+
 std::optional<std::string> ShellLoader::refusal(net::Url const& url, net::Url const* first_party,
     net::ResourceKind kind, net::RequestGuard const& guard, bool redirected)
 {
+    if (net::Url const* const requester = requester_of(first_party, guard);
+        requester && kind != net::ResourceKind::Document && secure_requester(*requester) && insecure_target(url)
+        && !upgradeable(kind)) {
+        std::string const why = "mixed content: a secure page may not load " + url.serialize().substr(0, 200)
+            + " over an insecure connection";
+        if (net_tracing())
+            std::cerr << "net: " << trace_stamp() << "refused " << url.serialize().substr(0, 200) << ": mixed content\n";
+        return why;
+    }
     if (!m_blocklists.empty()) {
         std::optional<net::Blocklists::Block> const block
             = m_blocklists.blocks(net::FilterRequest { &url, first_party, kind });
@@ -334,8 +390,7 @@ std::function<std::optional<std::string>(net::Url&)> ShellLoader::hop_refusal(ne
 {
     // The lists and the guard outlive the fetch they are asked during.
     return [this, first_party, kind, &guard](net::Url& next) -> std::optional<std::string> {
-        if (guard.upgrade_insecure)
-            next = net::upgraded_insecure(next);
+        next = requested_url(next, first_party, kind, guard);
         return refusal(next, first_party, kind, guard, true);
     };
 }
@@ -555,7 +610,7 @@ net::FetchResult ShellLoader::noted(net::ResourceKind kind, net::FetchResult res
 net::FetchResult ShellLoader::load_subresource(net::Url const& requested, net::Url const& first_party,
     std::string const& referrer, net::ResourceKind kind, net::RequestGuard const& guard, std::string_view container)
 {
-    net::Url const url = guard.upgrade_insecure ? net::upgraded_insecure(requested) : requested;
+    net::Url const url = requested_url(requested, &first_party, kind, guard);
     if (std::optional<net::FetchResult> pdf = serve_pdf_resource(url, first_party, "GET", {}))
         return std::move(*pdf);
     if (std::optional<std::string> refused = refusal(url, &first_party, kind, guard, false))
@@ -757,8 +812,12 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
     std::string const& referrer, net::ResourceRequest const& request, net::RequestGuard const& guard,
     std::string_view container)
 {
-    net::ResourceKind const kind = request.destination == "script" ? net::ResourceKind::Script : net::ResourceKind::Xhr;
-    net::Url const url = guard.upgrade_insecure ? net::upgraded_insecure(requested) : requested;
+    net::ResourceKind const kind = request.destination == "script" ? net::ResourceKind::Script
+        : request.destination == "image"                            ? net::ResourceKind::Image
+        : request.destination == "audio" || request.destination == "video" ? net::ResourceKind::Media
+        : request.destination == "font"                             ? net::ResourceKind::Font
+                                                                    : net::ResourceKind::Xhr;
+    net::Url const url = requested_url(requested, &first_party, kind, guard);
     if (std::optional<net::FetchResult> pdf = serve_pdf_resource(url, first_party, request.method, request.body))
         return std::move(*pdf);
     if (std::optional<std::string> refused = refusal(url, &first_party, kind, guard, false))
