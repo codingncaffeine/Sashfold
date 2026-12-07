@@ -49,6 +49,7 @@ struct Breaks {
     std::vector<std::pair<float, float>> solid;
     std::vector<std::pair<float, float>> avoided;
     std::vector<std::pair<float, float>> boxes; // the boxes that may be cut through: never the space between them
+    std::vector<std::pair<float, float>> lines; // every line and every box that does not break, one by one
 };
 Breaks break_points(Fragment const& flow);
 

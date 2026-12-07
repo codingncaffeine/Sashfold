@@ -19,8 +19,8 @@ using Inside = ComputedStyle::BreakInside;
 constexpr float slack = 0.01f;
 
 // A box nothing breaks inside (css-break-3 §4.4): a replaced element or a
-// control, a scroll container, a box with size containment, and — until each is fragmented on its own
-// terms — a flex, grid or table box and a nested multi-column container.
+// control, a scroll container, a box with size containment, an atomic
+// inline, and for now a nested multi-column container.
 bool monolithic(Fragment const& box)
 {
     if (box.image || box.control)
@@ -36,16 +36,15 @@ bool monolithic(Fragment const& box)
     if (style.overflow_applies && (scrolls(style.overflow_x) || scrolls(style.overflow_y)))
         return true;
     switch (style.display) {
-    case css::Display::Flex:
-    case css::Display::Grid:
     case css::Display::InlineFlex:
     case css::Display::InlineGrid:
     case css::Display::InlineBlock:
+    case css::Display::InlineTable:
         return true;
     default:
         break;
     }
-    return css::is_table_display(style.display);
+    return false;
 }
 
 // A box in the block flow of its parent: not a float, not out of the
@@ -135,6 +134,8 @@ void collect(Fragment const& box, ComputedStyle const* paragraph, bool avoid, Br
     std::vector<BreakPoint>& out = breaks.points;
     // A box's lines stand together: between two of them is no space, so
     // a cut there is one of the points between lines below.
+    for (Fragment::LineBox const& line : box.lines)
+        breaks.lines.emplace_back(line.top, line.bottom);
     if (!box.lines.empty()) {
         float first = box.lines.front().top;
         float last = box.lines.front().bottom;
@@ -187,7 +188,20 @@ void collect(Fragment const& box, ComputedStyle const* paragraph, bool avoid, Br
     }
     // Between sibling blocks (class A).
     std::vector<Fragment const*> const blocks = block_children(box);
+    // Only between boxes stacked one over the next: flex items on a line,
+    // grid items in a row and table cells stand side by side, and a break
+    // between those would cut through the ones beside.
+    // (A block's children follow one another even when a negative margin
+    // pulls one up over the last.)
+    bool const parallel = box.style
+        && (box.style->display == css::Display::Flex || box.style->display == css::Display::Grid
+            || css::is_table_display(box.style->display) || css::is_table_internal(box.style->display));
+    float stacked_bottom = blocks.empty() ? 0.0f : blocks.front()->y + blocks.front()->height;
     for (std::size_t j = 1; j < blocks.size(); ++j) {
+        bool const below = !parallel || blocks[j]->y >= stacked_bottom - slack;
+        stacked_bottom = std::max(stacked_bottom, blocks[j]->y + blocks[j]->height);
+        if (!below)
+            continue;
         Between const after = edge_break(*blocks[j - 1], false);
         Between const before = edge_break(*blocks[j], true);
         BreakPoint::Kind kind = BreakPoint::Kind::Allowed;
@@ -201,6 +215,7 @@ void collect(Fragment const& box, ComputedStyle const* paragraph, bool avoid, Br
     for (Fragment const* child : blocks) {
         if (monolithic(*child)) {
             breaks.solid.emplace_back(child->y, child->y + child->height);
+            breaks.lines.emplace_back(child->y, child->y + child->height);
             continue;
         }
         if (std::optional<std::pair<float, float>> const room = empty_room(*child, box.width))
@@ -482,6 +497,10 @@ Breaks break_points(Fragment const& flow)
         }
         merged.push_back(point);
     }
+    // A point cuts the whole flow at its height: one that would pass
+    // through a line or an unbreakable box beside it (in a flex item, a
+    // grid item or a table cell next to the one it was found in) is none.
+    std::erase_if(merged, [&](BreakPoint const& point) { return inside_any(breaks.lines, point.y); });
     points = std::move(merged);
     return breaks;
 }
@@ -504,6 +523,10 @@ Breaks within(Breaks const& breaks, float top, float end)
     for (auto const& span : breaks.boxes) {
         if (span.second > top && span.first < end)
             out.boxes.push_back(span);
+    }
+    for (auto const& span : breaks.lines) {
+        if (span.second > top && span.first < end)
+            out.lines.push_back(span);
     }
     return out;
 }

@@ -3111,5 +3111,45 @@ x</div>
         }
     }
 
+    // --- Flex, grid and table boxes break across columns -------------------------
+    // Two 120px flex items side by side, in two balanced columns: each is cut
+    // at 60 into two pieces, the second in the next column; a table's rows
+    // break between rows.
+    {
+        Page const page = lay_out(R"HTML(<!doctype html><html><body style="margin: 0">
+<div style="columns: 2; column-gap: 0; width: 200px">
+  <div style="display: flex"><div id=i style="width: 40px; height: 120px"></div><div id=j style="width: 40px; height: 120px"></div></div>
+</div>
+<div id=t style="columns: 2; column-gap: 0; width: 200px">
+  <table style="border-spacing: 0"><tr id=r1><td style="height: 30px; padding: 0"></td></tr><tr id=r2><td style="height: 30px; padding: 0"></td></tr></table>
+</div>
+</body></html>)HTML", 400);
+        std::vector<layout::Fragment const*> found;
+        auto const by_id = [&](std::string_view id) {
+            found.clear();
+            auto const walk = [&](auto const& self, layout::Fragment const& at) -> void {
+                if (at.element) {
+                    if (dom::Attr const* attribute = at.element->find_attribute("id"); attribute && attribute->value == id)
+                        found.push_back(&at);
+                }
+                for (layout::Fragment const& child : at.children)
+                    self(self, child);
+            };
+            walk(walk, page.result.root);
+            return found;
+        };
+        std::vector<layout::Fragment const*> const i = by_id("i");
+        if (CHECK_EQ(i.size(), std::size_t { 2 })) {
+            CHECK_EQ(i[0]->height, 60.0f);
+            CHECK_EQ(i[1]->x, i[0]->x + 100.0f);
+        }
+        CHECK_EQ(by_id("j").size(), std::size_t { 2 });
+        layout::Fragment const* const r1 = by_id("r1").front();
+        layout::Fragment const* const r2 = by_id("r2").front();
+        CHECK_EQ(r2->x, r1->x + 100.0f);
+        CHECK_EQ(r2->y, r1->y);
+        CHECK(layout::check_fragments(page.result).empty());
+    }
+
     return test::report("layout");
 }
