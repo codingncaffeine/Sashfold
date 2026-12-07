@@ -16,9 +16,11 @@
 #include "crypto/Ed25519.h"
 #include "crypto/Hkdf.h"
 #include "crypto/Hmac.h"
+#include "crypto/MlKem.h"
 #include "crypto/Rsa.h"
 #include "crypto/Sha1.h"
 #include "crypto/Sha2.h"
+#include "crypto/Sha3.h"
 #include "crypto/X25519.h"
 
 #include <algorithm>
@@ -1196,9 +1198,88 @@ void test_ecdsa_sign()
     }
 }
 
+// FIPS 202's SHA-3 and SHAKE: the standard's "abc" and empty-message
+// answers, and squeezing in pieces giving the same stream as at once.
+void test_sha3()
+{
+    std::string const abc = "abc";
+    std::span<std::uint8_t const> const abc_bytes(reinterpret_cast<std::uint8_t const*>(abc.data()), abc.size());
+    CHECK_EQ(hex(crypto::sha3_256(abc_bytes)), std::string("3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"));
+    CHECK_EQ(hex(crypto::sha3_512(abc_bytes)),
+        std::string("b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0"));
+    std::array<std::uint8_t, 32> out {};
+    crypto::Shake128 shake128;
+    shake128.squeeze(out);
+    CHECK_EQ(hex(out), std::string("7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26"));
+    crypto::Shake256 shake256;
+    shake256.squeeze(out);
+    CHECK_EQ(hex(out), std::string("46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762f"));
+    std::vector<std::uint8_t> message(500);
+    for (std::size_t i = 0; i < message.size(); ++i)
+        message[i] = static_cast<std::uint8_t>(i * 7 + 1);
+    std::vector<std::uint8_t> whole(400);
+    std::vector<std::uint8_t> pieces(400);
+    crypto::Shake128 a;
+    a.absorb(message);
+    a.squeeze(whole);
+    crypto::Shake128 b;
+    b.absorb(std::span(message).subspan(0, 167));
+    b.absorb(std::span(message).subspan(167));
+    b.squeeze(std::span(pieces).subspan(0, 168));
+    b.squeeze(std::span(pieces).subspan(168, 1));
+    b.squeeze(std::span(pieces).subspan(169));
+    CHECK(whole == pieces);
+}
+
+// FIPS 203's ML-KEM-768 against OpenSSL 4's (checked 2026-12-07): the key
+// pair from fixed seeds, the encapsulation of a fixed message, and its
+// decapsulation; a ciphertext changed by one bit opens to the implicit
+// rejection value, and a malformed encapsulation key is refused.
+void test_mlkem768()
+{
+    std::array<std::uint8_t, 32> d {};
+    std::array<std::uint8_t, 32> z {};
+    std::array<std::uint8_t, 32> m {};
+    for (std::size_t i = 0; i < 32; ++i) {
+        d[i] = static_cast<std::uint8_t>(i);
+        z[i] = static_cast<std::uint8_t>(0x80 + i);
+        m[i] = static_cast<std::uint8_t>(0x40 + i);
+    }
+    crypto::MlKem768KeyPair const pair = crypto::mlkem768_keygen(d, z);
+    CHECK_EQ(hex(crypto::sha3_256(pair.encapsulation_key)),
+        std::string("a24e16d8f8f9383a95b77050f4d9fd2f5733eec1d63ef3c23ebf9918173669a7"));
+    std::optional<crypto::MlKem768Encapsulation> const sent = crypto::mlkem768_encapsulate(pair.encapsulation_key, m);
+    CHECK(sent.has_value());
+    if (!sent)
+        return;
+    CHECK_EQ(hex(sent->shared_secret), std::string("9cddd089ffe70e3996e76f7c8d06746df34d07e8657bc0fcf2bb0e1c3084aea1"));
+    CHECK_EQ(hex(crypto::sha3_256(sent->ciphertext)),
+        std::string("b4cfbd24cef67afd3764276c6980e0f88f8e9ca57f59b7f12fe1a9c1e72f4710"));
+    std::optional<crypto::MlKemSharedSecret> const opened = crypto::mlkem768_decapsulate(pair.decapsulation_key, sent->ciphertext);
+    CHECK(opened && *opened == sent->shared_secret);
+    crypto::MlKem768Ciphertext tampered = sent->ciphertext;
+    tampered[5] ^= 1;
+    std::optional<crypto::MlKemSharedSecret> const rejected = crypto::mlkem768_decapsulate(pair.decapsulation_key, tampered);
+    CHECK(rejected && *rejected != sent->shared_secret);
+    // J(z ‖ c): the rejection value is the one the standard derives.
+    crypto::Shake256 j;
+    j.absorb(z);
+    j.absorb(tampered);
+    crypto::MlKemSharedSecret expected {};
+    j.squeeze(expected);
+    CHECK(rejected && *rejected == expected);
+    crypto::MlKem768EncapsulationKey bad = pair.encapsulation_key;
+    bad[0] = 0xff;
+    bad[1] = 0xff; // the first coefficient 4095, not below q
+    CHECK(!crypto::mlkem768_encapsulate(bad, m).has_value());
+    CHECK(!crypto::mlkem768_decapsulate(pair.decapsulation_key, std::span(sent->ciphertext).subspan(1)).has_value());
+}
+
 int main()
 {
     test_sha2();
+    test_sha3();
+    test_mlkem768();
     test_hmac();
     test_hkdf();
     test_chacha20_poly1305();

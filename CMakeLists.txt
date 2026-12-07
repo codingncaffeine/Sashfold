@@ -161,6 +161,8 @@ add_library(sashfold_core STATIC
   src/crypto/Md5.cpp
   src/crypto/Sha1.cpp
   src/crypto/Sha2.cpp
+  src/crypto/Sha3.cpp
+  src/crypto/MlKem.cpp
   src/crypto/X25519.cpp
   src/css/Animation.cpp
   src/css/ColorSpaces.cpp
