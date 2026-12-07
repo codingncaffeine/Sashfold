@@ -281,8 +281,14 @@ std::string color_text(Color const& color)
         return "rgb(" + std::to_string(color.r) + ", " + std::to_string(color.g) + ", " + std::to_string(color.b) + ")";
     if (color.a == 0)
         return "rgba(0, 0, 0, 0)";
+    // The alpha in the fewest decimals that come back to the same byte: two
+    // when they do, else three (css-color-4 §15.2), so 128 reads 0.5.
+    double const fraction = static_cast<double>(color.a) / 255;
+    double alpha = std::round(fraction * 100) / 100;
+    if (std::lround(alpha * 255) != color.a)
+        alpha = std::round(fraction * 1000) / 1000;
     return "rgba(" + std::to_string(color.r) + ", " + std::to_string(color.g) + ", " + std::to_string(color.b) + ", "
-        + js::number_to_utf8(std::round(static_cast<double>(color.a) / 255 * 1000) / 1000) + ")";
+        + js::number_to_utf8(alpha) + ")";
 }
 
 std::string length_text(css::LengthPercent const& length)
