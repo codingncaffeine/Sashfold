@@ -6939,10 +6939,19 @@ struct Layouter {
             // The padding box is settled: place what collected inside.
             std::vector<OutOfFlow> const boxes = std::move(absolute_stack.back());
             absolute_stack.back().clear();
+            std::size_t const placed_from = fragment.children.size();
             place_out_of_flow(boxes, fragment.x + border_left, fragment.y + border_top,
                 std::max(0.0f, fragment.width - border_left - border_right),
                 std::max(0.0f, fragment.height - border_top - border_bottom), fragment, list_depth,
                 style.direction == css::Direction::Rtl);
+            // Skipped contents (content-visibility: hidden) take their boxes
+            // out of the flow with them: the box is their containing block,
+            // fixed ones too, and they are no more painted than the rest.
+            if (style.content_visibility == ComputedStyle::ContentVisibility::Hidden) {
+                for (std::size_t i = placed_from; i < fragment.children.size(); ++i)
+                    fragment.skipped.push_back(std::move(fragment.children[i]));
+                fragment.children.resize(placed_from);
+            }
         }
         return fragment;
     }
