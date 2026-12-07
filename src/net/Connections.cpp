@@ -27,11 +27,12 @@ std::optional<Connection> Connection::open(std::string const& host, std::uint16_
     Connection connection;
     if (secure) {
         auto const handshake_started = std::chrono::steady_clock::now();
-        auto tls = platform::TlsSocket::connect(std::move(*tcp), host, port, offer_h2);
+        std::string reason;
+        auto tls = platform::TlsSocket::connect(std::move(*tcp), host, port, offer_h2, &reason);
         if (timing)
             timing->tls_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - handshake_started).count();
         if (!tls) {
-            error = "TLS handshake or certificate validation failed for " + shown;
+            error = "TLS handshake or certificate validation failed for " + shown + (reason.empty() ? "" : ": " + reason);
             return std::nullopt;
         }
         connection.m_tls = std::move(*tls);

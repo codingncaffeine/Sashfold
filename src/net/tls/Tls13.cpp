@@ -79,11 +79,15 @@ constexpr CipherSuite default_suites12[] = { CipherSuite::EcdheEcdsaChaCha20Poly
     CipherSuite::EcdheEcdsaAes128GcmSha256, CipherSuite::EcdheRsaAes128GcmSha256 };
 constexpr std::uint16_t group_x25519 = 0x001d;
 constexpr std::uint16_t group_secp256r1 = 0x0017;
+constexpr std::uint16_t group_secp384r1 = 0x0018;
 // The groups a key exchange can happen over, in the order of preference.
 // A 1.3 hello carries a share for the first alone, so a server that wants
 // the second asks for another hello (§4.2.8) — and a hello with no share
 // leaves the retry request the choice of either.
-constexpr std::uint16_t offered_groups[] = { group_x25519, group_secp256r1 };
+// secp384r1 too: under TLS 1.2 the list also names the curves a server's
+// ECDSA certificate may be on (RFC 8422 §5.1.1), and a server whose only
+// certificate is P-384 otherwise has none to offer.
+constexpr std::uint16_t offered_groups[] = { group_x25519, group_secp256r1, group_secp384r1 };
 constexpr std::uint16_t version_tls13 = 0x0304;
 constexpr std::uint16_t version_tls12 = 0x0303;
 constexpr std::size_t max_plaintext = 16384;
@@ -544,11 +548,14 @@ struct TlsEngine::Impl {
             shared_secret.assign(shared.begin(), shared.end());
             return true;
         }
-        if (group == group_secp256r1) {
-            std::optional<crypto::EcPoint> const point = crypto::ec_decode_point(crypto::CurveId::P256, peer);
+        if (group == group_secp256r1 || group == group_secp384r1) {
+            bool const p384 = group == group_secp384r1;
+            crypto::CurveId const curve = p384 ? crypto::CurveId::P384 : crypto::CurveId::P256;
+            std::optional<crypto::EcPoint> const point = crypto::ec_decode_point(curve, peer);
             if (!point)
                 return false;
-            std::optional<Bytes> const x = crypto::ecdh_shared_x(crypto::CurveId::P256, config.p256_private_key, *point);
+            std::optional<Bytes> const x = p384 ? crypto::ecdh_shared_x(curve, config.p384_private_key, *point)
+                                                : crypto::ecdh_shared_x(curve, config.p256_private_key, *point);
             if (!x)
                 return false;
             shared_secret = *x;
@@ -565,6 +572,10 @@ struct TlsEngine::Impl {
             std::optional<crypto::EcPoint> const point = crypto::ec_public_point(crypto::CurveId::P256, config.p256_private_key);
             if (point)
                 out = crypto::ec_encode_point(crypto::CurveId::P256, *point);
+        } else if (group == group_secp384r1) {
+            std::optional<crypto::EcPoint> const point = crypto::ec_public_point(crypto::CurveId::P384, config.p384_private_key);
+            if (point)
+                out = crypto::ec_encode_point(crypto::CurveId::P384, *point);
         } else {
             crypto::X25519Key const raw = crypto::x25519_public(config.private_key);
             out.assign(raw.begin(), raw.end());

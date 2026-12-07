@@ -226,8 +226,10 @@ bool TlsSocket::available()
     return true;
 }
 
-std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const& host, std::uint16_t port, bool offer_h2)
+std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const& host, std::uint16_t port, bool offer_h2,
+    std::string* reason)
 {
+    (void)reason; // SChannel's failures are not told apart here
     // SChannel keeps its own session cache and resumes on its own; the
     // port is the Linux backend's business. This backend sends no ALPN, so
     // every connection it makes speaks HTTP/1.1.

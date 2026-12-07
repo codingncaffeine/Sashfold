@@ -314,6 +314,8 @@ tls::TlsConfig test_config()
         config.private_key[i] = static_cast<std::uint8_t>(0x40 + i);
     for (std::size_t i = 0; i < config.p256_private_key.size(); ++i)
         config.p256_private_key[i] = static_cast<std::uint8_t>(0x60 + i);
+    for (std::size_t i = 0; i < config.p384_private_key.size(); ++i)
+        config.p384_private_key[i] = static_cast<std::uint8_t>(0x30 + i);
     for (std::size_t i = 0; i < config.client_random.size(); ++i)
         config.client_random[i] = static_cast<std::uint8_t>(0x10 + i);
     for (std::size_t i = 0; i < config.session_id.size(); ++i)
@@ -406,10 +408,10 @@ void test_retry_request()
         append(extensions, key_share(group_x25519));
         CHECK_EQ(refusal(extensions, suite_chacha20), 47);
     }
-    // A group that was never offered: secp384r1, which no hello of ours lists.
+    // A group that was never offered: secp521r1, which no hello of ours lists.
     {
         Bytes extensions = supported_versions();
-        append(extensions, key_share(0x0018));
+        append(extensions, key_share(0x0019));
         CHECK_EQ(refusal(extensions, suite_chacha20), 47);
     }
     // The second group offered, secp256r1, asked for by a retry: the next
@@ -426,6 +428,19 @@ void test_retry_request()
         CHECK(parse_hello(client_hello_body(out.to_send), second));
         CHECK_EQ(second.data(51).size(), std::size_t(2 + 2 + 2 + 65));
         CHECK_EQ(hex(second.data(51)).substr(0, 14), std::string("00450017004104"));
+    }
+    // The third, secp384r1: a P-384 share, 97 bytes, uncompressed.
+    {
+        tls::TlsEngine engine(config);
+        engine.start();
+        Bytes extensions = supported_versions();
+        append(extensions, key_share(0x0018));
+        tls::TlsOutput out;
+        CHECK(engine.feed(retry_request(session_id, suite_chacha20, extensions), out));
+        Hello second;
+        CHECK(parse_hello(client_hello_body(out.to_send), second));
+        CHECK_EQ(second.data(51).size(), std::size_t(2 + 2 + 2 + 97));
+        CHECK_EQ(hex(second.data(51)).substr(0, 14), std::string("00650018006104"));
     }
     // No version at all; an extension this client knows but that has no
     // place in a retry (renegotiation_info, offered for 1.2); and one it
@@ -613,7 +628,7 @@ void test_version_choice()
         CHECK_EQ(hello.suites.size(), std::size_t(6));
         CHECK_EQ(hex(hello.data(43)), std::string("0403040303"));
         CHECK(hello.has(11) && hello.has(23) && hello.has(0xff01));
-        CHECK_EQ(hex(hello.data(10)), std::string("0004001d0017"));
+        CHECK_EQ(hex(hello.data(10)), std::string("0006001d00170018"));
     }
     // A 1.2 answer — no supported_versions — is taken as TLS 1.2.
     {

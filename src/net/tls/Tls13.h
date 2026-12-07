@@ -121,6 +121,9 @@ struct TlsConfig {
     // The ephemeral scalar for secp256r1, used when the server names that
     // group: in a 1.3 retry request, or in a 1.2 key exchange.
     std::array<std::uint8_t, 32> p256_private_key {};
+    // The secp384r1 scalar, for a server that picks that group (a 1.3
+    // HelloRetryRequest or a 1.2 ServerKeyExchange); random like the others.
+    std::array<std::uint8_t, 48> p384_private_key {};
     std::array<std::uint8_t, 32> client_random {};
     // Which versions the hello offers. With both, a server takes 1.3 when
     // it can; a hello for 1.2 alone is how a test or a probe reaches the

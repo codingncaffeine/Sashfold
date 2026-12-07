@@ -31,8 +31,10 @@ public:
     // `offer_h2`, the hello offers ALPN "h2" ahead of "http/1.1"; alpn()
     // then says which the server chose. A backend without ALPN offers
     // neither and reports nothing chosen, which reads as HTTP/1.1.
+    // `reason`, when given, is told why a handshake failed — what the
+    // certificate check or the protocol refused — where the backend knows.
     static std::optional<TlsSocket> connect(TcpSocket socket, std::string const& host, std::uint16_t port = 443,
-        bool offer_h2 = false);
+        bool offer_h2 = false, std::string* reason = nullptr);
 
     TlsSocket(TlsSocket&&) noexcept;
     TlsSocket& operator=(TlsSocket&&) noexcept;

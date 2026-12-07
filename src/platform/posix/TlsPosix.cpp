@@ -271,7 +271,8 @@ bool TlsSocket::available()
     return true;
 }
 
-std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const& host, std::uint16_t port, bool offer_h2)
+std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const& host, std::uint16_t port, bool offer_h2,
+    std::string* failure)
 {
     tls::TlsConfig config;
     if (offer_h2)
@@ -282,6 +283,7 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
         config.server_name = host;
     fill_random(config.private_key);
     fill_random(config.p256_private_key);
+    fill_random(config.p384_private_key);
     fill_random(config.client_random);
     fill_random(config.session_id);
     apply_suite_request(config);
@@ -324,8 +326,11 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
     };
 
     auto impl = std::make_unique<Impl>(std::move(socket), std::move(config));
-    if (!impl->handshake())
+    if (!impl->handshake()) {
+        if (failure)
+            *failure = impl->engine.error();
         return std::nullopt;
+    }
     // A resumed connection rests on a chain the flag waved through: say so
     // as loudly as the verification would have.
     if (insecure && impl->engine.resumed())
