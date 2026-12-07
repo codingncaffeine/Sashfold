@@ -322,7 +322,8 @@ std::vector<std::pair<float, Color>> settle_stops(css::Gradient const& gradient,
         settled.emplace_back(*positions[i], gradient.stops[i].color);
     auto const wide = [&](std::size_t i) {
         std::array<float, 4> const& w = gradient.stops[i].wide;
-        return css::ColorF { w[0], w[1], w[2], w[3] };
+        return css::ColorF { static_cast<double>(w[0]), static_cast<double>(w[1]), static_cast<double>(w[2]),
+            static_cast<double>(w[3]) };
     };
     // Mixed in another space (css-images-4 §3.4): each span between two
     // stops gets stops of its own, worked in that space, so the sRGB blend
