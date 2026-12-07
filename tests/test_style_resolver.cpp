@@ -1584,5 +1584,35 @@ int main()
         CHECK(css::property_alias_of("-webkit-transition") == std::optional<std::string_view>("transition"));
     }
 
+    // --- CSS Color 4 and 5: the other spaces, color-mix(), light-dark() ---
+    {
+        auto const color = [](std::string_view text) { return css::parse_color_text(text); };
+        Color const red = Color::rgb(255, 0, 0);
+        // sRGB red written in each space comes back as red.
+        CHECK(color("oklch(0.62796 0.25768 29.2339)") == red);
+        CHECK(color("oklab(0.62796 0.22486 0.12585)") == red);
+        CHECK(color("lab(54.29 80.82 69.89)") == red);
+        CHECK(color("lch(54.29 106.84 40.85)") == red);
+        CHECK(color("color(xyz 0.4124 0.2126 0.0193)") == red);
+        CHECK(color("color(srgb 100% 0% 0%)") == red);
+        // A palette color as published (Tailwind's blue-500, #2b7fff).
+        CHECK(color("oklch(62.3% 0.214 259.815)") == Color::rgb(43, 127, 255));
+        CHECK(color("hwb(120 10% 20%)") == Color::rgb(26, 204, 26));
+        CHECK(color("color-mix(in srgb, red, blue)") == Color::rgb(128, 0, 128));
+        CHECK(color("color-mix(in srgb, red 30%, blue)") == Color::rgb(77, 0, 179));
+        // Mixing with transparent is premultiplied: the color stays, at half.
+        CHECK(color("color-mix(in oklab, blue 50%, transparent)") == Color::rgba(0, 0, 255, 128));
+        CHECK(color("light-dark(red, blue)") == red);
+        CHECK(color("oklch(0.5 0.1 none / 25%)").has_value());
+        // Outside sRGB: mapped in, not dropped.
+        CHECK(color("color(display-p3 1 0 0)").has_value());
+        // Not colors.
+        CHECK(!color("oklch(0.5, 0.1, 200)"));
+        CHECK(!color("srgb(1 0 0)"));
+        CHECK(!color("color(nonsense 1 0 0)"));
+        CHECK(!color("color-mix(in srgb, red 0%, blue 0%)"));
+        CHECK(!color("color-mix(in srgb longer hue, red, blue)"));
+    }
+
     return sashfold::test::report("style-resolver");
 }

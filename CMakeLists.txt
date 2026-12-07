@@ -162,6 +162,7 @@ add_library(sashfold_core STATIC
   src/crypto/Sha2.cpp
   src/crypto/X25519.cpp
   src/css/Animation.cpp
+  src/css/ColorSpaces.cpp
   src/css/ContainerQueries.cpp
   src/css/CounterStyles.cpp
   src/css/Easing.cpp

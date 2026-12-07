@@ -1,5 +1,7 @@
 #include "css/StyleResolver.h"
 
+#include "css/ColorSpaces.h"
+
 #include "core/Ascii.h"
 #include "core/Bidi.h"
 #include "core/Unicode.h"
@@ -1291,6 +1293,20 @@ std::optional<Color> parse_color_component(ComponentValue const& value, Color cu
         FunctionValue const& function = value.function();
         bool const is_hsl = ascii_ci_equals(function.name, "hsl") || ascii_ci_equals(function.name, "hsla");
         bool const is_rgb = ascii_ci_equals(function.name, "rgb") || ascii_ci_equals(function.name, "rgba");
+        // The other spaces, color-mix() and light-dark() (css-color-4/5):
+        // worked in floating point, any color syntax inside, then mapped
+        // into sRGB's gamut.
+        if (is_color_space_function(function.name)) {
+            std::function<std::optional<ColorF>(ComponentValue const&)> nested;
+            nested = [&](ComponentValue const& inner) -> std::optional<ColorF> {
+                if (inner.is_function() && is_color_space_function(inner.function().name))
+                    return parse_color_function(inner.function(), nested);
+                std::optional<Color> const plain = parse_color_component(inner, current);
+                return plain ? std::optional<ColorF>(to_color_f(*plain)) : std::nullopt;
+            };
+            std::optional<ColorF> const color = parse_color_function(function, nested);
+            return color ? std::optional<Color>(to_display_color(*color)) : std::nullopt;
+        }
         if (!is_hsl && !is_rgb)
             return std::nullopt;
         // CSS Color 4 §5.1 and §7.1: the legacy form, three or four values
