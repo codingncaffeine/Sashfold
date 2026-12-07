@@ -142,6 +142,13 @@ void walk(dom::Node const& node, net::Url const* base, Collector& collector)
         auto const& element = static_cast<dom::Element const&>(node);
         // An SVG <style> is a stylesheet of the document too (SVG 2 §6.2).
         if (element.is_html("style") || element.is_svg("style")) {
+            // A type other than CSS's leaves the text unprocessed (HTML
+            // §4.2.6, SVG 2 §6.2): `text/less`, a template kept in a <style>.
+            if (element.find_attribute("type")) {
+                std::string const type = lowercased(attribute(element, "type"));
+                if (!type.empty() && type != "text/css")
+                    return;
+            }
             if (!media_query_matches(attribute(element, "media"), collector.media))
                 return;
             std::string text;

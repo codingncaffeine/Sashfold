@@ -97,7 +97,8 @@ int main()
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/abs.css" type="text/plain">
   <style media="print">p { color: rgb(8, 0, 0) }</style>
-  <style>p { color: rgb(7, 0, 0) }</style>
+  <style type="text/less">p { color: rgb(6, 0, 0) }</style>
+  <style type="TEXT/CSS">p { color: rgb(7, 0, 0) }</style>
   <link rel="stylesheet" href="https://cdn.test/x.css" type="text/css" media="screen, print">
 </head><body><p id="p">text</p></body></html>)"));
     std::vector<css::SheetSource> const sheets = css::collect_stylesheets(*document, &base,
