@@ -5605,6 +5605,22 @@ struct Browser::Impl {
                 return std::nullopt;
             return css::resolve_pseudo_style(element, *set, view ? view->styles : owner->styles, pseudo);
         };
+        hooks.layout_pseudo_box = [this, document](dom::Element const& element, std::string_view pseudo) -> std::optional<bindings::LayoutBox> {
+            Tab* const owner = tab_of(document);
+            if (!owner || (pseudo != "before" && pseudo != "after"))
+                return std::nullopt;
+            ensure_fresh(*owner);
+            FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, element.document()));
+            std::optional<bindings::LayoutBox> box = bindings::find_generated_box(
+                view ? view->layout.root : owner->layout.root, element, view ? view->styles : owner->styles, pseudo == "before");
+            if (box && scale != 1) {
+                box->x = static_cast<float>(to_css_px(box->x));
+                box->y = static_cast<float>(to_css_px(box->y));
+                box->width = static_cast<float>(to_css_px(box->width));
+                box->height = static_cast<float>(to_css_px(box->height));
+            }
+            return box;
+        };
         // elementFromPoint: the point on the document's own viewport — the page's,
         // or a frame's inside its cell — scrolled, in device px, through the
         // same lookup a click takes.

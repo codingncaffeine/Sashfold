@@ -257,6 +257,10 @@ struct HostHooks {
     // when asked (css::resolve_pseudo_style); nullopt when the element has
     // no style.
     std::function<std::optional<css::ComputedStyle>(dom::Element const&, std::string_view pseudo)> computed_pseudo_style;
+    // The border box of the element's ::before ("before") or ::after
+    // ("after") as laid out (find_generated_box), in CSS px; nullopt for
+    // none and for an inline one.
+    std::function<std::optional<LayoutBox>(dom::Element const&, std::string_view pseudo)> layout_pseudo_box;
     // The element uppermost at a point of the viewport, in CSS px from its
     // top left (elementFromPoint): what the pointer there would land on, an
     // inline <svg>'s shape included; null for none.

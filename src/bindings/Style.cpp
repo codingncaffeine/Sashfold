@@ -1090,17 +1090,23 @@ std::string content_text(css::Content const& content, dom::Element const& elemen
 }
 
 // `resolved` false: the computed value alone, never what layout made of it.
+// `pseudo` names the element's pseudo-element the style is of ("before"),
+// whose own box is what layout made of it; empty for the element's.
 std::string computed_property(Realm::Internals& in, dom::Element& element, css::ComputedStyle const& style, std::string const& name,
-    bool resolved = true)
+    bool resolved = true, std::string_view pseudo = {})
 {
     using namespace css;
     // A vendor-prefixed alias answers as its standard property.
     if (std::optional<std::string_view> const standard = property_alias_of(name))
-        return computed_property(in, element, style, std::string(*standard), resolved);
+        return computed_property(in, element, style, std::string(*standard), resolved, pseudo);
     std::optional<LayoutBox> box;
     auto const box_of = [&]() -> std::optional<LayoutBox> {
-        if (!box && resolved && in.hooks.layout_box)
-            box = in.hooks.layout_box(element);
+        if (!box && resolved) {
+            if (pseudo.empty() && in.hooks.layout_box)
+                box = in.hooks.layout_box(element);
+            else if (!pseudo.empty() && in.hooks.layout_pseudo_box)
+                box = in.hooks.layout_pseudo_box(element, pseudo);
+        }
         return box;
     };
     // Laying the page out may restyle it, which rewrites `style` in place and
@@ -2597,11 +2603,11 @@ std::string StyleDeclarationObject::value_of(std::string const& name) const
         return {};
     Realm::Internals& in = internals();
     if (computed) {
-        // A pseudo-element's box is not looked up: its values are the
-        // computed ones.
+        // A pseudo-element's style is a copy held here, so laying the page
+        // out for its box frees nothing it reads.
         std::optional<css::ComputedStyle> held;
         css::ComputedStyle const* style = declared_style(in, *this, held);
-        return style ? computed_property(in, *element(), *style, name, pseudo.empty()) : std::string();
+        return style ? computed_property(in, *element(), *style, name, true, pseudo) : std::string();
     }
     return declaration_value(*this, name);
 }
@@ -3003,7 +3009,7 @@ void install_style(Realm::Internals& in)
             css::ComputedStyle const* computed = declared_style(internals, **s, held);
             // A custom property's name is case-sensitive; every other one is not.
             std::string const asked = name->starts_with("--") ? *name : ascii_lower(*name);
-            return internals.string(computed ? computed_property(internals, *(*s)->element(), *computed, asked, (*s)->pseudo.empty()) : "");
+            return internals.string(computed ? computed_property(internals, *(*s)->element(), *computed, asked, true, (*s)->pseudo) : "");
         }
         return internals.string(declaration_value(**s, *name));
     });

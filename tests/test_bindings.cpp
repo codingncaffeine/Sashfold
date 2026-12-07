@@ -1439,6 +1439,7 @@ struct LaidOutPage {
         hooks.layout_box = [oracle](dom::Element const& element) { return (*oracle)->box(element); };
         hooks.computed_style = [oracle](dom::Element const& element) { return (*oracle)->style(element); };
         hooks.computed_pseudo_style = [oracle](dom::Element const& element, std::string_view pseudo) { return (*oracle)->pseudo_style(element, pseudo); };
+        hooks.layout_pseudo_box = [oracle](dom::Element const& element, std::string_view pseudo) { return (*oracle)->pseudo_box(element, pseudo); };
         hooks.element_scroll = [oracle](dom::Element const& element) { return (*oracle)->element_scroll(element); };
         hooks.scroll_element = [oracle](dom::Element const& element, float x, float y) { (*oracle)->scroll_element(element, x, y); };
         std::string const url = "https://example.test/";
@@ -4193,6 +4194,7 @@ void test_the_computed_style_of_a_pseudo_element()
 .wrap > #b::before { content: "z" }
 .wrap.on > #b::before { content: "on" }
 td:after { content: "y" }
+#w::before { content: ""; display: block; width: 30px; height: 12px; padding: 3px; border: 1px solid }
 #b::after { content: open-quote attr(id) counter(c, lower-roman) counters(c, ".") "q\"" / "alt" }
 </style><div class=wrap id=w><div id=a>text</div><div id=b></div></div><table><tr><td id=t>c</td></tr></table>)HTML");
     Page& page = *laid.page;
@@ -4207,7 +4209,10 @@ td:after { content: "y" }
     CHECK_EQ(read("a", "::first-line", "color"), "rgb(0, 128, 0)");
     CHECK_EQ(read("a", ":first-letter", "font-size"), "30px");
     CHECK_EQ(read("a", "::marker", "color"), "rgb(1, 2, 3)");
-    CHECK_EQ(read("a", "::before", "width"), "auto");
+    CHECK_EQ(read("a", "::before", "width"), "auto"); // an inline box has none to measure
+    CHECK_EQ(read("b", "::after", "width"), "auto");
+    CHECK_EQ(read("w", "::before", "width"), "30px"); // its laid-out box, not the element's
+    CHECK_EQ(read("w", "::before", "height"), "12px");
     CHECK_EQ(read("a", "", "width"), "200px");
     CHECK_EQ(read("b", "::before", "content"), "\"z\"");
     CHECK_EQ(read("t", ":after", "content"), "\"y\"");

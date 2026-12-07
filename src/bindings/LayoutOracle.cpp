@@ -448,6 +448,31 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
     return std::nullopt;
 }
 
+std::optional<LayoutBox> find_generated_box(layout::Fragment const& root, dom::Element const& element,
+    css::StyleMap const& styles, bool before)
+{
+    auto const it = styles.find(&element);
+    if (it == styles.end() || !it->second.generated)
+        return std::nullopt;
+    std::optional<css::GeneratedBox> const& generated = before ? it->second.generated->before : it->second.generated->after;
+    if (!generated || generated->style.display == css::Display::Inline || generated->style.display == css::Display::Contents)
+        return std::nullopt;
+    css::ComputedStyle const* const wanted = &generated->style;
+    std::function<layout::Fragment const*(layout::Fragment const&)> const find = [&](layout::Fragment const& at) -> layout::Fragment const* {
+        if (at.element == &element && at.style == wanted)
+            return &at;
+        for (layout::Fragment const& child : at.children) {
+            if (layout::Fragment const* const found = find(child))
+                return found;
+        }
+        return nullptr;
+    };
+    layout::Fragment const* const fragment = find(root);
+    if (!fragment)
+        return std::nullopt;
+    return LayoutBox { fragment->x, fragment->y, fragment->width, fragment->height };
+}
+
 LayoutOracle::LayoutOracle(dom::Document& document, net::Url const& base, css::SheetFetcher fetch, css::MediaContext media,
     css::SheetFetcher font_fetch)
     : m_document(&document)
@@ -491,6 +516,7 @@ void LayoutOracle::install(HostHooks& hooks)
     hooks.text_boxes = [this](dom::Node const& text, std::uint32_t from, std::uint32_t to) { return text_boxes(text, from, to); };
     hooks.computed_style = [this](dom::Element const& element) { return style(element); };
     hooks.computed_pseudo_style = [this](dom::Element const& element, std::string_view pseudo) { return pseudo_style(element, pseudo); };
+    hooks.layout_pseudo_box = [this](dom::Element const& element, std::string_view pseudo) { return pseudo_box(element, pseudo); };
     hooks.element_from_point = [this](float x, float y) { return element_at(x, y); };
     hooks.with_fonts = [this](std::function<void()> const& use) { with_fonts(use); };
     hooks.element_scroll = [this](dom::Element const& element) { return element_scroll(element); };
@@ -697,6 +723,14 @@ css::ComputedStyle const* LayoutOracle::style(dom::Element const& element)
     ensure();
     auto const it = m_styles.find(&element);
     return it == m_styles.end() ? nullptr : &it->second;
+}
+
+std::optional<LayoutBox> LayoutOracle::pseudo_box(dom::Element const& element, std::string_view pseudo)
+{
+    if (pseudo != "before" && pseudo != "after")
+        return std::nullopt;
+    ensure();
+    return find_generated_box(m_layout.root, element, m_styles, pseudo == "before");
 }
 
 std::optional<css::ComputedStyle> LayoutOracle::pseudo_style(dom::Element const& element, std::string_view pseudo)

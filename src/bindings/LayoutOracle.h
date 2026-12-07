@@ -25,6 +25,12 @@ namespace sashfold::bindings {
 // display: contents element, which has no box whatever its runs say.
 std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Element const& element,
     css::StyleMap const& styles);
+// The border box of an element's ::before (or ::after) as laid out: the
+// fragment drawn in that generated style. nullopt when the element has no
+// such box, and for an inline one, which has no box of its own to measure
+// (CSSOM §9: its width and height answer their computed values).
+std::optional<LayoutBox> find_generated_box(layout::Fragment const& root, dom::Element const& element,
+    css::StyleMap const& styles, bool before);
 // The boxes of the part of a Text node's data from `from` to `to` (UTF-16
 // code units) as laid out: one for each run that draws some of it, as wide
 // as that part of the run, as tall as its font's ascent and descent — what
@@ -71,6 +77,7 @@ public:
     css::ComputedStyle const* style(dom::Element const& element);
     // One of its pseudo-elements' (css::resolve_pseudo_style).
     std::optional<css::ComputedStyle> pseudo_style(dom::Element const& element, std::string_view pseudo);
+    std::optional<LayoutBox> pseudo_box(dom::Element const& element, std::string_view pseudo);
     // The element uppermost at a page point (elementFromPoint).
     dom::Element const* element_at(float x, float y);
     // A box that scrolls, as a script moves it: the offsets are kept here,
