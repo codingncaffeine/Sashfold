@@ -298,6 +298,29 @@ std::string text_page(std::string_view title, std::vector<std::uint8_t> const& b
     return wrap(title, "<pre>" + html_escape(bytes_as_text(bytes)) + "</pre>");
 }
 
+std::string image_document_page(std::string_view url, std::string_view title)
+{
+    return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width, minimum-scale=0.1\">"
+           "<title>"
+        + html_escape(title)
+        + "</title><style>html{height:100%}body{margin:0;height:100%;background:#0e0e0e;display:flex;"
+          "align-items:center;justify-content:center}"
+          "img{display:block;max-width:100%;max-height:100%;background:hsl(0,0%,90%);user-select:none}</style>"
+          "</head><body><img src=\""
+        + html_escape(url) + "\" alt=\"" + html_escape(url) + "\"></body></html>";
+}
+
+std::string media_document_page(std::string_view url, std::string_view title)
+{
+    return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width\">"
+           "<title>"
+        + html_escape(title)
+        + "</title><style>html{height:100%}body{margin:0;height:100%;background:#000;display:flex;"
+          "align-items:center;justify-content:center}video{max-width:100%;max-height:100%}</style>"
+          "</head><body><video controls autoplay name=media src=\""
+        + html_escape(url) + "\"></video></body></html>";
+}
+
 std::string unsupported_content_page(std::string_view url, std::string_view content_type,
     std::size_t byte_count)
 {

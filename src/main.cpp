@@ -45,6 +45,7 @@
 #include "ui/PdfViewer.h"
 #include "ui/SpellService.h"
 #include "ui/Cosmetic.h"
+#include "ui/Downloads.h"
 #include "ui/Frames.h"
 #include "ui/InternalPages.h"
 #include "ui/PageImages.h"
@@ -515,20 +516,6 @@ ui::FrameFetcher frame_fetcher(LoadedPage const& page)
     };
 }
 
-bool starts_with_ci(std::string_view text, std::string_view lowercase_prefix)
-{
-    if (text.size() < lowercase_prefix.size())
-        return false;
-    for (std::size_t i = 0; i < lowercase_prefix.size(); ++i) {
-        char c = text[i];
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-        if (c != lowercase_prefix[i])
-            return false;
-    }
-    return true;
-}
-
 std::string host_of(net::Url const& url)
 {
     return url.has_host() && !url.host.empty() ? url.serialize_host() : url.serialize();
@@ -623,12 +610,19 @@ std::optional<RenderLoad> load_for_render(std::string const& source, std::shared
     if (url->scheme != "file")
         std::cerr << "fetched " << response.final_url.serialize() << " (" << response.status << ", "
                   << response.body.size() << " bytes)\n";
-    std::string_view const type = load.content_type;
-    if (type.empty() || starts_with_ci(type, "text/html") || starts_with_ci(type, "application/xhtml")) {
+    ui::DocumentKind const kind = ui::document_kind(load.content_type);
+    std::string const address = response.final_url.serialize();
+    if (kind == ui::DocumentKind::Page) {
         load.page.bytes.assign(response.body.begin(), response.body.end());
-    } else if (starts_with_ci(type, "text/")) {
+    } else if (kind == ui::DocumentKind::Text) {
         load.outcome = "text";
-        load.page.bytes = ui::text_page(response.final_url.serialize(), response.body);
+        load.page.bytes = ui::text_page(address, response.body);
+    } else if (kind == ui::DocumentKind::Image) {
+        load.outcome = "image";
+        load.page.bytes = ui::image_document_page(address, ui::download_file_name(nullptr, response.final_url));
+    } else if (kind == ui::DocumentKind::Media) {
+        load.outcome = "media";
+        load.page.bytes = ui::media_document_page(address, ui::download_file_name(nullptr, response.final_url));
     } else {
         load.outcome = "unsupported";
         load.page.bytes = ui::unsupported_content_page(response.final_url.serialize(),
@@ -2211,6 +2205,8 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                     theme_file = chosen->as_string();
                 if (JsonValue const* const decoding = parsed->get("hardware-video-decoding"); decoding && decoding->is_bool())
                     hardware_video = decoding->as_bool();
+                if (JsonValue const* const gpc = parsed->get("global-privacy-control"); gpc && gpc->is_bool())
+                    net::set_global_privacy_control(gpc->as_bool());
             }
         }
     }
@@ -2222,7 +2218,8 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         std::string text = "{\n";
         if (theme_file != theme_path)
             text += "  \"theme\": " + json_string(theme_file) + ",\n";
-        return text + "  \"hardware-video-decoding\": " + (hardware_video ? "true" : "false") + "\n}\n";
+        text += "  \"hardware-video-decoding\": " + std::string(hardware_video ? "true" : "false") + ",\n";
+        return text + "  \"global-privacy-control\": " + (net::global_privacy_control() ? "true" : "false") + "\n}\n";
     };
     // What runs beside the window's thread says when it has something for
     // it: a fetch that has its answer, a worker with a word for its page. The
@@ -2936,6 +2933,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             if (!profile_path.empty())
                 writer.write(profile_path / "settings.json", settings_text());
         }
+        // And Global Privacy Control's.
+        if (browser.take_privacy_control_change() && !profile_path.empty())
+            writer.write(profile_path / "settings.json", settings_text());
         // Themes are data: edit the file and the window follows.
         if (!theme_file.empty()) {
             auto const now = std::chrono::steady_clock::now();

@@ -1,6 +1,7 @@
 #include "ui/Downloads.h"
 
 #include "core/Ascii.h"
+#include "ui/SourceSet.h"
 
 #include <filesystem>
 #include <fstream>
@@ -133,15 +134,38 @@ std::string sanitize_file_name(std::string name)
 
 } // namespace
 
+DocumentKind document_kind(std::string_view content_type)
+{
+    std::string_view essence = trim_ows(content_type.substr(0, content_type.find(';')));
+    if (essence.empty())
+        return DocumentKind::Page; // no type: the sniffless default is to try it as a page
+    if (ascii_ci_equals(essence, "text/html") || ascii_ci_equals(essence, "application/xhtml+xml"))
+        return DocumentKind::Page;
+    if (ascii_ci_equals(essence, "image/svg+xml"))
+        return DocumentKind::Image;
+    auto const ends_ci = [&](std::string_view tail) {
+        return essence.size() > tail.size() && ascii_ci_equals(essence.substr(essence.size() - tail.size()), tail);
+    };
+    if (starts_with_ci(essence, "text/") || ends_ci("+json") || ends_ci("+xml"))
+        return DocumentKind::Text;
+    for (std::string_view const text : { "application/json", "application/xml", "application/javascript",
+             "application/ecmascript", "application/x-javascript" }) {
+        if (ascii_ci_equals(essence, text))
+            return DocumentKind::Text;
+    }
+    if (supports_image_type(essence))
+        return DocumentKind::Image;
+    for (std::string_view const media : { "video/mp4", "video/webm", "video/ogg", "audio/mpeg", "audio/mp3", "audio/mp4",
+             "audio/aac", "audio/ogg", "audio/webm", "audio/wav", "audio/x-wav", "audio/wave", "audio/flac" }) {
+        if (ascii_ci_equals(essence, media))
+            return DocumentKind::Media;
+    }
+    return DocumentKind::Download;
+}
+
 bool is_renderable_content_type(std::string const& content_type)
 {
-    std::string_view const type = trim_ows(content_type);
-    if (type.empty())
-        return true; // no type: the sniffless default is to try it as a page
-    return starts_with_ci(type, "text/") || starts_with_ci(type, "application/xhtml+xml")
-        || starts_with_ci(type, "application/json") || starts_with_ci(type, "application/xml")
-        || starts_with_ci(type, "image/svg+xml") || starts_with_ci(type, "application/javascript")
-        || starts_with_ci(type, "application/ecmascript");
+    return document_kind(content_type) != DocumentKind::Download;
 }
 
 std::string download_file_name(std::string const* content_disposition, net::Url const& url)

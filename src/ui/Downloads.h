@@ -9,12 +9,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sashfold::ui {
 
-// Whether the shell renders this content type itself (HTML, XHTML, anything
-// textual) rather than downloading it.
+// How a response opened on its own is shown (HTML §7.4, the page load
+// processing model): parsed as a page; as text (text/*, JSON, XML,
+// JavaScript); as an image document (a picture type the engine decodes,
+// SVG included); as a media document (a video or sound type); or not at
+// all, which is a download. No type at all is tried as a page.
+enum class DocumentKind { Page, Text, Image, Media, Download };
+DocumentKind document_kind(std::string_view content_type);
+
+// Whether the shell shows this content type itself rather than downloading it.
 bool is_renderable_content_type(std::string const& content_type);
 
 // The file name for a download: Content-Disposition's filename* or filename

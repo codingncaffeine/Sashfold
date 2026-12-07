@@ -27,6 +27,7 @@
 #include "layout/Layout.h"
 #include "layout/RunGlyphs.h"
 #include "media/FrameDecoder.h"
+#include "net/Http.h"
 #include "paint/Painter.h"
 #include "platform/CaretBlink.h"
 #include "platform/Clipboard.h"
@@ -1562,6 +1563,7 @@ struct Browser::Impl {
     std::vector<Browser::ThemePreset> theme_presets;
     std::optional<std::string> theme_request; // a preset's file the reader chose, until the host takes it
     bool hardware_video_changed = false; // the reader turned the menu's switch, until the host takes it
+    bool privacy_control_changed = false; // the same, for Global Privacy Control
 
     // Menus: the one a right click, the Menu key or the toolbar's button
     // opened, and the submenus open from it, outermost first. An item
@@ -6219,14 +6221,18 @@ struct Browser::Impl {
         std::string const& type = entry->content_type;
         std::string generated;
         std::string_view source = bytes_view(entry->bytes);
-        bool const html = type.empty() || starts_with_ci(type, "text/html")
-            || starts_with_ci(type, "application/xhtml");
+        DocumentKind const shown_as = document_kind(type);
+        bool const html = shown_as == DocumentKind::Page;
         if (!html) {
-            if (starts_with_ci(type, "text/"))
-                generated = text_page(entry->final_url.serialize(), entry->bytes);
+            std::string const shown_url = entry->final_url.serialize();
+            if (shown_as == DocumentKind::Text)
+                generated = text_page(shown_url, entry->bytes);
+            else if (shown_as == DocumentKind::Image)
+                generated = image_document_page(shown_url, download_file_name(nullptr, entry->final_url));
+            else if (shown_as == DocumentKind::Media)
+                generated = media_document_page(shown_url, download_file_name(nullptr, entry->final_url));
             else
-                generated = unsupported_content_page(entry->final_url.serialize(), type,
-                    entry->bytes.size());
+                generated = unsupported_content_page(shown_url, type, entry->bytes.size());
             source = generated;
         }
         tab.document = std::make_unique<dom::Document>();
@@ -9965,6 +9971,15 @@ struct Browser::Impl {
             });
             hardware.checked = media::hardware_video_decoding();
             items.push_back(std::move(hardware));
+        }
+        // Global Privacy Control: the requests from here on carry it, or not.
+        {
+            MenuItem gpc = menu_item("Tell sites not to sell or share my data", {}, [this] {
+                net::set_global_privacy_control(!net::global_privacy_control());
+                privacy_control_changed = true;
+            });
+            gpc.checked = net::global_privacy_control();
+            items.push_back(std::move(gpc));
         }
         // A plugged-in security key's PIN and passkeys; not while a page's
         // request has the keys.
@@ -17316,6 +17331,13 @@ bool Browser::take_hardware_video_decoding_change()
 {
     bool const changed = m_impl->hardware_video_changed;
     m_impl->hardware_video_changed = false;
+    return changed;
+}
+
+bool Browser::take_privacy_control_change()
+{
+    bool const changed = m_impl->privacy_control_changed;
+    m_impl->privacy_control_changed = false;
     return changed;
 }
 

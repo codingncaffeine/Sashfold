@@ -771,6 +771,9 @@ public:
     void set_hardware_video_decoding(bool on);
     bool hardware_video_decoding() const;
     bool take_hardware_video_decoding_change();
+    // The main menu's Global Privacy Control switch (net::global_privacy_control
+    // holds the state): true once after the reader turns it.
+    bool take_privacy_control_change();
 
     // --- Menus --------------------------------------------------------------
     // A right click, the Menu key or Shift+F10 opens a menu for what is

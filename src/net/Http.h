@@ -242,6 +242,13 @@ struct RevocationStats {
 };
 RevocationStats revocation_stats();
 
+// Global Privacy Control (the GPC specification, §3): whether the reader
+// asks every site not to sell or share their data — Sec-GPC: 1 on each
+// request, navigator.globalPrivacyControl true. On unless the reader turns
+// it off, as Brave and DuckDuckGo ship it. Safe from any thread.
+void set_global_privacy_control(bool on);
+bool global_privacy_control();
+
 // A connection to the URL's origin opened ahead of any request to it (a
 // page's <link rel=preconnect>, as every engine acts on) and left in the
 // options' pool: the HTTP/2 session the first request will share, or an

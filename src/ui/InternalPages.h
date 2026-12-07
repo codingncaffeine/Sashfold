@@ -73,6 +73,15 @@ std::string source_page(std::string_view url, std::vector<std::uint8_t> const& b
 // Plain text, shown preformatted.
 std::string text_page(std::string_view title, std::vector<std::uint8_t> const& bytes);
 
+// A picture opened on its own (HTML §7.4.5, an image document): the
+// picture at `url`, at most the window's size, centered on a dark ground,
+// with a light ground behind its transparent parts, as Chrome shows one.
+std::string image_document_page(std::string_view url, std::string_view title);
+
+// A video or a sound opened on its own (HTML §7.4.6, a media document): a
+// video element with controls that plays it at once.
+std::string media_document_page(std::string_view url, std::string_view title);
+
 // A content type the engine cannot show and no downloads folder to save it
 // to; nothing is written to disk.
 std::string unsupported_content_page(std::string_view url, std::string_view content_type,

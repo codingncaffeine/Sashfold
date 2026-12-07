@@ -200,7 +200,7 @@ assert-title Menus
 # theme chosen is put on, and a second press on the button closes it.
 main-menu
 assert-menus 1
-assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | - | Themes > | *Hardware video decoding | Security keys | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
+assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | - | Themes > | *Hardware video decoding | *Tell sites not to sell or share my data | Security keys | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
 main-menu
 assert-menus 0
 main-menu
@@ -217,7 +217,7 @@ assert-theme Sashfold
 main-menu
 menu Developer tools
 main-menu
-assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | - | Themes > | *Hardware video decoding | Security keys | Command palette | - | *Developer tools | View page source | - | About Sashfold | Quit
+assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | - | Themes > | *Hardware video decoding | *Tell sites not to sell or share my data | Security keys | Command palette | - | *Developer tools | View page source | - | About Sashfold | Quit
 menu Developer tools
 
 # The hardware video decoding switch is on at the start. Turned off, a page
@@ -228,7 +228,7 @@ assert-title vp9 probably, h264 probably
 main-menu
 menu Hardware video decoding
 main-menu
-assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | - | Themes > | Hardware video decoding | Security keys | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
+assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | - | Themes > | Hardware video decoding | *Tell sites not to sell or share my data | Security keys | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
 main-menu
 reload
 assert-title vp9 , h264 probably
@@ -236,6 +236,23 @@ main-menu
 menu Hardware video decoding
 reload
 assert-title vp9 probably, h264 probably
+back
+
+# Global Privacy Control is on at the start, and the page is told so; turned
+# off it is not, and on again it is.
+open data:text/html,<script>document.title = 'gpc ' + navigator.globalPrivacyControl</script>
+assert-title gpc true
+main-menu
+menu Tell sites not to sell or share my data
+main-menu
+assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | - | Themes > | *Hardware video decoding | Tell sites not to sell or share my data | Security keys | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
+main-menu
+reload
+assert-title gpc false
+main-menu
+menu Tell sites not to sell or share my data
+reload
+assert-title gpc true
 back
 main-menu
 menu New container tab

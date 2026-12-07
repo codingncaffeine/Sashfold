@@ -1,6 +1,7 @@
 #include "Test.h"
 
 #include "net/Filters.h"
+#include "net/Http.h"
 #include "net/Url.h"
 #include "platform/Net.h"
 #include "ui/ShellLoader.h"
@@ -189,6 +190,16 @@ int main()
         CHECK(says("/xhr", "Sec-Fetch-Site: same-origin") && says("/xhr", "Referer: " + server.url("/frame").serialize()));
         CHECK(says("/pagexhr", "Sec-Fetch-Site: cross-site"));
         CHECK(server.head_of("/pagexhr").find("Referer:") == std::string::npos);
+        // Global Privacy Control, on unless turned off: on every kind of
+        // request, and on none once the reader turns it off.
+        CHECK(says("/doc", "Sec-GPC: 1") && says("/pic", "Sec-GPC: 1") && says("/far", "Sec-GPC: 1") && says("/xhr", "Sec-GPC: 1"));
+        net::set_global_privacy_control(false);
+        (void)loader.load(server.url("/doc-off"), "", false);
+        (void)loader.load_subresource(server.url("/pic-off"), page, page.serialize(), net::ResourceKind::Image);
+        net::set_global_privacy_control(true);
+        CHECK(server.head_of("/doc-off").find("Sec-GPC") == std::string::npos);
+        CHECK(server.head_of("/pic-off").find("Sec-GPC") == std::string::npos);
+        CHECK(says("/pic-off", "Sec-Fetch-Dest: image"));
     }
 
     // Six resources that each take 200 ms, asked for ahead and then asked

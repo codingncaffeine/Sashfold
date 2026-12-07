@@ -49,8 +49,28 @@ int main()
     CHECK(is_renderable_content_type(""));
     CHECK(!is_renderable_content_type("application/octet-stream"));
     CHECK(!is_renderable_content_type("application/pdf"));
-    CHECK(!is_renderable_content_type("image/png"));
+    CHECK(is_renderable_content_type("image/png"));
     CHECK(!is_renderable_content_type("application/zip"));
+    // How each is shown (HTML §7.4): a page, text, an image or media
+    // document, or a download.
+    CHECK(document_kind("text/html; charset=utf-8") == DocumentKind::Page);
+    CHECK(document_kind("application/xhtml+xml") == DocumentKind::Page);
+    CHECK(document_kind("") == DocumentKind::Page);
+    CHECK(document_kind("Application/JSON; charset=utf-8") == DocumentKind::Text);
+    CHECK(document_kind("application/ld+json") == DocumentKind::Text);
+    CHECK(document_kind("application/rss+xml") == DocumentKind::Text);
+    CHECK(document_kind("text/xml") == DocumentKind::Text);
+    CHECK(document_kind("application/javascript") == DocumentKind::Text);
+    CHECK(document_kind("text/css") == DocumentKind::Text);
+    CHECK(document_kind("image/svg+xml") == DocumentKind::Image);
+    CHECK(document_kind("IMAGE/JPEG") == DocumentKind::Image);
+    CHECK(document_kind("image/webp") == DocumentKind::Image);
+    CHECK(document_kind("image/x-photoshop") == DocumentKind::Download);
+    CHECK(document_kind("video/mp4") == DocumentKind::Media);
+    CHECK(document_kind("audio/mpeg") == DocumentKind::Media);
+    CHECK(document_kind("video/x-msvideo") == DocumentKind::Download);
+    CHECK(document_kind("application/octet-stream") == DocumentKind::Download);
+    CHECK(document_kind("application/jsonx") == DocumentKind::Download);
 
     // --- File names ------------------------------------------------------------------
     CHECK_EQ(name_for("attachment; filename=\"report.pdf\"", "https://x.test/dl?id=9"), "report.pdf");

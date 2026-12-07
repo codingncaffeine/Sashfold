@@ -10,6 +10,7 @@
 #include "core/Unicode.h"
 #include "crypto/Sha2.h"
 #include "css/Stylesheets.h"
+#include "net/Http.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1403,6 +1404,10 @@ void install_window(Realm::Internals& in)
     define_getter(in, *navigator_proto, "webdriver", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });
     define_getter(in, *navigator_proto, "pdfViewerEnabled", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(false); });
     define_getter(in, *navigator_proto, "doNotTrack", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::null(); });
+    // GPC §3.3: what Sec-GPC tells the server, told the page.
+    define_getter(in, *navigator_proto, "globalPrivacyControl", [](js::Interpreter&, js::Value const&, Args) -> Native {
+        return js::Value::boolean(net::global_privacy_control());
+    });
     define_getter(in, *navigator_proto, "hardwareConcurrency", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(4); });
     define_getter(in, *navigator_proto, "maxTouchPoints", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(0); });
     define_getter(in, *navigator_proto, "deviceMemory", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::number(8); });

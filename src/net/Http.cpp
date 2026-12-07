@@ -12,6 +12,7 @@
 #include "platform/Tls.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
@@ -463,6 +464,13 @@ RevocationStats revocation_stats()
     std::lock_guard<std::mutex> const lock(revocation_stats_mutex);
     return revocation_totals;
 }
+
+namespace {
+std::atomic<bool> privacy_control { true };
+}
+
+void set_global_privacy_control(bool on) { privacy_control.store(on, std::memory_order_relaxed); }
+bool global_privacy_control() { return privacy_control.load(std::memory_order_relaxed); }
 
 void FetchTiming::add(FetchTiming const& other)
 {

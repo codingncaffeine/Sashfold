@@ -6,6 +6,7 @@
 #include "core/Ascii.h"
 #include "core/TraceClock.h"
 #include "net/Connections.h"
+#include "net/Http.h"
 #include "platform/Net.h"
 
 #include <algorithm>
@@ -129,6 +130,9 @@ void add_fetch_metadata(std::vector<net::Header>& headers, std::string_view dest
         headers.push_back({ "Sec-Fetch-Mode", std::string(mode) });
     if (!has("sec-fetch-site"))
         headers.push_back({ "Sec-Fetch-Site", site });
+    // Global Privacy Control, on every request the reader's pages make.
+    if (net::global_privacy_control() && !has("sec-gpc"))
+        headers.push_back({ "Sec-GPC", "1" });
     if (navigation) {
         // A navigation the reader made (Fetch Metadata §2.4); and the
         // wish every engine states before a navigation, that an http
