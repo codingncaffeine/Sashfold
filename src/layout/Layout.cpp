@@ -7124,6 +7124,28 @@ struct Layouter {
             fragment.runs.push_back(std::move(run));
         for (Fragment::LineBox const& line : flow.lines)
             fragment.lines.push_back(line);
+        // Its baselines (css-align-3 §9.1, as the suite holds them): the
+        // highest line of any of its columns, and the lowest — wherever the
+        // column slices moved them.
+        if (!fragment.first_baseline || !fragment.last_baseline) {
+            std::optional<float> highest;
+            std::optional<float> lowest;
+            auto const walk = [&](auto const& self, Fragment const& at) -> void {
+                for (Fragment::LineBox const& line : at.lines) {
+                    highest = highest ? std::min(*highest, line.baseline) : line.baseline;
+                    lowest = lowest ? std::max(*lowest, line.baseline) : line.baseline;
+                }
+                for (Fragment const& child : at.children) {
+                    if (!child.floating && !child.out_of_flow)
+                        self(self, child);
+                }
+            };
+            walk(walk, fragment);
+            if (highest && !fragment.first_baseline)
+                fragment.first_baseline = highest;
+            if (lowest && !fragment.last_baseline)
+                fragment.last_baseline = lowest;
+        }
         return cursor - content_y;
     }
 
