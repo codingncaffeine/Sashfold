@@ -10603,10 +10603,27 @@ struct Layouter {
         if (!own_height)
             content_height = rows ? positions.extent : clamp_height(style, extent);
         float const stacking_room = rows ? content_width : content_height;
-        float const shift = stacking_offset(
-            rows ? distribution_of(style.justify_content) : distribution_of(style.align_content),
-            stacking_room - extent);
         bool const fill_reverse = style.grid_lanes_direction.fill_reverse;
+        // The stacked content moves as one (§6.3). The keywords are the
+        // axis's own (start is the top, or the inline start across), and
+        // normal is the side the stacking starts from. `shift` is from
+        // the axis's low coordinate; `flipped` says the stacking runs from
+        // the high one.
+        bool const axis_reversed = rows && rtl;
+        bool const flipped = fill_reverse != axis_reversed;
+        float const shift = [&] {
+            float const free = stacking_room - extent;
+            grid::Distribution const distribution
+                = rows ? distribution_of(style.justify_content) : distribution_of(style.align_content);
+            float const from_start = distribution == grid::Distribution::Stretch ? (fill_reverse ? free : 0.0f)
+                                                                                 : stacking_offset(distribution, free);
+            return axis_reversed ? free - from_start : from_start;
+        }();
+        // An item's margin-box start from the axis's low coordinate, given
+        // its distance along the stacking and its size there.
+        auto const low_edge = [&](float position, float size) {
+            return flipped ? shift + extent - position - size : shift + position;
+        };
         // §6.4: an item's alignment container along the stacking axis runs
         // from its margin box's start to the next item in any of its lanes
         // (less the gap before that one), or for the last item of a lane to
@@ -10621,9 +10638,12 @@ struct Layouter {
                 for (int t = std::max(0, first); t < last; ++t)
                     in_lane[static_cast<std::size_t>(t)].push_back(i);
             }
+            // The last items' containers reach the content box's far end
+            // when that is further than the stacked content.
+            float const far_end = std::max(extent, flipped ? shift + extent : stacking_room - shift);
             for (std::size_t i = 0; i < items.size(); ++i) {
                 float const from = placed.items[i].position;
-                float until = extent;
+                float until = far_end;
                 int const first = placed.items[i].start;
                 int const last = std::min(count, first + std::max(1, lanes.items[i].span));
                 for (int t = std::max(0, first); t < last; ++t) {
@@ -10644,11 +10664,9 @@ struct Layouter {
             if (rows) {
                 float const outer = outer_width(item, content_width);
                 float const room = std::max(rooms[i], outer);
-                float along = shift + at.position;
                 // Across the page, fill-reverse and right-to-left each
                 // stack from the right.
-                if (fill_reverse != rtl)
-                    along = content_width - along - room;
+                float const along = low_edge(at.position, room);
                 // justify-self within the room: stretch (written) widens an
                 // auto width to it; otherwise the width stays and the
                 // keyword places it, normal at the start.
@@ -10662,7 +10680,7 @@ struct Layouter {
                     css::AlignItems const folded = s->justify_self == css::AlignItems::Auto ? style.justify_items : s->justify_self;
                     bool const normal = folded == css::AlignItems::Normal || folded == css::AlignItems::Auto;
                     if (normal && !s->margin_left.is_auto() && !s->margin_right.is_auto())
-                        item.x_offset = fill_reverse != rtl ? room - outer : 0.0f;
+                        item.x_offset = flipped ? room - outer : 0.0f;
                 }
                 item.area = { at.start, end, 0, 1 };
                 place_grid_item(item, content_x + along, content_y + lane_at, content_width, lane_extent, style,
@@ -10675,9 +10693,7 @@ struct Layouter {
                 item.baseline_shift = 0;
                 float const outer = row_contribution(item, lane_extent).min_content;
                 float const room = std::max(rooms[i], outer);
-                float down = shift + at.position;
-                if (fill_reverse)
-                    down = content_height - down - room;
+                float const down = low_edge(at.position, room);
                 float const left = rtl ? content_width - lane_at - lane_extent : lane_at;
                 item.area = { 0, 1, at.start, end };
                 place_grid_item(item, content_x + left, content_y + down, lane_extent, room, style, list_depth,
