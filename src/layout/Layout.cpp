@@ -517,6 +517,14 @@ bool is_inline_content(InlineItem const& item)
         || item.kind == InlineItem::Kind::Table;
 }
 
+// Whether a run of inline items holding this one makes a line: content,
+// or a forced break, which ends a line even with nothing on it — a <br>
+// alone between two blocks is a line of its own height in every engine.
+bool makes_line(InlineItem const& item)
+{
+    return is_inline_content(item) || item.kind == InlineItem::Kind::HardBreak;
+}
+
 // A replaced element's used size, in px.
 struct ReplacedSize {
     float width = 0;
@@ -7079,7 +7087,7 @@ struct Layouter {
             // Whitespace-only runs between blocks vanish.
             bool significant = false;
             for (InlineItem const& item : pending_inline) {
-                if (is_inline_content(item))
+                if (makes_line(item))
                     significant = true;
             }
             if (!significant) {
@@ -7146,7 +7154,7 @@ struct Layouter {
                 // some, else placed here between the blocks.
                 bool content = false;
                 for (InlineItem const& item : pending_inline) {
-                    if (is_inline_content(item))
+                    if (makes_line(item))
                         content = true;
                 }
                 if (content)
@@ -7238,7 +7246,7 @@ struct Layouter {
                 // before it lands short).
                 bool pending_content = false;
                 for (InlineItem const& item : pending_inline) {
-                    if (is_inline_content(item))
+                    if (makes_line(item))
                         pending_content = true;
                 }
                 bool const static_rtl = style.direction == css::Direction::Rtl;
@@ -7254,7 +7262,7 @@ struct Layouter {
                 // siblings' margins still collapse across it).
                 bool content = false;
                 for (InlineItem const& item : pending_inline) {
-                    if (is_inline_content(item))
+                    if (makes_line(item))
                         content = true;
                 }
                 if (content)

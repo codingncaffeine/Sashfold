@@ -3073,5 +3073,43 @@ int main(int argc, char** argv)
         CHECK(layout::check_fragments(page.result).empty());
     }
 
+    // --- A <br> between blocks is a line ------------------------------------------
+    // Alone between two blocks it makes an empty line of the block's line
+    // height, and a float after it starts on the line below it.
+    {
+        Page const page = lay_out(R"HTML(<!doctype html><html><body style="margin: 0">
+<div id=a style="width: 100px; line-height: 25px"><div style="height: 10px"></div>
+<br>
+<div style="height: 10px"></div></div>
+<div id=b style="width: 100px; line-height: 25px"><div style="height: 25px"></div>
+<br>
+<div id=f style="float: left; width: 100%; height: 25px"></div>
+x</div>
+</body></html>)HTML", 400);
+        layout::Fragment const* a = nullptr;
+        layout::Fragment const* f = nullptr;
+        layout::Fragment const* b = nullptr;
+        auto const walk = [&](auto const& self, layout::Fragment const& at) -> void {
+            if (at.element) {
+                if (dom::Attr const* attribute = at.element->find_attribute("id")) {
+                    if (attribute->value == "a")
+                        a = &at;
+                    if (attribute->value == "b")
+                        b = &at;
+                    if (attribute->value == "f")
+                        f = &at;
+                }
+            }
+            for (layout::Fragment const& child : at.children)
+                self(self, child);
+        };
+        walk(walk, page.result.root);
+        if (CHECK(a && b && f)) {
+            CHECK_EQ(a->height, 45.0f);
+            CHECK_EQ(f->y, b->y + 50.0f);
+            CHECK_EQ(b->height, 100.0f);
+        }
+    }
+
     return test::report("layout");
 }
