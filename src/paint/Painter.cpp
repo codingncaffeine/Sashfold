@@ -2094,18 +2094,24 @@ void paint_column_rules(Context& context, Fragment const& fragment)
         return;
     css::BorderSide none;
     none.width = 0;
+    // Snapped as a border's width is in the engines that ship: a hairline
+    // up to one device pixel, anything wider down to a whole one.
+    css::BorderSide snapped = rule;
+    float const scale = context.device_scale > 0 ? context.device_scale : 1.0f;
+    float const device = rule.width * scale;
+    snapped.width = (device < 1 ? 1.0f : std::floor(device)) / scale;
     for (Fragment::ColumnRule const& line : fragment.column_rules) {
         RoundedRect ring;
-        ring.x = line.x - rule.width / 2 + context.dx;
+        ring.x = line.x - snapped.width / 2 + context.dx;
         ring.y = line.top + context.dy;
-        ring.width = rule.width;
+        ring.width = snapped.width;
         ring.height = line.bottom - line.top;
         if (ring.height <= 0)
             continue;
         if (rule.style == css::BorderStyle::Solid)
             context.target.fill_rect(snap(ring.x, ring.y, ring.width, ring.height), rule.color);
         else
-            paint_border_ring(context, ring, { &none, &none, &none, &rule });
+            paint_border_ring(context, ring, { &none, &none, &none, &snapped });
     }
 }
 

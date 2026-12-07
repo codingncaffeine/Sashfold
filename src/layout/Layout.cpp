@@ -6931,6 +6931,16 @@ struct Layouter {
         float end = content_y + height;
         if (std::optional<float> const bottom = column_floats.lowest_bottom())
             end = std::max(end, *bottom);
+        // An absolutely positioned box held inside the columns takes room in
+        // them as its containing block does: balancing counts it.
+        std::function<void(Fragment const&)> held = [&](Fragment const& box) {
+            for (Fragment const& child : box.children) {
+                if (child.out_of_flow && !child.fixed)
+                    end = std::max(end, child.y + child.height);
+                held(child);
+            }
+        };
+        held(flow);
         std::sort(spans.begin(), spans.end(),
             [](SpanScope::Span const& a, SpanScope::Span const& b) { return a.top < b.top; });
 
