@@ -5462,6 +5462,9 @@ struct Browser::Impl {
                                    net::RequestGuard const& guard) {
             return loader.load_resource(target, page_url, referrer_for(&page_url, target), request, guard, container);
         };
+        hooks.prefetch_script = [this, page_url, container](net::Url const& target) {
+            loader.prefetch(target, page_url, referrer_for(&page_url, target), net::ResourceKind::Script, container);
+        };
         hooks.open_websocket = [this, page_url, container](net::WebSocket::Request request, net::WebSocket::Events events,
                                    net::RequestGuard const& guard, std::string& refused) {
             return loader.open_websocket(std::move(request), std::move(events), page_url, guard, refused, container);

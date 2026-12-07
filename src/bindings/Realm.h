@@ -201,6 +201,13 @@ struct HostHooks {
     // as above; the response with its status, headers, body and final
     // URL, or the error. Without it every such request is a network error.
     std::function<net::FetchResult(net::Url const&, net::ResourceRequest const&, net::RequestGuard const&)> fetch_resource;
+    // A script of the page's own origin that fetch_resource is about to be
+    // asked for — a module the graph being loaded imports — started now on
+    // the host's threads, a plain GET with the page's cookies, so that the
+    // request for it finds it on its way. Only ever a hint: the policy has
+    // allowed the URL already, and without it every module is fetched when
+    // its turn comes.
+    std::function<void(net::Url const&)> prefetch_script;
     // A WebSocket the page opens, through the host's loader (its lists, its
     // cookies, its user agent) and under the guard given; null with
     // `refused` saying why when it may not go. Without it none opens.

@@ -636,8 +636,9 @@ std::shared_ptr<net::FetchTicket> ShellLoader::prefetch(net::Url const& url, net
         return nullptr;
     std::int64_t const now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     std::string const key = ahead_key(url, kind, container);
-    // Asked for from one thread only — the window's — so what is looked for
-    // here and not found is still not there when it is entered below.
+    // Asked for from the window's thread and from pages' (a module graph's
+    // next level): what is not found here may be entered by another thread
+    // before this one enters it, which the entry below settles.
     {
         std::lock_guard<std::mutex> const lock(m_mutex);
         // What nobody claimed within a minute is let go; and no more than a
@@ -664,8 +665,10 @@ std::shared_ptr<net::FetchTicket> ShellLoader::prefetch(net::Url const& url, net
             return result;
         });
     std::lock_guard<std::mutex> const lock(m_mutex);
-    m_ahead[key] = Ahead { ticket, now };
-    return ticket;
+    // Entered by another thread in the meantime: that ticket is the one
+    // claimed, and this fetch only warms the cache.
+    auto const [entry, entered] = m_ahead.try_emplace(key, Ahead { ticket, now });
+    return entered ? ticket : entry->second.ticket;
 }
 
 bool ShellLoader::fetch_in_background(net::Url const& url, net::Url const& first_party, std::string const& referrer,
@@ -767,10 +770,14 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
             return { std::nullopt, "a local file takes no " + request.method };
         return load_file(url);
     }
-    // A script asked for ahead of the parse — a plain GET with the page's
-    // cookies, which is what was asked — is the answer, or is on its way
-    // and waited for; anything else is fetched here, as before.
-    if (kind == net::ResourceKind::Script && request.method == "GET" && request.headers.empty() && request.body.empty()
+    // A script asked for ahead of the parse or of its module graph — a
+    // plain GET with the page's cookies, which is what was asked; the Accept
+    // a script's fetch carries is the one that went — is the answer, or is
+    // on its way and waited for; anything else is fetched here, as before.
+    bool const plain_headers = request.headers.empty()
+        || (request.headers.size() == 1 && net::find_header(request.headers, "accept") != nullptr
+            && request.headers[0].value == "*/*");
+    if (kind == net::ResourceKind::Script && request.method == "GET" && plain_headers && request.body.empty()
         && request.credentials && request.follow_redirects) {
         std::shared_ptr<net::FetchTicket> ahead;
         {

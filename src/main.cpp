@@ -1043,6 +1043,9 @@ int render_page(std::string const& path, std::string const& output, int viewport
         hooks.fetch_resource = [&loaded](net::Url const& url, net::ResourceRequest const& request, net::RequestGuard const& guard) {
             return loaded.loader->load_resource(url, loaded.url, "", request, guard);
         };
+        hooks.prefetch_script = [&loaded](net::Url const& url) {
+            loaded.loader->prefetch(url, loaded.url, "", net::ResourceKind::Script);
+        };
         hooks.open_websocket = [&loaded](net::WebSocket::Request request, net::WebSocket::Events events, net::RequestGuard const& guard,
                                    std::string& refused) -> std::shared_ptr<net::WebSocket> {
             if (!loaded.loader) {

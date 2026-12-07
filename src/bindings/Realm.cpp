@@ -1596,6 +1596,28 @@ void Realm::Internals::install_module_hooks()
                 return std::nullopt;
             return js::utf16_from_utf8(*source);
         });
+    // The rest of a module's level started while it is parsed (§8.1.7.2.4
+    // fetches the descendants in parallel): a module of the page's own
+    // origin, which goes with the page's cookies and no Origin header and so
+    // is the very request the fetch above makes, and only where the page's
+    // policy lets the address be asked for at all.
+    interpreter.set_module_prefetcher([&agent_interpreter = interpreter](std::string_view key) {
+        Internals& asking = internals_of(agent_interpreter);
+        if (!asking.hooks.prefetch_script || (asking.sandbox_flags & sandboxing::origin))
+            return;
+        std::optional<net::Url> target = net::parse_url(key, nullptr);
+        if (!target || (target->scheme != "http" && target->scheme != "https")
+            || target->serialize_origin() != asking.origin_url.serialize_origin())
+            return;
+        // Asked quietly: the request proper reports a refusal, once.
+        if (asking.hooks.policy
+            && !asking.hooks.policy->allows_quietly(net::ResourceKind::Script, *target, asking.module_nonce))
+            return;
+        if (asking.request_guard(net::ResourceKind::Script, asking.module_nonce, asking.module_parser_inserted)
+                .upgrade_insecure)
+            target = net::upgraded_insecure(*target);
+        asking.hooks.prefetch_script(*target);
+    });
 }
 
 // §8.1.7.2.7 "fetch a single module script": a GET in CORS mode with the
@@ -3016,6 +3038,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     HostHooks frame_hooks;
     frame_hooks.fetch_script = hooks.fetch_script;
     frame_hooks.fetch_resource = hooks.fetch_resource;
+    frame_hooks.prefetch_script = hooks.prefetch_script;
     frame_hooks.policy = opened.policy.get();
     frame_hooks.now = hooks.now;
     frame_hooks.should_stop = hooks.should_stop;

@@ -2756,6 +2756,11 @@ void Interpreter::set_module_hooks(ModuleResolver resolver, ModuleFetcher fetche
     m_module_fetcher = std::move(fetcher);
 }
 
+void Interpreter::set_module_prefetcher(ModulePrefetcher prefetcher)
+{
+    m_module_prefetcher = std::move(prefetcher);
+}
+
 ModuleRecord* Interpreter::find_module(std::string_view key) const
 {
     auto const found = m_realm->modules.find(std::string(key));
@@ -2824,52 +2829,83 @@ void Interpreter::note_eval_referrer(Program const& eval_program, Program const*
         m_eval_referrers.emplace(&eval_program, inherited);
 }
 
-// HostLoadImportedModule (§16.2.1.8) for every request of the record and,
-// depth first, of what it brings in: the resolver names the module, the
-// map answers one already parsed, the fetcher and the parser make the
-// rest. A resolution or fetch failure is a TypeError, a parse failure the
+// HostLoadImportedModule (§16.2.1.8) for every request of the record and of
+// what it brings in: the resolver names the module, the map answers one
+// already parsed, the fetcher and the parser make the rest. The graph is
+// walked a level at a time, as HTML's "fetch the descendants of a module
+// script" does in parallel: each module, once parsed, tells the prefetcher
+// every module it asks for that is not in the map yet, so that a level's
+// fetches are all on their way before the first of them is waited for. A
+// resolution or fetch failure is a TypeError, a parse failure the
 // SyntaxError, either pending on return.
-bool Interpreter::load_module(ModuleRecord& record)
+bool Interpreter::load_module(ModuleRecord& root)
 {
-    for (ModuleRequest const& request : record.program().requested_modules) {
-        if (record.imported_module(request.specifier) != nullptr)
-            continue;
-        std::string const specifier = request.specifier->to_utf8();
-        if (!m_module_resolver || !m_module_fetcher) {
-            throw_type_error("Cannot load module '" + specifier + "': this host loads no modules");
-            return false;
+    // The keys of a parsed module's requests that are still to be fetched,
+    // handed to the prefetcher; a specifier that does not resolve is left
+    // for the walk below to report.
+    std::unordered_set<std::string> announced;
+    auto const announce = [&](ModuleRecord& record) {
+        if (!m_module_prefetcher || !m_module_resolver)
+            return;
+        for (ModuleRequest const& request : record.program().requested_modules) {
+            if (record.imported_module(request.specifier) != nullptr || !request.attributes.empty())
+                continue;
+            std::string error;
+            std::optional<std::string> const key = m_module_resolver(record.key(), request.specifier->to_utf8(), error);
+            if (key && find_module(*key) == nullptr && announced.insert(*key).second)
+                m_module_prefetcher(*key);
         }
-        // The only attribute a host understands is `type`, and no type
-        // but JavaScript is written (JSON, CSS, text and bytes modules are
-        // proposals or other items): refused by name, at load, as the
-        // host's HostLoadImportedModule would.
-        for (ImportAttribute const& attribute : request.attributes) {
-            if (attribute.key->view() == u"type") {
-                throw_type_error("Cannot import '" + specifier + "' as a module of type '" + attribute.value->to_utf8()
-                    + "': modules of that type are not supported yet");
+    };
+    std::deque<ModuleRecord*> waiting { &root };
+    std::unordered_set<ModuleRecord*> walked { &root };
+    announce(root);
+    while (!waiting.empty()) {
+        ModuleRecord& record = *waiting.front();
+        waiting.pop_front();
+        for (ModuleRequest const& request : record.program().requested_modules) {
+            if (ModuleRecord* const known = record.imported_module(request.specifier)) {
+                if (walked.insert(known).second)
+                    waiting.push_back(known);
+                continue;
+            }
+            std::string const specifier = request.specifier->to_utf8();
+            if (!m_module_resolver || !m_module_fetcher) {
+                throw_type_error("Cannot load module '" + specifier + "': this host loads no modules");
                 return false;
             }
-        }
-        std::string error;
-        std::optional<std::string> const key = m_module_resolver(record.key(), specifier, error);
-        if (!key) {
-            throw_type_error(error.empty() ? "Failed to resolve module specifier '" + specifier + "'" : error);
-            return false;
-        }
-        ModuleRecord* dependency = find_module(*key);
-        if (dependency == nullptr) {
-            std::optional<std::u16string> const source = m_module_fetcher(*key, error);
-            if (!source) {
-                throw_type_error(error.empty() ? "Failed to fetch module '" + *key + "'" : error);
+            // The only attribute a host understands is `type`, and no type
+            // but JavaScript is written (JSON, CSS, text and bytes modules
+            // are proposals or other items): refused by name, at load, as
+            // the host's HostLoadImportedModule would.
+            for (ImportAttribute const& attribute : request.attributes) {
+                if (attribute.key->view() == u"type") {
+                    throw_type_error("Cannot import '" + specifier + "' as a module of type '"
+                        + attribute.value->to_utf8() + "': modules of that type are not supported yet");
+                    return false;
+                }
+            }
+            std::string error;
+            std::optional<std::string> const key = m_module_resolver(record.key(), specifier, error);
+            if (!key) {
+                throw_type_error(error.empty() ? "Failed to resolve module specifier '" + specifier + "'" : error);
                 return false;
             }
-            dependency = parse_module(*source, *key);
-            if (dependency == nullptr)
-                return false;
+            ModuleRecord* dependency = find_module(*key);
+            if (dependency == nullptr) {
+                std::optional<std::u16string> const source = m_module_fetcher(*key, error);
+                if (!source) {
+                    throw_type_error(error.empty() ? "Failed to fetch module '" + *key + "'" : error);
+                    return false;
+                }
+                dependency = parse_module(*source, *key);
+                if (dependency == nullptr)
+                    return false;
+                announce(*dependency);
+            }
+            record.add_loaded_module(request.specifier, dependency);
+            if (walked.insert(dependency).second)
+                waiting.push_back(dependency);
         }
-        record.add_loaded_module(request.specifier, dependency);
-        if (!load_module(*dependency))
-            return false;
     }
     return true;
 }

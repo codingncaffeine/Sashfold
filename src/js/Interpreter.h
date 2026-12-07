@@ -335,6 +335,12 @@ public:
     using ModuleResolver = std::function<std::optional<std::string>(std::string_view referrer_key, std::string_view specifier, std::string& error)>;
     using ModuleFetcher = std::function<std::optional<std::u16string>(std::string_view key, std::string& error)>;
     void set_module_hooks(ModuleResolver, ModuleFetcher);
+    // Optional: told every key a module graph is about to fetch as soon as
+    // the module asking for it is parsed, so the host can have the whole
+    // level on its way at once; the fetcher above still answers each, in
+    // order. A hint only: what it is told may be refused, or never asked.
+    using ModulePrefetcher = std::function<void(std::string_view key)>;
+    void set_module_prefetcher(ModulePrefetcher);
     ModuleRecord* parse_module(std::u16string_view source, std::string key);
     ModuleRecord* find_module(std::string_view key) const;
     bool load_module(ModuleRecord&);
@@ -915,6 +921,7 @@ private:
     std::unordered_map<Program const*, Program const*> m_eval_referrers;
     ModuleResolver m_module_resolver;
     ModuleFetcher m_module_fetcher;
+    ModulePrefetcher m_module_prefetcher;
     ModuleMetaHook m_module_meta_hook;
     std::deque<Job> m_jobs; // traced
     // A rejection and the realm it is reported in: the ones of the drain
