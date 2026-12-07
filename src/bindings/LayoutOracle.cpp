@@ -490,6 +490,7 @@ void LayoutOracle::install(HostHooks& hooks)
     hooks.layout_box = [this](dom::Element const& element) { return box(element); };
     hooks.text_boxes = [this](dom::Node const& text, std::uint32_t from, std::uint32_t to) { return text_boxes(text, from, to); };
     hooks.computed_style = [this](dom::Element const& element) { return style(element); };
+    hooks.computed_pseudo_style = [this](dom::Element const& element, std::string_view pseudo) { return pseudo_style(element, pseudo); };
     hooks.element_from_point = [this](float x, float y) { return element_at(x, y); };
     hooks.with_fonts = [this](std::function<void()> const& use) { with_fonts(use); };
     hooks.element_scroll = [this](dom::Element const& element) { return element_scroll(element); };
@@ -696,6 +697,14 @@ css::ComputedStyle const* LayoutOracle::style(dom::Element const& element)
     ensure();
     auto const it = m_styles.find(&element);
     return it == m_styles.end() ? nullptr : &it->second;
+}
+
+std::optional<css::ComputedStyle> LayoutOracle::pseudo_style(dom::Element const& element, std::string_view pseudo)
+{
+    ensure();
+    if (!m_style_set)
+        return std::nullopt;
+    return css::resolve_pseudo_style(element, *m_style_set, m_styles, pseudo);
 }
 
 std::optional<ElementScroll> LayoutOracle::element_scroll(dom::Element const& element)

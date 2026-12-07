@@ -2977,6 +2977,10 @@ std::shared_ptr<FrameGeometry> frame_geometry(Realm::Internals& parent, dom::Ele
         refresh_frame_viewport(*geometry);
         return geometry->oracle->style(element);
     };
+    frame_hooks.computed_pseudo_style = [geometry](dom::Element const& element, std::string_view pseudo) {
+        refresh_frame_viewport(*geometry);
+        return geometry->oracle->pseudo_style(element, pseudo);
+    };
     frame_hooks.element_from_point = [geometry](float x, float y) {
         refresh_frame_viewport(*geometry);
         return geometry->oracle->element_at(x, y);

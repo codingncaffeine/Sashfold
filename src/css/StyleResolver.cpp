@@ -13104,4 +13104,60 @@ ComputedStyle inherited_style(ComputedStyle const& parent)
     return Resolver::inherited_from(parent);
 }
 
+std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
+    StyleMap const& styles, std::string_view pseudo)
+{
+    auto const own = styles.find(&element);
+    if (own == styles.end())
+        return std::nullopt;
+    std::size_t target = 0;
+    if (pseudo == "before")
+        target = 1;
+    else if (pseudo == "after")
+        target = 2;
+    else if (pseudo == "first-letter")
+        target = 3;
+    else if (pseudo == "placeholder")
+        target = 4;
+    else if (pseudo == "first-line")
+        target = 5;
+    if (target == 0)
+        return Resolver::inherited_from(own->second);
+    Resolver resolver(*set.m_rules);
+    // What the cascade reads besides the rules: the root's font size (rem),
+    // and the styles of the element and the elements it is in — the query
+    // containers a rule's @container asks, the box cq units measure. The
+    // ancestor filter is given the identifiers of every element above, in
+    // the flat tree and the node tree both: one it holds that a selector
+    // does not need costs only a test, one it lacks would lose a rule.
+    std::vector<dom::Element const*> chain;
+    for (dom::Node const* node = &element; node; node = dom::flat_parent(*node)) {
+        if (node->is_element())
+            chain.push_back(static_cast<dom::Element const*>(node));
+    }
+    for (dom::Element const* above : chain) {
+        if (auto const it = styles.find(above); it != styles.end())
+            resolver.map.emplace(above, it->second);
+        if (above != &element) {
+            for (std::uint32_t const hash : Resolver::identifier_hashes(*above))
+                resolver.ancestors.push(hash);
+        }
+    }
+    for (dom::Node const* node = element.parent(); node; node = node->parent()) {
+        if (node->is_element() && std::find(chain.begin(), chain.end(), node) == chain.end()) {
+            for (std::uint32_t const hash : Resolver::identifier_hashes(static_cast<dom::Element const&>(*node)))
+                resolver.ancestors.push(hash);
+        }
+    }
+    if (!chain.empty()) {
+        if (auto const root = styles.find(chain.back()); root != styles.end())
+            resolver.root_font_size = root->second.font_size;
+    }
+    resolver.matching_rules(element);
+    ComputedStyle style = resolver.cascade_with(target, element, own->second, false, nullptr);
+    if ((target == 1 || target == 2) && style.content.kind == Content::Kind::Normal)
+        style.content.kind = Content::Kind::None;
+    return style;
+}
+
 }

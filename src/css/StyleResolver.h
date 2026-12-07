@@ -130,6 +130,8 @@ public:
 
 private:
     friend StyleMap resolve_styles(dom::Document const& document, StyleSet const& set);
+    friend std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
+        StyleMap const& styles, std::string_view pseudo);
     friend struct Restyler;
     std::unique_ptr<RuleSet> m_rules;
 };
@@ -198,6 +200,19 @@ StyleMap resolve_styles(dom::Document const& document, std::vector<SheetSource> 
 
 // The same over the document's <style> elements alone: nothing is fetched.
 StyleMap resolve_styles(dom::Document const& document);
+
+// The computed style of one of an element's pseudo-elements, for a script
+// that asks (getComputedStyle(element, "::before"), CSSOM §9): the rules the
+// set has for that pseudo-element of the element, cascaded over the
+// element's style in `styles` as the parent, without starting or sampling
+// animations. `pseudo` is the name, lower case, without colons; before,
+// after, first-letter, first-line and placeholder are cascaded, any other
+// (marker, selection, backdrop…) takes what it inherits, since no rule
+// addresses those here. content: normal on ::before and ::after computes to
+// none (css-content-3 §2). nullopt when `styles` holds no style for the
+// element.
+std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
+    StyleMap const& styles, std::string_view pseudo);
 
 // The style an anonymous box takes under `parent`: the inherited
 // properties from it, every other at its initial value. Layout makes the

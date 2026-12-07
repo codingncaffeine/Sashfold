@@ -246,7 +246,10 @@ Rendered render_document(dom::Document& document, net::Url const& document_url, 
     std::vector<text::PageFont> const fonts = fonts_on_demand.collect(sheets, media);
     text::FontManager::instance().set_page_fonts(fonts);
     net::Url const base = html::document_base_url(document, document_url);
-    css::StyleSet style_set(sheets, media, &base);
+    // Shared: a live document's view keeps the set, which a script's
+    // getComputedStyle for a pseudo-element cascades against.
+    auto const shared_set = std::make_shared<css::StyleSet>(sheets, media, &base);
+    css::StyleSet& style_set = *shared_set;
     style_set.set_style_attribute_check([&policy](dom::Element const&, std::string_view text) {
         return !policy.inline_refusal(net::InlineKind::StyleAttribute, {}, text);
     });
@@ -302,6 +305,10 @@ Rendered render_document(dom::Document& document, net::Url const& document_url, 
     view->device_scale = walk.device_scale;
     view->fonts = fonts;
     view->styles = std::move(styles);
+    // The check reads this walk's policy, gone when the walk is; the
+    // pseudo-elements the view's set is kept for read no style attribute.
+    style_set.set_style_attribute_check({});
+    view->style_set = shared_set;
     view->images = std::move(images);
     view->backgrounds = std::move(backgrounds);
     view->layout = std::move(page);

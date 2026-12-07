@@ -99,6 +99,7 @@ struct FrameView {
     float device_scale = 1;
     std::vector<text::PageFont> fonts;
     css::StyleMap styles;
+    std::shared_ptr<css::StyleSet const> style_set; // what `styles` were resolved against
     layout::ImageMap images;
     layout::BackgroundImages backgrounds;
     layout::LayoutResult layout;

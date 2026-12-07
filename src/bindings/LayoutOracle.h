@@ -69,6 +69,8 @@ public:
     std::optional<LayoutBox> box(dom::Element const& element);
     std::vector<LayoutBox> text_boxes(dom::Node const& text, std::uint32_t from, std::uint32_t to);
     css::ComputedStyle const* style(dom::Element const& element);
+    // One of its pseudo-elements' (css::resolve_pseudo_style).
+    std::optional<css::ComputedStyle> pseudo_style(dom::Element const& element, std::string_view pseudo);
     // The element uppermost at a page point (elementFromPoint).
     dom::Element const* element_at(float x, float y);
     // A box that scrolls, as a script moves it: the offsets are kept here,

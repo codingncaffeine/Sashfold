@@ -5592,6 +5592,17 @@ struct Browser::Impl {
             auto const it = styles.find(&element);
             return it == styles.end() ? nullptr : &it->second;
         };
+        hooks.computed_pseudo_style = [this, document](dom::Element const& element, std::string_view pseudo) -> std::optional<css::ComputedStyle> {
+            Tab* const owner = tab_of(document);
+            if (!owner)
+                return std::nullopt;
+            ensure_fresh(*owner);
+            FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, element.document()));
+            css::StyleSet const* const set = view ? view->style_set.get() : (owner->style_set ? &*owner->style_set : nullptr);
+            if (!set)
+                return std::nullopt;
+            return css::resolve_pseudo_style(element, *set, view ? view->styles : owner->styles, pseudo);
+        };
         // elementFromPoint: the point on the document's own viewport — the page's,
         // or a frame's inside its cell — scrolled, in device px, through the
         // same lookup a click takes.

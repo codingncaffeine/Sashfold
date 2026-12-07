@@ -1024,6 +1024,71 @@ std::string animation_property_text(css::ComputedStyle const& style, std::string
     return "";
 }
 
+std::string_view list_style_name(css::ListStyleType type)
+{
+    using css::ListStyleType;
+    switch (type) {
+    case ListStyleType::Disc: return "disc";
+    case ListStyleType::Circle: return "circle";
+    case ListStyleType::Square: return "square";
+    case ListStyleType::Decimal: return "decimal";
+    case ListStyleType::DecimalLeadingZero: return "decimal-leading-zero";
+    case ListStyleType::LowerRoman: return "lower-roman";
+    case ListStyleType::UpperRoman: return "upper-roman";
+    case ListStyleType::LowerAlpha: return "lower-alpha";
+    case ListStyleType::UpperAlpha: return "upper-alpha";
+    case ListStyleType::LowerGreek: return "lower-greek";
+    case ListStyleType::Armenian: return "armenian";
+    case ListStyleType::Georgian: return "georgian";
+    case ListStyleType::None: return "none";
+    }
+    return "decimal";
+}
+
+// The content property as CSSOM serializes it: normal, none, or the items
+// in order — strings quoted, attr() as the string it comes to on the
+// originating element (css-values-5 §7.7), the quote keywords, counter()
+// and counters() with the style left out when it is decimal — then a slash
+// and the alternative text when there is one.
+std::string content_text(css::Content const& content, dom::Element const& element)
+{
+    using css::ContentItem;
+    if (content.kind == css::Content::Kind::Normal)
+        return "normal";
+    if (content.kind == css::Content::Kind::None)
+        return "none";
+    auto const items = [&element](std::vector<ContentItem> const& list) {
+        std::string text;
+        for (ContentItem const& item : list) {
+            if (!text.empty())
+                text += ' ';
+            std::string const styled = item.style == css::ListStyleType::Decimal ? std::string() : ", " + std::string(list_style_name(item.style));
+            switch (item.kind) {
+            case ContentItem::Kind::String: text += css::css_string_text(item.text); break;
+            case ContentItem::Kind::Attr:
+                if (dom::Attr const* const attribute = element.find_attribute(item.text))
+                    text += css::css_string_text(attribute->value);
+                else
+                    text += css::css_string_text(item.fallback);
+                break;
+            case ContentItem::Kind::OpenQuote: text += "open-quote"; break;
+            case ContentItem::Kind::CloseQuote: text += "close-quote"; break;
+            case ContentItem::Kind::NoOpenQuote: text += "no-open-quote"; break;
+            case ContentItem::Kind::NoCloseQuote: text += "no-close-quote"; break;
+            case ContentItem::Kind::Counter: text += "counter(" + item.text + styled + ")"; break;
+            case ContentItem::Kind::Counters:
+                text += "counters(" + item.text + ", " + css::css_string_text(item.fallback) + styled + ")";
+                break;
+            }
+        }
+        return text;
+    };
+    std::string text = items(content.items);
+    if (content.alt)
+        text += " / " + items(*content.alt);
+    return text;
+}
+
 // `resolved` false: the computed value alone, never what layout made of it.
 std::string computed_property(Realm::Internals& in, dom::Element& element, css::ComputedStyle const& style, std::string const& name,
     bool resolved = true)
@@ -1371,23 +1436,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         return style.empty_cells == EmptyCells::Show ? "show" : "hide";
     if (name == "table-layout")
         return style.table_layout == TableLayout::Auto ? "auto" : "fixed";
-    if (name == "list-style-type") {
-        switch (style.list_style_type) {
-        case ListStyleType::Disc: return "disc";
-        case ListStyleType::Circle: return "circle";
-        case ListStyleType::Square: return "square";
-        case ListStyleType::Decimal: return "decimal";
-        case ListStyleType::DecimalLeadingZero: return "decimal-leading-zero";
-        case ListStyleType::LowerRoman: return "lower-roman";
-        case ListStyleType::UpperRoman: return "upper-roman";
-        case ListStyleType::LowerAlpha: return "lower-alpha";
-        case ListStyleType::UpperAlpha: return "upper-alpha";
-        case ListStyleType::LowerGreek: return "lower-greek";
-        case ListStyleType::Armenian: return "armenian";
-        case ListStyleType::Georgian: return "georgian";
-        case ListStyleType::None: return "none";
-        }
-    }
+    if (name == "list-style-type")
+        return std::string(list_style_name(style.list_style_type));
     if (name == "quotes") {
         if (!style.quotes)
             return "auto";
@@ -2071,7 +2121,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         return std::string(words[static_cast<std::size_t>(style.user_select)]);
     }
     if (name == "content")
-        return "normal";
+        return content_text(style.content, element);
     if (name.starts_with("animation") || name.starts_with("transition"))
         return animation_property_text(style, name);
     if (name.starts_with("background-") && name != "background-color") {
@@ -2260,7 +2310,8 @@ constexpr std::string_view computed_longhands[] = {
 // inside, written as CSS tokenizes it (spaces inside, escapes, a closing
 // parenthesis the end of the text may stand in for). Prefixed names, an
 // argument a name does not take and anything after the selector fail.
-bool computed_style_pseudo_ok(std::string_view text)
+// `named` is given the pseudo-element's name, lower case, when there is one.
+bool computed_style_pseudo_ok(std::string_view text, std::string* named = nullptr)
 {
     if (text.empty() || text.front() != ':')
         return true;
@@ -2306,6 +2357,8 @@ bool computed_style_pseudo_ok(std::string_view text)
     std::string name;
     if (!ident(name))
         return false;
+    if (named)
+        *named = name;
     if (!two)
         return at == text.size() && (name == "before" || name == "after" || name == "first-line" || name == "first-letter");
     static constexpr std::string_view plain[] = { "before", "after", "marker", "placeholder", "first-line", "first-letter",
@@ -2332,6 +2385,31 @@ bool computed_style_pseudo_ok(std::string_view text)
     return name != "picker" || argument == "select";
 }
 
+// The style a computed declaration reads: the element's own, or that of the
+// pseudo-element it was made for, held in `held`. Null when there is none —
+// an element outside the document or the flat tree.
+css::ComputedStyle const* declared_style(Realm::Internals& in, StyleDeclarationObject const& style,
+    std::optional<css::ComputedStyle>& held)
+{
+    if (!style.element() || !in.hooks.computed_style)
+        return nullptr;
+    css::ComputedStyle const* const own = in.hooks.computed_style(*style.element());
+    if (!own || style.pseudo.empty())
+        return own;
+    // A ::before or ::after that generates a box: its style as the page's
+    // own resolution gave it, its animations' values in it.
+    if (own->generated) {
+        if (style.pseudo == "before" && own->generated->before)
+            held = own->generated->before->style;
+        else if (style.pseudo == "after" && own->generated->after)
+            held = own->generated->after->style;
+        if (held)
+            return &*held;
+    }
+    held = in.hooks.computed_pseudo_style ? in.hooks.computed_pseudo_style(*style.element(), style.pseudo) : std::nullopt;
+    return held ? &*held : nullptr;
+}
+
 // What a computed style's length counts and item() names: the longhands,
 // then the custom properties the element sees.
 std::vector<std::string> computed_names(Realm::Internals& in, StyleDeclarationObject const& style)
@@ -2339,7 +2417,8 @@ std::vector<std::string> computed_names(Realm::Internals& in, StyleDeclarationOb
     // No style at all — an element outside the document or the flat tree,
     // a pseudo-element that is not one — lists nothing, as its every
     // property reads "" (CSSOM §9: the declarations are empty).
-    css::ComputedStyle const* const computed = in.hooks.computed_style && style.element() ? in.hooks.computed_style(*style.element()) : nullptr;
+    std::optional<css::ComputedStyle> held;
+    css::ComputedStyle const* const computed = declared_style(in, style, held);
     if (!computed)
         return {};
     std::vector<std::string> names(std::begin(computed_longhands), std::end(computed_longhands));
@@ -2518,8 +2597,11 @@ std::string StyleDeclarationObject::value_of(std::string const& name) const
         return {};
     Realm::Internals& in = internals();
     if (computed) {
-        css::ComputedStyle const* style = in.hooks.computed_style ? in.hooks.computed_style(*element()) : nullptr;
-        return style ? computed_property(in, *element(), *style, name) : std::string();
+        // A pseudo-element's box is not looked up: its values are the
+        // computed ones.
+        std::optional<css::ComputedStyle> held;
+        css::ComputedStyle const* style = declared_style(in, *this, held);
+        return style ? computed_property(in, *element(), *style, name, pseudo.empty()) : std::string();
     }
     return declaration_value(*this, name);
 }
@@ -2917,10 +2999,11 @@ void install_style(Realm::Internals& in)
         if (!(*s)->element() && !(*s)->store)
             return internals.string("");
         if ((*s)->computed) {
-            css::ComputedStyle const* computed = internals.hooks.computed_style ? internals.hooks.computed_style(*(*s)->element()) : nullptr;
+            std::optional<css::ComputedStyle> held;
+            css::ComputedStyle const* computed = declared_style(internals, **s, held);
             // A custom property's name is case-sensitive; every other one is not.
             std::string const asked = name->starts_with("--") ? *name : ascii_lower(*name);
-            return internals.string(computed ? computed_property(internals, *(*s)->element(), *computed, asked) : "");
+            return internals.string(computed ? computed_property(internals, *(*s)->element(), *computed, asked, (*s)->pseudo.empty()) : "");
         }
         return internals.string(declaration_value(**s, *name));
     });
@@ -2980,15 +3063,18 @@ void install_style(Realm::Internals& in)
         if (!node || !node->is_element())
             return interp.throw_type_error("Failed to execute 'getComputedStyle' on 'Window': parameter 1 is not of type 'Element'.");
         // A pseudo-element named that is not one gives a style with nothing
-        // in it (CSSOM §9.1). One that is gives, for now, the element's own.
+        // in it (CSSOM §9.1); one that is gives that pseudo-element's.
+        std::string name;
         if (args.size() > 1 && !args[1].is_nullish()) {
             std::optional<std::string> const pseudo = internals.to_utf8(args[1]);
             if (!pseudo)
                 return std::nullopt;
-            if (!computed_style_pseudo_ok(*pseudo))
+            if (!computed_style_pseudo_ok(*pseudo, &name))
                 return make_style_declaration(internals, nullptr, true);
         }
-        return make_style_declaration(internals, static_cast<dom::Element*>(node), true);
+        js::Value const made = make_style_declaration(internals, static_cast<dom::Element*>(node), true);
+        static_cast<StyleDeclarationObject*>(made.as_object())->pseudo = std::move(name);
+        return made;
     });
 
     // The CSS namespace: supports() answers from the same <supports-condition>

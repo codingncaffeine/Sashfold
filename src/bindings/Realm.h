@@ -252,6 +252,11 @@ struct HostHooks {
     std::function<std::vector<LayoutBox>(dom::Node const&, std::uint32_t, std::uint32_t)> text_boxes;
     // The element's computed style, for getComputedStyle; null when unknown.
     std::function<css::ComputedStyle const*(dom::Element const&)> computed_style;
+    // The computed style of one of the element's pseudo-elements, named
+    // lower case without colons ("before", "first-line", "marker"), cascaded
+    // when asked (css::resolve_pseudo_style); nullopt when the element has
+    // no style.
+    std::function<std::optional<css::ComputedStyle>(dom::Element const&, std::string_view pseudo)> computed_pseudo_style;
     // The element uppermost at a point of the viewport, in CSS px from its
     // top left (elementFromPoint): what the pointer there would land on, an
     // inline <svg>'s shape included; null for none.

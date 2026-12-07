@@ -1423,6 +1423,7 @@ struct LaidOutPage {
         auto const oracle = slot;
         hooks.layout_box = [oracle](dom::Element const& element) { return (*oracle)->box(element); };
         hooks.computed_style = [oracle](dom::Element const& element) { return (*oracle)->style(element); };
+        hooks.computed_pseudo_style = [oracle](dom::Element const& element, std::string_view pseudo) { return (*oracle)->pseudo_style(element, pseudo); };
         hooks.element_scroll = [oracle](dom::Element const& element) { return (*oracle)->element_scroll(element); };
         hooks.scroll_element = [oracle](dom::Element const& element, float x, float y) { (*oracle)->scroll_element(element, x, y); };
         std::string const url = "https://example.test/";
@@ -4156,6 +4157,53 @@ window.listed = [x.length > 100, names.indexOf('flex-direction') >= 0, names.ind
     CHECK_EQ(inner("box"), std::string("4px 8px|4px 0px 0px / 8px 0px 0px|2px|2px solid rgb(0, 0, 255)|rgb(255, 0, 0) solid 3px|2px|1px 2px|0px"));
     CHECK_EQ(inner("custom"), std::string("red|true|red"));
     CHECK_EQ(inner("listed"), std::string("true|true|true|--Accent|true"));
+    CHECK_EQ(page.console, "");
+}
+
+// getComputedStyle(element, pseudo) answers the pseudo-element's own style
+// (CSSOM §9.1): a ::before with a box, an ::after a rule styles but gives no
+// content (content: normal computes to none there), the legacy one-colon
+// names, ::first-line and ::first-letter, a ::marker no rule addresses (what
+// it inherits), a rule whose selector reads the elements above, and the
+// answer kept live as the page changes. A pseudo-element's width is its
+// computed value, never the element's box.
+void test_the_computed_style_of_a_pseudo_element()
+{
+    LaidOutPage laid(R"HTML(<!DOCTYPE html><style>
+#a { color: rgb(1, 2, 3); width: 200px }
+#a::before { content: "x"; color: rgb(255, 0, 0) }
+#a::after { color: rgb(0, 0, 255) }
+#a::first-line { color: rgb(0, 128, 0) }
+#a::first-letter { font-size: 30px }
+.wrap > #b::before { content: "z" }
+.wrap.on > #b::before { content: "on" }
+td:after { content: "y" }
+#b::after { content: open-quote attr(id) counter(c, lower-roman) counters(c, ".") "q\"" / "alt" }
+</style><div class=wrap id=w><div id=a>text</div><div id=b></div></div><table><tr><td id=t>c</td></tr></table>)HTML");
+    Page& page = *laid.page;
+    auto const read = [&](std::string const& id, std::string const& pseudo, std::string const& property) {
+        return page.string("getComputedStyle(document.getElementById('" + id + "'), '" + pseudo + "').getPropertyValue('" + property + "')");
+    };
+    CHECK_EQ(read("a", "::before", "content"), "\"x\"");
+    CHECK_EQ(read("a", ":before", "color"), "rgb(255, 0, 0)");
+    CHECK_EQ(read("a", "::after", "color"), "rgb(0, 0, 255)");
+    CHECK_EQ(read("a", "::after", "content"), "none");
+    CHECK_EQ(read("a", "", "content"), "normal");
+    CHECK_EQ(read("a", "::first-line", "color"), "rgb(0, 128, 0)");
+    CHECK_EQ(read("a", ":first-letter", "font-size"), "30px");
+    CHECK_EQ(read("a", "::marker", "color"), "rgb(1, 2, 3)");
+    CHECK_EQ(read("a", "::before", "width"), "auto");
+    CHECK_EQ(read("a", "", "width"), "200px");
+    CHECK_EQ(read("b", "::before", "content"), "\"z\"");
+    CHECK_EQ(read("t", ":after", "content"), "\"y\"");
+    CHECK_EQ(page.string("getComputedStyle(document.getElementById('b'), '::after').content"),
+        "open-quote \"b\" counter(c, lower-roman) counters(c, \".\") \"q\\\"\" / \"alt\"");
+    CHECK_EQ(page.string("getComputedStyle(document.getElementById('a'), '::before').color"), "rgb(255, 0, 0)");
+    CHECK(page.boolean("getComputedStyle(document.getElementById('a'), '::after').length > 100"));
+    // Live: the same object answers for the page as it is now.
+    CHECK_EQ(page.string("(function () { var s = getComputedStyle(document.getElementById('b'), '::before'); var was = s.content;"
+                         " document.getElementById('w').classList.add('on'); return was + '|' + s.content; })()"),
+        "\"z\"|\"on\"");
     CHECK_EQ(page.console, "");
 }
 
@@ -7000,6 +7048,7 @@ int main()
     test_the_computed_appearance();
     test_the_computed_layout_properties();
     test_the_computed_style_with_none_behind_it();
+    test_the_computed_style_of_a_pseudo_element();
     test_interface_constructors_make_what_new_target_names();
     test_blob_urls_are_fetched_from_the_store();
     test_import_meta_url_before_its_name_is_known();

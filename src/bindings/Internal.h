@@ -352,6 +352,10 @@ public:
     bool computed;
     std::shared_ptr<DeclarationStore> store;
     js::Object* owner_rule = nullptr;
+    // A computed style asked for one of the element's pseudo-elements
+    // (getComputedStyle(element, "::before")): which one, by name, lower
+    // case. Empty for the element's own.
+    std::string pseudo;
     // Whether it has declarations of its own to read and write.
     bool writable() const { return !computed && (store || element()); }
     js::RealmRecord* home_realm() const override { return wrapper ? wrapper->home_realm() : record; }
