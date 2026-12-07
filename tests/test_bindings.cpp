@@ -1354,6 +1354,12 @@ void test_layout_and_style_hooks()
     hooks.layout_box = [](dom::Element const& element) -> std::optional<bindings::LayoutBox> {
         if (element.is_html("p"))
             return bindings::LayoutBox { 8, 40, 300, 20 };
+        // A box broken across two columns: the union, and its two pieces.
+        if (element.is_html("div")) {
+            bindings::LayoutBox box { 8, 40, 210, 50 };
+            box.pieces = { { 8, 40, 100, 50 }, { 118, 40, 100, 30 } };
+            return box;
+        }
         return std::nullopt;
     };
     css::ComputedStyle style;
@@ -1364,8 +1370,9 @@ void test_layout_and_style_hooks()
     style.opacity = 0.5f;
     hooks.computed_style = [&style](dom::Element const&) -> css::ComputedStyle const* { return &style; };
     hooks.scroll_position = [](dom::Document const&) { return std::pair<int, int> { 0, 30 }; };
-    Page page("<!DOCTYPE html><body><p id=p>text</p><span id=s>hidden</span></body>", "https://example.test/", std::move(hooks));
+    Page page("<!DOCTYPE html><body><p id=p>text</p><span id=s>hidden</span><div id=d></div></body>", "https://example.test/", std::move(hooks));
     page.load();
+    CHECK_EQ(page.string("(function () { var d = document.getElementById('d'); var r = d.getClientRects(); return [r.length, r[1].left, r[1].top, r[1].height, d.getBoundingClientRect().width].join(); })()"), "2,118,10,30,210");
     CHECK_EQ(page.string("(function () { var r = document.getElementById('p').getBoundingClientRect(); return [r.x, r.y, r.width, r.height, r.top, r.right, r.bottom, r.left].join(); })()"), "8,10,300,20,10,308,30,8");
     CHECK_EQ(page.string("(function () { var p = document.getElementById('p'); return [p.offsetWidth, p.offsetHeight, p.offsetTop, p.offsetLeft, p.clientWidth, p.getClientRects().length].join(); })()"), "300,20,40,8,300,1");
     CHECK_EQ(page.string("(function () { var s = document.getElementById('s'); var r = s.getBoundingClientRect(); return [s.offsetWidth, r.width, s.getClientRects().length, s.checkVisibility()].join(); })()"), "0,0,0,false");

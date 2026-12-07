@@ -77,6 +77,10 @@ struct LayoutBox {
     // above, as x, y, width and height in page coordinates — what a client
     // rectangle is (CSSOM View §7). Unset when nothing transforms it.
     std::optional<std::array<float, 4>> seen = std::nullopt;
+    // A box broken across columns: each piece's border box (x, y, width,
+    // height in page coordinates), which getClientRects lists one by one;
+    // empty for a box in one piece.
+    std::vector<std::array<float, 4>> pieces = {};
 };
 
 // A box that scrolls (CSSOM View §6): how far its content is moved now and

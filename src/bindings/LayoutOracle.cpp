@@ -403,8 +403,10 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
             float top = box.y;
             float right = box.x + box.width;
             float bottom = box.y + box.height;
+            std::vector<std::array<float, 4>> pieces;
             std::function<void(layout::Fragment const&)> gather = [&](layout::Fragment const& at) {
                 if (at.element == &element) {
+                    pieces.push_back({ at.x, at.y, at.width, at.height });
                     left = std::min(left, at.x);
                     top = std::min(top, at.y);
                     right = std::max(right, at.x + at.width);
@@ -415,6 +417,8 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
             };
             gather(root);
             box = LayoutBox { left, top, right - left, bottom - top };
+            if (pieces.size() > 1)
+                box.pieces = std::move(pieces);
         }
         if (through) {
             Seen seen;

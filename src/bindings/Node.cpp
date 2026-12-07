@@ -638,10 +638,16 @@ std::optional<LayoutBox> client_box(Realm::Internals& in, dom::Element const& el
         box->width = (*box->seen)[2];
         box->height = (*box->seen)[3];
     }
+    if (box->seen)
+        box->pieces.clear(); // a transformed box answers with its bounds
     if (in.hooks.scroll_position) {
         std::pair<int, int> const scroll = in.hooks.scroll_position(*in.document);
         box->x -= static_cast<float>(scroll.first);
         box->y -= static_cast<float>(scroll.second);
+        for (std::array<float, 4>& piece : box->pieces) {
+            piece[0] -= static_cast<float>(scroll.first);
+            piece[1] -= static_cast<float>(scroll.second);
+        }
     }
     return box;
 }
@@ -1813,8 +1819,16 @@ void install_element(Realm::Internals& in, js::Object& element)
         js::Interpreter::Roots const roots(internals.interpreter);
         js::ArrayObject* rects = internals.interpreter.new_array();
         internals.interpreter.root(js::Value::object(rects));
-        if (std::optional<LayoutBox> const box = client_box(internals, e))
-            rects->push(make_rect(internals, *box));
+        // One rectangle per fragment of the box (CSSOM View §6.1): a box
+        // broken across columns has one per column it reaches.
+        if (std::optional<LayoutBox> const box = client_box(internals, e)) {
+            if (box->pieces.empty()) {
+                rects->push(make_rect(internals, *box));
+            } else {
+                for (std::array<float, 4> const& piece : box->pieces)
+                    rects->push(make_rect(internals, LayoutBox { piece[0], piece[1], piece[2], piece[3] }));
+            }
+        }
         return js::Value::object(rects);
     });
     element_method(in, element, "checkVisibility", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
