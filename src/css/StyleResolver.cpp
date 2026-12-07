@@ -12119,7 +12119,17 @@ ComputedStyle const& perturbed_style_baseline()
                  "font-feature-settings: \"zero\" 3; font-language-override: \"TRK\"; font-family: monospace; quotes: none; counter-reset: x; "
                  "counter-increment: x; background-repeat: no-repeat; background-clip: content-box; "
                  "background-origin: content-box; background-size: cover; background-position: 1px 2px; "
-                 "background-image: linear-gradient(red, blue);"))
+                 "background-image: linear-gradient(red, blue); "
+                 "animation-timeline: scroll(); backdrop-filter: blur(1px); clip: rect(1px, 2px, 3px, 4px); "
+                 "clip-path: circle(5px); contain: paint; cursor: pointer; filter: blur(1px); "
+                 "grid-auto-columns: 10px; grid-auto-rows: 11px; grid-row-start: 2; grid-row-end: 3; "
+                 "grid-column-start: 4; grid-column-end: 5; grid-template-columns: 12px; grid-template-rows: 13px; "
+                 "grid-template-areas: \"a\"; hyphenate-character: \"=\"; interactivity: inert; isolation: isolate; "
+                 "list-style-image: url(perturbed.png); perspective: 14px; text-decoration-skip-ink: none; "
+                 "text-decoration-style: wavy; text-decoration-thickness: 2px; text-overflow: ellipsis; "
+                 "text-underline-offset: 3px; text-underline-position: under; user-select: none; "
+                 "will-change: transform; content-visibility: hidden; contain-intrinsic-size: 15px 16px; "
+                 "mix-blend-mode: multiply; column-count: 2;"))
             resolver.apply(style, declaration, nullptr, a, b, c, d);
         return style;
     }();

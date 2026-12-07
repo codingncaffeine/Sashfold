@@ -196,6 +196,9 @@ std::string css_property_name(std::string_view camel)
 // set or read through the alias is the standard property's.
 std::string declaration_key(std::string const& name)
 {
+    // A custom property's name is case-sensitive (css-variables-1 §2).
+    if (name.starts_with("--"))
+        return name;
     std::string const lower = ascii_lower(name);
     if (std::optional<std::string_view> const standard = css::property_alias_of(lower))
         return std::string(*standard);
@@ -215,8 +218,12 @@ bool edit_declaration(std::vector<css::Declaration>& declarations, std::string c
         return true;
     }
     std::vector<css::Declaration> parsed = css::parse_declaration_list(lower + ": " + value);
-    if (parsed.empty())
-        return false; // not a declaration: ignored, as the CSSOM says
+    // Not one valid value of this property: ignored, as the CSSOM says
+    // (§6.7.3 "set a CSS declaration": the value is parsed as the
+    // property's grammar, and a failure changes nothing).
+    if (parsed.size() != 1 || parsed.front().name != lower || parsed.front().important
+        || !css::declaration_is_supported(parsed.front().name, parsed.front().value))
+        return false;
     parsed.front().important = important;
     if (existing != declarations.end())
         *existing = parsed.front();

@@ -635,6 +635,12 @@ void test_css_supports()
     // properties: the probe asks that pass.
     CHECK(page->boolean("CSS.supports('font-size', '12px') && CSS.supports('font-size', 'larger') && CSS.supports('font-size', '150%') && CSS.supports('font-size', 'inherit')"));
     CHECK(!page->boolean("CSS.supports('font-size', 'red') || CSS.supports('font-size', '-3px')"));
+    // A value the property does not take changes nothing (CSSOM §6.7.3);
+    // a custom property keeps its name's case.
+    CHECK_EQ(page->string("(function () { var d = document.createElement('div'); d.style.color = 'red'; d.style.color = 'nonsense'; "
+                          "d.style.setProperty('width', '5px'); d.style.setProperty('width', 'red'); d.style.margin = '1px; color: blue'; "
+                          "d.style.setProperty('--Mixed', 'x'); return [d.style.color, d.style.width, d.style.margin, d.style.getPropertyValue('--Mixed'), d.style.getPropertyValue('--mixed')].join('|'); })()"),
+        "red|5px||x|");
     CHECK(page->boolean("CSS.supports('(display: block)')"));
     CHECK(page->boolean("CSS.supports('display: block')")); // a bare declaration is wrapped in parens
     CHECK(!page->boolean("CSS.supports('totally-not-a-real-property: 42')"));
