@@ -9640,7 +9640,7 @@ struct Layouter {
             place = start;
         if (place == SelfPlace::LastBaseline)
             place = rtl ? SelfPlace::Low : SelfPlace::High;
-        if (place == SelfPlace::Stretch && !s.width.is_auto())
+        if (place == SelfPlace::Stretch && (!s.width.is_auto() || s.width.is_content_size()))
             place = start;
         css::AlignItems const justify = place == SelfPlace::Stretch ? css::AlignItems::Stretch
             : place == SelfPlace::Center                            ? css::AlignItems::Center
@@ -9653,6 +9653,14 @@ struct Layouter {
             content = *settled_content;
         } else if (!s.width.is_auto()) {
             content = clamp_width(s, as_content_size(s, resolve(s.width, area_width), edges), area_width, edges);
+        } else if (s.width.is_content_size()) {
+            // min-content, max-content or fit-content (css-sizing-3 §3.1):
+            // the box's own measures, never the area's stretch.
+            Intrinsic const intrinsic = intrinsic_widths(*item.element, s);
+            float const sized = s.width.kind == LengthPercent::Kind::MinContent ? intrinsic.min
+                : s.width.kind == LengthPercent::Kind::MaxContent             ? intrinsic.max
+                                                                              : std::min(std::max(intrinsic.min, available), intrinsic.max);
+            content = clamp_width(s, sized, area_width, edges);
         } else if (justify == css::AlignItems::Stretch && !auto_left && !auto_right) {
             content = clamp_width(s, available, area_width, edges);
             item.stretched_width = own_size;
@@ -10458,11 +10466,11 @@ struct Layouter {
             || style.grid_auto_flow == css::GridAutoFlow::ColumnDense;
     }
 
-    // An item's width when it stacks across the page: its own, else
-    // shrink-to-fit in the container's content box (the stacking axis has
-    // no area to stretch to). Settles content_width; the margin box starts
-    // at the item's position.
-    void size_lane_item_across(GridItem& item, float containing_width,
+    // An item's width when it stacks across the page, for its placement:
+    // its own, else shrink-to-fit in the container's content box, its
+    // containing block along the stacking axis (§4.4.1). Settles
+    // content_width; the margin box starts at the item's position.
+    void size_lane_item_across(GridItem& item, float containing_width, ComputedStyle const& container,
         std::optional<grid::Constraint> constraint = std::nullopt) const
     {
         item.x_offset = 0;
@@ -10485,6 +10493,7 @@ struct Layouter {
         }
         Intrinsic const intrinsic = intrinsic_widths(*item.element, s);
         float const available = std::max(0.0f, containing_width - margins - edges);
+        (void)container;
         float const content = constraint == grid::Constraint::MinContent ? intrinsic.min
             : constraint == grid::Constraint::MaxContent             ? intrinsic.max
                                                                      : std::min(std::max(intrinsic.min, available), intrinsic.max);
@@ -10541,7 +10550,7 @@ struct Layouter {
         std::vector<grid::Contribution> contributions;
         for (std::size_t i = 0; i < items.size(); ++i) {
             if (rows) {
-                size_lane_item_across(items[i], content_width);
+                size_lane_item_across(items[i], content_width, style);
                 items[i].measured_height = grid_item_height(items[i], content_width, list_depth);
                 contributions.push_back(row_contribution(items[i], content_width));
             } else {
@@ -10670,16 +10679,17 @@ struct Layouter {
                 // justify-self within the room: stretch (written) widens an
                 // auto width to it; otherwise the width stays and the
                 // keyword places it, normal at the start.
+                // Only stretch written stretches; normal is the start.
                 ComputedStyle const* const s = item.style;
-                bool const stretch = item.element && s->width.is_auto()
-                    && (s->justify_self == css::AlignItems::Stretch
-                        || (s->justify_self == css::AlignItems::Auto && style.justify_items == css::AlignItems::Stretch));
+                css::AlignItems const folded_justify
+                    = s->justify_self == css::AlignItems::Auto ? style.justify_items : s->justify_self;
+                bool const stretch = item.element && s->width.is_auto() && folded_justify == css::AlignItems::Stretch;
                 if (item.element) {
                     size_grid_item_width(item, room, style, stretch ? std::nullopt : std::optional<float>(item.content_width));
                     // Normal is the side the stacking starts from.
                     css::AlignItems const folded = s->justify_self == css::AlignItems::Auto ? style.justify_items : s->justify_self;
                     bool const normal = folded == css::AlignItems::Normal || folded == css::AlignItems::Auto;
-                    if (normal && !s->margin_left.is_auto() && !s->margin_right.is_auto())
+                    if (normal && !stretch && !s->margin_left.is_auto() && !s->margin_right.is_auto())
                         item.x_offset = flipped ? room - outer : 0.0f;
                 }
                 item.area = { at.start, end, 0, 1 };
@@ -10727,7 +10737,7 @@ struct Layouter {
                 input.dense = lanes_dense(style);
                 input.reverse = style.grid_lanes_direction.track_reverse;
                 grid::LanesResult const placed = grid::place_lanes(input, [&](std::size_t i, int, int) {
-                    size_lane_item_across(items[i], 0, constraint);
+                    size_lane_item_across(items[i], 0, style, constraint);
                     return outer_width(items[i], 0);
                 });
                 return stacking_extent(placed, lanes.stacking_gap, !items.empty());
