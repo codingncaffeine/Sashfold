@@ -4398,9 +4398,27 @@ bool Realm::run_pending()
     std::erase_if(agent.timers, [](Timer const& timer) { return timer.owner->ended; });
     std::erase_if(agent.tasks, [](Task const& task) { return task.owner != nullptr && task.owner->ended; });
     bool ran = workers_ran;
+    // SASHFOLD_TRACE_TASKS: a pump that took 50 ms and more, split into its
+    // tasks, its timers, the rendering update and the observers.
+    static bool const traced_tasks = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_TASKS"); return asked && *asked && *asked != '0'; }();
+    using TaskClock = std::chrono::steady_clock;
+    struct Spent {
+        int count = 0;
+        double total = 0;
+        double longest = 0;
+        void add(TaskClock::time_point from)
+        {
+            double const ms = std::chrono::duration<double, std::milli>(TaskClock::now() - from).count();
+            ++count;
+            total += ms;
+            longest = std::max(longest, ms);
+        }
+    } tasks_spent, timers_spent, rendering_spent, observers_spent;
+    TaskClock::time_point const pump_started = TaskClock::now();
     // The tasks queued before this pump, oldest first; one a task queues
     // waits for the next pump, like a timer.
     while (!agent.tasks.empty() && agent.tasks.front().sequence < cutoff) {
+        TaskClock::time_point const task_started = TaskClock::now();
         std::function<void()> task = std::move(agent.tasks.front().run);
         Internals* const task_owner = agent.tasks.front().owner;
         agent.tasks.pop_front();
@@ -4411,6 +4429,7 @@ bool Realm::run_pending()
             js::Interpreter::RealmScope const inside(agent.interpreter, task_owner ? task_owner->realm_record : nullptr);
             task();
         }
+        tasks_spent.add(task_started);
         ran = true;
         if (in.interpreter.terminated())
             return ran;
@@ -4445,6 +4464,7 @@ bool Realm::run_pending()
             timer.sequence = agent.next_sequence++;
             agent.timers.push_back(std::move(timer));
         }
+        TaskClock::time_point const timer_started = TaskClock::now();
         ++owner.stats.timers_fired;
         owner.trace("timer " + std::to_string(timer.id) + " fires at " + std::to_string(static_cast<long>(now)) + " ms");
         ran = true;
@@ -4457,13 +4477,16 @@ bool Realm::run_pending()
         } else {
             owner.call_reporting(callback, owner_window, arguments, "timer");
         }
+        timers_spent.add(timer_started);
         if (in.interpreter.terminated())
             break;
     }
     // The rendering update, when a frame is due (HTML §8.1.7.3): the
     // animations and their events, then the animation frame callbacks.
+    TaskClock::time_point const rendering_started = TaskClock::now();
     if (!in.interpreter.terminated() && run_rendering_update(in, now))
         ran = true;
+    rendering_spent.add(rendering_started);
     // The page's share of the rendering update, once the turn's work is
     // done, for its document and every document in its frames (HTML runs
     // these steps for each fully active document of the event loop): what
@@ -4487,8 +4510,22 @@ bool Realm::run_pending()
         }
         return any;
     };
+    TaskClock::time_point const observers_started = TaskClock::now();
     if (observe(observe, in))
         ran = true;
+    observers_spent.add(observers_started);
+    if (traced_tasks) {
+        double const pump_ms = std::chrono::duration<double, std::milli>(TaskClock::now() - pump_started).count();
+        if (pump_ms >= 50) {
+            auto const said = [](Spent const& spent) {
+                return std::to_string(spent.count) + " in " + std::to_string(static_cast<long>(spent.total)) + " ms (longest "
+                    + std::to_string(static_cast<long>(spent.longest)) + ")";
+            };
+            std::cerr << "pump " + std::to_string(static_cast<long>(pump_ms)) + " ms: tasks " + said(tasks_spent) + ", timers "
+                    + said(timers_spent) + ", rendering " + std::to_string(static_cast<long>(rendering_spent.total))
+                    + " ms, observers " + std::to_string(static_cast<long>(observers_spent.total)) + " ms\n";
+        }
+    }
     // An [autofocus] element waiting takes the focus (HTML §6.6.7).
     if (!in.interpreter.terminated() && flush_autofocus_candidates(in))
         ran = true;
