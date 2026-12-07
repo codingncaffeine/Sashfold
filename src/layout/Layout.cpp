@@ -1820,7 +1820,10 @@ struct Layouter {
                 options.content_height = clamp_height(s,
                     as_content_size(s, s.height.value / 100.0f * cb_height, vertical_edges), cb_height,
                     vertical_edges);
-            bool const stretched_down = s.height.is_auto() && has_top && has_bottom && !replaced;
+            // A content keyword (fit-content, min-, max-content) sizes it
+            // from its content, as across: the offsets place it.
+            bool const stretched_down
+                = s.height.is_auto() && !s.height.is_content_size() && has_top && has_bottom && !replaced;
             if (stretched_down)
                 options.content_height
                     = std::max(0.0f, cb_height - top - bottom - margin_top - margin_bottom - vertical_edges);
