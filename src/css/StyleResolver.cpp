@@ -9665,10 +9665,14 @@ struct Resolver {
                     return;
                 }
             }
-            LengthPercent const previous = target;
-            one_length(target, !maximum);
-            if (!target.is_auto() && target.kind != LengthPercent::Kind::Calc && target.value < 0)
-                target = previous;
+            // Judged before it is written: a rejected value leaves the
+            // style untouched to the byte, which the support probe reads.
+            if (values.size() != 1)
+                return;
+            std::optional<LengthPercent> const length = parse_length_percent(*values[0], context, !maximum);
+            if (!length || (!length->is_auto() && length->kind != LengthPercent::Kind::Calc && length->value < 0))
+                return;
+            target = *length;
             return;
         }
         if (name == "margin") {

@@ -636,6 +636,8 @@ void test_css_supports()
     CHECK(page->boolean("CSS.supports('font-size', '12px') && CSS.supports('font-size', 'larger') && CSS.supports('font-size', '150%') && CSS.supports('font-size', 'inherit')"));
     CHECK(!page->boolean("CSS.supports('font-size', 'red') || CSS.supports('font-size', '-3px')"));
     CHECK(page->boolean("CSS.supports('all', 'initial') && CSS.supports('all', 'revert-layer') && !CSS.supports('all', 'red')"));
+    // A size is never negative, whatever the probe's copy of the style holds.
+    CHECK(page->boolean("!CSS.supports('min-height', '-10%') && !CSS.supports('min-height', '-0.5em') && !CSS.supports('width', '-1px') && CSS.supports('max-width', '5px')"));
     CHECK(page->boolean("CSS.supports('writing-mode', 'horizontal-tb') && CSS.supports('-webkit-box-orient', 'horizontal') && CSS.supports('line-clamp', 'none')"));
     // A value the property does not take changes nothing (CSSOM §6.7.3);
     // a custom property keeps its name's case.
