@@ -208,6 +208,12 @@ add_library(sashfold_core STATIC
   src/media/StreamBuffer.cpp
   src/media/VideoPipeline.cpp
   src/media/Vp9.cpp
+  src/media/Vp9Data.cpp
+  src/media/Vp9Software.cpp
+  src/media/Vp9SoftwareLoopFilter.cpp
+  src/media/Vp9SoftwareRecon.cpp
+  src/media/Vp9SoftwareTile.cpp
+  src/media/Vp9Transforms.cpp
   src/media/Wav.cpp
   src/media/WebM.cpp
   src/media/DecodeAudio.cpp

@@ -145,7 +145,7 @@ std::optional<Vp9FrameHeader> Vp9HeaderReader::read(std::span<std::uint8_t const
         header.frame_to_show = in.bits(3);
         header.show_frame = true;
         header.uncompressed_header_size = static_cast<int>((in.bit_position() + 7) / 8);
-        if (in.overrun() || !m_seen_key_frame)
+        if (in.overrun() || !m_slot_filled[static_cast<std::size_t>(header.frame_to_show)])
             return std::nullopt;
         std::tie(header.width, header.height) = m_slot_sizes[static_cast<std::size_t>(header.frame_to_show)];
         return header;
@@ -198,10 +198,7 @@ std::optional<Vp9FrameHeader> Vp9HeaderReader::read(std::span<std::uint8_t const
         frame_size();
         render_size();
         header.refresh_frame_flags = 0xFF;
-        m_seen_key_frame = true;
     } else {
-        if (!m_seen_key_frame)
-            return std::nullopt;
         header.intra_only = header.show_frame ? false : in.bit() != 0;
         header.reset_frame_context = header.error_resilient ? 0 : in.bits(2);
         if (header.intra_only) {
@@ -223,7 +220,16 @@ std::optional<Vp9FrameHeader> Vp9HeaderReader::read(std::span<std::uint8_t const
             for (std::size_t i = 0; i < 3; ++i) {
                 header.ref_frame_idx[i] = in.bits(3);
                 header.ref_sign_bias[i + 1] = in.bit();
+                // A reference no frame has filled: the stream did not
+                // begin where decoding can.
+                if (!m_slot_filled[static_cast<std::size_t>(header.ref_frame_idx[i])])
+                    return std::nullopt;
             }
+            header.bit_depth = m_colour.bit_depth;
+            header.color_space = m_colour.color_space;
+            header.color_range = m_colour.color_range;
+            header.subsampling_x = m_colour.subsampling_x;
+            header.subsampling_y = m_colour.subsampling_y;
             // The size of a reference, or one of its own.
             bool found = false;
             for (int const slot : header.ref_frame_idx) {
@@ -359,11 +365,16 @@ std::optional<Vp9FrameHeader> Vp9HeaderReader::read(std::span<std::uint8_t const
         || static_cast<std::size_t>(header.uncompressed_header_size + header.compressed_header_size) > frame.size())
         return std::nullopt;
 
-    // The slots this frame fills now hold its size.
+    // The slots this frame fills now hold its size; an intra frame's colour
+    // configuration holds for the frames after it.
     for (std::size_t slot = 0; slot < 8; ++slot) {
-        if (header.refresh_frame_flags & (1u << slot))
+        if (header.refresh_frame_flags & (1u << slot)) {
             m_slot_sizes[slot] = { header.width, header.height };
+            m_slot_filled[slot] = true;
+        }
     }
+    if (header.intra())
+        m_colour = { header.bit_depth, header.color_space, header.color_range, header.subsampling_x, header.subsampling_y };
     return header;
 }
 

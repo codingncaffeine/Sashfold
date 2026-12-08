@@ -851,6 +851,18 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/h264-conformance)
   set_tests_properties(h264_conformance_playback PROPERTIES TIMEOUT 900)
 endif()
 
+# The WebM project's VP9 test vectors through the software decoder, against
+# the MD5 of every frame they show, from the checkout
+# tools/vp9-conformance-fetch.sh makes at vp9-conformance/ (a fresh clone
+# has none: fetch it to run this one).
+add_executable(vp9_conformance vp9_conformance.cpp)
+target_link_libraries(vp9_conformance PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+if(EXISTS ${CMAKE_SOURCE_DIR}/vp9-conformance)
+  add_test(NAME vp9_conformance
+    COMMAND vp9_conformance ${CMAKE_SOURCE_DIR}/vp9-conformance ${CMAKE_CURRENT_SOURCE_DIR}/vp9-conformance/streams.txt)
+  set_tests_properties(vp9_conformance PROPERTIES TIMEOUT 600)
+endif()
+
 # ISO/IEC 14496-26's HE-AAC (SBR) conformance streams against their
 # reference outputs, every one at 100 dB or better, from sbr-conformance/
 # (ISO's files, never in the repository: tools/sbr-conformance.sh fetches

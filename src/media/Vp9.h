@@ -108,9 +108,18 @@ public:
 
 private:
     std::array<std::pair<int, int>, 8> m_slot_sizes {};
+    std::array<bool, 8> m_slot_filled {};
     Vp9LoopFilter m_loop_filter;
     Vp9Segmentation m_segmentation;
-    bool m_seen_key_frame = false;
+    // The last intra frame's colour configuration, which the inter frames
+    // after it share.
+    struct Colour {
+        int bit_depth = 8;
+        int color_space = 0;
+        bool color_range = false;
+        bool subsampling_x = true;
+        bool subsampling_y = true;
+    } m_colour;
 };
 
 // The quantizer's step for a coefficient at the given index (0-255), DC or
