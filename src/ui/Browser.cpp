@@ -1054,6 +1054,17 @@ struct Browser::Impl {
     std::deque<std::pair<std::uint64_t, int>> wheels_sent;
     std::uint64_t wheels_numbered = 0;
     std::shared_ptr<ScrollPicture const> shown_scroll;
+    // A wheel step glides there, as every browser scrolls a wheel's notch:
+    // from where the page was shown to where the steps take it, easing out
+    // over smooth_scroll_ms, a step that comes meanwhile starting again
+    // from where the glide had got to.
+    struct SmoothScroll {
+        double from = 0;
+        double to = 0;
+        double started_ms = 0;
+        bool running = false;
+    } smooth;
+    static constexpr double smooth_scroll_ms = 150;
     // This shell is an engine's: the page of one tab of `engine_shell`.
     Engine* engine_self = nullptr;
     // An engine's page: whether its tab is the one in front in the shell it
@@ -4701,12 +4712,57 @@ struct Browser::Impl {
     // thread gets to it.
     std::uint64_t note_wheel(int delta)
     {
+        double const now = script_now();
+        std::optional<double> const shown_at = smooth.running ? std::optional<double>(glide_at(now)) : std::nullopt;
+        std::optional<int> const before = wheel_target();
         std::uint64_t const step = ++wheels_numbered;
         if (wheels_sent.size() >= 4096)
             wheels_sent.pop_front();
         wheels_sent.emplace_back(step, delta);
+        if (std::optional<int> const after = wheel_target()) {
+            double const from = shown_at ? *shown_at : static_cast<double>(before.value_or(*after));
+            smooth = SmoothScroll { from, static_cast<double>(*after), now, from != static_cast<double>(*after) };
+        }
+        static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+        if (traced)
+            std::cerr << "wheel: " + trace_stamp() + "step " + std::to_string(step) + " by " + std::to_string(delta)
+                    + (shown_scroll ? " picture at " + std::to_string(shown_scroll->scroll_y) + " took " + std::to_string(shown_scroll->wheels_applied)
+                                    : std::string(" no picture to scroll"))
+                    + (smooth.running ? " gliding " + std::to_string(static_cast<int>(smooth.from)) + " to " + std::to_string(static_cast<int>(smooth.to)) : std::string()) + "\n";
         content_dirty = true;
         return step;
+    }
+
+    // Where the wheel steps sent take the page in front: where its picture
+    // stood, moved by the steps it had not taken, within how far it goes.
+    std::optional<int> wheel_target() const
+    {
+        if (!shown_scroll || !shown_scroll->page)
+            return std::nullopt;
+        long long moved = 0;
+        for (auto const& [step, delta] : wheels_sent) {
+            if (step > shown_scroll->wheels_applied)
+                moved += delta;
+        }
+        return static_cast<int>(std::clamp<long long>(shown_scroll->scroll_y + moved, 0, shown_scroll->max_scroll));
+    }
+
+    double glide_at(double now) const
+    {
+        double const t = std::clamp((now - smooth.started_ms) / smooth_scroll_ms, 0.0, 1.0);
+        double const eased = 1 - (1 - t) * (1 - t) * (1 - t);
+        return smooth.from + (smooth.to - smooth.from) * eased;
+    }
+
+    // The glide's next frame, while it runs.
+    bool advance_glide()
+    {
+        if (!smooth.running)
+            return false;
+        content_dirty = true;
+        if (script_now() - smooth.started_ms >= smooth_scroll_ms)
+            smooth.running = false;
+        return true;
     }
 
     // Where the window shows the page in front while the page has not yet
@@ -4715,15 +4771,15 @@ struct Browser::Impl {
     // the page's own picture stands.
     std::optional<int> scrolled_to() const
     {
-        if (!shown_scroll || !shown_scroll->page || wheels_sent.empty() || (shown_patches && !shown_patches->empty()))
+        if (!shown_scroll || !shown_scroll->page || (shown_patches && !shown_patches->empty()))
             return std::nullopt;
-        long long moved = 0;
-        for (auto const& [step, delta] : wheels_sent) {
-            if (step > shown_scroll->wheels_applied)
-                moved += delta;
-        }
-        int const at = static_cast<int>(std::clamp<long long>(shown_scroll->scroll_y + moved, 0, shown_scroll->max_scroll));
-        if (at == shown_scroll->scroll_y)
+        double const now = script_now();
+        std::optional<int> at;
+        if (smooth.running && now - smooth.started_ms < smooth_scroll_ms)
+            at = static_cast<int>(std::lround(glide_at(now)));
+        else if (!wheels_sent.empty())
+            at = wheel_target();
+        if (!at || *at == shown_scroll->scroll_y)
             return std::nullopt;
         return at;
     }
@@ -9186,12 +9242,15 @@ struct Browser::Impl {
     {
         bool const theme_ran = advance_theme_pictures();
         bool const caret_ran = advance_caret();
-        return theme_ran || caret_ran;
+        bool const glided = advance_glide();
+        return theme_ran || caret_ran || glided;
     }
 
     std::optional<double> next_clockwork_ms()
     {
         std::optional<double> due = next_theme_frame_ms();
+        if (smooth.running)
+            due = due ? std::min(*due, 8.0) : 8.0; // the glide's frames
         if (std::optional<double> const flip = next_caret_flip_ms(); flip && (!due || *flip < *due))
             due = flip;
         return due;
