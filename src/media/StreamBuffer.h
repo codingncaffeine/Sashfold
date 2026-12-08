@@ -12,6 +12,7 @@
 #include "media/Flac.h"
 #include "media/Mp3.h"
 #include "media/Mp4.h"
+#include "media/Ogg.h"
 #include "media/WebM.h"
 
 #include <algorithm>
@@ -127,7 +128,8 @@ public:
         WebM,
         Mp4,
         MpegAudio,
-        Flac };
+        Flac,
+        Ogg };
     Container container() const { return m_container; }
     // What the bytes will be, from the type the page named; without it the
     // first bytes say.
@@ -167,6 +169,7 @@ private:
     Mp4Parser m_mp4;
     MpegAudioParser m_mpeg;
     FlacParser m_flac;
+    OggParser m_ogg;
     std::uint64_t m_inits_seen = 0;
     std::vector<InitData> m_init_data;
     std::optional<double> m_duration_seconds;

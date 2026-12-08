@@ -521,6 +521,29 @@ int type_support(std::string_view type, bool codecs_required = false)
     bool const mpeg_audio = essence == "audio/mpeg" || essence == "audio/mp3" || essence == "audio/x-mp3" || essence == "audio/mpeg3";
     bool const adts = essence == "audio/aac" || essence == "audio/aacp" || essence == "audio/x-aac";
     bool const flac = essence == "audio/flac" || essence == "audio/x-flac";
+    // Ogg: its sound (Vorbis, Opus, FLAC); no Ogg video (Theora, which
+    // Chrome has dropped too). Not to a source buffer, which takes no Ogg.
+    bool const ogg = essence == "audio/ogg" || essence == "application/ogg";
+    if (ogg) {
+        if (codecs_required)
+            return 0;
+        if (semicolon == std::string_view::npos)
+            return 2;
+        std::string_view parameter = trimmed(rest.substr(semicolon + 1));
+        if (!parameter.starts_with("codecs="))
+            return 0;
+        std::string_view list = parameter.substr(7);
+        if (list.size() >= 2 && list.front() == '"' && list.back() == '"')
+            list = list.substr(1, list.size() - 2);
+        while (!list.empty()) {
+            std::size_t const comma = list.find(',');
+            std::string_view const codec = trimmed(list.substr(0, comma));
+            list = comma == std::string_view::npos ? std::string_view {} : list.substr(comma + 1);
+            if (codec != "vorbis" && codec != "opus" && codec != "flac")
+                return 0;
+        }
+        return 2;
+    }
     if (mpeg_audio || adts || flac) {
         if (codecs_required)
             return 0;
@@ -602,7 +625,7 @@ int type_support(std::string_view type, bool codecs_required = false)
             // MP3 in MP4: its object type (0x6B, or 0x69 for the lower
             // rates) or its name.
             bool const mp3 = mp4 && (codec == "mp4a.6b" || codec == "mp4a.69" || codec == "mp3");
-            bool const ours = codec == "opus" || h264 || aac || vp9 || mp3 || (mp4 && codec == "flac");
+            bool const ours = codec == "opus" || h264 || aac || vp9 || mp3 || (mp4 && codec == "flac") || (!mp4 && codec == "vorbis");
             if (!ours)
                 return 0;
         }

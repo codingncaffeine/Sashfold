@@ -200,6 +200,7 @@ add_library(sashfold_core STATIC
   src/layout/TableWidths.cpp
   src/media/Celt.cpp
   src/media/Opus.cpp
+  src/media/Vorbis.cpp
   src/media/RangeDecoder.cpp
   src/media/StreamBuffer.cpp
   src/media/VideoPipeline.cpp
@@ -207,8 +208,10 @@ add_library(sashfold_core STATIC
   src/media/Wav.cpp
   src/media/WebM.cpp
   src/media/Flac.cpp
+  src/media/Mdct.cpp
   src/media/Mp3.cpp
   src/media/Mp4.cpp
+  src/media/Ogg.cpp
   src/media/Cenc.cpp
   src/media/ClearKey.cpp
   src/media/H264.cpp
@@ -225,6 +228,7 @@ add_library(sashfold_core STATIC
   src/media/Resampler.cpp
   src/media/AacData.cpp
   src/media/Mp3Data.cpp
+  src/media/VorbisData.cpp
   src/media/Yuv.cpp
   src/net/Cache.cpp
   src/net/Connections.cpp
@@ -623,6 +627,7 @@ if(SASHFOLD_FUZZ)
   sashfold_fuzzer(webm)
   sashfold_fuzzer(flac)
   sashfold_fuzzer(mp3)
+  sashfold_fuzzer(ogg)
   sashfold_fuzzer(mp4)
   sashfold_fuzzer(h264)
 endif()

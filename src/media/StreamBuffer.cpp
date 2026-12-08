@@ -175,6 +175,8 @@ StreamBuffer::Appended StreamBuffer::append(std::span<std::uint8_t const> bytes)
             m_container = Container::Mp4;
         else if (FlacParser::sniff(m_sniff))
             m_container = Container::Flac;
+        else if (OggParser::sniff(m_sniff))
+            m_container = Container::Ogg;
         else if (MpegAudioParser::sniff(m_sniff))
             m_container = Container::MpegAudio;
         else {
@@ -183,7 +185,21 @@ StreamBuffer::Appended StreamBuffer::append(std::span<std::uint8_t const> bytes)
         }
         bytes = m_sniff;
     }
-    if (m_container == Container::MpegAudio || m_container == Container::Flac) {
+    if (m_container == Container::Ogg) {
+        result.ok = m_ogg.append(bytes);
+        if (m_ogg.has_init() && m_inits_seen == 0) {
+            m_inits_seen = 1;
+            result.ok = take_init({ m_ogg.track() }, m_ogg.duration_seconds()) && result.ok;
+            result.init_segment = result.ok;
+        }
+        if (m_inits_seen > 0 && !m_tracks.empty()) {
+            for (WebmFrame& frame : m_ogg.take_frames()) {
+                std::int64_t const decode_time = frame.time_ns;
+                file(m_tracks.front(), std::move(frame), decode_time);
+                result.frames = true;
+            }
+        }
+    } else if (m_container == Container::MpegAudio || m_container == Container::Flac) {
         // One track, described by the first frame (MP3, ADTS) or by the
         // stream's STREAMINFO (FLAC); every frame stands alone but for MP3's
         // bit reservoir, which a decoder rebuilds within a frame or two of
@@ -272,6 +288,8 @@ bool StreamBuffer::parsing_media_segment() const
         return !m_mpeg.at_boundary();
     if (m_container == Container::Flac)
         return !m_flac.at_boundary();
+    if (m_container == Container::Ogg)
+        return !m_ogg.at_boundary();
     return false;
 }
 
@@ -387,6 +405,8 @@ std::optional<double> StreamBuffer::duration_for_size(std::uint64_t total_bytes)
 {
     if (m_container == Container::MpegAudio)
         return m_mpeg.duration_for_size(total_bytes);
+    if (m_container == Container::Ogg)
+        return m_ogg.duration_for_size(total_bytes);
     return std::nullopt;
 }
 
@@ -396,6 +416,7 @@ void StreamBuffer::reset_parser()
     m_mp4.reset();
     m_mpeg.reset();
     m_flac.reset();
+    m_ogg.reset();
     m_sniff.clear();
     for (Track& track : m_tracks) {
         track.need_key_frame = true;

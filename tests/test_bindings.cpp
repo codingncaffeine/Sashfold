@@ -6795,8 +6795,9 @@ void test_an_mp3_file_plays()
     CHECK(ratio > 0.9 && ratio < 1.1);
 
     CHECK_EQ(page->string(R"JS(['audio/mpeg', 'audio/mp3', 'audio/mpeg; codecs="mp3"', 'audio/mpeg; codecs="opus"', 'audio/mp4; codecs="mp4a.6B"',
-        'audio/mp4; codecs="mp4a.69"', 'audio/aac', 'audio/aac; codecs="mp4a.40.2"', 'audio/aac; codecs="mp3"', 'audio/flac', 'audio/x-flac', 'audio/mp4; codecs="flac"'].map(function (t) { return a.canPlayType(t); }).join('|'))JS"),
-        "probably|probably|probably||probably|probably|probably|probably||probably|probably|probably");
+        'audio/mp4; codecs="mp4a.69"', 'audio/aac', 'audio/aac; codecs="mp4a.40.2"', 'audio/aac; codecs="mp3"', 'audio/flac', 'audio/x-flac', 'audio/mp4; codecs="flac"', 'audio/ogg', 'audio/ogg; codecs="vorbis"',
+        'audio/ogg; codecs="opus"', 'audio/ogg; codecs=flac', 'audio/ogg; codecs="theora"', 'video/ogg', 'audio/webm; codecs="vorbis"'].map(function (t) { return a.canPlayType(t); }).join('|'))JS"),
+        "probably|probably|probably||probably|probably|probably|probably||probably|probably|probably|probably|probably|probably|probably|||probably");
     // Not to a source buffer (its byte stream makes the timestamps itself).
     CHECK(!page->boolean("MediaSource.isTypeSupported('audio/mpeg')"));
     CHECK_EQ(page->realm->stats().uncaught_errors, 0);

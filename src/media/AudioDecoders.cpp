@@ -2,6 +2,7 @@
 
 #include "media/Aac.h"
 #include "media/Flac.h"
+#include "media/Vorbis.h"
 #include "media/Mp3.h"
 #include "media/Opus.h"
 #include "media/Resampler.h"
@@ -254,11 +255,52 @@ private:
     std::vector<float> m_stereo;
 };
 
+// Vorbis: set up from its three headers (Matroska's Xiph lacing), each
+// packet's samples mixed to two channels and brought to the speakers' rate.
+// The first packet after a start or a seek gives none: it is the window
+// the next overlaps.
+class VorbisAudioDecoder final : public AudioDecoder {
+public:
+    VorbisAudioDecoder(VorbisDecoder decoder)
+        : m_decoder(std::move(decoder))
+        , m_resampler(output_channels, m_decoder.sample_rate(), output_rate)
+    {
+    }
+    int native_rate() const override { return m_decoder.sample_rate(); }
+    Result decode(std::span<std::uint8_t const> packet, std::vector<float>& out) override
+    {
+        m_frame.clear();
+        VorbisDecoder::Result const r = m_decoder.decode(packet, m_frame);
+        Result result;
+        result.ok = r.ok;
+        // Timed by half its block when it gave nothing (the first), so the
+        // reader moves past it.
+        result.input_frames = static_cast<std::size_t>(r.frames > 0 ? r.frames : std::max(r.block / 2, m_decoder.short_block() / 2));
+        if (r.frames > 0) {
+            vorbis_to_wave_order(m_frame.data(), m_decoder.channels(), static_cast<std::size_t>(r.frames));
+            mix_to_stereo(m_frame.data(), m_decoder.channels(), static_cast<std::size_t>(r.frames), m_stereo);
+            m_resampler.resample(m_stereo, out);
+        }
+        return result;
+    }
+    void reset() override
+    {
+        m_decoder.reset();
+        m_resampler.reset();
+    }
+
+private:
+    VorbisDecoder m_decoder;
+    Resampler m_resampler;
+    std::vector<float> m_frame;
+    std::vector<float> m_stereo;
+};
+
 } // namespace
 
 bool audio_codec_supported(std::string const& codec_id)
 {
-    return codec_id == "A_OPUS" || codec_id == "A_AAC" || codec_id == "A_MPEG/L3" || codec_id == "A_FLAC";
+    return codec_id == "A_OPUS" || codec_id == "A_AAC" || codec_id == "A_MPEG/L3" || codec_id == "A_FLAC" || codec_id == "A_VORBIS";
 }
 
 std::unique_ptr<AudioDecoder> open_audio_decoder(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error)
@@ -272,6 +314,18 @@ std::unique_ptr<AudioDecoder> open_audio_decoder(std::string const& codec_id, st
             return nullptr;
         }
         return std::make_unique<AacAudioDecoder>(*config);
+    }
+    if (codec_id == "A_VORBIS") {
+        std::optional<std::vector<std::vector<std::uint8_t>>> const headers = split_xiph_laced(codec_private);
+        VorbisDecoder decoder;
+        bool ok = headers && headers->size() == 3;
+        for (std::size_t i = 0; ok && i < 3; ++i)
+            ok = decoder.header((*headers)[i]);
+        if (!ok || !decoder.ready()) {
+            error = "the Vorbis headers are not ones this decoder reads";
+            return nullptr;
+        }
+        return std::make_unique<VorbisAudioDecoder>(std::move(decoder));
     }
     if (codec_id == "A_FLAC") {
         std::optional<FlacStreamInfo> const info = parse_flac_config(codec_private);
