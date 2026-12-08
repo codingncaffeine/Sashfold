@@ -72,4 +72,20 @@ void release_zeroed(void* block, std::size_t)
         VirtualFree(block, 0, MEM_RELEASE);
 }
 
+void* reserve_address_space(std::size_t bytes)
+{
+    return VirtualAlloc(nullptr, bytes, MEM_RESERVE, PAGE_NOACCESS);
+}
+
+bool commit_pages(void* at, std::size_t bytes)
+{
+    return bytes == 0 || VirtualAlloc(at, bytes, MEM_COMMIT, PAGE_READWRITE) != nullptr;
+}
+
+void release_address_space(void* block, std::size_t)
+{
+    if (block != nullptr)
+        VirtualFree(block, 0, MEM_RELEASE);
+}
+
 }

@@ -34,3 +34,4 @@ reftest-actual/
 blocklists/filters/*.txt
 blocklists/nefarious/*.txt
 __pycache__/
+/wasm-testsuite/

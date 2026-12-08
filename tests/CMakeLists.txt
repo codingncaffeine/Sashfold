@@ -882,3 +882,18 @@ get_property(sashfold_all_tests DIRECTORY PROPERTY TESTS)
 foreach(sashfold_one_test IN LISTS sashfold_all_tests)
   set_property(TEST ${sashfold_one_test} APPEND PROPERTY ENVIRONMENT "PULSE_SERVER=unix:/nonexistent/sashfold-tests")
 endforeach()
+
+# The WebAssembly specification's test suite: the scripts' text format read
+# by a parser of our own (tests/wasm/, a test tool only), run on the engine,
+# scored against the checkout tools/wasm-testsuite-fetch.sh makes.
+add_library(sashfold_wast STATIC wasm/Wast.cpp wasm/WastLexer.cpp wasm/WastModule.cpp wasm/WastOps.cpp)
+target_link_libraries(sashfold_wast PRIVATE sashfold_warnings)
+add_executable(wasm_spec wasm_spec.cpp)
+target_link_libraries(wasm_spec PRIVATE sashfold_core sashfold_wast sashfold_warnings sashfold_test_support)
+if(EXISTS ${CMAKE_SOURCE_DIR}/wasm-testsuite/i32.wast)
+  add_test(NAME wasm_spec
+    COMMAND wasm_spec ${CMAKE_SOURCE_DIR}/wasm-testsuite
+      ${CMAKE_CURRENT_SOURCE_DIR}/wasm-spec/files.txt
+      ${CMAKE_CURRENT_SOURCE_DIR}/wasm-spec/passing.txt)
+  set_tests_properties(wasm_spec PROPERTIES TIMEOUT 900)
+endif()

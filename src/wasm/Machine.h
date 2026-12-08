@@ -1,0 +1,140 @@
+#pragma once
+
+// The machine that runs compiled WebAssembly code (Code.h): one per thread
+// that runs wasm, holding the operand stack and the call frames of every
+// wasm activation on that thread (a wasm call that calls into JavaScript
+// that calls wasm again stacks on the same machine). It is a root of the
+// JS heap: every reference on its stack is traced through the stack maps
+// validation recorded.
+//
+// Calls are not recursive in C++: a wasm call pushes a frame and the loop
+// carries on, so a tail call replaces its frame and deep recursion ends in
+// the "call stack exhausted" trap at the machine's limit, never in a C++
+// stack overflow.
+
+#include "wasm/Runtime.h"
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace sashfold::wasm {
+
+enum class Trap : std::uint8_t {
+    None,
+    Unreachable,
+    DivideByZero,
+    IntegerOverflow,
+    InvalidConversion,
+    MemoryOutOfBounds,
+    TableOutOfBounds,
+    UndefinedElement,
+    UninitializedElement,
+    IndirectCallMismatch,
+    NullFunction,
+    NullStruct,
+    NullArray,
+    NullI31,
+    NullReference,
+    CastFailure,
+    ArrayOutOfBounds,
+    ArrayTooLarge,
+    StackExhausted,
+    UnalignedAtomic,
+    ExpectedSharedMemory,
+    OutOfMemory,
+    Host, // a host function's failure that is not an exception (its message is the machine's)
+};
+
+// The specification's own words for each trap (its reference interpreter's).
+char const* trap_message(Trap);
+
+class Machine final : public js::RootProvider {
+public:
+    explicit Machine(js::Heap&);
+    ~Machine() override;
+    Machine(Machine const&) = delete;
+    Machine& operator=(Machine const&) = delete;
+
+    js::Heap& heap() { return m_heap; }
+
+    enum class Outcome : std::uint8_t { Ok, Trap, Exception };
+
+    // Invokes a function (§4.5.5): `args` and `results` as slots (a v128
+    // takes two). On Trap, trap() says which; on Exception, exception()
+    // holds it (a wasm exception, or a JS one carried in one).
+    Outcome call(FunctionInstance& function, std::span<std::uint64_t const> args, std::span<std::uint64_t> results);
+
+    // Evaluates a constant expression for an instance under construction.
+    Outcome evaluate(Instance& instance, ConstExpr const& expr, std::uint64_t out[2]);
+
+    Trap trap() const { return m_trap; }
+    std::string const& trap_detail() const { return m_trap_detail; }
+    ExceptionInstance* exception() const { return m_exception; }
+    void clear_failure()
+    {
+        m_trap = Trap::None;
+        m_trap_detail.clear();
+        m_exception = nullptr;
+    }
+
+    // For host functions: fail the call with a trap or throw an exception.
+    void set_trap(Trap trap, std::string detail = {})
+    {
+        m_trap = trap;
+        m_trap_detail = std::move(detail);
+    }
+    void set_exception(ExceptionInstance* exception) { m_exception = exception; }
+
+    // The deepest the machine's calls may go, in frames, before "call
+    // stack exhausted" (V8's own limit is about this on a 1 MB stack).
+    static constexpr std::size_t max_frames = 60000;
+
+    void trace_roots(js::Tracer&) override;
+
+    // Instantiation's helpers that the machine also uses.
+    static bool memory_init(MemoryInstance&, Module const&, DataSegment const&, std::uint64_t dst, std::uint64_t src, std::uint64_t n);
+
+private:
+    struct Frame {
+        Code const* code = nullptr;
+        Instance* instance = nullptr;
+        std::uint64_t* fp = nullptr;
+        std::uint32_t pc = 0; // the word offset of the call (or the GC point) it stands at
+    };
+
+    Outcome run(std::size_t entry_depth);
+    // Enters a module's function whose arguments are the top of the stack
+    // at `args`; false (a trap set) when the stack is exhausted.
+    bool enter(FunctionInstance& function, std::uint64_t* args);
+    bool call_host(FunctionInstance& function, std::uint64_t* args);
+    // Unwinds to the innermost handler for the pending exception among the
+    // frames above `entry_depth`: true when one caught it (the frame and pc
+    // to go on at are set), false when it leaves this activation.
+    bool unwind(std::size_t entry_depth, std::uint32_t const*& pc, std::uint64_t*& sp);
+    bool throw_exception(TagInstance* tag, std::uint64_t* payload);
+    bool trap_with(Trap trap)
+    {
+        m_trap = trap;
+        return false;
+    }
+
+    js::Heap& m_heap;
+    std::uint64_t* m_stack = nullptr;
+    std::uint64_t* m_stack_end = nullptr;
+    std::size_t m_stack_bytes = 0;
+    std::vector<Frame> m_frames;
+    Trap m_trap = Trap::None;
+    std::string m_trap_detail;
+    ExceptionInstance* m_exception = nullptr;
+    // The top of the stack when control left the loop for a host call or a
+    // nested activation: a nested call's arguments go above it.
+    std::uint64_t* m_sp = nullptr;
+    friend struct Exec;
+};
+
+// A JS-API hook told after a memory grows (it detaches the old ArrayBuffer).
+extern void (*memory_grew_hook)(MemoryInstance&);
+
+} // namespace sashfold::wasm

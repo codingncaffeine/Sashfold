@@ -27,6 +27,14 @@ std::uint64_t physical_memory_bytes();
 void* reserve_zeroed(std::size_t bytes);
 void release_zeroed(void* block, std::size_t bytes);
 
+// Address space without memory behind it, for a WebAssembly memory that
+// may grow to `bytes` without moving: none of it may be touched until
+// committed. commit_pages makes [at, at + bytes) readable, writable and
+// zeroed (whole pages; `at` page-aligned). Null / false when the OS refuses.
+void* reserve_address_space(std::size_t bytes);
+bool commit_pages(void* at, std::size_t bytes);
+void release_address_space(void* block, std::size_t bytes);
+
 // The ceiling on one page's script heap: a quarter of the machine's memory,
 // no less than 512 MB and no more than 4 GB — the rule the engine under
 // Chrome gives a page its heap by. With the machine's memory unknown, 4 GB

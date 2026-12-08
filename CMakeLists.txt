@@ -367,6 +367,12 @@ add_library(sashfold_core STATIC
   src/ui/ThemeImport.cpp
   src/ui/UpdateCheck.cpp
   src/ui/UpdatePackage.cpp
+  src/wasm/Decoder.cpp
+  src/wasm/Instantiate.cpp
+  src/wasm/Machine.cpp
+  src/wasm/Simd.cpp
+  src/wasm/Types.cpp
+  src/wasm/Validator.cpp
   src/html/DocumentBase.cpp
   src/html/Encoding.cpp
   src/html/InputStream.cpp

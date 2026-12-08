@@ -133,4 +133,21 @@ void release_zeroed(void* block, std::size_t bytes)
         munmap(block, bytes);
 }
 
+void* reserve_address_space(std::size_t bytes)
+{
+    void* const block = mmap(nullptr, bytes, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return block == reinterpret_cast<void*>(static_cast<std::intptr_t>(-1)) ? nullptr : block;
+}
+
+bool commit_pages(void* at, std::size_t bytes)
+{
+    return bytes == 0 || mprotect(at, bytes, PROT_READ | PROT_WRITE) == 0;
+}
+
+void release_address_space(void* block, std::size_t bytes)
+{
+    if (block != nullptr)
+        munmap(block, bytes);
+}
+
 }
