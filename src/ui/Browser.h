@@ -443,6 +443,8 @@ struct Profile {
     // itself: the page above and below its part of the window, and the
     // fixed boxes apart.
     double scroll_paint_ms = 0;
+    // How many of those pictures took the rows they share from the one before.
+    std::uint64_t scroll_strip_paints = 0;
     double last_paint_ms = 0; // the most recent frame alone
 };
 

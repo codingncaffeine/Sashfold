@@ -1448,6 +1448,7 @@ ui::Profile profile_since(ui::Profile const& now, ui::Profile const& base)
     d.frames_ms -= base.frames_ms;
     d.paint_ms -= base.paint_ms;
     d.scroll_paint_ms -= base.scroll_paint_ms;
+    d.scroll_strip_paints -= base.scroll_strip_paints;
     return d;
 }
 
@@ -2897,7 +2898,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                           << " in " << spent.restyle_ms << " ms, layouts " << spent.relayouts << " (" << spent.layouts_kept << " kept) in " << spent.relayout_ms
                           << " ms, frames' documents " << spent.frames_ms << " ms, sheets " << spent.sheets_ms
                           << " ms (fonts " << spent.fonts_ms << " ms, compile " << spent.style_compile_ms
-                          << " ms), pictures " << spent.images_ms << " ms, paint " << spent.paint_ms << " ms (" << spent.scroll_paint_ms << " apart), present "
+                          << " ms), pictures " << spent.images_ms << " ms, paint " << spent.paint_ms << " ms (" << spent.scroll_paint_ms << " apart, " << spent.scroll_strip_paints << " from strips), present "
                           << presented << " ms]\n";
             }
         }

@@ -2603,6 +2603,7 @@ struct Browser::Impl {
         sum.frames_ms += page.frames_ms;
         sum.paint_ms += page.paint_ms;
         sum.scroll_paint_ms += page.scroll_paint_ms;
+        sum.scroll_strip_paints += page.scroll_strip_paints;
     }
 
     // What the shell and its tabs' pages have done between them.
@@ -17176,7 +17177,45 @@ struct Browser::Impl {
             int const above = scrolls_apart ? std::clamp(tab->scroll_y, 0, 2 * c.content.height) : 0;
             int const below = scrolls_apart ? std::clamp(reach - tab->scroll_y, 0, 4 * c.content.height) : 0;
             std::optional<Bitmap> tall;
-            if (scrolls_apart) {
+            // Gone a screen from where the kept one was painted, with the
+            // boxes where they were and within its second: what the two
+            // pictures share is taken from the kept one, and only the view
+            // and the rows it does not hold are painted (as an engine's
+            // tiles that scroll into reach are the only ones rastered). It
+            // keeps the kept one's time, so no row is older than a second.
+            bool const strips_only = scrolls_apart && painted_scroll && painted_scroll_layouts == profile.relayouts
+                && painted_scroll_width == c.content.width && now_ms - painted_scroll_at < 1000
+                && painted_scroll->page && painted_scroll->page->width() == c.content.width;
+            if (scrolls_apart && strips_only) {
+                Stopwatch const painting_apart(profile.scroll_paint_ms);
+                int const rows = c.content.height + above + below;
+                int const origin = tab->scroll_y - above;
+                Bitmap const& kept = *painted_scroll->page;
+                int const kept_top = painted_scroll->origin_y - origin; // the kept rows, in the new picture's
+                int const kept_bottom = kept_top + kept.height();
+                tall.emplace(c.content.width, rows, t.content_background);
+                tall->blit(kept, 0, kept_top);
+                auto const paint_rows = [&](int from, int to) {
+                    from = std::max(from, 0);
+                    to = std::min(to, rows);
+                    if (to <= from)
+                        return;
+                    Bitmap strip(c.content.width, to - from, t.content_background);
+                    paint::paint_page(strip, tab->layout, 0, -static_cast<float>(origin + from), &tab->backgrounds, &tab->scrolls,
+                        nullptr, &tab->shown_apart, paint::FixedBoxes::Without);
+                    tall->blit(strip, 0, from);
+                };
+                if (kept_bottom <= 0 || kept_top >= rows) {
+                    paint_rows(0, rows);
+                } else {
+                    paint_rows(0, kept_top);
+                    paint_rows(kept_bottom, rows);
+                }
+                // The view is the page as it is now; it goes into the tall
+                // picture below, with what is drawn over it.
+                paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds, &tab->scrolls,
+                    &active_tab()->painted_pictures, &tab->shown_apart, paint::FixedBoxes::Without);
+            } else if (scrolls_apart) {
                 Stopwatch const painting_apart(profile.scroll_paint_ms);
                 tall.emplace(c.content.width, c.content.height + above + below, t.content_background);
                 paint::paint_page(*tall, tab->layout, 0, -static_cast<float>(tab->scroll_y - above),
@@ -17371,8 +17410,11 @@ struct Browser::Impl {
                 painted_scroll = std::move(scrolled);
                 painted_scroll_layouts = profile.relayouts;
                 painted_scroll_width = c.content.width;
-                painted_scroll_at = now_ms;
                 painted_scroll_around = tab->scroll_y;
+                if (!strips_only)
+                    painted_scroll_at = now_ms;
+                else
+                    ++profile.scroll_strip_paints;
             } else if (engine_self != nullptr && active_tab() == tab && painted_scroll && fixed_kind != paint::FixedApart::Tangled) {
                 auto kept = std::make_shared<ScrollPicture>(*painted_scroll);
                 kept->scroll_y = tab->scroll_y;
