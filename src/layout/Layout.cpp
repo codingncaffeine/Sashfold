@@ -1132,6 +1132,36 @@ struct CensusTimer {
     CensusTimer& operator=(CensusTimer const&) = delete;
 };
 
+struct Intrinsic {
+    float min = 0; // the widest thing that cannot break: a word, a picture
+    float max = 0; // everything on one line
+};
+
+// An element's intrinsic widths as measured (Layouter::intrinsic_widths).
+struct IntrinsicKey {
+    dom::Element const* element;
+    ComputedStyle const* style;
+    css::WritingMode mode;
+    std::optional<float> height;
+    bool operator==(IntrinsicKey const&) const = default;
+};
+struct IntrinsicKeyHash {
+    std::size_t operator()(IntrinsicKey const& key) const
+    {
+        std::size_t hash = std::hash<void const*> {}(key.element);
+        hash = hash * 31 + std::hash<void const*> {}(key.style);
+        hash = hash * 31 + static_cast<std::size_t>(key.mode);
+        hash = hash * 31 + (key.height ? std::hash<float> {}(*key.height) : 7u);
+        return hash;
+    }
+};
+
+// Kept across layouts: with the style clock of the layout that measured it.
+struct KeptIntrinsic {
+    Intrinsic widths;
+    std::uint32_t stamp = 0;
+};
+
 struct HeightsRead {
     bool percent = false; // a percentage of a height, or a picture or control: read from more than the keys
     bool shared = false; // a container that shares out a definite height
@@ -1174,6 +1204,7 @@ struct KeptBox {
 
 struct LayoutCache::Impl {
     std::unordered_map<BoxKey, KeptBox, BoxKeyHash> boxes;
+    std::unordered_map<IntrinsicKey, KeptIntrinsic, IntrinsicKeyHash> intrinsics;
 };
 
 LayoutCache::LayoutCache()
@@ -1184,7 +1215,11 @@ LayoutCache::~LayoutCache() = default;
 LayoutCache::LayoutCache(LayoutCache&&) noexcept = default;
 LayoutCache& LayoutCache::operator=(LayoutCache&&) noexcept = default;
 
-void LayoutCache::clear() { m_impl->boxes.clear(); }
+void LayoutCache::clear()
+{
+    m_impl->boxes.clear();
+    m_impl->intrinsics.clear();
+}
 
 void LayoutCache::drop(std::span<dom::Element const* const> elements)
 {
@@ -1201,6 +1236,7 @@ void LayoutCache::drop(std::span<dom::Element const* const> elements)
         }
     }
     std::erase_if(m_impl->boxes, [&](auto const& entry) { return gone.contains(entry.first.element); });
+    std::erase_if(m_impl->intrinsics, [&](auto const& entry) { return gone.contains(entry.first.element); });
 }
 
 namespace {
@@ -6869,12 +6905,41 @@ struct Layouter {
         auto const found = earlier_boxes->boxes.find(key);
         if (found == earlier_boxes->boxes.end())
             return nullptr;
-        dom::Node::StyleMarks const& marks = key.element->style_marks();
-        std::uint32_t const stamp = found->second.stamp;
-        if (marks.self >= stamp || marks.children >= stamp || marks.subtree >= stamp || marks.descendants >= stamp
-            || marks.animated >= stamp)
+        if (marked_since(*key.element, found->second.stamp))
             return nullptr;
         return &found->second;
+    }
+
+    // Whether anything in the element has been marked since a style clock:
+    // its own change, its children's, any descendant's, an animation's.
+    static bool marked_since(dom::Element const& element, std::uint32_t stamp)
+    {
+        dom::Node::StyleMarks const& marks = element.style_marks();
+        return marks.self >= stamp || marks.children >= stamp || marks.subtree >= stamp || marks.descendants >= stamp
+            || marks.animated >= stamp;
+    }
+
+    // Whether what the element measures reads what changes apart from its
+    // styles and marks: a control's state, a remembered size, what
+    // content-visibility skips — anywhere in it.
+    bool volatile_inside(dom::Element const& element) const
+    {
+        if (auto const found = volatile_kept.find(&element); found != volatile_kept.end())
+            return found->second;
+        bool found_volatile = is_control(element) || shows_replaced(element);
+        if (!found_volatile) {
+            if (ComputedStyle const* const s = style_of(element))
+                found_volatile = s->contain_intrinsic_width.automatic || s->contain_intrinsic_height.automatic
+                    || s->content_visibility != ComputedStyle::ContentVisibility::Visible;
+        }
+        for (dom::Node const* child : dom::flat_children(element)) {
+            if (found_volatile)
+                break;
+            if (child->is_element())
+                found_volatile = volatile_inside(static_cast<dom::Element const&>(*child));
+        }
+        volatile_kept.emplace(&element, found_volatile);
+        return found_volatile;
     }
 
     // Whether an element has an absolute or fixed element in it whose
@@ -8291,10 +8356,6 @@ struct Layouter {
 
     // --- Floats -----------------------------------------------------------------
 
-    struct Intrinsic {
-        float min = 0; // the widest thing that cannot break: a word, a picture
-        float max = 0; // everything on one line
-    };
 
     // The min-content and max-content widths of a run of inline items. The
     // narrowest line holds the widest piece a line may not end inside, so
@@ -8521,6 +8582,15 @@ struct Layouter {
         if (keeps) {
             if (auto const found = intrinsic_kept.find(key); found != intrinsic_kept.end())
                 return found->second;
+            // Measured in an earlier layout of the page, nothing in the
+            // element marked since (as the boxes kept, kept_box).
+            if (keep_boxes && earlier_boxes) {
+                if (auto const found = earlier_boxes->intrinsics.find(key); found != earlier_boxes->intrinsics.end()
+                    && !marked_since(element, found->second.stamp)) {
+                    intrinsic_kept.emplace(key, found->second.widths);
+                    return found->second.widths;
+                }
+            }
         }
         Intrinsic const result = measure_intrinsic_widths(element, style);
         if (keeps)
@@ -12920,27 +12990,13 @@ struct Layouter {
     // hidden_by_details lets them through.
     mutable dom::Element const* details_shown = nullptr;
 
-    // The intrinsic widths measured so far in this layout (intrinsic_widths).
-    struct IntrinsicKey {
-        dom::Element const* element;
-        ComputedStyle const* style;
-        css::WritingMode mode;
-        std::optional<float> height;
-        bool operator==(IntrinsicKey const&) const = default;
-    };
-    struct IntrinsicKeyHash {
-        std::size_t operator()(IntrinsicKey const& key) const
-        {
-            std::size_t hash = std::hash<void const*> {}(key.element);
-            hash = hash * 31 + std::hash<void const*> {}(key.style);
-            hash = hash * 31 + static_cast<std::size_t>(key.mode);
-            hash = hash * 31 + (key.height ? std::hash<float> {}(*key.height) : 7u);
-            return hash;
-        }
-    };
-    mutable std::unordered_map<IntrinsicKey, Intrinsic, IntrinsicKeyHash> intrinsic_kept {};
 
+    mutable std::unordered_map<IntrinsicKey, Intrinsic, IntrinsicKeyHash> intrinsic_kept {};
     mutable std::unordered_map<BoxKey, KeptBox, BoxKeyHash> boxes_kept {};
+    // Whether an element's measurements read what changes apart from its
+    // styles and marks — a control's state, a remembered size — anywhere in
+    // it (volatile_inside), by element, for this layout.
+    mutable std::unordered_map<dom::Element const*, bool> volatile_kept {};
     bool keep_boxes = true;
     // The boxes kept from the page's layouts before this one, and the style
     // clock now: an entry stands while nothing in its element has been marked
@@ -13417,6 +13473,13 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
                 boxes.clear();
             for (auto& [key, kept] : layouter.boxes_kept)
                 boxes.insert_or_assign(key, std::move(kept));
+            auto& intrinsics = layouter.earlier_boxes->intrinsics;
+            if (intrinsics.size() > 4 * layouter.intrinsic_kept.size() + 1024)
+                intrinsics.clear();
+            for (auto const& [key, widths] : layouter.intrinsic_kept) {
+                if (!layouter.volatile_inside(*key.element))
+                    intrinsics.insert_or_assign(key, KeptIntrinsic { widths, layouter.clock });
+            }
         }
     } const keep_across { layouter };
     // The whole page is laid out in the root's own writing mode — which the
