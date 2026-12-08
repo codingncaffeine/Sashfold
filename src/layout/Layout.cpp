@@ -6942,6 +6942,24 @@ struct Layouter {
         return found_volatile;
     }
 
+    // Whether an element is or holds an object, an embed or a frame: what
+    // the page's embedded states decide for them, apart from the tree.
+    bool embeds_inside(dom::Element const& element) const
+    {
+        if (auto const found = embeds_kept.find(&element); found != embeds_kept.end())
+            return found->second;
+        bool found_embed = element.is_html("object") || element.is_html("embed") || element.is_html("iframe")
+            || element.is_html("frame") || element.is_html("frameset");
+        for (dom::Node const* child : dom::flat_children(element)) {
+            if (found_embed)
+                break;
+            if (child->is_element())
+                found_embed = embeds_inside(static_cast<dom::Element const&>(*child));
+        }
+        embeds_kept.emplace(&element, found_embed);
+        return found_embed;
+    }
+
     // Whether an element has an absolute or fixed element in it whose
     // containing block lies outside it: that one is placed by a box around
     // it, from what the layouts of this one record, which differs with how
@@ -12997,6 +13015,7 @@ struct Layouter {
     // styles and marks — a control's state, a remembered size — anywhere in
     // it (volatile_inside), by element, for this layout.
     mutable std::unordered_map<dom::Element const*, bool> volatile_kept {};
+    mutable std::unordered_map<dom::Element const*, bool> embeds_kept {};
     bool keep_boxes = true;
     // The boxes kept from the page's layouts before this one, and the style
     // clock now: an entry stands while nothing in its element has been marked
@@ -13471,8 +13490,14 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             auto& boxes = layouter.earlier_boxes->boxes;
             if (boxes.size() > 4 * layouter.boxes_kept.size() + 1024)
                 boxes.clear();
-            for (auto& [key, kept] : layouter.boxes_kept)
-                boxes.insert_or_assign(key, std::move(kept));
+            // A box with an object, an embed or a frame in it reads what was
+            // decided about each (its fallback shown or not, its document's
+            // size), which no mark on the tree says has changed: such boxes
+            // are kept within a layout, not across.
+            for (auto& [key, kept] : layouter.boxes_kept) {
+                if (!layouter.embeds_inside(*key.element))
+                    boxes.insert_or_assign(key, std::move(kept));
+            }
             auto& intrinsics = layouter.earlier_boxes->intrinsics;
             if (intrinsics.size() > 4 * layouter.intrinsic_kept.size() + 1024)
                 intrinsics.clear();
