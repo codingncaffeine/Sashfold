@@ -266,13 +266,17 @@ private:
     std::vector<Pending> m_pending;
     std::vector<std::size_t> m_to_epilogue;
     // --- The register cache ---
-    // Where each operand slot's value is: in the slot (Mem), a constant not
-    // yet written (Const), a copy of a local not yet made (Local), or a
-    // register. Locals live in their slots. Every value is in its slot at a
-    // branch target, around a call, at an exit, before an op the cache does
-    // not know, and wherever the interpreter may come in (entry_at).
+    // Where each slot's value is: in the slot (Mem), a constant not yet
+    // written (Const), a copy of a local not yet made (Local, operands
+    // only), or a register. A local's register or constant is its current
+    // value (the slot is stale). Every value is in its slot at a branch
+    // target, around a call, at an exit, before an op the cache does not
+    // know, and wherever the interpreter may come in (entry_at).
     struct Loc {
-        enum Kind : std::uint8_t { Mem, Const, Local, Gpr, Xmm };
+        // Copy: a slow path's record of a pending copy of a local then in
+        // its slot (`value`), whatever the cache holds by the time the
+        // path's code is written.
+        enum Kind : std::uint8_t { Mem, Const, Local, Gpr, Xmm, Copy };
         Kind kind = Mem;
         std::uint8_t reg = 0;
         bool single = false;     // an Xmm holding an f32
@@ -307,7 +311,17 @@ private:
                 e.store(s, RAX);
             }
             break;
-        case Loc::Local:
+        case Loc::Local: {
+            Loc const& source = m_loc[l.value];
+            if (source.kind == Loc::Mem) {
+                e.load(RAX, static_cast<std::uint32_t>(l.value));
+                e.store(s, RAX);
+            } else {
+                write_back(s, source);
+            }
+            break;
+        }
+        case Loc::Copy:
             e.load(RAX, static_cast<std::uint32_t>(l.value));
             e.store(s, RAX);
             break;
@@ -339,14 +353,17 @@ private:
         write_back(s, m_loc[s]);
         forget(s);
     }
+    // Operands first: a pending copy of a local reads the local's register.
     void flush(std::uint32_t h, std::uint32_t from = 0)
     {
         for (std::uint32_t s = std::max(from, m_code.local_slots); s < h; ++s)
             spill(s);
+        for (std::uint32_t s = from; s < m_code.local_slots && s < h; ++s)
+            spill(s);
     }
     bool cache_empty(std::uint32_t h) const
     {
-        for (std::uint32_t s = m_code.local_slots; s < h; ++s) {
+        for (std::uint32_t s = 0; s < h; ++s) {
             if (m_loc[s].kind != Loc::Mem)
                 return false;
         }
@@ -412,14 +429,25 @@ private:
         case Loc::Const:
             e.mov_imm(r, l.value);
             break;
-        case Loc::Local:
-            e.load(r, static_cast<std::uint32_t>(l.value));
+        case Loc::Local: {
+            // Where the local is now (taking r may have written it back).
+            Loc const source = m_loc[l.value];
+            if (source.kind == Loc::Gpr)
+                e.op_reg(true, {}, { 0x8B }, r, source.reg);
+            else if (source.kind == Loc::Xmm)
+                e.op_reg(!source.single, { 0x66 }, { 0x0F, 0x7E }, source.reg, r);
+            else if (source.kind == Loc::Const)
+                e.mov_imm(r, source.value);
+            else
+                e.load(r, static_cast<std::uint32_t>(l.value));
             break;
+        }
         case Loc::Xmm:
             e.op_reg(!l.single, { 0x66 }, { 0x0F, 0x7E }, l.reg, r); // movd / movq r, xmm
             m_xmm_owner[l.reg] = no_owner;
             break;
         case Loc::Gpr:
+        case Loc::Copy: // only in a slow path's record
             break;
         }
         m_loc[s] = { Loc::Gpr, static_cast<std::uint8_t>(r), false, 0 };
@@ -432,9 +460,24 @@ private:
         if (l.kind == Loc::Xmm)
             return l.reg;
         int const x = take_xmm(s, keep);
+        Loc const source = l.kind == Loc::Local ? m_loc[l.value] : Loc {};
         switch (l.kind) {
-        case Loc::Mem:
-        case Loc::Local: {
+        case Loc::Local:
+            if (source.kind == Loc::Xmm) {
+                e.op_reg(false, {}, { 0x0F, 0x28 }, x, source.reg); // movaps
+                break;
+            }
+            if (source.kind == Loc::Gpr) {
+                e.op_reg(!single, { 0x66 }, { 0x0F, 0x6E }, x, source.reg);
+                break;
+            }
+            if (source.kind == Loc::Const) {
+                e.mov_imm(RAX, source.value);
+                e.movq_to_xmm(x, RAX);
+                break;
+            }
+            [[fallthrough]];
+        case Loc::Mem: {
             std::uint32_t const from = l.kind == Loc::Mem ? s : static_cast<std::uint32_t>(l.value);
             if (single)
                 e.load_ss(x, from);
@@ -451,6 +494,7 @@ private:
             m_gpr_owner[l.reg] = no_owner;
             break;
         case Loc::Xmm:
+        case Loc::Copy: // only in a slow path's record
             break;
         }
         m_loc[s] = { Loc::Xmm, static_cast<std::uint8_t>(x), single, 0 };
@@ -533,6 +577,15 @@ private:
     {
         SlowExit exit { e.jcc(c), pc, height, {} };
         for (std::uint32_t s = m_code.local_slots; s < height; ++s) {
+            Loc const& l = m_loc[s];
+            if (l.kind == Loc::Local) {
+                Loc const& source = m_loc[l.value]; // the local's value as it is now
+                exit.cached.push_back({ s, source.kind == Loc::Mem ? Loc { Loc::Copy, 0, false, l.value } : source });
+            } else if (l.kind != Loc::Mem) {
+                exit.cached.push_back({ s, l });
+            }
+        }
+        for (std::uint32_t s = 0; s < m_code.local_slots && s < height; ++s) {
             if (m_loc[s].kind != Loc::Mem)
                 exit.cached.push_back({ s, m_loc[s] });
         }
@@ -733,6 +786,7 @@ bool Compiler::cached(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, b
     case Op::LocalSet1:
     case Op::LocalTee1: {
         std::uint32_t const local = imm[0];
+        bool const tee = op == Op::LocalTee1;
         Loc const v = m_loc[h - 1];
         if (!(v.kind == Loc::Local && v.value == local)) {
             // Copies of the local's old value still pending are made first.
@@ -740,15 +794,44 @@ bool Compiler::cached(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, b
                 if (m_loc[s].kind == Loc::Local && m_loc[s].value == local)
                     spill(s);
             }
-            if (v.kind == Loc::Mem) {
+            switch (v.kind) {
+            case Loc::Gpr:
+            case Loc::Xmm:
+                // The register becomes the local's; a tee leaves a pending copy.
+                forget(local);
+                m_loc[local] = v;
+                if (v.kind == Loc::Gpr)
+                    m_gpr_owner[v.reg] = local;
+                else
+                    m_xmm_owner[v.reg] = local;
+                m_loc[h - 1] = tee ? Loc { Loc::Local, 0, false, local } : Loc {};
+                break;
+            case Loc::Const:
+                forget(local);
+                m_loc[local] = v;
+                break;
+            case Loc::Local: {
+                // A copy of another local, in a register of its own.
+                forget(local);
+                Reg const r = in_gpr(h - 1, h - 1);
+                m_gpr_owner[r] = local;
+                m_loc[local] = { Loc::Gpr, static_cast<std::uint8_t>(r), false, 0 };
+                m_loc[h - 1] = tee ? Loc { Loc::Local, 0, false, local } : Loc {};
+                break;
+            }
+            case Loc::Mem:
+            case Loc::Copy: // only in a slow path's record
+                forget(local);
                 e.load(RAX, h - 1);
                 e.store(local, RAX);
-            } else {
-                write_back(local, v);
+                break;
             }
         }
-        if (op == Op::LocalSet1) {
-            forget(h - 1);
+        if (!tee) {
+            if (m_loc[h - 1].kind != Loc::Mem && !(m_loc[h - 1].kind == Loc::Gpr || m_loc[h - 1].kind == Loc::Xmm))
+                m_loc[h - 1] = {};
+            else if (m_loc[h - 1].kind == Loc::Gpr || m_loc[h - 1].kind == Loc::Xmm)
+                forget(h - 1);
             h -= 1;
         }
         next = pc + 2;
