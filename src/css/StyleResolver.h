@@ -44,6 +44,11 @@ struct RuleSet;
 struct StyleUses {
     bool sibling_combinators = false; // + and ~
     bool positional = false; // :nth-*, :first-/:last-/:only-child and -of-type
+    // Either of those in a compound before the subject's (or inside :has()):
+    // what is inside an element then reads its place or its siblings, so a
+    // child coming or going reaches into the others, not only them.
+    bool positional_above = false;
+    bool siblings_above = false;
     bool nth_of = false; // :nth-child(An+B of S), :nth-last-child(... of S)
     // An S that reads what is inside the element it tests (:has(), :dir(),
     // :empty): a change inside a sibling can then move the others' places

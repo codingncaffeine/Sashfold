@@ -4089,6 +4089,7 @@ struct Browser::Impl {
             // Only what changed since the last restyle is computed again,
             // unless nothing bounds the change; layout stays whole.
             Stopwatch const resolving(profile.restyle_ms);
+            auto const restyle_started = std::chrono::steady_clock::now();
             tab.styled_states = tab.document->state_version();
             outcome = css::update_styles(*tab.document, *tab.style_set, tab.styles, tab.style_record);
             profile.restyled_elements += outcome->computed;
@@ -4106,6 +4107,10 @@ struct Browser::Impl {
             static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
             if (traced && outcome->whole)
                 std::cerr << "restyle: " + trace_stamp() + "whole, " + std::to_string(outcome->computed) + " elements: " + std::string(outcome->reason) + "\n";
+            else if (traced)
+                std::cerr << "restyle: " + trace_stamp() + std::to_string(outcome->computed) + " elements in "
+                        + std::to_string(static_cast<long>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - restyle_started).count()))
+                        + " ms\n";
         }
         ++profile.restyles;
         return outcome;
@@ -6325,6 +6330,17 @@ struct Browser::Impl {
         auto const fetch_sheet = fetch_kind(net::ResourceKind::Stylesheet);
         auto const fetch_font = fetch_kind(net::ResourceKind::Font);
         std::string const signature = sheet_signature(*tab.document) + css::scripted_sheets_signature(*tab.document);
+        if (signature != tab.sheet_signature && tab.style_set) {
+            // SASHFOLD_TRACE_FRAMES: where the page's sheets changed.
+            static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+            if (traced) {
+                std::size_t at = 0;
+                while (at < signature.size() && at < tab.sheet_signature.size() && signature[at] == tab.sheet_signature[at])
+                    ++at;
+                std::cerr << "sheets: " + trace_stamp() + "changed at " + std::to_string(at) + " of " + std::to_string(signature.size())
+                        + ": was \"" + tab.sheet_signature.substr(at, 60) + "\" now \"" + signature.substr(at, 60) + "\"\n";
+            }
+        }
         if (signature != tab.sheet_signature || !tab.style_set) {
             Stopwatch const collecting(profile.sheets_ms);
             ++profile.sheet_collections;

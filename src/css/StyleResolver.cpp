@@ -4046,6 +4046,10 @@ struct RuleSet {
             Combinator const combinator = selector.combinators[i];
             if (combinator == Combinator::NextSibling || combinator == Combinator::SubsequentSibling) {
                 uses.sibling_combinators = true;
+                // The sibling it reaches is not the subject: what is inside
+                // that sibling reads it too (`h1 + div span`).
+                if (!subject || in_has || i + 2 != selector.compounds.size())
+                    uses.siblings_above = true;
                 // A :has() argument that starts beside the element (+ or ~
                 // first): a change in a later sibling, or inside one, turns
                 // the answer. Siblings further on are inside the element, as
@@ -4083,10 +4087,14 @@ struct RuleSet {
                 case SimpleSelector::PseudoKind::NthOfType:
                 case SimpleSelector::PseudoKind::NthLastOfType:
                     uses.positional = true;
+                    if (!subject_compound || in_has)
+                        uses.positional_above = true;
                     break;
                 case SimpleSelector::PseudoKind::NthChild:
                 case SimpleSelector::PseudoKind::NthLastChild:
                     uses.positional = true;
+                    if (!subject_compound || in_has)
+                        uses.positional_above = true;
                     if (simple.argument) {
                         uses.nth_of = true;
                         if (reads_inside(*simple.argument))
@@ -4515,6 +4523,8 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
 {
     uses.sibling_combinators = uses.sibling_combinators || scope.uses.sibling_combinators;
     uses.positional = uses.positional || scope.uses.positional;
+    uses.positional_above = uses.positional_above || scope.uses.positional_above;
+    uses.siblings_above = uses.siblings_above || scope.uses.siblings_above;
     uses.nth_of = uses.nth_of || scope.uses.nth_of;
     uses.nth_of_reads_inside = uses.nth_of_reads_inside || scope.uses.nth_of_reads_inside;
     uses.empty = uses.empty || scope.uses.empty;
@@ -12279,8 +12289,19 @@ struct Updater {
         bool all = from_parent == Redo::Subtree;
         if (!all && holder->is_shadow_root() && changed(holder->style_marks().subtree))
             all = true;
-        if (!all && changed(holder->style_marks().children) && (uses.sibling_combinators || uses.positional))
-            all = true;
+        // A child came or went: the others' places and what precedes them
+        // changed. Where the selectors read those only on their subject, each
+        // child is computed again itself; where they read them on an ancestor
+        // of the subject (`li:nth-child(odd) span`, `h1 + div span`), each
+        // with everything in it.
+        bool places_moved = false;
+        if (!all && changed(holder->style_marks().children) && (uses.sibling_combinators || uses.positional)) {
+            if (uses.positional_above || uses.siblings_above)
+                all = true;
+            else
+                places_moved = true;
+        }
+        bool after_arrival = false; // a new child: the ones after it, themselves
         // Through `of S` a child whose own state changed moves the places of
         // the others among what S matches; with no other element among them
         // (the root, an only child) there is no place to move, and its change
@@ -12353,6 +12374,9 @@ struct Updater {
                 redo = Redo::Subtree;
                 static bool const traced_subtrees = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_RESTYLE"); return asked && *asked && *asked != '0'; }();
                 if (traced_subtrees && traced_count < 6) {
+                    if (traced_count == 0)
+                        std::cerr << "restyle uses: siblings " << uses.sibling_combinators << " above " << uses.siblings_above << " positional "
+                                  << uses.positional << " above " << uses.positional_above << " nth-of " << uses.nth_of << "\n";
                     ++traced_count;
                     std::cerr << "restyle subtree: " << describe(element) << (all ? " all" : "") << (after_change ? " after-change" : "")
                               << (arrived ? (kept == resolver.map.end() ? " new" : changed(marks.subtree) ? " marked-subtree" : " marked-children") : "")
@@ -12362,10 +12386,14 @@ struct Updater {
             else if (changed(marks.self) || forced.contains(&element))
                 redo = Redo::Own;
             else if (changed(marks.animated) || from_parent == Redo::Self || (parent_recomputed && kept->second.inherits_explicitly)
-                || reached(element, reaching))
+                || reached(element, reaching) || places_moved || after_arrival)
                 redo = Redo::Self;
-            if (arrived && uses.sibling_combinators)
-                after_change = true;
+            if (arrived && uses.sibling_combinators) {
+                if (uses.siblings_above)
+                    after_change = true;
+                else
+                    after_arrival = true;
+            }
             // An anchor whose :has() may have turned reaches the elements
             // after it through the + or ~ that follow it in the selector.
             if (uses.has_anchor_siblings && forced_subtrees.contains(&element))
