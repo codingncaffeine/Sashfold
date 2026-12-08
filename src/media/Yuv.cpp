@@ -77,6 +77,10 @@ YuvColour vp9_colour(int color_space, bool color_range, int height)
     case 5:
         colour.matrix = YuvMatrix::Bt2020;
         break;
+    case 7: // sRGB: the planes are G, B and R, full range
+        colour.matrix = YuvMatrix::Identity;
+        colour.full_range = true;
+        break;
     default: // unknown or reserved: by the picture's size
         colour.matrix = height > 576 ? YuvMatrix::Bt709 : YuvMatrix::Bt601;
         break;
@@ -206,7 +210,7 @@ void convert_planar_rows(Nv12Picture const& picture, Coefficients const& k, std:
 {
     Nv12Picture::Planar const& p = *picture.planar;
     int const dl = p.bit_depth_luma - 8, dc = p.bit_depth_chroma - 8;
-    int const sx = p.chroma_format == 1 || p.chroma_format == 2 ? 1 : 0, sy = p.chroma_format == 1 ? 1 : 0;
+    int const sx = p.chroma_format == 1 || p.chroma_format == 2 ? 1 : 0, sy = p.chroma_format == 1 || p.chroma_format == 4 ? 1 : 0;
     bool const dither = dl > 0 || dc > 0;
     bool const mono = p.chroma_format == 0;
     std::int64_t const y_offset = static_cast<std::int64_t>(k.y_offset) << dl;
@@ -266,7 +270,7 @@ bool fits(Nv12Picture const& picture, std::span<std::uint8_t> rgba)
     auto const height = static_cast<std::size_t>(picture.height);
     if (picture.planar) {
         Nv12Picture::Planar const& p = *picture.planar;
-        int const sx = p.chroma_format == 1 || p.chroma_format == 2 ? 1 : 0, sy = p.chroma_format == 1 ? 1 : 0;
+        int const sx = p.chroma_format == 1 || p.chroma_format == 2 ? 1 : 0, sy = p.chroma_format == 1 || p.chroma_format == 4 ? 1 : 0;
         auto const chroma = static_cast<std::size_t>(p.chroma_width) * static_cast<std::size_t>(p.chroma_height);
         bool const chroma_fits = p.chroma_format == 0
             || (p.chroma_width >= (picture.width + (1 << sx) - 1) >> sx && p.chroma_height >= (picture.height + (1 << sy) - 1) >> sy && p.cb.size() >= chroma

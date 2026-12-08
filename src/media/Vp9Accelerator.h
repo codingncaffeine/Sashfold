@@ -42,7 +42,7 @@ struct Nv12Picture {
     struct Planar {
         int bit_depth_luma = 8;
         int bit_depth_chroma = 8;
-        int chroma_format = 1; // chroma_format_idc: 0 4:0:0 (no chroma planes), 1 4:2:0, 2 4:2:2, 3 4:4:4
+        int chroma_format = 1; // chroma_format_idc: 0 4:0:0 (no chroma planes), 1 4:2:0, 2 4:2:2, 3 4:4:4; and 4, 4:4:0 (VP9's)
         int chroma_width = 0;
         int chroma_height = 0;
         std::vector<std::uint16_t> y; // width * height
@@ -57,14 +57,18 @@ enum class VideoApi {
     Any, // the best there is: Vulkan Video, then VA-API
     Vulkan,
     Vaapi,
-    Software, // decoded on the processor (H.264; VP9 has no software path yet)
+    Software, // decoded on the processor
 };
 
 class Vp9Accelerator {
 public:
-    // The hardware decoder for VP9 profile 0, or null with why in `error`.
+    // The decoder the way asks for: the hardware's for VP9 profile 0 (Any:
+    // the best there is, the processor's decoder last), or the processor's
+    // (Software), which takes every profile. Null with why in `error`.
     static std::unique_ptr<Vp9Accelerator> open(std::string& error, VideoApi = VideoApi::Any);
     virtual ~Vp9Accelerator() = default;
+    // Whether this is the processor's decoder (media/Vp9Software.h).
+    virtual bool is_software() const { return false; }
 
     // What decodes: the device and its driver, for the media trace.
     virtual std::string const& device() const = 0;

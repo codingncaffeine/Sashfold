@@ -369,6 +369,7 @@ private:
 
     FrameState const& f;
     BoolDecoder m_bool;
+    bool m_corrupt = false; // a block the stream may not hold: the tile stops
     int m_mi_col_start = 0;
     int m_mi_col_end = 0;
 

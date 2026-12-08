@@ -53,23 +53,26 @@ bool TileDecoder::decode(std::span<std::uint8_t const> data, int mi_row_start, i
 {
     if (!m_bool.init(data))
         return false;
+    m_corrupt = false;
     m_mi_col_start = mi_col_start;
     m_mi_col_end = mi_col_end;
     for (int r = mi_row_start; r < mi_row_end; r += 8) {
         std::memset(m_left_nonzero, 0, sizeof m_left_nonzero);
         std::memset(m_left_partition, 0, sizeof m_left_partition);
         std::memset(m_left_seg_pred, 0, sizeof m_left_seg_pred);
-        for (int c = mi_col_start; c < mi_col_end; c += 8)
+        for (int c = mi_col_start; c < mi_col_end && !m_corrupt; c += 8)
             decode_partition(r, c, BLOCK_64X64);
         if (on_row)
             on_row((r >> 3) + 1);
+        if (m_corrupt)
+            return false;
     }
     return true;
 }
 
 void TileDecoder::decode_partition(int r, int c, int bsize)
 {
-    if (r >= f.mi_rows || c >= f.mi_cols)
+    if (r >= f.mi_rows || c >= f.mi_cols || m_corrupt)
         return;
     int const num8x8 = num_8x8_blocks_wide_lookup[bsize];
     int const half = num8x8 >> 1;
@@ -128,6 +131,13 @@ void TileDecoder::decode_partition(int r, int c, int bsize)
 
 void TileDecoder::decode_block(int r, int c, int subsize)
 {
+    // A block whose chroma would have no size of its own (twice as tall as
+    // wide, at 4:2:2): the stream is not one a conforming encoder makes
+    // (7.4.3), and the frame is given up on, as the reference decoder does.
+    if (m_corrupt || (subsize >= BLOCK_8X8 && ss_size_lookup[subsize][f.header->subsampling_x][f.header->subsampling_y] == BLOCK_INVALID)) {
+        m_corrupt = true;
+        return;
+    }
     m_mi_row = r;
     m_mi_col = c;
     m_mi_size = subsize;

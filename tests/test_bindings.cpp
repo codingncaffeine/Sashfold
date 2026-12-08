@@ -7070,8 +7070,9 @@ void test_media_source_and_the_media_element()
     pump();
     CHECK_EQ(page->string("ms.readyState + ' ' + ms.sourceBuffers.length + ' ' + v.readyState + ' ' + v.duration + ' ' + take()"), "closed 0 0 NaN sourceclose emptied");
 
-    // What the engine says it plays: VP9 at 8 bits and Opus in WebM, H.264
-    // in MP4, and a stream it could not is refused by its parameters.
+    // What the engine says it plays: VP9 and Opus in WebM, H.264 in MP4,
+    // and a stream it could not is refused by its parameters (here PQ, HDR's
+    // transfer function, which is not tone mapped).
     CHECK_EQ(page->string(R"JS([ 'video/webm; codecs="vp9"', 'video/webm; codecs="vp09.00.10.08"', 'audio/webm; codecs="opus"', 'video/webm; codecs="vp9, opus"',
         'video/webm', 'video/webm; codecs="vp09.02.51.10.01.09.16.09.00"', 'video/webm; codecs="vp8"', 'audio/webm; codecs="vp9"',
         'video/mp4; codecs="avc1.42E01E"', 'video/webm; codecs="vp9"; width=3840; height=2160; framerate=60; bitrate=26523399; eotf=bt709',
@@ -7086,6 +7087,13 @@ void test_media_source_and_the_media_element()
         'avc1.58A01E', 'avc1.6', 'avc1.zz0028', 'avc1.2C001E', 'avc1.6E1028', 'avc1.530028', 'avc1.760028' ].map(function (c) {
             return MediaSource.isTypeSupported('video/mp4; codecs="' + c + '"') ? 'y' : 'n'; }).join(''))JS"),
         "yyyyyyyynnnyynn");
+    // VP9 by profile, depth and sampling: profile 2 at 10 and 12 bits,
+    // profile 1 at 4:4:4 and 3 at 4:2:2; not profile 0 deeper than 8 bits,
+    // nor profile 1 at 4:2:0, nor HLG, nor an unknown matrix.
+    CHECK_EQ(page->string(R"JS([ 'vp09.02.10.10', 'vp09.02.10.12.01.09.01.09.00', 'vp09.01.20.08.03', 'vp09.03.20.10.02', 'vp09.00.10.10',
+        'vp09.01.20.08.01', 'vp09.02.10.10.01.09.18.09.00', 'vp09.00.10.08.01.01.01.04', 'vp09.04.10.08' ].map(function (c) {
+            return MediaSource.isTypeSupported('video/webm; codecs="' + c + '"') ? 'y' : 'n'; }).join(''))JS"),
+        "yyyynnnnn");
     CHECK_EQ(page->string("[v.canPlayType('video/webm; codecs=\"vp9\"'), v.canPlayType('audio/webm'), v.canPlayType('video/mp4')].join('|')"), "probably|maybe|maybe");
     CHECK_EQ(page->string("var r = ''; try { new MediaSource().addSourceBuffer('video/webm'); } catch (e) { r = e.name; } r"), "InvalidStateError");
 

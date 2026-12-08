@@ -257,7 +257,11 @@ void test_hardware_decode()
     }
 
     char const* const expected = std::getenv("SASHFOLD_EXPECT_VIDEO_HARDWARE");
-    for (auto const& [api, name] : { std::pair { media::VideoApi::Vulkan, "vulkan" }, std::pair { media::VideoApi::Vaapi, "vaapi" } }) {
+    // The machine's decoders where it has them, and the processor's, which
+    // every machine has (tests/vp9_conformance holds it to the WebM
+    // project's vectors; here, to the fixture).
+    for (auto const& [api, name] : { std::pair { media::VideoApi::Vulkan, "vulkan" }, std::pair { media::VideoApi::Vaapi, "vaapi" },
+             std::pair { media::VideoApi::Software, "software" } }) {
         std::string why;
         std::unique_ptr<media::Vp9Accelerator> accelerator = media::Vp9Accelerator::open(why, api);
         if (!accelerator) {
@@ -298,6 +302,70 @@ void test_hardware_decode()
     }
 }
 
+// The processor's decoder given frames damaged at random: each is decoded
+// or refused, nothing read or written out of bounds (the sanitizer lane
+// watches), and the stream decodes again from the next key frame.
+void test_software_damaged_frames()
+{
+    auto const fixture = std::filesystem::path(__FILE__).parent_path() / "fixtures" / "media" / "vp9-144p.webm";
+    std::ifstream in(fixture, std::ios::binary);
+    std::vector<std::uint8_t> const stream { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    media::WebmParser parser;
+    CHECK(parser.append(stream));
+    std::vector<media::WebmFrame> const blocks = parser.take_frames();
+    std::string why;
+    std::unique_ptr<media::Vp9Accelerator> decoder = media::Vp9Accelerator::open(why, media::VideoApi::Software);
+    CHECK(decoder && decoder->is_software());
+    if (!decoder)
+        return;
+    std::uint32_t seed = 12345;
+    auto const next = [&seed] {
+        seed = seed * 1664525u + 1013904223u;
+        return seed >> 8;
+    };
+    for (int round = 0; round < 40; ++round) {
+        media::Vp9HeaderReader reader;
+        decoder->reset();
+        for (media::WebmFrame const& block : blocks) {
+            std::vector<std::uint8_t> damaged = block.data;
+            int const flips = static_cast<int>(next() % 6);
+            for (int i = 0; i < flips && !damaged.empty(); ++i)
+                damaged[next() % damaged.size()] ^= static_cast<std::uint8_t>(1u << (next() % 8));
+            if (next() % 9 == 0)
+                damaged.resize(next() % (damaged.size() + 1));
+            for (auto const frame : media::split_vp9_superframe(damaged)) {
+                std::optional<Vp9FrameHeader> const header = reader.read(frame);
+                if (!header || header->show_existing_frame)
+                    continue;
+                if (decoder->decode(frame, *header) && header->show_frame)
+                    decoder->read_last();
+            }
+        }
+    }
+    // Undamaged again, from the key frame: every picture exact.
+    media::Vp9HeaderReader reader;
+    decoder->reset();
+    std::size_t exact = 0;
+    std::size_t shown = 0;
+    for (media::WebmFrame const& block : blocks) {
+        for (auto const frame : media::split_vp9_superframe(block.data)) {
+            std::optional<Vp9FrameHeader> const header = reader.read(frame);
+            if (!header)
+                continue;
+            std::optional<media::Nv12Picture> picture;
+            if (header->show_existing_frame)
+                picture = decoder->read_slot(header->frame_to_show);
+            else if (decoder->decode(frame, *header) && header->show_frame)
+                picture = decoder->read_last();
+            if (!header->show_frame)
+                continue;
+            exact += picture && shown < vp9_144p_pictures.size() && planar_digest(*picture) == vp9_144p_pictures[shown];
+            shown++;
+        }
+    }
+    CHECK_EQ(exact, vp9_144p_pictures.size());
+}
+
 int main()
 {
     test_quantizer_tables();
@@ -305,5 +373,6 @@ int main()
     test_stream_headers();
     test_filter_levels();
     test_hardware_decode();
+    test_software_damaged_frames();
     return test::report("test_vp9");
 }

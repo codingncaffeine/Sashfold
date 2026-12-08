@@ -218,6 +218,7 @@ public:
     }
 
     std::string const& device() const override { return m_device; }
+    bool is_software() const override { return true; }
 
     bool decode(std::span<std::uint8_t const> frame, Vp9FrameHeader const& header) override
     {

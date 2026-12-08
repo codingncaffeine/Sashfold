@@ -53,9 +53,12 @@ void filter_span(Pixel* p, std::ptrdiff_t across, std::ptrdiff_t along, int coun
         int const p3 = v[4][i], p2 = v[5][i], p1 = v[6][i], p0 = v[7][i];
         int const q0 = v[8][i], q1 = v[9][i], q2 = v[10][i], q3 = v[11][i];
         auto const ad = [](int a, int b) { return a > b ? a - b : b - a; };
-        int const hev = (ad(p1, p0) > thresh) | (ad(q1, q0) > thresh);
-        int const mask = (ad(p3, p2) <= limit) & (ad(p2, p1) <= limit) & (ad(p1, p0) <= limit) & (ad(q1, q0) <= limit) & (ad(q2, q1) <= limit)
-            & (ad(q3, q2) <= limit) & (ad(p0, q0) * 2 + ad(p1, q1) / 2 <= blimit);
+        // 1 when the difference of a and b is within `limit`: an int, for the
+        // masks to combine without a branch.
+        auto const near = [](int a, int b, int within) { return (a > b ? a - b : b - a) <= within ? 1 : 0; };
+        int const hev = 1 - (near(p1, p0, thresh) & near(q1, q0, thresh));
+        int const mask = near(p3, p2, limit) & near(p2, p1, limit) & near(p1, p0, limit) & near(q1, q0, limit) & near(q2, q1, limit) & near(q3, q2, limit)
+            & (ad(p0, q0) * 2 + ad(p1, q1) / 2 <= blimit ? 1 : 0);
         // The narrow filter (8.8.5.2).
         auto const clamp4 = [low, high](int x) { return x < low ? low : (x > high ? high : x); };
         int const ps1 = p1 - offset, ps0 = p0 - offset, qs0 = q0 - offset, qs1 = q1 - offset;
@@ -74,8 +77,8 @@ void filter_span(Pixel* p, std::ptrdiff_t across, std::ptrdiff_t along, int coun
             out[8][i] = mask ? n_q0 : q0;
             out[9][i] = mask ? n_q1 : q1;
         } else {
-            int const flat = (ad(p1, p0) <= flat_threshold) & (ad(q1, q0) <= flat_threshold) & (ad(p2, p0) <= flat_threshold)
-                & (ad(q2, q0) <= flat_threshold) & (ad(p3, p0) <= flat_threshold) & (ad(q3, q0) <= flat_threshold);
+            int const flat = near(p1, p0, flat_threshold) & near(q1, q0, flat_threshold) & near(p2, p0, flat_threshold) & near(q2, q0, flat_threshold)
+                & near(p3, p0, flat_threshold) & near(q3, q0, flat_threshold);
             // The 8-tap filter (8.8.5.3, log2Size 3): positions -3 to 2.
             int w8[6];
             {
@@ -93,8 +96,8 @@ void filter_span(Pixel* p, std::ptrdiff_t across, std::ptrdiff_t along, int coun
             if constexpr (FilterSize == TX_16X16) {
                 int const p4 = v[3][i], p5 = v[2][i], p6 = v[1][i], p7 = v[0][i];
                 int const q4 = v[12][i], q5 = v[13][i], q6 = v[14][i], q7 = v[15][i];
-                flat2 = (ad(p7, p0) <= flat_threshold) & (ad(q7, q0) <= flat_threshold) & (ad(p6, p0) <= flat_threshold) & (ad(q6, q0) <= flat_threshold)
-                    & (ad(p5, p0) <= flat_threshold) & (ad(q5, q0) <= flat_threshold) & (ad(p4, p0) <= flat_threshold) & (ad(q4, q0) <= flat_threshold);
+                flat2 = near(p7, p0, flat_threshold) & near(q7, q0, flat_threshold) & near(p6, p0, flat_threshold) & near(q6, q0, flat_threshold)
+                    & near(p5, p0, flat_threshold) & near(q5, q0, flat_threshold) & near(p4, p0, flat_threshold) & near(q4, q0, flat_threshold);
                 // The 16-tap filter (log2Size 4): positions -7 to 6.
                 auto const at = [&](int k) { return v[std::clamp(k, -8, 7) + 8][i]; };
                 int sum = 0;
@@ -106,8 +109,8 @@ void filter_span(Pixel* p, std::ptrdiff_t across, std::ptrdiff_t along, int coun
                 }
             }
             int const use16 = mask & flat & flat2;
-            int const use8 = mask & flat & !flat2;
-            int const use4 = mask & !flat;
+            int const use8 = mask & flat & (1 - flat2);
+            int const use4 = mask & (1 - flat);
             for (int k = -reach + 1; k < reach - 1; ++k) {
                 int value = v[k + 8][i];
                 if (k >= -2 && k <= 1) {

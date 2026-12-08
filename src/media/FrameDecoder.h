@@ -43,11 +43,9 @@ public:
 
 // Whether pictures may be decoded by the graphics driver (so at the
 // start) or by the processor only: the reader's switch for a driver that
-// misbehaves, as other browsers have one. Off, H.264 goes to our own
-// decoder and VP9, which has none yet, is not played and not claimed
-// (bindings/Media.cpp answers canPlayType and isTypeSupported by it, so a
-// site serves what does play). It holds for decoders opened afterwards;
-// any thread may ask or say.
+// misbehaves, as other browsers have one. Off, H.264 and VP9 go to our own
+// decoders. It holds for decoders opened afterwards; any thread may ask or
+// say.
 void set_hardware_video_decoding(bool on);
 bool hardware_video_decoding();
 

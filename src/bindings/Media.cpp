@@ -430,26 +430,46 @@ std::string_view trimmed(std::string_view text)
     return text;
 }
 
-// A "vp09.PP.LL.DD..." codec string (the VP9 codec string of the WebM
-// project): profile 0 at 8 bits is what the pipeline is built for; the
-// 10 and 12 bit profiles are HDR streams it has no path for yet.
+// A "vp09.PP.LL.DD[.CC.cp.tc.mc.FF]" codec string (the VP9 codec string
+// of the WebM project): every profile and depth decodes, at the sampling
+// its profile allows. The transfer functions of HDR (PQ, 16; HLG, 18) are
+// refused, as the pictures are shown without tone mapping, and so are the
+// colour matrices the conversion does not know (media/Yuv.h).
 bool vp9_string_ours(std::string_view codec)
 {
     if (!codec.starts_with("vp09."))
         return false;
-    std::vector<std::string_view> fields;
+    std::vector<int> fields;
     for (std::string_view rest = codec.substr(5);;) {
         std::size_t const dot = rest.find('.');
-        fields.push_back(rest.substr(0, dot));
+        std::string_view const field = rest.substr(0, dot);
+        if (field.size() != 2 || field[0] < '0' || field[0] > '9' || field[1] < '0' || field[1] > '9')
+            return false;
+        fields.push_back((field[0] - '0') * 10 + (field[1] - '0'));
         if (dot == std::string_view::npos)
             break;
         rest = rest.substr(dot + 1);
     }
-    for (std::string_view const field : fields) {
-        if (field.size() != 2 || field[0] < '0' || field[0] > '9' || field[1] < '0' || field[1] > '9')
+    if (fields.size() < 3)
+        return false;
+    int const profile = fields[0];
+    int const depth = fields[2];
+    if (profile > 3 || (profile < 2 ? depth != 8 : depth != 10 && depth != 12))
+        return false;
+    if (fields.size() > 3) {
+        int const chroma = fields[3]; // 0, 1: 4:2:0; 2: 4:2:2; 3: 4:4:4
+        bool const subsampled = chroma <= 1;
+        if (chroma > 3 || subsampled != (profile == 0 || profile == 2))
             return false;
     }
-    return fields.size() >= 3 && fields[0] == "00" && fields[2] == "08";
+    if (fields.size() > 5 && (fields[5] == 16 || fields[5] == 18))
+        return false;
+    if (fields.size() > 6) {
+        int const matrix = fields[6];
+        if (!(matrix == 1 || matrix == 2 || matrix == 5 || matrix == 6 || matrix == 7 || matrix == 9 || (matrix == 0 && fields.size() > 3 && fields[3] == 3)))
+            return false;
+    }
+    return fields.size() <= 7 || fields[7] <= 1;
 }
 
 // The parameters a player adds to a type to ask about one stream — its
@@ -623,9 +643,7 @@ int type_support(std::string_view type, bool codecs_required = false)
             // AAC-LC ("mp4a.40.2"), and the HE-AAC profiles ("mp4a.40.5",
             // "mp4a.40.29") whose LC core plays while SBR is owed.
             bool const aac = mp4 && (codec == "mp4a.40.2" || codec == "mp4a.40.02" || codec == "mp4a.40.5" || codec == "mp4a.40.05" || codec == "mp4a.40.29");
-            // VP9 is decoded by the graphics driver only: not ours while the
-            // reader has hardware decoding switched off.
-            bool const vp9 = video && media::hardware_video_decoding() && (codec == "vp9" || vp9_string_ours(codec));
+            bool const vp9 = video && (codec == "vp9" || vp9_string_ours(codec));
             // MP3 in MP4: its object type (0x6B, or 0x69 for the lower
             // rates) or its name.
             bool const mp3 = mp4 && (codec == "mp4a.6b" || codec == "mp4a.69" || codec == "mp3");

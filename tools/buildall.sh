@@ -35,7 +35,7 @@ run_lane() {
     fi
     local heavy=""
     if [ "$lane" != gcc ] && [ "${BUILDALL_FULL:-0}" != 1 ]; then
-        heavy='^(wpt_testharness|wpt_reftest|wpt_url|test262|sbr_conformance|h264_conformance|h264_conformance_playback)$'
+        heavy='^(wpt_testharness|wpt_reftest|wpt_url|test262|sbr_conformance|h264_conformance|h264_conformance_playback|vp9_conformance)$'
     fi
     echo "[$lane] configure + build + test ($cxx${stdlib:+, $stdlib}${heavy:+, conformance suites left to the gcc lane})"
     if cmake -S . -B "build-$lane" -G Ninja -DCMAKE_BUILD_TYPE=Release \

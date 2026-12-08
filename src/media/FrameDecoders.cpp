@@ -3,6 +3,7 @@
 #include "media/H264Decoder.h"
 #include "media/H264Software.h"
 #include "media/Vp9.h"
+#include "media/Vp9Software.h"
 
 #include <atomic>
 #include <cstdlib>
@@ -29,48 +30,99 @@ public:
 
     Result decode(std::span<std::uint8_t const> block, bool wanted) override
     {
-        Result result;
-        for (auto const frame : split_vp9_superframe(block)) {
-            std::optional<Vp9FrameHeader> const header = m_reader.read(frame);
-            if (!header) {
-                result.ok = false;
-                break;
-            }
-            if (header->key_frame)
-                m_colour = vp9_colour(header->color_space, header->color_range, header->height);
-            if (header->show_existing_frame) {
-                if (wanted)
-                    result.shown = m_accelerator->read_slot(header->frame_to_show);
-                else
-                    result.skipped++;
-                continue;
-            }
-            if (!m_accelerator->decode(frame, *header)) {
-                result.ok = false;
-                break;
-            }
-            result.decoded++;
-            if (!header->show_frame)
-                continue;
-            if (wanted)
-                result.shown = m_accelerator->read_last();
-            else
-                result.skipped++;
+        std::optional<Result> result = decode_block(block, wanted);
+        if (!result) {
+            // A frame the hardware does not take (a profile past 0, or one
+            // it refuses): the processor's decoder from here on, as browsers
+            // fall back, given the blocks since the key frame so this one
+            // decodes now.
+            result = fall_back(block, wanted);
         }
-        result.colour = m_colour;
-        return result;
+        if (!m_accelerator->is_software()) {
+            if (m_key_in_block)
+                m_since_key.clear();
+            m_since_key.emplace_back(block.begin(), block.end());
+        }
+        result->colour = m_colour;
+        return *result;
     }
 
     void reset() override
     {
         m_reader.reset();
         m_accelerator->reset();
+        m_since_key.clear();
     }
 
 private:
+    // One block's frames: the picture it shows is the last one it shows (a
+    // superframe of spatial layers holds a frame a layer, the top one
+    // shown), read back when wanted. Nothing when the hardware declines a
+    // frame.
+    std::optional<Result> decode_block(std::span<std::uint8_t const> block, bool wanted)
+    {
+        Result result;
+        m_key_in_block = false;
+        std::optional<int> show_slot;
+        bool show_last = false;
+        std::uint64_t shown = 0;
+        for (auto const frame : split_vp9_superframe(block)) {
+            std::optional<Vp9FrameHeader> const header = m_reader.read(frame);
+            if (!header) {
+                result.ok = false;
+                break;
+            }
+            if (header->show_existing_frame) {
+                show_slot = header->frame_to_show;
+                show_last = false;
+                shown++;
+                continue;
+            }
+            if (header->key_frame) {
+                m_key_in_block = true;
+                m_colour = vp9_colour(header->color_space, header->color_range, header->height);
+            }
+            // The hardware paths take profile 0 (8 bits, 4:2:0) alone.
+            if (!m_accelerator->is_software() && header->profile != 0)
+                return std::nullopt;
+            if (!m_accelerator->decode(frame, *header)) {
+                if (!m_accelerator->is_software())
+                    return std::nullopt;
+                result.ok = false;
+                break;
+            }
+            result.decoded++;
+            if (!header->show_frame)
+                continue;
+            show_slot.reset();
+            show_last = true;
+            shown++;
+        }
+        if (wanted && (show_slot || show_last)) {
+            result.shown = show_slot ? m_accelerator->read_slot(*show_slot) : m_accelerator->read_last();
+            result.skipped = shown - 1;
+        } else {
+            result.skipped = shown;
+        }
+        return result;
+    }
+
+    Result fall_back(std::span<std::uint8_t const> block, bool wanted)
+    {
+        m_accelerator = open_software_vp9();
+        m_reader.reset();
+        for (std::vector<std::uint8_t> const& earlier : m_since_key)
+            decode_block(earlier, false);
+        m_since_key.clear();
+        m_since_key.shrink_to_fit();
+        return *decode_block(block, wanted);
+    }
+
     std::unique_ptr<Vp9Accelerator> m_accelerator;
     Vp9HeaderReader m_reader;
     YuvColour m_colour; // a key frame's, for the frames after it
+    std::vector<std::vector<std::uint8_t>> m_since_key; // on the hardware: the blocks since the key frame
+    bool m_key_in_block = false;
 };
 
 class H264FrameDecoder final : public FrameDecoder {
@@ -187,11 +239,14 @@ std::unique_ptr<FrameDecoder> vp9_frame_decoder(std::unique_ptr<Vp9Accelerator> 
 std::unique_ptr<FrameDecoder> open_frame_decoder(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error)
 {
     if (codec_id == "V_VP9") {
-        if (!hardware_video_decoding()) {
-            error = "hardware video decoding is switched off, and VP9 has no other decoder here";
-            return nullptr;
+        // SASHFOLD_VIDEO_DECODE=software, vulkan or vaapi picks the way
+        // (unset: the best there is, the processor's last).
+        VideoApi api = hardware_video_decoding() ? VideoApi::Any : VideoApi::Software;
+        if (char const* const way = std::getenv("SASHFOLD_VIDEO_DECODE")) {
+            std::string_view const w = way;
+            api = w == "software" ? VideoApi::Software : (w == "vulkan" ? VideoApi::Vulkan : (w == "vaapi" ? VideoApi::Vaapi : api));
         }
-        std::unique_ptr<Vp9Accelerator> accelerator = Vp9Accelerator::open(error);
+        std::unique_ptr<Vp9Accelerator> accelerator = Vp9Accelerator::open(error, api);
         return accelerator ? vp9_frame_decoder(std::move(accelerator)) : nullptr;
     }
     if (codec_id == "V_H264") {
