@@ -1324,9 +1324,9 @@ public:
     {
     }
 
-    std::size_t byte_length() const { return m_bytes.size(); } // 0 once detached
-    std::uint8_t* data() { return m_bytes.data(); }
-    std::uint8_t const* data() const { return m_bytes.data(); }
+    std::size_t byte_length() const { return m_external_owner != nullptr ? m_external_length : m_bytes.size(); } // 0 once detached
+    std::uint8_t* data() { return m_external_owner != nullptr ? m_external : m_bytes.data(); }
+    std::uint8_t const* data() const { return m_external_owner != nullptr ? m_external : m_bytes.data(); }
     bool is_detached() const { return m_detached; }
     bool is_resizable() const { return m_max_byte_length.has_value(); } // the opposite of IsFixedLengthArrayBuffer
     std::optional<std::size_t> max_byte_length() const { return m_max_byte_length; }
@@ -1334,23 +1334,49 @@ public:
     void detach()
     {
         std::vector<std::uint8_t>().swap(m_bytes);
+        m_external = nullptr;
+        m_external_length = 0;
         m_detached = true;
     }
-    // A resizable buffer's new length, within its maximum; new bytes are zero.
-    void resize(std::size_t byte_length)
+    // A resizable buffer's new length, within its maximum; new bytes are
+    // zero. A buffer over another's bytes asks its owner (a WebAssembly
+    // memory grows); false when the owner refuses.
+    bool resize(std::size_t byte_length)
     {
+        if (m_external_owner != nullptr)
+            return external_resize_hook != nullptr && external_resize_hook(*this, byte_length);
         std::size_t const before = m_bytes.capacity();
         m_bytes.resize(byte_length, 0);
         if (Heap* owner = heap(); owner != nullptr && m_bytes.capacity() > before)
             owner->grew(m_bytes.capacity() - before);
+        return true;
     }
 
+    // A buffer over bytes another cell owns — a WebAssembly memory's, whose
+    // [[ArrayBufferDetachKey]] is "WebAssembly.Memory": script cannot
+    // detach or transfer it, only the memory can (when it grows).
+    void set_external(Cell* owner, std::uint8_t* bytes, std::size_t length)
+    {
+        std::vector<std::uint8_t>().swap(m_bytes);
+        m_external_owner = owner;
+        m_external = bytes;
+        m_external_length = length;
+    }
+    void set_external_length(std::size_t length) { m_external_length = length; }
+    Cell* external_owner() const { return m_external_owner; }
+    bool has_detach_key() const { return m_external_owner != nullptr; }
+    static inline bool (*external_resize_hook)(ArrayBufferObject&, std::size_t) = nullptr;
+
+    void trace(Tracer& tracer) override;
     std::size_t size_in_bytes() const override { return sizeof(*this) + m_bytes.capacity(); }
 
 private:
     std::vector<std::uint8_t> m_bytes;
     std::optional<std::size_t> m_max_byte_length;
     bool m_detached = false;
+    Cell* m_external_owner = nullptr;
+    std::uint8_t* m_external = nullptr;
+    std::size_t m_external_length = 0;
 };
 
 // A typed array (§10.4.5, §23.2): a view of elements of one type over an

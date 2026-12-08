@@ -191,7 +191,8 @@ int main()
         Page page(blank);
         js::Heap::LazyCensus const& census = page.census();
         CHECK_EQ(census.groups_described, std::uint64_t { 0 });
-        CHECK_EQ(census.values_described, std::uint64_t { 15 });
+        // 16 since 2026-12-08: the WebAssembly namespace, made at its first touch.
+        CHECK_EQ(census.values_described, std::uint64_t { 16 });
         CHECK(census.natives_described >= 4000);
         // 477 on 2026-10-11, after the SVG DOM's 85 interfaces, WebSocket,
         // CryptoKey, ValidityState and FileReader joined (420 before); 504

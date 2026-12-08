@@ -2064,6 +2064,11 @@ std::optional<js::Value> clone_value(Realm::Internals& in, IdbTransactionObject&
     tx.state = was;
     if (!serialized)
         return std::nullopt;
+    // StructuredSerializeForStorage refuses what may not be kept: a WebAssembly.Module.
+    if (serialized_has_wasm_module(*serialized)) {
+        in.throw_dom_exception("DataCloneError", "A WebAssembly.Module cannot be stored.");
+        return std::nullopt;
+    }
     std::optional<Deserialized> const made = structured_deserialize(in, *serialized);
     if (!made)
         return std::nullopt;

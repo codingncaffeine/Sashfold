@@ -72,12 +72,20 @@ struct Handler {
     std::uint32_t start = 0;
     std::uint32_t end = 0;
     struct Catch {
-        enum class Kind : std::uint8_t { Catch = 0, CatchRef = 1, CatchAll = 2, CatchAllRef = 3 };
+        // try_table's four clauses, and the legacy try's: LegacyCatch and
+        // LegacyCatchAll put the exception itself at `dst` (where rethrow
+        // finds it) with the payload above it; Delegate hands the exception
+        // on to the handlers around another label (`target` = that label's
+        // depth, `tag` = 1 when it is a try whose own catches count), or out
+        // of the function when `target` is no_label.
+        enum class Kind : std::uint8_t { Catch = 0, CatchRef = 1, CatchAll = 2, CatchAllRef = 3, LegacyCatch, LegacyCatchAll, Delegate };
         Kind kind = Kind::Catch;
-        std::uint32_t tag = 0;    // the instance's tag index (Catch, CatchRef)
+        std::uint32_t tag = 0;    // the instance's tag index (Catch, CatchRef, LegacyCatch)
         std::uint32_t target = 0; // where the label goes
         std::uint32_t dst = 0;    // the slot the label's values start at
     };
+    static constexpr std::uint32_t no_label = 0xFFFFFFFFu;
+    std::uint32_t depth = 0; // how deep in the body's blocks the try is
     std::vector<Catch> catches;
 };
 

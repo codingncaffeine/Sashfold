@@ -1,4 +1,5 @@
 #include "js/Interpreter.h"
+#include "wasm/Machine.h"
 
 // The evaluator: the mechanisms every script runs on — name resolution,
 // references, environments, the function objects' [[Call]] and
@@ -2362,6 +2363,7 @@ RealmRecord* Interpreter::create_realm()
     Heap::NoCollect const guard(*m_heap);
     RealmRecord* const previous = m_realm;
     RealmRecord* const realm = m_heap->allocate<RealmRecord>();
+    realm->interpreter = this;
     m_realms.push_back(realm);
     m_realm = realm;
     install_intrinsics(*this);
@@ -2473,6 +2475,12 @@ void RealmRecord::trace(Tracer& tracer)
     for (Function* constructor : i.intl_constructors)
         tracer.visit(constructor);
     tracer.visit(i.intl_fallback_symbol);
+    tracer.visit(i.webassembly);
+    for (Object* prototype : i.wasm_prototypes)
+        tracer.visit(prototype);
+    for (Function* constructor : i.wasm_constructors)
+        tracer.visit(constructor);
+    tracer.visit(i.wasm_js_tag);
     tracer.visit(i.math);
     tracer.visit(i.json);
     tracer.visit(global_lexical);

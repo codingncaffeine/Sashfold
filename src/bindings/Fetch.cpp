@@ -2117,6 +2117,106 @@ void install_response(Realm::Internals& in)
 
 } // namespace
 
+// WebAssembly's Web API (webassembly.github.io/spec/web-api §3):
+// compileStreaming and instantiateStreaming take a Response, or a promise
+// of one, check it is an ok, CORS-same-origin application/wasm response
+// whose body is unread, read the body, and compile (and instantiate) it.
+Native wasm_streaming(js::Interpreter& interp, js::Value const& source, js::Value const& imports, bool instantiate)
+{
+    js::Interpreter::Roots const roots(interp);
+    interp.root(source);
+    interp.root(imports);
+    js::Value const promise_ctor = js::Value::object(interp.intrinsics().promise_constructor);
+    std::optional<js::PromiseCapability> cap = js::new_promise_capability(interp, promise_ctor);
+    if (!cap)
+        return std::nullopt;
+    interp.root(cap->promise);
+    interp.root(cap->resolve);
+    interp.root(cap->reject);
+    std::optional<js::Value> resolved = js::promise_resolve(interp, promise_ctor, source);
+    if (!resolved) {
+        js::Value const error = interp.take_exception();
+        interp.root(error);
+        interp.call(cap->reject, js::Value::undefined(), std::span(&error, 1));
+        return cap->promise;
+    }
+    interp.root(*resolved);
+    js::ClosureFunction* on_response = interp.new_closure("", 1, { cap->resolve, cap->reject, imports, js::Value::boolean(instantiate) },
+        [](js::Interpreter& in, js::ClosureFunction& self, js::Value const&, Args given) -> Native {
+            js::Interpreter::Roots const inner(in);
+            js::Value const reject = self.slot(1);
+            js::Value const value = js::argument(given, 0);
+            auto fail = [&](std::string_view message) -> Native {
+                js::Value const error = js::Value::object(in.new_error(js::ErrorType::TypeError, message));
+                in.root(error);
+                in.call(reject, js::Value::undefined(), std::span(&error, 1));
+                return js::Value::undefined();
+            };
+            auto* response = value.is_object() ? dynamic_cast<ResponseObject*>(value.as_object()) : nullptr;
+            if (response == nullptr)
+                return fail("WebAssembly streaming compilation: the argument must be a Response or a promise of one");
+            std::string content_type;
+            if (response->headers != nullptr) {
+                if (std::optional<std::string> const v = response->headers->combined("content-type"))
+                    content_type = *v;
+            }
+            // The whole value, parameters and all, must be application/wasm.
+            if (lowercase(normalize_header_value(content_type)) != "application/wasm")
+                return fail("WebAssembly streaming compilation: incorrect response MIME type, expected 'application/wasm'");
+            if (response->type == "opaque" || response->type == "opaqueredirect")
+                return fail("WebAssembly streaming compilation: the response is not CORS-same-origin");
+            if (response->status < 200 || response->status > 299)
+                return fail("WebAssembly streaming compilation: the HTTP status code is not ok");
+            if (response->body_used)
+                return fail("WebAssembly streaming compilation: the response body has already been read");
+            Native const bytes = consume_body(in, value, Consume::ArrayBuffer);
+            if (!bytes) {
+                js::Value const error = in.take_exception();
+                in.root(error);
+                in.call(reject, js::Value::undefined(), std::span(&error, 1));
+                return js::Value::undefined();
+            }
+            in.root(*bytes);
+            js::ClosureFunction* on_bytes = in.new_closure("", 1, { self.slot(0), reject, self.slot(2), self.slot(3) },
+                [](js::Interpreter& in2, js::ClosureFunction& again, js::Value const&, Args read) -> Native {
+                    js::Interpreter::Roots const last(in2);
+                    js::Value const buffer = js::argument(read, 0);
+                    in2.root(buffer);
+                    std::optional<js::Value> result = again.slot(3).as_boolean()
+                        ? js::webassembly_instantiate_bytes(in2, buffer, again.slot(2))
+                        : std::optional<js::Value>(js::webassembly_compile_bytes(in2, buffer));
+                    if (!result) {
+                        js::Value const error = in2.take_exception();
+                        in2.root(error);
+                        in2.call(again.slot(1), js::Value::undefined(), std::span(&error, 1));
+                        return js::Value::undefined();
+                    }
+                    in2.root(*result);
+                    in2.call(again.slot(0), js::Value::undefined(), std::span(&*result, 1));
+                    return js::Value::undefined();
+                });
+            in.root(js::Value::object(on_bytes));
+            js::perform_then(in, static_cast<js::PromiseObject&>(*bytes->as_object()), js::Value::object(on_bytes), reject, std::nullopt);
+            return js::Value::undefined();
+        });
+    interp.root(js::Value::object(on_response));
+    js::perform_then(interp, static_cast<js::PromiseObject&>(*resolved->as_object()), js::Value::object(on_response), cap->reject, std::nullopt);
+    return cap->promise;
+}
+
+// WebAssembly's Web API on a realm's WebAssembly namespace, as it is made.
+void install_wasm_streaming(js::Interpreter& interpreter, js::Object& webassembly)
+{
+    // Namespace operations: no `this` to check.
+    std::uint8_t const attributes = js::Writable | js::Enumerable | js::Configurable;
+    js::define_method(interpreter, webassembly, "compileStreaming", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        return wasm_streaming(interp, js::argument(args, 0), js::Value::undefined(), false);
+    }, attributes);
+    js::define_method(interpreter, webassembly, "instantiateStreaming", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        return wasm_streaming(interp, js::argument(args, 0), js::argument(args, 1), true);
+    }, attributes);
+}
+
 void install_fetch(Realm::Internals& in)
 {
     install_headers(in);

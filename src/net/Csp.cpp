@@ -858,6 +858,24 @@ std::optional<std::string> ContentSecurityPolicy::eval_refusal()
     return refusal;
 }
 
+std::optional<std::string> ContentSecurityPolicy::wasm_refusal()
+{
+    std::optional<std::string> refusal;
+    for (Policy const& policy : m_policies) {
+        Directive const* const directive = governing(policy, "script-src");
+        if (!directive || directive->has_keyword("unsafe-eval") || directive->has_keyword("wasm-unsafe-eval"))
+            continue;
+        std::string const text = "Refused to compile or instantiate WebAssembly module because 'wasm-unsafe-eval' is not an allowed source of script in the following Content Security Policy directive: \""
+            + directive->text() + "\"";
+        report((policy.report_only ? "[Report Only] " : "") + text + ".");
+        if (!policy.report_only && !refusal) {
+            ++m_refusals;
+            refusal = text;
+        }
+    }
+    return refusal;
+}
+
 std::optional<std::string> ContentSecurityPolicy::form_action_refusal(Url const& action)
 {
     std::optional<std::string> refusal;

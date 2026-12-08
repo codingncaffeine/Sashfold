@@ -35,6 +35,10 @@
 #include <unordered_set>
 #include <vector>
 
+namespace sashfold::wasm {
+class Machine;
+}
+
 namespace sashfold::js {
 
 class Parser;
@@ -151,6 +155,12 @@ struct Intrinsics {
     Object* intl_prototypes[12] = {};
     Function* intl_constructors[12] = {};
     Symbol* intl_fallback_symbol = nullptr;
+    // The WebAssembly namespace (RuntimeWasm.cpp): its interfaces'
+    // prototypes and constructors by their order there, and WebAssembly.JSTag.
+    Object* webassembly = nullptr;
+    Object* wasm_prototypes[10] = {};
+    Function* wasm_constructors[10] = {};
+    Object* wasm_js_tag = nullptr;
 };
 
 // A Realm Record (§9.3): the intrinsics a realm is born with, the
@@ -177,6 +187,8 @@ public:
     // The embedder's object behind this realm (the bindings' Realm), for
     // natives to find their way back; untraced, unowned.
     void* host_defined = nullptr;
+    // The interpreter the realm belongs to, for what is made at first touch.
+    Interpreter* interpreter = nullptr;
     // What the embedder wants kept for as long as the realm is: an object
     // of its own that outlives its side of the realm.
     Object* host_kept = nullptr;
@@ -392,6 +404,8 @@ public:
     std::nullopt_t throw_reference_error(std::string_view message) { return throw_error(ErrorType::ReferenceError, message); }
     std::nullopt_t throw_syntax_error(std::string_view message) { return throw_error(ErrorType::SyntaxError, message); }
     bool has_exception() const { return m_has_exception; }
+    // WebAssembly's machine for this interpreter's thread (RuntimeWasm.cpp).
+    wasm::Machine& wasm_machine();
     Value const& exception() const { return m_exception; }
     Value take_exception();
     void clear_exception();
@@ -672,6 +686,12 @@ public:
     // message back is the EvalError thrown instead. Unset, every string
     // compiles. The page's Content Security Policy answers it.
     std::function<std::optional<std::string>()> on_compile_strings;
+    // The same for WebAssembly's byte compilation (CSP's wasm-unsafe-eval):
+    // a message back is the CompileError the compilation becomes.
+    std::function<std::optional<std::string>()> on_compile_wasm;
+    // Told when a realm's WebAssembly namespace is made (at its first
+    // touch): the Web API adds its streaming pair to it.
+    std::function<void(Object& webassembly)> on_webassembly_namespace;
     // HostGetCodeForEval (§19.2.1.1 step 2, as Trusted Types has it): a
     // value handed to eval that is not a string is the host's to turn into
     // code — a TrustedScript's text — or eval answers it unchanged.
@@ -882,6 +902,9 @@ private:
     void note_eval_referrer(Program const& eval_program, Program const* caller);
     std::unique_ptr<Heap> m_heap;
     std::unique_ptr<Impl> m_impl;
+    // The machine this interpreter's thread runs WebAssembly on, made at
+    // first use; after the heap, so it goes first (it is one of the heap's roots).
+    std::unique_ptr<wasm::Machine> m_wasm_machine;
     // The current realm (§9.4): the running function's, or the one a host
     // entered.
     RealmRecord* m_realm = nullptr;

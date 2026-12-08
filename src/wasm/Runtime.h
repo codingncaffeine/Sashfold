@@ -42,6 +42,9 @@ public:
     {
     }
     Kind wasm_kind() const { return m_wasm_kind; }
+    // The JS API's object for it (an Exported Function, a WebAssembly.Memory
+    // …), made once so it keeps its identity; traced by every subclass.
+    js::Cell* js_wrapper = nullptr;
 
 private:
     Kind m_wasm_kind;
@@ -83,9 +86,6 @@ public:
     bool is_host() const { return m_host != nullptr; }
     HostCall host() const { return m_host; }
     js::Cell* host_data() const { return m_host_data; }
-    // The JS function the JS API made of it, cached so it keeps its identity.
-    js::Cell* js_wrapper() const { return m_js_wrapper; }
-    void set_js_wrapper(js::Cell* c) { m_js_wrapper = c; }
     // Code of a module's function (null for a host one).
     Code const* code() const;
 
@@ -97,7 +97,6 @@ private:
     std::uint32_t m_index = 0;
     HostCall m_host = nullptr;
     js::Cell* m_host_data = nullptr;
-    js::Cell* m_js_wrapper = nullptr;
 };
 
 class TableInstance final : public Object {
@@ -171,6 +170,7 @@ public:
     {
     }
     std::uint32_t type_id() const { return m_type_id; }
+    void trace(js::Tracer& t) override { t.visit(js_wrapper); }
 
 private:
     std::uint32_t m_type_id;
@@ -188,7 +188,6 @@ public:
     std::vector<std::uint64_t> const& payload() const { return m_payload; }
     // A JavaScript exception crossing into wasm carries the thrown value.
     js::Value js_value = js::Value::empty();
-    js::Cell* js_wrapper = nullptr;
     void trace(js::Tracer&) override;
 
 private:
@@ -206,7 +205,11 @@ public:
     {
     }
     js::Value value() const { return m_value; }
-    void trace(js::Tracer& t) override { t.visit(m_value); }
+    void trace(js::Tracer& t) override
+    {
+        t.visit(m_value);
+        t.visit(js_wrapper);
+    }
 
 private:
     js::Value m_value;
@@ -224,7 +227,6 @@ public:
     std::uint8_t* fields() { return m_fields.data(); }
     void trace(js::Tracer&) override;
     std::size_t size_in_bytes() const override { return sizeof(*this) + m_fields.capacity(); }
-    js::Cell* js_wrapper = nullptr;
 
 private:
     std::uint32_t m_type_id;
@@ -247,7 +249,6 @@ public:
     std::uint8_t* data() { return m_data.data(); }
     void trace(js::Tracer&) override;
     std::size_t size_in_bytes() const override { return sizeof(*this) + m_data.capacity(); }
-    js::Cell* js_wrapper = nullptr;
 
 private:
     std::uint32_t m_type_id;

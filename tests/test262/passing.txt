@@ -1,4 +1,4 @@
-# test262 tests passing (41845 of 45367) at test262 revision 419d3e0a2273ba01a3bfcbec423f2801425b8e93.
+# test262 tests passing (41857 of 45367) at test262 revision 419d3e0a2273ba01a3bfcbec423f2801425b8e93.
 # One test per line; a listed test that fails is a regression.
 # Re-bless with: test262_runner <checkout> <directories> <this file> --update
 test/annexB/built-ins/Date/prototype/getYear/B.2.4.js
@@ -5818,6 +5818,18 @@ test/built-ins/Error/error-message-tostring-toprimitive.js
 test/built-ins/Error/instance-prototype.js
 test/built-ins/Error/internal-prototype.js
 test/built-ins/Error/is-a-constructor.js
+test/built-ins/Error/isError/bigints.js
+test/built-ins/Error/isError/error-subclass.js
+test/built-ins/Error/isError/errors-other-realm.js
+test/built-ins/Error/isError/errors.js
+test/built-ins/Error/isError/fake-errors.js
+test/built-ins/Error/isError/is-a-constructor.js
+test/built-ins/Error/isError/name.js
+test/built-ins/Error/isError/non-error-objects-other-realm.js
+test/built-ins/Error/isError/non-error-objects.js
+test/built-ins/Error/isError/primitives.js
+test/built-ins/Error/isError/prop-desc.js
+test/built-ins/Error/isError/symbols.js
 test/built-ins/Error/length.js
 test/built-ins/Error/message_property.js
 test/built-ins/Error/name.js

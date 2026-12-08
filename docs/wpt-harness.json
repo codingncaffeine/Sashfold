@@ -1,10 +1,10 @@
 {
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
   "date": "2026-12-08",
-  "passed": 349518,
-  "total": 439986,
-  "files": 11099,
-  "completed": 11062,
+  "passed": 355714,
+  "total": 447193,
+  "files": 11575,
+  "completed": 11538,
   "directories": [
     { "path": "dom/nodes", "passed": 10793, "total": 13069, "files": 316, "completed": 316 },
     { "path": "dom/events", "passed": 561, "total": 832, "files": 192, "completed": 190 },
@@ -36,10 +36,10 @@
     { "path": "css/css-fonts/parsing", "passed": 848, "total": 1610, "files": 84, "completed": 84 },
     { "path": "css/css-display", "passed": 359, "total": 555, "files": 33, "completed": 33 },
     { "path": "IndexedDB", "passed": 1587, "total": 1618, "files": 226, "completed": 226 },
-    { "path": "html/canvas/element", "passed": 1937, "total": 3417, "files": 1286, "completed": 1286 },
-    { "path": "media-source", "passed": 335, "total": 552, "files": 83, "completed": 83 },
+    { "path": "html/canvas/element", "passed": 1938, "total": 3417, "files": 1286, "completed": 1286 },
+    { "path": "media-source", "passed": 384, "total": 600, "files": 83, "completed": 83 },
     { "path": "encrypted-media", "passed": 237, "total": 281, "files": 99, "completed": 99 },
-    { "path": "html/semantics/embedded-content/media-elements", "passed": 378, "total": 871, "files": 379, "completed": 379 },
+    { "path": "html/semantics/embedded-content/media-elements", "passed": 387, "total": 871, "files": 379, "completed": 379 },
     { "path": "html/semantics/embedded-content/the-video-element", "passed": 8, "total": 29, "files": 22, "completed": 22 },
     { "path": "html/semantics/embedded-content/the-audio-element", "passed": 12, "total": 24, "files": 14, "completed": 14 },
     { "path": "html/user-activation", "passed": 14, "total": 36, "files": 21, "completed": 21 },
@@ -61,7 +61,7 @@
     { "path": "hr-time", "passed": 38, "total": 52, "files": 13, "completed": 13 },
     { "path": "css/css-nesting", "passed": 69, "total": 117, "files": 22, "completed": 22 },
     { "path": "css/css-cascade", "passed": 238, "total": 577, "files": 97, "completed": 97 },
-    { "path": "streams", "passed": 1393, "total": 1501, "files": 85, "completed": 85 },
+    { "path": "streams", "passed": 1397, "total": 1501, "files": 85, "completed": 85 },
     { "path": "encoding/streams", "passed": 105, "total": 123, "files": 13, "completed": 13 },
     { "path": "web-animations", "passed": 3156, "total": 3496, "files": 142, "completed": 140 },
     { "path": "css/css-animations", "passed": 904, "total": 1402, "files": 126, "completed": 126 },
@@ -112,6 +112,11 @@
     { "path": "css/css-content", "passed": 189, "total": 253, "files": 9, "completed": 9 },
     { "path": "css/css-ruby", "passed": 42, "total": 87, "files": 20, "completed": 20 },
     { "path": "css/filter-effects", "passed": 988, "total": 2936, "files": 34, "completed": 34 },
-    { "path": "css/compositing", "passed": 82, "total": 167, "files": 18, "completed": 15 }
+    { "path": "css/compositing", "passed": 82, "total": 167, "files": 18, "completed": 15 },
+    { "path": "webaudio", "passed": 4658, "total": 5510, "files": 342, "completed": 342 },
+    { "path": "wasm/jsapi", "passed": 1160, "total": 1315, "files": 84, "completed": 84 },
+    { "path": "wasm/webapi", "passed": 284, "total": 301, "files": 40, "completed": 40 },
+    { "path": "wasm/resources", "passed": 0, "total": 0, "files": 0, "completed": 0 },
+    { "path": "content-security-policy/wasm-unsafe-eval", "passed": 31, "total": 33, "files": 10, "completed": 10 }
   ]
 }

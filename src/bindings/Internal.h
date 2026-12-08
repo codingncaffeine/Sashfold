@@ -1603,6 +1603,7 @@ struct Realm::Internals {
     // eval, Function, a timer's string: refused unless the policy allows
     // 'unsafe-eval'; the message is the EvalError's.
     std::optional<std::string> compile_strings_refusal();
+    std::optional<std::string> compile_wasm_refusal();
     // A sandbox without allow-scripts, the iframe's or a sandbox directive's:
     // no script runs at all.
     bool scripts_sandboxed() const;
@@ -1697,6 +1698,7 @@ Native pending_promise(js::Interpreter&);
 // has serialized. Storage and messages serialize alike while the engine has
 // no SharedArrayBuffer.
 std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals&, js::Value const& value, std::span<js::Value const> transfer);
+bool serialized_has_wasm_module(SerializedMessage const&);
 // StructuredDeserializeWithTransfer into a realm, with its intrinsics: the
 // value, and the transferred values in the transfer list's order, all rooted
 // on the interpreter's root stack for the caller's Roots scope; nullopt with
@@ -1815,6 +1817,7 @@ bool is_readable_stream(Realm::Internals&, js::Value const&);
 void install_window(Realm::Internals&); // Window.cpp
 void install_binary(Realm::Internals&); // Binary.cpp: TextEncoder, TextDecoder, Blob, File
 void install_fetch(Realm::Internals&); // Fetch.cpp: Headers, Request, Response, FormData, fetch
+void install_wasm_streaming(js::Interpreter&, js::Object& webassembly); // Fetch.cpp: WebAssembly.compileStreaming and instantiateStreaming
 void install_xhr(Realm::Internals&); // Xhr.cpp: XMLHttpRequest
 void install_tasks(Realm::Internals&); // Tasks.cpp: AbortController, AbortSignal, MessageChannel, MessagePort, postMessage
 void install_origin(Realm::Internals&); // Origin.cpp: Origin

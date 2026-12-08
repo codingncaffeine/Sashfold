@@ -1,7 +1,7 @@
 {
   "revision": "419d3e0a2273ba01a3bfcbec423f2801425b8e93",
-  "date": "2026-10-01",
-  "passed": 41845,
+  "date": "2026-12-08",
+  "passed": 41857,
   "total": 45367,
   "directories": [
     { "path": "test/language/arguments-object", "passed": 261, "total": 263 },
@@ -45,7 +45,7 @@
     { "path": "test/built-ins/Boolean", "passed": 51, "total": 51 },
     { "path": "test/built-ins/DataView", "passed": 511, "total": 561 },
     { "path": "test/built-ins/Date", "passed": 586, "total": 594 },
-    { "path": "test/built-ins/Error", "passed": 78, "total": 93 },
+    { "path": "test/built-ins/Error", "passed": 90, "total": 93 },
     { "path": "test/built-ins/NativeErrors", "passed": 94, "total": 94 },
     { "path": "test/built-ins/Function", "passed": 493, "total": 509 },
     { "path": "test/built-ins/GeneratorFunction", "passed": 23, "total": 23 },

@@ -123,6 +123,9 @@ public:
     std::optional<std::string> inline_refusal(InlineKind kind, std::string_view nonce, std::string_view source);
     // eval, Function and their kin: HostEnsureCanCompileStrings.
     std::optional<std::string> eval_refusal();
+    // EnsureCSPDoesNotBlockWasmByteCompilation (CSP3 §4.4): script-src, else
+    // default-src, must carry 'unsafe-eval' or 'wasm-unsafe-eval'.
+    std::optional<std::string> wasm_refusal();
     // A form's submission URL, judged by form-action.
     std::optional<std::string> form_action_refusal(Url const& action);
     // frame-ancestors, for this policy's document about to be shown in a

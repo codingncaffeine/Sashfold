@@ -22,7 +22,7 @@ No telemetry, no sponsored tiles, no default-search auction, no account, no clou
 - The complete WHATWG HTML parser ([Parsing](https://github.com/codingncaffeine/Sashfold/wiki/Parsing)).
 - CSS — the cascade, flexbox, grid, tables, `@font-face` ([Styling](https://github.com/codingncaffeine/Sashfold/wiki/Styling), [Layout](https://github.com/codingncaffeine/Sashfold/wiki/Layout)).
 - Its own text rasterizer and image decoders ([Painting and text](https://github.com/codingncaffeine/Sashfold/wiki/Painting-and-text)).
-- A JavaScript engine with the DOM, events, timers, modules and promises ([Scripting](https://github.com/codingncaffeine/Sashfold/wiki/Scripting)).
+- A JavaScript engine with the DOM, events, timers, modules and promises, and a WebAssembly engine beside it ([Scripting](https://github.com/codingncaffeine/Sashfold/wiki/Scripting)).
 - A shell — tabs, history, containers, themes, devtools, reader mode ([The shell](https://github.com/codingncaffeine/Sashfold/wiki/The-shell)).
 
 What is still short of the bar is listed, not hidden: [Not written yet](https://github.com/codingncaffeine/Sashfold/wiki/Not-written-yet). The design is on the wiki too: [Architecture](https://github.com/codingncaffeine/Sashfold/wiki/Architecture), [Why C++](https://github.com/codingncaffeine/Sashfold/wiki/Why-C%2B%2B), [Security defaults](https://github.com/codingncaffeine/Sashfold/wiki/Security-defaults).
@@ -35,9 +35,10 @@ What is still short of the bar is listed, not hidden: [Not written yet](https://
 | WPT URL parsing | **893 / 893** (100%) |
 | Unicode bidi | **91,707 / 91,707** and **770,241 / 770,241** (100%) |
 | Unicode line breaking | **16,672 / 16,672** (100%) |
-| WPT CSS reference tests | **15353 / 22658 (67.8%)** — [sashfold.com/wpt.html](https://sashfold.com/wpt.html) |
-| WPT testharness tests | **349518 / 439986 (79.4%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
-| test262 | **41845 / 45367 (92.2%)** — [sashfold.com/test262.html](https://sashfold.com/test262.html) |
+| WPT CSS reference tests | **15370 / 22658 (67.8%)** — [sashfold.com/wpt.html](https://sashfold.com/wpt.html) |
+| WPT testharness tests | **355714 / 447193 (79.5%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
+| test262 | **41857 / 45367 (92.3%)** — [sashfold.com/test262.html](https://sashfold.com/test262.html) |
+| WebAssembly spec suite | **66322 / 66330 (99.99%)** |
 | The Sashfold 100 | [sashfold.com/sashfold100](https://sashfold.com/sashfold100/) · [the Linux render](https://sashfold.com/sashfold100/linux/) |
 
 Every score is enforced in CI: a test that stops passing fails the build. How each is scored is on [Measurements](https://github.com/codingncaffeine/Sashfold/wiki/Measurements).

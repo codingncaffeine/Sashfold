@@ -54,6 +54,7 @@ struct SerializedMessage {
         ImageData, // its size in `byte_offset` and `buffer`, its pixels in `bytes`
         CryptoKey, // its slots and material in `bytes` (WebCrypto.cpp)
         Transferred, // an entry of the transfer list: made from its data holder
+        WasmModule, // a WebAssembly.Module: the compiled module itself, shared
     };
     struct Record {
         Kind kind = Kind::Undefined;
@@ -85,6 +86,7 @@ struct SerializedMessage {
         std::vector<std::size_t> entries;
         std::optional<std::size_t> cause; // an error's own cause
         std::size_t transfer = 0; // Transferred: the data holder's index
+        std::shared_ptr<void const> module; // WasmModule
     };
     // A transferred ArrayBuffer's bytes; or the MessagePort detached for the
     // transfer, which whoever holds the message keeps alive until it arrives;
@@ -98,6 +100,9 @@ struct SerializedMessage {
         int channel_end = 0;
     };
     std::vector<Record> records;
+    // A WebAssembly.Module is serializable but not for storage (WebAssembly
+    // JS API §"Serialization"): what IndexedDB checks.
+    bool has_wasm_module = false;
     std::size_t root = 0; // the value's record
     std::vector<TransferHolder> transfers;
 };
@@ -385,6 +390,13 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
         // copied, ImageData, its pixels copied, and CryptoKey. Every other one — a
         // Response, a node, a port outside the transfer list — cannot be
         // cloned.
+        if (std::shared_ptr<void const> module = js::webassembly_module_of(value)) {
+            std::size_t const index = add(Kind::WasmModule);
+            at(index).module = std::move(module);
+            m_message.has_wasm_module = true;
+            memory[&object] = index;
+            return index;
+        }
         if (std::optional<std::vector<std::uint8_t>> key = crypto_key_copy(object)) {
             std::size_t const index = add(Kind::CryptoKey);
             at(index).bytes = std::move(*key);
@@ -607,6 +619,10 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
                 data_clone_error(in, "ArrayBuffer at index " + std::to_string(i) + " is already detached.");
                 return nullptr;
             }
+            if (buffer.has_detach_key()) {
+                data_clone_error(in, "ArrayBuffer at index " + std::to_string(i) + " is a WebAssembly.Memory's buffer and cannot be transferred.");
+                return nullptr;
+            }
             if (buffer.byte_length() > 0)
                 holder.bytes.assign(buffer.data(), buffer.data() + buffer.byte_length());
             holder.max_byte_length = buffer.max_byte_length();
@@ -819,6 +835,9 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
                 made = js::Value::object(blob);
                 break;
             }
+            case Kind::WasmModule:
+                made = js::webassembly_module_object(interp, record.module);
+                break;
             case Kind::CryptoKey: {
                 std::optional<js::Value> const key = crypto_key_from_copy(target, record.bytes);
                 if (!key) {
@@ -1111,6 +1130,8 @@ private:
 constexpr std::uint8_t serialized_format = 1;
 
 }
+
+bool serialized_has_wasm_module(SerializedMessage const& message) { return message.has_wasm_module; }
 
 std::vector<std::uint8_t> serialized_to_bytes(SerializedMessage const& message)
 {

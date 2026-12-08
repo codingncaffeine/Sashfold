@@ -9,6 +9,7 @@
 #include "js/Interpreter.h"
 
 #include <concepts>
+#include <memory>
 #include <functional>
 #include <span>
 #include <string>
@@ -44,6 +45,16 @@ void install_typed_arrays(Interpreter&); // %TypedArray% and its nine kinds — 
 void install_data_view(Interpreter&); // DataView — RuntimeArrayBuffer.cpp
 void install_proxy(Interpreter&); // Proxy and Proxy.revocable — RuntimeProxy.cpp
 void install_intl(Interpreter&); // Intl and its constructors, and the locale-sensitive methods of String, Number, BigInt, Date and Array — RuntimeIntl*.cpp
+void install_webassembly(Interpreter&); // the WebAssembly namespace and its interfaces — RuntimeWasm.cpp
+// WebAssembly.compile and WebAssembly.instantiate on bytes, as the
+// streaming pair of the Web API (bindings/Fetch.cpp) ends: promises.
+Value webassembly_compile_bytes(Interpreter&, Value const& buffer);
+std::optional<Value> webassembly_instantiate_bytes(Interpreter&, Value const& buffer, Value const& import_object);
+// A WebAssembly.Module's compiled module, for structured clone to share
+// (null when the value is not one), and a Module object of the current
+// realm over one.
+std::shared_ptr<void const> webassembly_module_of(Value const&);
+Value webassembly_module_object(Interpreter&, std::shared_ptr<void const> const& module);
 
 // The promise operations the engine itself needs (an await, an async
 // function's result): NewPromiseCapability (§27.2.1.5), PromiseResolve

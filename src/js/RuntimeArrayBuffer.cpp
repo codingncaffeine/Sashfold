@@ -26,6 +26,13 @@
 
 namespace sashfold::js {
 
+void ArrayBufferObject::trace(Tracer& tracer)
+{
+    Object::trace(tracer);
+    tracer.visit(m_external_owner);
+}
+
+
 using Args = std::span<Value const>;
 
 namespace {
@@ -219,6 +226,8 @@ std::optional<Value> copy_and_detach(Interpreter& in, Value const& this_value, V
     }
     if (buffer.is_detached())
         return in.throw_type_error("Cannot perform ArrayBuffer.prototype." + std::string(method) + " on a detached ArrayBuffer");
+    if (buffer.has_detach_key())
+        return in.throw_type_error("Cannot perform ArrayBuffer.prototype." + std::string(method) + " on a WebAssembly.Memory's buffer");
     std::optional<double> new_max_byte_length;
     if (preserve_resizability && buffer.is_resizable())
         new_max_byte_length = static_cast<double>(*buffer.max_byte_length());
@@ -873,7 +882,8 @@ void install_array_buffer(Interpreter& in)
             return interp.throw_type_error("Cannot perform ArrayBuffer.prototype.resize on a detached ArrayBuffer");
         if (*new_length > static_cast<double>(*buffer.max_byte_length()))
             return interp.throw_range_error("ArrayBuffer.prototype.resize: the new length exceeds the maxByteLength");
-        buffer.resize(static_cast<std::size_t>(*new_length));
+        if (!buffer.resize(static_cast<std::size_t>(*new_length)))
+            return interp.throw_range_error("ArrayBuffer.prototype.resize: the buffer cannot grow to that length");
         return Value::undefined();
     });
     define_method(in, prototype, "transfer", 0, [](Interpreter& interp, Value const& this_value, Args args) {

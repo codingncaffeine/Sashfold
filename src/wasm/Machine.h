@@ -58,6 +58,10 @@ public:
     Machine& operator=(Machine const&) = delete;
 
     js::Heap& heap() { return m_heap; }
+    // The embedder's own state (the JS API keeps its Interpreter here), and
+    // the JS API's WebAssembly.JSTag: one per agent, as the JS API has it.
+    void* embedder = nullptr;
+    TagInstance* js_tag = nullptr;
 
     enum class Outcome : std::uint8_t { Ok, Trap, Exception };
 

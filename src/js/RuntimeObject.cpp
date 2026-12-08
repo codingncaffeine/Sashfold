@@ -1636,6 +1636,11 @@ void install_error(Interpreter& in)
         i.error_constructors[error_index(type)] = constructor;
         if (type == ErrorType::Error) {
             i.error_constructor = constructor;
+            // Error.isError (ES2026, §20.5.2.1): whether the value carries [[ErrorData]].
+            define_method(in, *constructor, "isError", 1, [](Interpreter&, Value const&, Args args) -> std::optional<Value> {
+                Value const v = argument(args, 0);
+                return Value::boolean(v.is_object() && v.as_object()->is_error());
+            });
         } else {
             // §20.5.6.2: a NativeError constructor inherits from %Error%.
             constructor->set_prototype(i.error_constructor);
@@ -1896,6 +1901,7 @@ void install_intrinsics(Interpreter& in)
     install_reflect(in);
     install_proxy(in);
     install_intl(in);
+    install_webassembly(in);
     install_console(in);
 }
 

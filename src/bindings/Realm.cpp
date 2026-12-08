@@ -1132,6 +1132,14 @@ std::optional<std::string> Realm::Internals::compile_strings_refusal()
     return hooks.policy->eval_refusal();
 }
 
+std::optional<std::string> Realm::Internals::compile_wasm_refusal()
+{
+    if (!hooks.policy)
+        return std::nullopt;
+    adopt_meta_policies();
+    return hooks.policy->wasm_refusal();
+}
+
 bool Realm::Internals::scripts_sandboxed() const
 {
     return (sandbox_flags & sandboxing::scripts) != 0 || (hooks.policy != nullptr && !hooks.policy->sandbox_allows_scripts());
@@ -2300,6 +2308,8 @@ Realm::Realm(dom::Document& document, net::Url url, HostHooks hooks)
     // running has its say on eval and Function, and on a string a timer
     // would compile.
     interpreter.on_compile_strings = [&interpreter]() { return internals_of(interpreter).compile_strings_refusal(); };
+    interpreter.on_compile_wasm = [&interpreter]() { return internals_of(interpreter).compile_wasm_refusal(); };
+    interpreter.on_webassembly_namespace = [&interpreter](js::Object& webassembly) { install_wasm_streaming(interpreter, webassembly); };
     install_rejection_tracker(in);
     install_eval_hook(in);
     // The module map is the document's: its keys are URLs, and the realm
@@ -2390,6 +2400,8 @@ Realm::Realm(WorkerScope scope, dom::Document& document, net::Url url, HostHooks
         m_internals->console(level, message);
     };
     interpreter.on_compile_strings = [&interpreter]() { return internals_of(interpreter).compile_strings_refusal(); };
+    interpreter.on_compile_wasm = [&interpreter]() { return internals_of(interpreter).compile_wasm_refusal(); };
+    interpreter.on_webassembly_namespace = [&interpreter](js::Object& webassembly) { install_wasm_streaming(interpreter, webassembly); };
     install_rejection_tracker(in);
     install_eval_hook(in);
     if (in.hooks.should_stop)

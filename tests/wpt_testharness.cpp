@@ -495,6 +495,53 @@ std::string substitute(std::string const& text, net::Url const& url)
     return out;
 }
 
+// wptserve's `pipe` query parameter, the parts this runner honors:
+// header(Name,Value) and status(Code), separated by `|`.
+void apply_pipes(net::FetchResponse& response, net::Url const& url)
+{
+    if (!url.query)
+        return;
+    auto decode = [](std::string_view text) {
+        std::string out;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == '%' && i + 2 < text.size() && std::isxdigit(static_cast<unsigned char>(text[i + 1])) && std::isxdigit(static_cast<unsigned char>(text[i + 2]))) {
+                out += static_cast<char>(std::stoi(std::string(text.substr(i + 1, 2)), nullptr, 16));
+                i += 2;
+            } else {
+                out += text[i] == '+' ? ' ' : text[i];
+            }
+        }
+        return out;
+    };
+    for (std::string const& pair : split(*url.query, '&')) {
+        if (!pair.starts_with("pipe="))
+            continue;
+        std::string const pipes = decode(std::string_view(pair).substr(5));
+        for (std::string const& pipe : split(pipes, '|')) {
+            std::size_t const open = pipe.find('(');
+            std::size_t const close = pipe.rfind(')');
+            if (open == std::string::npos || close == std::string::npos || close < open)
+                continue;
+            std::string const name = pipe.substr(0, open);
+            std::string const inside = pipe.substr(open + 1, close - open - 1);
+            if (name == "status") {
+                response.status = std::atoi(inside.c_str());
+                response.status_text = response.status >= 200 && response.status <= 299 ? "OK" : "Error";
+            } else if (name == "header") {
+                std::size_t const comma = inside.find(',');
+                if (comma == std::string::npos)
+                    continue;
+                std::string const header = inside.substr(0, comma);
+                std::string value = inside.substr(comma + 1);
+                if (std::size_t const second = value.find(','); second != std::string::npos && value.substr(second + 1) == "True")
+                    value = value.substr(0, second);
+                std::erase_if(response.headers, [&](net::Header const& h) { return lowercased(h.name) == lowercased(header); });
+                response.headers.push_back(net::Header { header, value });
+            }
+        }
+    }
+}
+
 // --- Serving the checkout ------------------------------------------------------------------
 
 struct Served {
@@ -529,6 +576,8 @@ std::string content_type_for(std::string const& rel)
         return "image/jpeg";
     if (ends(".xml"))
         return "text/xml";
+    if (ends(".wasm"))
+        return "application/wasm";
     return "application/octet-stream";
 }
 
@@ -719,7 +768,11 @@ private:
                     "  isShadowRealm: function() { return false; },\n};\n</script>\n";
         body += "<script src=\"/resources/testharness.js\"></script>\n<script src=\"/resources/testharnessreport.js\"></script>\n"
             + scripts + "<div id=log></div>\n<script src=\"/" + html_escaped(script_rel) + url.search() + "\"></script>\n";
-        return Served { std::move(body), "text/html", headers_for(rel, url) };
+        // wptserve gives the generated page the script's own .headers.
+        std::vector<net::Header> headers = headers_for(script_rel, url);
+        for (net::Header& h : headers_for(rel, url))
+            headers.push_back(std::move(h));
+        return Served { std::move(body), "text/html", std::move(headers) };
     }
 
     std::filesystem::path m_root;
@@ -1130,6 +1183,7 @@ TestResult run_test(Server const& server, std::string const& id)
         if (request.method == "GET")
             response.body.assign(served->body.begin(), served->body.end());
         response.final_url = target;
+        apply_pipes(response, target);
         return { std::move(response), "" };
     };
     hooks.now = [&clock] { return clock; };

@@ -46,7 +46,7 @@ public:
 
 private:
     struct Ctl {
-        enum class Kind : std::uint8_t { Block, Loop, If, Else, TryTable, Function };
+        enum class Kind : std::uint8_t { Block, Loop, If, Else, TryTable, Function, LegacyTry, LegacyCatch };
         Kind kind = Kind::Block;
         std::vector<ValType> params;
         std::vector<ValType> results;
@@ -64,6 +64,11 @@ private:
         std::vector<std::size_t> catch_ctl;       // the control frame each catch's label is
         // Catches of try_tables inside that go to this frame's end: (handler, catch).
         std::vector<std::pair<std::uint32_t, std::uint32_t>> handler_patches;
+        // A legacy try: its handler once its first catch is seen, whether a
+        // catch_all came, and the height below the caught exception's slot.
+        std::int64_t legacy_handler = -1;
+        bool caught_all = false;
+        std::uint32_t base_height = 0;
     };
 
     // Failures.
@@ -225,6 +230,11 @@ private:
     }
 
     bool instruction(std::uint8_t opcode);
+    bool legacy_catch(bool all);
+    bool legacy_delegate();
+    bool end_legacy_catch();
+    // A legacy try's body or catch ends: its results go to the try's end.
+    bool leave_legacy_part(Ctl& c);
     bool prefixed_fb(std::uint32_t code);
     bool prefixed_fc(std::uint32_t code);
     bool prefixed_fd(std::uint32_t code);
@@ -516,6 +526,7 @@ bool Compiler::end_ctl()
             h.start = c.try_start;
             h.end = end_pc;
             h.catches = c.catches;
+            h.depth = static_cast<std::uint32_t>(m_ctl.size() - 1);
             auto const index = static_cast<std::uint32_t>(m_code.handlers.size());
             for (std::size_t i = 0; i < c.catch_patches.size(); ++i)
                 m_ctl[c.catch_ctl[i]].handler_patches.emplace_back(index, c.catch_patches[i]);
@@ -856,7 +867,42 @@ bool Compiler::instruction(std::uint8_t opcode)
         set_unreachable();
         return true;
     case 0x0B: // end
+        if (m_ctl.back().kind == Ctl::Kind::LegacyCatch && !end_legacy_catch())
+            return false;
         return end_ctl();
+    case 0x06: // try (legacy exception handling)
+    {
+        std::vector<ValType> params, results;
+        if (!block_type(params, results))
+            return false;
+        if (!pop_values(params))
+            return false;
+        push_ctl(Ctl::Kind::LegacyTry, std::move(params), std::move(results));
+        m_ctl.back().try_start = pc();
+        m_ctl.back().base_height = m_ctl.back().height;
+        return true;
+    }
+    case 0x07: // catch
+    case 0x19: // catch_all
+        return legacy_catch(opcode == 0x19);
+    case 0x18: // delegate
+        return legacy_delegate();
+    case 0x09: // rethrow
+    {
+        std::uint32_t const depth = m_r.u32();
+        if (!check())
+            return false;
+        Ctl* c = nullptr;
+        if (!label(depth, c))
+            return false;
+        if (c->kind != Ctl::Kind::LegacyCatch)
+            return invalid("invalid rethrow label");
+        emit(Op::LocalGet1);
+        word(frame_slot(c->slot_height));
+        emit(Op::ThrowRef);
+        set_unreachable();
+        return true;
+    }
     case 0x0C: // br
     {
         std::uint32_t const depth = m_r.u32();
@@ -1497,6 +1543,131 @@ bool Compiler::instruction(std::uint8_t opcode)
     default:
         return malformed("illegal opcode " + std::to_string(opcode));
     }
+}
+
+bool Compiler::leave_legacy_part(Ctl& c)
+{
+    if (!pop_values(c.results))
+        return false;
+    if (m_stack.size() != c.height)
+        return invalid("type mismatch: values remain on the stack at the end of a block");
+    if (live()) {
+        std::uint32_t const keep = slots_of(c.results);
+        std::uint32_t const dst = frame_slot(c.slot_height);
+        std::uint32_t const src = frame_slot(m_slots);
+        emit(src == dst ? Op::Jump : Op::BrMove);
+        c.patches.push_back(pc());
+        word(0);
+        if (src != dst) {
+            word(dst);
+            word(keep);
+        }
+    }
+    return true;
+}
+
+bool Compiler::legacy_catch(bool all)
+{
+    Ctl& c = m_ctl.back();
+    if (c.kind != Ctl::Kind::LegacyTry && c.kind != Ctl::Kind::LegacyCatch)
+        return invalid(all ? "catch_all without try" : "catch without try");
+    if (c.caught_all)
+        return invalid("catch after catch_all");
+    std::uint32_t tag = 0;
+    if (!all && !read_index(tag, m_module.tags.size(), "tag"))
+        return false;
+    bool const first = c.kind == Ctl::Kind::LegacyTry;
+    if (!leave_legacy_part(c))
+        return false;
+    if (first && !c.dead) {
+        Handler h;
+        h.start = c.try_start;
+        h.end = pc();
+        h.depth = static_cast<std::uint32_t>(m_ctl.size() - 1);
+        c.legacy_handler = static_cast<std::int64_t>(m_code.handlers.size());
+        m_code.handlers.push_back(std::move(h));
+    }
+    if (c.legacy_handler >= 0) {
+        Handler::Catch clause;
+        clause.kind = all ? Handler::Catch::Kind::LegacyCatchAll : Handler::Catch::Kind::LegacyCatch;
+        clause.tag = tag;
+        clause.target = pc();
+        clause.dst = frame_slot(c.slot_height);
+        m_code.handlers[static_cast<std::size_t>(c.legacy_handler)].catches.push_back(clause);
+    }
+    // The catch body: the caught exception in a slot of its own under the payload.
+    c.kind = Ctl::Kind::LegacyCatch;
+    c.caught_all = all;
+    c.unreachable = false;
+    while (m_init_log.size() > c.init_mark) {
+        m_local_init[m_init_log.back()] = false;
+        m_init_log.pop_back();
+    }
+    while (m_stack.size() > c.base_height)
+        m_stack.pop_back();
+    m_slots = c.slot_height;
+    c.height = c.base_height;
+    push(ValType::ref(AbsHeap::Exn, false));
+    c.height = c.base_height + 1;
+    if (!all)
+        push_values(type_of(m_module.tags[tag].type_id).params);
+    return true;
+}
+
+bool Compiler::end_legacy_catch()
+{
+    Ctl& c = m_ctl.back();
+    // Validate the results above the caught exception, then move them down over it.
+    std::vector<ValType> got(c.results.size());
+    for (std::size_t i = c.results.size(); i-- > 0;) {
+        if (!pop(c.results[i], got[i]))
+            return false;
+    }
+    if (m_stack.size() != c.height)
+        return invalid("type mismatch: values remain on the stack at the end of a block");
+    if (live()) {
+        std::uint32_t const keep = slots_of(c.results);
+        emit(Op::BrMove);
+        word(pc() + 3);
+        word(frame_slot(c.slot_height));
+        word(keep);
+    }
+    m_stack.pop_back(); // the caught exception
+    m_slots = c.slot_height;
+    c.height = c.base_height;
+    push_values(c.results);
+    return true;
+}
+
+bool Compiler::legacy_delegate()
+{
+    Ctl& c = m_ctl.back();
+    if (c.kind != Ctl::Kind::LegacyTry)
+        return invalid("delegate without try");
+    std::uint32_t const depth = m_r.u32();
+    if (!check())
+        return false;
+    // The label counts from outside the try.
+    if (std::uint64_t { depth } + 1 >= m_ctl.size())
+        return invalid("unknown label " + std::to_string(depth));
+    std::size_t const target = m_ctl.size() - 2 - depth;
+    if (!c.dead) {
+        Handler h;
+        h.start = c.try_start;
+        h.end = pc();
+        h.depth = static_cast<std::uint32_t>(m_ctl.size() - 1);
+        Handler::Catch clause;
+        clause.kind = Handler::Catch::Kind::Delegate;
+        if (m_ctl[target].kind == Ctl::Kind::Function) {
+            clause.target = Handler::no_label;
+        } else {
+            clause.target = static_cast<std::uint32_t>(target);
+            clause.tag = m_ctl[target].kind == Ctl::Kind::LegacyTry ? 1 : 0;
+        }
+        h.catches.push_back(clause);
+        m_code.handlers.push_back(std::move(h));
+    }
+    return end_ctl();
 }
 
 bool Compiler::prefixed_fc(std::uint32_t code)

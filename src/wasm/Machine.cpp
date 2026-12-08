@@ -108,7 +108,7 @@ void FunctionInstance::trace(js::Tracer& t)
 {
     t.visit(m_instance);
     t.visit(m_host_data);
-    t.visit(m_js_wrapper);
+    t.visit(js_wrapper);
 }
 
 TableInstance::TableInstance(TableType type, Ref init)
@@ -135,6 +135,7 @@ std::uint64_t TableInstance::grow(std::uint64_t delta, Ref init)
 
 void TableInstance::trace(js::Tracer& t)
 {
+    t.visit(js_wrapper);
     if (!m_type.element.is_ref())
         return;
     for (Ref r : m_elements)
@@ -225,11 +226,13 @@ std::uint64_t MemoryInstance::grow(std::uint64_t delta)
 
 void MemoryInstance::trace(js::Tracer& t)
 {
+    t.visit(js_wrapper);
     t.visit(m_buffer_object);
 }
 
 void GlobalInstance::trace(js::Tracer& t)
 {
+    t.visit(js_wrapper);
     if (m_type.type.is_ref())
         trace_ref(t, m_value[0]);
 }
@@ -278,6 +281,7 @@ void ArrayInstance::trace(js::Tracer& t)
 
 void Instance::trace(js::Tracer& t)
 {
+    t.visit(js_wrapper);
     for (auto* f : functions)
         t.visit(f);
     for (auto* x : tables)
@@ -589,6 +593,7 @@ Machine::~Machine()
 void Machine::trace_roots(js::Tracer& t)
 {
     t.visit(m_exception);
+    t.visit(js_tag);
     for (Frame const& f : m_frames) {
         t.visit(f.instance);
         StackMap const* map = f.code->map_at(f.pc);
@@ -723,26 +728,43 @@ bool Machine::unwind(std::size_t entry_depth, std::uint32_t const*& pc, std::uin
     ExceptionInstance* const exception = m_exception;
     while (m_frames.size() > entry_depth) {
         Frame const& f = m_frames.back();
+        // Handlers deeper than this cannot take it (a legacy delegate lowers it).
+        std::int64_t deepest = std::numeric_limits<std::int64_t>::max();
+        bool to_caller = false;
+    search:
         for (Handler const& h : f.code->handlers) {
-            if (f.pc < h.start || f.pc >= h.end)
+            if (f.pc < h.start || f.pc >= h.end || static_cast<std::int64_t>(h.depth) > deepest)
                 continue;
             for (Handler::Catch const& c : h.catches) {
-                bool const all = c.kind == Handler::Catch::Kind::CatchAll || c.kind == Handler::Catch::Kind::CatchAllRef;
+                using K = Handler::Catch::Kind;
+                if (c.kind == K::Delegate) {
+                    if (c.target == Handler::no_label) {
+                        to_caller = true;
+                        break;
+                    }
+                    deepest = c.tag != 0 ? static_cast<std::int64_t>(c.target) : static_cast<std::int64_t>(c.target) - 1;
+                    goto search;
+                }
+                bool const all = c.kind == K::CatchAll || c.kind == K::CatchAllRef || c.kind == K::LegacyCatchAll;
                 if (!all && exception->tag() != f.instance->tags[c.tag])
                     continue;
                 std::uint64_t* dst = f.fp + c.dst;
                 std::size_t n = 0;
+                if (c.kind == K::LegacyCatch || c.kind == K::LegacyCatchAll)
+                    dst[n++] = ref_of(exception);
                 if (!all) {
                     for (std::uint64_t v : exception->payload())
                         dst[n++] = v;
                 }
-                if (c.kind == Handler::Catch::Kind::CatchRef || c.kind == Handler::Catch::Kind::CatchAllRef)
+                if (c.kind == K::CatchRef || c.kind == K::CatchAllRef)
                     dst[n++] = ref_of(exception);
                 sp = dst + n;
                 pc = f.code->words.data() + c.target;
                 m_exception = nullptr;
                 return true;
             }
+            if (to_caller)
+                break;
         }
         m_frames.pop_back();
     }

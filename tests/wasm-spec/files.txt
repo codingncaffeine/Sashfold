@@ -267,3 +267,7 @@ proposals/threads/exports.wast
 proposals/threads/imports.wast
 proposals/threads/memory.wast
 proposals/wide-arithmetic/wide-arithmetic.wast
+legacy/rethrow.wast
+legacy/throw.wast
+legacy/try_catch.wast
+legacy/try_delegate.wast

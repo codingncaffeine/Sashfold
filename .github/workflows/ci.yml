@@ -81,6 +81,30 @@ jobs:
       - run: SASHFOLD_JIT=0 ./build/tests/test262_runner test262 tests/test262/directories.txt tests/test262/passing.txt --revision tests/test262/REVISION
       - run: SASHFOLD_JIT=eager ./build/tests/test262_runner test262 tests/test262/directories.txt tests/test262/passing.txt --revision tests/test262/REVISION
 
+  # The WebAssembly specification's test suite, fetched at the revision
+  # pinned in tests/wasm-spec/REVISION: every assertion the baseline names
+  # must still pass, and again with a collection at every allocation (the
+  # stack maps that keep a wasm frame's references alive are what it tests).
+  wasm-spec:
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/../.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ github.workspace }}/../.ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      - run: bash tools/wasm-testsuite-fetch.sh
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --target wasm_spec
+      - run: ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt
+      - run: ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt --stress
+
   # The Unicode bidirectional algorithm against its own conformance files.
   # They are 15 MB, so they are fetched at the version pinned in
   # tests/ucd/VERSION rather than committed; the other jobs run the test's
