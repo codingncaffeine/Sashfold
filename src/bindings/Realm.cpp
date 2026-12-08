@@ -2309,10 +2309,11 @@ Realm::Realm(dom::Document& document, net::Url url, HostHooks hooks)
     // would compile.
     interpreter.on_compile_strings = [&interpreter]() { return internals_of(interpreter).compile_strings_refusal(); };
     interpreter.on_compile_wasm = [&interpreter]() { return internals_of(interpreter).compile_wasm_refusal(); };
-    // A window's agent may not block (Atomics.wait throws); no page is
-    // cross-origin isolated yet, so SharedArrayBuffer is not shown.
+    // A window's agent may not block (Atomics.wait throws); SharedArrayBuffer
+    // is shown only to a cross-origin isolated one.
     interpreter.can_block = false;
-    interpreter.hide_shared_array_buffer();
+    if (!in.hooks.cross_origin_isolated)
+        interpreter.hide_shared_array_buffer();
     interpreter.on_webassembly_namespace = [&interpreter](js::Object& webassembly) { install_wasm_streaming(interpreter, webassembly); };
     install_rejection_tracker(in);
     install_eval_hook(in);
@@ -2381,6 +2382,11 @@ Realm::Realm(Internals& parent, dom::Element& container, dom::Document& document
     // The agent's own hooks stay its page's; this is one more realm in it.
     Internals& in = *m_internals;
     in.parent_realm = &parent;
+    // In an isolated page's cluster: a same-origin frame with an embedder
+    // policy of its own (an inheriting one has its parent's).
+    in.hooks.cross_origin_isolated = parent.hooks.cross_origin_isolated
+        && in.origin_url.serialize_origin() == parent.origin_url.serialize_origin()
+        && (in.hooks.policy == nullptr || in.hooks.policy->embedder_policy() != net::EmbedderPolicy::UnsafeNone);
     in.frame_element = &container;
     in.realm_record->host_defined = this;
     in.interpreter.heap().add_root_provider(this);
@@ -2405,8 +2411,9 @@ Realm::Realm(WorkerScope scope, dom::Document& document, net::Url url, HostHooks
     };
     interpreter.on_compile_strings = [&interpreter]() { return internals_of(interpreter).compile_strings_refusal(); };
     interpreter.on_compile_wasm = [&interpreter]() { return internals_of(interpreter).compile_wasm_refusal(); };
-    // No worker is cross-origin isolated yet: SharedArrayBuffer is not shown.
-    interpreter.hide_shared_array_buffer();
+    // SharedArrayBuffer is shown only to a cross-origin isolated worker.
+    if (!in.hooks.cross_origin_isolated)
+        interpreter.hide_shared_array_buffer();
     interpreter.on_webassembly_namespace = [&interpreter](js::Object& webassembly) { install_wasm_streaming(interpreter, webassembly); };
     install_rejection_tracker(in);
     install_eval_hook(in);
@@ -3237,6 +3244,11 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     window.url = answer.url;
     window.origin_url = answer.origin;
     window.opaque_origin_id = 0;
+    // In this isolated page's cluster: a same-origin document with an embedder policy.
+    bool const inherited = answer.srcdoc || answer.url.scheme == "data" || answer.url.scheme == "about";
+    window.hooks.cross_origin_isolated = hooks.cross_origin_isolated
+        && (inherited || answer.origin.serialize_origin() == origin_url.serialize_origin())
+        && frame.policy->embedder_policy() != net::EmbedderPolicy::UnsafeNone;
     window.domain = OriginDomain {};
     if (answer.srcdoc && answer.origin.serialize() == origin_url.serialize())
         window.domain.share(domain);

@@ -43,6 +43,7 @@ struct SerializedMessage {
         Date,
         RegExp,
         ArrayBuffer,
+        SharedArrayBuffer, // the shared memory itself, for an agent of the same isolated cluster
         ArrayBufferView,
         Map,
         Set,
@@ -87,6 +88,7 @@ struct SerializedMessage {
         std::optional<std::size_t> cause; // an error's own cause
         std::size_t transfer = 0; // Transferred: the data holder's index
         std::shared_ptr<void const> module; // WasmModule
+        std::shared_ptr<js::SharedBlock> block; // SharedArrayBuffer
     };
     // A transferred ArrayBuffer's bytes; or the MessagePort detached for the
     // transfer, which whoever holds the message keeps alive until it arrives;
@@ -306,10 +308,16 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
         auto const& buffer = static_cast<js::ArrayBufferObject const&>(object);
         if (buffer.is_detached())
             return data_clone_error(m_in, "An ArrayBuffer is detached and could not be cloned.");
-        // A SharedArrayBuffer goes only to an agent of the same cluster
-        // when the page is cross-origin isolated, which none is yet.
-        if (buffer.is_shared())
-            return data_clone_error(m_in, "A SharedArrayBuffer cannot be shared outside a cross-origin isolated context.");
+        // A SharedArrayBuffer goes, as itself, only to an agent of the same
+        // cluster, and only from a cross-origin isolated one (HTML §2.7.3).
+        if (buffer.is_shared()) {
+            if (!m_in.hooks.cross_origin_isolated || !buffer.shared_block())
+                return data_clone_error(m_in, "A SharedArrayBuffer cannot be shared outside a cross-origin isolated context.");
+            std::size_t const index = add(Kind::SharedArrayBuffer);
+            at(index).block = buffer.shared_block();
+            memory[&object] = index;
+            return index;
+        }
         std::size_t const index = add(Kind::ArrayBuffer);
         Record& record = at(index);
         if (buffer.byte_length() > 0)
@@ -589,7 +597,10 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
     Serializer serializer(in, *message);
     for (std::size_t i = 0; i < transfer.size(); ++i) {
         js::Object* const entry = transfer[i].is_object() ? transfer[i].as_object() : nullptr;
-        bool const transferable = entry != nullptr
+        // A SharedArrayBuffer is shared, never transferred.
+        bool const shared = entry != nullptr && entry->class_id() == js::Object::Class::ArrayBuffer
+            && static_cast<js::ArrayBufferObject const*>(entry)->is_shared();
+        bool const transferable = entry != nullptr && !shared
             && (entry->class_id() == js::Object::Class::ArrayBuffer || dynamic_cast<MessagePortObject*>(entry) != nullptr);
         if (!transferable) {
             data_clone_error(in, "Value at index " + std::to_string(i) + " does not have a transferable type.");
@@ -773,6 +784,13 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
                 if (!regexp)
                     return deserialization_failed(target);
                 made = *regexp;
+                break;
+            }
+            case Kind::SharedArrayBuffer: {
+                // Only an isolated agent of the cluster takes it: elsewhere, a messageerror.
+                if (!target.hooks.cross_origin_isolated)
+                    return deserialization_failed(target);
+                made = js::Value::object(js::new_shared_array_buffer_on(interp, record.block));
                 break;
             }
             case Kind::ArrayBuffer: {

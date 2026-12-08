@@ -1,5 +1,7 @@
 #include "net/Csp.h"
 
+#include <cctype>
+
 #include "core/Ascii.h"
 #include "core/Base64.h"
 
@@ -705,10 +707,120 @@ bool ContentSecurityPolicy::allows_quietly(ResourceKind kind, Url const& url, st
     return true;
 }
 
+namespace {
+
+// A structured-field token item's token (its parameters dropped), lowercase kept as sent.
+std::string_view token_of(std::string_view value)
+{
+    std::size_t const semi = value.find(';');
+    std::string_view v = value.substr(0, semi);
+    while (!v.empty() && (v.front() == ' ' || v.front() == '\t'))
+        v.remove_prefix(1);
+    while (!v.empty() && (v.back() == ' ' || v.back() == '\t'))
+        v.remove_suffix(1);
+    return v;
+}
+
+// The one value of a header that must appear once (several: none understood).
+std::optional<std::string_view> single_header(std::vector<Header> const& headers, std::string_view name)
+{
+    std::optional<std::string_view> found;
+    for (Header const& h : headers) {
+        if (h.name.size() != name.size())
+            continue;
+        bool same = true;
+        for (std::size_t i = 0; i < name.size() && same; ++i)
+            same = std::tolower(static_cast<unsigned char>(h.name[i])) == name[i];
+        if (!same)
+            continue;
+        if (found)
+            return std::nullopt;
+        found = h.value;
+    }
+    return found;
+}
+
+// No-cors kinds: what an element loads without asking for CORS.
+bool no_cors_kind(ResourceKind kind)
+{
+    return kind == ResourceKind::Image || kind == ResourceKind::Stylesheet || kind == ResourceKind::Script || kind == ResourceKind::Media
+        || kind == ResourceKind::Object || kind == ResourceKind::Other || kind == ResourceKind::Subdocument;
+}
+
+} // namespace
+
+EmbedderPolicy embedder_policy_of(std::vector<Header> const& headers)
+{
+    std::optional<std::string_view> value = single_header(headers, "cross-origin-embedder-policy");
+    if (!value)
+        return EmbedderPolicy::UnsafeNone;
+    std::string_view const token = token_of(*value);
+    if (token == "require-corp")
+        return EmbedderPolicy::RequireCorp;
+    if (token == "credentialless")
+        return EmbedderPolicy::Credentialless;
+    return EmbedderPolicy::UnsafeNone;
+}
+
+OpenerPolicy opener_policy_of(std::vector<Header> const& headers)
+{
+    std::optional<std::string_view> value = single_header(headers, "cross-origin-opener-policy");
+    if (!value)
+        return OpenerPolicy::UnsafeNone;
+    std::string_view const token = token_of(*value);
+    if (token == "same-origin")
+        return OpenerPolicy::SameOrigin;
+    if (token == "same-origin-allow-popups")
+        return OpenerPolicy::SameOriginAllowPopups;
+    if (token == "noopener-allow-popups")
+        return OpenerPolicy::NoopenerAllowPopups;
+    return OpenerPolicy::UnsafeNone;
+}
+
+bool cross_origin_isolated(OpenerPolicy opener, EmbedderPolicy embedder, Url const& url)
+{
+    bool const secure = url.scheme == "https" || url.host == "localhost" || url.host == "127.0.0.1" || url.host == "::1";
+    return secure && opener == OpenerPolicy::SameOrigin && embedder != EmbedderPolicy::UnsafeNone;
+}
+
+std::optional<std::string> corp_refusal(Url const& client, EmbedderPolicy policy, Url const& response_url, std::vector<Header> const& headers,
+    bool navigation)
+{
+    // §3.2.4 "cross-origin resource policy internal check".
+    if (navigation && policy == EmbedderPolicy::UnsafeNone)
+        return std::nullopt;
+    std::string const client_origin = client.serialize_origin();
+    std::string const response_origin = response_url.serialize_origin();
+    if (client_origin == response_origin && client_origin != "null")
+        return std::nullopt;
+    std::optional<std::string_view> header = single_header(headers, "cross-origin-resource-policy");
+    std::string_view corp = header ? token_of(*header) : std::string_view {};
+    if (!header && policy != EmbedderPolicy::UnsafeNone)
+        corp = "same-origin"; // an embedder policy asks every cross-origin resource to say so
+    std::string const why = "blocked by Cross-Origin-Resource-Policy (" + std::string(header ? corp : std::string_view("absent")) + ") from "
+        + client_origin + ": " + response_url.serialize().substr(0, 200);
+    if (corp == "same-origin")
+        return why;
+    if (corp == "same-site") {
+        // Schemelessly same site, and never an https resource to an http page.
+        if (client.scheme == "http" && response_url.scheme == "https")
+            return why;
+        if (registrable_domain(client.host) != registrable_domain(response_url.host))
+            return why;
+    }
+    return std::nullopt;
+}
+
 RequestGuard ContentSecurityPolicy::guard(ResourceKind kind, std::string nonce, bool parser_inserted)
 {
     RequestGuard guard;
     guard.upgrade_insecure = m_upgrade_insecure;
+    if (no_cors_kind(kind) && !m_document_url.scheme.empty()) {
+        guard.response_refusal = [client = m_document_url, policy = m_embedder, navigation = kind == ResourceKind::Subdocument](
+                                     Url const& url, std::vector<Header> const& headers) {
+            return corp_refusal(client, policy, url, headers, navigation);
+        };
+    }
     if (!m_policies.empty()) {
         guard.refusal = [this, kind, nonce = std::move(nonce), parser_inserted](Url const& url, bool redirected) {
             return request_refusal(kind, url, redirected, nonce, parser_inserted);

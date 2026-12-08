@@ -5992,6 +5992,8 @@ struct Browser::Impl {
         std::string const container = tab.container;
         bindings::HostHooks hooks;
         hooks.policy = tab.policy.get();
+        if (tab.policy)
+            hooks.cross_origin_isolated = net::cross_origin_isolated(tab.policy->opener_policy(), tab.policy->embedder_policy(), tab.policy->document_url());
         hooks.fetch_script = [this, page_url, container](net::Url const& target, net::RequestGuard const& guard) -> std::optional<std::string> {
             net::FetchResult result = loader.load_subresource(target, page_url, referrer_for(&page_url, target),
                 net::ResourceKind::Script, guard, container);
@@ -6887,6 +6889,7 @@ struct Browser::Impl {
             tab.policy->add_header(header, false);
         for (std::string const& header : entry->csp_report_only_headers)
             tab.policy->add_header(header, true);
+        tab.policy->set_cross_origin_policies(entry->cross_origin_headers);
         // The page is parsed with its scripts running, each as its end tag
         // goes by; a script that asks for a box gets the page laid out as
         // it stands. A document sandboxed without allow-scripts parses with
@@ -7497,6 +7500,8 @@ struct Browser::Impl {
                 entry.csp_headers.push_back(header.value);
             else if (ascii_ci_equals(header.name, "content-security-policy-report-only"))
                 entry.csp_report_only_headers.push_back(header.value);
+            else if (ascii_ci_equals(header.name, "cross-origin-embedder-policy") || ascii_ci_equals(header.name, "cross-origin-opener-policy"))
+                entry.cross_origin_headers.push_back(header);
         }
         std::string const* const disposition = net::find_header(response.headers, "content-disposition");
         bool const attachment = disposition && starts_with_ci(trim(*disposition), "attachment");
@@ -7511,6 +7516,7 @@ struct Browser::Impl {
             entry.title = pdf_title(*entry.pdf);
             entry.csp_headers.clear();
             entry.csp_report_only_headers.clear();
+            entry.cross_origin_headers.clear();
         } else if (attachment || !is_renderable_content_type(entry.content_type)) {
             download_status = receive_download(entry, response, disposition, referrer);
         } else {
@@ -7655,6 +7661,7 @@ struct Browser::Impl {
                 net::ContentSecurityPolicy policy(entry.final_url);
                 for (std::string const& header : entry.csp_headers)
                     policy.add_header(header, false);
+                policy.set_cross_origin_policies(entry.cross_origin_headers);
                 navigating.blocking = ask_ahead_for_markup(tab, entry.final_url, bytes_view(entry.bytes), &policy);
                 navigating.entry = std::move(entry);
                 navigating.fell_back = fell_back;

@@ -408,6 +408,10 @@ std::optional<Opened> open_document(dom::Element const& element, bool from_srcdo
             else if (ascii_ci_equals(header.name, "content-security-policy-report-only"))
                 own.add_header(header.value, true);
         }
+        own.set_cross_origin_policies(response.headers);
+        // HTML §7.1.4: under an embedder policy, a framed document must have one too.
+        if (policy && policy->embedder_policy() != net::EmbedderPolicy::UnsafeNone && own.embedder_policy() == net::EmbedderPolicy::UnsafeNone)
+            return {};
         if (!may_be_framed(response, own, ancestors))
             return {};
     }

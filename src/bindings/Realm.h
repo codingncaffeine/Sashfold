@@ -223,6 +223,10 @@ struct NotificationRequest {
 // a missing one answers with the least surprising nothing (no box, the
 // attribute's value, no navigation).
 struct HostHooks {
+    // HTML's cross-origin isolated capability (COOP + COEP): the realm
+    // shows SharedArrayBuffer, says so in crossOriginIsolated, and may post
+    // shared memory to the agents of its cluster.
+    bool cross_origin_isolated = false;
     // A classic script's source for <script src=…>, fetched on the page's
     // behalf and decoded to UTF-8; nullopt when it cannot be had. The
     // guard is the page's policy's say on the URL and on every redirect

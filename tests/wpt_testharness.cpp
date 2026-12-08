@@ -1143,6 +1143,8 @@ TestResult run_test(Server const& server, std::string const& id)
         if (name == "content-security-policy" || name == "content-security-policy-report-only")
             page_policy.add_header(header.value, name == "content-security-policy-report-only");
     }
+    page_policy.set_cross_origin_policies(page->headers);
+    hooks.cross_origin_isolated = net::cross_origin_isolated(page_policy.opener_policy(), page_policy.embedder_policy(), *url);
     hooks.policy = &page_policy;
     hooks.fetch_script = [&](net::Url const& target, net::RequestGuard const&) -> std::optional<std::string> {
         std::optional<Served> const served = server.serve(target);

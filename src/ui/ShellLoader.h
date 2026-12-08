@@ -134,6 +134,7 @@ public:
     net::TransportSecurity& transport_security() { return m_transport_security; }
 
 private:
+    static net::FetchResult checked_response(net::FetchResult result, net::RequestGuard const& guard);
     // load(), with the body told to `tap` as it arrives when one is given.
     net::FetchResult load_document(net::Url const& url, std::string const& referrer, bool bypass_cache,
         std::string_view container, std::shared_ptr<net::BodyTap> const& tap);

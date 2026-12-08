@@ -221,3 +221,5 @@ wasm/jsapi
 wasm/webapi
 wasm/resources
 content-security-policy/wasm-unsafe-eval
+fetch/cross-origin-resource-policy
+html/cross-origin-embedder-policy

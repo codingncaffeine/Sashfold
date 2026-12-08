@@ -285,6 +285,7 @@ std::unique_ptr<net::ContentSecurityPolicy> page_policy(net::Url const& url, std
             else if (ascii_ci_equals(header.name, "content-security-policy-report-only"))
                 policy->add_header(header.value, true);
         }
+        policy->set_cross_origin_policies(*headers);
     }
     return policy;
 }
@@ -1026,6 +1027,8 @@ int render_page(std::string const& path, std::string const& output, int viewport
     if (extras.scripts) {
         bindings::HostHooks hooks;
         hooks.policy = loaded.policy.get();
+        if (loaded.policy)
+            hooks.cross_origin_isolated = net::cross_origin_isolated(loaded.policy->opener_policy(), loaded.policy->embedder_policy(), loaded.policy->document_url());
         hooks.fetch_script = [&loaded](net::Url const& url, net::RequestGuard const& guard) -> std::optional<std::string> {
             net::FetchResult result = loaded.loader->load_subresource(url, loaded.url, "", net::ResourceKind::Script, guard);
             if (!result.response || result.response->status != 200) {

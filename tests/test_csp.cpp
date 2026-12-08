@@ -477,6 +477,8 @@ void test_guards()
     RequestGuard const none = empty.guard(ResourceKind::Image);
     CHECK(!static_cast<bool>(none));
     CHECK(!none.refusal);
+    // Cross-Origin-Resource-Policy is every page's to honor, policy or none.
+    CHECK(static_cast<bool>(none.response_refusal));
 }
 
 void test_frame_ancestors()

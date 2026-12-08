@@ -284,9 +284,13 @@ void WorkerRuntime::start()
     auto const report = [link = m_link](std::string_view message) { link->console("error", message); };
     if (m_init.source) {
         source = std::move(*m_init.source);
-        // A worker made from a blob: or a data: URL has its owner's policy.
-        if (m_init.owner_policy)
+        // A worker made from a blob: or a data: URL has its owner's policy;
+        // a data: one's embedder policy is a fresh container's (HTML §10.2.4).
+        if (m_init.owner_policy) {
             *policy = *m_init.owner_policy;
+            if (url.scheme == "data")
+                policy->set_embedder_policy(net::EmbedderPolicy::UnsafeNone);
+        }
         policy->set_reporter(report);
     } else {
         if (!m_init.hooks.fetch_resource)
@@ -320,12 +324,15 @@ void WorkerRuntime::start()
             else if (ascii_ci_equals(header.name, "content-security-policy-report-only"))
                 policy->add_header(header.value, true);
         }
+        policy->set_cross_origin_policies(response.headers);
     }
 
     m_policy = std::move(policy);
     m_document = std::make_unique<dom::Document>();
     HostHooks hooks = m_init.hooks;
     hooks.policy = m_policy.get();
+    // A worker of an isolated owner is isolated when it has an embedder policy of its own.
+    hooks.cross_origin_isolated = m_init.hooks.cross_origin_isolated && m_policy->embedder_policy() != net::EmbedderPolicy::UnsafeNone;
     hooks.console = [link = m_link](std::string_view level, std::string_view message) { link->console(level, message); };
     m_realm = std::make_unique<Realm>(Realm::WorkerScope { this, m_init.name, m_init.origin }, *m_document, url, std::move(hooks));
     // A worker on a thread of its own sleeps between turns: a message for
@@ -757,6 +764,7 @@ void install_workers(Realm::Internals& in)
 
             WorkerThreads* const threads = internals.hooks.worker_fetch ? internals.hooks.worker_threads : nullptr;
             init.hooks.user_agent = internals.hooks.user_agent;
+            init.hooks.cross_origin_isolated = internals.hooks.cross_origin_isolated;
             init.hooks.js_heap_limit = internals.hooks.js_heap_limit;
             // The worker's indexedDB is its owner's origin's storage, which
             // is safe on any thread.
@@ -849,7 +857,7 @@ namespace {
 // the scope's own members put in.
 constexpr std::string_view shared_names[] = {
     "EventTarget", "Event", "CustomEvent", "ProgressEvent", "MessageEvent", "ErrorEvent",
-    "origin", "isSecureContext",
+    "origin", "isSecureContext", "crossOriginIsolated",
     "setTimeout", "setInterval", "clearTimeout", "clearInterval", "queueMicrotask", "reportError",
     "atob", "btoa", "structuredClone", "performance", "crypto",
     "DOMException", "URL", "URLSearchParams",

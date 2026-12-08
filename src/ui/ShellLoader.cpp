@@ -650,9 +650,23 @@ net::FetchResult ShellLoader::load_subresource(net::Url const& requested, net::U
             if (std::optional<std::string> refused = guard.refusal(result.response->final_url, true))
                 return { std::nullopt, std::move(*refused) };
         }
-        return result;
+        return checked_response(std::move(result), guard);
     }
-    return fetch_subresource(url, first_party, referrer, kind, guard, std::string(container));
+    return checked_response(fetch_subresource(url, first_party, referrer, kind, guard, std::string(container)), guard);
+}
+
+// The page's say on the response itself (Cross-Origin-Resource-Policy and
+// its embedder policy): a refused one is a network error.
+net::FetchResult ShellLoader::checked_response(net::FetchResult result, net::RequestGuard const& guard)
+{
+    if (result.response && guard.response_refusal) {
+        if (std::optional<std::string> refused = guard.response_refusal(result.response->final_url, result.response->headers)) {
+            if (net_tracing())
+                std::cerr << "net: " << trace_stamp() << "refused " << result.response->final_url.serialize().substr(0, 200) << ": " << *refused << "\n";
+            return { std::nullopt, std::move(*refused) };
+        }
+    }
+    return result;
 }
 
 net::FetchResult ShellLoader::fetch_subresource(net::Url const& url, net::Url const& first_party, std::string const& referrer,

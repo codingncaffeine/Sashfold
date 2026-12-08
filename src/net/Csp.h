@@ -14,6 +14,7 @@
 
 #include "crypto/Sha2.h"
 #include "net/Filters.h"
+#include "net/Http.h"
 #include "net/Url.h"
 
 #include <cstddef>
@@ -44,8 +45,32 @@ struct RequestGuard {
     // both from the request's client), where the page's would say a
     // frame's request to its own origin came from across sites.
     std::optional<Url> client;
+    // The page's say on a response before anything uses it — Fetch's
+    // cross-origin resource policy check, with the document's embedder
+    // policy — given its final URL and headers; nullopt when it may be used.
+    std::function<std::optional<std::string>(Url const& url, std::vector<Header> const& headers)> response_refusal;
+    // Whether it has a say on a request (the response check is apart: every page has one).
     explicit operator bool() const { return static_cast<bool>(refusal) || upgrade_insecure; }
 };
+
+// A document's or a worker's Cross-Origin-Embedder-Policy (HTML §7.1.4).
+enum class EmbedderPolicy : std::uint8_t { UnsafeNone, RequireCorp, Credentialless };
+// The enforced policy a response's headers give (Cross-Origin-Embedder-Policy,
+// a structured-field token with parameters); unsafe-none when absent or not understood.
+EmbedderPolicy embedder_policy_of(std::vector<Header> const& headers);
+// Its Cross-Origin-Opener-Policy (HTML §7.1.3).
+enum class OpenerPolicy : std::uint8_t { UnsafeNone, SameOriginAllowPopups, SameOrigin, NoopenerAllowPopups };
+OpenerPolicy opener_policy_of(std::vector<Header> const& headers);
+// Whether a top-level document with these policies, at this URL, gets a
+// cross-origin isolated agent cluster (HTML §7.1.3.1, "obtain a browsing
+// context group": COOP same-origin with an embedder policy, in a secure context).
+bool cross_origin_isolated(OpenerPolicy, EmbedderPolicy, Url const& url);
+// Fetch's cross-origin resource policy check (§3.2.4) for a no-cors
+// response from `response_url`, asked for by a document of origin
+// `client` under `policy`: the refusal, or nullopt. A navigation (a
+// frame's document) is checked only under a policy other than unsafe-none.
+std::optional<std::string> corp_refusal(Url const& client, EmbedderPolicy policy, Url const& response_url, std::vector<Header> const& headers,
+    bool navigation = false);
 
 // http → https and ws → wss, an explicit default port along with the
 // scheme: what upgrade-insecure-requests does to a request.
@@ -138,6 +163,17 @@ public:
     bool governs_framing() const;
 
     bool upgrade_insecure_requests() const { return m_upgrade_insecure; }
+    // The document's embedder and opener policies, from its response's
+    // headers (set by whoever reads them; a guard checks responses by them).
+    void set_cross_origin_policies(std::vector<Header> const& headers)
+    {
+        m_embedder = embedder_policy_of(headers);
+        m_opener = opener_policy_of(headers);
+    }
+    void set_embedder_policy(EmbedderPolicy policy) { m_embedder = policy; }
+    EmbedderPolicy embedder_policy() const { return m_embedder; }
+    OpenerPolicy opener_policy() const { return m_opener; }
+    Url const& document_url() const { return m_document_url; }
     // The sandbox directive, from a header only: scripts and forms are
     // off unless every sandboxing policy allows them.
     bool sandboxed() const { return m_sandboxed; }
@@ -167,6 +203,8 @@ private:
     std::unordered_set<std::string> m_meta_seen;
     std::size_t m_refusals = 0;
     bool m_upgrade_insecure = false;
+    EmbedderPolicy m_embedder = EmbedderPolicy::UnsafeNone;
+    OpenerPolicy m_opener = OpenerPolicy::UnsafeNone;
     bool m_sandboxed = false;
     bool m_sandbox_scripts = true;
     bool m_sandbox_forms = true;

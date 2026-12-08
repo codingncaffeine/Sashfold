@@ -1100,8 +1100,13 @@ void install_window(Realm::Internals& in)
         // inherits: not what its URL alone would say.
         return internals_of(interp).string(internals_of(interp).origin_url.serialize_origin());
     });
+    define_getter(in, *global, "crossOriginIsolated", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        return js::Value::boolean(internals_of(interp).hooks.cross_origin_isolated);
+    });
     define_getter(in, *global, "isSecureContext", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        net::Url const& url = internals_of(interp).url;
+        // A worker's is its owner's (a blob: or data: worker's URL says nothing of it).
+        Realm::Internals const& internals = internals_of(interp);
+        net::Url const& url = internals.worker != nullptr ? internals.origin_url : internals.url;
         return js::Value::boolean(url.scheme == "https" || url.scheme == "file" || url.scheme == "about" || url.host == "localhost");
     });
     define_getter(in, *global, "innerWidth", [](js::Interpreter& interp, js::Value const&, Args) -> Native {

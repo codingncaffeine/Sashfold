@@ -276,6 +276,7 @@ sashfold_test(test_window_placement)
 sashfold_test(test_fetch_pool)
 sashfold_test(test_preload_scanner)
 sashfold_test(test_prefetch)
+sashfold_test(test_cross_origin)
 sashfold_test(test_navigation)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
