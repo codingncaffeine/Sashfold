@@ -129,7 +129,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
       - run: bash tools/wasm-testsuite-fetch.sh
       - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build --target wasm_spec
+      - run: cmake --build build --target wasm_spec -- -k 0
       - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt
       - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt --stress
       - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec tests/wasm-jit tests/wasm-jit/files.txt tests/wasm-jit/passing.txt --strict
