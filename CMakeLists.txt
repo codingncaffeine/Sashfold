@@ -201,6 +201,7 @@ add_library(sashfold_core STATIC
   src/media/Celt.cpp
   src/media/Opus.cpp
   src/media/Vorbis.cpp
+  src/media/webaudio/Graph.cpp
   src/media/RangeDecoder.cpp
   src/media/StreamBuffer.cpp
   src/media/VideoPipeline.cpp

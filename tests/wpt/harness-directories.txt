@@ -214,3 +214,6 @@ css/css-content
 css/css-ruby
 css/filter-effects
 css/compositing
+# Added 2026-12-08 with the Web Audio API (gaps plan 13d): its own suite,
+# most of it rendered offline (OfflineAudioContext) and so exact.
+webaudio

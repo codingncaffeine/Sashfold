@@ -1,0 +1,321 @@
+#pragma once
+
+// The Web Audio rendering engine (W3C Web Audio API 1.1), with no script
+// in it: a graph of nodes rendered a render quantum (128 frames) at a time,
+// each node pulling its inputs once a quantum, the connections into each
+// input mixed to that input's channel count by the specification's rules
+// (§1.5.3: channelCount, channelCountMode, channelInterpretation and the
+// speaker up- and down-mixes), and AudioParams computed frame by frame
+// from their automation timelines (§1.6.3) plus whatever is connected into
+// them. The bindings (src/bindings/WebAudio.cpp) drive it; a context's
+// render thread or an offline render runs it. Every edit and every
+// quantum holds the graph's mutex.
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace sashfold::media::webaudio {
+
+constexpr int quantum = 128;
+
+// A bus: channels of one quantum each.
+using Bus = std::vector<std::array<float, quantum>>;
+
+enum class CountMode { Max,
+    ClampedMax,
+    Explicit };
+enum class Interpretation { Speakers,
+    Discrete };
+
+class Graph;
+class Node;
+
+// Mixes `from` into `to` (adding), up or down as the interpretation says
+// (§1.5.3.1 and §1.5.3.2).
+void mix_into(Bus const& from, Bus& to, Interpretation interpretation);
+
+class Param {
+public:
+    Param(Graph& graph, float default_value, float min_value, float max_value, bool audio_rate);
+
+    float default_value() const { return m_default; }
+    float min_value() const { return m_min; }
+    float max_value() const { return m_max; }
+    bool audio_rate() const { return m_audio_rate; }
+    void set_audio_rate(bool a) { m_audio_rate = a; }
+
+    // The automation methods (§1.6.2); false where the specification has
+    // them throw (an overlapping curve, a non-positive exponential end).
+    // The value setter is setValueAtTime(value, currentTime).
+    void set_value(float value);
+    float value() const { return m_last; } // the value as of the last quantum rendered (or set)
+    bool set_value_at_time(float value, double time);
+    bool linear_ramp_to(float value, double time);
+    bool exponential_ramp_to(float value, double time);
+    bool set_target_at_time(float target, double time, double constant);
+    bool set_value_curve_at_time(std::vector<float> values, double time, double duration);
+    void cancel_scheduled_values(double time);
+    void cancel_and_hold_at_time(double time);
+
+    // Renders this quantum's values, starting at `frame`, into `out` (all
+    // 128 for an a-rate param, out[0] alone used for k-rate).
+    void render(std::int64_t frame, float* out);
+    // Nodes connected into the param: their outputs mixed to mono and added.
+    std::vector<std::pair<std::shared_ptr<Node>, int>> inputs;
+
+private:
+    struct Event {
+        enum Kind { SetValue,
+            LinearRamp,
+            ExponentialRamp,
+            SetTarget,
+            SetValueCurve,
+            CancelValues };
+        Kind kind = SetValue;
+        double time = 0;
+        float value = 0;
+        double constant = 0; // setTarget's time constant
+        double duration = 0; // a curve's
+        std::vector<float> curve;
+        // For a ramp with nothing before it: where and from what it starts.
+        double start_time = 0;
+        float start_value = 0;
+    };
+    double value_at(double time) const;
+    void insert(Event event);
+
+    Graph& m_graph;
+    float m_default;
+    float m_min;
+    float m_max;
+    bool m_audio_rate;
+    float m_last;
+    std::vector<Event> m_events; // in time order
+};
+
+class Node : public std::enable_shared_from_this<Node> {
+public:
+    Node(Graph& graph, int inputs, int outputs);
+    virtual ~Node();
+
+    Graph& graph() { return m_graph; }
+    int number_of_inputs() const { return static_cast<int>(m_inputs.size()); }
+    int number_of_outputs() const { return static_cast<int>(m_outputs.size()); }
+
+    int channel_count = 2;
+    CountMode count_mode = CountMode::Max;
+    Interpretation interpretation = Interpretation::Speakers;
+
+    struct Connection {
+        std::shared_ptr<Node> from;
+        int output = 0;
+    };
+    // Connections into each input (each from a node's output, once).
+    std::vector<std::vector<Connection>>& inputs() { return m_inputs; }
+    // This quantum's output buses, rendered on demand.
+    Bus const& output(int index, std::int64_t quantum_index);
+    // The params whose inputs a render pulls too.
+    virtual std::vector<Param*> params() { return {}; }
+    // Whether the node renders though nothing pulls it (an analyser, a
+    // script processor): the graph pulls these itself.
+    virtual bool pulled_alone() const { return false; }
+    // A source done playing: told once, on the render thread.
+    std::function<void()> on_ended;
+
+protected:
+    // The channel count each output has this quantum, given the inputs'.
+    virtual void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) = 0;
+    // An input's channel count for this quantum (§1.5.2 computedNumberOfChannels).
+    int computed_channels(int input, std::vector<Bus const*> const& sources) const;
+    std::vector<Bus>& output_buses() { return m_outputs; }
+
+private:
+    void render(std::int64_t quantum_index);
+
+    Graph& m_graph;
+    std::vector<std::vector<Connection>> m_inputs;
+    std::vector<Bus> m_outputs;
+    std::int64_t m_rendered = -1;
+    bool m_rendering = false; // on the stack: a cycle without a delay, heard as silence
+};
+
+class Graph {
+public:
+    explicit Graph(float sample_rate);
+    ~Graph();
+
+    double sample_rate() const { return static_cast<double>(m_rate); }
+    std::int64_t frame() const { return m_frame.load(); }
+    double current_time() const { return static_cast<double>(m_frame.load()) / static_cast<double>(m_rate); }
+    std::mutex& mutex() { return m_mutex; }
+
+    void set_destination(std::shared_ptr<Node> destination) { m_destination = std::move(destination); }
+    std::shared_ptr<Node> const& destination() const { return m_destination; }
+    // Nodes that render with nothing pulling them, while they exist.
+    void add_pulled_alone(std::shared_ptr<Node> const& node);
+
+    // One render quantum: the destination's output, interleaved, appended
+    // to `out` (`channels` wide). The caller holds the mutex.
+    void render_quantum(std::vector<float>& out, int channels);
+
+    // Ended callbacks the render produced, to be told on the page's thread.
+    std::vector<std::function<void()>> take_notices();
+    void notice(std::function<void()> told) { m_notices.push_back(std::move(told)); }
+
+private:
+    float m_rate;
+    std::atomic<std::int64_t> m_frame { 0 };
+    std::int64_t m_quantum = 0;
+    std::mutex m_mutex;
+    std::shared_ptr<Node> m_destination;
+    std::vector<std::weak_ptr<Node>> m_pulled_alone;
+    std::vector<std::function<void()>> m_notices;
+};
+
+// --- The nodes ----------------------------------------------------------------------
+
+class DestinationNode final : public Node {
+public:
+    DestinationNode(Graph& graph, int channels);
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+};
+
+class GainNode final : public Node {
+public:
+    explicit GainNode(Graph& graph);
+    Param gain;
+    std::vector<Param*> params() override { return { &gain }; }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+};
+
+// AudioScheduledSourceNode's start and stop (§1.20), in frames.
+class ScheduledSource : public Node {
+public:
+    ScheduledSource(Graph& graph, int inputs)
+        : Node(graph, inputs, 1)
+    {
+    }
+    bool started = false;
+    double start_time = 0;
+    std::optional<double> stop_time;
+    bool ended = false;
+
+protected:
+    // The frames of this quantum the source plays: [first, last).
+    std::pair<int, int> playing_frames(std::int64_t frame) const;
+    void end();
+};
+
+class ConstantSourceNode final : public ScheduledSource {
+public:
+    explicit ConstantSourceNode(Graph& graph);
+    Param offset;
+    std::vector<Param*> params() override { return { &offset }; }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+};
+
+// A PeriodicWave (§1.27): the real and imaginary Fourier coefficients, and
+// the band-limited tables an oscillator reads, made as asked for.
+class PeriodicWave {
+public:
+    PeriodicWave(std::vector<float> real, std::vector<float> imag, bool normalize);
+    static std::shared_ptr<PeriodicWave const> built_in(std::string const& type);
+    // One period's samples (table_size of them) with the partials below
+    // `partials` (a power of two), shared and kept.
+    std::vector<float> const& table(int partials) const;
+    static constexpr int table_size = 4096;
+    int partial_count() const { return static_cast<int>(m_imag.size()); }
+
+private:
+    std::vector<float> m_real;
+    std::vector<float> m_imag;
+    float m_scale = 1;
+    mutable std::mutex m_mutex;
+    mutable std::vector<std::unique_ptr<std::vector<float>>> m_tables; // by log2(partials)
+};
+
+class OscillatorNode final : public ScheduledSource {
+public:
+    explicit OscillatorNode(Graph& graph);
+    Param frequency;
+    Param detune;
+    std::string type = "sine";
+    std::shared_ptr<PeriodicWave const> wave; // custom, or the built-in for `type`
+    std::vector<Param*> params() override { return { &frequency, &detune }; }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    double m_phase = 0; // in periods
+};
+
+struct AudioData {
+    float sample_rate = 44100;
+    std::vector<std::vector<float>> channels;
+    std::size_t length() const { return channels.empty() ? 0 : channels.front().size(); }
+};
+
+class BufferSourceNode final : public ScheduledSource {
+public:
+    explicit BufferSourceNode(Graph& graph);
+    Param playback_rate;
+    Param detune;
+    std::shared_ptr<AudioData const> buffer; // acquired at start or when set
+    bool loop = false;
+    double loop_start = 0;
+    double loop_end = 0;
+    double offset = 0; // start()'s
+    std::optional<double> duration; // start()'s
+    std::vector<Param*> params() override { return { &playback_rate, &detune }; }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    std::optional<double> m_position; // the playhead, in the buffer's frames
+    double m_played = 0; // seconds of buffer time played, for `duration`
+};
+
+class AnalyserNode final : public Node {
+public:
+    explicit AnalyserNode(Graph& graph);
+    int fft_size = 2048;
+    double min_decibels = -100;
+    double max_decibels = -30;
+    double smoothing = 0.8;
+    bool pulled_alone() const override { return true; }
+    // The last fft_size frames of its input, mixed to mono (read under the
+    // graph's mutex).
+    std::vector<float> recent() const;
+    // getFloatFrequencyData's dB values, the smoothing carried between calls
+    // (§1.8.5); computed at most once a quantum.
+    std::vector<float> frequency_data();
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    std::vector<float> m_ring = std::vector<float>(32768, 0.0f);
+    std::size_t m_at = 0;
+    std::vector<float> m_smoothed;
+    std::int64_t m_last_frequency_frame = -1;
+    std::vector<float> m_last_frequency;
+    std::int64_t m_frame = 0;
+};
+
+}
