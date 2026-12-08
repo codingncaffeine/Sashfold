@@ -44,7 +44,7 @@ void pause_ms(int milliseconds)
 }
 
 #ifndef _WIN32
-pthread_t g_main_thread;
+[[maybe_unused]] pthread_t g_main_thread; // read where stacks are walked (not on musl)
 pthread_t g_watch_thread;
 std::mutex g_page_threads_mutex;
 std::vector<pthread_t> g_page_threads;
