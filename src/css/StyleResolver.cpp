@@ -4033,15 +4033,67 @@ struct RuleSet {
         return true;
     }
 
+    // A compound that reads its place among its siblings, or a sibling
+    // beside it, turns the match of the compound its run of + and ~ ends
+    // on: the child of the parent whose children changed. When that is not
+    // the subject, what is inside the child reads it. `subject`: the
+    // selector's last compound is the element styled; `outer`: for an
+    // argument, the compound it is tested in.
+    void note_places_reach(ComplexSelector const& selector, bool subject, bool in_has, CompoundSelector const* outer)
+    {
+        if (selector.compounds.empty())
+            return;
+        auto const beside = [&](std::size_t i) {
+            return i < selector.combinators.size()
+                && (selector.combinators[i] == Combinator::NextSibling || selector.combinators[i] == Combinator::SubsequentSibling);
+        };
+        auto const positional = [](CompoundSelector const& compound) {
+            using K = SimpleSelector::PseudoKind;
+            for (SimpleSelector const& simple : compound.simples) {
+                switch (simple.pseudo) {
+                case K::FirstChild: case K::LastChild: case K::OnlyChild: case K::FirstOfType: case K::LastOfType:
+                case K::OnlyOfType: case K::NthOfType: case K::NthLastOfType: case K::NthChild: case K::NthLastChild:
+                    return true;
+                default:
+                    break;
+                }
+            }
+            return false;
+        };
+        std::size_t const last = selector.compounds.size() - 1;
+        for (std::size_t c = 0; c <= last; ++c) {
+            if (!((c > 0 && beside(c - 1)) || beside(c) || positional(selector.compounds[c])))
+                continue;
+            if (in_has) {
+                uses.places_reach_any = true;
+                return;
+            }
+            std::size_t end = c;
+            while (beside(end))
+                ++end;
+            // Ending on the selector's last compound: the element styled,
+            // or, for an argument, the element the compound holding it is
+            // tested on.
+            if (end == last && subject)
+                continue;
+            std::string key = end != last ? subject_key(selector.compounds[end]) : outer ? subject_key(*outer) : std::string();
+            if (key.empty())
+                uses.places_reach_any = true;
+            else
+                uses.places_reach.insert(std::move(key));
+        }
+    }
+
     // `anchored`: the selector is the argument of an :is(), :not() or
     // :where() in a compound noted as an anchor, so a :has() on its subject
     // is tested on the anchor.
     void note_uses(ComplexSelector const& selector, bool subject = true, bool in_has = false, bool top = true, bool relative = false,
-        bool anchored = false)
+        bool anchored = false, CompoundSelector const* outer = nullptr)
     {
         if (selector.pseudo_element == ComplexSelector::PseudoElement::FirstLetter
             || selector.pseudo_element == ComplexSelector::PseudoElement::FirstLine)
             uses.first_letter = true; // both are handed down the same way
+        note_places_reach(selector, subject, in_has, outer);
         for (std::size_t i = 0; i < selector.combinators.size(); ++i) {
             Combinator const combinator = selector.combinators[i];
             if (combinator == Combinator::NextSibling || combinator == Combinator::SubsequentSibling) {
@@ -4103,6 +4155,18 @@ struct RuleSet {
                     break;
                 case SimpleSelector::PseudoKind::Empty:
                     uses.empty = true;
+                    if (!subject_compound || in_has) {
+                        uses.empty_above = true;
+                        // The element whose emptiness turns: this compound's,
+                        // or the one an argument is tested on.
+                        std::string key = in_has ? std::string()
+                            : c + 1 < selector.compounds.size() || !outer ? subject_key(compound)
+                                                                         : subject_key(*outer);
+                        if (key.empty())
+                            uses.empty_reach_any = true;
+                        else
+                            uses.empty_reach.insert(std::move(key));
+                    }
                     break;
                 case SimpleSelector::PseudoKind::Has:
                     // Tested on the subject with descendants in its argument,
@@ -4177,7 +4241,8 @@ struct RuleSet {
                     bool const anchors = matches_any && anchor_holds(selector, c, top) && !subject_compound && contains_has(simple)
                         && note_has_anchor(selector, c, top);
                     for (ComplexSelector const& inner : simple.argument->selectors)
-                        note_uses(inner, subject_compound && !into_has, in_has || into_has, false, into_has, anchors);
+                        note_uses(inner, subject_compound && !into_has, in_has || into_has, false, into_has, anchors,
+                            outer ? outer : &compound);
                 }
             }
         }
@@ -4525,9 +4590,14 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
     uses.positional = uses.positional || scope.uses.positional;
     uses.positional_above = uses.positional_above || scope.uses.positional_above;
     uses.siblings_above = uses.siblings_above || scope.uses.siblings_above;
+    uses.places_reach_any = uses.places_reach_any || scope.uses.places_reach_any;
+    uses.places_reach.insert(scope.uses.places_reach.begin(), scope.uses.places_reach.end());
     uses.nth_of = uses.nth_of || scope.uses.nth_of;
     uses.nth_of_reads_inside = uses.nth_of_reads_inside || scope.uses.nth_of_reads_inside;
     uses.empty = uses.empty || scope.uses.empty;
+    uses.empty_above = uses.empty_above || scope.uses.empty_above;
+    uses.empty_reach_any = uses.empty_reach_any || scope.uses.empty_reach_any;
+    uses.empty_reach.insert(scope.uses.empty_reach.begin(), scope.uses.empty_reach.end());
     uses.has = uses.has || scope.uses.has;
     uses.has_beyond_ancestors = uses.has_beyond_ancestors || scope.uses.has_beyond_ancestors;
     uses.has_siblings = uses.has_siblings || scope.uses.has_siblings;
@@ -12266,6 +12336,46 @@ struct Updater {
         settle_root_and_body(resolver.map, RootAndBody { record.root, record.body });
     }
 
+    // Whether what is inside a child reads its place or its siblings, by
+    // the features of the compounds that reach into it (StyleUses).
+    bool reads_places_inside(dom::Element const& element) const
+    {
+        return uses.places_reach_any || named_by(element, uses.places_reach);
+    }
+
+    // Whether what is inside an element whose children changed reads its
+    // emptiness.
+    bool reads_emptiness_inside(dom::Element const& element) const
+    {
+        return uses.empty_reach_any || named_by(element, uses.empty_reach);
+    }
+
+    // Whether an element has one of the features (RuleSet's reach keys).
+    static bool named_by(dom::Element const& element, std::unordered_set<std::string> const& keys)
+    {
+        if (keys.empty())
+            return false;
+        if (keys.contains(RuleSet::lowercased(element.local_name())))
+            return true;
+        for (dom::Attr const& attribute : element.attributes()) {
+            std::string const lower = RuleSet::lowercased(attribute.qualified_name());
+            if (keys.contains("[" + lower))
+                return true;
+            if (lower == "id" && keys.contains("#" + RuleSet::lowercased(attribute.value)))
+                return true;
+            if (lower == "class") {
+                bool found = false;
+                Resolver::for_each_class(attribute.value, [&](std::string_view word) {
+                    if (!found && keys.contains("." + RuleSet::lowercased(word)))
+                        found = true;
+                });
+                if (found)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     void update_children(dom::Node const& parent, ComputedStyle const& parent_style, Redo from_parent, bool parent_recomputed,
         Reaching const& reaching)
     {
@@ -12296,7 +12406,7 @@ struct Updater {
         // with everything in it.
         bool places_moved = false;
         if (!all && changed(holder->style_marks().children) && (uses.sibling_combinators || uses.positional)) {
-            if (uses.positional_above || uses.siblings_above)
+            if (uses.places_reach_any)
                 all = true;
             else
                 places_moved = true;
@@ -12351,8 +12461,12 @@ struct Updater {
                 break;
             }
         }
-        // A sibling that changed reaches the ones after it through + and ~.
+        // A sibling that changed reaches the ones after it through + and ~:
+        // with everything in them (`after_change`), or, where only a changed
+        // feature reaches them, themselves and what is inside the ones the
+        // selectors reach into (`after_feature_change`).
         bool after_change = false;
+        bool after_feature_change = false;
         for (dom::Node const* child : children) {
             if (!bail.empty())
                 return;
@@ -12361,16 +12475,20 @@ struct Updater {
             auto const& element = static_cast<dom::Element const&>(*child);
             dom::Node::StyleMarks const& marks = element.style_marks();
             auto const kept = resolver.map.find(&element);
-            // New, or holding text an :empty rule reads: everything in it,
-            // and the siblings after it.
-            // A host whose tree's sheets changed counts as new: its own
-            // :host rules are among them.
+            // New: everything in it, and the siblings after it. A host whose
+            // tree's sheets changed counts as new: its own :host rules are
+            // among them.
+            // Its children or their text changed where an :empty rule reads
+            // them: itself, and the siblings after it, as a new child's are;
+            // everything in it only where :empty is read above the subject.
             dom::ShadowRoot const* const hosted = element.shadow_root();
-            bool const arrived = kept == resolver.map.end() || changed(marks.subtree)
-                || (uses.empty && changed(marks.children)) || (hosted != nullptr && changed(hosted->style_marks().subtree));
+            bool const emptiness = uses.empty && changed(marks.children);
+            bool const arrived = kept == resolver.map.end() || changed(marks.subtree) || (emptiness && reads_emptiness_inside(element))
+                || (hosted != nullptr && changed(hosted->style_marks().subtree));
             Redo redo = Redo::None;
-            if (all || after_change || arrived || after_changed_sibling.contains(&element)
-                || (forced_subtrees.contains(&element) && anchor_reach(element).any)) {
+            bool const beside_change = after_changed_sibling.contains(&element) || after_feature_change;
+            if (all || after_change || arrived || (forced_subtrees.contains(&element) && anchor_reach(element).any)
+                || ((places_moved || after_arrival || beside_change) && reads_places_inside(element))) {
                 redo = Redo::Subtree;
                 static bool const traced_subtrees = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_RESTYLE"); return asked && *asked && *asked != '0'; }();
                 if (traced_subtrees && traced_count < 6) {
@@ -12380,16 +12498,17 @@ struct Updater {
                     ++traced_count;
                     std::cerr << "restyle subtree: " << describe(element) << (all ? " all" : "") << (after_change ? " after-change" : "")
                               << (arrived ? (kept == resolver.map.end() ? " new" : changed(marks.subtree) ? " marked-subtree" : " marked-children") : "")
-                              << (after_changed_sibling.contains(&element) ? " after-changed-sibling" : "") << "\n";
+                              << (after_changed_sibling.contains(&element) ? " after-changed-sibling" : "")
+                              << ((places_moved || after_arrival || beside_change) && !all && !arrived ? " reads-places" : "") << "\n";
                 }
             }
             else if (changed(marks.self) || forced.contains(&element))
                 redo = Redo::Own;
             else if (changed(marks.animated) || from_parent == Redo::Self || (parent_recomputed && kept->second.inherits_explicitly)
-                || reached(element, reaching) || places_moved || after_arrival)
+                || reached(element, reaching) || places_moved || after_arrival || emptiness || beside_change)
                 redo = Redo::Self;
-            if (arrived && uses.sibling_combinators) {
-                if (uses.siblings_above)
+            if ((arrived || emptiness) && uses.sibling_combinators) {
+                if (uses.places_reach_any)
                     after_change = true;
                 else
                     after_arrival = true;
@@ -12402,7 +12521,7 @@ struct Updater {
                 bool const reaches_siblings
                     = recompute(element, parent_style, redo, kept == resolver.map.end() ? nullptr : &kept_style(element), reaching);
                 if (reaches_siblings && uses.sibling_combinators)
-                    after_change = true;
+                    after_feature_change = true;
                 continue;
             }
             // Nothing in it changed, and nothing above reaches into it: its

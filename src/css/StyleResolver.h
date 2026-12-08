@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace sashfold::dom {
@@ -49,12 +50,29 @@ struct StyleUses {
     // child coming or going reaches into the others, not only them.
     bool positional_above = false;
     bool siblings_above = false;
+    // Which of those children: the features (keys as in RuleSet's reach:
+    // ".class", "#id", "[attribute", a bare type name, lowercased) of the
+    // compound such a selector reaches its subject's ancestors through
+    // (`div` in `h1 + div span` and in `div:nth-child(odd) span`); any child
+    // when that compound names none, or the read is inside :has() or in an
+    // argument tested on another element.
+    bool places_reach_any = false;
+    std::unordered_set<std::string> places_reach;
     bool nth_of = false; // :nth-child(An+B of S), :nth-last-child(... of S)
     // An S that reads what is inside the element it tests (:has(), :dir(),
     // :empty): a change inside a sibling can then move the others' places
     // among what S matches, as a change to the sibling itself always can.
     bool nth_of_reads_inside = false;
     bool empty = false; // :empty
+    // :empty in a compound before the subject's, or inside :has() or an
+    // argument tested on another element: what is inside an element whose
+    // children changed may read its emptiness, not only the element itself.
+    bool empty_above = false;
+    // Which elements whose children changed then reach into what they hold:
+    // the features of the compound that reads :empty, or of the compound an
+    // argument holding it is tested on; any when it names none.
+    bool empty_reach_any = false;
+    std::unordered_set<std::string> empty_reach;
     bool has = false; // :has()
     // A :has() whose answer a change can turn for an element other than an
     // ancestor of the changed one or an element before one of those: outside

@@ -160,6 +160,41 @@ body { color: rgb(10, 20, 30); font-size: 15px }
 .leaf:hover ~ .tail { letter-spacing: 1px }
 )";
 
+// Places and siblings read on a compound above the subject: a child coming
+// or going reaches into the siblings that compound can match, by its
+// feature, and only those.
+constexpr std::string_view places_sheet = R"(
+body { color: rgb(10, 20, 30); font-size: 15px }
+.row:nth-child(odd) .leaf { color: rgb(200, 0, 0) }
+.row:first-child + .row > .tail { padding-left: 3px }
+.frame:last-child .inner { margin-top: 2px }
+.leaf + .tail { font-weight: bold }
+ul:nth-of-type(1) li { letter-spacing: 1px }
+.row ~ .frame .inner { text-indent: 4px }
+[data-k] + .row .leaf { word-spacing: 2px }
+li:first-child:not(.pick) { color: rgb(0, 9, 0) }
+.row:nth-child(even)::first-letter { color: rgb(0, 0, 200) }
+.leaf + .tail::first-line { letter-spacing: 2px }
+)";
+
+// :empty on the subject, on an earlier sibling and above the subject: a
+// child or text coming or going flips it for the element that holds them.
+constexpr std::string_view empty_sheet = R"(
+body { color: rgb(10, 20, 30); font-size: 15px }
+.e:empty { background-color: rgb(1, 1, 1) }
+.leaf:empty { padding-left: 2px }
+.row:not(:empty) { margin-top: 1px }
+.e:empty + .tail { color: rgb(0, 100, 0) }
+.leaf:empty ~ .tail { letter-spacing: 1px }
+)";
+
+constexpr std::string_view empty_above_sheet = R"(
+body { color: rgb(10, 20, 30); font-size: 15px }
+.row:empty { background-color: rgb(1, 1, 1) }
+.group:not(:empty) > .row .leaf { word-spacing: 2px }
+.box:has(.e:empty) .tail { text-indent: 3px }
+)";
+
 constexpr std::string_view extra_sheet = R"(
 .leaf { background-color: rgb(3, 3, 3) }
 .group { padding-top: 7px }
@@ -918,6 +953,7 @@ p { color: rgb(0, 120, 0) }
 :host(.on) ::slotted(.pick) { letter-spacing: 1px }
 slot[name=head]::slotted(*) { font-size: 20px }
 .inner:first-child { padding-top: 1px }
+:host(:empty) .inner { text-indent: 2px }
 )";
 
 constexpr std::string_view shadow_tree_sheet_other = R"(
@@ -1321,6 +1357,82 @@ void anchor_reaches_its_subjects()
     CHECK(step.outcome.computed < held + ancestors); // not the anchor's whole subtree
 }
 
+// A child arriving among a group's children: the sheet reads places above
+// the subject only on a frame, so the rows are computed again themselves,
+// not with everything in them.
+void places_reach_by_feature()
+{
+    Page page = make_page(3000);
+    css::StyleSet set(std::vector<css::SheetSource> { { ".frame:first-child .inner { margin-top: 2px }\n"
+                                                         ".leaf + .leaf { margin-left: 1px }\n",
+        std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    dom::Element* group = nullptr;
+    for (dom::Node* child : page.body->children()) {
+        if (!child->is_element())
+            continue;
+        for (dom::Node const* inside : child->children()) {
+            if (inside->is_element() && static_cast<dom::Element const&>(*inside).find_attribute("class")
+                && static_cast<dom::Element const&>(*inside).find_attribute("class")->value == "frame")
+                group = static_cast<dom::Element*>(child);
+        }
+        if (group)
+            break;
+    }
+    CHECK(group != nullptr);
+    if (!group)
+        return;
+    std::size_t children = 0;
+    for (dom::Node const* child : group->children())
+        children += child->is_element() ? 1 : 0;
+    std::size_t const held = count_elements(*group);
+    dom::Element* arrival = make(*page.document, "p", "");
+    page.elements.push_back(arrival);
+    group->insert_before(*arrival, group->children().front());
+    Step const step = update_and_check(*page.document, set, kept);
+    CHECK(!step.outcome.whole);
+    CHECK_EQ(step.difference.value_or(""), std::string());
+    // The new child, each sibling, and what the frame holds.
+    CHECK(step.outcome.computed <= 1 + children + 1);
+    CHECK(step.outcome.computed * 2 < held);
+}
+
+// A child arriving where the sheet reads :empty only on the subject: the
+// element that holds it is computed again itself, not with all it holds.
+void emptiness_is_the_holders()
+{
+    Page page = make_page(3000);
+    css::StyleSet set(std::vector<css::SheetSource> { { ".e:empty { background-color: rgb(1, 1, 1) }\n"
+                                                         ".row:not(:empty) { margin-top: 1px }\n",
+        std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    dom::Element* group = nullptr;
+    for (dom::Node* child : page.body->children()) {
+        if (child->is_element()) {
+            group = static_cast<dom::Element*>(child);
+            break;
+        }
+    }
+    CHECK(group != nullptr);
+    if (!group)
+        return;
+    std::size_t children = 0;
+    for (dom::Node const* child : group->children())
+        children += child->is_element() ? 1 : 0;
+    std::size_t const held = count_elements(*group);
+    dom::Element* arrival = make(*page.document, "p", "");
+    page.elements.push_back(arrival);
+    group->append_child(*arrival);
+    Step const step = update_and_check(*page.document, set, kept);
+    CHECK(!step.outcome.whole);
+    CHECK_EQ(step.difference.value_or(""), std::string());
+    // The group, each of its children, and the new one.
+    CHECK(step.outcome.computed <= 1 + children + 1);
+    CHECK(step.outcome.computed * 2 < held);
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -1347,6 +1459,8 @@ int main(int argc, char** argv)
             bounds();
             nth_of_at_the_root();
             anchor_reaches_its_subjects();
+            places_reach_by_feature();
+            emptiness_is_the_holders();
             reaches();
             first_letters_handed_down();
             focus_moves_up();
@@ -1357,6 +1471,9 @@ int main(int argc, char** argv)
         [] { random_mutations(has_sibling_sheet, 0x3c6ef372u); },
         [] { random_mutations(has_every_sibling_sheet, 0x3c6ef372u, 1); },
         [] { random_mutations(state_sheet, 0x2545f491u); },
+        [] { random_mutations(places_sheet, 0x243f6a88u); },
+        [] { random_mutations(empty_sheet, 0x85a308d3u); },
+        [] { random_mutations(empty_above_sheet, 0x13198a2eu); },
         [] { random_mutations(first_letter_sheet, 0x6a09e667u); },
         [] { shadow_trees(0x7f4a7c15u); },
         [] { shadow_trees(0x2c1b3c6du); },
