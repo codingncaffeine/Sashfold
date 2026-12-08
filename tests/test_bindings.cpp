@@ -6797,9 +6797,66 @@ void test_an_mp3_file_plays()
     CHECK_EQ(page->string(R"JS(['audio/mpeg', 'audio/mp3', 'audio/mpeg; codecs="mp3"', 'audio/mpeg; codecs="opus"', 'audio/mp4; codecs="mp4a.6B"',
         'audio/mp4; codecs="mp4a.69"', 'audio/aac', 'audio/aac; codecs="mp4a.40.2"', 'audio/aac; codecs="mp3"', 'audio/flac', 'audio/x-flac', 'audio/mp4; codecs="flac"', 'audio/ogg', 'audio/ogg; codecs="vorbis"',
         'audio/ogg; codecs="opus"', 'audio/ogg; codecs=flac', 'audio/ogg; codecs="theora"', 'video/ogg', 'audio/webm; codecs="vorbis"'].map(function (t) { return a.canPlayType(t); }).join('|'))JS"),
-        "probably|probably|probably||probably|probably|probably|probably||probably|probably|probably|probably|probably|probably|probably|||probably");
+        "probably|probably|probably||probably|probably|probably|probably||probably|probably|probably|maybe|probably|probably|probably|||probably");
     // Not to a source buffer (its byte stream makes the timestamps itself).
     CHECK(!page->boolean("MediaSource.isTypeSupported('audio/mpeg')"));
+    CHECK_EQ(page->realm->stats().uncaught_errors, 0);
+}
+
+// Web Audio offline: a constant source through a gain to the destination,
+// rendered whole by startRendering — the start at its frame (0.001 s is
+// frame 44.1, so the first frame played is 45), the value the gain makes,
+// the buffer's shape, the context closed after; and decodeAudioData of an
+// MP3 into an AudioBuffer at the context's rate.
+void test_web_audio_offline()
+{
+    auto page = loaded("<!DOCTYPE html><body></body>");
+    auto const pump = [&page] {
+        for (int i = 0; i < 200 && page->realm->run_pending(); ++i) { }
+    };
+    page->eval(R"JS(
+        var result = 'pending', states = [];
+        var ctx = new OfflineAudioContext(1, 256, 44100);
+        ctx.onstatechange = function () { states.push(ctx.state); };
+        var source = ctx.createConstantSource();
+        source.offset.value = 0.5;
+        var gain = new GainNode(ctx, { gain: 2 });
+        source.connect(gain).connect(ctx.destination);
+        source.start(0.001);
+        ctx.startRendering().then(function (b) {
+            var d = b.getChannelData(0);
+            result = [b.length, b.numberOfChannels, b.sampleRate, d[44], d[45], d[255], ctx.state].join();
+        });
+    )JS");
+    pump();
+    CHECK_EQ(page->string("result"), "256,1,44100,0,1,1,closed");
+    CHECK_EQ(page->string("states.join()"), "running,closed");
+    CHECK_EQ(page->string("[typeof AudioContext, typeof AudioParam.prototype.setValueAtTime, gain.gain.defaultValue, gain.numberOfInputs].join()"),
+        "function,function,1,1");
+    // Errors the specification names.
+    CHECK_EQ(page->string("try { gain.connect(gain, 3); 'no' } catch (e) { e.name }"), "IndexSizeError");
+    CHECK_EQ(page->string("try { new OfflineAudioContext(1, 0, 44100); 'no' } catch (e) { e.name }"), "NotSupportedError");
+
+    std::filesystem::path const fixture = std::filesystem::path(__FILE__).parent_path() / "fixtures" / "media" / "mp3" / "joint-44k.mp3";
+    std::ifstream in(fixture, std::ios::binary);
+    std::vector<std::uint8_t> const mp3 { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    page->eval("var MP = '" + base64_encode(mp3) + "';");
+    page->eval(R"JS(
+        var decoded = 'pending';
+        var bytes = Uint8Array.from(atob(MP), function (c) { return c.charCodeAt(0); });
+        var c2 = new OfflineAudioContext(2, 128, 48000);
+        c2.decodeAudioData(bytes.buffer).then(function (b) {
+            var peak = 0, d = b.getChannelData(0);
+            for (var i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+            decoded = [b.numberOfChannels, b.sampleRate, Math.round(b.duration * 100), peak > 0.1, bytes.buffer.byteLength].join();
+        }, function (e) { decoded = 'error ' + e.name; });
+    )JS");
+    for (int i = 0; i < 50 && page->string("decoded") == "pending"; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        pump();
+    }
+    // 21 frames less LAME's delay and padding: 0.5 s at 44.1 kHz, as 48 kHz.
+    CHECK_EQ(page->string("decoded"), "2,48000,50,true,0");
     CHECK_EQ(page->realm->stats().uncaught_errors, 0);
 }
 
@@ -7185,5 +7242,6 @@ int main()
     test_a_rate_that_is_not_one_moves_the_position();
     test_a_sound_file_plays();
     test_an_mp3_file_plays();
+    test_web_audio_offline();
     return test::report("test_bindings");
 }

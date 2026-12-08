@@ -419,6 +419,19 @@ void Graph::render_quantum(std::vector<float>& out, int channels)
     m_frame.store(m_quantum * quantum);
 }
 
+std::vector<std::shared_ptr<Node>> Graph::known_nodes()
+{
+    std::vector<std::shared_ptr<Node>> out;
+    std::erase_if(m_nodes, [&](std::weak_ptr<Node> const& w) {
+        std::shared_ptr<Node> node = w.lock();
+        if (!node)
+            return true;
+        out.push_back(std::move(node));
+        return false;
+    });
+    return out;
+}
+
 std::vector<std::function<void()>> Graph::take_notices()
 {
     return std::exchange(m_notices, {});

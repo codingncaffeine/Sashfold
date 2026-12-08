@@ -527,9 +527,13 @@ int type_support(std::string_view type, bool codecs_required = false)
     if (ogg) {
         if (codecs_required)
             return 0;
+        // A type that takes codecs, named without them: "maybe" (HTML
+        // §4.8.11.3: never "probably" without the codecs parameter).
         if (semicolon == std::string_view::npos)
-            return 2;
+            return 1;
         std::string_view parameter = trimmed(rest.substr(semicolon + 1));
+        if (parameter.empty() || parameter == "codecs" || parameter == "codecs=" || parameter == "codecs=\"\"")
+            return 1;
         if (!parameter.starts_with("codecs="))
             return 0;
         std::string_view list = parameter.substr(7);

@@ -96,6 +96,7 @@ add_library(sashfold_core STATIC
   src/bindings/Intersection.cpp
   src/bindings/LayoutOracle.cpp
   src/bindings/Media.cpp
+  src/bindings/WebAudio.cpp
   src/bindings/Eme.cpp
   src/bindings/Mutations.cpp
   src/bindings/Navigator.cpp
@@ -208,6 +209,7 @@ add_library(sashfold_core STATIC
   src/media/Vp9.cpp
   src/media/Wav.cpp
   src/media/WebM.cpp
+  src/media/DecodeAudio.cpp
   src/media/Flac.cpp
   src/media/Mdct.cpp
   src/media/Mp3.cpp

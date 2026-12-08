@@ -1848,6 +1848,7 @@ constexpr InterfaceGroup interface_groups[] = {
     { "selection", install_selection, true },
     { "notifications", install_notifications, true },
     { "media", install_media, true },
+    { "webaudio", install_webaudio, true },
     { "geometry", install_geometry, true },
     { "svg", install_svg, true },
     { "canvas", install_canvas, true },

@@ -161,6 +161,10 @@ public:
     std::shared_ptr<Node> const& destination() const { return m_destination; }
     // Nodes that render with nothing pulling them, while they exist.
     void add_pulled_alone(std::shared_ptr<Node> const& node);
+    // Every node made for the context that still exists: what a
+    // disconnect() with no destination searches.
+    void add_node(std::shared_ptr<Node> const& node) { m_nodes.push_back(node); }
+    std::vector<std::shared_ptr<Node>> known_nodes();
 
     // One render quantum: the destination's output, interleaved, appended
     // to `out` (`channels` wide). The caller holds the mutex.
@@ -177,6 +181,7 @@ private:
     std::mutex m_mutex;
     std::shared_ptr<Node> m_destination;
     std::vector<std::weak_ptr<Node>> m_pulled_alone;
+    std::vector<std::weak_ptr<Node>> m_nodes;
     std::vector<std::function<void()>> m_notices;
 };
 

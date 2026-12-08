@@ -1844,6 +1844,7 @@ void install_editing(Realm::Internals&, js::Object& document_prototype);
 void install_traversal(Realm::Internals&); // Traversal.cpp: NodeFilter, TreeWalker, NodeIterator
 void install_workers(Realm::Internals&); // Workers.cpp: Worker, for a window's realm
 void install_media(Realm::Internals&); // Media.cpp: HTMLMediaElement, TimeRanges, MediaError, MediaSource, SourceBuffer
+void install_webaudio(Realm::Internals&); // WebAudio.cpp: the Web Audio API
 // IndexedDb.cpp: indexedDB and the IDB* interfaces, for a window and a
 // worker's scope alike; and the objects with work outstanding, for the
 // collector.
