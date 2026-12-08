@@ -250,6 +250,7 @@ set_tests_properties(test_h264 PROPERTIES ENVIRONMENT "LSAN_OPTIONS=suppressions
 add_executable(test_opus test_opus.cpp)
 target_link_libraries(test_opus PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_opus COMMAND test_opus ${CMAKE_SOURCE_DIR}/opus-vectors)
+sashfold_test(test_vp8)
 sashfold_test(test_vp9)
 sashfold_test(test_video)
 # They load the GPU drivers, whose own leaks lsan-suppressions.txt names

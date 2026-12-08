@@ -1,4 +1,5 @@
-// The WebM project's VP9 test vectors, decoded and compared frame by frame
+// The WebM project's VP9 and VP8 test vectors (vp80-*), decoded and
+// compared frame by frame
 // with the MD5 of each frame the reference decoder shows. The vectors are
 // fetched by tools/vp9-conformance-fetch.sh (a fresh clone has none); the
 // list names the ones held exact, one a line.
@@ -18,6 +19,7 @@
 
 #include "crypto/Md5.h"
 #include "media/FrameDecoder.h"
+#include "media/Vp8.h"
 #include "media/Vp9.h"
 #include "media/Vp9Software.h"
 #include "media/WebM.h"
@@ -68,7 +70,7 @@ std::optional<std::vector<Bytes>> blocks_of(Bytes const& file)
         return std::nullopt;
     std::uint64_t video = 0;
     for (media::WebmTrack const& track : parser.init().tracks) {
-        if (track.codec_id == "V_VP9")
+        if (track.codec_id == "V_VP9" || track.codec_id == "V_VP8")
             video = track.number;
     }
     for (media::WebmFrame& frame : parser.take_frames()) {
@@ -166,9 +168,23 @@ Outcome run(std::filesystem::path const& folder, std::string const& name, bool p
             outcome.why = "frame " + std::to_string(index + 1) + " differs";
     };
 
-    if (playback) {
+    bool const vp8 = name.starts_with("vp80-");
+    if (vp8 && !playback) {
+        media::Vp8Decoder decoder;
+        for (Bytes const& block : *blocks) {
+            if (!decoder.decode(block)) {
+                if (outcome.why.empty())
+                    outcome.why = "decode failed after frame " + std::to_string(outcome.frames);
+                continue;
+            }
+            if (decoder.shown()) {
+                if (auto picture = decoder.picture())
+                    check(*picture);
+            }
+        }
+    } else if (playback) {
         std::string error;
-        auto decoder = media::open_frame_decoder("V_VP9", {}, error);
+        auto decoder = media::open_frame_decoder(vp8 ? "V_VP8" : "V_VP9", {}, error);
         if (!decoder) {
             outcome.why = error;
             return outcome;

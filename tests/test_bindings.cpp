@@ -7070,7 +7070,7 @@ void test_media_source_and_the_media_element()
     pump();
     CHECK_EQ(page->string("ms.readyState + ' ' + ms.sourceBuffers.length + ' ' + v.readyState + ' ' + v.duration + ' ' + take()"), "closed 0 0 NaN sourceclose emptied");
 
-    // What the engine says it plays: VP9 and Opus in WebM, H.264 in MP4,
+    // What the engine says it plays: VP9, VP8 and Opus in WebM, H.264 in MP4,
     // and a stream it could not is refused by its parameters (here PQ, HDR's
     // transfer function, which is not tone mapped).
     CHECK_EQ(page->string(R"JS([ 'video/webm; codecs="vp9"', 'video/webm; codecs="vp09.00.10.08"', 'audio/webm; codecs="opus"', 'video/webm; codecs="vp9, opus"',
@@ -7079,7 +7079,7 @@ void test_media_source_and_the_media_element()
         'video/webm; codecs="vp9"; width=99999', 'video/webm; codecs="vp9"; framerate=9999', 'audio/webm; codecs="opus"; channels=99',
         'video/webm; codecs="vp9"; eotf=catavision', 'video/webm; codecs="vp9"; decode-to-texture=nope', 'video/webm; codecs="vp9"; cryptoblockformat=subsample',
         'video/webm; codecs=""' ].map(function (t) { return MediaSource.isTypeSupported(t) ? 'y' : 'n'; }).join(''))JS"),
-        "yyyyynnnyynnnnnnn");
+        "yyyyynynyynnnnnnn");
     // H.264 by profile: Baseline, Main, High, High 10, High 4:2:2, High 4:4:4
     // Predictive (and High 10 Intra, constraint_set3), CAVLC 4:4:4 Intra and
     // the bare names; not Extended, Scalable Baseline or Multiview High.

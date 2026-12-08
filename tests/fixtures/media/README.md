@@ -37,3 +37,13 @@ in the file begin at 0.
 `tools/cenc-to-cbcs.py` with the openssl command for 'cbcs'); the script
 checks that ffmpeg's own decryption of each encrypted file gives the clear
 file's packets before test_eme compares ours to them.
+
+vp8/tiny.ivf is the VP8 decoder's stream: two passes give it hidden
+alternate references, and it is cut into four token partitions:
+
+    for pass in 1 2; do ffmpeg -f lavfi -i testsrc2=size=100x60:rate=30 -frames:v 30 -c:v libvpx -deadline good \
+        -cpu-used 1 -b:v 120k -g 15 -auto-alt-ref 1 -lag-in-frames 16 -slices 4 -sharpness 3 \
+        -pass $pass $([ $pass = 1 ] && echo '-f null /dev/null' || echo vp8/tiny.ivf); done
+
+The MD5 of each picture in tests/test_vp8.cpp is ffmpeg's decoding of it
+(`-f framemd5 -pix_fmt yuv420p`).

@@ -507,7 +507,7 @@ bool stream_parameter_ours(std::string_view name, std::string_view value)
     return true;
 }
 
-// What this engine decodes: VP9, H.264, Opus, AAC and MP3 in WebM, MP4 and MP3 files.
+// What this engine decodes: VP9, VP8, H.264, Opus, AAC and MP3 in WebM, MP4 and MP3 files.
 // 0: not at all; 1: the container alone was named; 2: with codecs, every
 // one of them ours.
 int type_support(std::string_view type, bool codecs_required = false)
@@ -644,10 +644,12 @@ int type_support(std::string_view type, bool codecs_required = false)
             // "mp4a.40.29") whose LC core plays while SBR is owed.
             bool const aac = mp4 && (codec == "mp4a.40.2" || codec == "mp4a.40.02" || codec == "mp4a.40.5" || codec == "mp4a.40.05" || codec == "mp4a.40.29");
             bool const vp9 = video && (codec == "vp9" || vp9_string_ours(codec));
+            // VP8, in WebM only (as browsers take it).
+            bool const vp8 = video && !mp4 && (codec == "vp8" || codec == "vp8.0");
             // MP3 in MP4: its object type (0x6B, or 0x69 for the lower
             // rates) or its name.
             bool const mp3 = mp4 && (codec == "mp4a.6b" || codec == "mp4a.69" || codec == "mp3");
-            bool const ours = codec == "opus" || h264 || aac || vp9 || mp3 || (mp4 && codec == "flac") || (!mp4 && codec == "vorbis");
+            bool const ours = codec == "opus" || h264 || aac || vp9 || vp8 || mp3 || (mp4 && codec == "flac") || (!mp4 && codec == "vorbis");
             if (!ours)
                 return 0;
         }
@@ -1534,7 +1536,7 @@ StreamBuffer::Track const* video_track(MediaStateObject const& state)
     for (StreamBuffer const* buffer : buffers_of(state)) {
         for (StreamBuffer::Track const& track : buffer->tracks()) {
             if (track.description.kind == media::WebmTrack::Kind::Video
-                && (track.description.codec_id == "V_VP9" || track.description.codec_id == "V_H264"))
+                && (track.description.codec_id == "V_VP9" || track.description.codec_id == "V_VP8" || track.description.codec_id == "V_H264"))
                 return &track;
         }
     }
@@ -2119,7 +2121,7 @@ void take_media_parts(Realm::Internals& in, MediaStateObject& state)
         bool playable = false;
         for (StreamBuffer::Track const& track : state.file_buffer->tracks()) {
             std::string const& codec = track.description.codec_id;
-            if (codec == "V_VP9" || codec == "V_H264" || media::audio_codec_supported(codec))
+            if (codec == "V_VP9" || codec == "V_VP8" || codec == "V_H264" || media::audio_codec_supported(codec))
                 playable = true;
         }
         if (!playable) {
@@ -2209,7 +2211,7 @@ void fetch_media(Realm::Internals& in, MediaStateObject& state, net::Url const& 
                 playable = false;
                 for (StreamBuffer::Track const& track : buffer->tracks()) {
                     std::string const& codec = track.description.codec_id;
-                    if (codec == "V_VP9" || codec == "V_H264" || media::audio_codec_supported(codec))
+                    if (codec == "V_VP9" || codec == "V_VP8" || codec == "V_H264" || media::audio_codec_supported(codec))
                         playable = true;
                 }
             }

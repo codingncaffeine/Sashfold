@@ -49,7 +49,7 @@ public:
 void set_hardware_video_decoding(bool on);
 bool hardware_video_decoding();
 
-// A decoder for a track by its codec id ("V_VP9", "V_H264") and
+// A decoder for a track by its codec id ("V_VP9", "V_VP8", "V_H264") and
 // configuration record (H.264's avcC); null with why where the machine
 // has no way to decode it.
 std::unique_ptr<FrameDecoder> open_frame_decoder(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error);

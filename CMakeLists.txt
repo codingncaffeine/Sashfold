@@ -207,6 +207,8 @@ add_library(sashfold_core STATIC
   src/media/RangeDecoder.cpp
   src/media/StreamBuffer.cpp
   src/media/VideoPipeline.cpp
+  src/media/Vp8.cpp
+  src/media/Vp8Data.cpp
   src/media/Vp9.cpp
   src/media/Vp9Data.cpp
   src/media/Vp9Software.cpp
@@ -641,4 +643,5 @@ if(SASHFOLD_FUZZ)
   sashfold_fuzzer(mp4)
   sashfold_fuzzer(h264)
   sashfold_fuzzer(vp9)
+  sashfold_fuzzer(vp8)
 endif()

@@ -2,6 +2,7 @@
 
 #include "media/H264Decoder.h"
 #include "media/H264Software.h"
+#include "media/Vp8.h"
 #include "media/Vp9.h"
 #include "media/Vp9Software.h"
 
@@ -125,6 +126,38 @@ private:
     bool m_key_in_block = false;
 };
 
+// VP8 on the processor's decoder (media/Vp8.h), as every browser decodes
+// it where the hardware's is not reached.
+class Vp8FrameDecoder final : public FrameDecoder {
+public:
+    std::string const& device() const override { return m_device; }
+
+    Result decode(std::span<std::uint8_t const> block, bool wanted) override
+    {
+        Result result;
+        // VP8 is BT.601 in studio range (RFC 6386 9.2: colour space 1 is reserved).
+        result.colour = YuvColour { YuvMatrix::Bt601, false };
+        if (!m_decoder.decode(block)) {
+            result.ok = false;
+            return result;
+        }
+        result.decoded = 1;
+        if (!m_decoder.shown())
+            return result;
+        if (wanted)
+            result.shown = m_decoder.picture();
+        else
+            result.skipped = 1;
+        return result;
+    }
+
+    void reset() override { m_decoder.reset(); }
+
+private:
+    std::string m_device = "software (Sashfold's own VP8 decoder)";
+    Vp8Decoder m_decoder;
+};
+
 class H264FrameDecoder final : public FrameDecoder {
 public:
     H264FrameDecoder(std::unique_ptr<H264Accelerator> accelerator, std::span<std::uint8_t const> avcc, bool software)
@@ -238,6 +271,8 @@ std::unique_ptr<FrameDecoder> vp9_frame_decoder(std::unique_ptr<Vp9Accelerator> 
 
 std::unique_ptr<FrameDecoder> open_frame_decoder(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error)
 {
+    if (codec_id == "V_VP8")
+        return std::make_unique<Vp8FrameDecoder>();
     if (codec_id == "V_VP9") {
         // SASHFOLD_VIDEO_DECODE=software, vulkan or vaapi picks the way
         // (unset: the best there is, the processor's last).
