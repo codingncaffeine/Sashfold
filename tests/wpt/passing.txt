@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (15353 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT CSS reference tests passing (15363 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -7407,6 +7407,7 @@ css/css-flexbox/flex-aspect-ratio-img-column-003.html
 css/css-flexbox/flex-aspect-ratio-img-column-004.html
 css/css-flexbox/flex-aspect-ratio-img-column-005.html
 css/css-flexbox/flex-aspect-ratio-img-column-006.html
+css/css-flexbox/flex-aspect-ratio-img-column-008.html
 css/css-flexbox/flex-aspect-ratio-img-column-009.html
 css/css-flexbox/flex-aspect-ratio-img-column-012.html
 css/css-flexbox/flex-aspect-ratio-img-column-013.html
@@ -7424,6 +7425,7 @@ css/css-flexbox/flex-aspect-ratio-img-row-010.html
 css/css-flexbox/flex-aspect-ratio-img-row-011.html
 css/css-flexbox/flex-aspect-ratio-img-row-012.html
 css/css-flexbox/flex-aspect-ratio-img-row-014.html
+css/css-flexbox/flex-aspect-ratio-img-vert-lr.html
 css/css-flexbox/flex-aspect-ratio-intrinsic-padding-001.html
 css/css-flexbox/flex-aspect-ratio-resize-001.html
 css/css-flexbox/flex-basis-001.html
@@ -10986,6 +10988,7 @@ css/css-sizing/intrinsic-percent-non-replaced-001.html
 css/css-sizing/intrinsic-percent-non-replaced-004.html
 css/css-sizing/intrinsic-percent-non-replaced-007.html
 css/css-sizing/intrinsic-percent-replaced-001.html
+css/css-sizing/intrinsic-percent-replaced-011.html
 css/css-sizing/intrinsic-percent-replaced-021.html
 css/css-sizing/intrinsic-percent-replaced-022.html
 css/css-sizing/intrinsic-percent-replaced-023.html
@@ -14113,6 +14116,8 @@ css/css-writing-modes/baseline-inline-non-replaced-002.xht
 css/css-writing-modes/baseline-inline-non-replaced-003.xht
 css/css-writing-modes/baseline-inline-non-replaced-004.xht
 css/css-writing-modes/baseline-inline-non-replaced-005.xht
+css/css-writing-modes/baseline-inline-replaced-002.xht
+css/css-writing-modes/baseline-inline-replaced-003.xht
 css/css-writing-modes/baseline-with-orthogonal-flow-001.html
 css/css-writing-modes/bidi-dynamic-iframe-001.html
 css/css-writing-modes/bidi-embed-001.html
@@ -14372,6 +14377,8 @@ css/css-writing-modes/horizontal-rule-vlr-003.xht
 css/css-writing-modes/horizontal-rule-vlr-005.xht
 css/css-writing-modes/horizontal-rule-vrl-002.xht
 css/css-writing-modes/horizontal-rule-vrl-004.xht
+css/css-writing-modes/img-intrinsic-size-contribution-001.html
+css/css-writing-modes/img-intrinsic-size-contribution-002.html
 css/css-writing-modes/inline-block-alignment-002.xht
 css/css-writing-modes/inline-block-alignment-003.xht
 css/css-writing-modes/inline-block-alignment-004.xht
@@ -14386,7 +14393,9 @@ css/css-writing-modes/inline-block-alignment-slr-009.xht
 css/css-writing-modes/inline-block-alignment-srl-008.xht
 css/css-writing-modes/inline-box-border-vlr-001.html
 css/css-writing-modes/inline-box-orthogonal-child-with-margins.html
+css/css-writing-modes/inline-replaced-vlr-003.xht
 css/css-writing-modes/inline-replaced-vlr-005.xht
+css/css-writing-modes/inline-replaced-vrl-002.xht
 css/css-writing-modes/inline-replaced-vrl-004.xht
 css/css-writing-modes/inline-table-alignment-002.xht
 css/css-writing-modes/inline-table-alignment-003.xht
@@ -14517,6 +14526,7 @@ css/css-writing-modes/percent-padding-vrl-004.xht
 css/css-writing-modes/percent-padding-vrl-006.xht
 css/css-writing-modes/percentage-padding-in-shrink-to-fit.html
 css/css-writing-modes/relpos-inline-overflowing-block-vrl.html
+css/css-writing-modes/replaced-content-image-004.html
 css/css-writing-modes/scrollbar-vertical-rl.html
 css/css-writing-modes/sideways-lr-main-axis.html
 css/css-writing-modes/sizing-orthog-htb-in-vlr-004.xht

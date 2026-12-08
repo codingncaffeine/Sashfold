@@ -872,7 +872,7 @@ bool keeps_ratio(dom::Element const& element, Bitmap const* picture)
 // suggestion, which is what every engine does with a responsive picture).
 std::optional<ReplacedSize> replaced_size(dom::Element const& element, ComputedStyle const& style,
     Bitmap const* image, float density, float containing_width,
-    std::optional<float> containing_height = std::nullopt, float device_scale = 1, bool no_content = false)
+    std::optional<float> containing_height = std::nullopt, float device_scale = 1, bool no_content = false, bool turned = false)
 {
     // The sizes an element states for itself are CSS px; the layout's are
     // device px.
@@ -944,6 +944,12 @@ std::optional<ReplacedSize> replaced_size(dom::Element const& element, ComputedS
     } else if (is_replaced(element)) {
         intrinsic = no_content ? ReplacedSize { 0, 0 } : ReplacedSize { 300 * scale, 150 * scale };
     }
+    // A natural size is the picture's own, across and down the page; laid
+    // out in a vertical frame, whose inline axis runs down it, the two are
+    // taken the other way round (css-writing-modes-4 §7.1: a replaced
+    // box's natural dimensions are physical).
+    if (turned && intrinsic)
+        std::swap(intrinsic->width, intrinsic->height);
     return sized_box(element, style, intrinsic, containing_width, keeps_ratio(element, image), containing_height);
 }
 
@@ -6079,7 +6085,7 @@ struct Layouter {
             if (item.kind == InlineItem::Kind::Image) {
                 std::optional<ReplacedSize> const size = replaced_size(*item.element, *item.style,
                     item.image.get(), item.image_density, content_width, containing_height, device_scale,
-                    represents_nothing(*item.element));
+                    represents_nothing(*item.element), css::is_vertical(frame_mode));
                 if (!size)
                     continue;
                 // The margin box is what the line holds; the bottom margin
@@ -7176,7 +7182,7 @@ struct Layouter {
                 PageImage const image = image_for(element);
                 std::optional<ReplacedSize> const size = replaced_size(element, style, image.bitmap.get(), image.density,
                     std::max(0.0f, border_box_width - horizontal_edges), options.containing_height, device_scale,
-                    represents_nothing(element));
+                    represents_nothing(element), css::is_vertical(frame_mode));
                 if (size)
                     border_box_width = size->width + horizontal_edges;
             }
@@ -7243,7 +7249,7 @@ struct Layouter {
             // shrinks to the room this box has.
             std::optional<ReplacedSize> const size = replaced_size(element, style, image.bitmap.get(),
                 image.density, style.width.is_auto() ? content_width : containing_width,
-                options.containing_height, device_scale, represents_nothing(element));
+                options.containing_height, device_scale, represents_nothing(element), css::is_vertical(frame_mode));
             if (size) {
                 bool const settled = !keeps_ratio(element, image.bitmap.get());
                 float width = settled ? options.content_width.value_or(size->width) : size->width;
@@ -8531,7 +8537,7 @@ struct Layouter {
             case InlineItem::Kind::Image: {
                 std::optional<ReplacedSize> const size = replaced_size(*item.element, *item.style,
                     item.image.get(), item.image_density, 0, measuring_height, device_scale,
-                    represents_nothing(*item.element));
+                    represents_nothing(*item.element), css::is_vertical(frame_mode));
                 InlineEdges const edges = inline_edges(*item.style, 0);
                 float const width = size
                     ? edges.margin_left + edges.left + size->width + edges.right + edges.margin_right
@@ -8709,7 +8715,7 @@ struct Layouter {
             PageImage const image = image_for(element);
             std::optional<ReplacedSize> const size
                 = replaced_size(element, style, image.bitmap.get(), image.density, 0, measuring_height, device_scale,
-                    represents_nothing(element));
+                    represents_nothing(element), css::is_vertical(frame_mode));
             float const width = size ? size->width : 0;
             return { width, width };
         }
@@ -10863,7 +10869,7 @@ struct Layouter {
         if (!keeps_ratio(element, image.bitmap.get()))
             return std::nullopt;
         std::optional<ReplacedSize> const size = replaced_size(element, style, image.bitmap.get(), image.density,
-            containing_width, std::nullopt, device_scale, represents_nothing(element));
+            containing_width, std::nullopt, device_scale, represents_nothing(element), css::is_vertical(frame_mode));
         if (!size || size->height <= 0)
             return std::nullopt;
         return size->width / size->height;
