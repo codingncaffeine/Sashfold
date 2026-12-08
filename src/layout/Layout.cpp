@@ -2710,6 +2710,10 @@ struct Layouter {
     Fragment::ImageBox fitted_picture(dom::Element const& element, ComputedStyle const& style,
         std::shared_ptr<Bitmap const> bitmap, float density, float x, float y, float width, float height) const
     {
+        // Its replaced content skipped (css-contain-2 §4.1): the box keeps
+        // its place, nothing is painted in it.
+        if (style.content_visibility == ComputedStyle::ContentVisibility::Hidden)
+            bitmap.reset();
         Fragment::ImageBox box { std::move(bitmap), x, y, width, height, std::nullopt };
         box.video = element.is_html("video");
         if (!box.bitmap || style.object_fit == css::ObjectFit::Fill || !(element.is_html("img") || element.is_html("video")) || width <= 0
