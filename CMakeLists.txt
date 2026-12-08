@@ -193,6 +193,7 @@ add_library(sashfold_core STATIC
   src/layout/Controls.cpp
   src/layout/GridAlgorithm.cpp
   src/layout/Layout.cpp
+  src/layout/MediaControls.cpp
   src/layout/RunGlyphs.cpp
   src/layout/TableBorders.cpp
   src/layout/TableStructure.cpp

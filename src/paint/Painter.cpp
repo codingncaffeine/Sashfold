@@ -2281,6 +2281,178 @@ void draw_picture(Context& context, Fragment::ImageBox const& box, Rect drawn)
     }
 }
 
+// A media element's controls (layout/MediaControls.h), over its picture:
+// drawn after it, so over a video the host shows apart too (what the page
+// paints over the opening lies over the layer). An audio element's are a
+// light rounded bar with dark marks; a video's a shade rising from its
+// foot with white ones, shown only while the shell says the bar is up.
+void paint_media_controls(Context& context, Fragment const& fragment)
+{
+    Fragment::MediaControlsBox const& box = *fragment.media_controls;
+    if (!box.view || box.width <= 0 || box.height <= 0)
+        return;
+    layout::MediaControlsView const& view = *box.view;
+    if (box.video && !view.bar_shown)
+        return;
+    float const s = box.scale > 0 ? box.scale : 1.0f;
+    layout::MediaControlsGeometry const g = layout::media_controls_geometry(box.x + context.dx, box.y + context.dy, box.width, box.height,
+        box.video, s, view, box.fonts);
+    Bitmap& target = context.target;
+    std::optional<Rect> const before = target.clip();
+    Rect limit = snap(box.x + context.dx, box.y + context.dy, box.width, box.height);
+    if (before)
+        limit = intersect(limit, *before);
+    target.set_clip(limit);
+    auto rect_of = [](layout::MediaControlsGeometry::Box const& b) { return snap(b.x, b.y, b.width, b.height); };
+    Color const ink = box.video ? Color::rgb(255, 255, 255) : Color::rgba(0, 0, 0, 222);
+    auto faded = [](Color c, float share) { return Color::rgba(c.r, c.g, c.b, static_cast<std::uint8_t>(std::lround(c.a * std::clamp(share, 0.0f, 1.0f)))); };
+    if (box.video) {
+        // The shade: clear at the top of the bar and a little above, to 60%
+        // black at the foot, so white marks read over any picture.
+        float const top = g.bar.y - 16 * s;
+        float const bottom = g.bar.y + g.bar.height;
+        for (int y = static_cast<int>(std::floor(top)); y < static_cast<int>(std::ceil(bottom)); ++y) {
+            float const share = std::clamp((static_cast<float>(y) + 0.5f - top) / (bottom - top), 0.0f, 1.0f);
+            target.fill_rect(Rect { limit.x, y, limit.width, 1 }, Color::rgba(0, 0, 0, static_cast<std::uint8_t>(std::lround(153 * share))));
+        }
+    } else {
+        Rect const bar = rect_of(g.bar);
+        target.fill_round_rect(bar, std::min(bar.height / 2, static_cast<int>(std::lround(27 * s))), Color::rgb(241, 243, 244));
+    }
+    auto fill = [&](std::vector<svg::Polygon> const& shapes, Color color) {
+        svg::Mask const mask = svg::rasterize(shapes, svg::FillRule::NonZero, limit.x, limit.y, limit.right(), limit.bottom());
+        for (int y = 0; y < mask.height; ++y) {
+            for (int x = 0; x < mask.width; ++x) {
+                std::uint8_t const covered = mask.alpha[static_cast<std::size_t>(y * mask.width + x)];
+                if (covered != 0)
+                    target.blend_pixel(mask.left + x, mask.top + y, faded(color, covered / 255.0f));
+            }
+        }
+    };
+    auto strokes = [&](std::vector<svg::Polyline> const& lines, float width, Color color) {
+        svg::StrokeStyle style;
+        style.width = width;
+        style.cap = svg::LineCap::Round;
+        style.join = svg::LineJoin::Round;
+        fill(svg::stroke(lines, style), color);
+    };
+    auto disc = [](float cx, float cy, float r) {
+        svg::Polygon round;
+        for (int i = 0; i < 24; ++i) {
+            float const a = static_cast<float>(i) * 6.2831853f / 24;
+            round.push_back({ cx + r * std::cos(a), cy + r * std::sin(a) });
+        }
+        return round;
+    };
+    auto bar_shape = [](float x0, float y0, float x1, float y1) { return svg::Polygon { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 } }; };
+    auto lit = [&](layout::MediaControlsPart part) { return view.hover == part ? ink : faded(ink, box.video ? 0.9f : 0.85f); };
+
+    if (!g.play.empty()) {
+        float const cx = g.play.x + g.play.width / 2;
+        float const cy = g.play.y + g.play.height / 2;
+        float const u = g.icon / 16;
+        if (view.paused || view.ended)
+            fill({ svg::Polygon { { cx - 5 * u, cy - 7 * u }, { cx + 7 * u, cy }, { cx - 5 * u, cy + 7 * u } } }, lit(layout::MediaControlsPart::Play));
+        else
+            fill({ bar_shape(cx - 6 * u, cy - 7 * u, cx - 2 * u, cy + 7 * u), bar_shape(cx + 2 * u, cy - 7 * u, cx + 6 * u, cy + 7 * u) },
+                lit(layout::MediaControlsPart::Play));
+    }
+    if (!g.mute.empty()) {
+        float const cx = g.mute.x + g.mute.width / 2 - 2 * s;
+        float const cy = g.mute.y + g.mute.height / 2;
+        float const u = g.icon / 16;
+        Color const color = lit(layout::MediaControlsPart::Mute);
+        fill({ svg::Polygon { { cx - 7 * u, cy - 3 * u }, { cx - 3 * u, cy - 3 * u }, { cx + 2 * u, cy - 8 * u }, { cx + 2 * u, cy + 8 * u },
+                 { cx - 3 * u, cy + 3 * u }, { cx - 7 * u, cy + 3 * u } } },
+            color);
+        if (view.muted || view.volume <= 0) {
+            strokes({ svg::Polyline { { { cx + 5 * u, cy - 4 * u }, { cx + 11 * u, cy + 4 * u } } },
+                        svg::Polyline { { { cx + 5 * u, cy + 4 * u }, { cx + 11 * u, cy - 4 * u } } } },
+                1.8f * u, color);
+        } else {
+            std::vector<svg::Polyline> waves;
+            for (float r : { 5.0f, 9.0f }) {
+                if (r > 6 && view.volume < 0.5)
+                    continue;
+                svg::Polyline arc;
+                for (int i = 0; i <= 8; ++i) {
+                    float const a = -0.8f + 1.6f * static_cast<float>(i) / 8;
+                    arc.points.push_back({ cx + 2 * u + r * u * std::cos(a), cy + r * u * std::sin(a) });
+                }
+                waves.push_back(arc);
+            }
+            strokes(waves, 1.8f * u, color);
+        }
+    }
+    if (!g.fullscreen.empty()) {
+        float const cx = g.fullscreen.x + g.fullscreen.width / 2;
+        float const cy = g.fullscreen.y + g.fullscreen.height / 2;
+        float const u = g.icon / 16;
+        float const out = 6 * u, leg = 4 * u;
+        std::vector<svg::Polyline> corners;
+        for (float sx : { -1.0f, 1.0f }) {
+            for (float sy : { -1.0f, 1.0f }) {
+                // Corners pointing out to enter full screen, in to leave it.
+                float const ox = cx + sx * out, oy = cy + sy * out;
+                float const in = view.fullscreen ? 1.0f : -1.0f;
+                corners.push_back(svg::Polyline { { { ox + in * sx * leg, oy }, { ox, oy }, { ox, oy + in * sy * leg } } });
+            }
+        }
+        strokes(corners, 2 * u, lit(layout::MediaControlsPart::Fullscreen));
+    }
+    auto slider = [&](layout::MediaControlsGeometry::Box const& track, double share, std::vector<std::pair<double, double>> const* ranges,
+                      double length, bool hovered) {
+        float const r = track.height / 2;
+        auto segment = [&](double from, double to, Color color) {
+            float const x0 = track.x + track.width * static_cast<float>(std::clamp(from, 0.0, 1.0));
+            float const x1 = track.x + track.width * static_cast<float>(std::clamp(to, 0.0, 1.0));
+            if (x1 - x0 < 0.5f)
+                return;
+            svg::Polygon shape;
+            // A stadium: the ends rounded by half the line's height.
+            for (int i = 0; i <= 8; ++i) {
+                float const a = 1.5707963f + 3.1415927f * static_cast<float>(i) / 8;
+                shape.push_back({ x0 + r + r * std::cos(a), track.y + r - r * std::sin(a) });
+            }
+            for (int i = 0; i <= 8; ++i) {
+                float const a = -1.5707963f + 3.1415927f * static_cast<float>(i) / 8;
+                shape.push_back({ x1 - r + r * std::cos(a), track.y + r - r * std::sin(a) });
+            }
+            fill({ shape }, color);
+        };
+        segment(0, 1, faded(ink, box.video ? 0.3f : 0.15f));
+        if (ranges && length > 0 && std::isfinite(length)) {
+            for (auto const& [from, to] : *ranges)
+                segment(from / length, to / length, faded(ink, box.video ? 0.5f : 0.3f));
+        }
+        segment(0, share, ink);
+        float const thumb = (hovered ? 7 : 6) * s;
+        fill({ disc(track.x + track.width * static_cast<float>(std::clamp(share, 0.0, 1.0)), track.y + r, thumb) }, ink);
+    };
+    if (!g.timeline.empty()) {
+        double share = 0;
+        if (view.scrubbing)
+            share = *view.scrubbing;
+        else if (std::isfinite(view.duration) && view.duration > 0)
+            share = view.position / view.duration;
+        slider(g.timeline, share, &view.buffered, view.duration, view.hover == layout::MediaControlsPart::Timeline);
+    }
+    if (!g.volume.empty())
+        slider(g.volume, view.muted ? 0.0 : view.volume, nullptr, 0, view.hover == layout::MediaControlsPart::Volume);
+    if (!g.time.empty() && box.fonts) {
+        double const shown = view.scrubbing && std::isfinite(view.duration) ? *view.scrubbing * view.duration : view.position;
+        std::string const text = layout::media_time_text(shown, view.duration);
+        float x = g.time.x;
+        float const baseline = g.time.y + g.time.height / 2 + g.text_size * 0.35f;
+        for (char c : text) {
+            text::FontStack::Glyph const glyph = box.fonts->glyph_for(static_cast<char32_t>(static_cast<unsigned char>(c)));
+            glyph.face->draw_glyph(target, glyph.glyph, x, baseline, g.text_size, ink, false, false);
+            x += glyph.face->advance(glyph.glyph, g.text_size);
+        }
+    }
+    target.set_clip(before);
+}
+
 // The box's replaced content: its picture or its control. Appendix E
 // paints a block-level replaced element's content after the floats, with
 // the inline content, and its background before them with the other block
@@ -2323,6 +2495,8 @@ void paint_box_replaced(Context& context, Fragment const& fragment)
         }
         context.target.truncate_round_clips(rounds);
     }
+    if (fragment.media_controls)
+        paint_media_controls(context, fragment);
 }
 
 // The box's own painting, whole: background, borders, picture, control.

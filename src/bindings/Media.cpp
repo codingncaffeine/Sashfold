@@ -1015,6 +1015,45 @@ void seek(Realm::Internals& in, MediaStateObject& state, double time)
     begin_seek(in, state, time);
 }
 
+// HTML §4.8.11.8's internal play steps: what play() does past its promise,
+// and what the element's own controls do. A promise the page is waiting
+// on settles with them.
+void internal_play(Realm::Internals& in, MediaStateObject& state)
+{
+    if (state.network_state == NetworkEmpty)
+        schedule_selection(in, state);
+    update_media(in, state);
+    if (state.ended_fired)
+        seek(in, state, 0);
+    if (state.paused) {
+        state.paused = false;
+        queue_element_event(in, state, "play");
+        if (state.ready_state <= HaveCurrentData) {
+            queue_element_event(in, state, "waiting");
+        } else {
+            queue_element_event(in, state, "playing");
+            settle_play_promises(in, state, true);
+        }
+    } else if (state.ready_state >= HaveFutureData) {
+        settle_play_promises(in, state, true);
+    }
+    update_media(in, state);
+}
+
+// And its internal pause steps.
+void internal_pause(Realm::Internals& in, MediaStateObject& state)
+{
+    update_media(in, state);
+    if (!state.paused) {
+        state.paused = true;
+        state.advancing = false;
+        queue_element_event(in, state, "timeupdate");
+        queue_element_event(in, state, "pause");
+        settle_play_promises(in, state, false, "AbortError", "The play() request was interrupted by a call to pause().");
+        update_media(in, state); // the speakers are held where they stand
+    }
+}
+
 // The seek itself, once the position is brought up to date: also what a
 // looping element does at its end (HTML 4.8.11.8, "seek to the earliest
 // possible position").
@@ -3129,16 +3168,7 @@ void install_media_element(Realm::Internals& in)
     });
     element_method(in, element, "pause", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
         trace("pause()" + on(e) + called_from(internals));
-        MediaStateObject& state = live_state_of(internals, e);
-        update_media(internals, state);
-        if (!state.paused) {
-            state.paused = true;
-            state.advancing = false;
-            queue_element_event(internals, state, "timeupdate");
-            queue_element_event(internals, state, "pause");
-            settle_play_promises(internals, state, false, "AbortError", "The play() request was interrupted by a call to pause().");
-            update_media(internals, state); // the speakers are held where they stand
-        }
+        internal_pause(internals, live_state_of(internals, e));
         return js::Value::undefined();
     });
     element_promise_method(in, element, "play", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
@@ -3158,24 +3188,7 @@ void install_media_element(Realm::Internals& in)
         js::Interpreter::Roots const roots(interp);
         interp.root(capability->promise);
         state.play_promises.emplace_back(capability->resolve, capability->reject);
-        if (state.network_state == NetworkEmpty)
-            schedule_selection(internals, state);
-        update_media(internals, state);
-        if (state.ended_fired)
-            seek(internals, state, 0);
-        if (state.paused) {
-            state.paused = false;
-            queue_element_event(internals, state, "play");
-            if (state.ready_state <= HaveCurrentData) {
-                queue_element_event(internals, state, "waiting");
-            } else {
-                queue_element_event(internals, state, "playing");
-                settle_play_promises(internals, state, true);
-            }
-        } else if (state.ready_state >= HaveFutureData) {
-            settle_play_promises(internals, state, true);
-        }
-        update_media(internals, state);
+        internal_play(internals, state);
         return capability->promise;
     });
     element_method(in, element, "canPlayType", 1, [](Realm::Internals& internals, dom::Element&, Args args) -> Native {
@@ -3778,6 +3791,98 @@ void install_text_track_cues(Realm::Internals& in)
 int media_type_support(std::string_view type)
 {
     return type_support(type);
+}
+
+std::optional<MediaStatus> media_status(Realm::Internals& in, dom::Element const& element)
+{
+    if (!is_media_element(element) || &element.root() != in.document)
+        return std::nullopt;
+    auto& e = const_cast<dom::Element&>(element);
+    MediaStateObject& state = live_state_of(in, e);
+    update_media(in, state);
+    MediaStatus status;
+    status.paused = state.paused;
+    status.ended = state.ended_fired;
+    status.seeking = state.seeking;
+    status.waiting = !state.paused && state.ready_state <= HaveCurrentData;
+    status.muted = state.muted;
+    status.failed = !state.error.is_null();
+    status.has_video = element.is_html("video") && state.video_width > 0;
+    js::Value const shown = fullscreen_element(in);
+    status.fullscreen = shown.is_object() && shown.as_object() == static_cast<js::Object*>(state.wrapper);
+    status.position = state.position;
+    status.duration = state.duration;
+    status.volume = state.volume;
+    status.rate = state.playback_rate;
+    for (TimeRange const& range : element_buffered(state))
+        status.buffered.emplace_back(range.start, range.end);
+    return status;
+}
+
+void media_action(Realm::Internals& in, dom::Element const& element, MediaAction action, double value)
+{
+    if (!is_media_element(element) || &element.root() != in.document)
+        return;
+    auto& e = const_cast<dom::Element&>(element);
+    MediaStateObject& state = live_state_of(in, e);
+    trace("controls: action " + std::to_string(static_cast<int>(action)) + " " + std::to_string(value) + on(e));
+    switch (action) {
+    case MediaAction::TogglePlay:
+        update_media(in, state);
+        if (state.paused || state.ended_fired)
+            internal_play(in, state);
+        else
+            internal_pause(in, state);
+        break;
+    case MediaAction::SeekTo:
+    case MediaAction::SeekBy: {
+        update_media(in, state);
+        double target = action == MediaAction::SeekTo ? value : state.position + value;
+        if (!std::isfinite(target))
+            return;
+        if (!std::isnan(state.duration) && std::isfinite(state.duration))
+            target = std::min(target, state.duration);
+        seek(in, state, std::max(0.0, target));
+        break;
+    }
+    case MediaAction::ToggleMute:
+        state.muted = !state.muted;
+        if (state.device)
+            state.device->set_volume(state.muted ? 0.0 : state.volume);
+        queue_element_event(in, state, "volumechange");
+        break;
+    case MediaAction::SetVolume: {
+        double const volume = std::clamp(std::isfinite(value) ? value : 1.0, 0.0, 1.0);
+        if (volume == state.volume && !state.muted)
+            return;
+        state.volume = volume;
+        state.muted = false;
+        if (state.device)
+            state.device->set_volume(state.volume);
+        queue_element_event(in, state, "volumechange");
+        break;
+    }
+    case MediaAction::SetRate:
+        if (!std::isfinite(value) || value <= 0 || value == state.playback_rate)
+            return;
+        update_media(in, state);
+        state.playback_rate = value;
+        restart_device(state);
+        queue_element_event(in, state, "ratechange");
+        update_media(in, state);
+        break;
+    case MediaAction::ToggleFullscreen: {
+        js::Value const shown = fullscreen_element(in);
+        if (shown.is_object() && shown.as_object() == static_cast<js::Object*>(state.wrapper)) {
+            exit_fullscreen(in, std::nullopt);
+        } else if (Native const promise = request_fullscreen(in, e); promise && promise->is_object()) {
+            // The controls do not wait on it; a refusal is not the page's to hear.
+            if (auto* made = dynamic_cast<js::PromiseObject*>(promise->as_object()))
+                made->set_handled();
+        }
+        break;
+    }
+    }
 }
 
 void media_keys_changed(Realm::Internals& in, js::Object* element_state)

@@ -7,6 +7,7 @@
 // submission reads the same answers.
 
 #include "dom/Forms.h"
+#include "layout/MediaControls.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -101,6 +102,10 @@ struct ControlStates {
     // it, whether a change event is owed (HTML §4.10.5.5).
     dom::Element const* edited = nullptr;
     std::string value_before_edits;
+    // The media elements' controls as the shell last wrote them (by
+    // element): shared with the boxes laid out, which paint them as they
+    // are now, so playback moving is a paint and not a layout.
+    std::unordered_map<dom::Element const*, std::shared_ptr<MediaControlsView>> media;
 
     ControlState const* find(dom::Element const& element) const;
 };

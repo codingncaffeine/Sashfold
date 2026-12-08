@@ -31,6 +31,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <limits>
 #include <optional>
 #include <map>
 #include <string>
@@ -111,6 +112,38 @@ struct VideoFrame {
     std::uint64_t shape = 0;
     std::uint64_t frames = 0;
     std::shared_ptr<media::VideoPipeline> layer = nullptr;
+};
+
+// A media element as its controls show it (HTML §4.8.11.13 "user
+// interface"): where it plays, how far it has come and how loud.
+struct MediaStatus {
+    bool paused = true;
+    bool ended = false;
+    bool seeking = false;
+    bool waiting = false; // playing, but with nothing yet to play
+    bool muted = false;
+    bool failed = false;
+    bool has_video = false;
+    bool fullscreen = false; // the element is the document's full screen one
+    double position = 0;
+    double duration = std::numeric_limits<double>::quiet_NaN();
+    double volume = 1;
+    double rate = 1;
+    std::vector<std::pair<double, double>> buffered;
+    bool operator==(MediaStatus const&) const = default;
+};
+
+// What a reader does with a media element's controls: each as the user
+// agent's own steps, which a page's script cannot have replaced, and with
+// the activation a click or a key gives.
+enum class MediaAction {
+    TogglePlay, // play when paused or ended, else pause
+    SeekTo, // value: seconds
+    SeekBy, // value: seconds, either way
+    ToggleMute,
+    SetVolume, // value: 0 to 1 (unmutes)
+    SetRate, // value: the playback rate
+    ToggleFullscreen, // the element full screen, or out of it when it is
 };
 
 // A web storage area: the items in insertion order (key(n) counts on
@@ -902,6 +935,10 @@ public:
     // The pictures this document's video elements show now (not its
     // frames'): what a host draws them with, and watches to repaint.
     std::vector<VideoFrame> video_frames();
+    // A media element of this document as its controls show it; nothing
+    // for any other element.
+    std::optional<MediaStatus> media_status(dom::Element const& element);
+    void media_action(dom::Element const& element, MediaAction action, double value = 0);
     // The host has the resource an element of this document names now — an
     // <img>'s picture, a <link rel=stylesheet>'s sheet — or knows it cannot
     // be had or read: the element's load or error event, fired in a task of

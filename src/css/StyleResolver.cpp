@@ -232,6 +232,7 @@ dialog:popover-open { display: block }
 [popover] { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; border: solid;
   padding: 0.25em; overflow: auto; color: CanvasText; background-color: Canvas }
 datalist { display: none }
+audio:not([controls]) { display: none !important }
 :focus-visible { outline: auto 1px }
 )CSS";
 

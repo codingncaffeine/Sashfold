@@ -2070,6 +2070,8 @@ void media_src_changed(Realm::Internals&, dom::Element&);
 // behind them kept for the garbage collector.
 std::vector<VideoFrame> media_video_frames(Realm::Internals&);
 std::size_t media_settle_video(Realm::Internals&, double timeout_ms);
+std::optional<MediaStatus> media_status(Realm::Internals&, dom::Element const&);
+void media_action(Realm::Internals&, dom::Element const&, MediaAction, double value);
 void trace_presenting_media(Realm::Internals const&, js::Tracer&);
 // The Fullscreen API (Fullscreen.cpp): requestFullscreen(), exitFullscreen()
 // and the host's own exit (Esc), document.fullscreenElement and

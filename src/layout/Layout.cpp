@@ -762,7 +762,9 @@ std::optional<ReplacedSize> sized_box(dom::Element const& element, ComputedStyle
     // else the content's own, for the kinds that keep one. Under border-box
     // the style's ratio is the border box's (css-sizing-4 §5.1).
     bool const own_ratio = keep_ratio && intrinsic_width > 0 && intrinsic_height > 0;
-    bool const styled_ratio = style.aspect_ratio.ratio > 0 && !(style.aspect_ratio.with_auto && own_ratio);
+    // An audio element's controls take no ratio from the style: Chrome and
+    // Firefox both leave them at their own size.
+    bool const styled_ratio = style.aspect_ratio.ratio > 0 && !(style.aspect_ratio.with_auto && own_ratio) && !element.is_html("audio");
     float const ratio = styled_ratio ? style.aspect_ratio.ratio : own_ratio ? intrinsic_width / intrinsic_height : 0.0f;
     bool const of_border_box = styled_ratio && !edges_inside && sizes_border_box(style);
     // What the box carries either side of its picture. Under border-box the
@@ -832,11 +834,11 @@ std::optional<ReplacedSize> sized_box(dom::Element const& element, ComputedStyle
 // A replaced element: a picture, an inline <svg> — a box of its own,
 // drawn from its content — or one of the embedded kinds that lay out as a
 // box of their own and show none of their children (an iframe, a canvas,
-// a video, an embed or an object).
+// a video, an audio element's controls, an embed or an object).
 bool is_replaced(dom::Element const& element)
 {
     return element.is_html("img") || element.is_html("iframe") || element.is_html("canvas")
-        || element.is_html("video") || element.is_html("embed") || element.is_html("object")
+        || element.is_html("video") || element.is_html("audio") || element.is_html("embed") || element.is_html("object")
         || element.is_svg("svg");
 }
 
@@ -905,6 +907,10 @@ std::optional<ReplacedSize> replaced_size(dom::Element const& element, ComputedS
         } else {
             intrinsic = ReplacedSize { own.width.value_or(300) * scale, own.height.value_or(150) * scale };
         }
+    } else if (element.is_html("audio")) {
+        // An audio element shows only its controls (no rule writes a size
+        // for them): 300 by 54, as Chrome draws them.
+        intrinsic = ReplacedSize { 300 * scale, 54 * scale };
     } else if (element.is_html("canvas")) {
         // A canvas's bitmap is as large as its attributes say, 300 by 150
         // where they say nothing (HTML §4.12.5): that is its size, and the
@@ -1698,6 +1704,10 @@ struct Layouter {
                 fragment.image->drawn->x += dx;
                 fragment.image->drawn->y += dy;
             }
+        }
+        if (fragment.media_controls) {
+            fragment.media_controls->x += dx;
+            fragment.media_controls->y += dy;
         }
         if (fragment.control) {
             fragment.control->x += dx;
@@ -2668,6 +2678,27 @@ struct Layouter {
         return picture;
     }
 
+    // A media element's controls over its content box, when it has the
+    // controls attribute: the shell's view of it, or the look of one that
+    // has not been played (paused at the start) until the shell has one.
+    void attach_media_controls(Fragment& fragment, dom::Element const& element, ComputedStyle const& style,
+        float x, float y, float width, float height) const
+    {
+        bool const video = element.is_html("video");
+        if ((!video && !element.is_html("audio")) || !element.has_attribute("controls"))
+            return;
+        // Its replaced content skipped (css-contain-2 §4.1): no controls either.
+        if (style.content_visibility == ComputedStyle::ContentVisibility::Hidden)
+            return;
+        static auto const untouched = std::make_shared<MediaControlsView const>();
+        std::shared_ptr<MediaControlsView const> view = untouched;
+        if (controls) {
+            if (auto const found = controls->media.find(&element); found != controls->media.end() && found->second)
+                view = found->second;
+        }
+        fragment.media_controls = Fragment::MediaControlsBox { x, y, width, height, video, device_scale, std::move(view), &fonts_for(style) };
+    }
+
     // A picture in its content box (css-images-3 §5.5): stretched over it
     // unless object-fit says to keep its shape — whole inside the box,
     // covering it, at its own size, or the smaller of the first and the
@@ -3245,6 +3276,8 @@ struct Layouter {
             if (fragment.image->drawn)
                 turn_box(*fragment.image->drawn);
         }
+        if (fragment.media_controls)
+            turn_box(*fragment.media_controls);
         if (fragment.control) {
             if (fragment.control->caret_x)
                 *fragment.control->caret_x = page_y(t, *fragment.control->caret_x, 0);
@@ -5320,10 +5353,13 @@ struct Layouter {
                     box.height = e.top + placed.content_height + e.bottom;
                     if (placed.control)
                         fill_control(box, *placed.control, *placed.style);
-                    else
+                    else {
                         box.image = fitted_picture(*placed.element, *placed.style,
                             picture_for(*placed.element, placed.image, placed.content_width, placed.content_height),
                             placed.image_density, box.x + e.left, box.y + e.top, placed.content_width, placed.content_height);
+                        attach_media_controls(box, *placed.element, *placed.style, box.x + e.left, box.y + e.top,
+                            placed.content_width, placed.content_height);
+                    }
                     // An atomic inline box is positioned like any other: its
                     // own offsets move it off the line it was placed on, and
                     // a z-index or an opacity makes it a stacking context.
@@ -7291,6 +7327,7 @@ struct Layouter {
                 fragment.height = height + border_top + border_bottom + padding_top + padding_bottom;
                 fragment.image = fitted_picture(element, style, picture_for(element, std::move(image.bitmap), width, height),
                     image.density, content_x, content_y, width, height);
+                attach_media_controls(fragment, element, style, content_x, content_y, width, height);
                 return fragment;
             }
         }

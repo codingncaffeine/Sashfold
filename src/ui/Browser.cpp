@@ -703,6 +703,11 @@ struct Browser::Impl {
         // and the frame last seen of each (bindings::VideoFrame), and where
         // the last whole paint put each picture in the content area.
         std::unordered_map<dom::Element const*, std::pair<std::uint64_t, std::uint64_t>> videos_seen;
+        // The media elements laid out with their own controls (gathered
+        // after each layout), and when each video's bar goes down while it
+        // plays: a few seconds after the pointer last moved over it.
+        std::vector<dom::Element const*> media_controlled;
+        std::unordered_map<dom::Element const*, double> media_bar_until;
         std::vector<paint::PaintedPicture> painted_pictures;
         // The videos whose pictures this page does not paint: a compositor
         // shows them, from the pipeline that makes them, through the place
@@ -1560,6 +1565,12 @@ struct Browser::Impl {
         float grab = 0;
     };
     std::optional<BarDrag> bar_drag;
+    // A media element's timeline or volume held down and dragged.
+    struct MediaDrag {
+        dom::Element const* element = nullptr;
+        layout::MediaControlsPart part = layout::MediaControlsPart::None;
+    };
+    std::optional<MediaDrag> media_drag;
 
     // The find bar: shared by the tabs, its matches kept per tab.
     bool find_open = false;
@@ -4271,6 +4282,8 @@ struct Browser::Impl {
         // stands keeps its positions and its picture.
         tab.runs.clear();
         gather_runs(tab.layout.root, tab.runs);
+        tab.media_controlled.clear();
+        gather_media_controls(tab.layout.root, tab.media_controlled);
         bool keep_selection = false;
         if (tab.selection && tab.selection_frame) {
             std::shared_ptr<FrameView> const view = tab.selection_view.lock();
@@ -4650,6 +4663,275 @@ struct Browser::Impl {
     }
 
     std::size_t index_of(Tab const& tab) const { return static_cast<std::size_t>(&tab - tabs.data()); }
+
+    // --- A media element's own controls (layout/MediaControls.h) ---------------------
+
+    // The media elements laid out with their controls: what each turn asks
+    // the page about (gathered with the runs, after each layout).
+    static void gather_media_controls(layout::Fragment const& fragment, std::vector<dom::Element const*>& out)
+    {
+        if (fragment.media_controls && fragment.element && std::find(out.begin(), out.end(), fragment.element) == out.end())
+            out.push_back(fragment.element);
+        for (layout::Fragment const& child : fragment.children)
+            gather_media_controls(child, out);
+    }
+
+    // The controls' box under a page point, and whose it is.
+    struct MediaControlsAt {
+        dom::Element const* element = nullptr;
+        layout::Fragment::MediaControlsBox box;
+    };
+    static void find_media_controls(layout::Fragment const& fragment, float px, float py, std::optional<MediaControlsAt>& out)
+    {
+        if (fragment.media_controls && fragment.element) {
+            layout::Fragment::MediaControlsBox const& box = *fragment.media_controls;
+            if (px >= box.x && px < box.x + box.width && py >= box.y && py < box.y + box.height)
+                out = MediaControlsAt { fragment.element, box };
+        }
+        for (layout::Fragment const& child : fragment.children)
+            find_media_controls(child, px, py, out);
+    }
+    std::optional<MediaControlsAt> media_controls_at(Tab const& tab, float px, float py) const
+    {
+        std::optional<MediaControlsAt> found;
+        find_media_controls(tab.layout.root, px, py, found);
+        return found;
+    }
+    std::optional<MediaControlsAt> media_controls_of(Tab const& tab, dom::Element const* element) const
+    {
+        std::optional<MediaControlsAt> found;
+        std::function<void(layout::Fragment const&)> walk = [&](layout::Fragment const& fragment) {
+            if (fragment.media_controls && fragment.element == element)
+                found = MediaControlsAt { element, *fragment.media_controls };
+            for (layout::Fragment const& child : fragment.children)
+                walk(child);
+        };
+        walk(tab.layout.root);
+        return found;
+    }
+
+    static constexpr double media_bar_linger_ms = 2500; // a playing video's bar, after the pointer last moved over it
+
+    std::shared_ptr<layout::MediaControlsView>& media_view(Tab& tab, dom::Element const* element)
+    {
+        return tab.controls.media[element];
+    }
+
+    // Each turn: what every element's controls show, from the page; a view
+    // made for an element is laid out (its boxes held the look of one never
+    // played), a change the reader can see is painted.
+    void update_media_controls(Tab& tab)
+    {
+        if (!tab.realm || !tab.document || tab.media_controlled.empty())
+            return;
+        double const now = script_now();
+        bool repaint = false;
+        std::vector<dom::Element const*> fresh;
+        for (dom::Element const* element : tab.media_controlled) {
+            if (!element->is_connected())
+                continue;
+            std::optional<bindings::MediaStatus> const status = tab.realm->media_status(*element);
+            if (!status)
+                continue;
+            std::shared_ptr<layout::MediaControlsView>& slot = media_view(tab, element);
+            if (!slot) {
+                slot = std::make_shared<layout::MediaControlsView>();
+                fresh.push_back(element);
+            }
+            layout::MediaControlsView next = *slot;
+            next.paused = status->paused;
+            next.ended = status->ended;
+            next.waiting = status->waiting;
+            next.muted = status->muted;
+            next.failed = status->failed;
+            next.fullscreen = status->fullscreen;
+            next.volume = status->volume;
+            next.duration = status->duration;
+            next.buffered = status->buffered;
+            next.position = status->position;
+            next.focused = tab.controls.focused == element;
+            if (element->is_html("video")) {
+                auto const until = tab.media_bar_until.find(element);
+                bool const lingering = until != tab.media_bar_until.end() && now < until->second;
+                next.bar_shown = next.paused || next.ended || next.focused || next.scrubbing.has_value() || lingering
+                    || (media_drag && media_drag->element == element);
+            }
+            // The position counts where it shows: the second written and the
+            // thumb's place along the line, to a few hundred steps.
+            auto const shown = [](layout::MediaControlsView const& v) {
+                double const share = std::isfinite(v.duration) && v.duration > 0 ? v.position / v.duration : 0;
+                return std::pair { static_cast<long>(std::floor(v.position)), static_cast<long>(std::lround(share * 600)) };
+            };
+            layout::MediaControlsView same_place = next;
+            same_place.position = slot->position;
+            if (!(same_place == *slot) || shown(next) != shown(*slot))
+                repaint = true;
+            *slot = std::move(next);
+        }
+        if (!fresh.empty()) {
+            tab.layout_cache->drop(fresh);
+            relayout(tab);
+            dirty = true;
+        } else if (repaint) {
+            dirty = true;
+        }
+    }
+
+    // A press on an element's controls: what it does, before anything else
+    // the shell would do with it. True when the controls took it.
+    bool press_media_controls(Tab& tab, float px, float py)
+    {
+        std::optional<MediaControlsAt> const at = media_controls_at(tab, px, py);
+        if (!at || !tab.realm)
+            return false;
+        std::shared_ptr<layout::MediaControlsView>& view = media_view(tab, at->element);
+        layout::MediaControlsView const looks = view ? *view : layout::MediaControlsView {};
+        layout::MediaControlsGeometry const g = layout::media_controls_geometry(at->box.x, at->box.y, at->box.width, at->box.height,
+            at->box.video, at->box.scale, looks, at->box.fonts);
+        // A video whose bar is down: the press brings it up and does what a
+        // press on the picture does.
+        layout::MediaControlsHit const hit = layout::media_controls_hit(g, at->box.video, looks, px, py);
+        tab.media_bar_until[at->element] = script_now() + media_bar_linger_ms;
+        using Part = layout::MediaControlsPart;
+        switch (hit.part) {
+        case Part::None:
+            return true; // the bar's own face
+        case Part::Body:
+        case Part::Play:
+            tab.realm->media_action(*at->element, bindings::MediaAction::TogglePlay);
+            break;
+        case Part::Mute:
+            tab.realm->media_action(*at->element, bindings::MediaAction::ToggleMute);
+            break;
+        case Part::Fullscreen:
+            tab.realm->media_action(*at->element, bindings::MediaAction::ToggleFullscreen);
+            break;
+        case Part::Timeline:
+            media_drag = MediaDrag { at->element, Part::Timeline };
+            if (view)
+                view->scrubbing = hit.along;
+            if (std::isfinite(looks.duration))
+                tab.realm->media_action(*at->element, bindings::MediaAction::SeekTo, hit.along * looks.duration);
+            break;
+        case Part::Volume:
+            media_drag = MediaDrag { at->element, Part::Volume };
+            tab.realm->media_action(*at->element, bindings::MediaAction::SetVolume, hit.along);
+            break;
+        }
+        update_media_controls(tab);
+        dirty = true;
+        return true;
+    }
+
+    // The timeline or the volume held and moved: it follows the pointer
+    // along its own line, wherever the pointer goes.
+    void drag_media_controls(Tab& tab, float px)
+    {
+        if (!media_drag || !tab.realm)
+            return;
+        std::optional<MediaControlsAt> const at = media_controls_of(tab, media_drag->element);
+        std::shared_ptr<layout::MediaControlsView>& view = media_view(tab, media_drag->element);
+        if (!at || !view)
+            return;
+        layout::MediaControlsGeometry const g = layout::media_controls_geometry(at->box.x, at->box.y, at->box.width, at->box.height,
+            at->box.video, at->box.scale, *view, at->box.fonts);
+        layout::MediaControlsGeometry::Box const& track = media_drag->part == layout::MediaControlsPart::Timeline ? g.timeline : g.volume;
+        if (track.width <= 0)
+            return;
+        double const along = std::clamp(static_cast<double>((px - track.x) / track.width), 0.0, 1.0);
+        if (media_drag->part == layout::MediaControlsPart::Timeline) {
+            view->scrubbing = along;
+            if (std::isfinite(view->duration))
+                tab.realm->media_action(*media_drag->element, bindings::MediaAction::SeekTo, along * view->duration);
+        } else {
+            tab.realm->media_action(*media_drag->element, bindings::MediaAction::SetVolume, along);
+        }
+        tab.media_bar_until[media_drag->element] = script_now() + media_bar_linger_ms;
+        update_media_controls(tab);
+        dirty = true;
+    }
+
+    void release_media_controls(Tab& tab)
+    {
+        if (!media_drag)
+            return;
+        if (std::shared_ptr<layout::MediaControlsView>& view = media_view(tab, media_drag->element))
+            view->scrubbing.reset();
+        media_drag.reset();
+        update_media_controls(tab);
+        dirty = true;
+    }
+
+    // The pointer over a page: which part of which controls it is over —
+    // what lights up, and a video's bar brought up for a while.
+    void hover_media_controls(Tab& tab, std::optional<std::pair<float, float>> point)
+    {
+        if (tab.media_controlled.empty())
+            return;
+        std::optional<MediaControlsAt> const at = point ? media_controls_at(tab, point->first, point->second) : std::nullopt;
+        for (auto& [element, view] : tab.controls.media) {
+            if (!view)
+                continue;
+            layout::MediaControlsPart part = layout::MediaControlsPart::None;
+            if (at && at->element == element) {
+                layout::MediaControlsGeometry const g = layout::media_controls_geometry(at->box.x, at->box.y, at->box.width, at->box.height,
+                    at->box.video, at->box.scale, *view, at->box.fonts);
+                part = layout::media_controls_hit(g, at->box.video, *view, point->first, point->second).part;
+                if (at->box.video) {
+                    tab.media_bar_until[element] = script_now() + media_bar_linger_ms;
+                    if (!view->bar_shown) {
+                        view->bar_shown = true;
+                        dirty = true;
+                    }
+                }
+            }
+            if (view->hover != part) {
+                view->hover = part;
+                dirty = true;
+            }
+        }
+    }
+
+    // Keys on a focused media element with controls, which the page's
+    // keydown left alone: as Firefox takes them — space and k play and
+    // pause, the arrows seek by five seconds and step the volume, m mutes,
+    // f goes full screen, Home and End go to either end.
+    bool media_key(Tab& tab, dom::Element const* focused, KeyEvent const& key)
+    {
+        if (!focused || !tab.realm || key.ctrl || key.alt || !focused->has_attribute("controls")
+            || !(focused->is_html("video") || focused->is_html("audio")))
+            return false;
+        std::optional<bindings::MediaStatus> const status = tab.realm->media_status(*focused);
+        if (!status)
+            return false;
+        using bindings::MediaAction;
+        auto act = [&](MediaAction action, double value = 0) {
+            tab.realm->media_action(*focused, action, value);
+            tab.media_bar_until[focused] = script_now() + media_bar_linger_ms;
+            update_media_controls(tab);
+            dirty = true;
+            return true;
+        };
+        switch (key.key) {
+        case Key::Space: return act(MediaAction::TogglePlay);
+        case Key::Left: return act(MediaAction::SeekBy, -5);
+        case Key::Right: return act(MediaAction::SeekBy, 5);
+        case Key::Up: return act(MediaAction::SetVolume, std::min(1.0, status->volume + 0.1));
+        case Key::Down: return act(MediaAction::SetVolume, std::max(0.0, status->volume - 0.1));
+        case Key::Home: return act(MediaAction::SeekTo, 0);
+        case Key::End:
+            return std::isfinite(status->duration) ? act(MediaAction::SeekTo, status->duration) : false;
+        case Key::Letter:
+            if (key.letter == U'K')
+                return act(MediaAction::TogglePlay);
+            if (key.letter == U'M')
+                return act(MediaAction::ToggleMute);
+            if (key.letter == U'F' && focused->is_html("video"))
+                return act(MediaAction::ToggleFullscreen);
+            return false;
+        default: return false;
+        }
+    }
 
     // The pictures the page's video elements show now: a new bitmap (the
     // first, or a new size) is laid out; a new frame written into the same
@@ -8352,6 +8634,8 @@ struct Browser::Impl {
         bool const moved = x != pointer_sent_x || y != pointer_sent_y;
         pointer_sent_x = x;
         pointer_sent_y = y;
+        if (moved)
+            hover_media_controls(*tab, hover == Hover::Content ? page_point(x, y) : std::nullopt);
         std::optional<PageHit> const hit = hover == Hover::Content ? page_hit(x, y) : std::nullopt;
         bindings::Realm* const realm = hit ? hit->realm : nullptr;
         // SASHFOLD_POINTER_TRACE=1: which element the page is told the
@@ -10787,6 +11071,15 @@ struct Browser::Impl {
             drag_left_window();
             return;
         }
+        if (media_drag) {
+            if (Tab* const tab = active_tab(); tab && tab->document) {
+                if (std::optional<std::pair<float, float>> const point = page_point(x, y))
+                    drag_media_controls(*tab, point->first);
+                else
+                    drag_media_controls(*tab, static_cast<float>(x - layout_chrome().content.x));
+            }
+            return;
+        }
         if (bar_drag) {
             Tab* const tab = active_tab();
             ChromeLayout const c = layout_chrome();
@@ -10861,6 +11154,12 @@ struct Browser::Impl {
         // taken up — refused, or lost — ends with nothing done.
         if (drag_out_open && button == 1)
             drag_out_ended("none");
+        if (button == 1 && media_drag) {
+            if (Tab* const tab = active_tab())
+                release_media_controls(*tab);
+            else
+                media_drag.reset();
+        }
         if (pages_in_engines && (page_buttons & (1 << button)) != 0) {
             page_buttons &= ~(1 << button);
             ask_front([button](Browser& shell) { shell.mouse_up(0, 0, button); });
@@ -15751,6 +16050,12 @@ struct Browser::Impl {
                             if (!proceed || !tab->document)
                                 break;
                             update_hover(x, y); // the page may have changed under the pointer
+                            // An element's own controls answer a press the page
+                            // left alone; it takes the focus as a click does.
+                            if (button == 1 && !view && press_media_controls(*tab, point->first, point->second)) {
+                                press_focus(x, y);
+                                break;
+                            }
                         }
                     }
                 }
@@ -16143,6 +16448,8 @@ struct Browser::Impl {
                     dirty = true;
                     return;
                 }
+                if (media_key(*tab, target, key))
+                    return;
             }
         }
         // An editing host with the focus takes the keys that edit and move.
@@ -18555,6 +18862,7 @@ bool Browser::run_scripts()
     Impl::Tab* const shown = impl.shown_tab();
     if (shown) {
         impl.take_video_frames(*shown);
+        impl.update_media_controls(*shown);
         impl.ensure_fresh(*shown);
     }
     for (Impl::Tab& tab : impl.tabs) {
@@ -18678,6 +18986,7 @@ void Browser::settle_video(double timeout_ms)
         return;
     tab->realm->settle_video(timeout_ms);
     m_impl->take_video_frames(*tab);
+    m_impl->update_media_controls(*tab);
 }
 Profile const& Browser::profile() const { return m_impl->whole_profile(); }
 

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><title>start</title>
+<style>body { margin: 0; font: 13px sans-serif } video { display: block; background: #123 }</style></head>
+<body><audio id=a controls src="silence.wav"></audio><video id=v controls width=320 height=180></video>
+<script>
+var a = document.getElementById('a'), seen = [];
+['play', 'pause', 'seeked', 'volumechange'].forEach(function (t) {
+  a.addEventListener(t, function () {
+    seen.push(t + (t === 'seeked' ? ' ' + a.currentTime.toFixed(1) : t === 'volumechange' ? ' ' + a.muted : ''));
+    document.title = seen.join(', ');
+  });
+});
+</script></body></html>

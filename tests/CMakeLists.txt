@@ -295,6 +295,12 @@ add_test(NAME shell_video_mp4
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/video-mp4.script)
 set_tests_properties(shell_video_mp4 PROPERTIES ENVIRONMENT
   "SASHFOLD_MEDIA=1;LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan-suppressions.txt")
+# A media element's own controls: played, paused, muted and sought by
+# mouse and keyboard, a video sent full screen. No sound server: silent.
+add_test(NAME shell_media_controls
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/media-controls.script)
+set_tests_properties(shell_media_controls PROPERTIES ENVIRONMENT
+  "PULSE_SERVER=unix:/nonexistent/sashfold-test;SASHFOLD_MEDIA_SILENT=1;LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan-suppressions.txt")
 # A page's element full screen: refused without a click, granted at one, left at Esc.
 add_test(NAME shell_fullscreen
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/fullscreen.script)

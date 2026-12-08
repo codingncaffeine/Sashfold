@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (15363 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT CSS reference tests passing (15366 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -15287,6 +15287,9 @@ html/rendering/replaced-elements/attributes-for-embedded-content-and-images/inpu
 html/rendering/replaced-elements/attributes-for-embedded-content-and-images/input-border-radius.html
 html/rendering/replaced-elements/attributes-for-embedded-content-and-images/input-min-bsize-centered.html
 html/rendering/replaced-elements/attributes-for-embedded-content-and-images/input-type-change-from-image-1.html
+html/rendering/replaced-elements/embedded-content-rendering-rules/audio-controls-001.html
+html/rendering/replaced-elements/embedded-content-rendering-rules/audio-controls-002.html
+html/rendering/replaced-elements/embedded-content-rendering-rules/audio-without-controls.html
 html/rendering/replaced-elements/embedded-content-rendering-rules/canvas_scale.html
 html/rendering/replaced-elements/embedded-content-rendering-rules/canvas_without_context_a.html
 html/rendering/replaced-elements/embedded-content/cross-domain-iframe-in-multicol.sub.html

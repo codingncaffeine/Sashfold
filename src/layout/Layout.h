@@ -123,6 +123,22 @@ struct Fragment {
     };
     std::optional<ImageBox> image;
 
+    // A media element's controls (layout/MediaControls.h): the box they
+    // fill — an audio element's whole content box, a video's picture —
+    // with what they show, written in place by the shell, and the faces
+    // and scale the time is written in.
+    struct MediaControlsBox {
+        float x = 0;
+        float y = 0;
+        float width = 0;
+        float height = 0;
+        bool video = false;
+        float scale = 1;
+        std::shared_ptr<MediaControlsView const> view;
+        text::FontStack const* fonts = nullptr;
+    };
+    std::optional<MediaControlsBox> media_controls;
+
     // A form control drawn by the painter: its kind, box and state. The
     // text inside is this fragment's runs.
     struct ControlBox {

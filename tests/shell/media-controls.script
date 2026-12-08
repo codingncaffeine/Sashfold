@@ -1,0 +1,35 @@
+# A media element's own controls (the controls attribute): an <audio>'s
+# bar is drawn, its play button plays and pauses, its sound button mutes,
+# its timeline seeks where it is pressed, and with the focus the keys do
+# the same; a <video>'s bar sits over its foot. The page hears each as it
+# would from its own script: play, pause, volumechange, seeked. Silent:
+# the file is silence, and the test runs with no sound server.
+resize 640 400
+open media-controls.html
+advance 50
+click 24 103
+advance 50
+assert-title play
+click 276 103
+advance 10
+assert-title play, volumechange true
+click 193 103
+advance 50
+assert-title play, volumechange true, seeked 0.9
+click 24 103
+advance 10
+assert-title play, volumechange true, seeked 0.9, pause
+key Space
+advance 10
+assert-title play, volumechange true, seeked 0.9, pause, play
+key M
+advance 10
+assert-title play, volumechange true, seeked 0.9, pause, play, volumechange false
+# The video's full screen button: the press is the reader's, so the page
+# is granted it, and Esc gives the window back.
+click 296 288
+advance 10
+assert-window-request fullscreen
+key Escape
+advance 10
+assert-window-request leave-fullscreen

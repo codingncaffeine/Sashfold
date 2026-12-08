@@ -2635,6 +2635,24 @@ void Realm::resource_settled(dom::Element const& element, bool available)
     });
 }
 std::size_t Realm::settle_video(double timeout_ms) { return media_settle_video(*m_internals, timeout_ms); }
+
+std::optional<MediaStatus> Realm::media_status(dom::Element const& element)
+{
+    Internals& in = *m_internals;
+    if (in.ended || in.document == nullptr)
+        return std::nullopt;
+    Internals::Entry const entry(in);
+    return bindings::media_status(in, element);
+}
+
+void Realm::media_action(dom::Element const& element, MediaAction action, double value)
+{
+    Internals& in = *m_internals;
+    if (in.ended || in.document == nullptr)
+        return;
+    Internals::Entry const entry(in);
+    bindings::media_action(in, element, action, value);
+}
 void Realm::exit_fullscreen() { bindings::exit_fullscreen(*m_internals, std::nullopt); }
 ScriptStats const& Realm::stats() const { return m_internals->stats; }
 
