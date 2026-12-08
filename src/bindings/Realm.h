@@ -723,6 +723,15 @@ public:
     // host must not submit (HTML §4.10.21.3).
     bool submit_requested(dom::Element& form, dom::Element* submitter);
     bool dispatch_mouse_event(dom::Node& target, std::string_view type, MouseInit const&);
+    // The reader's wheel over an element (UI Events §5.4): a trusted wheel
+    // event, its deltas in px (deltaMode 0), bubbling and cancelable. False
+    // when a listener canceled it: the host then scrolls nothing.
+    bool wheel(dom::Element& target, MouseInit const&, double delta_x, double delta_y);
+    // Where a wheel listener that may cancel the wheel stands: its elements,
+    // and whether one stands over the whole page. The window scrolls the page
+    // ahead of its thread only where none does.
+    std::vector<dom::Element const*> wheel_listening_elements() const;
+    bool wheel_listening_everywhere() const;
     // The pointer over the page (UI Events §5.3, Pointer Events §5.2): the
     // host says which element is under it now, or none, and where; the
     // realm fires what moved — pointerout and pointerleave up the chain the

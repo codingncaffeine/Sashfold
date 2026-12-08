@@ -1,0 +1,17 @@
+# The wheel reaches the page before it scrolls (UI Events §5.4): a trusted,
+# cancelable wheel event at the element under the pointer, its deltas in px.
+# A listener on the window is passive unless it says otherwise (DOM §2.7, the
+# default passive value), so its preventDefault does not hold the page; a
+# listener that says passive: false and cancels keeps the page where it is.
+resize 800 600
+open wheel.html
+assert-title Wheel
+wheel-at 600 400 -3
+assert-title heard 1: 180 0 true true
+assert-scroll 180
+# Over the map, which cancels: heard, and the page does not move.
+wheel-at 100 150 -3
+assert-title heard 2: 180 0 true true map
+assert-scroll 180
+wheel-at 600 400 3
+assert-scroll 0

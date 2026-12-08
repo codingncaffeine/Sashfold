@@ -1526,6 +1526,11 @@ struct Realm::Internals {
     // reaches_layout_through_styles_alone). When every change since the
     // last layout is one of these, the restyle says whether the boxes move.
     std::uint64_t style_mutations = 0;
+    // The elements with a wheel listener that may cancel the wheel, one entry
+    // per listener, and how many such listeners stand over the whole page
+    // (passive: false said on the window, the document, its root or body).
+    std::vector<dom::Element*> wheel_listening;
+    int wheel_listening_everywhere = 0;
     ScriptStats stats;
     std::vector<std::pair<std::string, std::string>> cookies; // the fallback jar
     // A control's value and checkedness set by script when the host gave no

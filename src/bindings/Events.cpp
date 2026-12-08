@@ -207,6 +207,58 @@ void call_handler(Realm::Internals& in, js::Object* target, EventObject& event)
 }
 
 // Invokes the listeners of one target for the phase (§2.9.5 "inner invoke").
+// What a wheel or touch listener stands over: the whole page when it is on
+// the window, the document, its root or its body — where a listener is
+// passive unless it says otherwise (DOM §2.7, "default passive value") —
+// else the element; null for another target.
+struct WheelListenerTarget {
+    bool page = false;
+    dom::Element* element = nullptr;
+};
+
+WheelListenerTarget wheel_listener_target(Realm::Internals& in, js::Object* object)
+{
+    if (object == in.interpreter.global_this() || as_window_proxy(js::Value::object(object)))
+        return { true, nullptr };
+    auto* const wrapper = dynamic_cast<NodeWrapper*>(object);
+    if (!wrapper)
+        return {};
+    dom::Node& node = wrapper->node();
+    if (node.type() == dom::NodeType::Document)
+        return { true, nullptr };
+    if (!node.is_element())
+        return {};
+    auto& element = static_cast<dom::Element&>(node);
+    dom::Node* const parent = element.parent();
+    if ((parent && parent->type() == dom::NodeType::Document) || &element == body_element(element.document()))
+        return { true, &element };
+    return { false, &element };
+}
+
+bool scroll_blocking_type(std::string_view type)
+{
+    return type == "wheel" || type == "mousewheel" || type == "touchstart" || type == "touchmove";
+}
+
+// A listener that may cancel a wheel: where it stands, the window cannot
+// scroll the page ahead of it (Realm::wheel_listening_elements).
+void note_wheel_listener(Realm::Internals& in, js::Object* object, std::string_view type, bool passive, int change)
+{
+    if (passive || (type != "wheel" && type != "mousewheel"))
+        return;
+    WheelListenerTarget const target = wheel_listener_target(in, object);
+    if (target.page) {
+        in.wheel_listening_everywhere += change;
+    } else if (target.element) {
+        if (change > 0) {
+            in.wheel_listening.push_back(target.element);
+        } else if (auto const it = std::find(in.wheel_listening.begin(), in.wheel_listening.end(), target.element);
+                   it != in.wheel_listening.end()) {
+            in.wheel_listening.erase(it);
+        }
+    }
+}
+
 void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventObject::Phase phase, bool capture)
 {
     event.current_target = js::Value::object(target);
@@ -248,8 +300,10 @@ void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventO
         js::Interpreter::Roots const roots(interpreter);
         js::Value const callback = interpreter.root(it->listener.callback);
         bool const passive = it->listener.passive;
-        if (it->listener.once)
+        if (it->listener.once) {
+            note_wheel_listener(in, target, it->type, passive, -1);
             list->erase(it);
+        }
         event.in_passive_listener = passive;
         js::Value const arguments[1] = { js::Value::object(&event) };
         if (js::Interpreter::is_callable(callback)) {
@@ -282,20 +336,24 @@ void invoke(Realm::Internals& in, js::Object* target, EventObject& event, EventO
 struct ListenerOptions {
     bool capture = false;
     bool once = false;
-    bool passive = false;
+    std::optional<bool> passive; // unset: the default passive value
 };
 
 std::optional<ListenerOptions> parse_options(js::Interpreter& interpreter, js::Value const& options)
 {
     ListenerOptions parsed;
     if (options.is_object()) {
-        for (auto const& [name, flag] : { std::pair { "capture", &parsed.capture }, std::pair { "once", &parsed.once },
-                 std::pair { "passive", &parsed.passive } }) {
+        for (auto const& [name, flag] : { std::pair { "capture", &parsed.capture }, std::pair { "once", &parsed.once } }) {
             std::optional<js::Value> const value = interpreter.get(options, name);
             if (!value)
                 return std::nullopt;
             *flag = js::Interpreter::to_boolean(*value);
         }
+        std::optional<js::Value> const passive = interpreter.get(options, "passive");
+        if (!passive)
+            return std::nullopt;
+        if (!passive->is_undefined())
+            parsed.passive = js::Interpreter::to_boolean(*passive);
     } else {
         parsed.capture = js::Interpreter::to_boolean(options);
     }
@@ -357,7 +415,8 @@ Native add_event_listener(js::Interpreter& interpreter, js::Value const& this_va
     listener.id = in.next_listener_id++;
     listener.capture = options->capture;
     listener.once = options->once;
-    listener.passive = options->passive;
+    listener.passive = options->passive.value_or(scroll_blocking_type(*type) && wheel_listener_target(in, target->object).page);
+    note_wheel_listener(in, target->object, *type, listener.passive, 1);
     list->push_back(ListenerEntry { *type, listener });
     return js::Value::undefined();
 }
@@ -381,8 +440,10 @@ Native remove_event_listener(js::Interpreter& interpreter, js::Value const& this
     auto const it = std::find_if(list->begin(), list->end(), [&](ListenerEntry const& entry) {
         return entry.type == *type && entry.listener.callback == callback && entry.listener.capture == options->capture;
     });
-    if (it != list->end())
+    if (it != list->end()) {
+        note_wheel_listener(in, target->object, *type, it->listener.passive, -1);
         list->erase(it);
+    }
     return js::Value::undefined();
 }
 

@@ -4164,6 +4164,37 @@ bool Realm::dispatch_mouse_event(dom::Node& target, std::string_view type, Mouse
     return in.dispatch(*event, in.wrap(target));
 }
 
+bool Realm::wheel(dom::Element& target, MouseInit const& init, double delta_x, double delta_y)
+{
+    Internals& in = *m_internals;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    js::Interpreter::Roots const roots(in.interpreter);
+    EventObject* event = in.new_event("WheelEvent", "wheel", true, true);
+    in.interpreter.root(js::Value::object(event));
+    event->is_trusted = true;
+    event->composed = true;
+    event->client_x = init.client_x;
+    event->client_y = init.client_y;
+    event->screen_x = init.client_x;
+    event->screen_y = init.client_y;
+    event->buttons = init.buttons;
+    event->ctrl_key = init.ctrl;
+    event->shift_key = init.shift;
+    event->alt_key = init.alt;
+    event->meta_key = init.meta;
+    event->delta_x = delta_x;
+    event->delta_y = delta_y;
+    return in.dispatch(*event, in.wrap(target));
+}
+
+std::vector<dom::Element const*> Realm::wheel_listening_elements() const
+{
+    return { m_internals->wheel_listening.begin(), m_internals->wheel_listening.end() };
+}
+
+bool Realm::wheel_listening_everywhere() const { return m_internals->wheel_listening_everywhere > 0; }
+
 namespace {
 
 // An element and its element ancestors, innermost first.

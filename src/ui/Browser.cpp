@@ -915,6 +915,10 @@ struct Browser::Impl {
         int scroll_y = 0;
         int max_scroll = 0;
         std::uint64_t wheels_applied = 0;
+        // Where a wheel is the page's to decide (wheel_regions), page px;
+        // or everywhere.
+        std::vector<Rect> wheel_regions;
+        bool wheel_everywhere = false;
     };
 
     struct Engine {
@@ -4731,6 +4735,25 @@ struct Browser::Impl {
                     + (smooth.running ? " gliding " + std::to_string(static_cast<int>(smooth.from)) + " to " + std::to_string(static_cast<int>(smooth.to)) : std::string()) + "\n";
         content_dirty = true;
         return step;
+    }
+
+    // Whether the window may move the page in front for a wheel at this
+    // point of it (the page's part of the window) before the page has heard
+    // it: not over a wheel listener that may cancel it or a box that would
+    // take it itself — those the page decides, and the window shows what it
+    // did once its picture comes.
+    bool may_scroll_ahead(int px, int py) const
+    {
+        if (!shown_scroll)
+            return true;
+        if (shown_scroll->wheel_everywhere)
+            return false;
+        int const page_y = py + scrolled_to().value_or(shown_scroll->scroll_y);
+        for (Rect const& region : shown_scroll->wheel_regions) {
+            if (region.contains(px, page_y))
+                return false;
+        }
+        return true;
     }
 
     // Where the wheel steps sent take the page in front: where its picture
@@ -15825,7 +15848,52 @@ struct Browser::Impl {
     // moves from here.
     void wheel_at(int x, int y, int notches)
     {
-        scroll_pixels_at(x, y, -notches * theme.scroll_step);
+        int const delta = -notches * theme.scroll_step;
+        if (wheel_to_page(x, y, 0, delta))
+            scroll_pixels_at(x, y, delta);
+    }
+
+    // The page hears the wheel first, at the element under it, in CSS px; a
+    // listener that cancels it keeps the page where it is (UI Events §5.4).
+    bool wheel_to_page(int x, int y, int dx, int dy)
+    {
+        std::optional<PageHit> const hit = page_hit(x, y);
+        if (!hit || !hit->element || !hit->realm)
+            return true;
+        double const per_px = scale > 0 ? static_cast<double>(scale) : 1.0;
+        return hit->realm->wheel(*hit->element, hit->init, static_cast<double>(dx) / per_px, static_cast<double>(dy) / per_px);
+    }
+
+    // Where the window must not scroll the page ahead of its thread: over a
+    // wheel listener that may cancel the wheel, or a box inside the page
+    // that would take the wheel itself. Page px, as the boxes lie.
+    void wheel_regions(Tab const& tab, std::vector<Rect>& out, bool& everywhere) const
+    {
+        everywhere = tab.realm && tab.realm->wheel_listening_everywhere();
+        std::unordered_set<dom::Element const*> listening;
+        if (tab.realm) {
+            for (dom::Element const* element : tab.realm->wheel_listening_elements())
+                listening.insert(element);
+        }
+        dom::Element const* const root = tab.layout.root.element;
+        std::function<void(layout::Fragment const&)> walk = [&](layout::Fragment const& box) {
+            bool const listened = box.element && listening.contains(box.element);
+            bool const scrolls = box.element && box.element != root && box.element->parent() != root
+                && layout::is_scroll_container(box) && reader_can_scroll(box) && (box.scroll_range_y > 0 || box.scroll_range_x > 0);
+            if (listened || scrolls) {
+                out.push_back(Rect { static_cast<int>(std::floor(box.x)), static_cast<int>(std::floor(box.y)),
+                    static_cast<int>(std::ceil(box.width)) + 1, static_cast<int>(std::ceil(box.height)) + 1 });
+            }
+            for (layout::Fragment const& child : box.children)
+                walk(child);
+        };
+        walk(tab.layout.root);
+        // A frame takes the wheel for its own document.
+        for (auto const& [container, drawn] : tab.frames) {
+            if (layout::Fragment const* const box = fragment_for(tab.layout.root, container))
+                out.push_back(Rect { static_cast<int>(std::floor(box->x)), static_cast<int>(std::floor(box->y)),
+                    static_cast<int>(std::ceil(box->width)) + 1, static_cast<int>(std::ceil(box->height)) + 1 });
+        }
     }
 
     // The content under the point moves by `delta` device px, positive
@@ -17213,6 +17281,7 @@ struct Browser::Impl {
                 scrolled->scroll_y = tab->scroll_y;
                 scrolled->max_scroll = reach;
                 scrolled->wheels_applied = wheels_applied;
+                wheel_regions(*tab, scrolled->wheel_regions, scrolled->wheel_everywhere);
                 painted_scroll = std::move(scrolled);
                 painted_scroll_layouts = profile.relayouts;
                 painted_scroll_width = c.content.width;
@@ -17222,6 +17291,8 @@ struct Browser::Impl {
                 kept->scroll_y = tab->scroll_y;
                 kept->max_scroll = reach;
                 kept->wheels_applied = wheels_applied;
+                kept->wheel_regions.clear();
+                wheel_regions(*tab, kept->wheel_regions, kept->wheel_everywhere);
                 painted_scroll = std::move(kept);
             }
             frame.blit(content, c.content.x, c.content.y);
@@ -17943,7 +18014,7 @@ void Browser::wheel(int x, int y, int notches)
     if (m_impl->pages_in_engines) {
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
-            std::uint64_t const step = m_impl->note_wheel(-notches * m_impl->theme.scroll_step);
+            std::uint64_t const step = m_impl->note_wheel(m_impl->may_scroll_ahead(px, py) ? -notches * m_impl->theme.scroll_step : 0);
             m_impl->ask_front([px, py, notches, step](Browser& page) {
                 page.wheel(px, py, notches);
                 page.m_impl->wheels_applied = step;
@@ -17965,7 +18036,7 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy)
     if (m_impl->pages_in_engines) {
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
-            std::uint64_t const step = m_impl->note_wheel(dy);
+            std::uint64_t const step = m_impl->note_wheel(m_impl->may_scroll_ahead(px, py) ? dy : 0);
             m_impl->ask_front([px, py, dx, dy, step](Browser& page) {
                 page.scroll_pixels(px, py, dx, dy);
                 page.m_impl->wheels_applied = step;
@@ -17974,7 +18045,8 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy)
         return;
     }
     if (m_impl->layout_chrome().content.contains(x, y))
-        m_impl->scroll_pixels_at(x, y, dy);
+        if (m_impl->wheel_to_page(x, y, dx, dy))
+            m_impl->scroll_pixels_at(x, y, dy);
     m_impl->refresh_hover();
 }
 
