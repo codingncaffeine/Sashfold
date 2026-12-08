@@ -117,6 +117,25 @@ private:
         std::uint64_t* fp = nullptr;
         std::uint32_t pc = 0; // the word offset of the call (or the GC point) it stands at
     };
+    // The frames, innermost last: a fixed block (max_frames and a margin,
+    // its pages committed as they are touched) that compiled code pushes
+    // to and pops from directly (wasm/Jit.h names the layout).
+    class FrameStack {
+    public:
+        Frame* data = nullptr;
+        std::size_t count = 0;
+        static constexpr std::size_t capacity = max_frames + 64;
+
+        std::size_t size() const { return count; }
+        bool empty() const { return count == 0; }
+        Frame& back() { return data[count - 1]; }
+        Frame const& back() const { return data[count - 1]; }
+        void push_back(Frame const& frame);
+        void pop_back() { --count; }
+        void resize(std::size_t n) { count = n < count ? n : count; }
+        Frame const* begin() const { return data; }
+        Frame const* end() const { return data + count; }
+    };
 
     Outcome run(std::size_t entry_depth);
     // Enters a module's function whose arguments are the top of the stack
@@ -138,7 +157,7 @@ private:
     std::uint64_t* m_stack = nullptr;
     std::uint64_t* m_stack_end = nullptr;
     std::size_t m_stack_bytes = 0;
-    std::vector<Frame> m_frames;
+    FrameStack m_frames;
     Trap m_trap = Trap::None;
     std::string m_trap_detail;
     ExceptionInstance* m_exception = nullptr;

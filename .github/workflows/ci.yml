@@ -102,8 +102,12 @@ jobs:
       - run: bash tools/wasm-testsuite-fetch.sh
       - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --target wasm_spec
-      - run: ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt
-      - run: ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt --stress
+      # Strict: the compiled tier aborts where its slot heights and the validator's disagree.
+      - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt
+      - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt --stress
+      # The compiled tier's own cases, under each tier.
+      - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec tests/wasm-jit tests/wasm-jit/files.txt tests/wasm-jit/passing.txt --strict --deadline 2
+      - run: SASHFOLD_WASM_TIER=interp ./build/tests/wasm_spec tests/wasm-jit tests/wasm-jit/files.txt tests/wasm-jit/passing.txt --strict --deadline 2
 
   # The Unicode bidirectional algorithm against its own conformance files.
   # They are 15 MB, so they are fetched at the version pinned in

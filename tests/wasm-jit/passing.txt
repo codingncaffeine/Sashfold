@@ -1,0 +1,17 @@
+# The WebAssembly spec suite's assertions that pass (tests/wasm_spec.cpp --update).
+calls.wast:33
+calls.wast:34
+calls.wast:35
+calls.wast:36
+calls.wast:37
+calls.wast:38
+calls.wast:4
+interrupt.wast:17
+interrupt.wast:4
+kernels.wast:2
+kernels.wast:3
+kernels.wast:4
+kernels.wast:5
+kernels.wast:6
+mandel.wast:2
+mandel.wast:49

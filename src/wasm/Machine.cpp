@@ -586,7 +586,10 @@ Machine::Machine(js::Heap& heap)
     m_stack = static_cast<std::uint64_t*>(platform::reserve_zeroed(m_stack_bytes));
     m_stack_end = m_stack == nullptr ? nullptr : m_stack + stack_slots;
     m_sp = m_stack;
-    m_frames.reserve(1024);
+    m_frames.data = static_cast<Frame*>(platform::reserve_zeroed(FrameStack::capacity * sizeof(Frame)));
+    static_assert(sizeof(Frame) == jit::frame_bytes && offsetof(Frame, code) == jit::frame_code && offsetof(Frame, instance) == jit::frame_instance
+        && offsetof(Frame, fp) == jit::frame_fp && offsetof(Frame, pc) == jit::frame_pc);
+    static_assert(offsetof(FrameStack, data) == 0 && offsetof(FrameStack, count) == 8);
     m_heap.add_root_provider(this);
 }
 
@@ -594,6 +597,16 @@ Machine::~Machine()
 {
     m_heap.remove_root_provider(this);
     platform::release_zeroed(m_stack, m_stack_bytes);
+    platform::release_zeroed(m_frames.data, FrameStack::capacity * sizeof(Frame));
+}
+
+void Machine::FrameStack::push_back(Frame const& frame)
+{
+    // enter() keeps calls under max_frames; the margin is for the nested
+    // activations that push without a call (constant expressions).
+    if (count == capacity)
+        std::abort();
+    data[count++] = frame;
 }
 
 void Machine::trace_roots(js::Tracer& t)
@@ -637,7 +650,7 @@ bool Machine::call_host(FunctionInstance& function, std::uint64_t* args)
 Machine::Outcome Machine::call(FunctionInstance& function, std::span<std::uint64_t const> args, std::span<std::uint64_t> results)
 {
     clear_failure();
-    if (m_stack == nullptr) {
+    if (m_stack == nullptr || m_frames.data == nullptr) {
         m_trap = Trap::OutOfMemory;
         return Outcome::Trap;
     }
@@ -698,7 +711,7 @@ Machine::Outcome Machine::evaluate(Instance& instance, ConstExpr const& expr, st
     case ConstExpr::Simple::None:
         break;
     }
-    if (m_stack == nullptr) {
+    if (m_stack == nullptr || m_frames.data == nullptr) {
         m_trap = Trap::OutOfMemory;
         return Outcome::Trap;
     }
@@ -898,32 +911,59 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
     }
 
 
-#define ENTER_NATIVE()                                                                                     \
+// Run compiled code from pc for as long as there is some: entered at any
+// instruction it compiled (at the height the validator gave it), it either
+// returns (its frame popped, its results in the frame's first slots), and
+// the caller's compiled code takes over where the call returns to, or
+// hands an instruction to the interpreter, in whatever frame compiled
+// calls had reached, which does it and then comes back here
+// (`reenter_after`).
+#define RUN_NATIVE()                                                                                       \
     do {                                                                                                   \
-        if (code->native) {                                                                                \
+        while (code->native) {                                                                             \
+            void const* const native_at = code->native->entry_at(static_cast<std::uint32_t>(pc - base),   \
+                static_cast<std::uint32_t>(sp - fp));                                                      \
+            if (native_at == nullptr)                                                                      \
+                break;                                                                                     \
             jit::Exit ex;                                                                                  \
             ex.interrupt = &m_interrupt;                                                                   \
+            ex.enter_at = native_at;                                                                       \
+            ex.globals = inst->global_values.data();                                                       \
+            ex.frames = &m_frames;                                                                         \
+            ex.stack_end = m_stack_end;                                                                    \
+            ex.instance = inst;                                                                            \
+            ex.stack_limit = static_cast<char const*>(__builtin_frame_address(0)) - jit::native_stack_budget; \
             MemoryInstance* const m0 = inst->memories.empty() ? nullptr : inst->memories[0];               \
             jit::call_native(code->native->entry(), fp, m0 != nullptr ? m0->data() : nullptr, m0 != nullptr ? m0->byte_length() : 0, &ex); \
             if (ex.kind == jit::exit_return) {                                                             \
-                /* its results are in the frame's first slots */                                          \
-                std::uint64_t* const result_end = fp + code->result_slots;                                 \
-                m_frames.pop_back();                                                                       \
+                std::uint64_t* const native_end = fp + code->result_slots;                                 \
                 if (m_frames.size() == entry_depth)                                                        \
                     return Outcome::Ok;                                                                    \
                 load_frame();                                                                              \
-                std::uint32_t const at = m_frames.back().pc;                                               \
-                pc = base + at + call_length(static_cast<Op>(base[at]));                                   \
-                sp = result_end;                                                                           \
+                std::uint32_t const at_call = m_frames.back().pc;                                          \
+                pc = base + at_call + call_length(static_cast<Op>(base[at_call]));                         \
+                sp = native_end;                                                                           \
             } else {                                                                                       \
+                load_frame();                                                                              \
                 pc = base + ex.pc;                                                                         \
                 sp = fp + ex.height;                                                                       \
+                reenter_after = pc;                                                                        \
+                break;                                                                                     \
             }                                                                                              \
         }                                                                                                  \
     } while (0)
+    // The instruction compiled code last handed over: once the interpreter
+    // has moved past it, compiled code is tried again.
+    std::uint32_t const* reenter_after = nullptr;
     if (pc == base)
-        ENTER_NATIVE();
+        RUN_NATIVE();
     for (;;) {
+        if (reenter_after != nullptr) [[unlikely]] {
+            if (pc != reenter_after) {
+                reenter_after = nullptr;
+                RUN_NATIVE();
+            }
+        }
         op_pc = pc;
         Op const op = static_cast<Op>(*pc++);
 #ifdef SASHFOLD_WASM_TRACE_OPS
@@ -1005,6 +1045,7 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
             std::uint32_t const at = m_frames.back().pc;
             pc = base + at + call_length(static_cast<Op>(base[at]));
             sp = result_end;
+            RUN_NATIVE();
             break;
         }
         case Op::CallOp:
@@ -2261,7 +2302,7 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         load_frame();
         pc = base;
         sp = fp + code->local_slots;
-        ENTER_NATIVE();
+        RUN_NATIVE();
         continue;
     }
 
@@ -2299,7 +2340,7 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         load_frame();
         pc = base;
         sp = fp + code->local_slots;
-        ENTER_NATIVE();
+        RUN_NATIVE();
         continue;
     }
 
@@ -2307,6 +2348,7 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
     thrown:
         if (unwind(entry_depth, pc, sp)) {
             load_frame();
+            RUN_NATIVE();
             continue;
         }
         return Outcome::Exception;
@@ -2316,7 +2358,7 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         return Outcome::Trap;
     }
 #undef SYNC
-#undef ENTER_NATIVE
+#undef RUN_NATIVE
 #undef TRAP
 #undef BIN32
 #undef BIN64

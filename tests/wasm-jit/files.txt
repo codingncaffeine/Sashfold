@@ -1,0 +1,4 @@
+calls.wast
+mandel.wast
+interrupt.wast
+kernels.wast

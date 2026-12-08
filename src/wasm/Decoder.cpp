@@ -3,6 +3,8 @@
 // canonicalized and their subtyping checked, limits, imports and exports,
 // segments; bodies are handed to the validator (Validator.cpp).
 
+#include "wasm/Code.h"
+#include "wasm/Jit.h"
 #include "wasm/Module.h"
 #include "wasm/Validator.h"
 
@@ -877,6 +879,9 @@ bool Decoder::code(Reader& r)
             return false;
         f.code = std::move(code);
     }
+    // Compiled code, once every body is known (a call names its callee's).
+    for (std::uint32_t i = 0; i < n; ++i)
+        jit::compile(*m.functions[m.imported_functions + i].code, m);
     return check(r);
 }
 

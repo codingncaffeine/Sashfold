@@ -895,5 +895,17 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/wasm-testsuite/i32.wast)
     COMMAND wasm_spec ${CMAKE_SOURCE_DIR}/wasm-testsuite
       ${CMAKE_CURRENT_SOURCE_DIR}/wasm-spec/files.txt
       ${CMAKE_CURRENT_SOURCE_DIR}/wasm-spec/passing.txt)
-  set_tests_properties(wasm_spec PROPERTIES TIMEOUT 900)
+  # Strict: the compiled tier aborts where its slot heights and the
+  # validator's disagree, rather than declining the function.
+  set_tests_properties(wasm_spec PROPERTIES TIMEOUT 900 ENVIRONMENT SASHFOLD_WASM_JIT_STRICT=1)
 endif()
+# The compiled tier's own cases (calls, recursion past its machine-stack
+# budget, an interrupt deep in compiled calls), every assertion required,
+# under each tier.
+foreach(tier jit interp)
+  add_test(NAME wasm_jit_${tier}
+    COMMAND wasm_spec ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit
+      ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit/files.txt
+      ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit/passing.txt --strict --deadline 2)
+  set_tests_properties(wasm_jit_${tier} PROPERTIES TIMEOUT 120 ENVIRONMENT "SASHFOLD_WASM_TIER=${tier};SASHFOLD_WASM_JIT_STRICT=1")
+endforeach()

@@ -115,6 +115,11 @@ private:
         if (live()) {
             m_code.words.push_back(static_cast<std::uint32_t>(op));
             m_code.starts.push_back(true);
+            if (m_record_heights) {
+                // The first op an instruction lowers to runs at the height
+                // the instruction began at; a second one's is not known here.
+                m_code.heights.push_back(m_instruction_emits++ == 0 ? m_instruction_height : Code::unknown_height);
+            }
         }
     }
     void word(std::uint32_t w)
@@ -122,6 +127,8 @@ private:
         if (live()) {
             m_code.words.push_back(w);
             m_code.starts.push_back(false);
+            if (m_record_heights)
+                m_code.heights.push_back(Code::unknown_height);
         }
     }
     void word64(std::uint64_t w)
@@ -264,6 +271,10 @@ private:
 
     std::vector<ValType> m_stack;
     std::uint32_t m_slots = 0;
+    // A function body's every instruction's slot height as it begins (Code::heights).
+    bool m_record_heights = false;
+    std::uint32_t m_instruction_height = 0;
+    std::uint32_t m_instruction_emits = 0;
     std::uint32_t m_max_slots = 0;
     std::vector<Ctl> m_ctl;
     std::vector<ValType> m_results; // the function's
@@ -668,12 +679,17 @@ bool Compiler::function(std::uint32_t function_index)
     m_code.function_index = function_index;
 
     push_ctl(Ctl::Kind::Function, {}, type.results);
+    m_record_heights = jit::available();
     while (!m_ctl.empty()) {
         if (m_r.at_end())
             return malformed("unexpected end of section or function");
         std::uint8_t const op = m_r.byte();
         if (!check())
             return false;
+        // Begun in unreachable code (an `end` there, reached only by
+        // branches): the height is the polymorphic stack's, not known.
+        m_instruction_height = live() ? frame_slot(m_slots) : Code::unknown_height;
+        m_instruction_emits = 0;
         if (!instruction(op))
             return false;
     }
@@ -2548,7 +2564,6 @@ bool compile_body(BodyInput const& input, Code& out, CompileError& error)
     Compiler compiler(input.module, input.features, reader, out, error, false);
     if (!compiler.function(input.function_index) || !error.message.empty())
         return false;
-    out.native = jit::compile(out, input.module);
     return true;
 }
 

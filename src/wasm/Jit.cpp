@@ -7,16 +7,25 @@
 // branch reaches it.
 //
 // Registers: rbx the frame, r12 memory 0's bytes, r13 their length, r14
-// the Exit record (all callee-saved on both ABIs); rax, rcx, rdx and
-// xmm0/xmm1 scratch.
+// the Exit record, r15 the interrupt flag, rbp the instance's global values
+// (all callee-saved on both ABIs); rax, rcx, rdx and xmm0/xmm1 scratch.
 
 #include "wasm/Jit.h"
 
 #include "platform/ExecutableMemory.h"
 #include "wasm/Code.h"
+#include "wasm/Machine.h"
 #include "wasm/Module.h"
+#include "wasm/Opcodes.h"
+#include "wasm/Runtime.h"
 
+#include <array>
+#include <bit>
+#include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <string>
+#include <optional>
 #include <cstring>
 #include <unordered_map>
 #include <vector>
@@ -32,21 +41,85 @@ namespace sashfold::wasm::jit {
 
 namespace {
 
+// An instruction's way in: its offset in the machine code, and the slot
+// height it was compiled for.
+struct EntryPoint {
+    std::uint32_t offset = none;
+    std::uint32_t height = 0;
+    static constexpr std::uint32_t none = 0xFFFFFFFFu;
+};
+
 class NativeCode final : public Native {
 public:
-    explicit NativeCode(platform::ExecutableMemory memory)
+    NativeCode(platform::ExecutableMemory memory, std::vector<EntryPoint> entries)
         : m_memory(std::move(memory))
+        , m_entries(std::move(entries))
     {
     }
     Entry entry() const override { return reinterpret_cast<Entry>(m_memory.base()); }
+    void const* entry_at(std::uint32_t pc, std::uint32_t height) const override
+    {
+        if (pc >= m_entries.size())
+            return nullptr;
+        EntryPoint const& point = m_entries[pc];
+        if (point.offset == EntryPoint::none || point.height != height)
+            return nullptr;
+        return m_memory.base() + point.offset;
+    }
 
 private:
     platform::ExecutableMemory m_memory;
+    std::vector<EntryPoint> m_entries; // by wasm pc
 };
 
 #if SASHFOLD_WASM_JIT_X64
 
-enum Reg : std::uint8_t { RAX = 0, RCX = 1, RDX = 2, RBX = 3, RSP = 4, RBP = 5, RSI = 6, RDI = 7, R8 = 8, R9 = 9, R12 = 12, R13 = 13, R14 = 14, R15 = 15 };
+// call_indirect's lookup for compiled code: the callee's compiled entry
+// (Code::native_call) when element `index` of `table` is a function of
+// this same instance of type `type_id` (or a subtype) that has one; null
+// for anything else, which the interpreter then does, traps included.
+void const* indirect_target(Instance* instance, std::uint32_t table, std::uint32_t type_id, std::uint64_t index)
+{
+    TableInstance* const t = instance->tables[table];
+    if (index >= t->size())
+        return nullptr;
+    Ref const r = t->get(index);
+    if (r == 0 || (r & 1) != 0)
+        return nullptr;
+    auto* const callee = static_cast<FunctionInstance*>(ref_object(r));
+    if (callee->is_host() || callee->instance() != instance)
+        return nullptr;
+    if (callee->type_id() != type_id && !TypeRegistry::the().is_subtype(callee->type_id(), type_id))
+        return nullptr;
+    Code const* const code = callee->code();
+    return code != nullptr ? code->native_call : nullptr;
+}
+
+struct CpuFeatures {
+    bool lzcnt = false;
+    bool tzcnt = false;
+    bool popcnt = false;
+};
+
+CpuFeatures const& cpu()
+{
+    static CpuFeatures const features = [] {
+        CpuFeatures f;
+#    if defined(__GNUC__)
+        unsigned a = 0, b = 0, c = 0, d = 0;
+        if (__get_cpuid(1, &a, &b, &c, &d))
+            f.popcnt = (c & bit_POPCNT) != 0;
+        if (__get_cpuid(0x80000001, &a, &b, &c, &d))
+            f.lzcnt = (c & bit_LZCNT) != 0;
+        if (__get_cpuid_count(7, 0, &a, &b, &c, &d))
+            f.tzcnt = (b & bit_BMI) != 0;
+#    endif
+        return f;
+    }();
+    return features;
+}
+
+enum Reg : std::uint8_t { RAX = 0, RCX = 1, RDX = 2, RBX = 3, RSP = 4, RBP = 5, RSI = 6, RDI = 7, R8 = 8, R9 = 9, R10 = 10, R11 = 11, R12 = 12, R13 = 13, R14 = 14, R15 = 15 };
 enum Cond : std::uint8_t { O = 0, B = 2, AE = 3, E = 4, NE = 5, BE = 6, A = 7, P = 0xA, NP = 0xB, L = 0xC, GE = 0xD, LE = 0xE, G = 0xF };
 
 class Emitter {
@@ -128,6 +201,18 @@ public:
     }
     void alu(bool w, std::uint8_t opcode, Reg dst, Reg src) { op_reg(w, {}, { opcode }, src, dst); } // add 01, or 09, and 21, sub 29, xor 31, cmp 39
     void shift_cl(bool w, int ext, Reg r) { op_reg(w, {}, { 0xD3 }, ext, r); } // rol 0, ror 1, shl 4, shr 5, sar 7
+    void shift_imm(bool w, int ext, Reg r, std::uint8_t count) // shl 4, shr 5, sar 7
+    {
+        op_reg(w, {}, { 0xC1 }, ext, r);
+        b(count);
+    }
+    void bit_imm(bool w, int ext, Reg r, std::uint8_t bit) // bt 4, bts 5, btr 6, btc 7
+    {
+        op_reg(w, {}, { 0x0F, 0xBA }, ext, r);
+        b(bit);
+    }
+    void movq_to_xmm(int x, Reg r) { op_reg(true, { 0x66 }, { 0x0F, 0x6E }, x, r); }
+    void movq_from_xmm(Reg r, int x) { op_reg(true, { 0x66 }, { 0x0F, 0x7E }, x, r); }
     void setcc(Cond c, Reg r)
     {
         op_reg(false, {}, { 0x0F, static_cast<std::uint8_t>(0x90 | c) }, 0, r, r >= 4);
@@ -165,10 +250,16 @@ public:
     {
     }
     std::shared_ptr<Native> run();
+    // Where compiled callers call it (run() done), or null.
+    void const* native_call() const { return m_native_call; }
 
 private:
     Code const& m_code;
     Module const& m_module;
+    void const* m_native_call = nullptr;
+    // SASHFOLD_WASM_JIT_REPORT: each function's ops left to the interpreter, on stderr.
+    bool const m_report = std::getenv("SASHFOLD_WASM_JIT_REPORT") != nullptr;
+    std::map<std::uint32_t, std::uint32_t> m_left;
     Emitter e;
     std::unordered_map<std::uint32_t, std::size_t> m_native_at; // wasm pc -> machine offset
     std::unordered_map<std::uint32_t, std::uint32_t> m_height_at; // wasm pc -> slot height there
@@ -210,6 +301,38 @@ private:
         e.b(0);
         slow(NE, pc, height);
     }
+    // Calls compiled code at rax (a callee's Code::native_call) for a
+    // call at `pc` whose arguments begin at slot `args`: this frame's record
+    // first says where it stands (stack maps, the interpreter's return). A
+    // refusal leaves the call to the interpreter, at `height`.
+    void call_compiled(std::uint32_t pc, std::uint32_t height, std::uint32_t args)
+    {
+        e.op_mem(true, {}, { 0x8B }, RCX, R14, -1, 48);
+        e.op_mem(true, {}, { 0x8B }, RDX, RCX, -1, 8);
+        e.shift_imm(true, 4, RDX, 5);
+        e.op_mem(true, {}, { 0x03 }, RDX, RCX, -1, 0);
+        e.op_mem(false, {}, { 0xC7 }, 0, RDX, -1, frame_pc - frame_bytes);
+        e.d32(pc);
+        e.b(0x53);                                                   // push rbx
+        e.op_mem(true, {}, { 0x8D }, RBX, RBX, -1, Emitter::slot(args)); // the callee's frame
+        e.b(0xFF);
+        e.b(0xD0);                                                   // call rax
+        e.b(0x5B);                                                   // pop rbx
+        e.op_reg(false, {}, { 0x85 }, RAX, RAX);
+        slow(NE, pc, height);
+    }
+    // Calls the C++ function at rax, its arguments in place. In compiled
+    // code rsp is 16-byte aligned and nothing lives in a register the call
+    // may change; Windows wants 32 bytes of shadow space.
+    void call_c()
+    {
+        e.op_reg(true, {}, { 0x83 }, 5, RSP);
+        e.b(32); // sub rsp, 32
+        e.b(0xFF);
+        e.b(0xD0); // call rax
+        e.op_reg(true, {}, { 0x83 }, 0, RSP);
+        e.b(32); // add rsp, 32
+    }
     // Move the top `keep` slots from `from` to `to` (to < from).
     void move_down(std::uint32_t to, std::uint32_t from, std::uint32_t keep)
     {
@@ -219,6 +342,16 @@ private:
         }
     }
     bool instruction(std::uint32_t pc, std::uint32_t& height, std::uint32_t& next, bool& ends);
+    // The validator and this pass disagree on a height: decline the
+    // function (SASHFOLD_WASM_JIT_STRICT=1, as the tests run: abort).
+    std::shared_ptr<Native> disagree(std::uint32_t pc, std::uint32_t expected, std::uint32_t got)
+    {
+        if (std::getenv("SASHFOLD_WASM_JIT_STRICT") != nullptr) {
+            std::fprintf(stderr, "wasm jit: function %u pc %u: height %u, compiled at %u\n", m_code.function_index, pc, expected, got);
+            std::abort();
+        }
+        return nullptr;
+    }
 };
 
 bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends)
@@ -312,6 +445,122 @@ bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& ne
         }
         e.store(h - 2, RAX);
         h -= 1;
+    };
+    auto unary = [&](bool wide, std::initializer_list<std::uint8_t> prefix, std::initializer_list<std::uint8_t> opcode) {
+        e.load(RAX, h - 1);
+        e.op_reg(wide, prefix, opcode, RAX, RAX);
+        e.store(h - 1, RAX);
+    };
+    // A zero divisor, and the one quotient that overflows, are the
+    // interpreter's to trap on; x % -1 is 0 (x86 would fault on INT_MIN).
+    auto divide = [&](bool wide, bool is_signed, bool rem) {
+        e.load(RAX, h - 2);
+        e.load(RCX, h - 1);
+        e.op_reg(wide, {}, { 0x85 }, RCX, RCX);
+        slow(E, pc, h);
+        std::size_t minus_one_done = 0;
+        if (is_signed) {
+            e.op_reg(wide, {}, { 0x83 }, 7, RCX);
+            e.b(0xFF); // cmp rcx, -1
+            std::size_t const general = e.jcc(NE);
+            if (rem) {
+                e.alu(false, 0x31, RDX, RDX);
+            } else {
+                e.op_reg(wide, {}, { 0xF7 }, 3, RAX); // neg: overflows for INT_MIN alone
+                slow(O, pc, h);
+            }
+            minus_one_done = e.jmp();
+            e.link(general, e.here());
+            if (wide)
+                e.b(0x48);
+            e.b(0x99);                            // cdq / cqo
+            e.op_reg(wide, {}, { 0xF7 }, 7, RCX); // idiv
+        } else {
+            e.alu(false, 0x31, RDX, RDX);
+            e.op_reg(wide, {}, { 0xF7 }, 6, RCX); // div
+        }
+        if (minus_one_done != 0)
+            e.link(minus_one_done, e.here());
+        e.store(h - 2, rem ? RDX : RAX);
+        h -= 1;
+    };
+    // min/max (§4.3.3): NaN in, NaN out; -0 below +0.
+    auto fminmax = [&](bool dbl, bool is_max) {
+        std::uint8_t const p = dbl ? 0xF2 : 0xF3;
+        if (dbl) {
+            e.load_sd(0, h - 2);
+            e.load_sd(1, h - 1);
+            e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 0, 1);
+        } else {
+            e.load_ss(0, h - 2);
+            e.load_ss(1, h - 1);
+            e.op_reg(false, {}, { 0x0F, 0x2E }, 0, 1);
+        }
+        std::size_t const nan = e.jcc(P);
+        std::size_t const differ = e.jcc(NE);
+        // Equal: the same value, or zeros of either sign: or (min) / and (max) the bits.
+        if (dbl)
+            e.op_reg(false, { 0x66 }, { 0x0F, static_cast<std::uint8_t>(is_max ? 0x54 : 0x56) }, 0, 1);
+        else
+            e.op_reg(false, {}, { 0x0F, static_cast<std::uint8_t>(is_max ? 0x54 : 0x56) }, 0, 1);
+        std::size_t const done1 = e.jmp();
+        e.link(differ, e.here());
+        e.op_reg(false, { p }, { 0x0F, static_cast<std::uint8_t>(is_max ? 0x5F : 0x5D) }, 0, 1);
+        std::size_t const done2 = e.jmp();
+        e.link(nan, e.here());
+        e.op_reg(false, { p }, { 0x0F, 0x58 }, 0, 1); // a + b: a NaN carrying an operand's payload
+        e.link(done1, e.here());
+        e.link(done2, e.here());
+        if (dbl)
+            e.store_sd(h - 2, 0);
+        else
+            e.store_ss(h - 2, 0);
+        h -= 1;
+    };
+    // roundsd / roundss (SSE4.1): 0 nearest-even, 1 floor, 2 ceil, 3 trunc.
+    auto fround = [&](bool dbl, std::uint8_t mode) {
+        if (dbl)
+            e.load_sd(0, h - 1);
+        else
+            e.load_ss(0, h - 1);
+        e.op_reg(false, { 0x66 }, { 0x0F, 0x3A, static_cast<std::uint8_t>(dbl ? 0x0B : 0x0A) }, 0, 0);
+        e.b(static_cast<std::uint8_t>(mode | 8)); // 8: no precision exception
+        if (dbl)
+            e.store_sd(h - 1, 0);
+        else
+            e.store_ss(h - 1, 0);
+    };
+    // The operand as a double in xmm0 (a float widens exactly).
+    auto as_double = [&](bool dbl) {
+        if (dbl) {
+            e.load_sd(0, h - 1);
+        } else {
+            e.load_ss(0, h - 1);
+            e.op_reg(false, { 0xF3 }, { 0x0F, 0x5A }, 0, 0); // cvtss2sd
+        }
+    };
+    // trunc_sat: a NaN in xmm0 goes to the result 0 (sat_done stores rax).
+    auto nan_check = [&] {
+        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 0, 0); // ucomisd xmm0, xmm0
+        return e.jcc(P);
+    };
+    auto sat_done = [&](std::size_t nan) {
+        std::size_t const over = e.jmp();
+        e.link(nan, e.here());
+        e.alu(false, 0x31, RAX, RAX);
+        e.link(over, e.here());
+        e.store(h - 1, RAX);
+    };
+    // lo < xmm0 < hi, or the interpreter traps (NaN fails both).
+    auto in_range = [&](double lo, double hi) {
+        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(hi));
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 1, 0); // ucomisd xmm1, xmm0
+        slow(BE, pc, h);
+        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(lo));
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 0, 1); // ucomisd xmm0, xmm1
+        slow(BE, pc, h);
     };
     auto memory_access = [&](std::uint32_t size, auto&& access) -> bool {
         // memory 0, 32-bit addresses; others are the interpreter's.
@@ -410,9 +659,10 @@ bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& ne
     case Op::ReturnOp: {
         std::uint32_t const n = imm[0];
         move_down(0, h - n, n);
-        e.op_mem(false, {}, { 0xC7 }, 0, R14, -1, 0);
-        e.d32(exit_return);
-        m_to_epilogue.push_back(e.jmp());
+        e.op_mem(true, {}, { 0x8B }, RAX, R14, -1, 48);
+        e.op_mem(true, {}, { 0xFF }, 1, RAX, -1, 8); // --frames.count: this frame is done
+        e.alu(false, 0x31, RAX, RAX);
+        e.b(0xC3);                                   // ret, to the caller or the trampoline
         ends = true;
         next = pc + 2;
         return true;
@@ -678,24 +928,6 @@ bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& ne
         e.op_reg(false, { 0xF2 }, { 0x0F, 0x5A }, 0, 0);
         e.store_ss(h - 1, 0);
         break;
-    case Op::I32TruncF64S: {
-        // In range iff -2147483649 < x < 2147483648 (NaN fails both): the
-        // rest, and NaN, are the interpreter's to trap on.
-        e.load_sd(0, h - 1);
-        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(2147483648.0));
-        e.op_reg(true, { 0x66 }, { 0x0F, 0x6E }, 1, RAX); // movq xmm1, rax
-        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 1, 0); // ucomisd xmm1, xmm0
-        slow(BE, pc, h); // !(limit > x), NaN included
-        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(-2147483649.0));
-        e.op_reg(true, { 0x66 }, { 0x0F, 0x6E }, 1, RAX);
-        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 0, 1); // ucomisd xmm0, xmm1
-        slow(BE, pc, h); // !(x > -2147483649)
-        e.op_reg(false, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0); // cvttsd2si eax, xmm0
-        e.op_reg(false, {}, { 0x8B }, RAX, RAX);
-        e.store(h - 1, RAX);
-        break;
-    }
-
     // --- memory 0 ---
     case Op::I32Load:
     case Op::F32Load:
@@ -808,6 +1040,437 @@ bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& ne
         next = pc + 4;
         return true;
     }
+    case Op::CallOp: {
+        // A function of this module: called directly once compiled (its
+        // Code::native_call), else, or when it refuses, the interpreter's.
+        std::uint32_t const index = imm[0];
+        if (index < m_module.imported_functions || index >= m_module.functions.size() || !m_module.functions[index].code)
+            return false;
+        Code const& callee = *m_module.functions[index].code;
+        if (callee.param_slots > h)
+            return false;
+        e.mov_imm(RAX, reinterpret_cast<std::uint64_t>(&callee.native_call));
+        e.op_mem(true, {}, { 0x8B }, RAX, RAX, -1, 0);
+        e.op_reg(true, {}, { 0x85 }, RAX, RAX);
+        slow(E, pc, h);
+        call_compiled(pc, h, h - callee.param_slots);
+        h = h - callee.param_slots + callee.result_slots;
+        next = pc + 2;
+        return true;
+    }
+    case Op::CallIndirectOp: {
+        // The element's compiled entry when it is a function of this
+        // instance, of the type, compiled (indirect_target); anything
+        // else, traps included, is the interpreter's.
+        TypeDef const& type = TypeRegistry::the().get(imm[1]);
+        if (type.param_slots + 1 > h)
+            return false;
+#    if defined(_WIN32)
+        e.op_mem(true, {}, { 0x8B }, RCX, R14, -1, 72);
+        e.mov_imm(RDX, imm[0]);
+        e.mov_imm(R8, imm[1]);
+        e.load(R9, h - 1);
+#    else
+        e.op_mem(true, {}, { 0x8B }, RDI, R14, -1, 72);
+        e.mov_imm(RSI, imm[0]);
+        e.mov_imm(RDX, imm[1]);
+        e.load(RCX, h - 1);
+#    endif
+        e.mov_imm(RAX, reinterpret_cast<std::uint64_t>(&indirect_target));
+        call_c();
+        e.op_reg(true, {}, { 0x85 }, RAX, RAX);
+        slow(E, pc, h);
+        call_compiled(pc, h, h - 1 - type.param_slots);
+        h = h - 1 - type.param_slots + type.result_slots;
+        next = pc + 3;
+        return true;
+    }
+    // --- locals, globals and stack, two-slot (v128) forms ---
+    case Op::LocalGet2:
+        e.load(RAX, imm[0]);
+        e.load(RCX, imm[0] + 1);
+        e.store(h, RAX);
+        e.store(h + 1, RCX);
+        h += 2;
+        next = pc + 2;
+        return true;
+    case Op::LocalSet2:
+    case Op::LocalTee2:
+        e.load(RAX, h - 2);
+        e.load(RCX, h - 1);
+        e.store(imm[0], RAX);
+        e.store(imm[0] + 1, RCX);
+        if (op == Op::LocalSet2)
+            h -= 2;
+        next = pc + 2;
+        return true;
+    case Op::Drop2:
+        h -= 2;
+        next = pc + 1;
+        return true;
+    case Op::GlobalGet1:
+        e.op_mem(true, {}, { 0x8B }, RAX, RBP, -1, Emitter::slot(imm[0])); // rax = values[g]
+        e.op_mem(true, {}, { 0x8B }, RAX, RAX, -1, 0);
+        e.store(h, RAX);
+        h += 1;
+        next = pc + 2;
+        return true;
+    case Op::GlobalSet1:
+        e.op_mem(true, {}, { 0x8B }, RCX, RBP, -1, Emitter::slot(imm[0]));
+        e.load(RAX, h - 1);
+        e.op_mem(true, {}, { 0x89 }, RAX, RCX, -1, 0);
+        h -= 1;
+        next = pc + 2;
+        return true;
+    case Op::GlobalGet2:
+        e.op_mem(true, {}, { 0x8B }, RDX, RBP, -1, Emitter::slot(imm[0]));
+        e.op_mem(true, {}, { 0x8B }, RAX, RDX, -1, 0);
+        e.op_mem(true, {}, { 0x8B }, RCX, RDX, -1, 8);
+        e.store(h, RAX);
+        e.store(h + 1, RCX);
+        h += 2;
+        next = pc + 2;
+        return true;
+    case Op::GlobalSet2:
+        e.op_mem(true, {}, { 0x8B }, RDX, RBP, -1, Emitter::slot(imm[0]));
+        e.load(RAX, h - 2);
+        e.load(RCX, h - 1);
+        e.op_mem(true, {}, { 0x89 }, RAX, RDX, -1, 0);
+        e.op_mem(true, {}, { 0x89 }, RCX, RDX, -1, 8);
+        h -= 2;
+        next = pc + 2;
+        return true;
+    case Op::MemorySize: {
+        // Memory 0's length is in r13 for as long as the code runs: growth
+        // leaves for the interpreter, so it is current unless another
+        // thread grows a shared memory, which is the interpreter's.
+        if (imm[0] != 0 || m_module.memories.empty() || m_module.memories[0].limits.is64 || m_module.memories[0].limits.shared)
+            return false;
+        e.op_reg(true, {}, { 0x8B }, RAX, R13);
+        e.shift_imm(true, 5, RAX, m_module.memories[0].limits.page_size_log2);
+        e.store(h, RAX);
+        h += 1;
+        next = pc + 2;
+        return true;
+    }
+    case Op::BrTableOp: {
+        std::uint32_t const count = imm[0];
+        std::uint32_t const* entry = imm + 1;
+        bool back = false;
+        for (std::uint32_t i = 0; i <= count; ++i)
+            back = back || entry[i * 3] <= pc;
+        if (back)
+            poll_interrupt(0, pc, h);
+        e.load(RAX, h - 1);
+        h -= 1;
+        e.mov_imm(RCX, count);
+        e.alu(false, 0x39, RAX, RCX);                   // cmp eax, ecx
+        e.op_reg(false, {}, { 0x0F, 0x47 }, RAX, RCX);  // cmova eax, ecx: past the end is the default
+        e.b(0x48);
+        e.b(0x8D);
+        e.b(0x0D);                                       // lea rcx, [rip + table]
+        std::size_t const table_ref = e.here();
+        e.d32(0);
+        e.b(0x48);
+        e.b(0x63);
+        e.b(0x14);
+        e.b(0x81);                                       // movsxd rdx, [rcx + rax * 4]
+        e.alu(true, 0x01, RDX, RCX);                     // add rdx, rcx
+        e.b(0xFF);
+        e.b(0xE2);                                       // jmp rdx
+        std::size_t const table = e.here();
+        e.link(table_ref, table);
+        for (std::uint32_t i = 0; i <= count; ++i)
+            e.d32(0);
+        // One way out per distinct (target, dst, keep).
+        std::vector<std::pair<std::array<std::uint32_t, 3>, std::size_t>> stubs;
+        for (std::uint32_t i = 0; i <= count; ++i) {
+            std::array<std::uint32_t, 3> const key { entry[i * 3], entry[i * 3 + 1], entry[i * 3 + 2] };
+            std::size_t stub = 0;
+            bool found = false;
+            for (auto const& [k, at] : stubs) {
+                if (k == key) {
+                    stub = at;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                stub = e.here();
+                stubs.push_back({ key, stub });
+                if (key[1] != h - key[2])
+                    move_down(key[1], h - key[2], key[2]);
+                branch(e.jmp(), key[0], key[1] + key[2]);
+            }
+            e.patch32(table + 4 * i, static_cast<std::uint32_t>(static_cast<std::int64_t>(stub) - static_cast<std::int64_t>(table)));
+        }
+        ends = true;
+        next = pc + 2 + (count + 1) * 3;
+        return true;
+    }
+
+    // --- integer ---
+    case Op::I32DivS:
+        divide(false, true, false);
+        break;
+    case Op::I32DivU:
+        divide(false, false, false);
+        break;
+    case Op::I32RemS:
+        divide(false, true, true);
+        break;
+    case Op::I32RemU:
+        divide(false, false, true);
+        break;
+    case Op::I64DivS:
+        divide(true, true, false);
+        break;
+    case Op::I64DivU:
+        divide(true, false, false);
+        break;
+    case Op::I64RemS:
+        divide(true, true, true);
+        break;
+    case Op::I64RemU:
+        divide(true, false, true);
+        break;
+    case Op::I32Clz:
+    case Op::I64Clz:
+        if (!cpu().lzcnt)
+            return false;
+        unary(op == Op::I64Clz, { 0xF3 }, { 0x0F, 0xBD });
+        break;
+    case Op::I32Ctz:
+    case Op::I64Ctz:
+        if (!cpu().tzcnt)
+            return false;
+        unary(op == Op::I64Ctz, { 0xF3 }, { 0x0F, 0xBC });
+        break;
+    case Op::I32Popcnt:
+    case Op::I64Popcnt:
+        if (!cpu().popcnt)
+            return false;
+        unary(op == Op::I64Popcnt, { 0xF3 }, { 0x0F, 0xB8 });
+        break;
+    case Op::I32Extend8S:
+        unary(false, {}, { 0x0F, 0xBE });
+        break;
+    case Op::I32Extend16S:
+        unary(false, {}, { 0x0F, 0xBF });
+        break;
+    case Op::I64Extend8S:
+        unary(true, {}, { 0x0F, 0xBE });
+        break;
+    case Op::I64Extend16S:
+        unary(true, {}, { 0x0F, 0xBF });
+        break;
+    case Op::I64Extend32S:
+        unary(true, {}, { 0x63 });
+        break;
+
+    // --- float bits: abs, neg, copysign ---
+    case Op::F32Abs:
+    case Op::F64Abs:
+    case Op::F32Neg:
+    case Op::F64Neg: {
+        bool const wide = op == Op::F64Abs || op == Op::F64Neg;
+        bool const neg = op == Op::F32Neg || op == Op::F64Neg;
+        e.load(RAX, h - 1);
+        e.bit_imm(wide, neg ? 7 : 6, RAX, wide ? 63 : 31); // btc / btr the sign
+        e.store(h - 1, RAX);
+        break;
+    }
+    case Op::F32Copysign:
+    case Op::F64Copysign: {
+        bool const wide = op == Op::F64Copysign;
+        std::uint8_t const sign = wide ? 63 : 31;
+        e.load(RAX, h - 2);
+        e.load(RCX, h - 1);
+        e.bit_imm(wide, 6, RAX, sign);
+        e.shift_imm(wide, 5, RCX, sign);
+        e.shift_imm(wide, 4, RCX, sign);
+        e.alu(wide, 0x09, RAX, RCX);
+        e.store(h - 2, RAX);
+        h -= 1;
+        break;
+    }
+    case Op::F32Min:
+        fminmax(false, false);
+        break;
+    case Op::F32Max:
+        fminmax(false, true);
+        break;
+    case Op::F64Min:
+        fminmax(true, false);
+        break;
+    case Op::F64Max:
+        fminmax(true, true);
+        break;
+    case Op::F32Nearest:
+        fround(false, 0);
+        break;
+    case Op::F32Floor:
+        fround(false, 1);
+        break;
+    case Op::F32Ceil:
+        fround(false, 2);
+        break;
+    case Op::F32Trunc:
+        fround(false, 3);
+        break;
+    case Op::F64Nearest:
+        fround(true, 0);
+        break;
+    case Op::F64Floor:
+        fround(true, 1);
+        break;
+    case Op::F64Ceil:
+        fround(true, 2);
+        break;
+    case Op::F64Trunc:
+        fround(true, 3);
+        break;
+
+    // --- conversions ---
+    case Op::I32TruncF32S:
+    case Op::I32TruncF64S:
+        as_double(op == Op::I32TruncF64S);
+        in_range(-2147483649.0, 2147483648.0);
+        e.op_reg(false, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0); // cvttsd2si eax, xmm0
+        e.store(h - 1, RAX);
+        break;
+    case Op::I32TruncF32U:
+    case Op::I32TruncF64U:
+        as_double(op == Op::I32TruncF64U);
+        in_range(-1.0, 4294967296.0);
+        e.op_reg(true, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0); // cvttsd2si rax, xmm0
+        e.op_reg(false, {}, { 0x8B }, RAX, RAX);
+        e.store(h - 1, RAX);
+        break;
+    case Op::I64TruncF32S:
+    case Op::I64TruncF64S:
+        as_double(op == Op::I64TruncF64S);
+        in_range(-9223372036854777856.0, 9223372036854775808.0);
+        e.op_reg(true, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0);
+        e.store(h - 1, RAX);
+        break;
+    case Op::I64TruncF32U:
+    case Op::I64TruncF64U: {
+        as_double(op == Op::I64TruncF64U);
+        in_range(-1.0, 18446744073709551616.0);
+        // At or past 2^63: take 2^63 off, convert, put the top bit back.
+        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(9223372036854775808.0));
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 0, 1); // ucomisd xmm0, xmm1
+        std::size_t const big = e.jcc(AE);
+        e.op_reg(true, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0);
+        std::size_t const done = e.jmp();
+        e.link(big, e.here());
+        e.op_reg(false, { 0xF2 }, { 0x0F, 0x5C }, 0, 1); // subsd xmm0, xmm1
+        e.op_reg(true, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0);
+        e.bit_imm(true, 7, RAX, 63);
+        e.link(done, e.here());
+        e.store(h - 1, RAX);
+        break;
+    }
+    case Op::F32ConvertI32U:
+        e.load(RAX, h - 1); // zero-extended: exact as a signed 64-bit value
+        e.op_reg(true, { 0xF3 }, { 0x0F, 0x2A }, 0, RAX);
+        e.store_ss(h - 1, 0);
+        break;
+    case Op::F32ConvertI64S:
+        e.load(RAX, h - 1);
+        e.op_reg(true, { 0xF3 }, { 0x0F, 0x2A }, 0, RAX);
+        e.store_ss(h - 1, 0);
+        break;
+    case Op::F32ConvertI64U:
+    case Op::F64ConvertI64U: {
+        bool const dbl = op == Op::F64ConvertI64U;
+        std::uint8_t const p = dbl ? 0xF2 : 0xF3;
+        e.load(RAX, h - 1);
+        e.op_reg(true, {}, { 0x85 }, RAX, RAX);
+        std::size_t const big = e.jcc(static_cast<Cond>(0x8)); // js
+        e.op_reg(true, { p }, { 0x0F, 0x2A }, 0, RAX);
+        std::size_t const done = e.jmp();
+        // Top bit set: halve, keeping the lost bit as a sticky bit so the
+        // rounding comes out the same, convert, double.
+        e.link(big, e.here());
+        e.op_reg(true, {}, { 0x8B }, RCX, RAX);
+        e.shift_imm(true, 5, RCX, 1);
+        e.op_reg(false, {}, { 0x83 }, 4, RAX);
+        e.b(1);                                          // and eax, 1
+        e.alu(true, 0x09, RCX, RAX);
+        e.op_reg(true, { p }, { 0x0F, 0x2A }, 0, RCX);
+        e.op_reg(false, { p }, { 0x0F, 0x58 }, 0, 0);    // add xmm0, xmm0
+        e.link(done, e.here());
+        if (dbl)
+            e.store_sd(h - 1, 0);
+        else
+            e.store_ss(h - 1, 0);
+        break;
+    }
+    // --- saturating truncation (§4.3.4 trunc_sat): NaN is 0, the rest clamped ---
+    case Op::I32TruncSatF32S:
+    case Op::I32TruncSatF64S:
+    case Op::I32TruncSatF32U:
+    case Op::I32TruncSatF64U: {
+        bool const is_signed = op == Op::I32TruncSatF32S || op == Op::I32TruncSatF64S;
+        as_double(op == Op::I32TruncSatF64S || op == Op::I32TruncSatF64U);
+        std::size_t const nan = nan_check();
+        // Clamped as a double, then exact: max/min with the bounds.
+        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(is_signed ? -2147483648.0 : 0.0));
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0xF2 }, { 0x0F, 0x5F }, 0, 1); // maxsd
+        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(is_signed ? 2147483647.0 : 4294967295.0));
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0xF2 }, { 0x0F, 0x5D }, 0, 1); // minsd
+        e.op_reg(true, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0); // cvttsd2si rax
+        e.op_reg(false, {}, { 0x8B }, RAX, RAX);
+        sat_done(nan);
+        break;
+    }
+    case Op::I64TruncSatF32S:
+    case Op::I64TruncSatF64S: {
+        as_double(op == Op::I64TruncSatF64S);
+        std::size_t const nan = nan_check();
+        // 2^63 and above: the largest; below -2^63 cvttsd2si gives the
+        // smallest already (its "indefinite" value is INT64_MIN).
+        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(9223372036854775808.0));
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 0, 1); // ucomisd xmm0, xmm1
+        e.mov_imm(RCX, 0x7FFFFFFFFFFFFFFFull);
+        e.op_reg(true, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0);
+        e.op_reg(true, {}, { 0x0F, 0x43 }, RAX, RCX); // cmovae rax, rcx
+        sat_done(nan);
+        break;
+    }
+    case Op::I64TruncSatF32U:
+    case Op::I64TruncSatF64U: {
+        as_double(op == Op::I64TruncSatF64U);
+        std::size_t const nan = nan_check();
+        e.alu(false, 0x31, RAX, RAX);
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0xF2 }, { 0x0F, 0x5F }, 0, 1); // maxsd xmm0, 0: negatives are 0
+        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(18446744073709551616.0));
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 0, 1);
+        e.mov_imm(RAX, ~std::uint64_t { 0 });
+        std::size_t const top = e.jcc(AE); // 2^64 and above: the largest
+        e.mov_imm(RAX, std::bit_cast<std::uint64_t>(9223372036854775808.0));
+        e.movq_to_xmm(1, RAX);
+        e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, 0, 1);
+        std::size_t const big = e.jcc(AE);
+        e.op_reg(true, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0);
+        std::size_t const done = e.jmp();
+        e.link(big, e.here());
+        e.op_reg(false, { 0xF2 }, { 0x0F, 0x5C }, 0, 1); // subsd
+        e.op_reg(true, { 0xF2 }, { 0x0F, 0x2C }, RAX, 0);
+        e.bit_imm(true, 7, RAX, 63);
+        e.link(done, e.here());
+        e.link(top, e.here());
+        sat_done(nan);
+        break;
+    }
     default:
         return false;
     }
@@ -830,6 +1493,7 @@ std::shared_ptr<Native> Compiler::run()
     e.b(0x56);              // push r14
     e.b(0x41);
     e.b(0x57);              // push r15
+    e.b(0x55);              // push rbp
 #if defined(_WIN32)
     e.op_reg(true, {}, { 0x8B }, RBX, RCX); // mov rbx, rcx
     e.op_reg(true, {}, { 0x8B }, R12, RDX);
@@ -842,6 +1506,28 @@ std::shared_ptr<Native> Compiler::run()
     e.op_reg(true, {}, { 0x8B }, R14, RCX);
 #endif
     e.op_mem(true, {}, { 0x8B }, R15, R14, -1, 16); // r15 = exit->interrupt
+    e.op_mem(true, {}, { 0x8B }, RBP, R14, -1, 32); // rbp = exit->globals
+    e.op_mem(true, {}, { 0x89 }, RSP, R14, -1, 40); // exit->saved_rsp = rsp
+    e.op_mem(false, {}, { 0xFF }, 2, R14, -1, 24);  // call [exit->enter_at]
+    // Returned: the function's own ReturnOp popped its frame.
+    e.op_mem(false, {}, { 0xC7 }, 0, R14, -1, 0);
+    e.d32(exit_return);
+    // Every way out: from however deep in compiled calls, back to where the
+    // trampoline began.
+    std::size_t const epilogue = e.here();
+    e.op_mem(true, {}, { 0x8B }, RSP, R14, -1, 40); // rsp = exit->saved_rsp
+    e.b(0x5D); // pop rbp
+    e.b(0x41);
+    e.b(0x5F); // pop r15
+    e.b(0x41);
+    e.b(0x5E); // pop r14
+    e.b(0x41);
+    e.b(0x5D); // pop r13
+    e.b(0x41);
+    e.b(0x5C); // pop r12
+    e.b(0x5B); // pop rbx
+    e.b(0xC3); // ret
+    std::vector<EntryPoint> entries(length);
     std::uint32_t pc = 0;
     std::uint32_t h = m_code.local_slots;
     bool reachable = true;
@@ -851,22 +1537,30 @@ std::shared_ptr<Native> Compiler::run()
             ++pc;
             continue;
         }
+        std::uint32_t const given = pc < m_code.heights.size() ? m_code.heights[pc] : Code::unknown_height;
         if (!reachable) {
-            auto const known = m_height_at.find(pc);
-            if (known == m_height_at.end()) {
+            // After an instruction left to the interpreter (which comes back
+            // at the next one), or where a branch lands.
+            if (given != Code::unknown_height) {
+                h = given;
+            } else if (auto const known = m_height_at.find(pc); known != m_height_at.end()) {
+                h = known->second;
+            } else {
                 ++pc;
                 continue;
             }
-            h = known->second;
             reachable = true;
-        } else if (auto const known = m_height_at.find(pc); known != m_height_at.end() && known->second != h) {
-            return nullptr; // the validator and this pass disagree: decline
         }
+        if (given != Code::unknown_height && given != h)
+            return disagree(pc, given, h);
+        if (auto const known = m_height_at.find(pc); known != m_height_at.end() && known->second != h)
+            return disagree(pc, known->second, h);
         m_native_at.emplace(pc, e.here());
         std::uint32_t next = pc + 1;
         bool ends = false;
         std::uint32_t const before = h;
         if (instruction(pc, h, next, ends)) {
+            entries[pc] = { static_cast<std::uint32_t>(m_native_at.at(pc)), before };
             ++compiled;
             if (ends)
                 reachable = false;
@@ -875,8 +1569,16 @@ std::shared_ptr<Native> Compiler::run()
             leave(pc, h);
             reachable = false;
             next = pc + 1;
+            if (m_report)
+                ++m_left[w(pc)];
         }
         pc = next;
+    }
+    if (m_report) {
+        std::string line;
+        for (auto const& [op, n] : m_left)
+            line += std::string(" ") + op_name(static_cast<Op>(op)) + (n > 1 ? "x" + std::to_string(n) : "");
+        std::fprintf(stderr, "wasm jit: function %u: %u compiled;%s%s\n", m_code.function_index, compiled, m_left.empty() ? "" : " left:", line.c_str());
     }
     if (compiled == 0)
         return nullptr;
@@ -892,17 +1594,58 @@ std::shared_ptr<Native> Compiler::run()
         e.link(s.at, e.here());
         leave(s.pc, s.height);
     }
-    std::size_t const epilogue = e.here();
-    e.b(0x41);
-    e.b(0x5F); // pop r15
-    e.b(0x41);
-    e.b(0x5E); // pop r14
-    e.b(0x41);
-    e.b(0x5D); // pop r13
-    e.b(0x41);
-    e.b(0x5C); // pop r12
-    e.b(0x5B); // pop rbx
-    e.b(0xC3); // ret
+    // The entry for a call from compiled code: the caller has put this
+    // frame's start in rbx (its arguments are there) and said where it
+    // stands in its own frame record. Push this frame's record, clear the
+    // locals, run. eax = 1 back to the caller, with nothing done, when the
+    // frames, the operand stack or the machine stack would run out: the
+    // caller then leaves the call to the interpreter.
+    std::optional<std::size_t> call_entry;
+    if (entries[0].offset != EntryPoint::none) {
+        call_entry = e.here();
+        std::vector<std::size_t> refuse;
+        e.op_mem(true, {}, { 0x8B }, RAX, R14, -1, 48);              // rax = frames
+        e.op_mem(true, {}, { 0x8B }, RCX, RAX, -1, 8);               // rcx = count
+        e.op_reg(true, {}, { 0x81 }, 7, RCX);
+        e.d32(static_cast<std::uint32_t>(Machine::max_frames));     // cmp rcx, max_frames
+        refuse.push_back(e.jcc(AE));
+        e.op_mem(true, {}, { 0x8D }, RDX, RBX, -1, Emitter::slot(m_code.max_slots));
+        e.op_mem(true, {}, { 0x3B }, RDX, R14, -1, 56);              // cmp rdx, stack_end
+        refuse.push_back(e.jcc(A));
+        e.op_mem(true, {}, { 0x3B }, RSP, R14, -1, 64);              // cmp rsp, stack_limit
+        refuse.push_back(e.jcc(B));
+        e.shift_imm(true, 4, RCX, 5);
+        e.op_mem(true, {}, { 0x03 }, RCX, RAX, -1, 0);               // rcx = &frames[count]
+        e.op_mem(true, {}, { 0x8B }, RDX, RCX, -1, frame_instance - frame_bytes);
+        e.op_mem(true, {}, { 0x89 }, RDX, RCX, -1, frame_instance);  // the caller's instance
+        e.mov_imm(RDX, reinterpret_cast<std::uint64_t>(&m_code));
+        e.op_mem(true, {}, { 0x89 }, RDX, RCX, -1, frame_code);
+        e.op_mem(true, {}, { 0x89 }, RBX, RCX, -1, frame_fp);
+        e.op_mem(false, {}, { 0xC7 }, 0, RCX, -1, frame_pc);
+        e.d32(0);
+        e.op_mem(true, {}, { 0xFF }, 0, RAX, -1, 8);                 // ++count
+        std::uint32_t const zeros = m_code.local_slots - m_code.param_slots;
+        e.alu(false, 0x31, RDX, RDX);
+        if (zeros <= 16) {
+            for (std::uint32_t i = 0; i < zeros; ++i)
+                e.store(m_code.param_slots + i, RDX);
+        } else {
+            e.op_mem(true, {}, { 0x8D }, RAX, RBX, -1, Emitter::slot(m_code.param_slots));
+            e.mov_imm(RCX, zeros);
+            std::size_t const loop = e.here();
+            e.op_mem(true, {}, { 0x89 }, RDX, RAX, -1, 0);
+            e.op_reg(true, {}, { 0x83 }, 0, RAX);
+            e.b(8);                                       // add rax, 8
+            e.op_reg(true, {}, { 0xFF }, 1, RCX);         // dec rcx
+            e.link(e.jcc(NE), loop);
+        }
+        e.link(e.jmp(), entries[0].offset);
+        std::size_t const refused = e.here();
+        e.mov_imm(RAX, 1);
+        e.b(0xC3);
+        for (std::size_t at : refuse)
+            e.link(at, refused);
+    }
     for (std::size_t at : m_to_epilogue)
         e.link(at, epilogue);
     for (Pending const& p : m_pending)
@@ -912,9 +1655,11 @@ std::shared_ptr<Native> Compiler::run()
     if (!memory)
         return nullptr;
     std::memcpy(memory->base(), e.bytes.data(), e.bytes.size());
+    if (call_entry)
+        m_native_call = memory->base() + *call_entry;
     if (!memory->seal(0, e.bytes.size()))
         return nullptr;
-    return std::make_shared<NativeCode>(std::move(*memory));
+    return std::make_shared<NativeCode>(std::move(*memory), std::move(entries));
 }
 
 #endif
@@ -943,17 +1688,19 @@ bool available()
 #endif
 }
 
-std::shared_ptr<Native> compile(Code const& code, Module const& module)
+void compile(Code& code, Module const& module)
 {
 #if SASHFOLD_WASM_JIT_X64
     if (!available() || code.function_index == 0xFFFFFFFFu)
-        return nullptr;
+        return;
     Compiler compiler(code, module);
-    return compiler.run();
+    code.native = compiler.run();
+    code.heights = {};
+    if (code.native)
+        code.native_call = compiler.native_call();
 #else
     (void)code;
     (void)module;
-    return nullptr;
 #endif
 }
 

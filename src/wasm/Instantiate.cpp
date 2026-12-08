@@ -183,6 +183,7 @@ InstantiateResult instantiate(Machine& machine, std::shared_ptr<Module const> co
             break;
         case ExternKind::Global:
             instance->globals.push_back(static_cast<GlobalInstance*>(v.object));
+            instance->global_values.push_back(static_cast<GlobalInstance*>(v.object)->value());
             break;
         case ExternKind::Tag:
             instance->tags.push_back(static_cast<TagInstance*>(v.object));
@@ -220,6 +221,7 @@ InstantiateResult instantiate(Machine& machine, std::shared_ptr<Module const> co
         g->value()[0] = value[0];
         g->value()[1] = value[1];
         instance->globals.push_back(g);
+        instance->global_values.push_back(g->value());
     }
     // Tables, with their initial value.
     for (std::size_t i = module.imported_tables; i < module.tables.size(); ++i) {

@@ -5,7 +5,9 @@
 // passes and only grows, as test262's does.
 //
 //   wasm_spec <suite> <files.txt> <passing.txt> [--update] [--only <substr>]
-//             [--print N] [--stress] [--jobs N]
+//             [--print N] [--stress] [--jobs N] [--deadline S] [--strict]
+// --deadline: seconds before a script is interrupted (60); --strict: every
+// assertion must pass, not just the baseline's (our own suites).
 //
 // Exit 0 when nothing in the baseline regressed, 1 when something did.
 
@@ -406,7 +408,7 @@ wasm::InstantiateResult link_and_instantiate(World& w, std::shared_ptr<wasm::Mod
     return wasm::instantiate(w.machine, m, imports);
 }
 
-void run_script(std::string const& name, std::string const& path, bool stress, std::vector<Outcome>& results)
+void run_script(std::string const& name, std::string const& path, bool stress, int deadline, std::vector<Outcome>& results)
 {
     std::string const source = read_file(path);
     wast::Error error;
@@ -417,14 +419,14 @@ void run_script(std::string const& name, std::string const& path, bool stress, s
     }
     World w(stress);
     auto id = [&](int line) { return name + ":" + std::to_string(line); };
-    // A script that runs away (a loop that never ends) is stopped after a
-    // minute: its remaining commands fail with "interrupted".
+    // A script that runs away (a loop that never ends) is stopped after
+    // `deadline` seconds: its remaining commands fail with "interrupted".
     std::mutex watch_lock;
     std::condition_variable watch_done;
     bool finished = false;
     std::thread watchdog([&] {
         std::unique_lock held(watch_lock);
-        if (!watch_done.wait_for(held, std::chrono::seconds(60), [&] { return finished; }))
+        if (!watch_done.wait_for(held, std::chrono::seconds(deadline), [&] { return finished; }))
             w.machine.interrupt();
     });
     struct Join {
@@ -607,7 +609,7 @@ void run_script(std::string const& name, std::string const& path, bool stress, s
 int main(int argc, char** argv)
 {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: wasm_spec <suite> <files.txt> <passing.txt> [--update] [--only s] [--print N] [--stress] [--jobs N]\n");
+        std::fprintf(stderr, "usage: wasm_spec <suite> <files.txt> <passing.txt> [--update] [--only s] [--print N] [--stress] [--jobs N] [--deadline S] [--strict]\n");
         return 2;
     }
     std::string const suite = argv[1];
@@ -615,6 +617,8 @@ int main(int argc, char** argv)
     std::string const passing_path = argv[3];
     bool update = false;
     bool stress = false;
+    bool strict = false;
+    int deadline = 60;
     std::string only;
     int print = 20;
     unsigned jobs = std::max(1u, std::thread::hardware_concurrency() / 4);
@@ -628,6 +632,10 @@ int main(int argc, char** argv)
             only = argv[++i];
         else if (a == "--print" && i + 1 < argc)
             print = std::atoi(argv[++i]);
+        else if (a == "--strict")
+            strict = true;
+        else if (a == "--deadline" && i + 1 < argc)
+            deadline = std::max(1, std::atoi(argv[++i]));
         else if (a == "--jobs" && i + 1 < argc)
             jobs = static_cast<unsigned>(std::max(1, std::atoi(argv[++i])));
     }
@@ -645,7 +653,7 @@ int main(int argc, char** argv)
             for (std::size_t i = next++; i < files.size(); i = next++) {
                 if (std::getenv("SASHFOLD_WASM_TRACE") != nullptr)
                     std::fprintf(stderr, "run %s\n", files[i].c_str());
-                run_script(files[i], suite + "/" + files[i], stress, per_file[i]);
+                run_script(files[i], suite + "/" + files[i], stress, deadline, per_file[i]);
             }
         });
     }
@@ -697,5 +705,7 @@ int main(int argc, char** argv)
         for (std::string const& id : passing)
             out << id << '\n';
     }
+    if (strict && passed != total)
+        return 1;
     return lost.empty() ? 0 : 1;
 }

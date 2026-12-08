@@ -271,6 +271,8 @@ public:
     std::vector<TableInstance*> tables;
     std::vector<MemoryInstance*> memories;
     std::vector<GlobalInstance*> globals;
+    // Each global's value, in the order of `globals`: what compiled code reads.
+    std::vector<std::uint64_t*> global_values;
     std::vector<TagInstance*> tags;
     // Element segments as instantiated (§4.5.4): their references, empty once dropped.
     std::vector<std::vector<Ref>> elements;

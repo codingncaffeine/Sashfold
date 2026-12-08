@@ -108,6 +108,11 @@ struct Code {
     // Which words begin an instruction: how the compiled tier steps over
     // what it does not compile.
     std::vector<bool> starts;
+    // The slot height each instruction begins at (unknown_height for an
+    // instruction's second lowered op): how the compiled tier carries on
+    // after one it leaves to the interpreter. Dropped once compiled.
+    std::vector<std::uint32_t> heights;
+    static constexpr std::uint32_t unknown_height = 0xFFFFFFFFu;
     std::uint32_t param_slots = 0;
     std::uint32_t local_slots = 0; // parameters included
     std::uint32_t max_slots = 0;   // locals plus the deepest operand stack
@@ -121,6 +126,8 @@ struct Code {
 
     // The compiled tier's machine code for it (wasm/Jit.h), when there is one.
     std::shared_ptr<jit::Native> native;
+    // Its entry for a call from compiled code (wasm/Jit.cpp), or null.
+    void const* native_call = nullptr;
 };
 
 } // namespace sashfold::wasm
