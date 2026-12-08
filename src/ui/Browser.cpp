@@ -657,6 +657,9 @@ struct Browser::Impl {
         std::uint64_t page_style_mutations = 0;
         // The boxes its layouts keep from one to the next (layout::LayoutCache).
         std::shared_ptr<layout::LayoutCache> layout_cache = std::make_shared<layout::LayoutCache>();
+        // The pictures that layout was given, by element: what came since is
+        // dropped from the boxes kept.
+        std::unordered_map<dom::Element const*, Bitmap const*> laid_pictures;
         // And the count its title was last read at, for a tab that is not
         // the one shown: its styles and layout wait until it is, its title
         // in the strip does not (keep_title).
@@ -4180,6 +4183,25 @@ struct Browser::Impl {
         ChromeLayout const c = layout_chrome();
         if (tab.laid_out_scale != scale)
             tab.layout_cache->clear();
+        // A picture that came, went or changed since the last layout: its
+        // element's box, and the boxes around it, are laid out afresh.
+        {
+            std::vector<dom::Element const*> pictured;
+            for (auto const& [element, image] : tab.images) {
+                auto const had = tab.laid_pictures.find(element);
+                if (had == tab.laid_pictures.end() || had->second != image.bitmap.get())
+                    pictured.push_back(element);
+            }
+            // (One whose picture went is not walked: it may be gone from the
+            // document, freed, and its leaving marked the boxes around it.)
+            if (pictured.size() > 256)
+                tab.layout_cache->clear();
+            else
+                tab.layout_cache->drop(pictured);
+            tab.laid_pictures.clear();
+            for (auto const& [element, image] : tab.images)
+                tab.laid_pictures.emplace(element, image.bitmap.get());
+        }
         tab.laid_out_width = c.content.width;
         tab.laid_out_height = c.content.height;
         tab.laid_out_scale = scale;
@@ -6481,6 +6503,7 @@ struct Browser::Impl {
         }
         tab.document = std::make_unique<dom::Document>();
         tab.layout_cache->clear(); // keyed by element, as the scroll offsets below
+        tab.laid_pictures.clear();
         tab.controls = {}; // a new document: nothing typed into it yet
         // ⛔ And nothing scrolled in it. These are keyed by element, and the
         // elements of the document being replaced are about to be freed: a

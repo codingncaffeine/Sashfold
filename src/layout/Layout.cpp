@@ -6774,7 +6774,8 @@ struct Layouter {
     }
 
     // A box that forms its own formatting context (a flex or grid item, a
-    // box measured for one) laid out again in this layout with the same
+    // box measured for one, a block formatting context root) laid out again
+    // with the same
     // inputs is the one laid out before, moved: flex and grid lay an item
     // out to measure it and again where it goes, nested containers once per
     // level. Not kept: a box that holds or records an out-of-flow box, or
@@ -6792,9 +6793,13 @@ struct Layouter {
         // more than these keys hold (its natural size against a ratio).
         if (shows_replaced(element) || drawn_whole(element))
             return lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
-        if (!keep_boxes || !options.own_context || frame_mode != css::WritingMode::HorizontalTb || spanner_sink || details_shown
+        // A box that establishes its own block formatting context keeps the
+        // floats and margins around it out of what it holds, as a flex or
+        // grid item does: what it lays out is its own.
+        bool const independent = options.own_context || establishes_bfc(style);
+        if (!keep_boxes || !independent || frame_mode != css::WritingMode::HorizontalTb || spanner_sink || details_shown
             || in_clamp) {
-            if (options.own_context && keep_boxes)
+            if (independent && keep_boxes)
                 ++t_census.why[in_clamp ? 0 : spanner_sink ? 1 : details_shown ? 2 : 3];
             return lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
         }
@@ -6836,13 +6841,18 @@ struct Layouter {
         std::size_t recorded_after = 0;
         for (std::vector<OutOfFlow> const& list : absolute_stack)
             recorded_after += list.size();
-        if (absolute_stack.size() == depth && recorded_after == recorded && !holds_out_of_flow(made)
-            && !positions_out_of_flow(element))
+        bool holds = false;
+        if (absolute_stack.size() == depth && recorded_after == recorded && !positions_out_of_flow(element, holds)) {
+            HeightsRead heights = heights_read(made);
+            // Placed inside it, its out-of-flow boxes are where the layout
+            // that kept it put them: not a measurement's for a height given.
+            heights.shared = heights.shared || holds;
             boxes_kept.emplace(std::move(key),
-                KeptBox { made, x, y, heights_read(made), clock,
+                KeptBox { made, x, y, heights, clock,
                     std::vector<std::shared_ptr<ComputedStyle const>>(owned_styles.begin() + static_cast<std::ptrdiff_t>(owned_from), owned_styles.end()) });
-        else
+        } else {
             ++t_census.why[4];
+        }
         ++t_census.why[5];
         return made;
     }
@@ -6867,35 +6877,33 @@ struct Layouter {
         return &found->second;
     }
 
-    // Whether an element has an absolute or fixed element anywhere in it,
-    // drawn or not: what the layouts of it record for a containing block
-    // differs with how they were asked for.
-    bool positions_out_of_flow(dom::Element const& element) const
+    // Whether an element has an absolute or fixed element in it whose
+    // containing block lies outside it: that one is placed by a box around
+    // it, from what the layouts of this one record, which differs with how
+    // they were asked for. One whose containing block is the element or a
+    // box inside it is placed inside, with the rest. `holds` says whether
+    // there is any out-of-flow element in it at all.
+    bool positions_out_of_flow(dom::Element const& element, bool& holds) const
+    {
+        ComputedStyle const* const own = style_of(element);
+        return positions_out_of_flow_below(element, own && own->contains_absolute(), own && own->contains_fixed(), holds);
+    }
+    bool positions_out_of_flow_below(dom::Element const& element, bool absolute_held, bool fixed_held, bool& holds) const
     {
         for (dom::Node const* child : dom::flat_children(element)) {
             if (!child->is_element())
                 continue;
             auto const& inner = static_cast<dom::Element const&>(*child);
-            if (ComputedStyle const* const inner_style = style_of(inner); inner_style && inner_style->out_of_flow())
-                return true;
-            if (positions_out_of_flow(inner))
-                return true;
-        }
-        return false;
-    }
-
-    // Whether a laid-out box holds an absolute or fixed box: where those go
-    // depends on how the layout around them was asked for (a measurement
-    // places them where it stands, the layout proper hands them to their
-    // containing block), so such a box is not kept.
-    static bool holds_out_of_flow(Fragment const& box)
-    {
-        for (Fragment const& child : box.children) {
-            if (child.out_of_flow || child.fixed || holds_out_of_flow(child))
-                return true;
-        }
-        for (Fragment const& child : box.skipped) {
-            if (holds_out_of_flow(child))
+            ComputedStyle const* const inner_style = style_of(inner);
+            if (inner_style && inner_style->out_of_flow()) {
+                holds = true;
+                bool const fixed = inner_style->position == css::Position::Fixed;
+                if (fixed ? !fixed_held : !absolute_held)
+                    return true;
+            }
+            bool const absolute_below = absolute_held || (inner_style && inner_style->contains_absolute());
+            bool const fixed_below = fixed_held || (inner_style && inner_style->contains_fixed());
+            if (positions_out_of_flow_below(inner, absolute_below, fixed_below, holds))
                 return true;
         }
         return false;
@@ -6914,18 +6922,31 @@ struct Layouter {
         auto const walk = [&](auto const& self, Fragment const& at) -> void {
             if (read.percent)
                 return;
-            // A picture or a control sizes itself from its natural size, its
-            // attributes and its containing block's: not kept.
-            if (at.image || at.control) {
+            // A control's box reads its state, kept apart from the styles:
+            // not kept. A picture is kept with what holds it — the window
+            // drops the element when its picture comes or changes — save an
+            // <svg> sized by a percentage in its attributes.
+            if (at.control) {
                 read.percent = true;
                 return;
+            }
+            if (at.image && at.element && at.element->is_svg("svg")) {
+                for (char const* name : { "width", "height" }) {
+                    if (dom::Attr const* const size = at.element->find_attribute(name); size && size->value.find('%') != std::string::npos)
+                        read.percent = true;
+                }
             }
             if (at.style && at.element) {
                 ComputedStyle const& s = *at.style;
                 // A grid's tracks reach into its subgrids, laid out with the
                 // tracks of the grid around them: read from more than the keys.
+                // A last remembered size (contain-intrinsic-size: auto) and
+                // what content-visibility skips are kept with the element,
+                // apart from its styles: read from more than the keys too.
                 if (percent(s.height) || percent(s.min_height) || percent(s.max_height) || percent(s.flex_basis)
-                    || (s.positioned() && (percent(s.top) || percent(s.bottom))) || is_grid_container(s))
+                    || (s.positioned() && (percent(s.top) || percent(s.bottom))) || is_grid_container(s)
+                    || s.contain_intrinsic_width.automatic || s.contain_intrinsic_height.automatic
+                    || s.content_visibility != ComputedStyle::ContentVisibility::Visible)
                     read.percent = true;
                 if (is_flex_container(s) || is_table_display(s.display) || s.multicol())
                     read.shared = true;
