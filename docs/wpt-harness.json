@@ -1,13 +1,13 @@
 {
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
-  "date": "2026-12-07",
-  "passed": 349486,
+  "date": "2026-12-08",
+  "passed": 349518,
   "total": 439986,
   "files": 11099,
   "completed": 11062,
   "directories": [
     { "path": "dom/nodes", "passed": 10793, "total": 13069, "files": 316, "completed": 316 },
-    { "path": "dom/events", "passed": 529, "total": 832, "files": 192, "completed": 190 },
+    { "path": "dom/events", "passed": 561, "total": 832, "files": 192, "completed": 190 },
     { "path": "dom/ranges", "passed": 44475, "total": 44697, "files": 68, "completed": 68 },
     { "path": "dom/traversal", "passed": 1600, "total": 1608, "files": 18, "completed": 18 },
     { "path": "html/browsers/the-window-object", "passed": 452, "total": 832, "files": 96, "completed": 96 },

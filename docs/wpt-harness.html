@@ -42,13 +42,13 @@
 <p><a href="./">← sashfold.com</a></p>
 <h1>Web Platform Tests, scripted</h1>
 <p>Sashfold's pass rate on the <em>testharness.js</em> tests of the <a href="https://github.com/web-platform-tests/wpt">Web Platform Tests</a> — the tests written as scripts, each file holding many subtests that assert what the DOM, the window and the event loop do. Every test is loaded by Sashfold itself, headless, from the suite's own files, its scripts run and its event loop pumped until the harness reports; the verdicts are the harness's own. The unit counted is the subtest, as the suite's dashboards count them.</p>
-<div class="stat"><span class="big">349486 / 439986</span><span class="what">subtests passing — 79.4%</span></div>
+<div class="stat"><span class="big">349518 / 439986</span><span class="what">subtests passing — 79.4%</span></div>
 <div class="stat"><span class="big">11062 / 11099</span><span class="what">test files the harness reported on</span></div>
 <table>
 <thead><tr><th>Directory</th><th></th><th>Subtests</th><th>Rate</th><th>Files</th></tr></thead>
 <tbody>
 <tr><td><code>dom/nodes</code></td><td><div class="bar"><span style="width: 82%"></span></div></td><td class="num">10793 / 13069</td><td class="num">82.6%</td><td class="num">316 / 316</td></tr>
-<tr><td><code>dom/events</code></td><td><div class="bar"><span style="width: 63%"></span></div></td><td class="num">529 / 832</td><td class="num">63.6%</td><td class="num">190 / 192</td></tr>
+<tr><td><code>dom/events</code></td><td><div class="bar"><span style="width: 67%"></span></div></td><td class="num">561 / 832</td><td class="num">67.4%</td><td class="num">190 / 192</td></tr>
 <tr><td><code>dom/ranges</code></td><td><div class="bar"><span style="width: 99%"></span></div></td><td class="num">44475 / 44697</td><td class="num">99.5%</td><td class="num">68 / 68</td></tr>
 <tr><td><code>dom/traversal</code></td><td><div class="bar"><span style="width: 99%"></span></div></td><td class="num">1600 / 1608</td><td class="num">99.5%</td><td class="num">18 / 18</td></tr>
 <tr><td><code>html/browsers/the-window-object</code></td><td><div class="bar"><span style="width: 54%"></span></div></td><td class="num">452 / 832</td><td class="num">54.3%</td><td class="num">96 / 96</td></tr>
@@ -156,7 +156,7 @@
 <tr><td><code>css/compositing</code></td><td><div class="bar"><span style="width: 49%"></span></div></td><td class="num">82 / 167</td><td class="num">49.1%</td><td class="num">15 / 18</td></tr>
 </tbody>
 </table>
-<p class="muted">Scored 2026-12-07 against WPT revision <code>b1a7025f8bc1</code>. The subtests counted are those the harness reported: a test file whose harness never reports — a script the engine cannot run, a wait on a server the runner does not have — contributes none, and the files column says how many did. Every host of the suite is served from the same checkout, nothing touches the network, and no server-side handler runs. The number is enforced in CI: a baseline names every passing subtest, and one that stops passing fails the build.</p>
+<p class="muted">Scored 2026-12-08 against WPT revision <code>b1a7025f8bc1</code>. The subtests counted are those the harness reported: a test file whose harness never reports — a script the engine cannot run, a wait on a server the runner does not have — contributes none, and the files column says how many did. Every host of the suite is served from the same checkout, nothing touches the network, and no server-side handler runs. The number is enforced in CI: a baseline names every passing subtest, and one that stops passing fails the build.</p>
 </main>
 </body>
 </html>
