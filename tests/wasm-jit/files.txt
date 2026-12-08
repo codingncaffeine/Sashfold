@@ -1,3 +1,4 @@
 calls.wast
 mandel.wast
 kernels.wast
+cache.wast

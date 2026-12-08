@@ -265,12 +265,249 @@ private:
     std::unordered_map<std::uint32_t, std::uint32_t> m_height_at; // wasm pc -> slot height there
     std::vector<Pending> m_pending;
     std::vector<std::size_t> m_to_epilogue;
+    // --- The register cache ---
+    // Where each operand slot's value is: in the slot (Mem), a constant not
+    // yet written (Const), a copy of a local not yet made (Local), or a
+    // register. Locals live in their slots. Every value is in its slot at a
+    // branch target, around a call, at an exit, before an op the cache does
+    // not know, and wherever the interpreter may come in (entry_at).
+    struct Loc {
+        enum Kind : std::uint8_t { Mem, Const, Local, Gpr, Xmm };
+        Kind kind = Mem;
+        std::uint8_t reg = 0;
+        bool single = false;     // an Xmm holding an f32
+        std::uint64_t value = 0; // Const: the slot's bits; Local: the local's slot
+    };
+    std::vector<Loc> m_loc; // by slot
+    static constexpr std::uint32_t no_owner = 0xFFFFFFFFu;
+    std::array<std::uint32_t, 16> m_gpr_owner {};
+    std::array<std::uint32_t, 16> m_xmm_owner {};
+    std::vector<bool> m_target; // pcs a branch or a handler lands on
+
     struct SlowExit {
         std::size_t at;
         std::uint32_t pc;
         std::uint32_t height;
+        std::vector<std::pair<std::uint32_t, Loc>> cached; // written back before leaving
     };
     std::vector<SlowExit> m_slow;
+
+    // Writes a value to slot `s` (no change to the cache).
+    void write_back(std::uint32_t s, Loc const& l)
+    {
+        switch (l.kind) {
+        case Loc::Mem:
+            break;
+        case Loc::Const:
+            if (static_cast<std::int64_t>(l.value) == static_cast<std::int32_t>(l.value)) {
+                e.op_mem(true, {}, { 0xC7 }, 0, RBX, -1, Emitter::slot(s));
+                e.d32(static_cast<std::uint32_t>(l.value));
+            } else {
+                e.mov_imm(RAX, l.value);
+                e.store(s, RAX);
+            }
+            break;
+        case Loc::Local:
+            e.load(RAX, static_cast<std::uint32_t>(l.value));
+            e.store(s, RAX);
+            break;
+        case Loc::Gpr:
+            e.store(s, static_cast<Reg>(l.reg));
+            break;
+        case Loc::Xmm:
+            if (l.single)
+                e.store_ss(s, l.reg);
+            else
+                e.store_sd(s, l.reg);
+            break;
+        }
+    }
+    void release(Loc const& l)
+    {
+        if (l.kind == Loc::Gpr)
+            m_gpr_owner[l.reg] = no_owner;
+        else if (l.kind == Loc::Xmm)
+            m_xmm_owner[l.reg] = no_owner;
+    }
+    void forget(std::uint32_t s)
+    {
+        release(m_loc[s]);
+        m_loc[s] = {};
+    }
+    void spill(std::uint32_t s)
+    {
+        write_back(s, m_loc[s]);
+        forget(s);
+    }
+    void flush(std::uint32_t h, std::uint32_t from = 0)
+    {
+        for (std::uint32_t s = std::max(from, m_code.local_slots); s < h; ++s)
+            spill(s);
+    }
+    bool cache_empty(std::uint32_t h) const
+    {
+        for (std::uint32_t s = m_code.local_slots; s < h; ++s) {
+            if (m_loc[s].kind != Loc::Mem)
+                return false;
+        }
+        return true;
+    }
+    void reset_cache()
+    {
+        std::fill(m_loc.begin(), m_loc.end(), Loc {});
+        m_gpr_owner.fill(no_owner);
+        m_xmm_owner.fill(no_owner);
+    }
+    // A register for slot `owner`, writing back the lowest slot below
+    // `keep` (the current op's operands) when none is free.
+    Reg take_gpr(std::uint32_t owner, std::uint32_t keep)
+    {
+        static constexpr Reg pool[] = { RSI, RDI, R8, R9, R10, R11 };
+        for (int pass = 0; pass < 2; ++pass) {
+            for (Reg r : pool) {
+                if (m_gpr_owner[r] == no_owner) {
+                    m_gpr_owner[r] = owner;
+                    return r;
+                }
+            }
+            std::uint32_t victim = no_owner;
+            for (Reg r : pool) {
+                if (m_gpr_owner[r] < keep && (victim == no_owner || m_gpr_owner[r] < victim))
+                    victim = m_gpr_owner[r];
+            }
+            spill(victim);
+        }
+        std::abort(); // never: an op keeps at most three operands
+    }
+    int take_xmm(std::uint32_t owner, std::uint32_t keep)
+    {
+        static constexpr int pool[] = { 2, 3, 4, 5 };
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int x : pool) {
+                if (m_xmm_owner[x] == no_owner) {
+                    m_xmm_owner[x] = owner;
+                    return x;
+                }
+            }
+            std::uint32_t victim = no_owner;
+            for (int x : pool) {
+                if (m_xmm_owner[x] < keep && (victim == no_owner || m_xmm_owner[x] < victim))
+                    victim = m_xmm_owner[x];
+            }
+            spill(victim);
+        }
+        std::abort();
+    }
+    // Slot `s`'s value in a general register it owns.
+    Reg in_gpr(std::uint32_t s, std::uint32_t keep)
+    {
+        Loc const l = m_loc[s];
+        if (l.kind == Loc::Gpr)
+            return static_cast<Reg>(l.reg);
+        Reg const r = take_gpr(s, keep);
+        switch (l.kind) {
+        case Loc::Mem:
+            e.load(r, s);
+            break;
+        case Loc::Const:
+            e.mov_imm(r, l.value);
+            break;
+        case Loc::Local:
+            e.load(r, static_cast<std::uint32_t>(l.value));
+            break;
+        case Loc::Xmm:
+            e.op_reg(!l.single, { 0x66 }, { 0x0F, 0x7E }, l.reg, r); // movd / movq r, xmm
+            m_xmm_owner[l.reg] = no_owner;
+            break;
+        case Loc::Gpr:
+            break;
+        }
+        m_loc[s] = { Loc::Gpr, static_cast<std::uint8_t>(r), false, 0 };
+        return r;
+    }
+    // Slot `s`'s value in an xmm register it owns.
+    int in_xmm(std::uint32_t s, bool single, std::uint32_t keep)
+    {
+        Loc const l = m_loc[s];
+        if (l.kind == Loc::Xmm)
+            return l.reg;
+        int const x = take_xmm(s, keep);
+        switch (l.kind) {
+        case Loc::Mem:
+        case Loc::Local: {
+            std::uint32_t const from = l.kind == Loc::Mem ? s : static_cast<std::uint32_t>(l.value);
+            if (single)
+                e.load_ss(x, from);
+            else
+                e.load_sd(x, from);
+            break;
+        }
+        case Loc::Const:
+            e.mov_imm(RAX, l.value);
+            e.movq_to_xmm(x, RAX);
+            break;
+        case Loc::Gpr:
+            e.op_reg(!single, { 0x66 }, { 0x0F, 0x6E }, x, l.reg); // movd / movq xmm, r
+            m_gpr_owner[l.reg] = no_owner;
+            break;
+        case Loc::Xmm:
+            break;
+        }
+        m_loc[s] = { Loc::Xmm, static_cast<std::uint8_t>(x), single, 0 };
+        return x;
+    }
+    void set_gpr(std::uint32_t s, Reg r)
+    {
+        m_gpr_owner[r] = s;
+        m_loc[s] = { Loc::Gpr, static_cast<std::uint8_t>(r), false, 0 };
+    }
+    void set_xmm(std::uint32_t s, int x, bool single)
+    {
+        m_xmm_owner[x] = s;
+        m_loc[s] = { Loc::Xmm, static_cast<std::uint8_t>(x), single, 0 };
+    }
+    // Every pc a branch or an exception handler lands on (m_target).
+    void find_targets()
+    {
+        std::uint32_t const length = static_cast<std::uint32_t>(m_code.words.size());
+        m_target.assign(length + 1, false);
+        auto mark = [&](std::uint32_t target) {
+            if (target < length)
+                m_target[target] = true;
+        };
+        for (std::uint32_t pc = 0; pc < length; ++pc) {
+            if (!m_code.starts[pc])
+                continue;
+            switch (static_cast<Op>(w(pc))) {
+            case Op::Jump:
+            case Op::BrIfJump:
+            case Op::BrUnlessJump:
+            case Op::BrMove:
+            case Op::BrIfMove:
+            case Op::BrOnNullOp:
+            case Op::BrOnNonNullOp:
+            case Op::BrOnCastOp:
+                mark(w(pc + 1));
+                break;
+            case Op::BrTableOp: {
+                std::uint32_t const count = w(pc + 1);
+                for (std::uint32_t i = 0; i <= count; ++i)
+                    mark(w(pc + 2 + i * 3));
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        for (Handler const& handler : m_code.handlers) {
+            for (Handler::Catch const& c : handler.catches) {
+                if (c.kind != Handler::Catch::Kind::Delegate) // a delegate's target is a depth
+                    mark(c.target);
+            }
+        }
+    }
+    bool cached(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends);
+    bool generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends);
 
     std::uint32_t w(std::uint32_t pc) const { return m_code.words[pc]; }
     void note_target(std::uint32_t pc, std::uint32_t height) { m_height_at.emplace(pc, height); }
@@ -290,7 +527,17 @@ private:
         e.d32(height);
         m_to_epilogue.push_back(e.jmp());
     }
-    void slow(Cond c, std::uint32_t pc, std::uint32_t height) { m_slow.push_back({ e.jcc(c), pc, height }); }
+    // A conditional exit at `pc`, `height` slots in use: what the cache
+    // holds then is written back in the exit's own code.
+    void slow(Cond c, std::uint32_t pc, std::uint32_t height)
+    {
+        SlowExit exit { e.jcc(c), pc, height, {} };
+        for (std::uint32_t s = m_code.local_slots; s < height; ++s) {
+            if (m_loc[s].kind != Loc::Mem)
+                exit.cached.push_back({ s, m_loc[s] });
+        }
+        m_slow.push_back(std::move(exit));
+    }
     // Before a branch back: the interrupt flag set, leave at the branch
     // (with its operands still in their slots) for the interpreter to trap.
     void poll_interrupt(std::uint32_t target, std::uint32_t pc, std::uint32_t height)
@@ -354,7 +601,551 @@ private:
     }
 };
 
+// An instruction through the register cache, or false (nothing emitted)
+// for one it does not take.
+bool Compiler::cached(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends)
+{
+    ends = false;
+    Op const op = static_cast<Op>(w(pc));
+    std::uint32_t const* imm = m_code.words.data() + pc + 1;
+    auto fits32 = [](std::uint64_t v, bool wide) { return !wide || static_cast<std::int64_t>(v) == static_cast<std::int32_t>(v); };
+    // a OP= b: ALU ops (add 0, or 1, and 4, sub 5, xor 6) and imul.
+    auto int_binary = [&](bool wide, int ext, bool mul) {
+        Reg const a = in_gpr(h - 2, h - 2);
+        Loc const b = m_loc[h - 1];
+        if (b.kind == Loc::Const && fits32(b.value, wide)) {
+            if (mul) {
+                e.op_reg(wide, {}, { 0x69 }, a, a); // imul a, a, imm32
+            } else {
+                e.op_reg(wide, {}, { 0x81 }, ext, a);
+            }
+            e.d32(static_cast<std::uint32_t>(b.value));
+        } else {
+            Reg const rb = in_gpr(h - 1, h - 2);
+            if (mul)
+                e.op_reg(wide, {}, { 0x0F, 0xAF }, a, rb);
+            else
+                e.op_reg(wide, {}, { static_cast<std::uint8_t>(ext * 8 + 1) }, rb, a);
+        }
+        forget(h - 1);
+        h -= 1;
+    };
+    auto int_shift = [&](bool wide, int ext) {
+        Reg const a = in_gpr(h - 2, h - 2);
+        Loc const b = m_loc[h - 1];
+        if (b.kind == Loc::Const) {
+            e.shift_imm(wide, ext, a, static_cast<std::uint8_t>(b.value & (wide ? 63 : 31)));
+        } else {
+            Reg const rb = in_gpr(h - 1, h - 2);
+            e.op_reg(false, {}, { 0x8B }, RCX, rb); // ecx = count
+            e.shift_cl(wide, ext, a);
+        }
+        forget(h - 1);
+        h -= 1;
+    };
+    auto int_compare = [&](bool wide, Cond c) {
+        Reg const a = in_gpr(h - 2, h - 2);
+        Loc const b = m_loc[h - 1];
+        if (b.kind == Loc::Const && fits32(b.value, wide)) {
+            e.op_reg(wide, {}, { 0x81 }, 7, a);
+            e.d32(static_cast<std::uint32_t>(b.value));
+        } else {
+            Reg const rb = in_gpr(h - 1, h - 2);
+            e.alu(wide, 0x39, a, rb);
+        }
+        e.setcc(c, a);
+        forget(h - 1);
+        h -= 1;
+    };
+    auto float_binary = [&](bool dbl, std::uint8_t opcode) {
+        int const a = in_xmm(h - 2, !dbl, h - 2);
+        int const b = in_xmm(h - 1, !dbl, h - 2);
+        e.op_reg(false, { static_cast<std::uint8_t>(dbl ? 0xF2 : 0xF3) }, { 0x0F, opcode }, a, b);
+        forget(h - 1);
+        h -= 1;
+    };
+    auto float_compare = [&](bool dbl, int kind) { // 0 eq 1 ne 2 lt 3 gt 4 le 5 ge
+        int const a = in_xmm(h - 2, !dbl, h - 2);
+        int const b = in_xmm(h - 1, !dbl, h - 2);
+        bool const swap = kind == 2 || kind == 4;
+        if (dbl)
+            e.op_reg(false, { 0x66 }, { 0x0F, 0x2E }, swap ? b : a, swap ? a : b);
+        else
+            e.op_reg(false, {}, { 0x0F, 0x2E }, swap ? b : a, swap ? a : b);
+        forget(h - 1);
+        forget(h - 2);
+        Reg const r = take_gpr(h - 2, h - 2);
+        switch (kind) {
+        case 0:
+            e.setcc(E, r);
+            e.setcc(NP, RCX);
+            e.alu(false, 0x21, r, RCX);
+            break;
+        case 1:
+            e.setcc(NE, r);
+            e.setcc(P, RCX);
+            e.alu(false, 0x09, r, RCX);
+            break;
+        case 2:
+        case 3:
+            e.setcc(A, r);
+            break;
+        default:
+            e.setcc(AE, r);
+            break;
+        }
+        set_gpr(h - 2, r);
+        h -= 1;
+    };
+    // Memory 0 with 32-bit addresses: rcx = address + offset, checked
+    // against r13 (a failed check leaves for the interpreter's trap).
+    auto address = [&](std::uint32_t at, std::uint64_t offset, std::uint32_t size) {
+        Reg const a = in_gpr(at, at);
+        e.op_reg(true, {}, { 0x8B }, RCX, a);
+        if (offset != 0) {
+            e.mov_imm(RDX, offset);
+            e.alu(true, 0x01, RCX, RDX);
+        }
+        e.op_mem(true, {}, { 0x8D }, RAX, RCX, -1, static_cast<std::int32_t>(size));
+        e.alu(true, 0x39, RAX, R13);
+        slow(A, pc, h);
+    };
+    bool const memory0 = !m_module.memories.empty() && !m_module.memories[0].limits.is64;
+
+    switch (op) {
+    case Op::LocalGet1:
+        m_loc[h] = { Loc::Local, 0, false, imm[0] };
+        h += 1;
+        next = pc + 2;
+        return true;
+    case Op::I32Const:
+    case Op::F32Const:
+        m_loc[h] = { Loc::Const, 0, false, imm[0] };
+        h += 1;
+        next = pc + 2;
+        return true;
+    case Op::I64Const:
+    case Op::F64Const:
+        m_loc[h] = { Loc::Const, 0, false, imm[0] | (std::uint64_t { imm[1] } << 32) };
+        h += 1;
+        next = pc + 3;
+        return true;
+    case Op::LocalSet1:
+    case Op::LocalTee1: {
+        std::uint32_t const local = imm[0];
+        Loc const v = m_loc[h - 1];
+        if (!(v.kind == Loc::Local && v.value == local)) {
+            // Copies of the local's old value still pending are made first.
+            for (std::uint32_t s = m_code.local_slots; s + 1 < h; ++s) {
+                if (m_loc[s].kind == Loc::Local && m_loc[s].value == local)
+                    spill(s);
+            }
+            if (v.kind == Loc::Mem) {
+                e.load(RAX, h - 1);
+                e.store(local, RAX);
+            } else {
+                write_back(local, v);
+            }
+        }
+        if (op == Op::LocalSet1) {
+            forget(h - 1);
+            h -= 1;
+        }
+        next = pc + 2;
+        return true;
+    }
+    case Op::Drop1:
+        forget(h - 1);
+        h -= 1;
+        next = pc + 1;
+        return true;
+
+    case Op::I32Add:
+        int_binary(false, 0, false);
+        break;
+    case Op::I32Sub:
+        int_binary(false, 5, false);
+        break;
+    case Op::I32And:
+        int_binary(false, 4, false);
+        break;
+    case Op::I32Or:
+        int_binary(false, 1, false);
+        break;
+    case Op::I32Xor:
+        int_binary(false, 6, false);
+        break;
+    case Op::I32Mul:
+        int_binary(false, 0, true);
+        break;
+    case Op::I64Add:
+        int_binary(true, 0, false);
+        break;
+    case Op::I64Sub:
+        int_binary(true, 5, false);
+        break;
+    case Op::I64And:
+        int_binary(true, 4, false);
+        break;
+    case Op::I64Or:
+        int_binary(true, 1, false);
+        break;
+    case Op::I64Xor:
+        int_binary(true, 6, false);
+        break;
+    case Op::I64Mul:
+        int_binary(true, 0, true);
+        break;
+    case Op::I32Shl:
+        int_shift(false, 4);
+        break;
+    case Op::I32ShrS:
+        int_shift(false, 7);
+        break;
+    case Op::I32ShrU:
+        int_shift(false, 5);
+        break;
+    case Op::I32Rotl:
+        int_shift(false, 0);
+        break;
+    case Op::I32Rotr:
+        int_shift(false, 1);
+        break;
+    case Op::I64Shl:
+        int_shift(true, 4);
+        break;
+    case Op::I64ShrS:
+        int_shift(true, 7);
+        break;
+    case Op::I64ShrU:
+        int_shift(true, 5);
+        break;
+    case Op::I64Rotl:
+        int_shift(true, 0);
+        break;
+    case Op::I64Rotr:
+        int_shift(true, 1);
+        break;
+    case Op::I32Eq:
+        int_compare(false, E);
+        break;
+    case Op::I32Ne:
+        int_compare(false, NE);
+        break;
+    case Op::I32LtS:
+        int_compare(false, L);
+        break;
+    case Op::I32LtU:
+        int_compare(false, B);
+        break;
+    case Op::I32GtS:
+        int_compare(false, G);
+        break;
+    case Op::I32GtU:
+        int_compare(false, A);
+        break;
+    case Op::I32LeS:
+        int_compare(false, LE);
+        break;
+    case Op::I32LeU:
+        int_compare(false, BE);
+        break;
+    case Op::I32GeS:
+        int_compare(false, GE);
+        break;
+    case Op::I32GeU:
+        int_compare(false, AE);
+        break;
+    case Op::I64Eq:
+        int_compare(true, E);
+        break;
+    case Op::I64Ne:
+        int_compare(true, NE);
+        break;
+    case Op::I64LtS:
+        int_compare(true, L);
+        break;
+    case Op::I64LtU:
+        int_compare(true, B);
+        break;
+    case Op::I64GtS:
+        int_compare(true, G);
+        break;
+    case Op::I64GtU:
+        int_compare(true, A);
+        break;
+    case Op::I64LeS:
+        int_compare(true, LE);
+        break;
+    case Op::I64LeU:
+        int_compare(true, BE);
+        break;
+    case Op::I64GeS:
+        int_compare(true, GE);
+        break;
+    case Op::I64GeU:
+        int_compare(true, AE);
+        break;
+    case Op::I32Eqz:
+    case Op::I64Eqz: {
+        Reg const a = in_gpr(h - 1, h - 1);
+        e.op_reg(op == Op::I64Eqz, {}, { 0x85 }, a, a);
+        e.setcc(E, a);
+        break;
+    }
+    case Op::I32WrapI64: {
+        Reg const a = in_gpr(h - 1, h - 1);
+        e.op_reg(false, {}, { 0x8B }, a, a);
+        break;
+    }
+    case Op::I64ExtendI32S: {
+        Reg const a = in_gpr(h - 1, h - 1);
+        e.op_reg(true, {}, { 0x63 }, a, a);
+        break;
+    }
+    case Op::I64ExtendI32U: // already zero-extended, in a slot or a register
+    case Op::I32ReinterpretF32:
+    case Op::F32ReinterpretI32:
+    case Op::I64ReinterpretF64:
+    case Op::F64ReinterpretI64: // the same bits: the cache moves them between register kinds as used
+        break;
+
+    case Op::F64Add:
+        float_binary(true, 0x58);
+        break;
+    case Op::F64Sub:
+        float_binary(true, 0x5C);
+        break;
+    case Op::F64Mul:
+        float_binary(true, 0x59);
+        break;
+    case Op::F64Div:
+        float_binary(true, 0x5E);
+        break;
+    case Op::F32Add:
+        float_binary(false, 0x58);
+        break;
+    case Op::F32Sub:
+        float_binary(false, 0x5C);
+        break;
+    case Op::F32Mul:
+        float_binary(false, 0x59);
+        break;
+    case Op::F32Div:
+        float_binary(false, 0x5E);
+        break;
+    case Op::F64Sqrt:
+    case Op::F32Sqrt: {
+        bool const dbl = op == Op::F64Sqrt;
+        int const a = in_xmm(h - 1, !dbl, h - 1);
+        e.op_reg(false, { static_cast<std::uint8_t>(dbl ? 0xF2 : 0xF3) }, { 0x0F, 0x51 }, a, a);
+        break;
+    }
+    case Op::F64Eq:
+        float_compare(true, 0);
+        break;
+    case Op::F64Ne:
+        float_compare(true, 1);
+        break;
+    case Op::F64Lt:
+        float_compare(true, 2);
+        break;
+    case Op::F64Gt:
+        float_compare(true, 3);
+        break;
+    case Op::F64Le:
+        float_compare(true, 4);
+        break;
+    case Op::F64Ge:
+        float_compare(true, 5);
+        break;
+    case Op::F32Eq:
+        float_compare(false, 0);
+        break;
+    case Op::F32Ne:
+        float_compare(false, 1);
+        break;
+    case Op::F32Lt:
+        float_compare(false, 2);
+        break;
+    case Op::F32Gt:
+        float_compare(false, 3);
+        break;
+    case Op::F32Le:
+        float_compare(false, 4);
+        break;
+    case Op::F32Ge:
+        float_compare(false, 5);
+        break;
+    case Op::F64ConvertI32S:
+    case Op::F64ConvertI32U:
+    case Op::F64ConvertI64S:
+    case Op::F32ConvertI32S:
+    case Op::F32ConvertI32U:
+    case Op::F32ConvertI64S: {
+        bool const dbl = op == Op::F64ConvertI32S || op == Op::F64ConvertI32U || op == Op::F64ConvertI64S;
+        // An unsigned i32 is zero-extended: exact as a signed 64-bit value.
+        bool const wide = op != Op::F64ConvertI32S && op != Op::F32ConvertI32S;
+        Reg const a = in_gpr(h - 1, h - 1);
+        forget(h - 1);
+        int const x = take_xmm(h - 1, h - 1);
+        e.op_reg(wide, { static_cast<std::uint8_t>(dbl ? 0xF2 : 0xF3) }, { 0x0F, 0x2A }, x, a);
+        set_xmm(h - 1, x, !dbl);
+        break;
+    }
+    case Op::F64PromoteF32:
+    case Op::F32DemoteF64: {
+        bool const promote = op == Op::F64PromoteF32;
+        int const x = in_xmm(h - 1, promote, h - 1);
+        e.op_reg(false, { static_cast<std::uint8_t>(promote ? 0xF3 : 0xF2) }, { 0x0F, 0x5A }, x, x);
+        set_xmm(h - 1, x, !promote);
+        break;
+    }
+
+    // --- memory 0 ---
+    case Op::I32Load:
+    case Op::F32Load:
+    case Op::I64Load:
+    case Op::F64Load:
+    case Op::I32Load8U:
+    case Op::I32Load8S:
+    case Op::I32Load16U:
+    case Op::I32Load16S:
+    case Op::I64Load8U:
+    case Op::I64Load8S:
+    case Op::I64Load16U:
+    case Op::I64Load16S:
+    case Op::I64Load32U:
+    case Op::I64Load32S: {
+        if (imm[0] != 0 || !memory0)
+            return false;
+        std::uint32_t const size = (op == Op::I32Load || op == Op::F32Load || op == Op::I64Load32U || op == Op::I64Load32S) ? 4
+            : (op == Op::I64Load || op == Op::F64Load)                                                                       ? 8
+            : (op == Op::I32Load16U || op == Op::I32Load16S || op == Op::I64Load16U || op == Op::I64Load16S)                 ? 2
+                                                                                                                             : 1;
+        address(h - 1, imm[1] | (std::uint64_t { imm[2] } << 32), size);
+        forget(h - 1);
+        if (op == Op::F32Load || op == Op::F64Load) {
+            int const x = take_xmm(h - 1, h - 1);
+            e.op_mem(false, { static_cast<std::uint8_t>(op == Op::F64Load ? 0xF2 : 0xF3) }, { 0x0F, 0x10 }, x, R12, RCX, 0);
+            set_xmm(h - 1, x, op == Op::F32Load);
+        } else {
+            Reg const r = take_gpr(h - 1, h - 1);
+            switch (op) {
+            case Op::I32Load:
+            case Op::I64Load32U:
+                e.op_mem(false, {}, { 0x8B }, r, R12, RCX, 0);
+                break;
+            case Op::I64Load:
+                e.op_mem(true, {}, { 0x8B }, r, R12, RCX, 0);
+                break;
+            case Op::I32Load8U:
+            case Op::I64Load8U:
+                e.op_mem(false, {}, { 0x0F, 0xB6 }, r, R12, RCX, 0);
+                break;
+            case Op::I32Load8S:
+                e.op_mem(false, {}, { 0x0F, 0xBE }, r, R12, RCX, 0);
+                break;
+            case Op::I64Load8S:
+                e.op_mem(true, {}, { 0x0F, 0xBE }, r, R12, RCX, 0);
+                break;
+            case Op::I32Load16U:
+            case Op::I64Load16U:
+                e.op_mem(false, {}, { 0x0F, 0xB7 }, r, R12, RCX, 0);
+                break;
+            case Op::I32Load16S:
+                e.op_mem(false, {}, { 0x0F, 0xBF }, r, R12, RCX, 0);
+                break;
+            case Op::I64Load16S:
+                e.op_mem(true, {}, { 0x0F, 0xBF }, r, R12, RCX, 0);
+                break;
+            default: // I64Load32S
+                e.op_mem(true, {}, { 0x63 }, r, R12, RCX, 0);
+                break;
+            }
+            set_gpr(h - 1, r);
+        }
+        next = pc + 4;
+        return true;
+    }
+    case Op::I32Store:
+    case Op::F32Store:
+    case Op::I64Store:
+    case Op::F64Store:
+    case Op::I32Store8:
+    case Op::I64Store8:
+    case Op::I32Store16:
+    case Op::I64Store16:
+    case Op::I64Store32: {
+        if (imm[0] != 0 || !memory0)
+            return false;
+        std::uint32_t const size = (op == Op::I32Store || op == Op::F32Store || op == Op::I64Store32) ? 4
+            : (op == Op::I64Store || op == Op::F64Store)                                            ? 8
+            : (op == Op::I32Store16 || op == Op::I64Store16)                                        ? 2
+                                                                                                    : 1;
+        // The value in a register first (an xmm one only for a float store).
+        bool const in_float = m_loc[h - 1].kind == Loc::Xmm && (op == Op::F32Store || op == Op::F64Store);
+        int value = 0;
+        if (in_float)
+            value = in_xmm(h - 1, op == Op::F32Store, h - 2);
+        else
+            value = in_gpr(h - 1, h - 2);
+        address(h - 2, imm[1] | (std::uint64_t { imm[2] } << 32), size);
+        if (in_float) {
+            e.op_mem(false, { static_cast<std::uint8_t>(size == 8 ? 0xF2 : 0xF3) }, { 0x0F, 0x11 }, value, R12, RCX, 0);
+        } else {
+            switch (size) {
+            case 1:
+                e.op_mem(false, {}, { 0x88 }, value, R12, RCX, 0, value >= 4); // REX for sil/dil
+                break;
+            case 2:
+                e.op_mem(false, { 0x66 }, { 0x89 }, value, R12, RCX, 0);
+                break;
+            case 4:
+                e.op_mem(false, {}, { 0x89 }, value, R12, RCX, 0);
+                break;
+            default:
+                e.op_mem(true, {}, { 0x89 }, value, R12, RCX, 0);
+                break;
+            }
+        }
+        forget(h - 1);
+        forget(h - 2);
+        h -= 2;
+        next = pc + 4;
+        return true;
+    }
+
+    // --- branches on a value: the rest written back, the condition tested ---
+    case Op::BrIfJump:
+    case Op::BrUnlessJump: {
+        Reg const c = in_gpr(h - 1, h - 1);
+        flush(h - 1);
+        poll_interrupt(imm[0], pc, h);
+        e.op_reg(false, {}, { 0x85 }, c, c);
+        forget(h - 1);
+        h -= 1;
+        branch(e.jcc(op == Op::BrIfJump ? NE : E), imm[0], h);
+        next = pc + 2;
+        return true;
+    }
+    default:
+        return false;
+    }
+    next = pc + 1;
+    return true;
+}
+
 bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends)
+{
+    if (cached(pc, h, next, ends))
+        return true;
+    flush(h);
+    return generic(pc, h, next, ends);
+}
+
+// An instruction on values in their slots.
+bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends)
 {
     Op const op = static_cast<Op>(w(pc));
     std::uint32_t const* imm = m_code.words.data() + pc + 1;
@@ -1494,6 +2285,8 @@ std::shared_ptr<Native> Compiler::run()
     e.b(0x41);
     e.b(0x57);              // push r15
     e.b(0x55);              // push rbp
+    e.b(0x56);              // push rsi (callee-saved on Windows; the cache uses it)
+    e.b(0x57);              // push rdi
 #if defined(_WIN32)
     e.op_reg(true, {}, { 0x8B }, RBX, RCX); // mov rbx, rcx
     e.op_reg(true, {}, { 0x8B }, R12, RDX);
@@ -1516,6 +2309,8 @@ std::shared_ptr<Native> Compiler::run()
     // trampoline began.
     std::size_t const epilogue = e.here();
     e.op_mem(true, {}, { 0x8B }, RSP, R14, -1, 40); // rsp = exit->saved_rsp
+    e.b(0x5F); // pop rdi
+    e.b(0x5E); // pop rsi
     e.b(0x5D); // pop rbp
     e.b(0x41);
     e.b(0x5F); // pop r15
@@ -1528,6 +2323,9 @@ std::shared_ptr<Native> Compiler::run()
     e.b(0x5B); // pop rbx
     e.b(0xC3); // ret
     std::vector<EntryPoint> entries(length);
+    m_loc.assign(m_code.max_slots + 8, Loc {});
+    reset_cache();
+    find_targets();
     std::uint32_t pc = 0;
     std::uint32_t h = m_code.local_slots;
     bool reachable = true;
@@ -1550,6 +2348,9 @@ std::shared_ptr<Native> Compiler::run()
                 continue;
             }
             reachable = true;
+            reset_cache();
+        } else if (m_target[pc]) {
+            flush(h); // a branch lands here with every value in its slot
         }
         if (given != Code::unknown_height && given != h)
             return disagree(pc, given, h);
@@ -1559,8 +2360,11 @@ std::shared_ptr<Native> Compiler::run()
         std::uint32_t next = pc + 1;
         bool ends = false;
         std::uint32_t const before = h;
+        bool const clean = cache_empty(h);
         if (instruction(pc, h, next, ends)) {
-            entries[pc] = { static_cast<std::uint32_t>(m_native_at.at(pc)), before };
+            // The interpreter may come in only where every value is in its slot.
+            if (clean)
+                entries[pc] = { static_cast<std::uint32_t>(m_native_at.at(pc)), before };
             ++compiled;
             if (ends)
                 reachable = false;
@@ -1592,6 +2396,8 @@ std::shared_ptr<Native> Compiler::run()
     }
     for (SlowExit const& s : m_slow) {
         e.link(s.at, e.here());
+        for (auto const& [slot, loc] : s.cached)
+            write_back(slot, loc);
         leave(s.pc, s.height);
     }
     // The entry for a call from compiled code: the caller has put this

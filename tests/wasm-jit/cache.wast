@@ -1,0 +1,90 @@
+;; The compiled tier's register cache: values held in registers, or as
+;; constants and copies of locals not yet made, between instructions.
+(module
+  (memory 1)
+  ;; A pending copy of a local's old value outlives a write to the local.
+  (func (export "stale-set") (param i32) (result i32)
+    (local.get 0)
+    (local.set 0 (i32.const 5))
+    (local.get 0)
+    (i32.add)) ;; old + 5
+  (func (export "stale-tee") (param i32) (result i32)
+    (local.get 0)
+    (local.tee 0 (i32.const 7))
+    (i32.sub)) ;; old - 7
+  (func (export "stale-f64") (param f64) (result f64)
+    (local.get 0)
+    (local.set 0 (f64.const 0.5))
+    (local.get 0)
+    (f64.sub)) ;; old - 0.5
+  (func (export "self-set") (param i32) (result i32)
+    (local.set 0 (local.get 0))
+    (local.get 0))
+  ;; More live integers than registers: the oldest go back to their slots.
+  (func (export "pressure") (param i32) (result i32)
+    (i32.add (i32.mul (local.get 0) (i32.const 3))
+    (i32.add (i32.mul (local.get 0) (i32.const 5))
+    (i32.add (i32.mul (local.get 0) (i32.const 7))
+    (i32.add (i32.mul (local.get 0) (i32.const 11))
+    (i32.add (i32.mul (local.get 0) (i32.const 13))
+    (i32.add (i32.mul (local.get 0) (i32.const 17))
+    (i32.add (i32.mul (local.get 0) (i32.const 19))
+    (i32.add (i32.mul (local.get 0) (i32.const 23))
+             (i32.mul (local.get 0) (i32.const 29)))))))))))
+  ;; More live doubles than xmm registers.
+  (func (export "fpressure") (param f64) (result f64)
+    (f64.add (f64.mul (local.get 0) (f64.const 1))
+    (f64.add (f64.mul (local.get 0) (f64.const 2))
+    (f64.add (f64.mul (local.get 0) (f64.const 4))
+    (f64.add (f64.mul (local.get 0) (f64.const 8))
+    (f64.add (f64.mul (local.get 0) (f64.const 16))
+    (f64.add (f64.mul (local.get 0) (f64.const 32))
+             (f64.mul (local.get 0) (f64.const 64)))))))))
+  ;; A byte store from the first registers the cache hands out (rsi, rdi).
+  (func (export "byte-store") (param i32 i32) (result i32)
+    (i32.store8 (i32.const 8) (i32.add (local.get 0) (i32.const 1)))
+    (i32.store8 (i32.const 9) (i32.add (local.get 1) (i32.const 1)))
+    (i32.load16_u (i32.const 8)))
+  ;; The same bits between register kinds.
+  (func (export "reinterpret") (param f32) (result i32)
+    (i32.store8 (i32.const 16) (i32.reinterpret_f32 (f32.add (local.get 0) (local.get 0))))
+    (i32.add (i32.load8_u (i32.const 16))
+             (i32.reinterpret_f32 (f32.mul (local.get 0) (f32.const 2)))))
+  (func (export "bits") (param i64) (result f64)
+    (f64.add (f64.reinterpret_i64 (i64.add (local.get 0) (i64.const 0))) (f64.const 1)))
+  ;; A constant too wide for an instruction's 32-bit immediate.
+  (func (export "wide") (param i64) (result i64)
+    (i64.xor (i64.add (local.get 0) (i64.const 0x123456789))
+             (i64.const 0xFEDCBA9876543210)))
+  ;; A trap with values held in registers below the failing load.
+  (func (export "trap-with-values") (param i32) (result i32)
+    (i32.add (i32.mul (local.get 0) (i32.const 3))
+             (i32.load (i32.add (local.get 0) (i32.const 65532)))))
+  ;; Values carried across a branch and a loop.
+  (func (export "carry") (param i32) (result i32)
+    (local $sum i32)
+    (block $done
+      (loop $next
+        (local.set $sum (i32.add (local.get $sum) (i32.mul (local.get 0) (local.get 0))))
+        (br_if $done (i32.eqz (local.tee 0 (i32.sub (local.get 0) (i32.const 1)))))
+        (br $next)))
+    (local.get $sum))
+  ;; Shifts by a register and by a constant, rotates, compares.
+  (func (export "shifts") (param i32 i32) (result i32)
+    (i32.add (i32.add (i32.shl (local.get 0) (local.get 1)) (i32.shr_u (local.get 0) (i32.const 3)))
+             (i32.add (i32.rotl (local.get 0) (local.get 1)) (i32.lt_s (local.get 0) (local.get 1)))))
+)
+(assert_return (invoke "stale-set" (i32.const 10)) (i32.const 15))
+(assert_return (invoke "stale-tee" (i32.const 10)) (i32.const 3))
+(assert_return (invoke "stale-f64" (f64.const 3)) (f64.const 2.5))
+(assert_return (invoke "self-set" (i32.const 42)) (i32.const 42))
+(assert_return (invoke "pressure" (i32.const 2)) (i32.const 254))
+(assert_return (invoke "fpressure" (f64.const 0.5)) (f64.const 63.5))
+(assert_return (invoke "byte-store" (i32.const 0x41) (i32.const 0x1FF)) (i32.const 0x0042))
+(assert_return (invoke "reinterpret" (f32.const 1)) (i32.const 0x40000000))
+(assert_return (invoke "bits" (i64.const 0x4000000000000000)) (f64.const 3))
+(assert_return (invoke "wide" (i64.const 1)) (i64.const 0xFEDCBA995511559A))
+(assert_trap (invoke "trap-with-values" (i32.const 1)) "out of bounds memory access")
+(assert_return (invoke "trap-with-values" (i32.const 0)) (i32.const 0))
+(assert_return (invoke "carry" (i32.const 4)) (i32.const 30))
+(assert_return (invoke "shifts" (i32.const 0x80000001) (i32.const 4)) (i32.const 0x10000029))
