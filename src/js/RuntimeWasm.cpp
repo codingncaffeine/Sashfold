@@ -83,22 +83,51 @@ public:
     wasm::Object* object;
 };
 
-// A wasm struct or array seen from JS: opaque, with a null prototype (the
-// GC proposal's JS API).
-class WasmGCObject final : public Object {
+// A wasm struct or array seen from JS (the GC proposal's JS API,
+// "Exported GC objects"): opaque — no properties, a null prototype that
+// cannot change, not extensible — and every attempt to change it, an
+// assignment in sloppy code included, a TypeError. It is routed as a proxy
+// is, so that its internal methods may throw; the proxy's target and
+// handler are an empty object no trap ever reads.
+class WasmGCObject final : public ProxyObject {
 public:
-    explicit WasmGCObject(wasm::Object* inner)
-        : Object(nullptr, Class::Host)
+    WasmGCObject(Object& empty, wasm::Object* inner)
+        : ProxyObject(&empty, &empty)
         , object(inner)
     {
-        prevent_extensions();
     }
+    std::optional<Object*> get_prototype_of(Interpreter&) override { return static_cast<Object*>(nullptr); }
+    std::optional<bool> set_prototype_of(Interpreter& in, Object* prototype) override
+    {
+        if (prototype == nullptr)
+            return true;
+        return refuse(in);
+    }
+    std::optional<bool> is_extensible(Interpreter&) override { return false; }
+    std::optional<bool> prevent_extensions(Interpreter& in) override { return refuse(in); }
+    std::optional<std::optional<PropertyDescriptor>> get_own_property(Interpreter&, PropertyKey const&) override
+    {
+        return std::optional<PropertyDescriptor> {};
+    }
+    std::optional<bool> define_own_property(Interpreter& in, PropertyKey const&, PropertyDescriptor const&) override { return refuse(in); }
+    std::optional<bool> has_property(Interpreter&, PropertyKey const&) override { return false; }
+    std::optional<bool> delete_property(Interpreter& in, PropertyKey const&) override { return refuse(in); }
+    std::optional<std::vector<PropertyKey>> own_keys(Interpreter&) override { return std::vector<PropertyKey> {}; }
+    std::optional<Value> get(Interpreter&, PropertyKey const&, Value const&) override { return Value::undefined(); }
+    std::optional<bool> set(Interpreter& in, PropertyKey const&, Value const&, Value const&) override { return refuse(in); }
     void trace(Tracer& t) override
     {
-        Object::trace(t);
+        ProxyObject::trace(t);
         t.visit(object);
     }
     wasm::Object* object;
+
+private:
+    static std::optional<bool> refuse(Interpreter& in)
+    {
+        in.throw_type_error("a WebAssembly struct or array cannot be changed from JavaScript");
+        return std::nullopt;
+    }
 };
 
 // An Exported Function (§ "Exported Functions"): a built-in function whose
@@ -228,8 +257,18 @@ Value wrap_function(Interpreter& in, wasm::FunctionInstance* f)
 
 Value wrap_gc(Interpreter& in, wasm::Object* o)
 {
-    if (o->js_wrapper == nullptr)
-        o->js_wrapper = in.heap().allocate<WasmGCObject>(o);
+    if (o->js_wrapper == nullptr) {
+        Heap::NoCollect const guard(in.heap());
+        Object* empty = in.heap().allocate<Object>(nullptr);
+        empty->prevent_extensions();
+        // GCC guesses `empty` may be a ProxyObject when the proxy's
+        // constructor asks it is_callable() (speculative devirtualization)
+        // and warns of a read past its end; it is a plain Object.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+        o->js_wrapper = in.heap().allocate<WasmGCObject>(*empty, o);
+#pragma GCC diagnostic pop
+    }
     return Value::object(static_cast<Object*>(o->js_wrapper));
 }
 
