@@ -1053,10 +1053,12 @@ struct Browser::Impl {
     // many of the window's wheel steps it has taken.
     std::shared_ptr<ScrollPicture const> painted_scroll;
     std::uint64_t wheels_applied = 0;
-    // When it was last painted whole, at which layout and width.
+    // When it was last painted whole, at which layout and width, and where
+    // the page stood then (the picture's own scroll_y follows the page).
     std::uint64_t painted_scroll_layouts = 0;
     int painted_scroll_width = 0;
     double painted_scroll_at = 0;
+    int painted_scroll_around = 0;
     // The window: the wheel steps it sent the page in front, by number,
     // with how far each moves the page, until the page's picture says it
     // took them; the picture to scroll, taken with the page's picture.
@@ -17166,7 +17168,7 @@ struct Browser::Impl {
                 painted_scroll.reset();
             bool const scrolls_apart = engine_self != nullptr && active_tab() == tab && fixed_kind != paint::FixedApart::Tangled
                 && (!painted_scroll || painted_scroll_layouts != profile.relayouts || painted_scroll_width != c.content.width
-                    || std::abs(tab->scroll_y - painted_scroll->scroll_y) > c.content.height || now_ms - painted_scroll_at >= 1000);
+                    || std::abs(tab->scroll_y - painted_scroll_around) > c.content.height || now_ms - painted_scroll_at >= 1000);
             // Two screens above and four below, as an engine keeps
             // thousands of px around the view ready: painting the taller
             // picture costs little more than the view alone (the walk of
@@ -17370,6 +17372,7 @@ struct Browser::Impl {
                 painted_scroll_layouts = profile.relayouts;
                 painted_scroll_width = c.content.width;
                 painted_scroll_at = now_ms;
+                painted_scroll_around = tab->scroll_y;
             } else if (engine_self != nullptr && active_tab() == tab && painted_scroll && fixed_kind != paint::FixedApart::Tangled) {
                 auto kept = std::make_shared<ScrollPicture>(*painted_scroll);
                 kept->scroll_y = tab->scroll_y;
