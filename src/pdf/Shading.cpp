@@ -523,10 +523,15 @@ void paint_shading(canvas::Surface& layer, Shading const& shading, canvas::Trans
         double const area2 = (d[1].x - d[0].x) * (d[2].y - d[0].y) - (d[2].x - d[0].x) * (d[1].y - d[0].y);
         if (std::abs(area2) < 1e-9)
             continue;
-        int const left = std::max(x0, static_cast<int>(std::floor(std::min({ d[0].x, d[1].x, d[2].x }))));
-        int const right = std::min(x1, static_cast<int>(std::ceil(std::max({ d[0].x, d[1].x, d[2].x }))) + 1);
-        int const top = std::max(y0, static_cast<int>(std::floor(std::min({ d[0].y, d[1].y, d[2].y }))));
-        int const bottom = std::min(y1, static_cast<int>(std::ceil(std::max({ d[0].y, d[1].y, d[2].y }))) + 1);
+        if (!std::isfinite(area2))
+            continue; // a corner far out of range, or not a number
+        // The box clamped to the area while still a double: a corner may be
+        // far beyond what an int holds.
+        auto clamp = [](double v, int lo, int hi) { return static_cast<int>(std::clamp(v, static_cast<double>(lo), static_cast<double>(hi))); };
+        int const left = clamp(std::floor(std::min({ d[0].x, d[1].x, d[2].x })), x0, x1);
+        int const right = clamp(std::ceil(std::max({ d[0].x, d[1].x, d[2].x })) + 1, x0, x1);
+        int const top = clamp(std::floor(std::min({ d[0].y, d[1].y, d[2].y })), y0, y1);
+        int const bottom = clamp(std::ceil(std::max({ d[0].y, d[1].y, d[2].y })) + 1, y0, y1);
         for (int y = top; y < bottom; ++y) {
             for (int x = left; x < right; ++x) {
                 double const px = x + 0.5;
