@@ -93,6 +93,8 @@ char const* trap_message(Trap trap)
         return "atomics wait cannot be called in this context";
     case Trap::Interrupted:
         return "interrupted";
+    case Trap::SuspendError:
+        return "trying to suspend without WebAssembly.promising, or across a JavaScript frame";
     case Trap::OutOfMemory:
         return "out of memory";
     case Trap::Host:
@@ -613,6 +615,8 @@ void Machine::trace_roots(js::Tracer& t)
 {
     t.visit(m_exception);
     t.visit(js_tag);
+    t.visit(m_suspend_on);
+    t.visit(m_continuation);
     for (Frame const& f : m_frames) {
         t.visit(f.instance);
         StackMap const* map = f.code->map_at(f.pc);
@@ -647,7 +651,7 @@ bool Machine::call_host(FunctionInstance& function, std::uint64_t* args)
     return ok;
 }
 
-Machine::Outcome Machine::call(FunctionInstance& function, std::span<std::uint64_t const> args, std::span<std::uint64_t> results)
+Machine::Outcome Machine::call(FunctionInstance& function, std::span<std::uint64_t const> args, std::span<std::uint64_t> results, bool promising)
 {
     clear_failure();
     if (m_stack == nullptr || m_frames.data == nullptr) {
@@ -663,15 +667,23 @@ Machine::Outcome Machine::call(FunctionInstance& function, std::span<std::uint64
     std::copy(args.begin(), args.end(), base);
     Outcome outcome = Outcome::Ok;
     if (function.is_host()) {
-        if (!call_host(function, base))
+        if (!call_host(function, base)) {
             outcome = m_exception != nullptr ? Outcome::Exception : Outcome::Trap;
+        } else if (m_suspend_on != nullptr) {
+            // Called straight from JavaScript: no wasm computation to suspend.
+            m_suspend_on = nullptr;
+            m_trap = Trap::SuspendError;
+            outcome = Outcome::Trap;
+        }
     } else {
         std::size_t const depth = m_frames.size();
         if (!enter(function, base)) {
             outcome = Outcome::Trap;
         } else {
             m_sp = base + m_frames.back().code->max_slots;
+            m_activations.push_back({ depth, base, promising });
             outcome = run(depth);
+            m_activations.pop_back();
         }
         m_frames.resize(depth);
     }
@@ -679,6 +691,81 @@ Machine::Outcome Machine::call(FunctionInstance& function, std::span<std::uint64
     if (outcome == Outcome::Ok)
         std::copy(base, base + results.size(), results.begin());
     return outcome;
+}
+
+void Machine::suspend(std::size_t entry_depth, std::uint64_t* args, FunctionInstance* callee)
+{
+    // Allocating may collect: the frames are still the machine's, the
+    // promise its root (m_suspend_on), until the continuation holds them.
+    auto* k = m_heap.allocate<Continuation>();
+    std::uint64_t* const base = m_activations.back().base;
+    for (std::size_t i = entry_depth; i < m_frames.size(); ++i) {
+        Frame const& f = m_frames.data[i];
+        k->frames.push_back({ f.code, f.instance, static_cast<std::uint32_t>(f.fp - base), f.pc });
+    }
+    k->stack.assign(base, args);
+    k->args = static_cast<std::uint32_t>(args - base);
+    k->callee = callee;
+    k->awaited = m_suspend_on;
+    m_suspend_on = nullptr;
+    m_continuation = k;
+}
+
+Machine::Outcome Machine::resume(Continuation& k, std::span<std::uint64_t const> values, ExceptionInstance* exception, std::span<std::uint64_t> results)
+{
+    clear_failure();
+    if (k.resumed || k.frames.empty()) {
+        m_trap = Trap::SuspendError;
+        return Outcome::Trap;
+    }
+    k.resumed = true;
+    std::uint64_t* const base = m_sp;
+    Continuation::SavedFrame const& inner = k.frames.back();
+    if (m_frames.size() + k.frames.size() >= max_frames || base + inner.fp + inner.code->max_slots + 16 > m_stack_end) {
+        m_trap = Trap::StackExhausted;
+        return Outcome::Trap;
+    }
+    std::copy(k.stack.begin(), k.stack.end(), base);
+    std::size_t const depth = m_frames.size();
+    for (Continuation::SavedFrame const& f : k.frames)
+        m_frames.push_back({ f.code, f.instance, base + f.fp, f.pc });
+    std::uint64_t* const args = base + k.args;
+    if (exception == nullptr) {
+        std::copy(values.begin(), values.end(), args);
+        m_resume = Resume::Return;
+        m_resume_sp = args + values.size();
+    } else {
+        m_exception = exception;
+        m_resume = Resume::Throw;
+        m_resume_sp = args;
+    }
+    m_sp = base + inner.fp + inner.code->max_slots;
+    m_activations.push_back({ depth, base, true });
+    Outcome const outcome = run(depth);
+    m_activations.pop_back();
+    m_resume = Resume::None;
+    m_frames.resize(depth);
+    m_sp = base;
+    if (outcome == Outcome::Ok)
+        std::copy(base, base + results.size(), results.begin());
+    return outcome;
+}
+
+void Continuation::trace(js::Tracer& t)
+{
+    t.visit(js_wrapper);
+    t.visit(callee);
+    t.visit(awaited);
+    for (SavedFrame const& f : frames) {
+        t.visit(f.instance);
+        StackMap const* map = f.code->map_at(f.pc);
+        if (map == nullptr)
+            continue;
+        for (std::uint32_t slot = 0; slot < map->count; ++slot) {
+            if ((f.code->map_bits[map->bits + slot / 64] >> (slot % 64)) & 1 && f.fp + slot < stack.size())
+                trace_ref(t, stack[f.fp + slot]);
+        }
+    }
 }
 
 Machine::Outcome Machine::evaluate(Instance& instance, ConstExpr const& expr, std::uint64_t out[2])
@@ -792,6 +879,12 @@ bool Machine::unwind(std::size_t entry_depth, std::uint32_t const*& pc, std::uin
 
 Machine::Outcome Machine::run(std::size_t entry_depth)
 {
+    struct RunDepth {
+        std::size_t& depth;
+        std::size_t const outer;
+        ~RunDepth() { depth = outer; }
+    } const run_depth { m_run_depth, m_run_depth };
+    m_run_depth = entry_depth;
     Code const* code = nullptr;
     Instance* inst = nullptr;
     std::uint64_t* fp = nullptr;
@@ -955,8 +1048,24 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
     // The instruction compiled code last handed over: once the interpreter
     // has moved past it, compiled code is tried again.
     std::uint32_t const* reenter_after = nullptr;
-    if (pc == base)
+    if (m_resume != Resume::None) {
+        // resume(): the innermost frame stands at the call that suspended.
+        Resume const how = m_resume;
+        m_resume = Resume::None;
+        std::uint32_t const at = m_frames.back().pc;
+        sp = m_resume_sp;
+        if (how == Resume::Return) {
+            pc = base + at + call_length(static_cast<Op>(base[at]));
+        } else {
+            pc = base + at;
+            if (!unwind(entry_depth, pc, sp))
+                return Outcome::Exception;
+            load_frame();
+        }
         RUN_NATIVE();
+    } else if (pc == base) {
+        RUN_NATIVE();
+    }
     for (;;) {
         if (reenter_after != nullptr) [[unlikely]] {
             if (pc != reenter_after) {
@@ -2290,6 +2399,17 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
                     goto thrown;
                 trap = m_trap;
                 goto trapped;
+            }
+            if (m_suspend_on != nullptr) {
+                // Only the innermost activation, and a promising one, may
+                // be suspended: anything else has JavaScript frames in between.
+                if (m_activations.empty() || !m_activations.back().promising || m_activations.back().depth != entry_depth) {
+                    m_suspend_on = nullptr;
+                    trap = Trap::SuspendError;
+                    goto trapped;
+                }
+                suspend(entry_depth, args, callee);
+                return Outcome::Suspend;
             }
             sp = args + t.result_slots;
             pc = op_pc + call_length(static_cast<Op>(*op_pc));

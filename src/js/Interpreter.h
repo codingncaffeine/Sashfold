@@ -161,8 +161,8 @@ struct Intrinsics {
     // The WebAssembly namespace (RuntimeWasm.cpp): its interfaces'
     // prototypes and constructors by their order there, and WebAssembly.JSTag.
     Object* webassembly = nullptr;
-    Object* wasm_prototypes[10] = {};
-    Function* wasm_constructors[10] = {};
+    Object* wasm_prototypes[12] = {};
+    Function* wasm_constructors[12] = {};
     Object* wasm_js_tag = nullptr;
 };
 

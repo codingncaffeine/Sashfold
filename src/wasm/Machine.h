@@ -46,6 +46,7 @@ enum class Trap : std::uint8_t {
     ExpectedSharedMemory,
     CannotBlock,
     Interrupted,
+    SuspendError, // JSPI: a suspension with no promising activation, or a JS frame, in the way
     OutOfMemory,
     Host, // a host function's failure that is not an exception (its message is the machine's)
 };
@@ -73,12 +74,35 @@ public:
     void clear_interrupt() { m_interrupt.store(false, std::memory_order_relaxed); }
     std::atomic<bool> const* interrupt_flag() const { return &m_interrupt; }
 
-    enum class Outcome : std::uint8_t { Ok, Trap, Exception };
+    // Suspend: a promising call's computation waits on a promise
+    // (take_continuation()); resume() carries it on.
+    enum class Outcome : std::uint8_t { Ok, Trap, Exception, Suspend };
 
     // Invokes a function (§4.5.5): `args` and `results` as slots (a v128
     // takes two). On Trap, trap() says which; on Exception, exception()
     // holds it (a wasm exception, or a JS one carried in one).
-    Outcome call(FunctionInstance& function, std::span<std::uint64_t const> args, std::span<std::uint64_t> results);
+    Outcome call(FunctionInstance& function, std::span<std::uint64_t const> args, std::span<std::uint64_t> results, bool promising = false);
+
+    // JS Promise Integration. A host function asks, before it returns, that
+    // the promising activation it was called from be suspended until
+    // `promise` settles; the call that made the activation then answers
+    // Suspend and take_continuation() hands over what was suspended.
+    void request_suspend(js::Cell* promise) { m_suspend_on = promise; }
+    // Whether the host function being called may ask that: the innermost
+    // activation is promising and no JavaScript frame stands between.
+    bool can_suspend() const
+    {
+        return !m_activations.empty() && m_activations.back().promising && m_activations.back().depth == m_run_depth;
+    }
+    Continuation* take_continuation()
+    {
+        Continuation* k = m_continuation;
+        m_continuation = nullptr;
+        return k;
+    }
+    // Carries a suspended computation on: the awaited import returns
+    // `values` (its result slots), or throws `exception`. Answers as call() does.
+    Outcome resume(Continuation&, std::span<std::uint64_t const> values, ExceptionInstance* exception, std::span<std::uint64_t> results);
 
     // Evaluates a constant expression for an instance under construction.
     Outcome evaluate(Instance& instance, ConstExpr const& expr, std::uint64_t out[2]);
@@ -161,6 +185,22 @@ private:
     Trap m_trap = Trap::None;
     std::string m_trap_detail;
     ExceptionInstance* m_exception = nullptr;
+    // A run of frames one call() or resume() began, innermost last.
+    struct Activation {
+        std::size_t depth = 0;
+        std::uint64_t* base = nullptr;
+        bool promising = false;
+    };
+    std::vector<Activation> m_activations;
+    js::Cell* m_suspend_on = nullptr;
+    std::size_t m_run_depth = static_cast<std::size_t>(-1); // the innermost run()'s entry depth
+    Continuation* m_continuation = nullptr;
+    // How run() starts when resume() calls it.
+    enum class Resume : std::uint8_t { None, Return, Throw };
+    Resume m_resume = Resume::None;
+    std::uint64_t* m_resume_sp = nullptr;
+    // A promising activation's frames, saved at an import that asked to suspend.
+    void suspend(std::size_t entry_depth, std::uint64_t* args, FunctionInstance* callee);
     std::atomic<bool> m_interrupt { false };
     // The top of the stack when control left the loop for a host call or a
     // nested activation: a nested call's arguments go above it.

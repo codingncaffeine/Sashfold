@@ -31,6 +31,8 @@ enum WasmKind : std::size_t {
     CompileErrorKind,
     LinkErrorKind,
     RuntimeErrorKind,
+    SuspendErrorKind,
+    SuspendingKind,
 };
 
 constexpr std::uint8_t idl_method = Writable | Enumerable | Configurable;
@@ -146,6 +148,39 @@ public:
         t.visit(function);
     }
     wasm::FunctionInstance* function;
+};
+
+// WebAssembly.Suspending: a JS function that, imported, suspends the
+// promising wasm computation calling it until its result settles.
+class WasmSuspendingObject final : public Object {
+public:
+    WasmSuspendingObject(Object* prototype, Value target_function)
+        : Object(prototype, Class::Host)
+        , target(target_function)
+    {
+    }
+    void trace(Tracer& t) override
+    {
+        Object::trace(t);
+        t.visit(target);
+    }
+    Value target;
+};
+
+// A suspended computation held by the JS objects that will resume it.
+class WasmContinuationHolder final : public Object {
+public:
+    explicit WasmContinuationHolder(wasm::Continuation* k)
+        : Object(nullptr, Class::Host)
+        , continuation(k)
+    {
+    }
+    void trace(Tracer& t) override
+    {
+        Object::trace(t);
+        t.visit(continuation);
+    }
+    wasm::Continuation* continuation;
 };
 
 WasmWrapper* as_wrapper(Value const& v, WasmKind kind)
@@ -870,19 +905,24 @@ std::nullopt_t throw_from_machine(Interpreter& in, wasm::Machine& m, wasm::Machi
         return in.throw_range_error("Maximum call stack size exceeded");
     if (trap == wasm::Trap::Host && !detail.empty())
         return in.throw_type_error(detail);
+    if (trap == wasm::Trap::SuspendError)
+        return throw_wasm_error(in, SuspendErrorKind, wasm::trap_message(trap));
     return throw_wasm_error(in, RuntimeErrorKind, wasm::trap_message(trap));
 }
 
-std::optional<Value> WasmExportedFunction::call(Interpreter& in, Value const&, Args arguments)
+// Calls a wasm function with JS arguments (ToWebAssemblyValue each);
+// nothing when a conversion threw. `results` is sized for its results.
+std::optional<wasm::Machine::Outcome> invoke(Interpreter& in, wasm::FunctionInstance& function, Args arguments, std::vector<std::uint64_t>& results,
+    bool promising)
 {
-    wasm::TypeDef const& type = wasm::TypeRegistry::the().get(function->type_id());
+    wasm::TypeDef const& type = wasm::TypeRegistry::the().get(function.type_id());
     for (wasm::ValType const& t : type.params) {
         if (has_v128_or_exn(t))
-            return in.throw_type_error("the function takes a type JavaScript cannot give");
+            return in.throw_type_error("the function takes a type JavaScript cannot give"), std::nullopt;
     }
     for (wasm::ValType const& t : type.results) {
         if (has_v128_or_exn(t))
-            return in.throw_type_error("the function returns a type JavaScript cannot take");
+            return in.throw_type_error("the function returns a type JavaScript cannot take"), std::nullopt;
     }
     Interpreter::Roots const roots(in);
     for (Value const& a : arguments)
@@ -899,8 +939,7 @@ std::optional<Value> WasmExportedFunction::call(Interpreter& in, Value const&, A
         slot += type.params[i].slots();
     }
     wasm::Machine& m = machine_of(in);
-    std::vector<std::uint64_t> results(std::max<std::size_t>(type.result_slots, 1), 0);
-    wasm::Machine::Outcome outcome;
+    results.assign(std::max<std::size_t>(type.result_slots, 1), 0);
     {
         Heap::NoCollect const guard(in.heap());
         slot = 0;
@@ -910,23 +949,22 @@ std::optional<Value> WasmExportedFunction::call(Interpreter& in, Value const&, A
                 return std::nullopt;
             slot += type.params[i].slots();
         }
-        // The arguments are on the machine's stack once the call begins; a
-        // collection inside it sees them there.
-        outcome = wasm::Machine::Outcome::Ok;
-        (void)outcome;
     }
     // The boxes made above are reachable only from `args` until the call
     // copies them: a collection between here and there would lose them, so
     // the call is made before anything else allocates.
     m.can_block = in.can_block;
-    outcome = m.call(*function, args, std::span(results).first(type.result_slots));
-    if (outcome != wasm::Machine::Outcome::Ok)
-        return throw_from_machine(in, m, outcome);
+    return m.call(function, args, std::span(results).first(type.result_slots), promising);
+}
+
+// A function's results (in slots) as the JS value a call answers.
+std::optional<Value> results_to_js(Interpreter& in, wasm::TypeDef const& type, std::vector<std::uint64_t> const& results)
+{
     Heap::NoCollect const guard(in.heap());
     if (type.results.empty())
         return Value::undefined();
     std::vector<Value> values;
-    slot = 0;
+    std::size_t slot = 0;
     for (wasm::ValType const& t : type.results) {
         std::optional<Value> v = to_js(in, &results[slot], t);
         if (!v)
@@ -937,6 +975,17 @@ std::optional<Value> WasmExportedFunction::call(Interpreter& in, Value const&, A
     if (values.size() == 1)
         return values[0];
     return Value::object(in.new_array(values));
+}
+
+std::optional<Value> WasmExportedFunction::call(Interpreter& in, Value const&, Args arguments)
+{
+    std::vector<std::uint64_t> results;
+    std::optional<wasm::Machine::Outcome> outcome = invoke(in, *function, arguments, results, false);
+    if (!outcome)
+        return std::nullopt;
+    if (*outcome != wasm::Machine::Outcome::Ok)
+        return throw_from_machine(in, machine_of(in), *outcome);
+    return results_to_js(in, wasm::TypeRegistry::the().get(function->type_id()), results);
 }
 
 // A JS exception crossing into wasm (the JS API 3.0): a WebAssembly.Exception
@@ -957,6 +1006,100 @@ void throw_into_wasm(Interpreter& in, wasm::Machine& m)
     auto* e = in.heap().allocate<wasm::ExceptionInstance>(tag, std::move(payload));
     e->js_value = thrown;
     m.set_exception(e);
+}
+
+// A JS value as a function's results, into `slots` (one result, or an
+// iterable of them); false with the JS exception pending.
+bool js_to_results(Interpreter& in, wasm::TypeDef const& type, Value const& result, std::uint64_t* slots)
+{
+    Interpreter::Roots const roots(in);
+    in.root(result);
+    if (type.results.empty())
+        return true;
+    std::vector<Value> values;
+    if (type.results.size() == 1) {
+        values.push_back(result);
+    } else {
+        std::optional<std::vector<Value>> list = in.iterable_to_list(result);
+        if (!list)
+            return false;
+        if (list->size() != type.results.size()) {
+            in.throw_type_error("the function returned the wrong number of values");
+            return false;
+        }
+        values = std::move(*list);
+        for (Value const& v : values)
+            in.root(v);
+    }
+    // Numbers (may run script) into a side buffer, then references.
+    std::vector<std::uint64_t> out(type.result_slots, 0);
+    std::size_t slot = 0;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (!type.results[i].is_ref() && !to_wasm(in, values[i], type.results[i], &out[slot]))
+            return false;
+        slot += type.results[i].slots();
+    }
+    Heap::NoCollect const guard(in.heap());
+    slot = 0;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (type.results[i].is_ref() && !to_wasm(in, values[i], type.results[i], &out[slot]))
+            return false;
+        slot += type.results[i].slots();
+    }
+    std::copy(out.begin(), out.end(), slots);
+    return true;
+}
+
+// Calls `callee` with a host function's arguments (slots) as JS values;
+// on failure the exception is the machine's already.
+std::optional<Value> call_with_slots(Interpreter& in, wasm::Machine& m, wasm::TypeDef const& type, Value const& callee, std::uint64_t const* slots)
+{
+    Interpreter::Roots const roots(in);
+    in.root(callee);
+    std::vector<Value> args;
+    std::size_t slot = 0;
+    for (wasm::ValType const& t : type.params) {
+        std::optional<Value> v = to_js(in, slots + slot, t);
+        if (!v) {
+            throw_into_wasm(in, m);
+            return std::nullopt;
+        }
+        args.push_back(*v);
+        in.root(args.back());
+        slot += t.slots();
+    }
+    std::optional<Value> result = in.call(callee, Value::undefined(), args);
+    if (!result)
+        throw_into_wasm(in, m);
+    return result;
+}
+
+// An import made of a WebAssembly.Suspending (JSPI): its function's result,
+// through Promise.resolve, is the promise the promising activation calling
+// it waits on.
+bool call_suspending(wasm::Machine& m, wasm::FunctionInstance& f, std::uint64_t* slots)
+{
+    Interpreter& in = *static_cast<Interpreter*>(m.embedder);
+    wasm::TypeDef const& type = wasm::TypeRegistry::the().get(f.type_id());
+    auto* suspending = static_cast<WasmSuspendingObject*>(static_cast<Object*>(f.host_data()));
+    Interpreter::Roots const roots(in);
+    if (!m.can_suspend()) {
+        // Thrown into wasm, where a JSTag handler may catch it.
+        throw_wasm_error(in, SuspendErrorKind, "trying to suspend without WebAssembly.promising, or across a JavaScript frame");
+        throw_into_wasm(in, m);
+        return false;
+    }
+    std::optional<Value> result = call_with_slots(in, m, type, suspending->target, slots);
+    if (!result)
+        return false;
+    in.root(*result);
+    std::optional<Value> promise = promise_resolve(in, Value::object(in.intrinsics().promise_constructor), *result);
+    if (!promise) {
+        throw_into_wasm(in, m);
+        return false;
+    }
+    m.request_suspend(promise->as_object());
+    return true;
 }
 
 // A host function made of a JS callable (§ "create a host function").
@@ -985,46 +1128,10 @@ bool call_js(wasm::Machine& m, wasm::FunctionInstance& f, std::uint64_t* slots)
         return false;
     }
     in.root(*result);
-    if (type.results.empty())
-        return true;
-    std::vector<Value> values;
-    if (type.results.size() == 1) {
-        values.push_back(*result);
-    } else {
-        std::optional<std::vector<Value>> list = in.iterable_to_list(*result);
-        if (!list) {
-            throw_into_wasm(in, m);
-            return false;
-        }
-        if (list->size() != type.results.size()) {
-            in.throw_type_error("the function returned the wrong number of values");
-            throw_into_wasm(in, m);
-            return false;
-        }
-        values = std::move(*list);
-        for (Value const& v : values)
-            in.root(v);
+    if (!js_to_results(in, type, *result, slots)) {
+        throw_into_wasm(in, m);
+        return false;
     }
-    // Numbers (may run script) into a side buffer, then references.
-    std::vector<std::uint64_t> out(type.result_slots, 0);
-    slot = 0;
-    for (std::size_t i = 0; i < values.size(); ++i) {
-        if (!type.results[i].is_ref() && !to_wasm(in, values[i], type.results[i], &out[slot])) {
-            throw_into_wasm(in, m);
-            return false;
-        }
-        slot += type.results[i].slots();
-    }
-    Heap::NoCollect const guard(in.heap());
-    slot = 0;
-    for (std::size_t i = 0; i < values.size(); ++i) {
-        if (type.results[i].is_ref() && !to_wasm(in, values[i], type.results[i], &out[slot])) {
-            throw_into_wasm(in, m);
-            return false;
-        }
-        slot += type.results[i].slots();
-    }
-    std::copy(out.begin(), out.end(), slots);
     return true;
 }
 
@@ -1080,6 +1187,12 @@ std::optional<std::vector<wasm::ExternValue>> read_imports(Interpreter& in, wasm
         case wasm::ExternKind::Func:
             if (auto* fn = v->is_object() ? dynamic_cast<WasmExportedFunction*>(v->as_object()) : nullptr) {
                 ev.object = fn->function;
+            } else if (auto* suspending = v->is_object() ? dynamic_cast<WasmSuspendingObject*>(v->as_object()) : nullptr) {
+                Heap::NoCollect const guard(in.heap());
+                auto* host = wasm::make_host_function(in.heap(), im.type_id, call_suspending, suspending);
+                keep.push_back(Value::object(wrap_function(in, host).as_object()));
+                in.root(keep.back());
+                ev.object = host;
             } else if (Interpreter::is_callable(*v)) {
                 Heap::NoCollect const guard(in.heap());
                 auto* host = wasm::make_host_function(in.heap(), im.type_id, call_js, v->as_object());
@@ -1281,6 +1394,102 @@ Value settled_promise(Interpreter& in, std::optional<Value> const& value)
     return cap->promise;
 }
 
+// --- JS Promise Integration --------------------------------------------------
+
+void resume_promising(Interpreter& in, ClosureFunction& self, Value const& value, bool rejected);
+
+// Settles a promising call's promise from its outcome; when the computation
+// suspended, waits on what it awaits and resumes it then.
+void settle_promising(Interpreter& in, wasm::FunctionInstance& function, wasm::Machine::Outcome outcome, std::vector<std::uint64_t> const& results,
+    Value const& resolve, Value const& reject)
+{
+    Interpreter::Roots const roots(in);
+    in.root(resolve);
+    in.root(reject);
+    wasm::Machine& m = machine_of(in);
+    auto fail = [&] {
+        Value const error = in.take_exception();
+        in.root(error);
+        in.call(reject, Value::undefined(), std::span(&error, 1));
+    };
+    wasm::TypeDef const& type = wasm::TypeRegistry::the().get(function.type_id());
+    switch (outcome) {
+    case wasm::Machine::Outcome::Ok: {
+        std::optional<Value> v = results_to_js(in, type, results);
+        if (!v) {
+            fail();
+            return;
+        }
+        in.root(*v);
+        in.call(resolve, Value::undefined(), std::span(&*v, 1));
+        return;
+    }
+    case wasm::Machine::Outcome::Trap:
+    case wasm::Machine::Outcome::Exception:
+        throw_from_machine(in, m, outcome);
+        fail();
+        return;
+    case wasm::Machine::Outcome::Suspend:
+        break;
+    }
+    // The holder is made first: the continuation is the machine's root until taken.
+    auto* holder = in.heap().allocate<WasmContinuationHolder>(nullptr);
+    Value const held = Value::object(holder);
+    in.root(held);
+    holder->continuation = m.take_continuation();
+    Value const fn = wrap_function(in, &function);
+    in.root(fn);
+    auto make = [&](bool rejected) {
+        ClosureFunction* c = in.new_closure("", 1, { held, fn, resolve, reject }, rejected
+                ? [](Interpreter& in2, ClosureFunction& self, Value const&, Args got) -> std::optional<Value> {
+                      resume_promising(in2, self, argument(got, 0), true);
+                      return Value::undefined();
+                  }
+                : [](Interpreter& in2, ClosureFunction& self, Value const&, Args got) -> std::optional<Value> {
+                      resume_promising(in2, self, argument(got, 0), false);
+                      return Value::undefined();
+                  });
+        in.root(Value::object(c));
+        return Value::object(c);
+    };
+    Value const on_fulfilled = make(false);
+    Value const on_rejected = make(true);
+    auto* awaited = static_cast<PromiseObject*>(static_cast<Object*>(holder->continuation->awaited));
+    perform_then(in, *awaited, on_fulfilled, on_rejected, std::nullopt);
+}
+
+// The awaited promise settled: the import returns its value (converted to
+// its results) or throws its reason, and the computation goes on.
+void resume_promising(Interpreter& in, ClosureFunction& self, Value const& value, bool rejected)
+{
+    Interpreter::Roots const roots(in);
+    in.root(value);
+    auto* holder = static_cast<WasmContinuationHolder*>(self.slot(0).as_object());
+    auto* exported = static_cast<WasmExportedFunction*>(self.slot(1).as_object());
+    Value const resolve = self.slot(2);
+    Value const reject = self.slot(3);
+    wasm::Continuation* k = holder->continuation;
+    wasm::Machine& m = machine_of(in);
+    wasm::TypeDef const& awaited = wasm::TypeRegistry::the().get(k->callee->type_id());
+    std::vector<std::uint64_t> values(awaited.result_slots, 0);
+    bool throws = rejected;
+    if (rejected)
+        in.throw_value(value);
+    else if (!js_to_results(in, awaited, value, values.data()))
+        throws = true;
+    wasm::ExceptionInstance* exception = nullptr;
+    if (throws) {
+        throw_into_wasm(in, m);
+        exception = m.exception();
+        m.clear_failure();
+    }
+    wasm::TypeDef const& type = wasm::TypeRegistry::the().get(exported->function->type_id());
+    std::vector<std::uint64_t> results(std::max<std::size_t>(type.result_slots, 1), 0);
+    m.can_block = in.can_block;
+    wasm::Machine::Outcome const outcome = m.resume(*k, values, exception, std::span(results).first(type.result_slots));
+    settle_promising(in, *exported->function, outcome, results, resolve, reject);
+}
+
 // --- Memory -----------------------------------------------------------------
 
 Value refresh_buffer(Interpreter& in, wasm::MemoryInstance& memory)
@@ -1411,7 +1620,8 @@ void install_errors(Interpreter& in, Object& ns)
         WasmKind kind;
         std::string_view name;
     };
-    constexpr Spec specs[] = { { CompileErrorKind, "CompileError" }, { LinkErrorKind, "LinkError" }, { RuntimeErrorKind, "RuntimeError" } };
+    constexpr Spec specs[] = { { CompileErrorKind, "CompileError" }, { LinkErrorKind, "LinkError" }, { RuntimeErrorKind, "RuntimeError" },
+        { SuspendErrorKind, "SuspendError" } };
     for (Spec const& spec : specs) {
         WasmKind const kind = spec.kind;
         auto construct = [kind](Interpreter& interp, Args args, Object* new_target) -> std::optional<Value> {
@@ -2217,6 +2427,45 @@ void build_webassembly(Interpreter& in, Object* ns)
     }, idl_method);
     define_method(in, *ns, "instantiate", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         return instantiate_promise(interp, argument(args, 0), argument(args, 1), argument(args, 2));
+    }, idl_method);
+
+    // --- JS Promise Integration ---
+    define_interface(in, *ns, SuspendingKind, "Suspending", 1, [](Interpreter& interp, Args args, Object* new_target) -> std::optional<Value> {
+        Value const target = argument(args, 0);
+        if (!Interpreter::is_callable(target))
+            return interp.throw_type_error("WebAssembly.Suspending(): argument 1 must be a function");
+        std::optional<Object*> prototype = prototype_for(interp, new_target, SuspendingKind);
+        if (!prototype)
+            return std::nullopt;
+        return Value::object(interp.heap().allocate<WasmSuspendingObject>(*prototype, target));
+    });
+    define_method(in, *ns, "promising", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        Value const f = argument(args, 0);
+        auto* exported = f.is_object() ? dynamic_cast<WasmExportedFunction*>(f.as_object()) : nullptr;
+        if (exported == nullptr)
+            return interp.throw_type_error("WebAssembly.promising(): argument 1 must be a WebAssembly exported function");
+        wasm::TypeDef const& type = wasm::TypeRegistry::the().get(exported->function->type_id());
+        return Value::object(interp.new_closure("", static_cast<int>(type.params.size()), { f },
+            [](Interpreter& in2, ClosureFunction& self, Value const&, Args call_args) -> std::optional<Value> {
+                Interpreter::Roots const roots(in2);
+                std::optional<PromiseCapability> cap = new_promise_capability(in2, Value::object(in2.intrinsics().promise_constructor));
+                if (!cap)
+                    return std::nullopt;
+                in2.root(cap->promise);
+                in2.root(cap->resolve);
+                in2.root(cap->reject);
+                auto* fn = static_cast<WasmExportedFunction*>(self.slot(0).as_object());
+                std::vector<std::uint64_t> results;
+                std::optional<wasm::Machine::Outcome> outcome = invoke(in2, *fn->function, call_args, results, true);
+                if (!outcome) {
+                    Value const error = in2.take_exception();
+                    in2.root(error);
+                    in2.call(cap->reject, Value::undefined(), std::span(&error, 1));
+                } else {
+                    settle_promising(in2, *fn->function, *outcome, results, cap->resolve, cap->reject);
+                }
+                return cap->promise;
+            }));
     }, idl_method);
 }
 

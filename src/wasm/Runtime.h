@@ -33,7 +33,7 @@ inline void trace_ref(js::Tracer& t, Ref r)
 }
 
 // What each wasm cell is, so a Ref can be told apart without RTTI.
-enum class Kind : std::uint8_t { Function, Table, Memory, Global, Tag, Exception, Struct, Array, Instance, Extern };
+enum class Kind : std::uint8_t { Function, Table, Memory, Global, Tag, Exception, Struct, Array, Instance, Extern, Continuation };
 
 class Object : public js::Cell {
 public:
@@ -255,6 +255,35 @@ private:
     std::uint32_t m_length;
     std::uint32_t m_element_bytes;
     std::vector<std::uint8_t> m_data;
+};
+
+struct Code;
+
+// A wasm computation suspended by JS Promise Integration (the JS API's
+// WebAssembly.Suspending / promising): the frames of a promising
+// activation and the stack slots they used, taken off the machine when an
+// import asked to wait for a promise, put back (anywhere on the stack: a
+// frame's start is kept as an offset) when it settles.
+class Continuation final : public Object {
+public:
+    Continuation()
+        : Object(Kind::Continuation)
+    {
+    }
+    struct SavedFrame {
+        Code const* code = nullptr;
+        Instance* instance = nullptr;
+        std::uint32_t fp = 0; // slots from the activation's start
+        std::uint32_t pc = 0;
+    };
+    std::vector<SavedFrame> frames;
+    std::vector<std::uint64_t> stack;
+    std::uint32_t args = 0;              // where the suspending call's arguments began
+    FunctionInstance* callee = nullptr;  // the import that suspended: its results are awaited
+    js::Cell* awaited = nullptr;         // the promise
+    bool resumed = false;
+    void trace(js::Tracer&) override;
+    std::size_t size_in_bytes() const override { return sizeof(*this) + stack.capacity() * 8 + frames.capacity() * sizeof(SavedFrame); }
 };
 
 class Instance final : public Object {
