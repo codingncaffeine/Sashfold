@@ -762,7 +762,7 @@ bool Mp4Parser::parse_sample_entry(std::span<std::uint8_t const> box_bytes, Mp4T
                             track.channels = channel_config == 7 ? 8 : channel_config;
                     }
                 } else if (object_type == 0x69 || object_type == 0x6B) {
-                    track.codec_id = "A_MP3";
+                    track.codec_id = "A_MPEG/L3"; // Matroska's name for it, which the buffer uses for every container
                 }
             }
         } else if (type == "Opus") {

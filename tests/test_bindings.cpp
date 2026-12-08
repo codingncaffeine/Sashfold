@@ -6727,6 +6727,81 @@ void test_a_sound_file_plays()
     CHECK_EQ(page->string("take()"), "b ready 0.5");
 }
 
+// An MP3 by itself: found by its first bytes, timed by its frames, its
+// length from the encoder's frame count, and heard through the speakers at
+// the level ffmpeg decodes it to (resampled from 44.1 kHz, so compared by
+// energy, not sample by sample). Then canPlayType's answers for it.
+void test_an_mp3_file_plays()
+{
+    std::filesystem::path const folder = std::filesystem::path(__FILE__).parent_path() / "fixtures" / "media" / "mp3";
+    auto read = [](std::filesystem::path const& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::vector<std::uint8_t> { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    };
+    std::vector<std::uint8_t> const mp3 = read(folder / "joint-44k.mp3");
+    std::vector<std::uint8_t> const truth_bytes = read(folder / "joint-44k.f32");
+    CHECK(mp3.size() > 1000 && truth_bytes.size() > 1000);
+    std::vector<float> truth(truth_bytes.size() / 4);
+    std::memcpy(truth.data(), truth_bytes.data(), truth.size() * 4);
+
+    std::vector<float> heard;
+    double* clock = nullptr;
+    bindings::HostHooks hooks;
+    hooks.open_audio = [&heard, &clock](platform::AudioFormat const& format, std::string&) {
+        return platform::open_virtual_audio(format, [&clock] { return *clock / 2; },
+            [&heard](std::span<float const> samples) { heard.insert(heard.end(), samples.begin(), samples.end()); });
+    };
+    auto page = std::make_unique<Page>("<!DOCTYPE html><body><audio id=a></audio></body>", "https://example.test/dir/page.html", std::move(hooks));
+    clock = &page->clock;
+    page->load();
+    auto const pump = [&page] {
+        for (int i = 0; i < 100 && page->realm->run_pending(); ++i) { }
+    };
+    net::FetchResponse response;
+    response.status = 200;
+    response.status_text = "OK";
+    response.headers.push_back(net::Header { "Content-Type", "audio/mpeg" });
+    response.body = mp3;
+    page->responses["https://example.test/dir/tone.mp3"] = response;
+    page->eval(R"JS(
+        var log = [];
+        var a = document.getElementById('a');
+        ['loadedmetadata', 'canplaythrough', 'playing', 'ended'].forEach(function (t) { a.addEventListener(t, function () { log.push(t); }); });
+        a.addEventListener('error', function () { log.push('error ' + a.error.code); });
+        a.src = 'tone.mp3';
+    )JS");
+    pump();
+    CHECK_EQ(page->string("log.join(' ') + ' ' + a.readyState"), "loadedmetadata canplaythrough 4");
+    // 21 frames of 1152 samples at 44.1 kHz, as the Xing frame counts them.
+    CHECK_EQ(page->number("Math.round(a.duration * 10000)"), 5486);
+    page->eval("log = []; a.play();");
+    pump();
+    page->clock += 2000;
+    pump();
+    pump();
+    CHECK_EQ(page->string("log.join(' ') + ' ' + a.ended"), "playing ended true");
+    // What was heard carries the file's sound at its level: its energy over
+    // time (the sum of squares over the rate, which the resampling keeps)
+    // within a tenth of ffmpeg's decoding's. The whole of each is summed, as
+    // ours still holds the encoder's delay that ffmpeg takes off.
+    double heard_energy = 0, truth_energy = 0;
+    std::size_t const heard_frames = heard.size() / 2;
+    CHECK(heard_frames > 48000 / 2);
+    for (std::size_t i = 0; i < heard_frames; ++i)
+        heard_energy += static_cast<double>(heard[2 * i]) * static_cast<double>(heard[2 * i]);
+    for (std::size_t i = 0; i < truth.size() / 2; ++i)
+        truth_energy += static_cast<double>(truth[2 * i]) * static_cast<double>(truth[2 * i]);
+    double const ratio = (heard_energy / 48000) / (truth_energy / 44100);
+    CHECK(ratio > 0.9 && ratio < 1.1);
+
+    CHECK_EQ(page->string(R"JS(['audio/mpeg', 'audio/mp3', 'audio/mpeg; codecs="mp3"', 'audio/mpeg; codecs="opus"', 'audio/mp4; codecs="mp4a.6B"',
+        'audio/mp4; codecs="mp4a.69"'].map(function (t) { return a.canPlayType(t); }).join('|'))JS"),
+        "probably|probably|probably||probably|probably");
+    // Not to a source buffer (its byte stream makes the timestamps itself).
+    CHECK(!page->boolean("MediaSource.isTypeSupported('audio/mpeg')"));
+    CHECK_EQ(page->realm->stats().uncaught_errors, 0);
+}
+
 // The IDL attributes reflected from content attributes (HTML §2.6.1). Every
 // kind of reflection is here with the cases that tell it from a plain string:
 // the state an enumerated attribute is in, the rules for reading a number out
@@ -7108,5 +7183,6 @@ int main()
     test_playback_waits_for_the_first_picture();
     test_a_rate_that_is_not_one_moves_the_position();
     test_a_sound_file_plays();
+    test_an_mp3_file_plays();
     return test::report("test_bindings");
 }

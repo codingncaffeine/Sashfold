@@ -205,6 +205,7 @@ add_library(sashfold_core STATIC
   src/media/Vp9.cpp
   src/media/Wav.cpp
   src/media/WebM.cpp
+  src/media/Mp3.cpp
   src/media/Mp4.cpp
   src/media/Cenc.cpp
   src/media/ClearKey.cpp
@@ -221,6 +222,7 @@ add_library(sashfold_core STATIC
   src/media/AudioDecoders.cpp
   src/media/Resampler.cpp
   src/media/AacData.cpp
+  src/media/Mp3Data.cpp
   src/media/Yuv.cpp
   src/net/Cache.cpp
   src/net/Connections.cpp
@@ -617,6 +619,7 @@ if(SASHFOLD_FUZZ)
   sashfold_fuzzer(svg)
   sashfold_fuzzer(zip)
   sashfold_fuzzer(webm)
+  sashfold_fuzzer(mp3)
   sashfold_fuzzer(mp4)
   sashfold_fuzzer(h264)
 endif()

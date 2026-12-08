@@ -1,6 +1,7 @@
 #include "media/AudioDecoder.h"
 
 #include "media/Aac.h"
+#include "media/Mp3.h"
 #include "media/Opus.h"
 #include "media/Resampler.h"
 
@@ -133,7 +134,67 @@ private:
     std::vector<float> m_stereo;
 };
 
+// MP3: mono played on both sides, then brought to the speakers' rate.
+// The rate is the stream's own; one that changes mid-stream (a file glued
+// from two) changes the resampler with it.
+class Mp3AudioDecoder final : public AudioDecoder {
+public:
+    explicit Mp3AudioDecoder(int rate)
+        : m_rate(rate > 0 ? rate : 44100)
+        , m_resampler(output_channels, m_rate, output_rate)
+    {
+    }
+    int native_rate() const override { return m_rate; }
+    Result decode(std::span<std::uint8_t const> packet, std::vector<float>& out) override
+    {
+        m_frame.clear();
+        Mp3Decoder::Result const r = m_decoder.decode(packet, m_frame);
+        Result result;
+        result.ok = r.ok;
+        if (r.frames == 0) {
+            // Not a frame at all: a frame's worth of silence at the stream's rate.
+            result.input_frames = 1152;
+            m_stereo.assign(2 * 1152, 0.0f);
+        } else {
+            result.input_frames = static_cast<std::size_t>(r.frames);
+            if (r.sample_rate != m_rate) {
+                m_rate = r.sample_rate;
+                m_resampler = Resampler(output_channels, m_rate, output_rate);
+            }
+            std::size_t const frames = static_cast<std::size_t>(r.frames);
+            m_stereo.resize(frames * 2);
+            for (std::size_t i = 0; i < frames; ++i) {
+                if (r.channels == 1) {
+                    m_stereo[2 * i] = m_stereo[2 * i + 1] = m_frame[i];
+                } else {
+                    m_stereo[2 * i] = m_frame[2 * i];
+                    m_stereo[2 * i + 1] = m_frame[2 * i + 1];
+                }
+            }
+        }
+        m_resampler.resample(m_stereo, out);
+        return result;
+    }
+    void reset() override
+    {
+        m_decoder.reset();
+        m_resampler.reset();
+    }
+
+private:
+    int m_rate;
+    Mp3Decoder m_decoder;
+    Resampler m_resampler;
+    std::vector<float> m_frame;
+    std::vector<float> m_stereo;
+};
+
 } // namespace
+
+bool audio_codec_supported(std::string const& codec_id)
+{
+    return codec_id == "A_OPUS" || codec_id == "A_AAC" || codec_id == "A_MPEG/L3";
+}
 
 std::unique_ptr<AudioDecoder> open_audio_decoder(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error)
 {
@@ -146,6 +207,11 @@ std::unique_ptr<AudioDecoder> open_audio_decoder(std::string const& codec_id, st
             return nullptr;
         }
         return std::make_unique<AacAudioDecoder>(*config);
+    }
+    if (codec_id == "A_MPEG/L3") {
+        // The rate is read from the first frame's header; until then the
+        // track's (every frame carries its own).
+        return std::make_unique<Mp3AudioDecoder>(0);
     }
     error = "no decoder for " + codec_id;
     return nullptr;

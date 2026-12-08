@@ -9,6 +9,7 @@
 // taken out. What is buffered is answered from the frames held, and a
 // decoder reads them from here in order.
 
+#include "media/Mp3.h"
 #include "media/Mp4.h"
 #include "media/WebM.h"
 
@@ -118,9 +119,13 @@ public:
     std::vector<InitData> take_init_data() { return std::exchange(m_init_data, {}); }
     // The stream's duration as its header says, if it does.
     std::optional<double> duration_seconds() const { return m_duration_seconds; }
+    // For a stream whose header gives no length (an MP3 without its
+    // encoder's frame count): the length the whole file's size implies.
+    std::optional<double> duration_for_size(std::uint64_t total_bytes) const;
     enum class Container { Unknown,
         WebM,
-        Mp4 };
+        Mp4,
+        MpegAudio };
     Container container() const { return m_container; }
     // What the bytes will be, from the type the page named; without it the
     // first bytes say.
@@ -158,6 +163,7 @@ private:
     std::vector<std::uint8_t> m_sniff; // the first bytes, until the container is known
     WebmParser m_webm;
     Mp4Parser m_mp4;
+    MpegAudioParser m_mpeg;
     std::uint64_t m_inits_seen = 0;
     std::vector<InitData> m_init_data;
     std::optional<double> m_duration_seconds;

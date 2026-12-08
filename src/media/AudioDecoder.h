@@ -36,8 +36,10 @@ public:
     virtual void reset() = 0;
 };
 
-// A decoder for a track by its codec id ("A_OPUS", "A_AAC") and
-// configuration record; null with why when there is none here.
+// A decoder for a track by its codec id ("A_OPUS", "A_AAC", "A_MPEG/L3")
+// and configuration record; null with why when there is none here.
 std::unique_ptr<AudioDecoder> open_audio_decoder(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error);
+// A sound codec this engine decodes, by its id.
+bool audio_codec_supported(std::string const& codec_id);
 
 }

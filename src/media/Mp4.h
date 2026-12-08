@@ -55,7 +55,7 @@ struct Mp4Track {
     std::uint32_t id = 0;
     Kind kind = Kind::Other;
     // As WebM names them, so one player reads both: "V_H264", "V_H265",
-    // "V_VP9", "V_AV1", "A_AAC", "A_MP3", "A_OPUS"; empty when not known.
+    // "V_VP9", "V_AV1", "A_AAC", "A_MPEG/L3", "A_OPUS"; empty when not known.
     std::string codec_id;
     std::string sample_entry; // the box's own name: "avc1", "mp4a", ...
     std::vector<std::uint8_t> codec_private;

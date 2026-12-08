@@ -487,7 +487,7 @@ bool stream_parameter_ours(std::string_view name, std::string_view value)
     return true;
 }
 
-// What this engine has, or is getting, a decoder for: VP9 and Opus in WebM.
+// What this engine decodes: VP9, H.264, Opus, AAC and MP3 in WebM, MP4 and MP3 files.
 // 0: not at all; 1: the container alone was named; 2: with codecs, every
 // one of them ours.
 int type_support(std::string_view type, bool codecs_required = false)
@@ -513,6 +513,20 @@ int type_support(std::string_view type, bool codecs_required = false)
     }
     if (!playback_enabled())
         return 0;
+    // MP3 by itself, under the names Chrome and Firefox take (RFC 3003's
+    // audio/mpeg and the unofficial audio/mp3), with "mp3" the only codec
+    // a page names. Not to a source buffer: its byte stream format makes
+    // the timestamps itself (MSE's generate timestamps flag), not here yet.
+    if (essence == "audio/mpeg" || essence == "audio/mp3" || essence == "audio/x-mp3" || essence == "audio/mpeg3") {
+        if (codecs_required)
+            return 0;
+        if (semicolon == std::string_view::npos)
+            return 2;
+        std::string_view parameter = trimmed(rest.substr(semicolon + 1));
+        if (parameter.empty() || parameter == "codecs=mp3" || parameter == "codecs=\"mp3\"" || parameter == "codecs=\"\"")
+            return 2;
+        return 0;
+    }
     bool const video = essence == "video/webm" || essence == "video/mp4";
     bool const mp4 = essence == "video/mp4" || essence == "audio/mp4";
     if (!video && essence != "audio/webm" && essence != "audio/mp4")
@@ -575,7 +589,10 @@ int type_support(std::string_view type, bool codecs_required = false)
             // VP9 is decoded by the graphics driver only: not ours while the
             // reader has hardware decoding switched off.
             bool const vp9 = video && media::hardware_video_decoding() && (codec == "vp9" || vp9_string_ours(codec));
-            bool const ours = codec == "opus" || h264 || aac || vp9;
+            // MP3 in MP4: its object type (0x6B, or 0x69 for the lower
+            // rates) or its name.
+            bool const mp3 = mp4 && (codec == "mp4a.6b" || codec == "mp4a.69" || codec == "mp3");
+            bool const ours = codec == "opus" || h264 || aac || vp9 || mp3;
             if (!ours)
                 return 0;
         }
@@ -1240,15 +1257,14 @@ void initialization_data_encountered(Realm::Internals& in, MediaStateObject& sta
 
 // --- A MediaSource's sound, decoded as it plays ---------------------------------------------
 
-// The Opus track among the element's buffers, if it has one.
 // The sound track among the element's buffers that this engine decodes
-// (Opus, AAC), if it has one.
+// (Opus, AAC, MP3), if it has one.
 StreamBuffer::Track const* audio_track(MediaStateObject const& state)
 {
     for (StreamBuffer const* buffer : buffers_of(state)) {
         for (StreamBuffer::Track const& track : buffer->tracks()) {
             if (track.description.kind == media::WebmTrack::Kind::Audio
-                && (track.description.codec_id == "A_OPUS" || track.description.codec_id == "A_AAC"))
+                && media::audio_codec_supported(track.description.codec_id))
                 return &track;
         }
     }
@@ -1940,12 +1956,14 @@ void take_media_parts(Realm::Internals& in, MediaStateObject& state)
     bool finished = false;
     std::string error;
     std::uint64_t received = 0;
+    std::uint64_t total = 0;
     {
         std::lock_guard<std::mutex> const lock(fetch->mutex);
         parts.swap(fetch->arrived);
         finished = fetch->finished;
         error = fetch->error;
         received = fetch->received;
+        total = fetch->total;
     }
     if (!error.empty()) {
         trace("fetch failed: " + error);
@@ -2007,7 +2025,7 @@ void take_media_parts(Realm::Internals& in, MediaStateObject& state)
         bool playable = false;
         for (StreamBuffer::Track const& track : state.file_buffer->tracks()) {
             std::string const& codec = track.description.codec_id;
-            if (codec == "V_VP9" || codec == "V_H264" || codec == "A_OPUS" || codec == "A_AAC")
+            if (codec == "V_VP9" || codec == "V_H264" || media::audio_codec_supported(codec))
                 playable = true;
         }
         if (!playable) {
@@ -2026,8 +2044,13 @@ void take_media_parts(Realm::Internals& in, MediaStateObject& state)
         state.ready_state = HaveMetadata;
         state.position_at = in.now();
         queue_element_event(in, state, "loadedmetadata");
-        // The duration the file's header gives; trimmed to the frames once whole.
-        set_duration(in, state, state.file_buffer->duration_seconds().value_or(state.file_buffer->highest_end()));
+        // The duration the file's header gives; trimmed to the frames once
+        // whole. A stream with none in its header (an MP3 at a constant bit
+        // rate) is measured by the file's size, as browsers do.
+        std::optional<double> duration = state.file_buffer->duration_seconds();
+        if (!duration && total > 0)
+            duration = state.file_buffer->duration_for_size(total);
+        set_duration(in, state, duration.value_or(state.file_buffer->highest_end()));
         trace("file: " + std::to_string(state.file_buffer->tracks().size()) + " tracks, " + std::to_string(state.duration) + " s from the header");
     }
     double const now = in.now();
@@ -2092,7 +2115,7 @@ void fetch_media(Realm::Internals& in, MediaStateObject& state, net::Url const& 
                 playable = false;
                 for (StreamBuffer::Track const& track : buffer->tracks()) {
                     std::string const& codec = track.description.codec_id;
-                    if (codec == "V_VP9" || codec == "V_H264" || codec == "A_OPUS")
+                    if (codec == "V_VP9" || codec == "V_H264" || media::audio_codec_supported(codec))
                         playable = true;
                 }
             }
