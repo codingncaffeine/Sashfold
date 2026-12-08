@@ -1466,6 +1466,9 @@ void install_buffers(Realm::Internals& in)
                 auto* array = float_array(js::argument(args, 0));
                 if (!array)
                     return interp.throw_type_error("The first argument is not a Float32Array.");
+                // A Float32Array argument without [AllowShared]: not over shared memory.
+                if (array->buffer()->is_shared())
+                    return interp.throw_type_error("The provided Float32Array value must not be shared.");
                 std::optional<double> const c = interp.to_number(js::argument(args, 1));
                 std::optional<double> const start = args.size() > 2 ? interp.to_number(args[2]) : std::optional<double>(0);
                 if (!c || !start)

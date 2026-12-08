@@ -36,8 +36,8 @@ What is still short of the bar is listed, not hidden: [Not written yet](https://
 | Unicode bidi | **91,707 / 91,707** and **770,241 / 770,241** (100%) |
 | Unicode line breaking | **16,672 / 16,672** (100%) |
 | WPT CSS reference tests | **15370 / 22658 (67.8%)** — [sashfold.com/wpt.html](https://sashfold.com/wpt.html) |
-| WPT testharness tests | **355714 / 447193 (79.5%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
-| test262 | **41857 / 45367 (92.3%)** — [sashfold.com/test262.html](https://sashfold.com/test262.html) |
+| WPT testharness tests | **355744 / 447206 (79.5%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
+| test262 | **42455 / 45860 (92.6%)** — [sashfold.com/test262.html](https://sashfold.com/test262.html) |
 | WebAssembly spec suite | **66322 / 66330 (99.99%)** |
 | The Sashfold 100 | [sashfold.com/sashfold100](https://sashfold.com/sashfold100/) · [the Linux render](https://sashfold.com/sashfold100/linux/) |
 

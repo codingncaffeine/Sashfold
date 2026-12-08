@@ -217372,10 +217372,17 @@ encoding/streams/decode-split-character.any.html	an empty chunk inside a code po
 encoding/streams/decode-split-character.any.html	an empty chunk inside a code point split between chunks should not change the output; split point = 5
 encoding/streams/decode-split-character.any.html	an empty chunk inside a code point split between chunks should not change the output; split point = 6
 encoding/streams/decode-utf8.any.html	UTF-8 EOF handling - ArrayBuffer
+encoding/streams/decode-utf8.any.html	UTF-8 EOF handling - SharedArrayBuffer
 encoding/streams/decode-utf8.any.html	a trailing empty chunk should be ignored - ArrayBuffer
+encoding/streams/decode-utf8.any.html	a trailing empty chunk should be ignored - SharedArrayBuffer
 encoding/streams/decode-utf8.any.html	an initial empty chunk should be ignored - ArrayBuffer
+encoding/streams/decode-utf8.any.html	an initial empty chunk should be ignored - SharedArrayBuffer
+encoding/streams/decode-utf8.any.html	decoding a transferred ArrayBuffer chunk should give no output
+encoding/streams/decode-utf8.any.html	decoding a transferred Uint8Array chunk should give no output
 encoding/streams/decode-utf8.any.html	decoding an empty chunk should give no output chunks - ArrayBuffer
+encoding/streams/decode-utf8.any.html	decoding an empty chunk should give no output chunks - SharedArrayBuffer
 encoding/streams/decode-utf8.any.html	decoding one UTF-8 chunk should give one output string - ArrayBuffer
+encoding/streams/decode-utf8.any.html	decoding one UTF-8 chunk should give one output string - SharedArrayBuffer
 encoding/streams/encode-bad-chunks.any.html	a chunk that cannot be converted to a string should error the streams
 encoding/streams/encode-bad-chunks.any.html	input of type array should be converted correctly to string
 encoding/streams/encode-bad-chunks.any.html	input of type null should be converted correctly to string
@@ -284527,6 +284534,11 @@ html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/blob-da
 html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/blob-data.https.html	data frame: self.origin
 html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/blob-data.https.html	data worker: self.origin
 html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/no-coop-coep.https.any.html	SharedArrayBuffer constructor does not exist without COOP+COEP
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/no-coop-coep.https.any.html	SharedArrayBuffer over BroadcastChannel without COOP+COEP
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/no-coop-coep.https.any.html	SharedArrayBuffer over MessageChannel without COOP+COEP
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/no-coop-coep.https.any.html	SharedArrayBuffer over postMessage() without COOP+COEP
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/serialization-via-idb.any.html	SharedArrayBuffer cloning via IndexedDB: basic case
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/serialization-via-idb.any.html	SharedArrayBuffer cloning via the IndexedDB: is interleaved correctly
 html/infrastructure/safe-passing-of-structured-data/structured-cloning-error-extra.html	Errors sent across realms should preserve their type
 html/infrastructure/safe-passing-of-structured-data/structured-cloning-error-extra.html	Throwing name getter fails serialization
 html/infrastructure/safe-passing-of-structured-data/structured-cloning-error-stack-optional.sub.window.html	JS-engine-created TypeError (cross-site iframe)
@@ -293942,6 +293954,7 @@ html/webappapis/scripting/processing-model-2/compile-error-same-origin.html	wind
 html/webappapis/scripting/processing-model-2/compile-error-same-origin.html	window.onerror - compile error in <script src=...> (column)
 html/webappapis/scripting/processing-model-2/compile-error.html	window.onerror - compile error in <script>
 html/webappapis/scripting/processing-model-2/compile-error.html	window.onerror - compile error in <script> (column)
+html/webappapis/scripting/processing-model-2/integration-with-the-javascript-agent-formalism/requires-failure.https.any.html	[[CanBlock]] in a Window
 html/webappapis/scripting/processing-model-2/integration-with-the-javascript-job-queue/promise-job-detached-iframe.html	No job with detached iframe's realm should be used for Promise.reject on fulfilled promise
 html/webappapis/scripting/processing-model-2/integration-with-the-javascript-job-queue/promise-job-detached-iframe.html	No job with detached iframe's realm should be used for Promise.reject on rejected promise
 html/webappapis/scripting/processing-model-2/integration-with-the-javascript-job-queue/promise-job-detached-iframe.html	Reaction job should not be skipped if onFulfilled handler belongs to fully active global
@@ -346290,11 +346303,16 @@ wasm/jsapi/gc/exported-object.tentative.any.html	GC objects as set element
 wasm/jsapi/gc/exported-object.tentative.any.html	GC objects as weak map keys
 wasm/jsapi/gc/exported-object.tentative.any.html	GC objects as weak set element
 wasm/jsapi/gc/exported-object.tentative.any.html	defineProperty
+wasm/jsapi/gc/exported-object.tentative.any.html	delete (non-strict mode)
+wasm/jsapi/gc/exported-object.tentative.any.html	delete (strict mode)
 wasm/jsapi/gc/exported-object.tentative.any.html	getPrototypeOf
 wasm/jsapi/gc/exported-object.tentative.any.html	isExtensible
 wasm/jsapi/gc/exported-object.tentative.any.html	ownPropertyNames
+wasm/jsapi/gc/exported-object.tentative.any.html	preventExtensions
 wasm/jsapi/gc/exported-object.tentative.any.html	property access
+wasm/jsapi/gc/exported-object.tentative.any.html	property assignment (non-strict mode)
 wasm/jsapi/gc/exported-object.tentative.any.html	property assignment (strict mode)
+wasm/jsapi/gc/exported-object.tentative.any.html	sealing
 wasm/jsapi/gc/exported-object.tentative.any.html	setPrototypeOf
 wasm/jsapi/gc/exported-object.tentative.any.html	toString
 wasm/jsapi/gc/exported-object.tentative.any.html	typeof
@@ -346747,6 +346765,8 @@ wasm/jsapi/memory/buffer.any.html	Branding
 wasm/jsapi/memory/buffer.any.html	Setting (sloppy mode)
 wasm/jsapi/memory/buffer.any.html	Setting (strict mode)
 wasm/jsapi/memory/buffer.any.html	Stray argument
+wasm/jsapi/memory/constructor-shared.tentative.any.html	Order of evaluation for descriptor (with shared)
+wasm/jsapi/memory/constructor-shared.tentative.any.html	Shared memory
 wasm/jsapi/memory/constructor-shared.tentative.any.html	Shared memory without maximum
 wasm/jsapi/memory/constructor.any.html	Calling
 wasm/jsapi/memory/constructor.any.html	Initial value exceeds maximum
@@ -346773,6 +346793,7 @@ wasm/jsapi/memory/constructor.any.html	Zero initial
 wasm/jsapi/memory/constructor.any.html	length
 wasm/jsapi/memory/constructor.any.html	name
 wasm/jsapi/memory/grow.any.html	Branding
+wasm/jsapi/memory/grow.any.html	Growing shared memory does not detach old buffer
 wasm/jsapi/memory/grow.any.html	Missing arguments
 wasm/jsapi/memory/grow.any.html	Non-zero initial
 wasm/jsapi/memory/grow.any.html	Out-of-range argument: "0x100000000"
@@ -346792,6 +346813,7 @@ wasm/jsapi/memory/grow.any.html	Zero initial with respected maximum grown twice
 wasm/jsapi/memory/grow.any.html	Zero initial with valueOf
 wasm/jsapi/memory/to-fixed-length-buffer.any.html	API surface
 wasm/jsapi/memory/to-fixed-length-buffer.any.html	toFixedLengthBuffer caching behavior
+wasm/jsapi/memory/to-resizable-buffer-shared.any.html	toResizableBuffer max size
 wasm/jsapi/memory/to-resizable-buffer.any.html	API surface
 wasm/jsapi/memory/to-resizable-buffer.any.html	Resizable buffers from Memory cannot be detached by JS
 wasm/jsapi/memory/to-resizable-buffer.any.html	Resizing a Memory's resizable buffer
@@ -351713,6 +351735,10 @@ webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	 
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  6: buffer.copyFromChannel(x, 0, 16) did not throw an exception.
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  6: buffer.copyToChannel(x, 3) threw IndexSizeError: "The channel index is out of range.".
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  7: buffer.copyFromChannel(x, 3) threw IndexSizeError: "The channel index is out of range.".
+webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  7: buffer.copyToChannel(SharedArrayBuffer view, 0) threw TypeError: "The provided Float32Array value must not be shared.".
+webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  8: buffer.copyFromChannel(SharedArrayBuffer view, 0) threw TypeError: "The provided Float32Array value must not be shared.".
+webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  8: buffer.copyToChannel(SharedArrayBuffer view, 0, 0) threw TypeError: "The provided Float32Array value must not be shared.".
+webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  9: buffer.copyFromChannel(SharedArrayBuffer view, 0, 0) threw TypeError: "The provided Float32Array value must not be shared.".
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  AudioBuffer.prototype.copyFromChannel does exist.
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  AudioBuffer.prototype.copyToChannel does exist.
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  Initialized values contains only the constant -1.
@@ -351740,7 +351766,9 @@ webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	 
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	  buffer.copyToChannel(src10, 2, 5) is identical to the array [-1,-1,-1,-1,-1,1,2,3,4,5,6,7,8,9,10,-1...].
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	# AUDIT TASK RUNNER FINISHED: 5 tasks ran successfully.
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	# AUDIT TASK RUNNER STARTED.
+webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	< [copyFrom-exceptions] All assertions passed. (total 11 assertions)
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	< [copyFrom-validate] All assertions passed. (total 12 assertions)
+webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	< [copyTo-exceptions] All assertions passed. (total 10 assertions)
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	< [copyTo-validate] All assertions passed. (total 10 assertions)
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	< [initialize] All assertions passed. (total 1 assertions)
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	> [copyFrom-exceptions] 
@@ -351749,7 +351777,9 @@ webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	>
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	> [copyTo-validate] 
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	> [initialize] 
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	Audit report
+webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	Executing "copyFrom-exceptions"
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	Executing "copyFrom-validate"
+webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	Executing "copyTo-exceptions"
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	Executing "copyTo-validate"
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-copy-channel.html	Executing "initialize"
 webaudio/the-audio-api/the-audiobuffer-interface/audiobuffer-getChannelData.html	  buffer.getChannelData(0) === buffer.getChannelData(0) is equal to true.
