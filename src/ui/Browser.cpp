@@ -4653,16 +4653,15 @@ struct Browser::Impl {
         }
     }
 
-    // Styles and layout are brought up to date with what scripts changed
-    // since they were last computed. Called before anything reads them.
     // What moved since the page was last styled reaches its boxes only
     // through the styles — its animations' steps, attributes layout does not
     // read — at the size it was laid out for: the styles are
     // brought up to date, and when what changed is only painted the boxes
     // as laid out take it (layout::restyle_in_place) — a spinner's turn
     // costs its restyle and a paint, not a layout of the page. Otherwise
-    // the page is laid out again, and no more: nothing in the tree moved.
-    // False when anything else changed.
+    // the page is refreshed the whole way (refresh_page: a new background
+    // picture is fetched there). False when anything else changed, or the
+    // boxes could not take the change.
     bool restyle_alone(Tab& tab)
     {
         std::uint64_t const tree = tab.realm->tree_mutation_count();
@@ -4691,10 +4690,9 @@ struct Browser::Impl {
             std::cerr << "restyle alone: " + trace_stamp() + std::to_string(outcome->computed) + " computed, "
                     + (outcome->whole ? "whole" : outcome->layout ? "boxes move (" + outcome->moved + ")" : std::to_string(outcome->repainted.size()) + " repainted")
                     + (kept ? ", layout kept\n" : ", laid out\n");
-        if (kept)
-            ++profile.layouts_kept;
-        else
-            relayout(tab);
+        if (!kept)
+            return false; // the whole way: new pictures fetched, the sheets, the layout
+        ++profile.layouts_kept;
         return true;
     }
 
@@ -4730,6 +4728,8 @@ struct Browser::Impl {
         return at;
     }
 
+    // Styles and layout are brought up to date with what scripts changed
+    // since they were last computed. Called before anything reads them.
     void ensure_fresh(Tab& tab)
     {
         if (!tab.document)

@@ -660,12 +660,21 @@ void reaches()
     CHECK(!picked.outcome.whole);
     CHECK_EQ(picked.difference.value_or(""), std::string());
 
-    // A new list item numbers the ones after it: everything.
+    // A new list item numbers the ones after it: the counters are walked
+    // again over the kept styles, nothing else is computed, and every item
+    // after it has its new number (the check against a whole restyle).
     dom::Element* three = make(*document, "li", "");
     by_id("list")->insert_before(*three, by_id("one"));
     Step const numbered = update_and_check(*document, set, kept);
-    CHECK(numbered.outcome.whole);
+    CHECK(!numbered.outcome.whole);
+    CHECK(numbered.outcome.layout);
+    CHECK(numbered.outcome.computed < std::size_t(10));
     CHECK_EQ(numbered.difference.value_or(""), std::string());
+    // And one taken out, the same.
+    three->remove();
+    Step const unnumbered = update_and_check(*document, set, kept);
+    CHECK(!unnumbered.outcome.whole);
+    CHECK_EQ(unnumbered.difference.value_or(""), std::string());
 
     // A sibling combinator reaches the siblings after the change.
     toggle_class(*by_id("s1"), "leaf");

@@ -4628,6 +4628,10 @@ struct StyleFields {
 };
 
 // One resolution of one document against a RuleSet.
+namespace {
+bool generated_counts(ComputedStyle const& style);
+}
+
 struct Resolver {
     RuleSet const& set;
     StyleMap map;
@@ -5347,6 +5351,63 @@ struct Resolver {
         if (!matched_rules[4].empty() && (element.is_html("input") || element.is_html("textarea")))
             style.placeholder = std::make_shared<ComputedStyle const>(cascade(4, element, style, false));
         return generated;
+    }
+
+    // The counters and the quotation marks walked again over the styles as
+    // they are kept, in tree order as resolve_tree walks them, with no
+    // selector matched: each list item's number, and the text of each
+    // generated box that reads them, made again. What an incremental
+    // restyle does when an element's part in them changed, rather than
+    // computing the whole document again.
+    void recount(dom::Document const& document)
+    {
+        counter_stack.clear();
+        counter_depth = 0;
+        display_none_depth = 0;
+        quote_depth = 0;
+        recount_tree(document);
+    }
+
+    void recount_tree(dom::Node const& node)
+    {
+        std::shared_ptr<GeneratedContent> generated;
+        ComputedStyle* owner_style = nullptr;
+        dom::Element const* owner = nullptr;
+        bool hidden_subtree = false;
+        if (node.is_element()) {
+            auto const& element = static_cast<dom::Element const&>(node);
+            if (auto const it = map.find(&element); it != map.end()) {
+                ComputedStyle& style = it->second;
+                if (style.display == Display::None) {
+                    hidden_subtree = true;
+                    ++display_none_depth;
+                }
+                apply_counter_ops(style);
+                if (style.generated && generated_counts(style)) {
+                    generated = std::make_shared<GeneratedContent>(*style.generated);
+                    owner_style = &style;
+                    owner = &element;
+                }
+            }
+        }
+        std::size_t const scope = counter_stack.size();
+        ++counter_depth;
+        if (generated && generated->before) {
+            apply_counter_ops(generated->before->style);
+            resolve_generated(*owner, *generated->before);
+        }
+        for (dom::Node const* child : dom::flat_children(node))
+            recount_tree(*child);
+        if (generated && generated->after) {
+            apply_counter_ops(generated->after->style);
+            resolve_generated(*owner, *generated->after);
+        }
+        if (generated)
+            owner_style->generated = std::move(generated);
+        --counter_depth;
+        counter_stack.resize(scope);
+        if (hidden_subtree)
+            --display_none_depth;
     }
 
     void resolve_tree(dom::Node const& node, ComputedStyle const& parent_style)
@@ -11897,6 +11958,9 @@ struct Updater {
     // `repainted` names the elements whose paint alone changed.
     bool layout = false;
     std::vector<dom::Element const*> repainted;
+    // An element's part in the counters or the quotation marks changed:
+    // they are walked again over the whole document once the update is done.
+    bool counters_owed = false;
     // The first element that moved boxes, and the field, for a trace.
     dom::Element const* moved = nullptr;
     std::string_view moved_field;
@@ -12157,10 +12221,8 @@ struct Updater {
             auto const kept = resolver.map.find(it->element);
             if (kept == resolver.map.end())
                 continue;
-            if (numbers_itself(kept->second)) {
-                bail = "an element that takes part in the counters left the tree";
-                return;
-            }
+            if (numbers_itself(kept->second))
+                counters_owed = true;
             resolver.map.erase(kept);
             layout = true;
         }
@@ -12325,13 +12387,9 @@ struct Updater {
         }
     }
 
-    // Whether a style computed again can move or resize a box, or make or
-    // unmake one: anything beyond what the painter reads from the style as
-    // it draws. A transform is let through only while the box has one before
-    // and after; whether the boxes as laid out can take the new one is
-    // layout's to say (layout::restyle_in_place). An effect that makes a
-    // stacking context or a containing block must keep doing so.
-    static bool moves_boxes(ComputedStyle const& before, ComputedStyle const& after)
+    // What a style may change without moving a box: what the painter reads
+    // from the style as it draws, and the selector bookkeeping.
+    static std::span<std::string_view const> painted_fields()
     {
         static constexpr std::string_view painted[] = {
             "opacity", "transforms", "filter", "backdrop_filter", "clip_path", "mask", "box_shadow", "outline",
@@ -12339,13 +12397,38 @@ struct Updater {
             "background_sizes", "background_origins", "background_clips", "fill", "stroke", "fill_opacity",
             "stroke_opacity", "stroke_width", "fill_rule", "stroke_linecap", "stroke_linejoin", "stroke_miterlimit",
             "stroke_dasharray", "stroke_dashoffset", "stop_color", "stop_opacity", "custom", "animation",
-            "transition", "cursor",
+            "transition", "cursor", "selector_features",
         };
-        if (first_style_difference_beyond(before, after, painted))
+        return painted;
+    }
+
+    // Whether a style computed again can move or resize a box, or make or
+    // unmake one: anything beyond painted_fields. A transform is let through
+    // only while the box has one before and after; whether the boxes as laid
+    // out can take the new one is layout's to say (layout::restyle_in_place).
+    // An effect that makes a stacking context or a containing block must
+    // keep doing so.
+    static bool moves_boxes(ComputedStyle const& before, ComputedStyle const& after)
+    {
+        if (first_style_difference_beyond(before, after, painted_fields()))
+            return true;
+        // A block container's ::first-line style comes of its own cascade
+        // (an inline's is handed down afterwards, give_first_line_styles).
+        if (is_block_container_display(after.display)
+            && (static_cast<bool>(before.first_line) != static_cast<bool>(after.first_line)
+                || (after.first_line && first_style_difference(*before.first_line, *after.first_line))))
             return true;
         return before.effects_stack() != after.effects_stack() || before.transformed() != after.transformed()
             || before.paints_through_effects() != after.paints_through_effects()
             || before.contains_absolute() != after.contains_absolute() || before.contains_fixed() != after.contains_fixed();
+    }
+
+    // What moves_boxes found, for a trace.
+    static std::string_view moved_by(ComputedStyle const& before, ComputedStyle const& after)
+    {
+        if (std::optional<std::string_view> const field = first_style_difference_beyond(before, after, painted_fields()))
+            return *field;
+        return "a stacking context or containing block";
     }
 
     // Computes an element again and walks on into it; says whether the
@@ -12368,21 +12451,15 @@ struct Updater {
         GeneratedContent* const generated = resolver.dress(element, style);
         // Counters and quotation marks run through the document in tree
         // order; a change to what one element does with them reaches
-        // everything after it, and that is not bounded here.
+        // everything after it: they are walked again once the update is
+        // done (Resolver::recount).
         if (!old) {
-            if (numbers_itself(style)) {
-                bail = "a new element takes part in the counters";
-                return false;
-            }
+            if (numbers_itself(style))
+                counters_owed = true;
         } else {
-            if (!same_counter_work(*old, style)) {
-                bail = "an element's part in the counters changed";
-                return false;
-            }
-            if ((old->display == Display::None) != (style.display == Display::None) && subtree_numbers_itself(element)) {
-                bail = "display: none came or went over counter work";
-                return false;
-            }
+            if (!same_counter_work(*old, style)
+                || ((old->display == Display::None) != (style.display == Display::None) && subtree_numbers_itself(element)))
+                counters_owed = true;
             style.list_item_value = old->list_item_value;
         }
         if (generated && generated->before)
@@ -12450,20 +12527,21 @@ struct Updater {
                 moved_field = "a new style";
             }
             layout = true;
-        } else if (!layout) {
-            if (moves_boxes(*old, style)) {
-                layout = true;
-                moved = &element;
-                moved_field = first_style_difference(*old, style).value_or("a stacking context or containing block");
-            } else if (first_style_difference(*old, style)) {
+        } else if (!layout && moves_boxes(*old, style)) {
+            layout = true;
+            moved = &element;
+            moved_field = moved_by(*old, style);
+        } else if (!moves_boxes(*old, style)) {
+            if (!layout && first_style_difference(*old, style))
                 repainted.push_back(&element);
-                // Equal as they are, the pseudo-elements' styles stay the
-                // objects the boxes laid out from them point at.
-                style.generated = old->generated;
-                style.first_letter = old->first_letter;
-                style.first_line = old->first_line;
-                style.placeholder = old->placeholder;
-            }
+            // Equal as they are (moves_boxes compares them), the
+            // pseudo-elements' styles stay the objects the boxes laid out
+            // from them point at — for an element computed again with no
+            // change at all too, or those boxes would point at freed styles.
+            style.generated = old->generated;
+            style.first_letter = old->first_letter;
+            style.first_line = old->first_line;
+            style.placeholder = old->placeholder;
         }
         resolver.map.insert_or_assign(&element, std::move(style));
         ComputedStyle const& for_children = kept_style(element);
@@ -12559,8 +12637,12 @@ struct Restyler {
             Resolver resolver(rules);
             resolver.map = std::move(styles);
             resolver.previous_styles = &resolver.map;
-            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, nullptr, {}, 0, {} };
+            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, false, nullptr, {}, 0, {} };
             updater.run(document);
+            if (updater.bail.empty() && updater.counters_owed) {
+                resolver.recount(document);
+                updater.layout = true;
+            }
             if (updater.bail.empty()) {
                 if (rules.uses.first_letter) {
                     resolver.hand_down_first_letters_again(document, record.handed_first_letters);

@@ -1520,8 +1520,11 @@ struct Realm::Internals {
     dom::Element* current_script = nullptr;
     js::Value current_event; // window.event
     std::uint64_t mutations = 0;
-    // Of those, the ones an animation's or a transition's step made: a
-    // change to styles alone, no node, attribute or text touched.
+    // Of those, the ones that reach the page's boxes only through its
+    // styles: an animation's or a transition's step, and an attribute that
+    // layout does not read itself (Realm.cpp,
+    // reaches_layout_through_styles_alone). When every change since the
+    // last layout is one of these, the restyle says whether the boxes move.
     std::uint64_t style_mutations = 0;
     ScriptStats stats;
     std::vector<std::pair<std::string, std::string>> cookies; // the fallback jar

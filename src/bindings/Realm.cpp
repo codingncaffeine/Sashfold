@@ -13,6 +13,7 @@
 #include "platform/Memory.h"
 
 #include <algorithm>
+#include <iterator>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -305,10 +306,40 @@ namespace {
 // navigate_frame); a src beside an srcdoc names nothing. The name attribute
 // is not read again: a navigable's target name is its container's name as
 // the navigable is created.
+// Whether an attribute reaches the page's layout only through the styles:
+// layout reads the attributes of images, controls, tables, frames, media,
+// lists, details and the SVG and MathML elements itself, the sheets are
+// collected from the head's elements' attributes, and a slot
+// assignment or a popover or dialog opening moves boxes; any other
+// attribute (a class, a data- or aria- attribute, any attribute of a plain
+// or custom element) changes only what the selectors match, which the
+// restyle then says (css::RestyleOutcome::layout).
+static bool reaches_layout_through_styles_alone(dom::Element const& element, std::string_view namespace_uri, std::string_view local_name)
+{
+    if (!namespace_uri.empty() || element.namespace_uri() != dom::ns::html)
+        return false;
+    if (local_name == "slot" || local_name == "popover" || local_name == "open" || (local_name == "name" && element.is_slot()))
+        return false;
+    static constexpr std::string_view reads_its_own[] = {
+        "img", "input", "textarea", "select", "option", "optgroup", "button", "table", "caption", "colgroup", "col",
+        "thead", "tbody", "tfoot", "tr", "td", "th", "iframe", "frame", "frameset", "embed", "object", "video", "audio",
+        "canvas", "picture", "source", "details", "summary", "dialog", "ol", "ul", "li", "menu", "dir", "meter",
+        "progress", "br", "hr", "font", "marquee", "pre", "listing", "xmp", "area", "map", "fieldset", "legend", "slot",
+        "body", "html",
+        // What the page's sheets and fonts are collected from: a link's href
+        // or media, a style's media, a base's href.
+        "link", "style", "meta", "base", "script", "noscript", "head", "title", "template",
+    };
+    std::string const& name = element.local_name();
+    return std::find(std::begin(reads_its_own), std::end(reads_its_own), name) == std::end(reads_its_own);
+}
+
 void attribute_written(Realm::Internals& in, dom::Element& element, std::string_view namespace_uri, std::string_view local_name,
     std::optional<std::string> const& old_value)
 {
     in.realm.note_mutation();
+    if (reaches_layout_through_styles_alone(element, namespace_uri, local_name))
+        ++in.style_mutations;
     // An observer hears of every attribute, of any namespace, with the value
     // it had before (DOM §4.9.3 "handle attribute changes").
     mutation_attribute_changed(in, element, namespace_uri, local_name, old_value);

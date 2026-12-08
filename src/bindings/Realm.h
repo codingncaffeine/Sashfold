@@ -878,10 +878,11 @@ public:
     // This document's count with those of its frames that have realms here,
     // at any depth: what a host that draws the frames watches.
     std::uint64_t tree_mutation_count() const;
-    // Of this document's own count, the changes its animations and
-    // transitions made to styles alone. When tree_mutation_count moves by
-    // just as much, nothing else changed: no node, attribute or text, and
-    // nothing in a frame.
+    // Of this document's own count, the changes that reach its boxes only
+    // through its styles: its animations' and transitions' steps, and the
+    // attributes layout does not read itself. When tree_mutation_count
+    // moves by just as much, no node or text changed, no attribute layout
+    // reads, and nothing in a frame.
     std::uint64_t style_mutation_count() const;
     void note_mutation();
 

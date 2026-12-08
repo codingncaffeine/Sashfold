@@ -32,6 +32,7 @@ body { margin: 0; font-family: "Sashfold Mono"; font-size: 16px; line-height: 20
 div { width: 60px; height: 40px; margin: 10px; background-color: rgb(200, 30, 30) }
 p { margin: 0 }
 p::first-line { color: rgb(0, 0, 200) }
+#deco::before { content: "x" }
 )CSS";
 
 constexpr std::string_view html = R"HTML(<!doctype html><body>
@@ -40,6 +41,7 @@ constexpr std::string_view html = R"HTML(<!doctype html><body>
 <div id="move" style="transform: translate(5px, 0)"></div>
 <div id="wide"></div>
 <p id="text">some words in a line</p>
+<span id="deco">decorated</span>
 <svg id="icon" width="40" height="40"><circle id="ring" cx="20" cy="20" r="15" fill="none" stroke="black"
   stroke-width="4" stroke-dasharray="40 60" style="stroke-dashoffset: 0"/></svg>
 </body>)HTML";
@@ -147,6 +149,18 @@ int main()
         Outcome const stroked = step(page);
         CHECK(!stroked.restyle.layout);
         CHECK(stroked.kept && stroked.same_picture); // the <svg>'s picture, drawn again
+
+        // Computed again with nothing changed (a step that moved no value):
+        // its ::before keeps the style object its box points at, or the box
+        // kept would point at a freed one.
+        css::GeneratedContent const* const decorated = page.styles.at(&page["deco"]).generated.get();
+        CHECK(decorated != nullptr);
+        page["deco"].mark_style_animated();
+        Outcome const unchanged = step(page);
+        CHECK(!unchanged.restyle.layout);
+        CHECK_EQ(unchanged.restyle.computed, std::size_t { 1 });
+        CHECK(page.styles.at(&page["deco"]).generated.get() == decorated);
+        CHECK(unchanged.kept && unchanged.same_picture);
 
         animate(page["text"], "color: rgb(0, 120, 0)");
         CHECK(step(page).restyle.layout); // a text color reaches the lines' styles: laid out
