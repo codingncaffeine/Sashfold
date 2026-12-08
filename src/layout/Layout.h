@@ -430,10 +430,36 @@ using BackgroundImages = std::unordered_map<std::string, std::shared_ptr<Bitmap 
 // is in device px; `device_scale` is how many of them a CSS px is, for the
 // few sizes layout owns itself (a control's edges, an embedded box with no
 // size of its own) — the styles arrive already scaled.
+// The boxes a page's layouts keep from one layout to the next, as Blink
+// keeps a box's last layout result and Gecko its frames: a box that forms
+// its own formatting context, laid out again with the same inputs and with
+// nothing in it changed since, is the box laid out before. Owned by whoever
+// lays the page out again (a tab, a script's oracle); `drop` the elements
+// a restyle says may move (css::RestyleOutcome::moved_elements) — with them
+// their ancestors — and `clear` when everything may (a whole restyle, the
+// counters walked again, new sheets or fonts, another scale).
+class LayoutCache {
+public:
+    LayoutCache();
+    ~LayoutCache();
+    LayoutCache(LayoutCache&&) noexcept;
+    LayoutCache& operator=(LayoutCache&&) noexcept;
+    LayoutCache(LayoutCache const&) = delete;
+    LayoutCache& operator=(LayoutCache const&) = delete;
+    void clear();
+    void drop(std::span<dom::Element const* const> elements);
+    struct Impl;
+    Impl& impl() { return *m_impl; }
+
+private:
+    std::unique_ptr<Impl> m_impl;
+};
+
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images = nullptr,
     ControlStates const* controls = nullptr, float viewport_height = 0, float device_scale = 1,
-    EmbeddedStates const* embedded = nullptr, BackgroundImages const* css_images = nullptr);
+    EmbeddedStates const* embedded = nullptr, BackgroundImages const* css_images = nullptr,
+    LayoutCache* cache = nullptr);
 
 // The content boxes of the size query containers (css-conditional-5 §6.1)
 // a layout made, by element: what a StyleSet answers container queries

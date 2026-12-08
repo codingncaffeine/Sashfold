@@ -655,6 +655,8 @@ struct Browser::Impl {
         // And the realm's count of changes its animations made to styles
         // alone, read at the same time (Realm::style_mutation_count).
         std::uint64_t page_style_mutations = 0;
+        // The boxes its layouts keep from one to the next (layout::LayoutCache).
+        std::shared_ptr<layout::LayoutCache> layout_cache = std::make_shared<layout::LayoutCache>();
         // And the count its title was last read at, for a tab that is not
         // the one shown: its styles and layout wait until it is, its title
         // in the strip does not (keep_title).
@@ -4088,6 +4090,14 @@ struct Browser::Impl {
             outcome = css::update_styles(*tab.document, *tab.style_set, tab.styles, tab.style_record);
             profile.restyled_elements += outcome->computed;
             profile.whole_restyles += outcome->whole ? 1 : 0;
+            // What the restyle may have moved no longer stands in the boxes
+            // kept for the next layout.
+            if (outcome->whole || outcome->boxes_reset) {
+                tab.layout_cache->clear();
+            } else {
+                tab.layout_cache->drop(outcome->moved_elements);
+                tab.layout_cache->drop(outcome->repainted);
+            }
             // SASHFOLD_TRACE_FRAMES: why a restyle computed the whole
             // document, when it did.
             static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
@@ -4168,6 +4178,8 @@ struct Browser::Impl {
         // have set its own since.
         text::FontManager::instance().set_page_fonts(tab.fonts);
         ChromeLayout const c = layout_chrome();
+        if (tab.laid_out_scale != scale)
+            tab.layout_cache->clear();
         tab.laid_out_width = c.content.width;
         tab.laid_out_height = c.content.height;
         tab.laid_out_scale = scale;
@@ -4176,16 +4188,22 @@ struct Browser::Impl {
             Stopwatch const laying_out(profile.relayout_ms);
             tab.layout = layout::layout_document(*tab.document, tab.styles,
                 static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
-                static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds);
+                static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds,
+                tab.layout_cache.get());
             // Container queries answered against the boxes the layout made:
             // the containers whose boxes changed are restyled, with what is
             // in them, and the page laid out again.
             layout::settle_containers(*tab.style_set, tab.layout, [&] {
                 css::RestyleOutcome const outcome = css::update_styles(*tab.document, *tab.style_set, tab.styles, tab.style_record);
                 profile.restyled_elements += outcome.computed;
+                if (outcome.whole || outcome.boxes_reset)
+                    tab.layout_cache->clear();
+                else
+                    tab.layout_cache->drop(outcome.moved_elements);
                 tab.layout = layout::layout_document(*tab.document, tab.styles,
                     static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
-                    static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds);
+                    static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds,
+                    tab.layout_cache.get());
             });
         }
         ++profile.relayouts;
@@ -6462,6 +6480,7 @@ struct Browser::Impl {
             source = generated;
         }
         tab.document = std::make_unique<dom::Document>();
+        tab.layout_cache->clear(); // keyed by element, as the scroll offsets below
         tab.controls = {}; // a new document: nothing typed into it yet
         // ⛔ And nothing scrolled in it. These are keyed by element, and the
         // elements of the document being replaced are about to be freed: a
@@ -6502,6 +6521,7 @@ struct Browser::Impl {
         tab.runs.clear();
         tab.selection.reset();
         tab.page_mutations = ~std::uint64_t(0); // nothing computed yet: the first question computes
+        tab.layout_cache->clear(); // boxes of another document
         tab.scroll_y = entry->scroll_y;
         // The page's policy, from its headers now and from its <meta>
         // elements as the parse meets them; every violation is a console

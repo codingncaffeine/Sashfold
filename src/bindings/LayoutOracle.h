@@ -117,6 +117,8 @@ private:
     // The realm's count of style-only changes (its animations') at the same
     // time: what tells a frame's animation step from a change to the tree.
     std::uint64_t m_style_mutations = 0;
+    // The boxes its layouts keep from one to the next (layout::LayoutCache).
+    layout::LayoutCache m_layout_cache;
     // The sheets parsed and compiled once per set of stylesheet elements:
     // a script that reads a box after every write to the tree must not
     // pay for a re-parse each time, only for the cascade and the layout.

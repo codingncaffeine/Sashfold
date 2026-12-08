@@ -177,6 +177,12 @@ struct RestyleOutcome {
     // What first made `layout` true in an incremental update, for a trace:
     // the element and the field.
     std::string moved;
+    // Every element computed again whose boxes may move, and whether the
+    // change reached boxes it did not name (the counters walked again, a
+    // ::first-line style made anew): what a layout that keeps boxes across
+    // layouts drops (layout::LayoutCache).
+    std::vector<dom::Element const*> moved_elements;
+    bool boxes_reset = false;
 };
 
 // Brings `styles` up to date with the document: the elements the style

@@ -492,6 +492,7 @@ void LayoutOracle::retarget(dom::Document& document, net::Url const& base)
     m_document = &document;
     m_base = base;
     m_computed = false;
+    m_layout_cache.clear();
     m_style_set.reset();
     m_sheet_signature.clear();
     m_styles.clear();
@@ -507,6 +508,7 @@ void LayoutOracle::set_viewport(float width, float height)
     m_media.height = height;
     // Media queries may answer otherwise now: the sheets are compiled again.
     m_computed = false;
+    m_layout_cache.clear();
     m_style_set.reset();
 }
 
@@ -613,6 +615,13 @@ void LayoutOracle::ensure()
     css::RestyleOutcome const outcome = css::update_styles(*m_document, *m_style_set, m_styles, m_style_record);
     if (outcome.whole && frames_traced())
         std::cerr << "measure restyle: whole, " + std::to_string(outcome.computed) + " elements: " + std::string(outcome.reason) + "\n";
+    // What the restyle may have moved no longer stands in the boxes kept.
+    if (outcome.whole || outcome.boxes_reset) {
+        m_layout_cache.clear();
+    } else {
+        m_layout_cache.drop(outcome.moved_elements);
+        m_layout_cache.drop(outcome.repainted);
+    }
     if (styles_alone && !outcome.whole && !outcome.layout
         && layout::restyle_in_place(m_layout, outcome.repainted, m_styles, nullptr)) {
         m_mutations = mutations;
@@ -624,12 +633,16 @@ void LayoutOracle::ensure()
     // measures what is drawn.
     layout::EmbeddedStates const embedded = m_realm ? embedded_states(*m_realm) : layout::EmbeddedStates {};
     m_layout = layout::layout_document(*m_document, m_styles, m_media.width, nullptr, nullptr, m_media.height, 1,
-        m_realm ? &embedded : nullptr);
+        m_realm ? &embedded : nullptr, nullptr, &m_layout_cache);
     // Container queries answered against the boxes the layout made.
     layout::settle_containers(*m_style_set, m_layout, [&] {
-        css::update_styles(*m_document, *m_style_set, m_styles, m_style_record);
+        css::RestyleOutcome const settled = css::update_styles(*m_document, *m_style_set, m_styles, m_style_record);
+        if (settled.whole || settled.boxes_reset)
+            m_layout_cache.clear();
+        else
+            m_layout_cache.drop(settled.moved_elements);
         m_layout = layout::layout_document(*m_document, m_styles, m_media.width, nullptr, nullptr, m_media.height, 1,
-            m_realm ? &embedded : nullptr);
+            m_realm ? &embedded : nullptr, nullptr, &m_layout_cache);
     });
     m_computed = true;
     m_mutations = mutations;

@@ -1132,6 +1132,79 @@ struct CensusTimer {
     CensusTimer& operator=(CensusTimer const&) = delete;
 };
 
+struct HeightsRead {
+    bool percent = false; // a percentage of a height, or a picture or control: read from more than the keys
+    bool shared = false; // a container that shares out a definite height
+};
+
+// The boxes of their own formatting context laid out so far in this
+// layout (layout_block): by element, style object, containing width,
+// list depth and every option, the fragment and where it was laid.
+struct BoxKey {
+    dom::Element const* element;
+    ComputedStyle const* style;
+    float containing_width;
+    int list_depth;
+    BlockOptions options;
+    bool operator==(BoxKey const&) const = default;
+};
+struct BoxKeyHash {
+    std::size_t operator()(BoxKey const& key) const
+    {
+        std::size_t hash = std::hash<void const*> {}(key.element);
+        hash = hash * 31 + std::hash<void const*> {}(key.style);
+        hash = hash * 31 + std::hash<float> {}(key.containing_width);
+        hash = hash * 31 + (key.options.content_width ? std::hash<float> {}(*key.options.content_width) : 3u);
+        hash = hash * 31 + (key.options.content_height ? std::hash<float> {}(*key.options.content_height) : 5u);
+        return hash;
+    }
+};
+struct KeptBox {
+    Fragment fragment;
+    float x;
+    float y;
+    HeightsRead heights;
+    // Kept across layouts: the document's style clock at the layout that
+    // made it, and the anonymous boxes' styles its fragments point at.
+    std::uint32_t stamp = 0;
+    std::vector<std::shared_ptr<ComputedStyle const>> owned {};
+};
+
+}
+
+struct LayoutCache::Impl {
+    std::unordered_map<BoxKey, KeptBox, BoxKeyHash> boxes;
+};
+
+LayoutCache::LayoutCache()
+    : m_impl(std::make_unique<Impl>())
+{
+}
+LayoutCache::~LayoutCache() = default;
+LayoutCache::LayoutCache(LayoutCache&&) noexcept = default;
+LayoutCache& LayoutCache::operator=(LayoutCache&&) noexcept = default;
+
+void LayoutCache::clear() { m_impl->boxes.clear(); }
+
+void LayoutCache::drop(std::span<dom::Element const* const> elements)
+{
+    if (elements.empty() || m_impl->boxes.empty())
+        return;
+    // The elements and every box around them: a box's layout holds theirs.
+    std::unordered_set<dom::Element const*> gone;
+    for (dom::Element const* element : elements) {
+        for (dom::Node const* node = element; node; node = dom::flat_parent(*node)) {
+            if (!node->is_element())
+                continue;
+            if (!gone.insert(static_cast<dom::Element const*>(node)).second)
+                break;
+        }
+    }
+    std::erase_if(m_impl->boxes, [&](auto const& entry) { return gone.contains(entry.first.element); });
+}
+
+namespace {
+
 struct Layouter {
     css::StyleMap const& styles;
     // The faces each style resolved to, looked up once per style.
@@ -6726,10 +6799,10 @@ struct Layouter {
             return lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
         }
         BoxKey key { &element, &style, containing_width, list_depth, options };
-        if (auto const found = boxes_kept.find(key); found != boxes_kept.end() && !found->second.heights.percent) {
+        if (KeptBox const* const found = kept_box(key); found && !found->heights.percent) {
             ++t_census.boxes_kept;
-            Fragment moved = found->second.fragment;
-            shift_fragment(moved, x - found->second.x, y - found->second.y);
+            Fragment moved = found->fragment;
+            shift_fragment(moved, x - found->x, y - found->y);
             return moved;
         }
         // Laid out at a height given now, where it was measured with none:
@@ -6742,19 +6815,20 @@ struct Layouter {
             measured.content_height.reset();
             measured.containing_height.reset();
             measured.stretched_height = false;
-            if (auto const found = boxes_kept.find(BoxKey { &element, &style, containing_width, list_depth, measured });
-                found != boxes_kept.end() && !found->second.heights.percent && !found->second.heights.shared) {
+            if (KeptBox const* const found = kept_box(BoxKey { &element, &style, containing_width, list_depth, measured });
+                found && !found->heights.percent && !found->heights.shared) {
                 float const vertical_edges = resolve(style.padding_top, containing_width) + resolve(style.padding_bottom, containing_width)
                     + style.border_top.width + style.border_bottom.width;
-                if (std::fabs(found->second.fragment.height - vertical_edges - *options.content_height) < 0.01f) {
+                if (std::fabs(found->fragment.height - vertical_edges - *options.content_height) < 0.01f) {
                     ++t_census.boxes_kept;
-                    Fragment moved = found->second.fragment;
-                    shift_fragment(moved, x - found->second.x, y - found->second.y);
+                    Fragment moved = found->fragment;
+                    shift_fragment(moved, x - found->x, y - found->y);
                     return moved;
                 }
             }
         }
         std::size_t const depth = absolute_stack.size();
+        std::size_t const owned_from = owned_styles.size();
         std::size_t recorded = 0;
         for (std::vector<OutOfFlow> const& list : absolute_stack)
             recorded += list.size();
@@ -6764,11 +6838,33 @@ struct Layouter {
             recorded_after += list.size();
         if (absolute_stack.size() == depth && recorded_after == recorded && !holds_out_of_flow(made)
             && !positions_out_of_flow(element))
-            boxes_kept.emplace(std::move(key), KeptBox { made, x, y, heights_read(made) });
+            boxes_kept.emplace(std::move(key),
+                KeptBox { made, x, y, heights_read(made), clock,
+                    std::vector<std::shared_ptr<ComputedStyle const>>(owned_styles.begin() + static_cast<std::ptrdiff_t>(owned_from), owned_styles.end()) });
         else
             ++t_census.why[4];
         ++t_census.why[5];
         return made;
+    }
+
+    // The box laid out with these inputs before: in this layout, else in an
+    // earlier one of the page when nothing in the element has been marked
+    // since (its own change, its children's, any descendant's).
+    KeptBox const* kept_box(BoxKey const& key) const
+    {
+        if (auto const found = boxes_kept.find(key); found != boxes_kept.end())
+            return &found->second;
+        if (!earlier_boxes)
+            return nullptr;
+        auto const found = earlier_boxes->boxes.find(key);
+        if (found == earlier_boxes->boxes.end())
+            return nullptr;
+        dom::Node::StyleMarks const& marks = key.element->style_marks();
+        std::uint32_t const stamp = found->second.stamp;
+        if (marks.self >= stamp || marks.children >= stamp || marks.subtree >= stamp || marks.descendants >= stamp
+            || marks.animated >= stamp)
+            return nullptr;
+        return &found->second;
     }
 
     // Whether an element has an absolute or fixed element anywhere in it,
@@ -6809,10 +6905,6 @@ struct Layouter {
     // a percentage of its containing block's height — or is a flex or grid
     // container, a table or columns, which share out a definite height
     // among what they hold (a column flex box's items grow into it).
-    struct HeightsRead {
-        bool percent = false; // a percentage of a height, or a picture or control: read from more than the keys
-        bool shared = false; // a container that shares out a definite height
-    };
     static HeightsRead heights_read(Fragment const& box)
     {
         HeightsRead read;
@@ -12827,36 +12919,13 @@ struct Layouter {
     };
     mutable std::unordered_map<IntrinsicKey, Intrinsic, IntrinsicKeyHash> intrinsic_kept {};
 
-    // The boxes of their own formatting context laid out so far in this
-    // layout (layout_block): by element, style object, containing width,
-    // list depth and every option, the fragment and where it was laid.
-    struct BoxKey {
-        dom::Element const* element;
-        ComputedStyle const* style;
-        float containing_width;
-        int list_depth;
-        BlockOptions options;
-        bool operator==(BoxKey const&) const = default;
-    };
-    struct BoxKeyHash {
-        std::size_t operator()(BoxKey const& key) const
-        {
-            std::size_t hash = std::hash<void const*> {}(key.element);
-            hash = hash * 31 + std::hash<void const*> {}(key.style);
-            hash = hash * 31 + std::hash<float> {}(key.containing_width);
-            hash = hash * 31 + (key.options.content_width ? std::hash<float> {}(*key.options.content_width) : 3u);
-            hash = hash * 31 + (key.options.content_height ? std::hash<float> {}(*key.options.content_height) : 5u);
-            return hash;
-        }
-    };
-    struct KeptBox {
-        Fragment fragment;
-        float x;
-        float y;
-        HeightsRead heights;
-    };
     mutable std::unordered_map<BoxKey, KeptBox, BoxKeyHash> boxes_kept {};
     bool keep_boxes = true;
+    // The boxes kept from the page's layouts before this one, and the style
+    // clock now: an entry stands while nothing in its element has been marked
+    // since its own clock.
+    LayoutCache::Impl* earlier_boxes = nullptr;
+    std::uint32_t clock = 0;
 };
 
 // ---- HTML §15.6: frames and framesets
@@ -13188,7 +13257,7 @@ namespace {
 
 LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const& styles, float viewport_width,
     ImageMap const* images, ControlStates const* controls, float viewport_height, float device_scale,
-    EmbeddedStates const* embedded, BackgroundImages const* css_images, bool keep_boxes);
+    EmbeddedStates const* embedded, BackgroundImages const* css_images, bool keep_boxes, LayoutCache* cache);
 
 // SASHFOLD_CHECK_LAYOUT: a layout that took boxes it had laid out already is
 // laid out again without, and the first place the two differ is printed —
@@ -13228,25 +13297,25 @@ std::optional<std::string> first_fragment_difference(Fragment const& a, Fragment
 
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images, ControlStates const* controls, float viewport_height,
-    float device_scale, EmbeddedStates const* embedded, BackgroundImages const* css_images)
+    float device_scale, EmbeddedStates const* embedded, BackgroundImages const* css_images, LayoutCache* cache)
 {
     LayoutResult result = lay_out_document(document, styles, viewport_width, images, controls, viewport_height, device_scale,
-        embedded, css_images, true);
+        embedded, css_images, true, cache);
     // =2: every layout, laid out again with nothing kept either time — what
     // tells a difference the keeping made from one layout always makes.
     static int const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_LAYOUT"); return value && *value ? std::atoi(value) : 0; }();
     if (checked == 2) {
         LayoutResult first = lay_out_document(document, styles, viewport_width, images, controls, viewport_height, device_scale,
-            embedded, css_images, false);
+            embedded, css_images, false, nullptr);
         LayoutResult const second = lay_out_document(document, styles, viewport_width, images, controls, viewport_height,
-            device_scale, embedded, css_images, false);
+            device_scale, embedded, css_images, false, nullptr);
         if (std::optional<std::string> const found = first_fragment_difference(first.root, second.root, ""))
             std::cerr << "layout check: two whole layouts differ at " + *found + "\n";
     }
     if (checked == 1 && t_census.boxes_kept > 0) {
         std::uint64_t const kept = t_census.boxes_kept;
         LayoutResult const whole = lay_out_document(document, styles, viewport_width, images, controls, viewport_height,
-            device_scale, embedded, css_images, false);
+            device_scale, embedded, css_images, false, nullptr);
         if (std::optional<std::string> const found = first_fragment_difference(result.root, whole.root, ""))
             std::cerr << "layout check: " + std::to_string(kept) + " boxes kept, differs at " + *found + "\n";
     }
@@ -13257,7 +13326,7 @@ namespace {
 
 LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const& styles, float viewport_width,
     ImageMap const* images, ControlStates const* controls, float viewport_height, float device_scale,
-    EmbeddedStates const* embedded, BackgroundImages const* css_images, bool keep_boxes)
+    EmbeddedStates const* embedded, BackgroundImages const* css_images, bool keep_boxes, LayoutCache* cache)
 {
     t_census = {};
     auto const census_started = std::chrono::steady_clock::now();
@@ -13311,6 +13380,24 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
         css::WritingMode::HorizontalTb, 0, 0, {}, {}, {}, {}, 0, {}, {} };
     layouter.css_images = css_images;
     layouter.keep_boxes = keep_boxes;
+    layouter.earlier_boxes = keep_boxes && cache ? &cache->impl() : nullptr;
+    layouter.clock = document.style_clock();
+    // What this layout laid out goes to the page's next one; a cache grown
+    // far past what one layout keeps (entries of elements long gone) is
+    // started afresh.
+    struct KeepAcross {
+        Layouter& layouter;
+        ~KeepAcross()
+        {
+            if (!layouter.earlier_boxes)
+                return;
+            auto& boxes = layouter.earlier_boxes->boxes;
+            if (boxes.size() > 4 * layouter.boxes_kept.size() + 1024)
+                boxes.clear();
+            for (auto& [key, kept] : layouter.boxes_kept)
+                boxes.insert_or_assign(key, std::move(kept));
+        }
+    } const keep_across { layouter };
     // The whole page is laid out in the root's own writing mode — which the
     // resolver has already taken from body where there is one — so the
     // frame is settled before a single style is read: everything after this

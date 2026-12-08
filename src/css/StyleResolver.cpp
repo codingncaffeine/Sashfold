@@ -11958,6 +11958,9 @@ struct Updater {
     // `repainted` names the elements whose paint alone changed.
     bool layout = false;
     std::vector<dom::Element const*> repainted;
+    // Every element computed again whose boxes may move, for a layout that
+    // keeps boxes across layouts (layout::LayoutCache).
+    std::vector<dom::Element const*> moved_elements;
     // An element's part in the counters or the quotation marks changed:
     // they are walked again over the whole document once the update is done.
     bool counters_owed = false;
@@ -12521,17 +12524,20 @@ struct Updater {
             record.body_cascaded = style;
             root_or_body_computed = true;
         }
+        bool const moves = old && moves_boxes(*old, style);
+        if (moves)
+            moved_elements.push_back(&element);
         if (!old) {
             if (!layout) {
                 moved = &element;
                 moved_field = "a new style";
             }
             layout = true;
-        } else if (!layout && moves_boxes(*old, style)) {
+        } else if (!layout && moves) {
             layout = true;
             moved = &element;
             moved_field = moved_by(*old, style);
-        } else if (!moves_boxes(*old, style)) {
+        } else if (!moves) {
             if (!layout && first_style_difference(*old, style))
                 repainted.push_back(&element);
             // Equal as they are (moves_boxes compares them), the
@@ -12637,7 +12643,7 @@ struct Restyler {
             Resolver resolver(rules);
             resolver.map = std::move(styles);
             resolver.previous_styles = &resolver.map;
-            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, false, nullptr, {}, 0, {} };
+            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, {}, false, nullptr, {}, 0, {} };
             updater.run(document);
             if (updater.bail.empty() && updater.counters_owed) {
                 resolver.recount(document);
@@ -12649,12 +12655,14 @@ struct Restyler {
                     resolver.give_first_line_styles(document, nullptr);
                 }
                 styles = std::move(resolver.map);
-                RestyleOutcome outcome { updater.computed, false, {}, true, {}, {} };
+                RestyleOutcome outcome { updater.computed, false, {}, true, {}, {}, {}, false };
                 // The handed-down ::first-letter styles are their owners'
                 // objects, kept by a change that only paints; a ::first-line
                 // style made anew is another object than the boxes hold.
                 outcome.layout = updater.layout || resolver.first_lines_replaced > 0;
                 outcome.repainted = std::move(updater.repainted);
+                outcome.moved_elements = std::move(updater.moved_elements);
+                outcome.boxes_reset = updater.counters_owed || resolver.first_lines_replaced > 0;
                 if (updater.moved)
                     outcome.moved = describe(*updater.moved) + ": " + std::string(updater.moved_field);
                 else if (updater.layout)
@@ -12668,7 +12676,7 @@ struct Restyler {
         }
         StyleMap const before = std::move(styles);
         styles = resolve_whole(document, set, &record, &before);
-        return RestyleOutcome { styles.size(), true, reason, true, {}, {} };
+        return RestyleOutcome { styles.size(), true, reason, true, {}, {}, {}, true };
     }
 
     static std::optional<std::string> check(dom::Document const& document, StyleSet const& set, StyleMap const& styles)
