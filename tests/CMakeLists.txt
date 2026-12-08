@@ -902,10 +902,17 @@ endif()
 # The compiled tier's own cases (calls, recursion past its machine-stack
 # budget, an interrupt deep in compiled calls), every assertion required,
 # under each tier.
+# interrupt.wast alone has a short deadline (the rest may take seconds
+# interpreted on a slow machine).
 foreach(tier jit interp)
   add_test(NAME wasm_jit_${tier}
     COMMAND wasm_spec ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit
       ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit/files.txt
-      ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit/passing.txt --strict --deadline 2)
-  set_tests_properties(wasm_jit_${tier} PROPERTIES TIMEOUT 120 ENVIRONMENT "SASHFOLD_WASM_TIER=${tier};SASHFOLD_WASM_JIT_STRICT=1")
+      ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit/passing.txt --strict)
+  add_test(NAME wasm_jit_interrupt_${tier}
+    COMMAND wasm_spec ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit
+      ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit/interrupt.txt
+      ${CMAKE_CURRENT_SOURCE_DIR}/wasm-jit/passing.txt --strict --deadline 1)
+  set_tests_properties(wasm_jit_${tier} wasm_jit_interrupt_${tier} PROPERTIES TIMEOUT 300
+    ENVIRONMENT "SASHFOLD_WASM_TIER=${tier};SASHFOLD_WASM_JIT_STRICT=1")
 endforeach()
