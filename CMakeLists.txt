@@ -206,6 +206,7 @@ add_library(sashfold_core STATIC
   src/media/Vp9.cpp
   src/media/Wav.cpp
   src/media/WebM.cpp
+  src/media/Flac.cpp
   src/media/Mp3.cpp
   src/media/Mp4.cpp
   src/media/Cenc.cpp
@@ -620,6 +621,7 @@ if(SASHFOLD_FUZZ)
   sashfold_fuzzer(svg)
   sashfold_fuzzer(zip)
   sashfold_fuzzer(webm)
+  sashfold_fuzzer(flac)
   sashfold_fuzzer(mp3)
   sashfold_fuzzer(mp4)
   sashfold_fuzzer(h264)

@@ -173,6 +173,8 @@ StreamBuffer::Appended StreamBuffer::append(std::span<std::uint8_t const> bytes)
             m_container = Container::WebM;
         else if (box == "ftyp" || box == "moov" || box == "styp" || box == "moof" || box == "sidx" || box == "free" || box == "skip" || box == "mdat")
             m_container = Container::Mp4;
+        else if (FlacParser::sniff(m_sniff))
+            m_container = Container::Flac;
         else if (MpegAudioParser::sniff(m_sniff))
             m_container = Container::MpegAudio;
         else {
@@ -181,18 +183,20 @@ StreamBuffer::Appended StreamBuffer::append(std::span<std::uint8_t const> bytes)
         }
         bytes = m_sniff;
     }
-    if (m_container == Container::MpegAudio) {
-        // One track, described by the first frame; every frame stands alone
-        // but for the bit reservoir, which a decoder rebuilds within a frame
-        // or two of where it starts.
-        result.ok = m_mpeg.append(bytes);
-        if (m_mpeg.has_init() && m_inits_seen == 0) {
+    if (m_container == Container::MpegAudio || m_container == Container::Flac) {
+        // One track, described by the first frame (MP3, ADTS) or by the
+        // stream's STREAMINFO (FLAC); every frame stands alone but for MP3's
+        // bit reservoir, which a decoder rebuilds within a frame or two of
+        // where it starts.
+        bool const flac = m_container == Container::Flac;
+        result.ok = flac ? m_flac.append(bytes) : m_mpeg.append(bytes);
+        if ((flac ? m_flac.has_init() : m_mpeg.has_init()) && m_inits_seen == 0) {
             m_inits_seen = 1;
-            result.ok = take_init({ m_mpeg.track() }, m_mpeg.duration_seconds()) && result.ok;
+            result.ok = take_init({ flac ? m_flac.track() : m_mpeg.track() }, flac ? m_flac.duration_seconds() : m_mpeg.duration_seconds()) && result.ok;
             result.init_segment = result.ok;
         }
         if (m_inits_seen > 0 && !m_tracks.empty()) {
-            for (WebmFrame& frame : m_mpeg.take_frames()) {
+            for (WebmFrame& frame : flac ? m_flac.take_frames() : m_mpeg.take_frames()) {
                 std::int64_t const decode_time = frame.time_ns;
                 file(m_tracks.front(), std::move(frame), decode_time);
                 result.frames = true;
@@ -266,6 +270,8 @@ bool StreamBuffer::parsing_media_segment() const
         return !m_mp4.at_segment_boundary();
     if (m_container == Container::MpegAudio)
         return !m_mpeg.at_boundary();
+    if (m_container == Container::Flac)
+        return !m_flac.at_boundary();
     return false;
 }
 
@@ -389,6 +395,7 @@ void StreamBuffer::reset_parser()
     m_webm.reset();
     m_mp4.reset();
     m_mpeg.reset();
+    m_flac.reset();
     m_sniff.clear();
     for (Track& track : m_tracks) {
         track.need_key_frame = true;

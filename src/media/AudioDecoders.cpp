@@ -1,6 +1,7 @@
 #include "media/AudioDecoder.h"
 
 #include "media/Aac.h"
+#include "media/Flac.h"
 #include "media/Mp3.h"
 #include "media/Opus.h"
 #include "media/Resampler.h"
@@ -189,11 +190,75 @@ private:
     std::vector<float> m_stereo;
 };
 
+// Brings any number of channels to two: mono to both sides, stereo as it
+// is, and the standard layouts of Vorbis and FLAC (front, centre, LFE,
+// rear and side in their order) by ITU-R BS.775's weights, the centre and
+// surrounds at -3 dB, the LFE left out as players leave it, and the whole
+// held back 3 dB for room.
+void mix_to_stereo(float const* in, int channels, std::size_t frames, std::vector<float>& stereo)
+{
+    stereo.resize(frames * 2);
+    float const k = 0.7071f;
+    for (std::size_t i = 0; i < frames; ++i) {
+        float const* s = in + i * static_cast<std::size_t>(channels);
+        float left = 0, right = 0;
+        switch (channels) {
+        case 1: left = right = s[0]; break;
+        case 2: left = s[0]; right = s[1]; break;
+        case 3: left = s[0] + k * s[2]; right = s[1] + k * s[2]; break; // L R C
+        case 4: left = s[0] + k * s[2]; right = s[1] + k * s[3]; break; // FL FR BL BR
+        case 5: left = s[0] + k * (s[2] + s[3]); right = s[1] + k * (s[2] + s[4]); break; // FL FR FC BL BR
+        case 6: left = s[0] + k * (s[2] + s[4]); right = s[1] + k * (s[2] + s[5]); break; // FL FR FC LFE BL BR
+        case 7: left = s[0] + k * (s[2] + s[4] + s[5]); right = s[1] + k * (s[2] + s[4] + s[6]); break; // FL FR FC LFE BC SL SR
+        default: left = s[0] + k * (s[2] + s[4] + s[6]); right = s[1] + k * (s[2] + s[5] + s[7]); break; // FL FR FC LFE BL BR SL SR
+        }
+        float const headroom = channels > 2 ? k : 1.0f;
+        stereo[2 * i] = left * headroom;
+        stereo[2 * i + 1] = right * headroom;
+    }
+}
+
+// FLAC: whole numbers to floats, any layout mixed to two, then brought to
+// the speakers' rate.
+class FlacAudioDecoder final : public AudioDecoder {
+public:
+    explicit FlacAudioDecoder(FlacStreamInfo const& info)
+        : m_decoder(info)
+        , m_info(info)
+        , m_resampler(output_channels, info.sample_rate, output_rate)
+    {
+    }
+    int native_rate() const override { return m_info.sample_rate; }
+    Result decode(std::span<std::uint8_t const> packet, std::vector<float>& out) override
+    {
+        m_frame.clear();
+        FlacDecoder::Result const r = m_decoder.decode(packet, m_frame);
+        Result result;
+        result.ok = r.ok;
+        int const channels = r.channels > 0 ? r.channels : m_info.channels;
+        std::size_t const frames = static_cast<std::size_t>(r.frames > 0 ? r.frames : m_info.max_block);
+        result.input_frames = frames;
+        if (m_frame.size() < frames * static_cast<std::size_t>(channels))
+            m_frame.resize(frames * static_cast<std::size_t>(channels), 0.0f);
+        mix_to_stereo(m_frame.data(), channels, frames, m_stereo);
+        m_resampler.resample(m_stereo, out);
+        return result;
+    }
+    void reset() override { m_resampler.reset(); }
+
+private:
+    FlacDecoder m_decoder;
+    FlacStreamInfo m_info;
+    Resampler m_resampler;
+    std::vector<float> m_frame;
+    std::vector<float> m_stereo;
+};
+
 } // namespace
 
 bool audio_codec_supported(std::string const& codec_id)
 {
-    return codec_id == "A_OPUS" || codec_id == "A_AAC" || codec_id == "A_MPEG/L3";
+    return codec_id == "A_OPUS" || codec_id == "A_AAC" || codec_id == "A_MPEG/L3" || codec_id == "A_FLAC";
 }
 
 std::unique_ptr<AudioDecoder> open_audio_decoder(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error)
@@ -207,6 +272,14 @@ std::unique_ptr<AudioDecoder> open_audio_decoder(std::string const& codec_id, st
             return nullptr;
         }
         return std::make_unique<AacAudioDecoder>(*config);
+    }
+    if (codec_id == "A_FLAC") {
+        std::optional<FlacStreamInfo> const info = parse_flac_config(codec_private);
+        if (!info) {
+            error = "the FLAC configuration has no STREAMINFO this decoder reads";
+            return nullptr;
+        }
+        return std::make_unique<FlacAudioDecoder>(*info);
     }
     if (codec_id == "A_MPEG/L3") {
         // The rate is read from the first frame's header; until then the

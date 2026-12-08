@@ -770,7 +770,11 @@ bool Mp4Parser::parse_sample_entry(std::span<std::uint8_t const> box_bytes, Mp4T
             if (std::optional<Box> const dops = find_child(children, "dOps"))
                 track.codec_private.assign(dops->body.begin(), dops->body.end());
         } else if (type == "fLaC") {
+            // The dfLa box: a version and flags, then FLAC's metadata blocks
+            // (STREAMINFO first), which the decoder reads as Matroska's.
             track.codec_id = "A_FLAC";
+            if (std::optional<Box> const dfla = find_child(children, "dfLa"))
+                track.codec_private.assign(dfla->body.begin(), dfla->body.end());
         }
         return true;
     }

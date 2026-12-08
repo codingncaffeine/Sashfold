@@ -520,7 +520,8 @@ int type_support(std::string_view type, bool codecs_required = false)
     // themselves (MSE's generate timestamps flag), not here yet.
     bool const mpeg_audio = essence == "audio/mpeg" || essence == "audio/mp3" || essence == "audio/x-mp3" || essence == "audio/mpeg3";
     bool const adts = essence == "audio/aac" || essence == "audio/aacp" || essence == "audio/x-aac";
-    if (mpeg_audio || adts) {
+    bool const flac = essence == "audio/flac" || essence == "audio/x-flac";
+    if (mpeg_audio || adts || flac) {
         if (codecs_required)
             return 0;
         if (semicolon == std::string_view::npos)
@@ -529,6 +530,8 @@ int type_support(std::string_view type, bool codecs_required = false)
         if (parameter.empty() || parameter == "codecs=\"\"")
             return 2;
         if (mpeg_audio && (parameter == "codecs=mp3" || parameter == "codecs=\"mp3\""))
+            return 2;
+        if (flac && (parameter == "codecs=flac" || parameter == "codecs=\"flac\""))
             return 2;
         if (adts && (parameter == "codecs=mp4a.40.2" || parameter == "codecs=\"mp4a.40.2\"" || parameter == "codecs=mp4a.40.5" || parameter == "codecs=\"mp4a.40.5\""))
             return 2;
@@ -599,7 +602,7 @@ int type_support(std::string_view type, bool codecs_required = false)
             // MP3 in MP4: its object type (0x6B, or 0x69 for the lower
             // rates) or its name.
             bool const mp3 = mp4 && (codec == "mp4a.6b" || codec == "mp4a.69" || codec == "mp3");
-            bool const ours = codec == "opus" || h264 || aac || vp9 || mp3;
+            bool const ours = codec == "opus" || h264 || aac || vp9 || mp3 || (mp4 && codec == "flac");
             if (!ours)
                 return 0;
         }

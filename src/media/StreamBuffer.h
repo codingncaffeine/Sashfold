@@ -9,6 +9,7 @@
 // taken out. What is buffered is answered from the frames held, and a
 // decoder reads them from here in order.
 
+#include "media/Flac.h"
 #include "media/Mp3.h"
 #include "media/Mp4.h"
 #include "media/WebM.h"
@@ -125,7 +126,8 @@ public:
     enum class Container { Unknown,
         WebM,
         Mp4,
-        MpegAudio };
+        MpegAudio,
+        Flac };
     Container container() const { return m_container; }
     // What the bytes will be, from the type the page named; without it the
     // first bytes say.
@@ -164,6 +166,7 @@ private:
     WebmParser m_webm;
     Mp4Parser m_mp4;
     MpegAudioParser m_mpeg;
+    FlacParser m_flac;
     std::uint64_t m_inits_seen = 0;
     std::vector<InitData> m_init_data;
     std::optional<double> m_duration_seconds;
