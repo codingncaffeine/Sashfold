@@ -411,7 +411,7 @@ void install_audio_param(Realm::Internals& in)
             if (!p)
                 return std::nullopt;
             std::lock_guard const lock(graph_mutex(**p));
-            return js::Value::number((*p)->param->value());
+            return js::Value::number(static_cast<double>((*p)->param->value()));
         },
         [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
             std::optional<AudioParamObject*> const p = this_as<AudioParamObject>(interp, this_value);
@@ -426,15 +426,15 @@ void install_audio_param(Realm::Internals& in)
         });
     define_getter(in, *proto, "defaultValue", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<AudioParamObject*> const p = this_as<AudioParamObject>(interp, this_value);
-        return p ? std::optional(js::Value::number((*p)->param->default_value())) : std::nullopt;
+        return p ? std::optional(js::Value::number(static_cast<double>((*p)->param->default_value()))) : std::nullopt;
     });
     define_getter(in, *proto, "minValue", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<AudioParamObject*> const p = this_as<AudioParamObject>(interp, this_value);
-        return p ? std::optional(js::Value::number((*p)->param->min_value())) : std::nullopt;
+        return p ? std::optional(js::Value::number(static_cast<double>((*p)->param->min_value()))) : std::nullopt;
     });
     define_getter(in, *proto, "maxValue", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<AudioParamObject*> const p = this_as<AudioParamObject>(interp, this_value);
-        return p ? std::optional(js::Value::number((*p)->param->max_value())) : std::nullopt;
+        return p ? std::optional(js::Value::number(static_cast<double>((*p)->param->max_value()))) : std::nullopt;
     });
     define_getter(
         in, *proto, "automationRate",
@@ -1431,7 +1431,7 @@ void install_buffers(Realm::Internals& in)
         1);
     define_getter(in, *proto, "sampleRate", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<AudioBufferObject*> const b = this_as<AudioBufferObject>(interp, this_value);
-        return b ? std::optional(js::Value::number((*b)->sample_rate)) : std::nullopt;
+        return b ? std::optional(js::Value::number(static_cast<double>((*b)->sample_rate))) : std::nullopt;
     });
     define_getter(in, *proto, "length", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<AudioBufferObject*> const b = this_as<AudioBufferObject>(interp, this_value);
@@ -2095,7 +2095,7 @@ void install_more_nodes(Realm::Internals& in)
             if (!n)
                 return std::nullopt;
             std::lock_guard const lock((*n)->context->core->graph->mutex());
-            return js::Value::number(static_cast<wa::DynamicsCompressorNode*>((*n)->node.get())->reduction);
+            return js::Value::number(static_cast<double>(static_cast<wa::DynamicsCompressorNode*>((*n)->node.get())->reduction));
         });
     }
     {

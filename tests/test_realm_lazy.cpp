@@ -197,8 +197,10 @@ int main()
         // CryptoKey, ValidityState and FileReader joined (420 before); 504
         // later that day with the performance timeline's entry interfaces,
         // 506 with ResizeObserver's; 531 on 2026-12-07 with PluginArray,
-        // Plugin, MimeTypeArray and MimeType (their constructors).
-        CHECK(census.natives_made_at_once <= 535);
+        // Plugin, MimeTypeArray and MimeType (their constructors); 558 on
+        // 2026-12-08 with Web Audio, whose members given as closures (27 of
+        // them, owed as plain members) are made here, where every group is.
+        CHECK(census.natives_made_at_once <= 560);
     }
 
     // --- What a realm is born with.
@@ -223,7 +225,8 @@ int main()
         // this page installed none; the Streams script has not run. What
         // stands for them is names: the Streams interfaces' fifteen, and one
         // for each name a waiting group provides.
-        CHECK_EQ(census.groups_described, std::uint64_t { 25 });
+        // Web Audio joined them on 2026-12-08.
+        CHECK_EQ(census.groups_described, std::uint64_t { 26 });
         CHECK_EQ(census.groups_run, std::uint64_t { 0 });
         CHECK(census.values_described >= 150);
         CHECK_EQ(census.values_made, std::uint64_t { 0 });
@@ -231,10 +234,11 @@ int main()
         // The whole realm, in cells: 3,102 on 2026-11-20, with Encrypted Media
         // Extensions, ARIA reflection and the focus interfaces described
         // (3,012 on 2026-10-11; 2,650 when this was first written; 9,985
-        // before the members were described). What was added is names: the
-        // checks above hold that no value or function of theirs was made.
+        // before the members were described; 3,204 on 2026-12-08 with Web
+        // Audio's names). What was added is names: the checks above hold
+        // that no value or function of theirs was made.
         heap.collect();
-        CHECK(heap.cell_count() <= 3200);
+        CHECK(heap.cell_count() <= 3210);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;
@@ -431,7 +435,7 @@ int main()
         // realm's, whichever realm's script asked.
         Page page("<!DOCTYPE html><body><iframe id=f></iframe></body>");
         js::Heap::LazyCensus const& census = page.census();
-        CHECK_EQ(census.groups_described, std::uint64_t { 50 }); // the page's and the frame's
+        CHECK_EQ(census.groups_described, std::uint64_t { 52 }); // the page's and the frame's
         std::uint64_t const run = census.groups_run;
         CHECK(page.boolean("window.XMLHttpRequest = 5; XMLHttpRequest === 5 && delete window.Worker && typeof Worker === 'undefined'"));
         CHECK(page.boolean("Object.defineProperty(window, 'IntersectionObserver', { value: 7, configurable: true }); IntersectionObserver === 7"));
@@ -450,13 +454,13 @@ int main()
         CHECK(page.boolean("var element = document.getElementById('f'), gone = element.contentWindow; element.remove(); true"));
         while (page.realm->run_pending()) {
         }
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 25 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 26 });
         CHECK(page.boolean("typeof gone.XMLHttpRequest === 'function' && typeof gone.fetch === 'function' && typeof gone.Range === 'function'"
                            " && typeof gone.HTMLMediaElement.prototype.play === 'function'"));
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 25 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 26 });
         // (The page's own Range is another realm's, and its own group's.)
         CHECK(page.boolean("gone.Range !== Range"));
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 26 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 27 });
         // The Streams script, which the frame never ran, runs for its
         // window now: the interfaces are that window's, and work.
         CHECK(page.boolean("typeof gone.ReadableStream === 'function' && typeof gone.TextDecoderStream === 'function'"
@@ -531,8 +535,9 @@ int main()
         CHECK_EQ(differing, std::size_t { 0 });
         // (The names a waiting group provides, and the interfaces it adds
         // members to: some two hundred of the window's names install a group
-        // — 196 on 2026-10-11, the SVG element interfaces most of the rise.)
-        CHECK(installing >= 160 && installing <= 240);
+        // — 196 on 2026-10-11, the SVG element interfaces most of the rise;
+        // Web Audio's forty-odd on 2026-12-08.)
+        CHECK(installing >= 160 && installing <= 300);
     }
     std::string lazy_shape;
     {

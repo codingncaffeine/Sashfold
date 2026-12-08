@@ -247,7 +247,7 @@ double Param::value_at(double time) const
             double t0, v0;
             if (next == 0) {
                 t0 = ramp.start_time;
-                v0 = ramp.start_value;
+                v0 = static_cast<double>(ramp.start_value);
             } else {
                 Event const& before = m_events[next - 1];
                 if (before.kind == Event::SetTarget) {
@@ -255,14 +255,14 @@ double Param::value_at(double time) const
                     auto const [tt, vt] = end_of(next - 1, end_of);
                     (void)tt;
                     t0 = before.time;
-                    double const target = before.value;
+                    double const target = static_cast<double>(before.value);
                     v0 = target + (vt - target) * std::exp(-(t0 - before.time) / std::max(before.constant, 1e-12));
                 } else {
                     std::tie(t0, v0) = end_of(next, end_of);
                 }
             }
             double const t1 = ramp.time;
-            double const v1 = ramp.value;
+            double const v1 = static_cast<double>(ramp.value);
             if (time < t0)
                 return v0;
             if (t1 <= t0)
@@ -276,30 +276,30 @@ double Param::value_at(double time) const
         }
     }
     if (next == 0)
-        return m_default;
+        return static_cast<double>(m_default);
     Event const& e = m_events[next - 1];
     switch (e.kind) {
     case Event::SetTarget: {
         auto const [t0, v0] = end_of(next - 1, end_of);
         (void)t0;
         if (e.constant <= 0)
-            return e.value;
-        double const target = e.value;
+            return static_cast<double>(e.value);
+        double const target = static_cast<double>(e.value);
         return target + (v0 - target) * std::exp(-(time - e.time) / e.constant);
     }
     case Event::SetValueCurve: {
         if (time >= e.time + e.duration)
-            return e.curve.back();
+            return static_cast<double>(e.curve.back());
         double const position = (time - e.time) * static_cast<double>(e.curve.size() - 1) / e.duration;
         std::size_t const k = static_cast<std::size_t>(position);
         if (k + 1 >= e.curve.size())
-            return e.curve.back();
+            return static_cast<double>(e.curve.back());
         double const frac = position - static_cast<double>(k);
-        double const a = e.curve[k], b = e.curve[k + 1];
+        double const a = static_cast<double>(e.curve[k]), b = static_cast<double>(e.curve[k + 1]);
         return a + (b - a) * frac;
     }
     default:
-        return e.value;
+        return static_cast<double>(e.value);
     }
 }
 
@@ -576,8 +576,8 @@ std::vector<float> const& PeriodicWave::table(int partials) const
         int const count = std::min(1 << level, static_cast<int>(m_imag.size()) - 1);
         double const pi2 = 2 * std::numbers::pi;
         for (int k = 1; k <= count; ++k) {
-            double const a = m_real[static_cast<std::size_t>(k)];
-            double const b = m_imag[static_cast<std::size_t>(k)];
+            double const a = static_cast<double>(m_real[static_cast<std::size_t>(k)]);
+            double const b = static_cast<double>(m_imag[static_cast<std::size_t>(k)]);
             if (a == 0 && b == 0)
                 continue;
             for (int i = 0; i < table_size; ++i) {
@@ -626,8 +626,8 @@ void OscillatorNode::process(std::vector<Bus> const&, std::vector<Bus>& outputs,
                 double const at = m_phase * PeriodicWave::table_size;
                 auto const k = static_cast<std::size_t>(at);
                 double const frac = at - static_cast<double>(k);
-                double const a = table[k % PeriodicWave::table_size];
-                double const b = table[(k + 1) % PeriodicWave::table_size];
+                double const a = static_cast<double>(table[k % PeriodicWave::table_size]);
+                double const b = static_cast<double>(table[(k + 1) % PeriodicWave::table_size]);
                 value = static_cast<float>(a + (b - a) * frac);
             }
             outputs[0][0][static_cast<std::size_t>(i)] = value;
@@ -697,7 +697,7 @@ void BufferSourceNode::process(std::vector<Bus> const&, std::vector<Bus>& output
         double const frac = position - std::floor(position);
         for (int c = 0; c < channels; ++c) {
             std::vector<float> const& data = buffer->channels[static_cast<std::size_t>(c)];
-            double const a = data[std::min(k, data.size() - 1)];
+            double const a = static_cast<double>(data[std::min(k, data.size() - 1)]);
             std::size_t next = k + 1;
             if (loop && le > lb && static_cast<double>(next) >= le)
                 next = static_cast<std::size_t>(lb);

@@ -116,8 +116,8 @@ void DelayNode::produce(std::vector<Bus>& outputs, std::int64_t frame)
         double const frac = at - static_cast<double>(k);
         for (int c = 0; c < channels; ++c) {
             auto const& ring = m_ring[static_cast<std::size_t>(c)];
-            double const a = ring[static_cast<std::size_t>(k) % size];
-            double const b = ring[static_cast<std::size_t>(k + 1) % size];
+            double const a = static_cast<double>(ring[static_cast<std::size_t>(k) % size]);
+            double const b = static_cast<double>(ring[static_cast<std::size_t>(k + 1) % size]);
             // A frame not written yet (a delay shorter than a quantum in a
             // cycle) is the one written longest ago: as the specification
             // clamps such a delay to a quantum, close enough.
@@ -165,8 +165,8 @@ void equal_power(Bus const& in, Bus& out, int i, double position)
         out[1][static_cast<std::size_t>(i)] = static_cast<float>(static_cast<double>(s) * std::sin(x * pi / 2));
         return;
     }
-    double const l = in[0][static_cast<std::size_t>(i)];
-    double const r = in[1][static_cast<std::size_t>(i)];
+    double const l = static_cast<double>(in[0][static_cast<std::size_t>(i)]);
+    double const r = static_cast<double>(in[1][static_cast<std::size_t>(i)]);
     if (position <= 0) {
         double const x = position + 1;
         out[0][static_cast<std::size_t>(i)] = static_cast<float>(l + r * std::cos(x * pi / 2));
@@ -370,13 +370,13 @@ void BiquadFilterNode::process(std::vector<Bus> const& inputs, std::vector<Bus>&
     gain.render(frame, g.data());
     bool const steady = std::all_of(f.begin(), f.end(), [&](float v) { return v == f[0]; }) && std::all_of(d.begin(), d.end(), [&](float v) { return v == d[0]; })
         && std::all_of(qv.begin(), qv.end(), [&](float v) { return v == qv[0]; }) && std::all_of(g.begin(), g.end(), [&](float v) { return v == g[0]; });
-    std::array<double, 6> c = coefficients(f[0], d[0], qv[0], g[0]);
+    std::array<double, 6> c = coefficients(static_cast<double>(f[0]), static_cast<double>(d[0]), static_cast<double>(qv[0]), static_cast<double>(g[0]));
     for (int i = 0; i < quantum; ++i) {
         if (!steady && i > 0)
-            c = coefficients(f[static_cast<std::size_t>(i)], d[static_cast<std::size_t>(i)], qv[static_cast<std::size_t>(i)], g[static_cast<std::size_t>(i)]);
+            c = coefficients(static_cast<double>(f[static_cast<std::size_t>(i)]), static_cast<double>(d[static_cast<std::size_t>(i)]), static_cast<double>(qv[static_cast<std::size_t>(i)]), static_cast<double>(g[static_cast<std::size_t>(i)]));
         for (std::size_t ch = 0; ch < in.size(); ++ch) {
             auto& s = m_state[ch];
-            double const x = in[ch][static_cast<std::size_t>(i)];
+            double const x = static_cast<double>(in[ch][static_cast<std::size_t>(i)]);
             double y = c[0] * x + c[1] * s[0] + c[2] * s[1] - c[3] * s[2] - c[4] * s[3];
             if (!std::isfinite(y))
                 y = 0;
@@ -397,12 +397,12 @@ void BiquadFilterNode::frequency_response(std::vector<float> const& hz, std::vec
     detune.render(frame, d.data());
     q.render(frame, qv.data());
     gain.render(frame, g.data());
-    std::array<double, 6> const c = coefficients(f[0], d[0], qv[0], g[0]);
+    std::array<double, 6> const c = coefficients(static_cast<double>(f[0]), static_cast<double>(d[0]), static_cast<double>(qv[0]), static_cast<double>(g[0]));
     double const nyquist = graph().sample_rate() / 2;
     magnitude.assign(hz.size(), 0);
     phase.assign(hz.size(), 0);
     for (std::size_t k = 0; k < hz.size(); ++k) {
-        double const v = hz[k];
+        double const v = static_cast<double>(hz[k]);
         if (!(v >= 0 && v <= nyquist)) {
             magnitude[k] = phase[k] = std::numeric_limits<float>::quiet_NaN();
             continue;
@@ -442,7 +442,7 @@ void IIRFilterNode::process(std::vector<Bus> const& inputs, std::vector<Bus>& ou
         for (int i = 0; i < quantum; ++i) {
             // Histories newest first.
             std::rotate(xs.rbegin(), xs.rbegin() + 1, xs.rend());
-            xs[0] = in[ch][static_cast<std::size_t>(i)];
+            xs[0] = static_cast<double>(in[ch][static_cast<std::size_t>(i)]);
             double y = 0;
             for (std::size_t k = 0; k < m_b.size(); ++k)
                 y += m_b[k] * xs[k];
@@ -465,7 +465,7 @@ void IIRFilterNode::frequency_response(std::vector<float> const& hz, std::vector
     magnitude.assign(hz.size(), 0);
     phase.assign(hz.size(), 0);
     for (std::size_t k = 0; k < hz.size(); ++k) {
-        double const v = hz[k];
+        double const v = static_cast<double>(hz[k]);
         if (!(v >= 0 && v <= nyquist)) {
             magnitude[k] = phase[k] = std::numeric_limits<float>::quiet_NaN();
             continue;
@@ -503,18 +503,18 @@ void WaveShaperNode::process(std::vector<Bus> const& inputs, std::vector<Bus>& o
         // its ends held beyond.
         double const v = static_cast<double>(n - 1) / 2 * (x + 1);
         if (v <= 0)
-            return curve.front();
+            return static_cast<double>(curve.front());
         if (v >= static_cast<double>(n - 1))
-            return curve.back();
+            return static_cast<double>(curve.back());
         auto const k = static_cast<std::size_t>(v);
         double const f = v - static_cast<double>(k);
-        double const a = curve[k], b = curve[k + 1];
+        double const a = static_cast<double>(curve[k]), b = static_cast<double>(curve[k + 1]);
         return a + (b - a) * f;
     };
     for (auto& ch : outputs[0]) {
         if (oversample <= 1) {
             for (float& s : ch)
-                s = static_cast<float>(shape(s));
+                s = static_cast<float>(shape(static_cast<double>(s)));
             continue;
         }
         // Oversampled: the signal read between its frames, shaped there,
@@ -523,7 +523,7 @@ void WaveShaperNode::process(std::vector<Bus> const& inputs, std::vector<Bus>& o
         std::array<float, quantum> original = ch;
         for (int i = 0; i < quantum; ++i) {
             double sum = 0;
-            double const a = original[static_cast<std::size_t>(i)];
+            double const a = static_cast<double>(original[static_cast<std::size_t>(i)]);
             double const b = i + 1 < quantum ? static_cast<double>(original[static_cast<std::size_t>(i + 1)]) : a;
             for (int k = 0; k < oversample; ++k)
                 sum += shape(a + (b - a) * k / oversample);
@@ -551,15 +551,15 @@ void DynamicsCompressorNode::process(std::vector<Bus> const& inputs, std::vector
     outputs[0] = inputs[0];
     std::array<float, quantum> v {};
     threshold.render(frame, v.data());
-    double const t = v[0];
+    double const t = static_cast<double>(v[0]);
     knee.render(frame, v.data());
-    double const k = v[0];
+    double const k = static_cast<double>(v[0]);
     ratio.render(frame, v.data());
-    double const r = v[0];
+    double const r = static_cast<double>(v[0]);
     attack.render(frame, v.data());
-    double const at = v[0];
+    double const at = static_cast<double>(v[0]);
     release.render(frame, v.data());
-    double const rel = v[0];
+    double const rel = static_cast<double>(v[0]);
     double const rate = graph().sample_rate();
     // The static curve in dB, its knee a quadratic, and the gain that
     // brings a full-scale signal back up (§1.19.4's makeup gain).
