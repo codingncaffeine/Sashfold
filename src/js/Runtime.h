@@ -55,8 +55,10 @@ void install_intl(Interpreter&); // Intl and its constructors, and the locale-se
 void install_webassembly(Interpreter&); // the WebAssembly namespace and its interfaces — RuntimeWasm.cpp
 // WebAssembly.compile and WebAssembly.instantiate on bytes, as the
 // streaming pair of the Web API (bindings/Fetch.cpp) ends: promises.
-Value webassembly_compile_bytes(Interpreter&, Value const& buffer);
-std::optional<Value> webassembly_instantiate_bytes(Interpreter&, Value const& buffer, Value const& import_object);
+Value webassembly_compile_bytes(Interpreter&, Value const& buffer, Value const& options);
+std::optional<Value> webassembly_instantiate_bytes(Interpreter&, Value const& buffer, Value const& import_object, Value const& options);
+// WebAssemblyCompileOptions read now into a plain dictionary (for an operation that compiles later).
+std::optional<Value> webassembly_compile_options(Interpreter&, Value const& options);
 // A WebAssembly.Module's compiled module, for structured clone to share
 // (null when the value is not one), and a Module object of the current
 // realm over one.

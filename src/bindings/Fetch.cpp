@@ -2121,11 +2121,15 @@ void install_response(Realm::Internals& in)
 // compileStreaming and instantiateStreaming take a Response, or a promise
 // of one, check it is an ok, CORS-same-origin application/wasm response
 // whose body is unread, read the body, and compile (and instantiate) it.
-Native wasm_streaming(js::Interpreter& interp, js::Value const& source, js::Value const& imports, bool instantiate)
+Native wasm_streaming(js::Interpreter& interp, js::Value const& source, js::Value const& imports, js::Value const& raw_options, bool instantiate)
 {
     js::Interpreter::Roots const roots(interp);
     interp.root(source);
     interp.root(imports);
+    std::optional<js::Value> options = js::webassembly_compile_options(interp, raw_options);
+    if (!options)
+        return std::nullopt;
+    interp.root(*options);
     js::Value const promise_ctor = js::Value::object(interp.intrinsics().promise_constructor);
     std::optional<js::PromiseCapability> cap = js::new_promise_capability(interp, promise_ctor);
     if (!cap)
@@ -2141,7 +2145,7 @@ Native wasm_streaming(js::Interpreter& interp, js::Value const& source, js::Valu
         return cap->promise;
     }
     interp.root(*resolved);
-    js::ClosureFunction* on_response = interp.new_closure("", 1, { cap->resolve, cap->reject, imports, js::Value::boolean(instantiate) },
+    js::ClosureFunction* on_response = interp.new_closure("", 1, { cap->resolve, cap->reject, imports, js::Value::boolean(instantiate), *options },
         [](js::Interpreter& in, js::ClosureFunction& self, js::Value const&, Args given) -> Native {
             js::Interpreter::Roots const inner(in);
             js::Value const reject = self.slot(1);
@@ -2177,14 +2181,14 @@ Native wasm_streaming(js::Interpreter& interp, js::Value const& source, js::Valu
                 return js::Value::undefined();
             }
             in.root(*bytes);
-            js::ClosureFunction* on_bytes = in.new_closure("", 1, { self.slot(0), reject, self.slot(2), self.slot(3) },
+            js::ClosureFunction* on_bytes = in.new_closure("", 1, { self.slot(0), reject, self.slot(2), self.slot(3), self.slot(4) },
                 [](js::Interpreter& in2, js::ClosureFunction& again, js::Value const&, Args read) -> Native {
                     js::Interpreter::Roots const last(in2);
                     js::Value const buffer = js::argument(read, 0);
                     in2.root(buffer);
                     std::optional<js::Value> result = again.slot(3).as_boolean()
-                        ? js::webassembly_instantiate_bytes(in2, buffer, again.slot(2))
-                        : std::optional<js::Value>(js::webassembly_compile_bytes(in2, buffer));
+                        ? js::webassembly_instantiate_bytes(in2, buffer, again.slot(2), again.slot(4))
+                        : std::optional<js::Value>(js::webassembly_compile_bytes(in2, buffer, again.slot(4)));
                     if (!result) {
                         js::Value const error = in2.take_exception();
                         in2.root(error);
@@ -2210,10 +2214,10 @@ void install_wasm_streaming(js::Interpreter& interpreter, js::Object& webassembl
     // Namespace operations: no `this` to check.
     std::uint8_t const attributes = js::Writable | js::Enumerable | js::Configurable;
     js::define_method(interpreter, webassembly, "compileStreaming", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
-        return wasm_streaming(interp, js::argument(args, 0), js::Value::undefined(), false);
+        return wasm_streaming(interp, js::argument(args, 0), js::Value::undefined(), js::argument(args, 1), false);
     }, attributes);
     js::define_method(interpreter, webassembly, "instantiateStreaming", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
-        return wasm_streaming(interp, js::argument(args, 0), js::argument(args, 1), true);
+        return wasm_streaming(interp, js::argument(args, 0), js::argument(args, 1), js::argument(args, 2), true);
     }, attributes);
 }
 

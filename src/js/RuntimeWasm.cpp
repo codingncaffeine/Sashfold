@@ -553,6 +553,299 @@ std::optional<std::vector<std::uint8_t>> buffer_source(Interpreter& in, Value co
     return std::nullopt;
 }
 
+// --- JS string builtins ------------------------------------------------------
+// The JS API's "wasm:js-string" builtins (webassembly.github.io/js-string-builtins):
+// functions a module imports by name, given by the host rather than the
+// import object, over JS strings held as externref.
+
+struct CompileOptions {
+    bool js_string = false;
+    bool duplicate = false; // a builtin set named twice: a CompileError
+    std::optional<std::string> string_constants;
+};
+
+// WebAssemblyCompileOptions from a dictionary (undefined or null: none).
+std::optional<CompileOptions> compile_options(Interpreter& in, Value const& v)
+{
+    CompileOptions out;
+    std::optional<Value> builtins = member(in, v, "builtins");
+    if (!builtins)
+        return std::nullopt;
+    if (!builtins->is_undefined()) {
+        if (!builtins->is_object()) {
+            in.throw_type_error("WebAssembly: the compile option \"builtins\" must be a sequence");
+            return std::nullopt;
+        }
+        std::optional<std::vector<Value>> list = in.iterable_to_list(*builtins);
+        if (!list)
+            return std::nullopt;
+        std::vector<std::string> seen;
+        for (Value const& item : *list) {
+            std::optional<std::string> name = string_of(in, item);
+            if (!name)
+                return std::nullopt;
+            if (std::find(seen.begin(), seen.end(), *name) != seen.end())
+                out.duplicate = true;
+            if (*name == "js-string")
+                out.js_string = true;
+            seen.push_back(*name);
+        }
+    }
+    std::optional<Value> constants = member(in, v, "importedStringConstants");
+    if (!constants)
+        return std::nullopt;
+    if (!constants->is_undefined() && !constants->is_null()) {
+        std::optional<std::string> name = string_of(in, *constants);
+        if (!name)
+            return std::nullopt;
+        out.string_constants = std::move(*name);
+    }
+    return out;
+}
+
+Interpreter& interpreter_of(wasm::Machine& m) { return *static_cast<Interpreter*>(m.embedder); }
+
+// The string an externref holds, or null (null, not a string, or not a host value).
+JsString* string_in(wasm::Ref r)
+{
+    if (r == 0 || wasm::ref_is_i31(r))
+        return nullptr;
+    wasm::Object* o = wasm::ref_object(r);
+    if (o->wasm_kind() != wasm::Kind::Extern)
+        return nullptr;
+    Value const v = static_cast<wasm::ExternInstance*>(o)->value();
+    return v.is_string() ? v.as_string() : nullptr;
+}
+
+bool builtin_trap(wasm::Machine& m, wasm::Trap trap)
+{
+    m.set_trap(trap);
+    return false;
+}
+
+// Puts a string in slot 0 as an externref (allocates: `s` is rooted here).
+bool return_string(wasm::Machine& m, std::uint64_t* slots, JsString* s)
+{
+    Interpreter& in = interpreter_of(m);
+    Interpreter::Roots const roots(in);
+    in.root(Value::string(s));
+    slots[0] = wasm::ref_of(in.heap().allocate<wasm::ExternInstance>(Value::string(s)));
+    return true;
+}
+
+// An (array (mut i16)) argument's code units, or null for a null reference.
+wasm::ArrayInstance* char_array(wasm::Ref r) { return r == 0 ? nullptr : static_cast<wasm::ArrayInstance*>(wasm::ref_object(r)); }
+
+struct StringBuiltin {
+    std::string_view name;
+    wasm::HostCall call;
+    std::uint32_t type_id;
+};
+
+std::span<StringBuiltin const> string_builtins()
+{
+    static std::vector<StringBuiltin> const table = [] {
+        using wasm::ValType;
+        wasm::TypeRegistry& types = wasm::TypeRegistry::the();
+        wasm::TypeDef array16;
+        array16.kind = wasm::CompositeKind::Array;
+        array16.fields = { wasm::FieldType { ValType { wasm::ValKind::I16, false, {} }, true } };
+        std::uint32_t const array_id = types.intern({ array16 });
+        ValType const externref = ValType::ref(wasm::AbsHeap::Extern, true);
+        ValType const string = ValType::ref(wasm::AbsHeap::Extern, false);
+        ValType const array = ValType::ref(wasm::HeapType::defined(array_id), true);
+        ValType const i32 = ValType::i32();
+        auto func = [&](std::vector<ValType> params, std::vector<ValType> results) {
+            wasm::TypeDef f;
+            f.params = std::move(params);
+            f.results = std::move(results);
+            return types.intern({ f });
+        };
+        using M = wasm::Machine;
+        using F = wasm::FunctionInstance;
+        std::vector<StringBuiltin> b;
+        b.push_back({ "cast", [](M& m, F&, std::uint64_t* s) {
+                         return string_in(s[0]) != nullptr || builtin_trap(m, wasm::Trap::CastFailure);
+                     },
+            func({ externref }, { string }) });
+        b.push_back({ "test", [](M&, F&, std::uint64_t* s) {
+                         s[0] = string_in(s[0]) != nullptr ? 1 : 0;
+                         return true;
+                     },
+            func({ externref }, { i32 }) });
+        b.push_back({ "fromCharCodeArray", [](M& m, F&, std::uint64_t* s) {
+                         wasm::ArrayInstance* a = char_array(s[0]);
+                         if (a == nullptr)
+                             return builtin_trap(m, wasm::Trap::NullArray);
+                         std::uint32_t const start = static_cast<std::uint32_t>(s[1]);
+                         std::uint32_t const end = static_cast<std::uint32_t>(s[2]);
+                         if (start > end || end > a->length())
+                             return builtin_trap(m, wasm::Trap::ArrayOutOfBounds);
+                         std::u16string units(end - start, u'\0');
+                         if (!units.empty())
+                             std::memcpy(units.data(), a->data() + std::size_t { start } * 2, units.size() * 2);
+                         return return_string(m, s, interpreter_of(m).heap().string(std::move(units)));
+                     },
+            func({ array, i32, i32 }, { string }) });
+        b.push_back({ "intoCharCodeArray", [](M& m, F&, std::uint64_t* s) {
+                         JsString* str = string_in(s[0]);
+                         if (str == nullptr)
+                             return builtin_trap(m, wasm::Trap::CastFailure);
+                         wasm::ArrayInstance* a = char_array(s[1]);
+                         if (a == nullptr)
+                             return builtin_trap(m, wasm::Trap::NullArray);
+                         std::uint64_t const start = static_cast<std::uint32_t>(s[2]);
+                         std::u16string_view const units = str->view();
+                         if (start + units.size() > a->length())
+                             return builtin_trap(m, wasm::Trap::ArrayOutOfBounds);
+                         if (!units.empty())
+                             std::memcpy(a->data() + start * 2, units.data(), units.size() * 2);
+                         s[0] = static_cast<std::uint32_t>(units.size());
+                         return true;
+                     },
+            func({ externref, array, i32 }, { i32 }) });
+        b.push_back({ "fromCharCode", [](M& m, F&, std::uint64_t* s) {
+                         return return_string(m, s, interpreter_of(m).heap().string(static_cast<char16_t>(s[0] & 0xFFFF)));
+                     },
+            func({ i32 }, { string }) });
+        b.push_back({ "fromCodePoint", [](M& m, F&, std::uint64_t* s) {
+                         std::uint32_t const cp = static_cast<std::uint32_t>(s[0]);
+                         if (cp > 0x10FFFF)
+                             return builtin_trap(m, wasm::Trap::InvalidConversion);
+                         std::u16string units;
+                         if (cp < 0x10000) {
+                             units.push_back(static_cast<char16_t>(cp));
+                         } else {
+                             units.push_back(static_cast<char16_t>(0xD800 + ((cp - 0x10000) >> 10)));
+                             units.push_back(static_cast<char16_t>(0xDC00 + ((cp - 0x10000) & 0x3FF)));
+                         }
+                         return return_string(m, s, interpreter_of(m).heap().string(std::move(units)));
+                     },
+            func({ i32 }, { string }) });
+        b.push_back({ "charCodeAt", [](M& m, F&, std::uint64_t* s) {
+                         JsString* str = string_in(s[0]);
+                         if (str == nullptr)
+                             return builtin_trap(m, wasm::Trap::CastFailure);
+                         std::uint32_t const i = static_cast<std::uint32_t>(s[1]);
+                         if (i >= str->length())
+                             return builtin_trap(m, wasm::Trap::ArrayOutOfBounds);
+                         s[0] = str->view()[i];
+                         return true;
+                     },
+            func({ externref, i32 }, { i32 }) });
+        b.push_back({ "codePointAt", [](M& m, F&, std::uint64_t* s) {
+                         JsString* str = string_in(s[0]);
+                         if (str == nullptr)
+                             return builtin_trap(m, wasm::Trap::CastFailure);
+                         std::uint32_t const i = static_cast<std::uint32_t>(s[1]);
+                         std::u16string_view const v = str->view();
+                         if (i >= v.size())
+                             return builtin_trap(m, wasm::Trap::ArrayOutOfBounds);
+                         std::uint32_t cp = v[i];
+                         if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < v.size() && v[i + 1] >= 0xDC00 && v[i + 1] < 0xE000)
+                             cp = 0x10000 + ((cp - 0xD800) << 10) + (v[i + 1] - 0xDC00u);
+                         s[0] = cp;
+                         return true;
+                     },
+            func({ externref, i32 }, { i32 }) });
+        b.push_back({ "length", [](M& m, F&, std::uint64_t* s) {
+                         JsString* str = string_in(s[0]);
+                         if (str == nullptr)
+                             return builtin_trap(m, wasm::Trap::CastFailure);
+                         s[0] = static_cast<std::uint32_t>(str->length());
+                         return true;
+                     },
+            func({ externref }, { i32 }) });
+        b.push_back({ "concat", [](M& m, F&, std::uint64_t* s) {
+                         JsString* a = string_in(s[0]);
+                         JsString* c = string_in(s[1]);
+                         if (a == nullptr || c == nullptr)
+                             return builtin_trap(m, wasm::Trap::CastFailure);
+                         Interpreter& in = interpreter_of(m);
+                         if (a->length() + c->length() > in.heap().max_string_length())
+                             return builtin_trap(m, wasm::Trap::OutOfMemory);
+                         Interpreter::Roots const roots(in);
+                         in.root(Value::string(a));
+                         in.root(Value::string(c));
+                         return return_string(m, s, in.heap().concat(a, c));
+                     },
+            func({ externref, externref }, { string }) });
+        b.push_back({ "substring", [](M& m, F&, std::uint64_t* s) {
+                         JsString* str = string_in(s[0]);
+                         if (str == nullptr)
+                             return builtin_trap(m, wasm::Trap::CastFailure);
+                         std::size_t const length = str->length();
+                         std::size_t const start = static_cast<std::uint32_t>(s[1]);
+                         std::size_t const end = std::min<std::size_t>(static_cast<std::uint32_t>(s[2]), length);
+                         Interpreter& in = interpreter_of(m);
+                         if (start >= end)
+                             return return_string(m, s, in.heap().string(std::u16string_view {}));
+                         Interpreter::Roots const roots(in);
+                         in.root(Value::string(str));
+                         return return_string(m, s, in.heap().string(str->view().substr(start, end - start)));
+                     },
+            func({ externref, i32, i32 }, { string }) });
+        b.push_back({ "equals", [](M& m, F&, std::uint64_t* s) {
+                         JsString* a = string_in(s[0]);
+                         JsString* c = string_in(s[1]);
+                         if ((a == nullptr && s[0] != 0) || (c == nullptr && s[1] != 0))
+                             return builtin_trap(m, wasm::Trap::CastFailure);
+                         s[0] = (a == nullptr || c == nullptr) ? (a == c ? 1 : 0) : (a->equals(*c) ? 1 : 0);
+                         return true;
+                     },
+            func({ externref, externref }, { i32 }) });
+        b.push_back({ "compare", [](M& m, F&, std::uint64_t* s) {
+                         JsString* a = string_in(s[0]);
+                         JsString* c = string_in(s[1]);
+                         if (a == nullptr || c == nullptr)
+                             return builtin_trap(m, wasm::Trap::CastFailure);
+                         int const order = a->view().compare(c->view());
+                         s[0] = static_cast<std::uint32_t>(order < 0 ? -1 : order > 0 ? 1 : 0);
+                         return true;
+                     },
+            func({ externref, externref }, { i32 }) });
+        return b;
+    }();
+    return table;
+}
+
+StringBuiltin const* string_builtin(std::string_view name)
+{
+    for (StringBuiltin const& b : string_builtins()) {
+        if (b.name == name)
+            return &b;
+    }
+    return nullptr;
+}
+
+bool is_builtin_import(wasm::Module const& module, wasm::Import const& im)
+{
+    return (module.js_string_builtins && im.module == "wasm:js-string")
+        || (module.imported_string_constants && im.module == *module.imported_string_constants);
+}
+
+// "validate builtins and imported string": the reason an import cannot be
+// one, or nothing.
+std::optional<std::string> check_builtin_imports(wasm::Module const& module, CompileOptions const& options)
+{
+    if (options.duplicate)
+        return "a builtin set is named twice";
+    for (wasm::Import const& im : module.imports) {
+        if (options.js_string && im.module == "wasm:js-string") {
+            StringBuiltin const* b = string_builtin(im.name);
+            if (b == nullptr)
+                return "\"wasm:js-string\" has no builtin \"" + im.name + "\"";
+            if (im.kind != wasm::ExternKind::Func || im.type_id != b->type_id)
+                return "import \"wasm:js-string\" \"" + im.name + "\" does not have the builtin's type";
+        } else if (options.string_constants && im.module == *options.string_constants) {
+            wasm::ValType const t = im.global.type;
+            if (im.kind != wasm::ExternKind::Global || im.global.mutable_ || !t.is_ref() || t.heap.is_index || t.heap.abs != wasm::AbsHeap::Extern)
+                return "imported string constant \"" + im.name + "\" must be an immutable externref global";
+        }
+    }
+    return std::nullopt;
+}
+
 // --- Calls between JS and wasm ----------------------------------------------
 
 // A wasm failure as the JS exception it becomes.
@@ -742,11 +1035,32 @@ std::optional<std::vector<wasm::ExternValue>> read_imports(Interpreter& in, wasm
     std::vector<Value>& keep)
 {
     std::vector<wasm::ExternValue> out;
-    if (!module.imports.empty() && !import_object.is_object()) {
+    bool const reads = std::any_of(module.imports.begin(), module.imports.end(), [&](wasm::Import const& im) { return !is_builtin_import(module, im); });
+    if (reads && !import_object.is_object()) {
         in.throw_type_error("the module has imports, but no import object was given");
         return std::nullopt;
     }
     for (wasm::Import const& im : module.imports) {
+        if (is_builtin_import(module, im)) {
+            // Given by the host, the import object not read.
+            Heap::NoCollect const guard(in.heap());
+            wasm::ExternValue ev;
+            ev.kind = im.kind;
+            if (im.kind == wasm::ExternKind::Func) {
+                StringBuiltin const* b = string_builtin(im.name);
+                auto* f = wasm::make_host_function(in.heap(), b->type_id, b->call, nullptr);
+                keep.push_back(wrap_function(in, f));
+                ev.object = f;
+            } else {
+                auto* g = in.heap().allocate<wasm::GlobalInstance>(im.global);
+                g->value()[0] = wasm::ref_of(in.heap().allocate<wasm::ExternInstance>(Value::string(in.heap().string(std::string_view(im.name)))));
+                keep.push_back(wrap_object(in, GlobalKind, g));
+                ev.object = g;
+            }
+            in.root(keep.back());
+            out.push_back(ev);
+            continue;
+        }
         std::optional<Value> const o = in.get(import_object, im.module);
         if (!o)
             return std::nullopt;
@@ -853,7 +1167,7 @@ Object* exports_object(Interpreter& in, wasm::Instance& instance)
     return exports;
 }
 
-std::optional<std::shared_ptr<wasm::Module const>> compile_bytes(Interpreter& in, std::vector<std::uint8_t> const& bytes)
+std::optional<std::shared_ptr<wasm::Module const>> compile_bytes(Interpreter& in, std::vector<std::uint8_t> const& bytes, CompileOptions const& options = {})
 {
     if (in.on_compile_wasm) {
         if (std::optional<std::string> refusal = in.on_compile_wasm()) {
@@ -867,6 +1181,14 @@ std::optional<std::shared_ptr<wasm::Module const>> compile_bytes(Interpreter& in
         throw_wasm_error(in, CompileErrorKind, "WebAssembly.Module(): " + error.message + " @+" + std::to_string(error.offset));
         return std::nullopt;
     }
+    if (std::optional<std::string> wrong = check_builtin_imports(*module, options)) {
+        throw_wasm_error(in, CompileErrorKind, "WebAssembly.Module(): " + *wrong);
+        return std::nullopt;
+    }
+    // Only this frame holds the module yet.
+    auto* own = const_cast<wasm::Module*>(module.get());
+    own->js_string_builtins = options.js_string;
+    own->imported_string_constants = options.string_constants;
     return module;
 }
 
@@ -1133,7 +1455,7 @@ void install_errors(Interpreter& in, Object& ns)
     }
 }
 
-std::optional<Value> instantiate_promise(Interpreter& interp, Value const& source, Value const& imports)
+std::optional<Value> instantiate_promise(Interpreter& interp, Value const& source, Value const& imports, Value const& options_value = Value::undefined())
 {
     Interpreter::Roots const roots(interp);
     interp.root(source);
@@ -1178,9 +1500,12 @@ std::optional<Value> instantiate_promise(Interpreter& interp, Value const& sourc
         std::optional<std::vector<std::uint8_t>> bytes = buffer_source(interp, source);
         if (!bytes)
             return reject_now();
+        std::optional<CompileOptions> options = compile_options(interp, options_value);
+        if (!options)
+            return reject_now();
         // Compiled now; the import object is read in a later job, as the
         // specification's asynchronous instantiation has it.
-        auto module = compile_bytes(interp, *bytes);
+        auto module = compile_bytes(interp, *bytes, *options);
         if (!module)
             return reject_now();
         module_value = Value::object(interp.heap().allocate<WasmModuleObject>(prototype_of(interp, ModuleKind), std::move(*module)));
@@ -1229,12 +1554,14 @@ std::optional<Value> instantiate_promise(Interpreter& interp, Value const& sourc
 }
 
 // WebAssembly.compile's steps after its argument is read.
-Value compile_promise(Interpreter& interp, Value const& source)
+Value compile_promise(Interpreter& interp, Value const& source, Value const& options_value = Value::undefined())
 {
     std::optional<Value> result;
     if (std::optional<std::vector<std::uint8_t>> bytes = buffer_source(interp, source)) {
-        if (auto module = compile_bytes(interp, *bytes))
-            result = Value::object(interp.heap().allocate<WasmModuleObject>(prototype_of(interp, ModuleKind), std::move(*module)));
+        if (std::optional<CompileOptions> options = compile_options(interp, options_value)) {
+            if (auto module = compile_bytes(interp, *bytes, *options))
+                result = Value::object(interp.heap().allocate<WasmModuleObject>(prototype_of(interp, ModuleKind), std::move(*module)));
+        }
     }
     return settled_promise(interp, result);
 }
@@ -1297,10 +1624,13 @@ void build_webassembly(Interpreter& in, Object* ns)
         std::optional<std::vector<std::uint8_t>> bytes = buffer_source(interp, args[0]);
         if (!bytes)
             return std::nullopt;
+        std::optional<CompileOptions> options = compile_options(interp, argument(args, 1));
+        if (!options)
+            return std::nullopt;
         std::optional<Object*> prototype = prototype_for(interp, new_target, ModuleKind);
         if (!prototype)
             return std::nullopt;
-        auto module = compile_bytes(interp, *bytes);
+        auto module = compile_bytes(interp, *bytes, *options);
         if (!module)
             return std::nullopt;
         return Value::object(interp.heap().allocate<WasmModuleObject>(*prototype, std::move(*module)));
@@ -1334,6 +1664,8 @@ void build_webassembly(Interpreter& in, Object* ns)
         Interpreter::Roots const roots(interp);
         std::vector<Value> list;
         for (wasm::Import const& im : m->module->imports) {
+            if (is_builtin_import(*m->module, im))
+                continue;
             Object* d = interp.new_object();
             interp.root(Value::object(d));
             d->put(interp.key("module"), Value::string(interp.heap().string(im.module)), default_attributes);
@@ -1870,24 +2202,51 @@ void build_webassembly(Interpreter& in, Object* ns)
         std::optional<std::vector<std::uint8_t>> bytes = buffer_source(interp, args[0]);
         if (!bytes)
             return std::nullopt;
-        return Value::boolean(wasm::compile(*bytes) != nullptr);
+        std::optional<CompileOptions> options = compile_options(interp, argument(args, 1));
+        if (!options)
+            return std::nullopt;
+        auto module = wasm::compile(*bytes);
+        return Value::boolean(module != nullptr && !check_builtin_imports(*module, *options));
     }, idl_method);
     define_method(in, *ns, "compile", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         if (args.empty()) {
             interp.throw_type_error("WebAssembly.compile(): argument 1 must be a buffer source");
             return settled_promise(interp, std::nullopt);
         }
-        return compile_promise(interp, args[0]);
+        return compile_promise(interp, args[0], argument(args, 1));
     }, idl_method);
     define_method(in, *ns, "instantiate", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
-        return instantiate_promise(interp, argument(args, 0), argument(args, 1));
+        return instantiate_promise(interp, argument(args, 0), argument(args, 1), argument(args, 2));
     }, idl_method);
 }
 
 } // namespace
 
 
-Value webassembly_compile_bytes(Interpreter& in, Value const& buffer) { return compile_promise(in, buffer); }
+Value webassembly_compile_bytes(Interpreter& in, Value const& buffer, Value const& options) { return compile_promise(in, buffer, options); }
+
+std::optional<Value> webassembly_compile_options(Interpreter& in, Value const& options)
+{
+    // Read now (the streaming operations convert their arguments at the
+    // call), kept as a plain dictionary that reading again runs no script.
+    std::optional<CompileOptions> read = compile_options(in, options);
+    if (!read)
+        return std::nullopt;
+    Interpreter::Roots const roots(in);
+    Object* out = in.new_object();
+    in.root(Value::object(out));
+    std::vector<Value> names;
+    if (read->js_string)
+        names.push_back(Value::string(in.atom("js-string")));
+    if (read->duplicate) { // kept so that the compile still refuses it
+        names.push_back(Value::string(in.atom("duplicate")));
+        names.push_back(Value::string(in.atom("duplicate")));
+    }
+    out->put(in.key("builtins"), Value::object(in.new_array(names)), default_attributes);
+    if (read->string_constants)
+        out->put(in.key("importedStringConstants"), Value::string(in.heap().string(std::string_view(*read->string_constants))), default_attributes);
+    return Value::object(out);
+}
 
 std::shared_ptr<void const> webassembly_module_of(Value const& value)
 {
@@ -1904,9 +2263,9 @@ Value webassembly_module_object(Interpreter& in, std::shared_ptr<void const> con
     return Value::object(in.heap().allocate<WasmModuleObject>(prototype_of(in, ModuleKind), std::static_pointer_cast<wasm::Module const>(module)));
 }
 
-std::optional<Value> webassembly_instantiate_bytes(Interpreter& in, Value const& buffer, Value const& import_object)
+std::optional<Value> webassembly_instantiate_bytes(Interpreter& in, Value const& buffer, Value const& import_object, Value const& options)
 {
-    return instantiate_promise(in, buffer, import_object);
+    return instantiate_promise(in, buffer, import_object, options);
 }
 
 } // namespace sashfold::js

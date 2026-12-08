@@ -103,6 +103,12 @@ struct CustomSection {
 
 struct Module {
     std::vector<std::uint8_t> bytes; // the binary, kept for data segments and custom sections
+    // The JS API's compile options (JS string builtins), set as the module
+    // is made, before anything shares it: imports from "wasm:js-string" are
+    // the builtins, and globals imported from `imported_string_constants`
+    // are strings named by their import names.
+    bool js_string_builtins = false;
+    std::optional<std::string> imported_string_constants;
     std::vector<std::uint32_t> types; // module type index -> canonical id
     std::vector<Import> imports;
     std::vector<Function> functions; // imports first
