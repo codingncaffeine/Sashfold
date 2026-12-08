@@ -12,6 +12,19 @@ namespace {
 
 constexpr float root_half = 0.70710678118654752f;
 
+// The first frame at or after a time in frames (`seconds × rate`), held
+// inside what a frame count can say: a source started at 1e300 seconds
+// starts never, not at an undefined frame.
+std::int64_t frame_at(double frames)
+{
+    double const f = std::ceil(frames - 1e-9);
+    if (!(f < 4e18))
+        return std::numeric_limits<std::int64_t>::max() / 2;
+    if (f < -4e18)
+        return std::numeric_limits<std::int64_t>::min() / 2;
+    return static_cast<std::int64_t>(f);
+}
+
 void zero(Bus& bus, int channels)
 {
     bus.resize(static_cast<std::size_t>(std::max(channels, 1)));
@@ -394,7 +407,24 @@ Graph::Graph(float sample_rate)
 {
 }
 
-Graph::~Graph() = default;
+// The connections are shared pointers, so a cycle (a feedback loop through
+// a delay, or two gains wired to each other) would keep its nodes alive
+// after the context: every connection the graph knows of is let go here.
+Graph::~Graph()
+{
+    for (std::weak_ptr<Node> const& weak : m_nodes) {
+        std::shared_ptr<Node> const node = weak.lock();
+        if (!node)
+            continue;
+        for (auto& input : node->inputs())
+            input.clear();
+        for (Param* param : node->params())
+            param->inputs.clear();
+    }
+    if (m_destination)
+        for (auto& input : m_destination->inputs())
+            input.clear();
+}
 
 void Graph::add_pulled_alone(std::shared_ptr<Node> const& node)
 {
@@ -475,8 +505,8 @@ std::pair<int, int> ScheduledSource::playing_frames(std::int64_t frame) const
     if (!started)
         return { 0, 0 };
     double const rate = const_cast<ScheduledSource*>(this)->graph().sample_rate();
-    auto const start_frame = static_cast<std::int64_t>(std::ceil(start_time * rate - 1e-9));
-    std::int64_t const stop_frame = stop_time ? static_cast<std::int64_t>(std::ceil(std::max(*stop_time, start_time) * rate - 1e-9))
+    auto const start_frame = frame_at(start_time * rate);
+    std::int64_t const stop_frame = stop_time ? frame_at(std::max(*stop_time, start_time) * rate)
                                               : std::numeric_limits<std::int64_t>::max();
     auto const first = static_cast<int>(std::clamp<std::int64_t>(start_frame - frame, 0, quantum));
     auto const last = static_cast<int>(std::clamp<std::int64_t>(stop_frame - frame, 0, quantum));
@@ -508,7 +538,7 @@ void ConstantSourceNode::process(std::vector<Bus> const&, std::vector<Bus>& outp
         for (int i = first; i < last; ++i)
             outputs[0][0][static_cast<std::size_t>(i)] = v[static_cast<std::size_t>(i)];
     }
-    if (started && stop_time && last < quantum && frame + last >= static_cast<std::int64_t>(std::ceil(*stop_time * graph().sample_rate() - 1e-9)))
+    if (started && stop_time && last < quantum && frame + last >= frame_at(*stop_time * graph().sample_rate()))
         end();
 }
 
@@ -635,7 +665,7 @@ void OscillatorNode::process(std::vector<Bus> const&, std::vector<Bus>& outputs,
             m_phase -= std::floor(m_phase);
         }
     }
-    if (started && stop_time && frame + quantum >= static_cast<std::int64_t>(std::ceil(*stop_time * graph().sample_rate() - 1e-9)))
+    if (started && stop_time && frame + quantum >= frame_at(*stop_time * graph().sample_rate()))
         end();
 }
 
@@ -654,9 +684,9 @@ void BufferSourceNode::process(std::vector<Bus> const&, std::vector<Bus>& output
     zero(outputs[0], channels);
     auto [first, last] = playing_frames(frame);
     if (!buffer || buffer->length() == 0 || ended || first >= last) {
-        if (started && buffer && !ended && stop_time && frame + quantum >= static_cast<std::int64_t>(std::ceil(*stop_time * graph().sample_rate() - 1e-9)))
+        if (started && buffer && !ended && stop_time && frame + quantum >= frame_at(*stop_time * graph().sample_rate()))
             end();
-        if (started && !buffer && stop_time && frame + quantum >= static_cast<std::int64_t>(std::ceil(*stop_time * graph().sample_rate() - 1e-9)))
+        if (started && !buffer && stop_time && frame + quantum >= frame_at(*stop_time * graph().sample_rate()))
             end();
         return;
     }
@@ -708,7 +738,7 @@ void BufferSourceNode::process(std::vector<Bus> const&, std::vector<Bus>& output
         m_played += std::abs(step) / buffer_rate;
     }
     m_position = position;
-    if (stop_time && frame + quantum >= static_cast<std::int64_t>(std::ceil(*stop_time * rate - 1e-9)))
+    if (stop_time && frame + quantum >= frame_at(*stop_time * rate))
         end();
 }
 
