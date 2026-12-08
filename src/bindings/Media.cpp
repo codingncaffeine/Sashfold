@@ -515,15 +515,22 @@ int type_support(std::string_view type, bool codecs_required = false)
         return 0;
     // MP3 by itself, under the names Chrome and Firefox take (RFC 3003's
     // audio/mpeg and the unofficial audio/mp3), with "mp3" the only codec
-    // a page names. Not to a source buffer: its byte stream format makes
-    // the timestamps itself (MSE's generate timestamps flag), not here yet.
-    if (essence == "audio/mpeg" || essence == "audio/mp3" || essence == "audio/x-mp3" || essence == "audio/mpeg3") {
+    // a page names; and AAC in ADTS (audio/aac, RFC 6416's name). Not to a
+    // source buffer: those byte stream formats make the timestamps
+    // themselves (MSE's generate timestamps flag), not here yet.
+    bool const mpeg_audio = essence == "audio/mpeg" || essence == "audio/mp3" || essence == "audio/x-mp3" || essence == "audio/mpeg3";
+    bool const adts = essence == "audio/aac" || essence == "audio/aacp" || essence == "audio/x-aac";
+    if (mpeg_audio || adts) {
         if (codecs_required)
             return 0;
         if (semicolon == std::string_view::npos)
             return 2;
         std::string_view parameter = trimmed(rest.substr(semicolon + 1));
-        if (parameter.empty() || parameter == "codecs=mp3" || parameter == "codecs=\"mp3\"" || parameter == "codecs=\"\"")
+        if (parameter.empty() || parameter == "codecs=\"\"")
+            return 2;
+        if (mpeg_audio && (parameter == "codecs=mp3" || parameter == "codecs=\"mp3\""))
+            return 2;
+        if (adts && (parameter == "codecs=mp4a.40.2" || parameter == "codecs=\"mp4a.40.2\"" || parameter == "codecs=mp4a.40.5" || parameter == "codecs=\"mp4a.40.5\""))
             return 2;
         return 0;
     }

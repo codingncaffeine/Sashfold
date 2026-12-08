@@ -8,7 +8,10 @@
 // - MpegAudioParser cuts a byte stream (a file as it arrives) into frames:
 //   ID3v2 tags passed over, a frame taken only once the next one is seen to
 //   follow it (until the stream is locked on), and the encoder's
-//   Xing/Info/VBRI frame read for the frame count and not played.
+//   Xing/Info/VBRI frame read for the frame count and not played. It reads
+//   AAC's ADTS streams the same way (ISO/IEC 13818-7 §6.2, an .aac file or
+//   an internet radio's stream), handing the AAC decoder each raw block
+//   with the AudioSpecificConfig the first header implies.
 // - Mp3Decoder turns a frame into samples: side information, the bit
 //   reservoir, scalefactors, Huffman-coded lines, requantization, middle/
 //   side and intensity stereo, reordering, alias reduction, the IMDCT with
@@ -48,6 +51,20 @@ struct MpegAudioHeader {
 // a reserved field or the free format.
 std::optional<MpegAudioHeader> parse_mpeg_audio_header(std::span<std::uint8_t const>);
 
+// An ADTS frame header (ISO/IEC 13818-7 §6.2.1): AAC's own framing, seven
+// bytes and two more for a CRC; nothing for a reserved rate or layout, or
+// a header that is not one.
+struct AdtsHeader {
+    int object_type = 2; // the profile plus one: 1 Main, 2 LC, 3 SSR, 4 LTP
+    int sample_rate_index = 0;
+    int sample_rate = 0;
+    int channel_configuration = 0;
+    int frame_bytes = 0; // the header included
+    int header_bytes = 7;
+    int blocks = 1; // raw data blocks in the frame
+};
+std::optional<AdtsHeader> parse_adts_header(std::span<std::uint8_t const>);
+
 // What an encoder writes in the frame before the sound: LAME's Xing or
 // Info frame, or Fraunhofer's VBRI.
 struct MpegAudioInfo {
@@ -74,11 +91,13 @@ public:
     void reset();
     bool at_boundary() const { return m_pending.size() == m_at; }
 
-    // Bytes that begin as MPEG audio does: an ID3v2 tag or a Layer III header.
+    // Bytes that begin as MPEG audio does: an ID3v2 tag, a Layer III header
+    // or an ADTS one.
     static bool sniff(std::span<std::uint8_t const>);
 
 private:
     bool step();
+    bool step_adts(AdtsHeader const& header);
 
     std::vector<std::uint8_t> m_pending;
     std::size_t m_at = 0;
@@ -87,6 +106,9 @@ private:
     bool m_locked = false;
     bool m_first = true;
     MpegAudioHeader m_header; // of the first frame: what the stream is
+    bool m_adts = false; // ...or an ADTS stream, with its first header
+    AdtsHeader m_adts_header;
+    std::uint64_t m_frame_bytes_seen = 0; // of the frames taken, for a length from the file's size
     std::uint64_t m_first_offset = 0;
     std::uint64_t m_frame_count = 0;
     std::optional<MpegAudioInfo> m_info;

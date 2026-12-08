@@ -42,6 +42,17 @@ make lsf-16k 16000 2 -b 48 -m s
 make mpeg25-11k 11025 2 -b 32 -m j
 make mpeg25-12k-mono 12000 1 -b 24
 make mpeg25-8k-mono 8000 1 -b 16
+# AAC in ADTS (an .aac file): ffmpeg's encoder, stereo at 44.1 kHz and
+# mono at 48 kHz, read by the same parser.
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=0.5" \
+    -f lavfi -i "anoisesrc=color=pink:sample_rate=44100:duration=0.5:amplitude=0.3:seed=7" \
+    -filter_complex "[0:a][1:a]amerge=inputs=2,pan=stereo|c0=c0+0.3*c1|c1=0.5*c0+c1[a]" -map "[a]" \
+    -c:a aac -b:a 128k -aac_pns 0 -f adts "$out/adts-44k.aac"
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i "sine=frequency=330:sample_rate=48000:duration=0.5" \
+    -c:a aac -b:a 64k -ac 1 -f adts "$out/adts-48k-mono.aac"
+for name in adts-44k adts-48k-mono; do
+    ffmpeg -hide_banner -loglevel error -y -i "$out/$name.aac" -f f32le "$out/$name.f32"
+done
 for family in mpeg1 lsf mpeg25; do
     python3 -I tools/mp3-craft.py "$out/crafted-$family.mp3" 11 "$family" 12
     ffmpeg -hide_banner -loglevel error -y -i "$out/crafted-$family.mp3" -f f32le "$out/crafted-$family.f32"

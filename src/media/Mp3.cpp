@@ -230,6 +230,26 @@ std::optional<MpegAudioHeader> parse_mpeg_audio_header(std::span<std::uint8_t co
     return h;
 }
 
+std::optional<AdtsHeader> parse_adts_header(std::span<std::uint8_t const> b)
+{
+    // syncword 0xFFF, the ID (either), layer 00.
+    if (b.size() < 7 || b[0] != 0xFF || (b[1] & 0xF6) != 0xF0)
+        return std::nullopt;
+    static constexpr int rates[13] = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350 };
+    AdtsHeader h;
+    bool const crc = (b[1] & 1) == 0;
+    h.object_type = (b[2] >> 6) + 1;
+    h.sample_rate_index = (b[2] >> 2) & 15;
+    h.channel_configuration = ((b[2] & 1) << 2) | (b[3] >> 6);
+    h.frame_bytes = ((b[3] & 3) << 11) | (b[4] << 3) | (b[5] >> 5);
+    h.blocks = (b[6] & 3) + 1;
+    h.header_bytes = crc ? 9 : 7;
+    if (h.sample_rate_index > 12 || h.channel_configuration == 0 || h.frame_bytes <= h.header_bytes)
+        return std::nullopt;
+    h.sample_rate = rates[h.sample_rate_index];
+    return h;
+}
+
 std::optional<MpegAudioInfo> read_mpeg_audio_info(std::span<std::uint8_t const> frame, MpegAudioHeader const& h)
 {
     auto be32 = [&](std::size_t at) -> std::uint32_t {
@@ -279,7 +299,7 @@ bool MpegAudioParser::sniff(std::span<std::uint8_t const> b)
 {
     if (b.size() >= 3 && b[0] == 'I' && b[1] == 'D' && b[2] == '3')
         return true;
-    return parse_mpeg_audio_header(b).has_value();
+    return parse_mpeg_audio_header(b).has_value() || parse_adts_header(b).has_value();
 }
 
 void MpegAudioParser::reset()
@@ -312,7 +332,17 @@ std::optional<double> MpegAudioParser::duration_seconds() const
 
 std::optional<double> MpegAudioParser::duration_for_size(std::uint64_t total) const
 {
-    if (!m_locked || m_header.bitrate == 0 || total <= m_first_offset)
+    if (!m_locked || total <= m_first_offset)
+        return std::nullopt;
+    if (m_adts) {
+        // ADTS says no bit rate: the frames read so far give the bytes a
+        // second of the stream takes.
+        if (m_frame_count == 0 || m_frame_bytes_seen == 0)
+            return std::nullopt;
+        double const seconds_seen = static_cast<double>(m_frame_count) * 1024.0 / m_adts_header.sample_rate;
+        return static_cast<double>(total - m_first_offset) * seconds_seen / static_cast<double>(m_frame_bytes_seen);
+    }
+    if (m_header.bitrate == 0)
         return std::nullopt;
     return static_cast<double>(total - m_first_offset) * 8.0 / m_header.bitrate;
 }
@@ -340,7 +370,13 @@ bool MpegAudioParser::step()
             return true;
         }
     }
-    std::optional<MpegAudioHeader> const header = parse_mpeg_audio_header(std::span(p, 4));
+    std::optional<MpegAudioHeader> const header = m_locked && m_adts ? std::nullopt : parse_mpeg_audio_header(std::span(p, 4));
+    if (!header && (!m_locked || m_adts)) {
+        if (available < 7)
+            return false;
+        if (std::optional<AdtsHeader> const adts = parse_adts_header(std::span(p, 7)))
+            return step_adts(*adts);
+    }
     bool fits = header.has_value();
     if (fits && m_locked)
         fits = header->version == m_header.version && header->sample_rate == m_header.sample_rate;
@@ -393,6 +429,65 @@ bool MpegAudioParser::step()
     out.data.assign(frame.begin(), frame.end());
     m_frames.push_back(std::move(out));
     ++m_frame_count;
+    m_frame_bytes_seen += size;
+    return true;
+}
+
+// An ADTS frame at the read position: as a Layer III frame is taken, its
+// raw block handed on without the header. A frame of several blocks (rare:
+// broadcast streams) is passed over, as their positions are not given
+// without a CRC.
+bool MpegAudioParser::step_adts(AdtsHeader const& header)
+{
+    std::size_t const available = m_pending.size() - m_at;
+    std::uint8_t const* const p = m_pending.data() + m_at;
+    std::size_t const size = static_cast<std::size_t>(header.frame_bytes);
+    if (m_locked && (header.sample_rate != m_adts_header.sample_rate || header.object_type != m_adts_header.object_type)) {
+        ++m_at;
+        ++m_scanned;
+        return true;
+    }
+    if (available < size)
+        return false;
+    if (!m_locked) {
+        if (available < size + 7)
+            return false;
+        std::optional<AdtsHeader> const next = parse_adts_header(std::span(p + size, 7));
+        if (!next || next->sample_rate != header.sample_rate || next->object_type != header.object_type) {
+            ++m_at;
+            ++m_scanned;
+            return true;
+        }
+        m_locked = true;
+        m_adts = true;
+        m_adts_header = header;
+        m_first_offset = m_consumed + m_at;
+        m_track.number = 1;
+        m_track.kind = WebmTrack::Kind::Audio;
+        m_track.codec_id = "A_AAC";
+        // The AudioSpecificConfig the header implies (14496-3 §1.6.2.1):
+        // the object type, the rate's index, the layout, and a plain
+        // GASpecificConfig.
+        int const object = header.object_type;
+        m_track.codec_private = { static_cast<std::uint8_t>((object << 3) | (header.sample_rate_index >> 1)),
+            static_cast<std::uint8_t>(((header.sample_rate_index & 1) << 7) | (header.channel_configuration << 3)) };
+        m_track.sample_rate = header.sample_rate;
+        m_track.channels = static_cast<std::uint32_t>(header.channel_configuration == 7 ? 8 : header.channel_configuration);
+        m_track.default_duration_ns = 1024ull * 1'000'000'000ull / static_cast<std::uint64_t>(header.sample_rate);
+    }
+    m_at += size;
+    m_first = false;
+    if (header.blocks != 1)
+        return true;
+    WebmFrame out;
+    out.track = 1;
+    out.time_ns = static_cast<std::int64_t>(m_frame_count * 1024ull * 1'000'000'000ull / static_cast<std::uint64_t>(header.sample_rate));
+    out.duration_ns = 1024ull * 1'000'000'000ull / static_cast<std::uint64_t>(header.sample_rate);
+    out.key = true;
+    out.data.assign(p + header.header_bytes, p + size);
+    m_frames.push_back(std::move(out));
+    ++m_frame_count;
+    m_frame_bytes_seen += size;
     return true;
 }
 

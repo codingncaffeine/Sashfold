@@ -1,5 +1,6 @@
 #include "Test.h"
 
+#include "media/Aac.h"
 #include "media/Mp3.h"
 
 #include <cmath>
@@ -103,6 +104,57 @@ void check_file(std::string const& folder, std::string const& name, int channels
     double const db = noise == 0 ? 200 : 10 * std::log10(signal / noise);
     std::printf("  %-18s %zu frames, %.1f dB\n", name.c_str(), frames.size(), db);
     CHECK(db > min_db);
+}
+
+// AAC in ADTS: the same parser hands each raw block, with the
+// AudioSpecificConfig the first header implies, to the AAC decoder; two
+// float AAC decoders agree to better than 60 dB (as test_aac holds them).
+void check_adts(std::string const& folder, std::string const& name, int channels, int rate)
+{
+    Bytes const file = read_file(folder + "/" + name + ".aac");
+    Bytes const truth_bytes = read_file(folder + "/" + name + ".f32");
+    CHECK(!file.empty() && !truth_bytes.empty());
+    if (file.empty() || truth_bytes.empty())
+        return;
+    std::vector<float> truth(truth_bytes.size() / 4);
+    std::memcpy(truth.data(), truth_bytes.data(), truth.size() * 4);
+    CHECK(media::MpegAudioParser::sniff(std::span(file).first(8)));
+    media::MpegAudioParser parser;
+    std::vector<media::WebmFrame> const frames = frames_of(file, 1, parser);
+    CHECK(parser.has_init());
+    CHECK_EQ(parser.track().codec_id, std::string("A_AAC"));
+    std::optional<media::AacConfig> const config = media::parse_aac_config(parser.track().codec_private);
+    CHECK(config && config->channels == channels && config->sample_rate == rate);
+    if (!config)
+        return;
+    CHECK(frames.size() >= 20);
+    // The length a file of this size implies, from the frames read: within
+    // a frame of what they are.
+    std::optional<double> const length = parser.duration_for_size(file.size());
+    double const frames_seconds = static_cast<double>(frames.size()) * 1024.0 / rate;
+    CHECK(length && std::abs(*length - frames_seconds) < 1024.0 / rate);
+    media::AacDecoder decoder(*config);
+    std::vector<float> ours, block;
+    int failed = 0;
+    for (media::WebmFrame const& frame : frames) {
+        block.clear();
+        if (!decoder.decode(frame.data, block))
+            ++failed;
+        ours.insert(ours.end(), block.begin(), block.end());
+    }
+    CHECK_EQ(failed, 0);
+    std::size_t const n = std::min(truth.size(), ours.size());
+    CHECK(n + 1024u * static_cast<std::size_t>(channels) >= truth.size());
+    double signal = 0, noise = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        double const t = static_cast<double>(truth[i]);
+        double const d = t - static_cast<double>(ours[i]);
+        signal += t * t;
+        noise += d * d;
+    }
+    double const db = noise == 0 ? 200 : 10 * std::log10(signal / noise);
+    std::printf("  %-18s %zu frames, %.1f dB\n", name.c_str(), frames.size(), db);
+    CHECK(db > 60);
 }
 
 void check_parser_resync(std::string const& folder)
@@ -215,6 +267,8 @@ int main(int argc, char** argv)
     check_file(folder, "crafted-mpeg1", 2, 44100, false);
     check_file(folder, "crafted-lsf", 2, 22050, false);
     check_file(folder, "crafted-mpeg25", 2, 12000, false);
+    check_adts(folder, "adts-44k", 2, 44100);
+    check_adts(folder, "adts-48k-mono", 1, 48000);
     check_parser_resync(folder);
     check_broken_frames(folder);
     return test::report("mp3");
