@@ -15,7 +15,9 @@
 #include "text/Face.h"
 #include "text/FontManager.h"
 
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <algorithm>
 #include <functional>
@@ -1088,6 +1090,42 @@ struct BlockOptions {
     // its own size, and a side not stretched follows the picture's ratio.
     bool stretched_width = false;
     bool stretched_height = false;
+};
+
+// SASHFOLD_TRACE_LAYOUT: where a layout of the page went — how often the
+// boxes were laid out against how many elements there are, and the time in
+// measuring text, intrinsic sizes and lines — printed for a layout of 5 ms
+// and more. Per thread, as each page lays out on its own.
+struct LayoutCensus {
+    std::uint64_t blocks = 0;
+    std::uint64_t lines = 0;
+    std::uint64_t intrinsics = 0;
+    std::uint64_t measures = 0;
+    double lines_ms = 0;
+    double intrinsics_ms = 0;
+    double measures_ms = 0;
+};
+thread_local LayoutCensus t_census;
+bool layout_traced()
+{
+    static bool const asked = [] { char const* const value = std::getenv("SASHFOLD_TRACE_LAYOUT"); return value && *value && *value != '0'; }();
+    return asked;
+}
+struct CensusTimer {
+    double* into;
+    std::chrono::steady_clock::time_point started;
+    explicit CensusTimer(double* where)
+        : into(layout_traced() ? where : nullptr)
+        , started(into ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {})
+    {
+    }
+    ~CensusTimer()
+    {
+        if (into)
+            *into += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    }
+    CensusTimer(CensusTimer const&) = delete;
+    CensusTimer& operator=(CensusTimer const&) = delete;
 };
 
 struct Layouter {
@@ -2592,6 +2630,8 @@ struct Layouter {
     // caller does not know, a control's value, a marker.
     float measure(ComputedStyle const& style, std::u32string_view text) const
     {
+        ++t_census.measures;
+        CensusTimer const timed(&t_census.measures_ms);
         text::FontStack const& stack = fonts_for(style);
         if (stack.builtin_alone())
             return stack.measure(text, style.font_size) + extra_spacing(style, text);
@@ -4471,6 +4511,8 @@ struct Layouter {
         FloatContext& floats, int list_depth, std::optional<float> containing_height = std::nullopt,
         bool opens_block = true) const
     {
+        ++t_census.lines;
+        CensusTimer const timed(&t_census.lines_ms);
         // Which way each item reads, and so what order the entries of a
         // line are drawn in. With one even level throughout there is
         // nothing to reorder and the items are used exactly as they came.
@@ -6658,6 +6700,7 @@ struct Layouter {
         float y, float containing_width, int list_depth, FloatContext& floats,
         BlockOptions const& options = {}) const
     {
+        ++t_census.blocks;
         MeasuringHeight const laying_out(measuring_height, std::nullopt);
         // A generated box named by its style: laid out from its text.
         if (css::GeneratedBox const* const box = generated_box_of(element, style))
@@ -8193,8 +8236,33 @@ struct Layouter {
         return style.min_width.is_content_size() || style.max_width.is_content_size();
     }
 
+    // An element's intrinsic widths, kept for the rest of the layout, as
+    // every engine keeps a box's min- and max-content sizes: flex and grid
+    // containers ask for their items' again and again as they size them,
+    // nested ones once per level, so a page of nested flex boxes asks
+    // several times per element. What they
+    // depend on besides the element is its style, the frame's writing mode
+    // and the definite height measured in; a measurement that also feeds a
+    // multi-column spanner, or one inside a closed details being laid out,
+    // is not kept.
     Intrinsic intrinsic_widths(dom::Element const& element, ComputedStyle const& style) const
     {
+        bool const keeps = spanner_sink == nullptr && details_shown == nullptr;
+        IntrinsicKey const key { &element, &style, frame_mode, measuring_height };
+        if (keeps) {
+            if (auto const found = intrinsic_kept.find(key); found != intrinsic_kept.end())
+                return found->second;
+        }
+        Intrinsic const result = measure_intrinsic_widths(element, style);
+        if (keeps)
+            intrinsic_kept.emplace(key, result);
+        return result;
+    }
+
+    Intrinsic measure_intrinsic_widths(dom::Element const& element, ComputedStyle const& style) const
+    {
+        ++t_census.intrinsics;
+        CensusTimer const timed(&t_census.intrinsics_ms);
         Intrinsic result;
         if (css::GeneratedBox const* const box = generated_box_of(element, style)) {
             std::vector<InlineItem> items;
@@ -12582,6 +12650,26 @@ struct Layouter {
     // The closed details whose hidden contents are being laid out, where
     // hidden_by_details lets them through.
     mutable dom::Element const* details_shown = nullptr;
+
+    // The intrinsic widths measured so far in this layout (intrinsic_widths).
+    struct IntrinsicKey {
+        dom::Element const* element;
+        ComputedStyle const* style;
+        css::WritingMode mode;
+        std::optional<float> height;
+        bool operator==(IntrinsicKey const&) const = default;
+    };
+    struct IntrinsicKeyHash {
+        std::size_t operator()(IntrinsicKey const& key) const
+        {
+            std::size_t hash = std::hash<void const*> {}(key.element);
+            hash = hash * 31 + std::hash<void const*> {}(key.style);
+            hash = hash * 31 + static_cast<std::size_t>(key.mode);
+            hash = hash * 31 + (key.height ? std::hash<float> {}(*key.height) : 7u);
+            return hash;
+        }
+    };
+    mutable std::unordered_map<IntrinsicKey, Intrinsic, IntrinsicKeyHash> intrinsic_kept {};
 };
 
 // ---- HTML §15.6: frames and framesets
@@ -12913,6 +13001,26 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
     float viewport_width, ImageMap const* images, ControlStates const* controls, float viewport_height,
     float device_scale, EmbeddedStates const* embedded, BackgroundImages const* css_images)
 {
+    t_census = {};
+    auto const census_started = std::chrono::steady_clock::now();
+    struct CensusReport {
+        std::chrono::steady_clock::time_point started;
+        css::StyleMap const& styles;
+        ~CensusReport()
+        {
+            if (!layout_traced())
+                return;
+            double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+            if (ms < 5)
+                return;
+            LayoutCensus const& c = t_census;
+            std::cerr << "layout: " + std::to_string(static_cast<long>(ms)) + " ms, " + std::to_string(styles.size()) + " styles, "
+                    + std::to_string(c.blocks) + " blocks, " + std::to_string(c.lines) + " line runs in "
+                    + std::to_string(static_cast<long>(c.lines_ms)) + " ms, " + std::to_string(c.intrinsics) + " intrinsic sizes in "
+                    + std::to_string(static_cast<long>(c.intrinsics_ms)) + " ms, " + std::to_string(c.measures) + " measures in "
+                    + std::to_string(static_cast<long>(c.measures_ms)) + " ms\n";
+        }
+    } const census_report { census_started, styles };
     LayoutResult result;
     result.canvas_background = Color::rgb(255, 255, 255);
     result.device_scale = device_scale > 0 ? device_scale : 1.0f;
