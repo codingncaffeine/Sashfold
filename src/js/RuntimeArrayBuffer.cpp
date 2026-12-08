@@ -180,7 +180,8 @@ NativeFunction::Callback requires_new(std::string name)
 
 std::optional<ArrayBufferObject*> this_array_buffer(Interpreter& in, Value const& this_value, std::string_view method)
 {
-    if (!this_value.is_object() || this_value.as_object()->class_id() != Object::Class::ArrayBuffer)
+    if (!this_value.is_object() || this_value.as_object()->class_id() != Object::Class::ArrayBuffer
+        || static_cast<ArrayBufferObject*>(this_value.as_object())->is_shared())
         return in.throw_type_error("Method ArrayBuffer.prototype." + std::string(method) + " called on incompatible receiver " + in.describe(this_value));
     return static_cast<ArrayBufferObject*>(this_value.as_object());
 }
@@ -846,7 +847,8 @@ void install_array_buffer(Interpreter& in)
         std::optional<Value> const made = interp.construct(*slice_constructor, arguments);
         if (!made)
             return std::nullopt;
-        if (!made->is_object() || made->as_object()->class_id() != Object::Class::ArrayBuffer)
+        if (!made->is_object() || made->as_object()->class_id() != Object::Class::ArrayBuffer
+            || static_cast<ArrayBufferObject*>(made->as_object())->is_shared())
             return interp.throw_type_error("ArrayBuffer species constructor did not return an ArrayBuffer");
         auto& target = *static_cast<ArrayBufferObject*>(made->as_object());
         if (target.is_detached())

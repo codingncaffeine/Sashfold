@@ -11,6 +11,7 @@
 #include "js/Heap.h"
 #include "js/Regex.h"
 #include "js/Shape.h"
+#include "js/SharedBlock.h"
 #include "js/Value.h"
 
 #include <cstdint>
@@ -1324,10 +1325,19 @@ public:
     {
     }
 
-    std::size_t byte_length() const { return m_external_owner != nullptr ? m_external_length : m_bytes.size(); } // 0 once detached
-    std::uint8_t* data() { return m_external_owner != nullptr ? m_external : m_bytes.data(); }
-    std::uint8_t const* data() const { return m_external_owner != nullptr ? m_external : m_bytes.data(); }
+    std::size_t byte_length() const
+    {
+        if (m_block)
+            return m_block->length();
+        return m_external_owner != nullptr ? m_external_length : m_bytes.size(); // 0 once detached
+    }
+    std::uint8_t* data() { return m_block ? m_block->data() : m_external_owner != nullptr ? m_external : m_bytes.data(); }
+    std::uint8_t const* data() const { return m_block ? m_block->data() : m_external_owner != nullptr ? m_external : m_bytes.data(); }
     bool is_detached() const { return m_detached; }
+    // IsSharedArrayBuffer (§25.2.2.2): a SharedArrayBuffer is this class
+    // too, flagged; it is never detached, and grows but never shrinks.
+    bool is_shared() const { return m_shared; }
+    void set_shared() { m_shared = true; }
     bool is_resizable() const { return m_max_byte_length.has_value(); } // the opposite of IsFixedLengthArrayBuffer
     std::optional<std::size_t> max_byte_length() const { return m_max_byte_length; }
     // DetachArrayBuffer (§25.1.3.5): the bytes are let go for good.
@@ -1343,6 +1353,8 @@ public:
     // memory grows); false when the owner refuses.
     bool resize(std::size_t byte_length)
     {
+        if (m_block)
+            return m_block->grow(byte_length);
         if (m_external_owner != nullptr)
             return external_resize_hook != nullptr && external_resize_hook(*this, byte_length);
         std::size_t const before = m_bytes.capacity();
@@ -1363,6 +1375,15 @@ public:
         m_external_length = length;
     }
     void set_external_length(std::size_t length) { m_external_length = length; }
+    // A SharedArrayBuffer's block, which other agents' buffers may share.
+    void set_shared_block(std::shared_ptr<SharedBlock> block)
+    {
+        std::vector<std::uint8_t>().swap(m_bytes);
+        m_block = std::move(block);
+        m_shared = true;
+        m_max_byte_length = m_block->max();
+    }
+    std::shared_ptr<SharedBlock> const& shared_block() const { return m_block; }
     Cell* external_owner() const { return m_external_owner; }
     bool has_detach_key() const { return m_external_owner != nullptr; }
     static inline bool (*external_resize_hook)(ArrayBufferObject&, std::size_t) = nullptr;
@@ -1374,6 +1395,8 @@ private:
     std::vector<std::uint8_t> m_bytes;
     std::optional<std::size_t> m_max_byte_length;
     bool m_detached = false;
+    bool m_shared = false;
+    std::shared_ptr<SharedBlock> m_block;
     Cell* m_external_owner = nullptr;
     std::uint8_t* m_external = nullptr;
     std::size_t m_external_length = 0;

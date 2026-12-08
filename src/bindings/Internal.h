@@ -1669,6 +1669,7 @@ inline Realm::Internals& internals_of(js::Interpreter& interpreter)
 // The bytes an ArrayBuffer, a typed array or a DataView holds right now —
 // empty once detached or out of bounds — or nothing for any other value.
 std::optional<std::span<std::uint8_t const>> buffer_source_bytes(js::Value const&);
+std::optional<std::span<std::uint8_t const>> buffer_source_bytes_allow_shared(js::Value const&); // an [AllowShared] argument
 // The Encoding Standard's UTF-8 encoder: a lone surrogate becomes U+FFFD.
 std::string encode_utf8(std::u16string_view);
 // A fresh Uint8Array over a copy of the bytes.

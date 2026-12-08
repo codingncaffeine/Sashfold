@@ -520,6 +520,14 @@ std::optional<std::vector<std::uint8_t>> buffer_source(Interpreter& in, Value co
 {
     if (v.is_object()) {
         Object* o = v.as_object();
+        ArrayBufferObject const* backing = o->class_id() == Object::Class::ArrayBuffer ? static_cast<ArrayBufferObject*>(o)
+            : o->class_id() == Object::Class::TypedArray                              ? static_cast<TypedArrayObject*>(o)->buffer()
+            : o->class_id() == Object::Class::DataView                                ? static_cast<DataViewObject*>(o)->buffer()
+                                                                                      : nullptr;
+        if (backing != nullptr && backing->is_shared()) {
+            in.throw_type_error("the argument must not be over a SharedArrayBuffer");
+            return std::nullopt;
+        }
         if (o->class_id() == Object::Class::ArrayBuffer) {
             auto* b = static_cast<ArrayBufferObject*>(o);
             return std::vector<std::uint8_t>(b->data(), b->data() + b->byte_length());
@@ -617,6 +625,7 @@ std::optional<Value> WasmExportedFunction::call(Interpreter& in, Value const&, A
     // The boxes made above are reachable only from `args` until the call
     // copies them: a collection between here and there would lose them, so
     // the call is made before anything else allocates.
+    m.can_block = in.can_block;
     outcome = m.call(*function, args, std::span(results).first(type.result_slots));
     if (outcome != wasm::Machine::Outcome::Ok)
         return throw_from_machine(in, m, outcome);
@@ -954,6 +963,18 @@ Value settled_promise(Interpreter& in, std::optional<Value> const& value)
 
 Value refresh_buffer(Interpreter& in, wasm::MemoryInstance& memory)
 {
+    if (memory.type().limits.shared) {
+        // A SharedArrayBuffer, frozen; after a growth a new one over the
+        // longer memory, the old one keeping the length it had.
+        if (auto* existing = static_cast<ArrayBufferObject*>(memory.buffer_object());
+            existing != nullptr && existing->byte_length() == memory.byte_length())
+            return Value::object(existing);
+        Heap::NoCollect const guard(in.heap());
+        ArrayBufferObject* buffer = new_shared_array_buffer_over(in, &memory, memory.data(), static_cast<std::size_t>(memory.byte_length()));
+        buffer->prevent_extensions();
+        memory.set_buffer_object(buffer);
+        return Value::object(buffer);
+    }
     if (auto* existing = static_cast<ArrayBufferObject*>(memory.buffer_object()); existing != nullptr && !existing->is_detached())
         return Value::object(existing);
     auto* buffer = in.heap().allocate<ArrayBufferObject>(in.intrinsics().array_buffer_prototype, 0, std::nullopt);
@@ -967,6 +988,12 @@ Value refresh_buffer(Interpreter& in, wasm::MemoryInstance& memory)
 void memory_grew(wasm::MemoryInstance& memory)
 {
     if (auto* buffer = static_cast<ArrayBufferObject*>(memory.buffer_object())) {
+        if (buffer->is_shared() && !buffer->is_resizable()) {
+            // A shared memory's buffers are never detached: the next read
+            // of `buffer` makes one over the longer memory.
+            memory.set_buffer_object(nullptr);
+            return;
+        }
         if (buffer->is_resizable()) {
             buffer->set_external_length(static_cast<std::size_t>(memory.byte_length()));
             return;
@@ -1422,10 +1449,7 @@ void build_webassembly(Interpreter& in, Object* ns)
             return interp.throw_range_error("WebAssembly.Memory(): initial is above maximum");
         if (is_shared && !max)
             return interp.throw_type_error("WebAssembly.Memory(): a shared memory needs a maximum");
-        // A shared memory's buffer is a SharedArrayBuffer, which is not
-        // written yet: refused rather than handed out as an ordinary one.
-        if (is_shared)
-            return interp.throw_type_error("WebAssembly.Memory(): shared memories are not supported yet (SharedArrayBuffer is not written)");
+
         std::optional<Object*> prototype = prototype_for(interp, new_target, MemoryKind);
         if (!prototype)
             return std::nullopt;
@@ -1447,8 +1471,6 @@ void build_webassembly(Interpreter& in, Object* ns)
         std::optional<wasm::MemoryInstance*> m = this_memory(interp, this_value, "buffer");
         if (!m)
             return std::nullopt;
-        if ((*m)->type().limits.shared)
-            return interp.throw_type_error("WebAssembly.Memory.buffer: a shared memory's SharedArrayBuffer is not supported yet");
         return refresh_buffer(interp, **m);
     }, {}, Enumerable | Configurable);
     define_method(in, memory_proto, "grow", 1, [](Interpreter& interp, Value const& this_value, Args args) -> std::optional<Value> {

@@ -31,6 +31,25 @@ namespace sashfold::bindings {
 // nothing for any other value.
 std::optional<std::span<std::uint8_t const>> buffer_source_bytes(js::Value const& value)
 {
+    // WebIDL refuses a buffer over shared memory unless the argument is
+    // [AllowShared] (buffer_source_bytes_allow_shared).
+    if (value.is_object()) {
+        js::Object& object = *value.as_object();
+        js::ArrayBufferObject const* buffer = nullptr;
+        if (object.class_id() == js::Object::Class::ArrayBuffer)
+            buffer = &static_cast<js::ArrayBufferObject&>(object);
+        else if (object.class_id() == js::Object::Class::TypedArray)
+            buffer = static_cast<js::TypedArrayObject&>(object).buffer();
+        else if (object.class_id() == js::Object::Class::DataView)
+            buffer = static_cast<js::DataViewObject&>(object).buffer();
+        if (buffer != nullptr && buffer->is_shared())
+            return std::nullopt;
+    }
+    return buffer_source_bytes_allow_shared(value);
+}
+
+std::optional<std::span<std::uint8_t const>> buffer_source_bytes_allow_shared(js::Value const& value)
+{
     if (!value.is_object())
         return std::nullopt;
     js::Object& object = *value.as_object();
@@ -507,7 +526,7 @@ void install_text_coding(Realm::Internals& in)
         }
         std::span<std::uint8_t const> bytes;
         if (!input.is_undefined()) {
-            std::optional<std::span<std::uint8_t const>> const source = buffer_source_bytes(input);
+            std::optional<std::span<std::uint8_t const>> const source = buffer_source_bytes_allow_shared(input);
             if (!source)
                 return interp.throw_type_error("Failed to execute 'decode' on 'TextDecoder': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
             bytes = *source;

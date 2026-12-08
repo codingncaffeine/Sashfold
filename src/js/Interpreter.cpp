@@ -2460,6 +2460,9 @@ void RealmRecord::trace(Tracer& tracer)
     tracer.visit(i.async_generator_prototype);
     tracer.visit(i.array_buffer_prototype);
     tracer.visit(i.array_buffer_constructor);
+    tracer.visit(i.shared_array_buffer_prototype);
+    tracer.visit(i.shared_array_buffer_constructor);
+    tracer.visit(i.atomics);
     tracer.visit(i.typed_array_prototype);
     tracer.visit(i.typed_array_constructor);
     for (Object* prototype : i.typed_array_prototypes)

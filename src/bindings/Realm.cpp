@@ -2309,6 +2309,10 @@ Realm::Realm(dom::Document& document, net::Url url, HostHooks hooks)
     // would compile.
     interpreter.on_compile_strings = [&interpreter]() { return internals_of(interpreter).compile_strings_refusal(); };
     interpreter.on_compile_wasm = [&interpreter]() { return internals_of(interpreter).compile_wasm_refusal(); };
+    // A window's agent may not block (Atomics.wait throws); no page is
+    // cross-origin isolated yet, so SharedArrayBuffer is not shown.
+    interpreter.can_block = false;
+    interpreter.hide_shared_array_buffer();
     interpreter.on_webassembly_namespace = [&interpreter](js::Object& webassembly) { install_wasm_streaming(interpreter, webassembly); };
     install_rejection_tracker(in);
     install_eval_hook(in);
@@ -2401,6 +2405,8 @@ Realm::Realm(WorkerScope scope, dom::Document& document, net::Url url, HostHooks
     };
     interpreter.on_compile_strings = [&interpreter]() { return internals_of(interpreter).compile_strings_refusal(); };
     interpreter.on_compile_wasm = [&interpreter]() { return internals_of(interpreter).compile_wasm_refusal(); };
+    // No worker is cross-origin isolated yet: SharedArrayBuffer is not shown.
+    interpreter.hide_shared_array_buffer();
     interpreter.on_webassembly_namespace = [&interpreter](js::Object& webassembly) { install_wasm_streaming(interpreter, webassembly); };
     install_rejection_tracker(in);
     install_eval_hook(in);

@@ -415,11 +415,13 @@ add_library(sashfold_core STATIC
   src/js/RuntimeProxy.cpp
   src/js/RuntimeString.cpp
   src/js/RuntimeTypedArray.cpp
+  src/js/RuntimeShared.cpp
   src/js/RuntimeWasm.cpp
   src/js/Strings.cpp
   src/js/TimeZone.cpp
   src/js/TimeZoneData.cpp
   src/js/Vm.cpp
+  src/js/Waiters.cpp
   src/js/jit/AssemblerA64.cpp
   src/js/jit/AssemblerX64.cpp
   src/js/jit/Baseline.cpp

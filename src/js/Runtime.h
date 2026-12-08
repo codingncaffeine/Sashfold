@@ -43,6 +43,13 @@ void install_generators(Interpreter&); // %GeneratorFunction%, %GeneratorPrototy
 void install_array_buffer(Interpreter&); // ArrayBuffer — RuntimeArrayBuffer.cpp
 void install_typed_arrays(Interpreter&); // %TypedArray% and its nine kinds — RuntimeTypedArray.cpp
 void install_data_view(Interpreter&); // DataView — RuntimeArrayBuffer.cpp
+void install_shared_memory(Interpreter&); // SharedArrayBuffer and Atomics — RuntimeShared.cpp
+// A SharedArrayBuffer over bytes `owner` keeps (a shared WebAssembly memory's).
+ArrayBufferObject* new_shared_array_buffer_over(Interpreter&, Cell* owner, std::uint8_t* bytes, std::size_t length);
+// A SharedArrayBuffer of this realm over a block another agent's buffer shares.
+ArrayBufferObject* new_shared_array_buffer_on(Interpreter&, std::shared_ptr<SharedBlock> block);
+// Settles the Atomics.waitAsync waits a notify woke or whose time ran out.
+void settle_async_waits(Interpreter&);
 void install_proxy(Interpreter&); // Proxy and Proxy.revocable — RuntimeProxy.cpp
 void install_intl(Interpreter&); // Intl and its constructors, and the locale-sensitive methods of String, Number, BigInt, Date and Array — RuntimeIntl*.cpp
 void install_webassembly(Interpreter&); // the WebAssembly namespace and its interfaces — RuntimeWasm.cpp

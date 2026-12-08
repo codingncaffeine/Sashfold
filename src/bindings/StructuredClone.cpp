@@ -306,6 +306,10 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
         auto const& buffer = static_cast<js::ArrayBufferObject const&>(object);
         if (buffer.is_detached())
             return data_clone_error(m_in, "An ArrayBuffer is detached and could not be cloned.");
+        // A SharedArrayBuffer goes only to an agent of the same cluster
+        // when the page is cross-origin isolated, which none is yet.
+        if (buffer.is_shared())
+            return data_clone_error(m_in, "A SharedArrayBuffer cannot be shared outside a cross-origin isolated context.");
         std::size_t const index = add(Kind::ArrayBuffer);
         Record& record = at(index);
         if (buffer.byte_length() > 0)

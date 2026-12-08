@@ -16,6 +16,7 @@
 // not score.
 
 #include "js/Interpreter.h"
+#include "js/Runtime.h"
 #include "js/Module.h"
 #include "js/Object.h"
 #include "js/Strings.h"
@@ -24,6 +25,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <mutex>
+#include <deque>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -271,6 +276,234 @@ js::Object* install_262(js::Interpreter& interpreter, std::shared_ptr<std::strin
     return result;
 }
 
+std::shared_ptr<std::string> install_host(js::Interpreter& interpreter);
+
+// $262.agent (INTERPRETING.md, "agent"): scripts on threads of their own,
+// each with its own interpreter and heap, that receive a SharedArrayBuffer
+// broadcast by the test — the same bytes, a buffer object in each heap —
+// and report strings back.
+struct AgentHub {
+    std::mutex lock;
+    std::condition_variable changed;
+    std::vector<std::thread> threads;
+    std::shared_ptr<js::SharedBlock> block;
+    double number = 0;
+    std::uint64_t generation = 0;
+    int started = 0;
+    int received = 0;
+    int finished = 0;
+    std::deque<std::string> reports;
+};
+
+double monotonic_ms()
+{
+    static auto const epoch = std::chrono::steady_clock::now();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - epoch).count();
+}
+
+void define_common_agent(js::Interpreter& interpreter, js::Object& agent)
+{
+    agent.put(interpreter.key("sleep"), js::Value::object(interpreter.new_native("sleep", 1,
+        [](js::Interpreter& in, js::Value const&, std::span<js::Value const> a) -> std::optional<js::Value> {
+            std::optional<double> ms = in.to_number(a.empty() ? js::Value::undefined() : a[0]);
+            if (!ms)
+                return std::nullopt;
+            std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(std::max(0.0, *ms)));
+            return js::Value::undefined();
+        })), js::builtin_attributes);
+    agent.put(interpreter.key("monotonicNow"), js::Value::object(interpreter.new_native("monotonicNow", 0,
+        [](js::Interpreter&, js::Value const&, std::span<js::Value const>) -> std::optional<js::Value> {
+            return js::Value::number(monotonic_ms());
+        })), js::builtin_attributes);
+}
+
+void run_agent(std::shared_ptr<AgentHub> hub, std::string source)
+{
+    {
+        js::Interpreter in;
+        auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        in.set_interrupt([deadline] { return std::chrono::steady_clock::now() > deadline; });
+        install_host(in);
+        js::Interpreter::Roots roots(in);
+        js::Object* agent = in.new_object();
+        in.root(js::Value::object(agent));
+        define_common_agent(in, *agent);
+        agent->put(in.key("receiveBroadcast"), js::Value::object(in.new_native("receiveBroadcast", 1,
+            [](js::Interpreter& i, js::Value const&, std::span<js::Value const> a) -> std::optional<js::Value> {
+                i.global()->put(i.key("__agentReceiver"), a.empty() ? js::Value::undefined() : a[0], js::builtin_attributes);
+                return js::Value::undefined();
+            })), js::builtin_attributes);
+        agent->put(in.key("report"), js::Value::object(in.new_native("report", 1,
+            [hub](js::Interpreter& i, js::Value const&, std::span<js::Value const> a) -> std::optional<js::Value> {
+                std::optional<js::JsString*> text = i.to_string(a.empty() ? js::Value::undefined() : a[0]);
+                if (!text)
+                    return std::nullopt;
+                std::lock_guard held(hub->lock);
+                hub->reports.push_back((*text)->to_utf8());
+                return js::Value::undefined();
+            })), js::builtin_attributes);
+        agent->put(in.key("leaving"), js::Value::object(in.new_native("leaving", 0,
+            [](js::Interpreter&, js::Value const&, std::span<js::Value const>) -> std::optional<js::Value> { return js::Value::undefined(); })),
+            js::builtin_attributes);
+        std::optional<js::Value> host = in.get(js::Value::object(in.global()), "$262");
+        if (host && host->is_object())
+            host->as_object()->put(in.key("agent"), js::Value::object(agent), js::builtin_attributes);
+        in.run_script(source, "agent");
+        in.run_jobs({});
+        std::optional<js::Value> receiver = in.get(js::Value::object(in.global()), "__agentReceiver");
+        if (receiver && js::Interpreter::is_callable(*receiver)) {
+            std::shared_ptr<js::SharedBlock> block;
+            double number = 0;
+            {
+                std::unique_lock held(hub->lock);
+                hub->changed.wait_until(held, deadline, [&] { return hub->generation > 0; });
+                block = hub->block;
+                number = hub->number;
+            }
+            if (block) {
+                js::Value const sab = js::Value::object(js::new_shared_array_buffer_on(in, block));
+                in.root(sab);
+                js::Value const args[2] = { sab, js::Value::number(number) };
+                {
+                    std::lock_guard held(hub->lock);
+                    ++hub->received;
+                }
+                hub->changed.notify_all();
+                in.call(*receiver, js::Value::undefined(), args);
+                in.run_jobs({});
+                while (in.has_pending_async_waits() && std::chrono::steady_clock::now() < deadline) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    in.run_jobs({});
+                }
+            }
+        }
+    }
+    std::lock_guard held(hub->lock);
+    ++hub->finished;
+    hub->changed.notify_all();
+}
+
+// $262.agent.setTimeout's callbacks, held (traced) until they are due.
+struct HostTimers final : js::RootProvider {
+    explicit HostTimers(js::Heap& heap)
+        : m_heap(heap)
+    {
+        m_heap.add_root_provider(this);
+    }
+    ~HostTimers() override { m_heap.remove_root_provider(this); }
+    HostTimers(HostTimers const&) = delete;
+    HostTimers& operator=(HostTimers const&) = delete;
+    std::vector<std::pair<double, js::Value>> due; // (monotonic ms, callback)
+    void trace_roots(js::Tracer& t) override
+    {
+        for (auto const& [when, fn] : due)
+            t.visit(fn);
+    }
+    // Runs the callbacks whose time has come, in order; whether any are left.
+    bool run(js::Interpreter& in)
+    {
+        double const now = monotonic_ms();
+        std::vector<js::Value> ready;
+        std::erase_if(due, [&](auto const& entry) {
+            if (entry.first > now)
+                return false;
+            ready.push_back(entry.second);
+            return true;
+        });
+        js::Interpreter::Roots const roots(in);
+        for (js::Value const& fn : ready)
+            in.root(fn);
+        for (js::Value const& fn : ready)
+            in.call(fn, js::Value::undefined(), {});
+        return !due.empty();
+    }
+
+private:
+    js::Heap& m_heap;
+};
+
+void install_agent_host(js::Interpreter& interpreter, std::shared_ptr<AgentHub> const& hub, HostTimers& timers)
+{
+    js::Interpreter::Roots roots(interpreter);
+    js::Object* agent = interpreter.new_object();
+    interpreter.root(js::Value::object(agent));
+    define_common_agent(interpreter, *agent);
+    agent->put(interpreter.key("start"), js::Value::object(interpreter.new_native("start", 1,
+        [hub](js::Interpreter& in, js::Value const&, std::span<js::Value const> a) -> std::optional<js::Value> {
+            std::optional<js::JsString*> text = in.to_string(a.empty() ? js::Value::undefined() : a[0]);
+            if (!text)
+                return std::nullopt;
+            std::lock_guard held(hub->lock);
+            ++hub->started;
+            hub->threads.emplace_back(run_agent, hub, (*text)->to_utf8());
+            return js::Value::undefined();
+        })), js::builtin_attributes);
+    agent->put(interpreter.key("broadcast"), js::Value::object(interpreter.new_native("broadcast", 2,
+        [hub](js::Interpreter& in, js::Value const&, std::span<js::Value const> a) -> std::optional<js::Value> {
+            js::Value const buffer = a.empty() ? js::Value::undefined() : a[0];
+            if (!buffer.is_object() || buffer.as_object()->class_id() != js::Object::Class::ArrayBuffer
+                || !static_cast<js::ArrayBufferObject*>(buffer.as_object())->shared_block())
+                return in.throw_type_error("broadcast needs a SharedArrayBuffer");
+            std::optional<double> number = in.to_number(a.size() > 1 ? a[1] : js::Value::undefined());
+            if (!number)
+                return std::nullopt;
+            std::unique_lock held(hub->lock);
+            hub->block = static_cast<js::ArrayBufferObject*>(buffer.as_object())->shared_block();
+            hub->number = *number;
+            ++hub->generation;
+            hub->received = 0;
+            hub->changed.notify_all();
+            // Until every agent has it (or has ended without asking for it).
+            hub->changed.wait_for(held, std::chrono::seconds(10), [&] { return hub->received + hub->finished >= hub->started; });
+            return js::Value::undefined();
+        })), js::builtin_attributes);
+    js::NativeFunction* set_timeout = interpreter.new_native("setTimeout", 2,
+        [&timers](js::Interpreter& in, js::Value const&, std::span<js::Value const> a) -> std::optional<js::Value> {
+            js::Value const fn = a.empty() ? js::Value::undefined() : a[0];
+            std::optional<double> ms = in.to_number(a.size() > 1 ? a[1] : js::Value::undefined());
+            if (!ms)
+                return std::nullopt;
+            timers.due.emplace_back(monotonic_ms() + (std::isnan(*ms) ? 0 : std::max(0.0, *ms)), fn);
+            return js::Value::undefined();
+        });
+    // A global setTimeout too, as shells give one: the Atomics harness
+    // prefers it to a promise-spinning stand-in.
+    agent->put(interpreter.key("setTimeout"), js::Value::object(set_timeout), js::builtin_attributes);
+    interpreter.global()->put(interpreter.key("setTimeout"), js::Value::object(set_timeout), js::builtin_attributes);
+    agent->put(interpreter.key("getReport"), js::Value::object(interpreter.new_native("getReport", 0,
+        [hub](js::Interpreter& in, js::Value const&, std::span<js::Value const>) -> std::optional<js::Value> {
+            std::lock_guard held(hub->lock);
+            if (hub->reports.empty())
+                return js::Value::null();
+            std::string report = std::move(hub->reports.front());
+            hub->reports.pop_front();
+            return js::Value::string(in.heap().string(report));
+        })), js::builtin_attributes);
+    std::optional<js::Value> host = interpreter.get(js::Value::object(interpreter.global()), "$262");
+    if (host && host->is_object())
+        host->as_object()->put(interpreter.key("agent"), js::Value::object(agent), js::builtin_attributes);
+}
+
+// The agents a test started end before its verdict; one still blocked
+// after the grace period (waiting on a notify that never came) is let go.
+struct AgentScope {
+    std::shared_ptr<AgentHub> hub = std::make_shared<AgentHub>();
+    ~AgentScope()
+    {
+        std::unique_lock held(hub->lock);
+        hub->changed.wait_for(held, std::chrono::seconds(15), [&] { return hub->finished >= hub->started; });
+        bool const all = hub->finished >= hub->started;
+        std::vector<std::thread> threads = std::move(hub->threads);
+        held.unlock();
+        for (std::thread& t : threads) {
+            if (all)
+                t.join();
+            else
+                t.detach();
+        }
+    }
+};
+
 // The host for a test: $262 in the interpreter's first realm. Answers the
 // buffer print appends to, which every realm's print shares.
 std::shared_ptr<std::string> install_host(js::Interpreter& interpreter)
@@ -357,11 +590,16 @@ struct MachineTally {
 RunResult run_one(std::filesystem::path const& root, std::filesystem::path const& path, std::string const& source,
     Metadata const& meta, Mode mode, int timeout_ms)
 {
+    AgentScope const agents;
     js::Interpreter interpreter;
     MachineTally const tally { interpreter };
     auto const deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     interpreter.set_interrupt([deadline] { return std::chrono::steady_clock::now() > deadline; });
+    // [[CanBlock]]: the test's flag says, else the main thread may block.
+    interpreter.can_block = !meta.can_block_is_false;
     auto const printed = install_host(interpreter);
+    HostTimers timers(interpreter.heap());
+    install_agent_host(interpreter, agents.hub, timers);
     install_module_hooks(interpreter);
     if (mode != Mode::Raw) {
         RunResult failure;
@@ -373,8 +611,16 @@ RunResult run_one(std::filesystem::path const& root, std::filesystem::path const
     js::Outcome const outcome = interpreter.run_script(program, path.lexically_normal().generic_string());
     // The job queue drains before the verdict, as a host's microtask
     // checkpoint would: an async test's $DONE runs from a reaction job.
+    // Atomics.waitAsync's waits settle at checkpoints, which the event loop
+    // keeps making while any is pending.
     if (!interpreter.terminated())
         interpreter.run_jobs({});
+    while (!interpreter.terminated() && (interpreter.has_pending_async_waits() || !timers.due.empty())
+        && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        timers.run(interpreter);
+        interpreter.run_jobs({});
+    }
     if (interpreter.terminated())
         return { false, "timeout" };
 

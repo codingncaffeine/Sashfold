@@ -9,6 +9,7 @@
 #include "platform/Memory.h"
 #include "wasm/Code.h"
 #include "wasm/Opcodes.h"
+#include "js/Waiters.h"
 
 #include <algorithm>
 #include <atomic>
@@ -87,6 +88,8 @@ char const* trap_message(Trap trap)
         return "unaligned atomic";
     case Trap::ExpectedSharedMemory:
         return "expected shared memory";
+    case Trap::CannotBlock:
+        return "atomics wait cannot be called in this context";
     case Trap::OutOfMemory:
         return "out of memory";
     case Trap::Host:
@@ -2084,8 +2087,10 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
                 TRAP(Trap::MemoryOutOfBounds);
             if (((sp[-2] + offset) & 3) != 0)
                 TRAP(Trap::UnalignedAtomic);
+            std::uint32_t const count = u32(sp[-1]);
             --sp;
-            sp[-1] = 0; // no waiters: nothing else runs on this memory yet
+            // An unshared memory has no waiters (threads proposal).
+            sp[-1] = mem->type().limits.shared ? js::waiters::notify(p, count) : 0u;
             break;
         }
         case Op::MemoryAtomicWait32:
@@ -2099,12 +2104,21 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
                 TRAP(Trap::UnalignedAtomic);
             if (!mem->type().limits.shared)
                 TRAP(Trap::ExpectedSharedMemory);
+            if (!can_block)
+                TRAP(Trap::CannotBlock);
             std::uint64_t const expected = sp[-2];
-            std::uint64_t const current = size == 4 ? std::uint64_t { load<std::uint32_t>(p) } : load<std::uint64_t>(p);
-            bool const equal = size == 4 ? u32(current) == u32(expected) : current == expected;
+            std::int64_t const timeout_ns = s64(sp[-1]);
+            double const timeout_ms = timeout_ns < 0 ? std::numeric_limits<double>::infinity() : static_cast<double>(timeout_ns) / 1e6;
+            js::waiters::WaitResult const r = js::waiters::wait(
+                p,
+                [&] {
+                    return size == 4 ? std::atomic_ref<std::uint32_t>(*reinterpret_cast<std::uint32_t*>(p)).load() == u32(expected)
+                                     : std::atomic_ref<std::uint64_t>(*reinterpret_cast<std::uint64_t*>(p)).load() == expected;
+                },
+                timeout_ms);
             sp -= 2;
-            // 1 = "not-equal"; with no other agent to wake it, an equal wait times out: 2.
-            sp[-1] = equal ? 2u : 1u;
+            // 0 "ok", 1 "not-equal", 2 "timed-out".
+            sp[-1] = r == js::waiters::WaitResult::Ok ? 0u : r == js::waiters::WaitResult::NotEqual ? 1u : 2u;
             break;
         }
         default:

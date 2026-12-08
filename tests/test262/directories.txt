@@ -44,6 +44,7 @@ test/built-ins/AsyncGeneratorPrototype
 test/built-ins/AsyncIteratorPrototype
 test/built-ins/BigInt
 test/built-ins/Boolean
+test/built-ins/Atomics
 test/built-ins/DataView
 test/built-ins/Date
 test/built-ins/Error
@@ -69,6 +70,7 @@ test/built-ins/Proxy
 test/built-ins/Reflect
 test/built-ins/RegExp
 test/built-ins/Set
+test/built-ins/SharedArrayBuffer
 test/built-ins/SetIteratorPrototype
 test/built-ins/String
 test/built-ins/StringIteratorPrototype

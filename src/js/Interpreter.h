@@ -137,6 +137,9 @@ struct Intrinsics {
     // constructor and prototype per element type — and DataView (§25.3).
     Object* array_buffer_prototype = nullptr;
     Function* array_buffer_constructor = nullptr;
+    Object* shared_array_buffer_prototype = nullptr; // RuntimeShared.cpp
+    Function* shared_array_buffer_constructor = nullptr;
+    Object* atomics = nullptr;
     Object* typed_array_prototype = nullptr; // %TypedArray.prototype%
     Function* typed_array_constructor = nullptr; // %TypedArray%
     Object* typed_array_prototypes[element_type_count] = {}; // by ElementType
@@ -404,6 +407,16 @@ public:
     std::nullopt_t throw_reference_error(std::string_view message) { return throw_error(ErrorType::ReferenceError, message); }
     std::nullopt_t throw_syntax_error(std::string_view message) { return throw_error(ErrorType::SyntaxError, message); }
     bool has_exception() const { return m_has_exception; }
+    // [[CanBlock]] (§9.7): whether Atomics.wait may suspend this agent. A
+    // window's may not (its event loop must not stall); a worker's may.
+    bool can_block = true;
+    // Whether realms show the SharedArrayBuffer constructor: a browser does
+    // only when the page is cross-origin isolated (HTML §8.1.3.2), which no
+    // page is yet. Atomics, and the SharedArrayBuffer a shared wasm memory
+    // hands out, are there either way. hide_shared_array_buffer() also
+    // takes it off the current realm's global.
+    bool expose_shared_array_buffer = true;
+    void hide_shared_array_buffer();
     // WebAssembly's machine for this interpreter's thread (RuntimeWasm.cpp).
     wasm::Machine& wasm_machine();
     Value const& exception() const { return m_exception; }
@@ -905,6 +918,12 @@ private:
     // The machine this interpreter's thread runs WebAssembly on, made at
     // first use; after the heap, so it goes first (it is one of the heap's roots).
     std::unique_ptr<wasm::Machine> m_wasm_machine;
+public:
+    // Atomics.waitAsync's waits not yet settled (RuntimeShared.cpp), settled
+    // at the start of every run_jobs; before the heap goes, like the machine.
+    std::unique_ptr<RootProvider> async_waits;
+    bool has_pending_async_waits() const;
+private:
     // The current realm (§9.4): the running function's, or the one a host
     // entered.
     RealmRecord* m_realm = nullptr;

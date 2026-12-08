@@ -43,6 +43,7 @@ enum class Trap : std::uint8_t {
     StackExhausted,
     UnalignedAtomic,
     ExpectedSharedMemory,
+    CannotBlock,
     OutOfMemory,
     Host, // a host function's failure that is not an exception (its message is the machine's)
 };
@@ -62,6 +63,8 @@ public:
     // the JS API's WebAssembly.JSTag: one per agent, as the JS API has it.
     void* embedder = nullptr;
     TagInstance* js_tag = nullptr;
+    // Whether memory.atomic.wait may block this thread (a window's may not).
+    bool can_block = true;
 
     enum class Outcome : std::uint8_t { Ok, Trap, Exception };
 

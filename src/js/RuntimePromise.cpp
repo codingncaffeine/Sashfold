@@ -604,9 +604,14 @@ bool Interpreter::run_next_job(Value* thrown)
 
 void Interpreter::run_jobs(std::function<void(Value const&)> const& report)
 {
+    settle_async_waits(*this);
     std::size_t budget = 1000000;
     while (budget > 0) {
         --budget;
+        // A wait a notify woke settles between jobs too: a page spinning
+        // on reactions still sees it.
+        if ((budget & 255) == 0 && has_pending_async_waits())
+            settle_async_waits(*this);
         Value thrown = Value::empty();
         if (!run_next_job(&thrown))
             break;

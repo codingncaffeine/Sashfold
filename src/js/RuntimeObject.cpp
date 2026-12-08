@@ -1895,6 +1895,7 @@ void install_intrinsics(Interpreter& in)
     install_array_buffer(in);
     install_typed_arrays(in);
     install_data_view(in);
+    install_shared_memory(in);
     install_promise(in);
     install_disposable(in);
     install_generators(in);
