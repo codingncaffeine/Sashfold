@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <cstdlib>
 #include <cstring>
 #include <thread>
@@ -118,6 +120,44 @@ namespace {
 
 using namespace vp9;
 using namespace vp9data;
+
+// Counts the threads of a picture wait on: how far each tile column has
+// decoded and each row of superblocks has been filtered. A waiter spins a
+// little, then sleeps until a count it waits on moves.
+class Progress {
+public:
+    void reset(std::size_t count, int value)
+    {
+        std::lock_guard lock(m_mutex);
+        m_values.assign(count, value);
+    }
+    void set(std::size_t index, int value)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            m_values[index] = value;
+        }
+        m_changed.notify_all();
+    }
+    // Until every count in [first, end) is at least `value`.
+    void wait(std::size_t first, std::size_t end, int value)
+    {
+        auto const ready = [&] {
+            for (std::size_t i = first; i < end; ++i) {
+                if (m_values[i] < value)
+                    return false;
+            }
+            return true;
+        };
+        std::unique_lock lock(m_mutex);
+        m_changed.wait(lock, ready);
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_changed;
+    std::vector<int> m_values;
+};
 
 // How many threads decode a picture: SASHFOLD_VP9_THREADS, or the machine's
 // cores up to eight.
@@ -251,6 +291,8 @@ private:
     std::vector<std::uint8_t> m_above_partition;
     std::vector<std::uint8_t> m_above_seg_pred;
     std::vector<std::unique_ptr<TileDecoder>> m_tiles;
+    Progress m_decoded; // superblock rows each tile column has decoded
+    Progress m_filtered; // superblocks each row has filtered
 
     // What the frame before left.
     int m_last_width = 0;
@@ -678,14 +720,25 @@ bool SoftwareVp9::decode_frame(std::span<std::uint8_t const> data, Vp9FrameHeade
         auto& tile = m_tiles[static_cast<std::size_t>(col)];
         tile = std::make_unique<TileDecoder>(f);
     }
+    // Each thread takes a tile column while one is left, then a row of
+    // superblocks to filter: a row once the row below it is decoded in
+    // every column (its samples are the next row's intra prediction's
+    // until then) and two superblocks behind the row above.
+    bool const filter = h.loop_filter.level != 0;
+    int const sb_rows = f.sb64_rows;
+    int const sb_cols = f.sb64_cols;
+    m_decoded.reset(static_cast<std::size_t>(tile_cols), 0);
+    m_filtered.reset(static_cast<std::size_t>(sb_rows), 0);
     std::atomic<int> next_column { 0 };
+    std::atomic<int> next_row { 0 };
     std::atomic<bool> failed { false };
     auto const work = [&] {
         for (;;) {
             int const col = next_column.fetch_add(1);
             if (col >= tile_cols)
-                return;
+                break;
             TileDecoder& tile = *m_tiles[static_cast<std::size_t>(col)];
+            tile.on_row = [this, col](int rows) { m_decoded.set(static_cast<std::size_t>(col), rows); };
             int const col_start = tile_offset(col, f.mi_cols, h.tile_cols_log2);
             int const col_end = tile_offset(col + 1, f.mi_cols, h.tile_cols_log2);
             for (int row = 0; row < tile_rows; ++row) {
@@ -694,9 +747,26 @@ bool SoftwareVp9::decode_frame(std::span<std::uint8_t const> data, Vp9FrameHeade
                 if (!tile.decode(tile_data[static_cast<std::size_t>(row * tile_cols + col)], row_start, row_end, col_start, col_end))
                     failed = true;
             }
+            // Done, or given up on: no one waits on this column again.
+            m_decoded.set(static_cast<std::size_t>(col), sb_rows);
+        }
+        if (!filter)
+            return;
+        for (;;) {
+            int const row = next_row.fetch_add(1);
+            if (row >= sb_rows)
+                return;
+            m_decoded.wait(0, static_cast<std::size_t>(tile_cols), std::min(row + 2, sb_rows));
+            for (int col = 0; col < sb_cols; ++col) {
+                if (row > 0)
+                    m_filtered.wait(static_cast<std::size_t>(row - 1), static_cast<std::size_t>(row), std::min(col + 2, sb_cols));
+                if (!failed)
+                    loop_filter_superblock(f, row, col);
+                m_filtered.set(static_cast<std::size_t>(row), col + 1);
+            }
         }
     };
-    int const helpers = std::min(m_thread_count, tile_cols) - 1;
+    int const helpers = std::min(m_thread_count, std::max(tile_cols, filter ? sb_rows : 1)) - 1;
     if (helpers > 0) {
         if (!m_pool)
             m_pool = std::make_unique<WorkerPool>(m_thread_count - 1);
@@ -708,10 +778,6 @@ bool SoftwareVp9::decode_frame(std::span<std::uint8_t const> data, Vp9FrameHeade
     }
     if (failed)
         return false;
-
-    // The loop filter (8.8).
-    if (h.loop_filter.level != 0)
-        loop_filter_rows(f, 0, f.sb64_rows);
 
     // refresh_probs (6.1.2).
     if (!h.error_resilient && !h.frame_parallel_decoding) {

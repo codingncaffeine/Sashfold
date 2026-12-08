@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -332,6 +333,8 @@ struct FrameState {
 class TileDecoder {
 public:
     explicit TileDecoder(FrameState const& frame);
+    // Told the superblock rows of the frame done so far, after each.
+    std::function<void(int)> on_row;
     // Decodes the tile with these bounds (in 8x8 units) from its bytes.
     bool decode(std::span<std::uint8_t const> data, int mi_row_start, int mi_row_end, int mi_col_start, int mi_col_end);
     Counts counts {};
@@ -414,9 +417,12 @@ void predict_inter(FrameState const& f, ModeInfo const& block, int mi_row, int m
 // coefficients it used.
 void reconstruct(FrameState const& f, int plane, int x, int y, int tx_size, int tx_type, bool lossless, std::int32_t* coefs, int eob);
 
-// The loop filter over the whole frame (section 8.8), rows [sb_row_start,
-// sb_row_end) of superblocks.
-void loop_filter_rows(FrameState const& f, int sb_row_start, int sb_row_end);
+// The loop filter (section 8.8) of one superblock: its planes' vertical
+// edges, then their horizontal ones. In the specification's raster order a
+// superblock comes after the one to its left and the row above; it reads
+// and changes samples of those two and of the one above and to the right,
+// so a row may run two superblocks behind the row above it.
+void loop_filter_superblock(FrameState const& f, int sb_row, int sb_col);
 
 // The probabilities of a token's nodes past the second (the Pareto model,
 // section 9.3.2), by the second's probability.

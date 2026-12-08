@@ -21,69 +21,125 @@ struct Strength {
     int thresh;
 };
 
-// One position across an edge: `p` points at q0, `step` apart.
-template<typename Pixel>
-void filter_sample(Pixel* p, std::ptrdiff_t step, Strength const& s, int filter_size, int bit_depth)
+// The filter (8.8.5) across `count` positions of one edge that share its
+// strength and largest size: `p` points at the first position's q0, the
+// samples across the edge `across` apart and the positions `along` apart.
+// Each position's masks choose among the narrow filter, the 8-tap and the
+// 16-tap one; all three are computed for every position and the choice
+// made without a branch, so the positions run side by side in vector
+// registers.
+template<typename Pixel, int FilterSize>
+void filter_span(Pixel* p, std::ptrdiff_t across, std::ptrdiff_t along, int count, Strength const& s, int bit_depth)
 {
-    auto at = [p, step](int k) -> int { return p[k * step]; };
+    constexpr int max_count = 64;
+    constexpr int reach = FilterSize == TX_16X16 ? 8 : 4; // samples read each side
+    alignas(32) int v[16][max_count];
+    for (int k = -reach; k < reach; ++k) {
+        Pixel const* src = p + k * across;
+        for (int i = 0; i < count; ++i)
+            v[k + 8][i] = src[i * along];
+    }
     int const shift = bit_depth - 8;
-    int const q0 = at(0), q1 = at(1), q2 = at(2), q3 = at(3);
-    int const p0 = at(-1), p1 = at(-2), p2 = at(-3), p3 = at(-4);
     int const thresh = s.thresh << shift;
-    bool const hev = std::abs(p1 - p0) > thresh || std::abs(q1 - q0) > thresh;
     int const limit = s.limit << shift;
     int const blimit = s.blimit << shift;
-    bool const mask = std::abs(p3 - p2) > limit || std::abs(p2 - p1) > limit || std::abs(p1 - p0) > limit || std::abs(q1 - q0) > limit
-        || std::abs(q2 - q1) > limit || std::abs(q3 - q2) > limit || std::abs(p0 - q0) * 2 + std::abs(p1 - q1) / 2 > blimit;
-    if (mask)
-        return;
     int const flat_threshold = 1 << shift;
-    bool flat = false;
-    if (filter_size >= TX_8X8) {
-        flat = !(std::abs(p1 - p0) > flat_threshold || std::abs(q1 - q0) > flat_threshold || std::abs(p2 - p0) > flat_threshold
-            || std::abs(q2 - q0) > flat_threshold || std::abs(p3 - p0) > flat_threshold || std::abs(q3 - q0) > flat_threshold);
-    }
-    if (filter_size == TX_4X4 || !flat) {
+    int const low = -(1 << (bit_depth - 1));
+    int const high = (1 << (bit_depth - 1)) - 1;
+    int const offset = 0x80 << shift;
+    alignas(32) int out[16][max_count];
+
+    for (int i = 0; i < count; ++i) {
+        int const p3 = v[4][i], p2 = v[5][i], p1 = v[6][i], p0 = v[7][i];
+        int const q0 = v[8][i], q1 = v[9][i], q2 = v[10][i], q3 = v[11][i];
+        auto const ad = [](int a, int b) { return a > b ? a - b : b - a; };
+        int const hev = (ad(p1, p0) > thresh) | (ad(q1, q0) > thresh);
+        int const mask = (ad(p3, p2) <= limit) & (ad(p2, p1) <= limit) & (ad(p1, p0) <= limit) & (ad(q1, q0) <= limit) & (ad(q2, q1) <= limit)
+            & (ad(q3, q2) <= limit) & (ad(p0, q0) * 2 + ad(p1, q1) / 2 <= blimit);
         // The narrow filter (8.8.5.2).
-        int const low = -(1 << (bit_depth - 1));
-        int const high = (1 << (bit_depth - 1)) - 1;
-        auto clamp4 = [low, high](int v) { return std::clamp(v, low, high); };
-        int const offset = 0x80 << shift;
+        auto const clamp4 = [low, high](int x) { return x < low ? low : (x > high ? high : x); };
         int const ps1 = p1 - offset, ps0 = p0 - offset, qs0 = q0 - offset, qs1 = q1 - offset;
         int filter = hev ? clamp4(ps1 - qs1) : 0;
         filter = clamp4(filter + 3 * (qs0 - ps0));
         int const filter1 = clamp4(filter + 4) >> 3;
         int const filter2 = clamp4(filter + 3) >> 3;
-        p[0] = static_cast<Pixel>(clamp4(qs0 - filter1) + offset);
-        p[-step] = static_cast<Pixel>(clamp4(ps0 + filter2) + offset);
-        if (!hev) {
-            int const f = (filter1 + 1) >> 1;
-            p[step] = static_cast<Pixel>(clamp4(qs1 - f) + offset);
-            p[-2 * step] = static_cast<Pixel>(clamp4(ps1 + f) + offset);
+        int const half = (filter1 + 1) >> 1;
+        int const n_q0 = clamp4(qs0 - filter1) + offset;
+        int const n_p0 = clamp4(ps0 + filter2) + offset;
+        int const n_q1 = hev ? q1 : clamp4(qs1 - half) + offset;
+        int const n_p1 = hev ? p1 : clamp4(ps1 + half) + offset;
+        if constexpr (FilterSize == TX_4X4) {
+            out[6][i] = mask ? n_p1 : p1;
+            out[7][i] = mask ? n_p0 : p0;
+            out[8][i] = mask ? n_q0 : q0;
+            out[9][i] = mask ? n_q1 : q1;
+        } else {
+            int const flat = (ad(p1, p0) <= flat_threshold) & (ad(q1, q0) <= flat_threshold) & (ad(p2, p0) <= flat_threshold)
+                & (ad(q2, q0) <= flat_threshold) & (ad(p3, p0) <= flat_threshold) & (ad(q3, q0) <= flat_threshold);
+            // The 8-tap filter (8.8.5.3, log2Size 3): positions -3 to 2.
+            int w8[6];
+            {
+                auto const at = [&](int k) { return v[std::clamp(k, -4, 3) + 8][i]; };
+                int sum = 0;
+                for (int j = -3; j <= 3; ++j)
+                    sum += at(-3 + j);
+                for (int k = -3; k < 3; ++k) {
+                    w8[k + 3] = (at(k) + sum + 4) >> 3;
+                    sum += at(k + 4) - at(k - 3);
+                }
+            }
+            int flat2 = 0;
+            int w16[14] {};
+            if constexpr (FilterSize == TX_16X16) {
+                int const p4 = v[3][i], p5 = v[2][i], p6 = v[1][i], p7 = v[0][i];
+                int const q4 = v[12][i], q5 = v[13][i], q6 = v[14][i], q7 = v[15][i];
+                flat2 = (ad(p7, p0) <= flat_threshold) & (ad(q7, q0) <= flat_threshold) & (ad(p6, p0) <= flat_threshold) & (ad(q6, q0) <= flat_threshold)
+                    & (ad(p5, p0) <= flat_threshold) & (ad(q5, q0) <= flat_threshold) & (ad(p4, p0) <= flat_threshold) & (ad(q4, q0) <= flat_threshold);
+                // The 16-tap filter (log2Size 4): positions -7 to 6.
+                auto const at = [&](int k) { return v[std::clamp(k, -8, 7) + 8][i]; };
+                int sum = 0;
+                for (int j = -7; j <= 7; ++j)
+                    sum += at(-7 + j);
+                for (int k = -7; k < 7; ++k) {
+                    w16[k + 7] = (at(k) + sum + 8) >> 4;
+                    sum += at(k + 8) - at(k - 7);
+                }
+            }
+            int const use16 = mask & flat & flat2;
+            int const use8 = mask & flat & !flat2;
+            int const use4 = mask & !flat;
+            for (int k = -reach + 1; k < reach - 1; ++k) {
+                int value = v[k + 8][i];
+                if (k >= -2 && k <= 1) {
+                    int const narrow = k == -2 ? n_p1 : (k == -1 ? n_p0 : (k == 0 ? n_q0 : n_q1));
+                    value = use4 ? narrow : value;
+                }
+                if (k >= -3 && k <= 2)
+                    value = use8 ? w8[k + 3] : value;
+                if constexpr (FilterSize == TX_16X16)
+                    value = use16 ? w16[k + 7] : value;
+                out[k + 8][i] = value;
+            }
         }
-        return;
     }
-    bool flat2 = false;
-    if (filter_size >= TX_16X16) {
-        flat2 = !(std::abs(at(-8) - p0) > flat_threshold || std::abs(at(7) - q0) > flat_threshold || std::abs(at(-7) - p0) > flat_threshold
-            || std::abs(at(6) - q0) > flat_threshold || std::abs(at(-6) - p0) > flat_threshold || std::abs(at(5) - q0) > flat_threshold
-            || std::abs(at(-5) - p0) > flat_threshold || std::abs(at(4) - q0) > flat_threshold);
+    int const first = FilterSize == TX_4X4 ? -2 : -reach + 1;
+    int const last = FilterSize == TX_4X4 ? 1 : reach - 2;
+    for (int k = first; k <= last; ++k) {
+        Pixel* dst = p + k * across;
+        for (int i = 0; i < count; ++i)
+            dst[i * along] = static_cast<Pixel>(out[k + 8][i]);
     }
-    // The wide filter (8.8.5.3).
-    int const log2_size = (filter_size == TX_8X8 || !flat2) ? 3 : 4;
-    int const n = (1 << (log2_size - 1)) - 1;
-    int samples[16];
-    for (int k = -(n + 1); k <= n; ++k)
-        samples[k + 8] = at(k);
-    int out[16];
-    for (int i = -n; i < n; ++i) {
-        int t = samples[i + 8];
-        for (int j = -n; j <= n; ++j)
-            t += samples[std::clamp(i + j, -(n + 1), n) + 8];
-        out[i + 8] = (t + (1 << (log2_size - 1))) >> log2_size;
-    }
-    for (int i = -n; i < n; ++i)
-        p[i * step] = static_cast<Pixel>(out[i + 8]);
+}
+
+template<typename Pixel>
+void filter_span(Pixel* p, std::ptrdiff_t across, std::ptrdiff_t along, int count, Strength const& s, int filter_size, int bit_depth)
+{
+    if (filter_size == TX_4X4)
+        filter_span<Pixel, TX_4X4>(p, across, along, count, s, bit_depth);
+    else if (filter_size == TX_8X8)
+        filter_span<Pixel, TX_8X8>(p, across, along, count, s, bit_depth);
+    else
+        filter_span<Pixel, TX_16X16>(p, across, along, count, s, bit_depth);
 }
 
 template<typename Pixel>
@@ -97,11 +153,27 @@ void superblock(FrameState const& f, int plane, int pass, int row, int col)
     int const edge_len = pass == 0 ? 64 >> sub_y : 64 >> sub_x;
     int const stride = pic.planes[static_cast<std::size_t>(plane)].stride;
     Pixel* const buf = pic.plane<Pixel>(plane);
-    std::ptrdiff_t const step = pass == 0 ? 1 : stride;
+    std::ptrdiff_t const across = pass == 0 ? 1 : stride;
+    std::ptrdiff_t const along = pass == 0 ? stride : 1;
     int const sharpness = h.loop_filter.sharpness;
     int const sharp_shift = sharpness > 4 ? 2 : (sharpness > 0 ? 1 : 0);
 
     for (int edge = 0; edge < (16 >> sub); ++edge) {
+        // Runs of four positions that share a level and size, filtered as one span.
+        Pixel* span = nullptr;
+        int span_count = 0;
+        int span_level = 0;
+        int span_size = 0;
+        auto const flush = [&] {
+            if (span_count > 0) {
+                Strength strength;
+                strength.limit = sharpness > 0 ? std::clamp(span_level >> sharp_shift, 1, 9 - sharpness) : std::max(1, span_level >> sharp_shift);
+                strength.blimit = 2 * (span_level + 2) + strength.limit;
+                strength.thresh = span_level >> 4;
+                filter_span<Pixel>(span, across, along, span_count, strength, span_size, pic.bit_depth);
+            }
+            span_count = 0;
+        };
         for (int i = 0; i < edge_len; i += 4) {
             int x, y;
             if (pass == 0) {
@@ -133,8 +205,10 @@ void superblock(FrameState const& f, int plane, int pass, int row, int col)
                 is_tx_edge = edge % (1 << tx_size) == 0;
             bool const is_32_edge = edge % 8 == 0;
             bool const apply = is_block_edge || (is_tx_edge && (is_intra || !mi.skip));
-            if (!apply)
+            if (!apply) {
+                flush();
                 continue;
+            }
             int base_size = (tx_size == TX_4X4 && is_32_edge) ? TX_8X8 : std::min<int>(TX_16X16, tx_size);
             int filter_size = base_size;
             if (pass == 0 && sub_x == 1 && base_size == TX_16X16 && (x >> 3) == f.mi_cols - 1)
@@ -145,43 +219,35 @@ void superblock(FrameState const& f, int plane, int pass, int row, int col)
             int const mode_type = (mode == NEARESTMV || mode == NEARMV || mode == NEWMV) ? 1 : 0;
             int const ref = std::max<int>(0, mi.ref_frame[0]);
             int const level = f.filter_levels[mi.segment_id][ref][mode_type];
-            if (level == 0)
+            if (level == 0) {
+                flush();
                 continue;
-            Strength strength;
-            strength.limit = sharpness > 0 ? std::clamp(level >> sharp_shift, 1, 9 - sharpness) : std::max(1, level >> sharp_shift);
-            strength.blimit = 2 * (level + 2) + strength.limit;
-            strength.thresh = level >> 4;
-            int const px = x >> sub_x;
-            int const py = y >> sub_y;
-            for (int k = 0; k < 4; ++k) {
-                Pixel* p = pass == 0 ? buf + static_cast<std::ptrdiff_t>(py + k) * stride + px : buf + static_cast<std::ptrdiff_t>(py) * stride + px + k;
-                filter_sample<Pixel>(p, step, strength, filter_size, pic.bit_depth);
             }
-        }
-    }
-}
-
-template<typename Pixel>
-void filter_rows(FrameState const& f, int sb_row_start, int sb_row_end)
-{
-    for (int sb_row = sb_row_start; sb_row < sb_row_end; ++sb_row) {
-        for (int sb_col = 0; sb_col < f.sb64_cols; ++sb_col) {
-            for (int plane = 0; plane < 3; ++plane) {
-                for (int pass = 0; pass < 2; ++pass)
-                    superblock<Pixel>(f, plane, pass, sb_row * 8, sb_col * 8);
+            if (span_count > 0 && (level != span_level || filter_size != span_size))
+                flush();
+            if (span_count == 0) {
+                span = buf + static_cast<std::ptrdiff_t>(y >> sub_y) * stride + (x >> sub_x);
+                span_level = level;
+                span_size = filter_size;
             }
+            span_count += 4;
         }
+        flush();
     }
 }
 
 }
 
-void loop_filter_rows(FrameState const& f, int sb_row_start, int sb_row_end)
+void loop_filter_superblock(FrameState const& f, int sb_row, int sb_col)
 {
-    if (f.high_bit_depth)
-        filter_rows<std::uint16_t>(f, sb_row_start, sb_row_end);
-    else
-        filter_rows<std::uint8_t>(f, sb_row_start, sb_row_end);
+    for (int plane = 0; plane < 3; ++plane) {
+        for (int pass = 0; pass < 2; ++pass) {
+            if (f.high_bit_depth)
+                superblock<std::uint16_t>(f, plane, pass, sb_row * 8, sb_col * 8);
+            else
+                superblock<std::uint8_t>(f, plane, pass, sb_row * 8, sb_col * 8);
+        }
+    }
 }
 
 }

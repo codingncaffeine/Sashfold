@@ -61,6 +61,8 @@ bool TileDecoder::decode(std::span<std::uint8_t const> data, int mi_row_start, i
         std::memset(m_left_seg_pred, 0, sizeof m_left_seg_pred);
         for (int c = mi_col_start; c < mi_col_end; c += 8)
             decode_partition(r, c, BLOCK_64X64);
+        if (on_row)
+            on_row((r >> 3) + 1);
     }
     return true;
 }

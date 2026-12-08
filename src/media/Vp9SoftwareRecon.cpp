@@ -296,6 +296,42 @@ void intra(FrameState const& f, int plane, int x, int y, bool have_left, bool ha
     }
 }
 
+// One row of the 8-tap filter: out[c] = Clip1(Round2(sum of taps[t] *
+// in[c + t * step], 7)) for W samples, the width known to the compiler so
+// it lays the samples side by side.
+template<int W, typename Sample>
+inline void filter_row_w(Sample const* __restrict in, std::ptrdiff_t step, std::uint16_t* __restrict out, std::int16_t const* taps, int max_value)
+{
+    int sum[W];
+    for (int c = 0; c < W; ++c)
+        sum[c] = 64 + taps[0] * in[c];
+    for (int t = 1; t < 8; ++t) {
+        int const tap = taps[t];
+        Sample const* row = in + t * step;
+        for (int c = 0; c < W; ++c)
+            sum[c] += tap * row[c];
+    }
+    for (int c = 0; c < W; ++c) {
+        int const v = sum[c] >> 7;
+        out[c] = static_cast<std::uint16_t>(v < 0 ? 0 : (v > max_value ? max_value : v));
+    }
+}
+
+template<typename Sample>
+inline void filter_row(Sample const* in, std::ptrdiff_t step, std::uint16_t* out, int w, std::int16_t const* taps, int max_value)
+{
+    switch (w) {
+    case 4: filter_row_w<4>(in, step, out, taps, max_value); break;
+    case 8: filter_row_w<8>(in, step, out, taps, max_value); break;
+    case 16: filter_row_w<16>(in, step, out, taps, max_value); break;
+    case 32: filter_row_w<32>(in, step, out, taps, max_value); break;
+    default:
+        for (int c = 0; c < w; c += 64)
+            filter_row_w<64>(in + c, step, out + c, taps, max_value);
+        break;
+    }
+}
+
 // The block inter prediction process (section 8.5.2.4) for one reference:
 // `pred` gets w x h samples, `pred_stride` apart.
 template<typename Pixel>
@@ -348,47 +384,19 @@ void predict_block(Picture const& ref, int plane, int start_x, int start_y, int 
         std::int16_t const* fx = filters[frac_x];
         std::int16_t const* fy = filters[frac_y];
         if (frac_y == 0) {
-            for (int r = 0; r < h; ++r) {
-                Pixel const* s = base + static_cast<std::ptrdiff_t>(r + 3) * base_stride;
-                for (int c = 0; c < w; ++c) {
-                    int sum = 0;
-                    for (int t = 0; t < 8; ++t)
-                        sum += fx[t] * s[c + t];
-                    pred[r * pred_stride + c] = static_cast<std::uint16_t>(std::clamp(round2(sum, 7), 0, max_value));
-                }
-            }
+            for (int r = 0; r < h; ++r)
+                filter_row(base + static_cast<std::ptrdiff_t>(r + 3) * base_stride, 1, pred + r * pred_stride, w, fx, max_value);
             return;
         }
         if (frac_x == 0) {
-            for (int r = 0; r < h; ++r) {
-                for (int c = 0; c < w; ++c) {
-                    Pixel const* s = base + static_cast<std::ptrdiff_t>(r) * base_stride + c + 3;
-                    int sum = 0;
-                    for (int t = 0; t < 8; ++t)
-                        sum += fy[t] * s[t * base_stride];
-                    pred[r * pred_stride + c] = static_cast<std::uint16_t>(std::clamp(round2(sum, 7), 0, max_value));
-                }
-            }
+            for (int r = 0; r < h; ++r)
+                filter_row(base + static_cast<std::ptrdiff_t>(r) * base_stride + 3, base_stride, pred + r * pred_stride, w, fy, max_value);
             return;
         }
-        for (int r = 0; r < h + 7; ++r) {
-            Pixel const* s = base + static_cast<std::ptrdiff_t>(r) * base_stride;
-            for (int c = 0; c < w; ++c) {
-                int sum = 0;
-                for (int t = 0; t < 8; ++t)
-                    sum += fx[t] * s[c + t];
-                intermediate[r * 64 + c] = static_cast<std::uint16_t>(std::clamp(round2(sum, 7), 0, max_value));
-            }
-        }
-        for (int r = 0; r < h; ++r) {
-            for (int c = 0; c < w; ++c) {
-                std::uint16_t const* s = intermediate + r * 64 + c;
-                int sum = 0;
-                for (int t = 0; t < 8; ++t)
-                    sum += fy[t] * s[t * 64];
-                pred[r * pred_stride + c] = static_cast<std::uint16_t>(std::clamp(round2(sum, 7), 0, max_value));
-            }
-        }
+        for (int r = 0; r < h + 7; ++r)
+            filter_row(base + static_cast<std::ptrdiff_t>(r) * base_stride, 1, intermediate + r * 64, w, fx, max_value);
+        for (int r = 0; r < h; ++r)
+            filter_row(intermediate + r * 64, std::ptrdiff_t { 64 }, pred + r * pred_stride, w, fy, max_value);
         return;
     }
 

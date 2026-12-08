@@ -6,7 +6,8 @@
 //   vp9_conformance <folder> <streams.txt> [--api software|playback] [--only NAME] [--threads N] [--verbose 1]
 //
 // playback decodes as <video> does: the best decoder there is, with its
-// fallbacks (media/FrameDecoder.h).
+// fallbacks (media/FrameDecoder.h). `vp9_conformance --bench FILE
+// [threads] [rounds]` times the software decoder on a file instead.
 //
 // A vector is a WebM or IVF file; each block may be a superframe, and shows
 // the last picture it shows (a superframe of spatial layers shows its top
@@ -221,8 +222,39 @@ Outcome run(std::filesystem::path const& folder, std::string const& name, bool p
 
 }
 
+// Decodes a file `rounds` times through the software decoder and prints
+// the frames a second.
+int bench(std::filesystem::path const& path, int threads, int rounds)
+{
+    Bytes const file = read_file(path);
+    auto const blocks = blocks_of(file);
+    if (!blocks)
+        return 2;
+    std::size_t frames = 0;
+    auto const t0 = std::chrono::steady_clock::now();
+    for (int round = 0; round < rounds; ++round) {
+        auto decoder = media::open_software_vp9(media::vp9_max_frame_pixels, threads);
+        media::Vp9HeaderReader reader;
+        for (Bytes const& block : *blocks) {
+            for (auto const frame : media::split_vp9_superframe(block)) {
+                auto const header = reader.read(frame);
+                if (!header || header->show_existing_frame)
+                    continue;
+                if (!decoder->decode(frame, *header))
+                    return 1;
+                frames++;
+            }
+        }
+    }
+    double const seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("%zu frames in %.2f s: %.1f fps\n", frames, seconds, static_cast<double>(frames) / seconds);
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
+    if (argc >= 3 && std::string(argv[1]) == "--bench")
+        return bench(argv[2], argc >= 4 ? std::atoi(argv[3]) : 0, argc >= 5 ? std::atoi(argv[4]) : 1);
     if (argc < 3) {
         std::fprintf(stderr, "usage: vp9_conformance <folder> <streams.txt> [--api software|playback] [--only NAME] [--threads N] [--verbose 1]\n");
         return 2;
