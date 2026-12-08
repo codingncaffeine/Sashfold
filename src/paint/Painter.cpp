@@ -12,6 +12,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <list>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -2183,6 +2184,71 @@ void note_picture(Context const& context, Bitmap const& picture, Rect drawn)
     }
 }
 
+// A picture made smaller for where it is drawn, kept for the next paint as
+// every engine keeps an image decoded at its displayed size: averaging a
+// large photo down to its box on every paint was most of a paint of a page
+// of photos. Per thread (each page paints on its own), by the picture —
+// held weakly, so one freed never answers for another at its address — and
+// the size drawn; the least recently drawn go past a budget.
+class ScaledPictures {
+public:
+    std::shared_ptr<Bitmap const> at(std::shared_ptr<Bitmap const> const& source, int width, int height)
+    {
+        Key const key { source.get(), width, height };
+        if (auto const found = m_index.find(key); found != m_index.end()) {
+            if (found->second->source.lock() == source) {
+                m_order.splice(m_order.begin(), m_order, found->second);
+                return found->second->scaled;
+            }
+            m_bytes -= bytes_of(*found->second->scaled);
+            m_order.erase(found->second);
+            m_index.erase(found);
+        }
+        auto scaled = std::make_shared<Bitmap>(width, height, Color::rgba(0, 0, 0, 0));
+        scaled->draw_scaled(*source, Rect { 0, 0, width, height });
+        m_bytes += bytes_of(*scaled);
+        m_order.push_front(Entry { key, source, scaled });
+        m_index.emplace(key, m_order.begin());
+        while (m_bytes > budget && m_order.size() > 1) {
+            Entry const& last = m_order.back();
+            m_bytes -= bytes_of(*last.scaled);
+            m_index.erase(last.key);
+            m_order.pop_back();
+        }
+        return scaled;
+    }
+
+private:
+    static constexpr std::size_t budget = 96u << 20;
+    static std::size_t bytes_of(Bitmap const& bitmap)
+    {
+        return static_cast<std::size_t>(bitmap.width()) * static_cast<std::size_t>(bitmap.height()) * 4;
+    }
+    struct Key {
+        Bitmap const* source;
+        int width;
+        int height;
+        bool operator==(Key const&) const = default;
+    };
+    struct KeyHash {
+        std::size_t operator()(Key const& key) const
+        {
+            return std::hash<void const*> {}(key.source) * 31 + static_cast<std::size_t>(key.width) * 7919
+                + static_cast<std::size_t>(key.height);
+        }
+    };
+    struct Entry {
+        Key key;
+        std::weak_ptr<Bitmap const> source;
+        std::shared_ptr<Bitmap const> scaled;
+    };
+    std::list<Entry> m_order;
+    std::unordered_map<Key, std::list<Entry>::iterator, KeyHash> m_index;
+    std::size_t m_bytes = 0;
+};
+
+thread_local ScaledPictures t_scaled_pictures;
+
 // A picture into its rectangle: a video's frame smoothly, as browsers draw
 // video, anything else with the painter's own filtering. A video's frame
 // that the host shows itself is not drawn: its place is left open.
@@ -2194,6 +2260,9 @@ void draw_picture(Context& context, Fragment::ImageBox const& box, Rect drawn)
         context.target.punch(drawn);
     else if (box.video)
         context.target.draw_scaled_opaque(*box.bitmap, drawn);
+    else if (drawn.width > 0 && drawn.height > 0 && drawn.width < box.bitmap->width() && drawn.height < box.bitmap->height()
+        && static_cast<long long>(drawn.width) * drawn.height >= 4096 && static_cast<long long>(drawn.width) * drawn.height <= 16'000'000)
+        context.target.draw(*t_scaled_pictures.at(box.bitmap, drawn.width, drawn.height), drawn.x, drawn.y);
     else
         context.target.draw_scaled(*box.bitmap, drawn);
     note_picture(context, *box.bitmap, drawn);
