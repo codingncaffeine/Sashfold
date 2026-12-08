@@ -1463,6 +1463,16 @@ void test_jpx(std::string const& fixtures)
     // Larger than allowed: declined.
     CHECK(!pdf::decode_jpx(whole, 100));
     CHECK(!pdf::decode_jpx(bytes("not a picture"), 1u << 24));
+    // A zero precinct exponent past resolution 0 is malformed (T.800 A.6.1): declined.
+    Bytes precincts = read_file(fixtures + "/jpx/jpx-pcrl-offset.j2k");
+    for (std::size_t i = 0; i + 1 < precincts.size(); ++i) {
+        if (precincts[i] == 0xFF && precincts[i + 1] == 0x52) {
+            CHECK(precincts[i + 15] == 0x22);
+            precincts[i + 15] = 0x00;
+            break;
+        }
+    }
+    CHECK(!pdf::decode_jpx(precincts, 1u << 24));
 }
 
 // The standard 14 fonts' widths are the reader's own, not the machine's: a

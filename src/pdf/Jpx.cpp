@@ -149,6 +149,9 @@ bool read_coding_style_parameters(Reader& r, CodingStyle& style, bool precincts)
         std::uint32_t const size = precincts ? r.u8() : 0xFF;
         style.precinct_w[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(precincts ? (size & 0x0F) : 15);
         style.precinct_h[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(precincts ? (size >> 4) : 15);
+        // T.800 A.6.1: an exponent of 0 is allowed only at resolution 0 (the band halves it below).
+        if (i > 0 && (style.precinct_w[static_cast<std::size_t>(i)] == 0 || style.precinct_h[static_cast<std::size_t>(i)] == 0))
+            return false;
     }
     return !r.failed;
 }
