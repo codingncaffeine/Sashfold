@@ -8,6 +8,7 @@
 
 #include "platform/Memory.h"
 #include "wasm/Code.h"
+#include "wasm/Jit.h"
 #include "wasm/Opcodes.h"
 #include "js/Waiters.h"
 
@@ -90,6 +91,8 @@ char const* trap_message(Trap trap)
         return "expected shared memory";
     case Trap::CannotBlock:
         return "atomics wait cannot be called in this context";
+    case Trap::Interrupted:
+        return "interrupted";
     case Trap::OutOfMemory:
         return "out of memory";
     case Trap::Host:
@@ -894,6 +897,32 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         break;                                                           \
     }
 
+
+#define ENTER_NATIVE()                                                                                     \
+    do {                                                                                                   \
+        if (code->native) {                                                                                \
+            jit::Exit ex;                                                                                  \
+            ex.interrupt = &m_interrupt;                                                                   \
+            MemoryInstance* const m0 = inst->memories.empty() ? nullptr : inst->memories[0];               \
+            jit::call_native(code->native->entry(), fp, m0 != nullptr ? m0->data() : nullptr, m0 != nullptr ? m0->byte_length() : 0, &ex); \
+            if (ex.kind == jit::exit_return) {                                                             \
+                /* its results are in the frame's first slots */                                          \
+                std::uint64_t* const result_end = fp + code->result_slots;                                 \
+                m_frames.pop_back();                                                                       \
+                if (m_frames.size() == entry_depth)                                                        \
+                    return Outcome::Ok;                                                                    \
+                load_frame();                                                                              \
+                std::uint32_t const at = m_frames.back().pc;                                               \
+                pc = base + at + call_length(static_cast<Op>(base[at]));                                   \
+                sp = result_end;                                                                           \
+            } else {                                                                                       \
+                pc = base + ex.pc;                                                                         \
+                sp = fp + ex.height;                                                                       \
+            }                                                                                              \
+        }                                                                                                  \
+    } while (0)
+    if (pc == base)
+        ENTER_NATIVE();
     for (;;) {
         op_pc = pc;
         Op const op = static_cast<Op>(*pc++);
@@ -907,12 +936,16 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         case Op::Nop:
             break;
         case Op::Jump:
+            if (pc[0] <= static_cast<std::uint32_t>(op_pc - base) && m_interrupt.load(std::memory_order_relaxed))
+                TRAP(Trap::Interrupted);
             pc = base + pc[0];
             break;
         case Op::BrIfJump:
-            if (u32(*--sp) != 0)
+            if (u32(*--sp) != 0) {
+                if (pc[0] <= static_cast<std::uint32_t>(op_pc - base) && m_interrupt.load(std::memory_order_relaxed))
+                    TRAP(Trap::Interrupted);
                 pc = base + pc[0];
-            else
+            } else
                 pc += 1;
             break;
         case Op::BrUnlessJump:
@@ -922,6 +955,8 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
                 pc += 1;
             break;
         case Op::BrMove: {
+            if (pc[0] <= static_cast<std::uint32_t>(op_pc - base) && m_interrupt.load(std::memory_order_relaxed))
+                TRAP(Trap::Interrupted);
             std::uint32_t const keep = pc[2];
             std::uint64_t* const dst = fp + pc[1];
             std::memmove(dst, sp - keep, keep * sizeof(std::uint64_t));
@@ -931,6 +966,8 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         }
         case Op::BrIfMove:
             if (u32(*--sp) != 0) {
+                if (pc[0] <= static_cast<std::uint32_t>(op_pc - base) && m_interrupt.load(std::memory_order_relaxed))
+                    TRAP(Trap::Interrupted);
                 std::uint32_t const keep = pc[2];
                 std::uint64_t* const dst = fp + pc[1];
                 std::memmove(dst, sp - keep, keep * sizeof(std::uint64_t));
@@ -946,6 +983,8 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
             if (index > count)
                 index = count;
             std::uint32_t const* entry = pc + 1 + index * 3;
+            if (entry[0] <= static_cast<std::uint32_t>(op_pc - base) && m_interrupt.load(std::memory_order_relaxed))
+                TRAP(Trap::Interrupted);
             std::uint32_t const keep = entry[2];
             std::uint64_t* const dst = fp + entry[1];
             if (dst != sp - keep)
@@ -2222,6 +2261,7 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         load_frame();
         pc = base;
         sp = fp + code->local_slots;
+        ENTER_NATIVE();
         continue;
     }
 
@@ -2259,8 +2299,10 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         load_frame();
         pc = base;
         sp = fp + code->local_slots;
+        ENTER_NATIVE();
         continue;
     }
+
 
     thrown:
         if (unwind(entry_depth, pc, sp)) {
@@ -2274,6 +2316,7 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         return Outcome::Trap;
     }
 #undef SYNC
+#undef ENTER_NATIVE
 #undef TRAP
 #undef BIN32
 #undef BIN64

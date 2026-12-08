@@ -369,6 +369,7 @@ add_library(sashfold_core STATIC
   src/ui/UpdatePackage.cpp
   src/wasm/Decoder.cpp
   src/wasm/Instantiate.cpp
+  src/wasm/Jit.cpp
   src/wasm/Machine.cpp
   src/wasm/Simd.cpp
   src/wasm/Types.cpp

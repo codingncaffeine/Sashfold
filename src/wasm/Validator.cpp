@@ -5,6 +5,7 @@
 
 #include "wasm/Validator.h"
 
+#include "wasm/Jit.h"
 #include "wasm/Opcodes.h"
 
 #include <algorithm>
@@ -111,13 +112,17 @@ private:
     std::uint32_t pc() const { return static_cast<std::uint32_t>(m_code.words.size()); }
     void emit(Op op)
     {
-        if (live())
+        if (live()) {
             m_code.words.push_back(static_cast<std::uint32_t>(op));
+            m_code.starts.push_back(true);
+        }
     }
     void word(std::uint32_t w)
     {
-        if (live())
+        if (live()) {
             m_code.words.push_back(w);
+            m_code.starts.push_back(false);
+        }
     }
     void word64(std::uint64_t w)
     {
@@ -2541,7 +2546,10 @@ bool compile_body(BodyInput const& input, Code& out, CompileError& error)
 {
     Reader reader(input.body, input.body_offset);
     Compiler compiler(input.module, input.features, reader, out, error, false);
-    return compiler.function(input.function_index) && error.message.empty();
+    if (!compiler.function(input.function_index) || !error.message.empty())
+        return false;
+    out.native = jit::compile(out, input.module);
+    return true;
 }
 
 bool compile_const(Module const& module, Features const& features, Reader& reader, ValType expected, std::uint32_t globals_visible, ConstExpr& out, CompileError& error)

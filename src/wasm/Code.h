@@ -20,9 +20,14 @@
 #include "wasm/Types.h"
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace sashfold::wasm {
+
+namespace jit {
+class Native;
+}
 
 enum class Op : std::uint32_t {
 #define X(name, prefix, code, text) name,
@@ -100,6 +105,9 @@ struct StackMap {
 
 struct Code {
     std::vector<std::uint32_t> words;
+    // Which words begin an instruction: how the compiled tier steps over
+    // what it does not compile.
+    std::vector<bool> starts;
     std::uint32_t param_slots = 0;
     std::uint32_t local_slots = 0; // parameters included
     std::uint32_t max_slots = 0;   // locals plus the deepest operand stack
@@ -110,6 +118,9 @@ struct Code {
     std::vector<std::uint64_t> map_bits;
 
     StackMap const* map_at(std::uint32_t pc) const;
+
+    // The compiled tier's machine code for it (wasm/Jit.h), when there is one.
+    std::shared_ptr<jit::Native> native;
 };
 
 } // namespace sashfold::wasm

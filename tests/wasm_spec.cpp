@@ -28,6 +28,8 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <condition_variable>
+#include <chrono>
 #include <unordered_map>
 #include <vector>
 
@@ -415,6 +417,31 @@ void run_script(std::string const& name, std::string const& path, bool stress, s
     }
     World w(stress);
     auto id = [&](int line) { return name + ":" + std::to_string(line); };
+    // A script that runs away (a loop that never ends) is stopped after a
+    // minute: its remaining commands fail with "interrupted".
+    std::mutex watch_lock;
+    std::condition_variable watch_done;
+    bool finished = false;
+    std::thread watchdog([&] {
+        std::unique_lock held(watch_lock);
+        if (!watch_done.wait_for(held, std::chrono::seconds(60), [&] { return finished; }))
+            w.machine.interrupt();
+    });
+    struct Join {
+        std::mutex& lock;
+        std::condition_variable& done;
+        bool& flag;
+        std::thread& thread;
+        ~Join()
+        {
+            {
+                std::lock_guard held(lock);
+                flag = true;
+            }
+            done.notify_all();
+            thread.join();
+        }
+    } const join { watch_lock, watch_done, finished, watchdog };
 
     for (wast::Command const& c : script->commands) {
         using K = wast::Command::Kind;

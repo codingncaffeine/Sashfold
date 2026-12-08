@@ -14,6 +14,7 @@
 
 #include "wasm/Runtime.h"
 
+#include <atomic>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -44,6 +45,7 @@ enum class Trap : std::uint8_t {
     UnalignedAtomic,
     ExpectedSharedMemory,
     CannotBlock,
+    Interrupted,
     OutOfMemory,
     Host, // a host function's failure that is not an exception (its message is the machine's)
 };
@@ -65,6 +67,11 @@ public:
     TagInstance* js_tag = nullptr;
     // Whether memory.atomic.wait may block this thread (a window's may not).
     bool can_block = true;
+    // Asked from any thread: the running wasm stops at its next backward
+    // branch with the "interrupted" trap (a hung page, a test's deadline).
+    void interrupt() { m_interrupt.store(true, std::memory_order_relaxed); }
+    void clear_interrupt() { m_interrupt.store(false, std::memory_order_relaxed); }
+    std::atomic<bool> const* interrupt_flag() const { return &m_interrupt; }
 
     enum class Outcome : std::uint8_t { Ok, Trap, Exception };
 
@@ -135,6 +142,7 @@ private:
     Trap m_trap = Trap::None;
     std::string m_trap_detail;
     ExceptionInstance* m_exception = nullptr;
+    std::atomic<bool> m_interrupt { false };
     // The top of the stack when control left the loop for a host call or a
     // nested activation: a nested call's arguments go above it.
     std::uint64_t* m_sp = nullptr;
