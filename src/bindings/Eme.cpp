@@ -535,7 +535,14 @@ void queue_event(Realm::Internals& in, js::Object* target, std::string_view inte
 // session's MediaKeys tries to go on (§7.3.5).
 void update_key_statuses(Realm::Internals& in, MediaKeySessionObject& session, std::vector<std::pair<Bytes, std::string>> statuses)
 {
-    std::sort(statuses.begin(), statuses.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+    // Byte order of the key IDs. Spelled out: GCC 13's inlined memcmp for
+    // a vector's operator< draws a false -Wstringop-overread on AArch64.
+    std::sort(statuses.begin(), statuses.end(), [](auto const& a, auto const& b) {
+        auto const [x, y] = std::mismatch(a.first.begin(), a.first.end(), b.first.begin(), b.first.end());
+        if (y == b.first.end())
+            return false;
+        return x == a.first.end() || *x < *y;
+    });
     session.statuses->entries = std::move(statuses);
     queue_event(in, &session, {}, "keystatuseschange", {}, std::nullopt);
     if (session.keys != nullptr && session.keys->element_state != nullptr) {
