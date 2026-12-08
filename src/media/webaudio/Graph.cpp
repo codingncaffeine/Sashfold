@@ -368,6 +368,10 @@ void Node::render(std::int64_t quantum_index)
             zero(bus, 1);
         return;
     }
+    if (produces_first()) {
+        produce(m_outputs, quantum_index * quantum);
+        m_rendered = quantum_index; // a cycle back to it reads what it gave
+    }
     m_rendering = true;
     std::vector<Bus> inputs(m_inputs.size());
     for (std::size_t i = 0; i < m_inputs.size(); ++i) {

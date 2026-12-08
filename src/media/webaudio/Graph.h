@@ -13,6 +13,7 @@
 
 #include <array>
 #include <atomic>
+#include <complex>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -133,6 +134,11 @@ public:
 protected:
     // The channel count each output has this quantum, given the inputs'.
     virtual void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) = 0;
+    // A delay gives its output before it reads its input (§1.5.2: a cycle
+    // through a delay is legal): `produce` writes this quantum's output
+    // from what it holds, then `process` takes the input in.
+    virtual bool produces_first() const { return false; }
+    virtual void produce(std::vector<Bus>&, std::int64_t) { }
     // An input's channel count for this quantum (§1.5.2 computedNumberOfChannels).
     int computed_channels(int input, std::vector<Bus const*> const& sources) const;
     std::vector<Bus>& output_buses() { return m_outputs; }
@@ -155,7 +161,9 @@ public:
     double sample_rate() const { return static_cast<double>(m_rate); }
     std::int64_t frame() const { return m_frame.load(); }
     double current_time() const { return static_cast<double>(m_frame.load()) / static_cast<double>(m_rate); }
-    std::mutex& mutex() { return m_mutex; }
+    // Recursive: an offline render calls a script processor's handler on
+    // the page's thread with the graph held, and the handler may edit it.
+    std::recursive_mutex& mutex() { return m_mutex; }
 
     void set_destination(std::shared_ptr<Node> destination) { m_destination = std::move(destination); }
     std::shared_ptr<Node> const& destination() const { return m_destination; }
@@ -178,7 +186,7 @@ private:
     float m_rate;
     std::atomic<std::int64_t> m_frame { 0 };
     std::int64_t m_quantum = 0;
-    std::mutex m_mutex;
+    std::recursive_mutex m_mutex;
     std::shared_ptr<Node> m_destination;
     std::vector<std::weak_ptr<Node>> m_pulled_alone;
     std::vector<std::weak_ptr<Node>> m_nodes;
@@ -321,6 +329,181 @@ private:
     std::int64_t m_last_frequency_frame = -1;
     std::vector<float> m_last_frequency;
     std::int64_t m_frame = 0;
+};
+
+// --- The rest of the nodes (Nodes.cpp) ----------------------------------------------------
+
+class ChannelSplitterNode final : public Node {
+public:
+    ChannelSplitterNode(Graph& graph, int outputs);
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+};
+
+class ChannelMergerNode final : public Node {
+public:
+    ChannelMergerNode(Graph& graph, int inputs);
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+};
+
+class DelayNode final : public Node {
+public:
+    DelayNode(Graph& graph, double max_delay);
+    Param delay_time;
+    double max_delay;
+    std::vector<Param*> params() override { return { &delay_time }; }
+
+protected:
+    bool produces_first() const override { return true; }
+    void produce(std::vector<Bus>& outputs, std::int64_t frame) override;
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    std::vector<std::vector<float>> m_ring; // by channel
+    std::int64_t m_written = 0; // frames written
+};
+
+class StereoPannerNode final : public Node {
+public:
+    explicit StereoPannerNode(Graph& graph);
+    Param pan;
+    std::vector<Param*> params() override { return { &pan }; }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+};
+
+// The listener every panner of a context hears from (§1.17).
+struct Listener {
+    explicit Listener(Graph& graph);
+    Param position_x, position_y, position_z;
+    Param forward_x, forward_y, forward_z;
+    Param up_x, up_y, up_z;
+};
+
+class PannerNode final : public Node {
+public:
+    PannerNode(Graph& graph, Listener& listener);
+    Param position_x, position_y, position_z;
+    Param orientation_x, orientation_y, orientation_z;
+    std::string panning_model = "equalpower";
+    std::string distance_model = "inverse";
+    double ref_distance = 1;
+    double max_distance = 10000;
+    double rolloff_factor = 1;
+    double cone_inner_angle = 360;
+    double cone_outer_angle = 360;
+    double cone_outer_gain = 0;
+    std::vector<Param*> params() override
+    {
+        return { &position_x, &position_y, &position_z, &orientation_x, &orientation_y, &orientation_z };
+    }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    Listener& m_listener;
+};
+
+class BiquadFilterNode final : public Node {
+public:
+    explicit BiquadFilterNode(Graph& graph);
+    Param frequency, detune, q, gain;
+    std::string type = "lowpass";
+    std::vector<Param*> params() override { return { &frequency, &detune, &q, &gain }; }
+    // The filter's response at each frequency (Hz), for the params' current values.
+    void frequency_response(std::vector<float> const& hz, std::vector<float>& magnitude, std::vector<float>& phase);
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    std::array<double, 6> coefficients(double f, double d, double q, double g) const; // b0 b1 b2 a1 a2 (normalized), and unused
+    std::vector<std::array<double, 4>> m_state; // x1 x2 y1 y2 by channel
+};
+
+class IIRFilterNode final : public Node {
+public:
+    IIRFilterNode(Graph& graph, std::vector<double> feedforward, std::vector<double> feedback);
+    void frequency_response(std::vector<float> const& hz, std::vector<float>& magnitude, std::vector<float>& phase) const;
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    std::vector<double> m_b, m_a; // normalized by a[0]
+    std::vector<std::vector<double>> m_x, m_y; // by channel, the last samples
+};
+
+class WaveShaperNode final : public Node {
+public:
+    explicit WaveShaperNode(Graph& graph);
+    std::vector<float> curve;
+    int oversample = 1; // 1, 2 or 4
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+};
+
+class DynamicsCompressorNode final : public Node {
+public:
+    explicit DynamicsCompressorNode(Graph& graph);
+    Param threshold, knee, ratio, attack, release;
+    float reduction = 0; // dB, the last quantum's
+    std::vector<Param*> params() override { return { &threshold, &knee, &ratio, &attack, &release }; }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    double m_envelope = 0; // the gain reduction in dB, smoothed
+};
+
+class ConvolverNode final : public Node {
+public:
+    explicit ConvolverNode(Graph& graph);
+    // The response, scaled already when normalize is on; its partitions'
+    // spectra are made here.
+    void set_buffer(std::shared_ptr<AudioData const> buffer, bool normalize);
+    bool has_buffer() const { return !m_partitions.empty(); }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    int m_response_channels = 0;
+    // By response channel, each partition of 128 frames as a 256-point spectrum.
+    std::vector<std::vector<std::vector<std::complex<float>>>> m_partitions;
+    // By output path, the input spectra of the last partitions, newest first.
+    std::vector<std::vector<std::vector<std::complex<float>>>> m_history;
+    std::vector<std::vector<float>> m_previous_input; // the last quantum, by input channel
+};
+
+// ScriptProcessorNode (§1.30): the input gathered a buffer at a time and
+// handed to `handler`, whose output plays during the next buffer.
+class ScriptProcessorNode final : public Node {
+public:
+    ScriptProcessorNode(Graph& graph, int buffer_size, int inputs, int outputs);
+    int buffer_size;
+    int input_channels;
+    int output_channels;
+    // Called with a buffer of input (planar) and the time it plays at; fills
+    // `output` (planar) for the buffer to come. Called on the render thread
+    // for an offline context (the page's own thread then), else it hands
+    // the work to the page and leaves `output` as it was.
+    std::function<void(std::vector<std::vector<float>> const& input, std::vector<std::vector<float>>& output, double time)> handler;
+    bool pulled_alone() const override { return true; }
+
+protected:
+    void process(std::vector<Bus> const& inputs, std::vector<Bus>& outputs, std::int64_t frame) override;
+
+private:
+    std::vector<std::vector<float>> m_in, m_out, m_next;
+    int m_at = 0;
 };
 
 }
