@@ -375,6 +375,54 @@ std::vector<LayoutBox> find_text_boxes(layout::Fragment const& root, dom::Node c
     return boxes;
 }
 
+// An element's box from its fragment, found with the width its padding
+// percentages read and the transforms it is drawn through.
+LayoutBox box_of_fragment(layout::Fragment const& root, dom::Element const& element, layout::Fragment const& found,
+    float containing_width, std::optional<css::PlaneTransform> const& through)
+{
+    layout::Fragment const* const fragment = &found;
+    LayoutBox box { fragment->x, fragment->y, fragment->width, fragment->height };
+    // A box broken into pieces across columns (css-break-3): its border
+    // box is the one around all of them, as CSSOM View takes the union
+    // of the fragments' boxes.
+    if (fragment->slice) {
+        float left = box.x;
+        float top = box.y;
+        float right = box.x + box.width;
+        float bottom = box.y + box.height;
+        std::vector<std::array<float, 4>> pieces;
+        std::function<void(layout::Fragment const&)> gather = [&](layout::Fragment const& at) {
+            if (at.element == &element) {
+                pieces.push_back({ at.x, at.y, at.width, at.height });
+                left = std::min(left, at.x);
+                top = std::min(top, at.y);
+                right = std::max(right, at.x + at.width);
+                bottom = std::max(bottom, at.y + at.height);
+            }
+            for (layout::Fragment const& child : at.children)
+                gather(child);
+        };
+        gather(root);
+        box = LayoutBox { left, top, right - left, bottom - top };
+        if (pieces.size() > 1)
+            box.pieces = std::move(pieces);
+    }
+    if (through) {
+        Seen seen;
+        seen.take(box.x, box.y, box.width, box.height, &*through);
+        if (seen.any)
+            box.seen = std::array<float, 4> { seen.left, seen.top, seen.right - seen.left, seen.bottom - seen.top };
+    }
+    if (css::ComputedStyle const* const style = fragment->style) {
+        // Padding percentages are all of the containing block's width.
+        box.padding_top = std::max(0.0f, length_px(style->padding_top, containing_width));
+        box.padding_right = std::max(0.0f, length_px(style->padding_right, containing_width));
+        box.padding_bottom = std::max(0.0f, length_px(style->padding_bottom, containing_width));
+        box.padding_left = std::max(0.0f, length_px(style->padding_left, containing_width));
+    }
+    return box;
+}
+
 std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Element const& element,
     css::StyleMap const& styles)
 {
@@ -393,48 +441,8 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
         css::PlaneTransform const own = root.transform->about(static_cast<double>(root.x), static_cast<double>(root.y));
         through = through ? own * *through : own;
     }
-    if (fragment != nullptr) {
-        LayoutBox box { fragment->x, fragment->y, fragment->width, fragment->height };
-        // A box broken into pieces across columns (css-break-3): its border
-        // box is the one around all of them, as CSSOM View takes the union
-        // of the fragments' boxes.
-        if (fragment->slice) {
-            float left = box.x;
-            float top = box.y;
-            float right = box.x + box.width;
-            float bottom = box.y + box.height;
-            std::vector<std::array<float, 4>> pieces;
-            std::function<void(layout::Fragment const&)> gather = [&](layout::Fragment const& at) {
-                if (at.element == &element) {
-                    pieces.push_back({ at.x, at.y, at.width, at.height });
-                    left = std::min(left, at.x);
-                    top = std::min(top, at.y);
-                    right = std::max(right, at.x + at.width);
-                    bottom = std::max(bottom, at.y + at.height);
-                }
-                for (layout::Fragment const& child : at.children)
-                    gather(child);
-            };
-            gather(root);
-            box = LayoutBox { left, top, right - left, bottom - top };
-            if (pieces.size() > 1)
-                box.pieces = std::move(pieces);
-        }
-        if (through) {
-            Seen seen;
-            seen.take(box.x, box.y, box.width, box.height, &*through);
-            if (seen.any)
-                box.seen = std::array<float, 4> { seen.left, seen.top, seen.right - seen.left, seen.bottom - seen.top };
-        }
-        if (css::ComputedStyle const* const style = fragment->style) {
-            // Padding percentages are all of the containing block's width.
-            box.padding_top = std::max(0.0f, length_px(style->padding_top, containing_width));
-            box.padding_right = std::max(0.0f, length_px(style->padding_right, containing_width));
-            box.padding_bottom = std::max(0.0f, length_px(style->padding_bottom, containing_width));
-            box.padding_left = std::max(0.0f, length_px(style->padding_left, containing_width));
-        }
-        return box;
-    }
+    if (fragment != nullptr)
+        return box_of_fragment(root, element, *fragment, containing_width, through);
     LayoutBox box;
     bool found = false;
     Seen seen;
@@ -446,6 +454,103 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
         return box;
     }
     return std::nullopt;
+}
+
+std::unordered_map<dom::Element const*, LayoutBox> find_element_boxes(layout::Fragment const& root,
+    std::span<dom::Element const* const> elements, css::StyleMap const& styles)
+{
+    std::unordered_map<dom::Element const*, LayoutBox> boxes;
+    struct Found {
+        layout::Fragment const* fragment = nullptr;
+        float containing_width = 0;
+        std::optional<css::PlaneTransform> through;
+    };
+    std::unordered_map<dom::Element const*, Found> wanted;
+    for (dom::Element const* element : elements) {
+        auto const it = styles.find(element);
+        if (it != styles.end() && it->second.display == css::Display::Contents)
+            continue;
+        wanted.emplace(element, Found {});
+    }
+    if (wanted.empty())
+        return boxes;
+    // One walk, as find_fragment_within makes one per element: the widths a
+    // child's padding percentages read, and the transforms of the boxes it
+    // is in, outermost first.
+    std::size_t left = wanted.size();
+    float const viewport = root.width;
+    std::function<void(layout::Fragment const&, float, float, std::optional<css::PlaneTransform> const&)> walk
+        = [&](layout::Fragment const& fragment, float in_flow, float positioned, std::optional<css::PlaneTransform> const& around) {
+              for (std::span<layout::Fragment const> const list : { std::span<layout::Fragment const>(fragment.children),
+                       std::span<layout::Fragment const>(fragment.skipped) })
+                  for (layout::Fragment const& child : list) {
+                      if (left == 0)
+                          return;
+                      css::ComputedStyle const* const style = child.style;
+                      float cb = in_flow;
+                      if (style != nullptr && style->position == css::Position::Absolute)
+                          cb = positioned;
+                      else if (style != nullptr && style->position == css::Position::Fixed)
+                          cb = viewport;
+                      if (child.element) {
+                          if (auto const it = wanted.find(child.element); it != wanted.end() && !it->second.fragment) {
+                              std::optional<css::PlaneTransform> own = joined(child, nullptr);
+                              if (around)
+                                  own = own ? *around * *own : *around;
+                              it->second = Found { &child, cb, own };
+                              --left;
+                          }
+                      }
+                      float inner_flow = in_flow;
+                      float inner_positioned = positioned;
+                      if (style != nullptr) {
+                          float const borders = style->border_left.width + style->border_right.width;
+                          float const padding = length_px(style->padding_left, cb) + length_px(style->padding_right, cb);
+                          inner_flow = std::max(0.0f, child.width - borders - padding);
+                          if (style->position != css::Position::Static)
+                              inner_positioned = std::max(0.0f, child.width - borders);
+                      }
+                      std::optional<css::PlaneTransform> inner = around;
+                      if (child.transform) {
+                          css::PlaneTransform const own = child.transform->about(static_cast<double>(child.x), static_cast<double>(child.y));
+                          inner = inner ? *inner * own : own;
+                      }
+                      walk(child, inner_flow, inner_positioned, inner);
+                  }
+          };
+    std::optional<css::PlaneTransform> around;
+    if (root.transform)
+        around = root.transform->about(static_cast<double>(root.x), static_cast<double>(root.y));
+    walk(root, root.width, root.width, around);
+    for (auto const& [element, found] : wanted) {
+        // The root, a box broken across columns, and one with no box of its
+        // own (an inline's runs) are found the one way.
+        if (!found.fragment || found.fragment->slice || root.element == element) {
+            if (std::optional<LayoutBox> const box = find_element_box(root, *element, styles))
+                boxes.emplace(element, *box);
+            continue;
+        }
+        boxes.emplace(element, box_of_fragment(root, *element, *found.fragment, found.containing_width, found.through));
+    }
+    // SASHFOLD_CHECK_LAYOUT: each box found in the one walk against the box
+    // found alone.
+    static bool const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_LAYOUT"); return value && *value && *value != '0'; }();
+    if (checked) {
+        auto const far = [](float a, float b) { return std::fabs(a - b) > 0.01f; };
+        for (dom::Element const* element : elements) {
+            std::optional<LayoutBox> const alone = find_element_box(root, *element, styles);
+            auto const together = boxes.find(element);
+            bool const differs = static_cast<bool>(alone) != (together != boxes.end())
+                || (alone
+                    && (far(alone->x, together->second.x) || far(alone->y, together->second.y) || far(alone->width, together->second.width)
+                        || far(alone->height, together->second.height) || static_cast<bool>(alone->seen) != static_cast<bool>(together->second.seen)
+                        || (alone->seen && (far((*alone->seen)[0], (*together->second.seen)[0]) || far((*alone->seen)[1], (*together->second.seen)[1])))
+                        || far(alone->padding_left, together->second.padding_left)));
+            if (differs)
+                std::cerr << "box check: " + element->local_name() + " found together differs from alone\n";
+        }
+    }
+    return boxes;
 }
 
 std::optional<LayoutBox> find_generated_box(layout::Fragment const& root, dom::Element const& element,

@@ -1529,6 +1529,9 @@ struct Realm::Internals {
     // The elements with a wheel listener that may cancel the wheel, one entry
     // per listener, and how many such listeners stand over the whole page
     // (passive: false said on the window, the document, its root or body).
+    // While the intersection observers measure: the boxes already found,
+    // by element (client_box reads here first). Null otherwise.
+    std::unordered_map<dom::Element const*, std::optional<LayoutBox>>* boxes_known = nullptr;
     std::vector<dom::Element*> wheel_listening;
     int wheel_listening_everywhere = 0;
     ScriptStats stats;

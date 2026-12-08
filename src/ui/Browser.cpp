@@ -5812,6 +5812,31 @@ struct Browser::Impl {
             }
             return box;
         };
+        hooks.layout_boxes = [this, document](std::vector<dom::Element const*> const& elements)
+            -> std::unordered_map<dom::Element const*, bindings::LayoutBox> {
+            Tab* const owner = tab_of(document);
+            if (!owner)
+                return {};
+            ensure_fresh(*owner);
+            FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, *document));
+            std::unordered_map<dom::Element const*, bindings::LayoutBox> boxes = bindings::find_element_boxes(
+                view ? view->layout.root : owner->layout.root, elements, view ? view->styles : owner->styles);
+            if (scale != 1) {
+                for (auto& [element, box] : boxes) {
+                    box.x = static_cast<float>(to_css_px(box.x));
+                    box.y = static_cast<float>(to_css_px(box.y));
+                    box.width = static_cast<float>(to_css_px(box.width));
+                    box.height = static_cast<float>(to_css_px(box.height));
+                    for (float* const edge : { &box.padding_top, &box.padding_right, &box.padding_bottom, &box.padding_left })
+                        *edge = static_cast<float>(to_css_px(*edge));
+                    if (box.seen) {
+                        for (float& part : *box.seen)
+                            part = static_cast<float>(to_css_px(part));
+                    }
+                }
+            }
+            return boxes;
+        };
         hooks.text_boxes = [this, document](dom::Node const& text, std::uint32_t from, std::uint32_t to) -> std::vector<bindings::LayoutBox> {
             Tab* const owner = tab_of(document);
             if (!owner)

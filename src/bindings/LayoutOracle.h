@@ -14,6 +14,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <span>
+#include <unordered_map>
 #include <optional>
 #include <string>
 
@@ -23,6 +25,10 @@ namespace sashfold::bindings {
 // the union of the boxes of its text runs (an inline element); nullopt
 // when it has neither (display: none, or not laid out) and for a
 // display: contents element, which has no box whatever its runs say.
+// The boxes of several elements found in one walk of the fragments, as
+// find_element_box finds each; an element with none is left out.
+std::unordered_map<dom::Element const*, LayoutBox> find_element_boxes(layout::Fragment const& root,
+    std::span<dom::Element const* const> elements, css::StyleMap const& styles);
 std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Element const& element,
     css::StyleMap const& styles);
 // The border box of an element's ::before (or ::after) as laid out: the

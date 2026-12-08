@@ -408,6 +408,28 @@ bool update_intersection_observations(Realm::Internals& in, bool force)
     js::Interpreter& interpreter = in.interpreter;
     bool queued = false;
     std::vector<js::Object*> const observers = in.intersection.observers;
+    // Nothing runs while they are measured, so a box found stays found: the
+    // targets' boxes are found together, in one walk where the host can,
+    // and each box — a target, a root, an ancestor that clips — once.
+    std::unordered_map<dom::Element const*, std::optional<LayoutBox>> known;
+    if (in.hooks.layout_boxes) {
+        std::vector<dom::Element const*> targets;
+        for (js::Object* const object : observers) {
+            for (Observation const& observation : static_cast<IntersectionObserverObject*>(object)->observations) {
+                if (observation.target->is_connected() && &observation.target->document() == in.document)
+                    targets.push_back(observation.target);
+            }
+        }
+        if (targets.size() > 1) {
+            for (auto& [element, box] : in.hooks.layout_boxes(targets))
+                known.emplace(element, std::move(box));
+        }
+    }
+    struct KnownScope {
+        Realm::Internals& in;
+        ~KnownScope() { in.boxes_known = nullptr; }
+    } const known_scope { in };
+    in.boxes_known = &known;
     for (js::Object* const object : observers) {
         auto* const observer = static_cast<IntersectionObserverObject*>(object);
         js::Interpreter::Roots const roots(interpreter);

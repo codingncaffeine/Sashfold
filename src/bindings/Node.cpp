@@ -628,7 +628,17 @@ std::optional<LayoutBox> client_box(Realm::Internals& in, dom::Element const& el
         return drawn;
     if (!in.hooks.layout_box)
         return std::nullopt;
-    std::optional<LayoutBox> box = in.hooks.layout_box(element);
+    std::optional<LayoutBox> box;
+    if (in.boxes_known) {
+        if (auto const known = in.boxes_known->find(&element); known != in.boxes_known->end()) {
+            box = known->second;
+        } else {
+            box = in.hooks.layout_box(element);
+            in.boxes_known->emplace(&element, box);
+        }
+    } else {
+        box = in.hooks.layout_box(element);
+    }
     if (!box)
         return std::nullopt;
     // A client rectangle is of the box as drawn, through its transforms.

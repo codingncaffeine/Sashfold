@@ -247,6 +247,10 @@ struct HostHooks {
     // box (display: none, or nothing laid out yet). The host lays the page
     // out first when the tree has changed since.
     std::function<std::optional<LayoutBox>(dom::Element const&)> layout_box;
+    // The boxes of several elements of this document at once, as layout_box
+    // answers each, found in one walk; an element with none is left out.
+    // Optional: without it each is asked for alone.
+    std::function<std::unordered_map<dom::Element const*, LayoutBox>(std::vector<dom::Element const*> const&)> layout_boxes;
     // The boxes of part of a Text node's data, UTF-16 offsets from and to,
     // as laid out (find_text_boxes): none when it is not drawn.
     std::function<std::vector<LayoutBox>(dom::Node const&, std::uint32_t, std::uint32_t)> text_boxes;
