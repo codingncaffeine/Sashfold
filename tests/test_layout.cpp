@@ -3212,5 +3212,60 @@ x</div>
         CHECK(layout::check_fragments(page.result).empty());
     }
 
+    // --- Boxes kept from one layout of a page to the next -----------------
+    // A block in the flow is laid out again from what it was only when no
+    // float stands beside it: here the float grows (its text changed, the
+    // block's did not), and the lines beside it must wrap around the float
+    // as it is now. A page without a float lays out the same, kept or not.
+    for (bool const with_float : { true, false }) {
+        std::string const html = std::string(R"(<!doctype html><html><head><style>
+  body { font-family: "Sashfold Mono"; font-size: 16px; line-height: 20px; margin: 0 }
+  #f { float: left; width: 80px }
+</style></head><body>)")
+            + (with_float ? "<div id=\"f\">one</div>" : "<div id=\"f\">one</div><div style=\"clear: both\"></div>")
+            + R"(<div id="a"><p>word word word word word word word word word word word word word word word word</p></div>
+<div id="b"><p>more more more more more</p></div></body></html>)";
+        auto document = html::parse_document(std::string_view(html));
+        css::StyleMap const styles = css::resolve_styles(*document);
+        layout::LayoutCache cache;
+        document->advance_style_clock();
+        layout::LayoutResult const first = layout::layout_document(*document, styles, 300, nullptr, nullptr, 0, 1, nullptr, nullptr, &cache);
+        document->advance_style_clock();
+        std::function<dom::Element*(dom::Node&)> const find_f = [&](dom::Node& node) -> dom::Element* {
+            if (node.is_element()) {
+                auto& element = static_cast<dom::Element&>(node);
+                if (dom::Attr const* const id = element.find_attribute("id"); id && id->value == "f")
+                    return &element;
+            }
+            for (dom::Node* child : node.children()) {
+                if (dom::Element* const found = find_f(*child))
+                    return found;
+            }
+            return nullptr;
+        };
+        dom::Element* const f = find_f(*document);
+        CHECK(f != nullptr && !f->children().empty());
+        if (!f || f->children().empty())
+            continue;
+        dom::Node* const text = f->children().front();
+        static_cast<dom::Text*>(text)->data = "one two three four five six seven eight nine ten";
+        text->mark_style_data();
+        layout::LayoutResult const kept = layout::layout_document(*document, styles, 300, nullptr, nullptr, 0, 1, nullptr, nullptr, &cache);
+        layout::LayoutResult const whole = layout::layout_document(*document, styles, 300);
+        std::vector<layout::TextRun const*> kept_runs;
+        std::vector<layout::TextRun const*> whole_runs;
+        collect(kept.root, kept_runs);
+        collect(whole.root, whole_runs);
+        CHECK_EQ(kept_runs.size(), whole_runs.size());
+        CHECK_EQ(kept.root.height, whole.root.height);
+        std::size_t moved = 0;
+        for (std::size_t i = 0; i < std::min(kept_runs.size(), whole_runs.size()); ++i) {
+            if (kept_runs[i]->x != whole_runs[i]->x || kept_runs[i]->baseline_y != whole_runs[i]->baseline_y || kept_runs[i]->text != whole_runs[i]->text)
+                ++moved;
+        }
+        CHECK_EQ(moved, std::size_t { 0 });
+        static_cast<void>(first);
+    }
+
     return test::report("layout");
 }

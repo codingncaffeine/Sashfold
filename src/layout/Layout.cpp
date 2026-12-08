@@ -6810,7 +6810,8 @@ struct Layouter {
     }
 
     // A box that forms its own formatting context (a flex or grid item, a
-    // box measured for one, a block formatting context root) laid out again
+    // box measured for one, a block formatting context root), or a block in
+    // the flow of one that holds no floats, laid out again
     // with the same
     // inputs is the one laid out before, moved: flex and grid lay an item
     // out to measure it and again where it goes, nested containers once per
@@ -6833,9 +6834,18 @@ struct Layouter {
         // floats and margins around it out of what it holds, as a flex or
         // grid item does: what it lays out is its own.
         bool const independent = options.own_context || establishes_bfc(style);
-        if (!keep_boxes || !independent || frame_mode != css::WritingMode::HorizontalTb || spanner_sink || details_shown
+        // A block in the flow of its parent's formatting context lays out
+        // the same moved anywhere when no float stands in that context and
+        // none comes from inside it: the margins it collapses with its
+        // children are decided by its element, style and options, and the
+        // floats are all that reaches in from around it (as Blink keys a
+        // result on the exclusion space it was laid out in).
+        bool const in_flow_alone = !independent && floats.floats.empty()
+            && (style.display == Display::Block || style.display == Display::ListItem);
+        bool const keepable = independent || in_flow_alone;
+        if (!keep_boxes || !keepable || frame_mode != css::WritingMode::HorizontalTb || spanner_sink || details_shown
             || in_clamp) {
-            if (independent && keep_boxes)
+            if (keepable && keep_boxes)
                 ++t_census.why[in_clamp ? 0 : spanner_sink ? 1 : details_shown ? 2 : 3];
             return lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
         }
@@ -6878,7 +6888,8 @@ struct Layouter {
         for (std::vector<OutOfFlow> const& list : absolute_stack)
             recorded_after += list.size();
         bool holds = false;
-        if (absolute_stack.size() == depth && recorded_after == recorded && !positions_out_of_flow(element, holds)) {
+        if (absolute_stack.size() == depth && recorded_after == recorded && (independent || floats.floats.empty())
+            && !positions_out_of_flow(element, holds)) {
             HeightsRead heights = heights_read(made);
             // Placed inside it, its out-of-flow boxes are where the layout
             // that kept it put them: not a measurement's for a height given.
