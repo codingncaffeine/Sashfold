@@ -370,6 +370,7 @@ add_library(sashfold_core STATIC
   src/wasm/Decoder.cpp
   src/wasm/Instantiate.cpp
   src/wasm/Jit.cpp
+  src/wasm/JitA64.cpp
   src/wasm/Machine.cpp
   src/wasm/Simd.cpp
   src/wasm/Types.cpp

@@ -11,6 +11,7 @@
 // (all callee-saved on both ABIs); rax, rcx, rdx and xmm0/xmm1 scratch.
 
 #include "wasm/Jit.h"
+#include "wasm/JitShared.h"
 
 #include "platform/ExecutableMemory.h"
 #include "wasm/Code.h"
@@ -41,59 +42,11 @@ namespace sashfold::wasm::jit {
 
 namespace {
 
-// An instruction's way in: its offset in the machine code, and the slot
-// height it was compiled for.
-struct EntryPoint {
-    std::uint32_t offset = none;
-    std::uint32_t height = 0;
-    static constexpr std::uint32_t none = 0xFFFFFFFFu;
-};
-
-class NativeCode final : public Native {
-public:
-    NativeCode(platform::ExecutableMemory memory, std::vector<EntryPoint> entries)
-        : m_memory(std::move(memory))
-        , m_entries(std::move(entries))
-    {
-    }
-    Entry entry() const override { return reinterpret_cast<Entry>(m_memory.base()); }
-    void const* entry_at(std::uint32_t pc, std::uint32_t height) const override
-    {
-        if (pc >= m_entries.size())
-            return nullptr;
-        EntryPoint const& point = m_entries[pc];
-        if (point.offset == EntryPoint::none || point.height != height)
-            return nullptr;
-        return m_memory.base() + point.offset;
-    }
-
-private:
-    platform::ExecutableMemory m_memory;
-    std::vector<EntryPoint> m_entries; // by wasm pc
-};
-
 #if SASHFOLD_WASM_JIT_X64
 
-// call_indirect's lookup for compiled code: the callee's compiled entry
-// (Code::native_call) when element `index` of `table` is a function of
-// this same instance of type `type_id` (or a subtype) that has one; null
-// for anything else, which the interpreter then does, traps included.
-void const* indirect_target(Instance* instance, std::uint32_t table, std::uint32_t type_id, std::uint64_t index)
-{
-    TableInstance* const t = instance->tables[table];
-    if (index >= t->size())
-        return nullptr;
-    Ref const r = t->get(index);
-    if (r == 0 || (r & 1) != 0)
-        return nullptr;
-    auto* const callee = static_cast<FunctionInstance*>(ref_object(r));
-    if (callee->is_host() || callee->instance() != instance)
-        return nullptr;
-    if (callee->type_id() != type_id && !TypeRegistry::the().is_subtype(callee->type_id(), type_id))
-        return nullptr;
-    Code const* const code = callee->code();
-    return code != nullptr ? code->native_call : nullptr;
-}
+using detail::EntryPoint;
+using detail::NativeCode;
+using detail::indirect_target;
 
 struct CpuFeatures {
     bool lzcnt = false;
@@ -2572,6 +2525,12 @@ bool available()
 #    endif
     }();
     return yes;
+#elif defined(__aarch64__)
+    static bool const yes = [] {
+        char const* tier = std::getenv("SASHFOLD_WASM_TIER");
+        return !(tier != nullptr && std::string_view(tier) == "interp");
+    }();
+    return yes;
 #else
     return false;
 #endif
@@ -2587,6 +2546,11 @@ void compile(Code& code, Module const& module)
     code.heights = {};
     if (code.native)
         code.native_call = compiler.native_call();
+#elif defined(__aarch64__)
+    if (!available() || code.function_index == 0xFFFFFFFFu)
+        return;
+    code.native = compile_a64(code, module);
+    code.heights = {};
 #else
     (void)code;
     (void)module;

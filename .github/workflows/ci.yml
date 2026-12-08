@@ -111,6 +111,31 @@ jobs:
       - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec tests/wasm-jit tests/wasm-jit/interrupt.txt tests/wasm-jit/passing.txt --strict --deadline 1
       - run: SASHFOLD_WASM_TIER=interp ./build/tests/wasm_spec tests/wasm-jit tests/wasm-jit/interrupt.txt tests/wasm-jit/passing.txt --strict --deadline 1
 
+  # WebAssembly on 64-bit ARM (the AArch64 compiled tier, src/wasm/JitA64.cpp)
+  # on a native runner: the spec suite and the compiled tier's own cases.
+  wasm-arm64:
+    runs-on: ubuntu-24.04-arm
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/../.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ github.workspace }}/../.ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      - run: bash tools/wasm-testsuite-fetch.sh
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --target wasm_spec
+      - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt
+      - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec wasm-testsuite tests/wasm-spec/files.txt tests/wasm-spec/passing.txt --stress
+      - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec tests/wasm-jit tests/wasm-jit/files.txt tests/wasm-jit/passing.txt --strict
+      - run: SASHFOLD_WASM_TIER=interp ./build/tests/wasm_spec tests/wasm-jit tests/wasm-jit/files.txt tests/wasm-jit/passing.txt --strict
+      - run: SASHFOLD_WASM_JIT_STRICT=1 ./build/tests/wasm_spec tests/wasm-jit tests/wasm-jit/interrupt.txt tests/wasm-jit/passing.txt --strict --deadline 1
+
   # The Unicode bidirectional algorithm against its own conformance files.
   # They are 15 MB, so they are fetched at the version pinned in
   # tests/ucd/VERSION rather than committed; the other jobs run the test's
