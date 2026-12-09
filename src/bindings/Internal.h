@@ -1031,6 +1031,9 @@ struct Agent {
         std::function<void()> wake; // called outside the lock
     };
     std::shared_ptr<RemoteTasks> remote_tasks = std::make_shared<RemoteTasks>();
+    // Work handed off this agent's thread (Interpreter::run_off_thread) and
+    // not back yet: the loop is not idle while there is any.
+    std::shared_ptr<std::atomic<int>> off_thread_jobs = std::make_shared<std::atomic<int>>(0);
     void set_wake_loop(std::function<void()> wake)
     {
         {

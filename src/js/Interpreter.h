@@ -703,6 +703,14 @@ public:
     // The same for WebAssembly's byte compilation (CSP's wasm-unsafe-eval):
     // a message back is the CompileError the compilation becomes.
     std::function<std::optional<std::string>()> on_compile_wasm;
+    // Work the engine hands off this thread — a WebAssembly module's
+    // validation and compile: `work` on another thread, then `done` back on
+    // this one as a task of its loop. Unset, or when the host has no way to
+    // be woken, both run here and now (Realm sets it).
+    std::function<void(std::function<void()> work, std::function<void()> done)> run_off_thread;
+    // Values kept alive while work is off the thread, under the id keep_for_later gives.
+    std::uint64_t keep_for_later(std::vector<Value> values);
+    std::vector<Value> take_kept(std::uint64_t id);
     // Told when a realm's WebAssembly namespace is made (at its first
     // touch): the Web API adds its streaming pair to it.
     std::function<void(Object& webassembly)> on_webassembly_namespace;
@@ -941,6 +949,8 @@ private:
     // on the next call, two allocations a call for a stack that sits at a
     // block's edge.
     ChunkedStack<Value> m_roots;
+    std::unordered_map<std::uint64_t, std::vector<Value>> m_kept; // keep_for_later
+    std::uint64_t m_next_kept = 1;
     std::vector<std::unique_ptr<Program>> m_programs;
     // The engine's own scripts already parsed, by name: the tree (kept in
     // m_programs), its statement list as a body, and the source's length in

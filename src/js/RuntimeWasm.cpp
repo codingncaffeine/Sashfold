@@ -1280,29 +1280,84 @@ Object* exports_object(Interpreter& in, wasm::Instance& instance)
     return exports;
 }
 
-std::optional<std::shared_ptr<wasm::Module const>> compile_bytes(Interpreter& in, std::vector<std::uint8_t> const& bytes, CompileOptions const& options = {})
+// The compile proper — validation, the compiled code, the builtin imports
+// checked — which touches no heap and so runs on any thread: the module,
+// or why not.
+struct Compiled {
+    std::shared_ptr<wasm::Module const> module;
+    std::string error;
+};
+
+Compiled compile_plain(std::vector<std::uint8_t> const& bytes, CompileOptions const& options)
+{
+    wasm::CompileError error;
+    auto module = wasm::compile(bytes, {}, &error);
+    if (!module)
+        return { nullptr, error.message + " @+" + std::to_string(error.offset) };
+    if (std::optional<std::string> wrong = check_builtin_imports(*module, options))
+        return { nullptr, *wrong };
+    // Only this compile holds the module yet.
+    auto* own = const_cast<wasm::Module*>(module.get());
+    own->js_string_builtins = options.js_string;
+    own->imported_string_constants = options.string_constants;
+    return { std::move(module), {} };
+}
+
+// The page's policy on compiling (CSP's wasm-unsafe-eval): asked on its thread, first.
+bool compile_allowed(Interpreter& in)
 {
     if (in.on_compile_wasm) {
         if (std::optional<std::string> refusal = in.on_compile_wasm()) {
             throw_wasm_error(in, CompileErrorKind, "WebAssembly.Module(): " + *refusal);
-            return std::nullopt;
+            return false;
         }
     }
-    wasm::CompileError error;
-    auto module = wasm::compile(bytes, {}, &error);
-    if (!module) {
-        throw_wasm_error(in, CompileErrorKind, "WebAssembly.Module(): " + error.message + " @+" + std::to_string(error.offset));
+    return true;
+}
+
+std::optional<std::shared_ptr<wasm::Module const>> compile_bytes(Interpreter& in, std::vector<std::uint8_t> const& bytes, CompileOptions const& options = {})
+{
+    if (!compile_allowed(in))
+        return std::nullopt;
+    Compiled compiled = compile_plain(bytes, options);
+    if (!compiled.module) {
+        throw_wasm_error(in, CompileErrorKind, "WebAssembly.Module(): " + compiled.error);
         return std::nullopt;
     }
-    if (std::optional<std::string> wrong = check_builtin_imports(*module, options)) {
-        throw_wasm_error(in, CompileErrorKind, "WebAssembly.Module(): " + *wrong);
-        return std::nullopt;
+    return std::move(compiled.module);
+}
+
+// "Asynchronously compile a WebAssembly module" (JS API §5.1): the bytes
+// compiled off this thread where the host lets it (Interpreter::run_off_thread),
+// then `finish` back on it, as a task, in the realm of the promise's resolve
+// function — the first of `keep`, which stays alive meanwhile.
+using CompiledThen = void (*)(Interpreter&, Compiled const&, std::vector<Value> const& kept);
+void compile_async(Interpreter& interp, std::vector<std::uint8_t> bytes, CompileOptions const& options, std::vector<Value> keep, CompiledThen finish)
+{
+    auto result = std::make_shared<Compiled>();
+    std::uint64_t const id = interp.keep_for_later(std::move(keep));
+    auto work = [result, bytes = std::move(bytes), options] { *result = compile_plain(bytes, options); };
+    auto done = [&interp, result, id, finish] {
+        std::vector<Value> const kept = interp.take_kept(id);
+        if (kept.empty() || !kept[0].is_object())
+            return;
+        Interpreter::Roots const roots(interp);
+        for (Value const& value : kept)
+            interp.root(value);
+        std::optional<RealmRecord*> const realm = interp.get_function_realm(*kept[0].as_object());
+        if (!realm) {
+            interp.clear_exception();
+            return;
+        }
+        Interpreter::RealmScope const scope(interp, *realm);
+        finish(interp, *result, kept);
+    };
+    if (interp.run_off_thread) {
+        interp.run_off_thread(std::move(work), std::move(done));
+    } else {
+        work();
+        done();
     }
-    // Only this frame holds the module yet.
-    auto* own = const_cast<wasm::Module*>(module.get());
-    own->js_string_builtins = options.js_string;
-    own->imported_string_constants = options.string_constants;
-    return module;
 }
 
 std::optional<Value> finish_instantiation(Interpreter& in, std::shared_ptr<wasm::Module const> const& module, std::vector<wasm::ExternValue> const* imports);
@@ -1665,6 +1720,9 @@ void install_errors(Interpreter& in, Object& ns)
     }
 }
 
+void enqueue_instantiation(Interpreter& interp, Value const& module_value, Value const& import_values, Value const& resolve_function,
+    Value const& reject_function, bool pair, bool imports_read);
+
 std::optional<Value> instantiate_promise(Interpreter& interp, Value const& source, Value const& imports, Value const& options_value = Value::undefined())
 {
     Interpreter::Roots const roots(interp);
@@ -1713,16 +1771,35 @@ std::optional<Value> instantiate_promise(Interpreter& interp, Value const& sourc
         std::optional<CompileOptions> options = compile_options(interp, options_value);
         if (!options)
             return reject_now();
-        // Compiled now; the import object is read in a later job, as the
-        // specification's asynchronous instantiation has it.
-        auto module = compile_bytes(interp, *bytes, *options);
-        if (!module)
+        if (!compile_allowed(interp))
             return reject_now();
-        module_value = Value::object(interp.heap().allocate<WasmModuleObject>(prototype_of(interp, ModuleKind), std::move(*module)));
-        interp.root(module_value);
-        pair = true;
+        // Compiled off the thread; then, in a task, the module made and the
+        // import object read in a job, as the asynchronous instantiation has it.
+        compile_async(interp, std::move(*bytes), *options, { cap->resolve, cap->reject, imports },
+            [](Interpreter& in, Compiled const& compiled, std::vector<Value> const& kept) {
+                if (!compiled.module) {
+                    throw_wasm_error(in, CompileErrorKind, "WebAssembly.instantiate(): " + compiled.error);
+                    Value const error = in.take_exception();
+                    in.root(error);
+                    (void)in.call(kept[1], Value::undefined(), std::span(&error, 1));
+                    return;
+                }
+                Value const module = Value::object(in.heap().allocate<WasmModuleObject>(prototype_of(in, ModuleKind), compiled.module));
+                in.root(module);
+                enqueue_instantiation(in, module, kept[2], kept[0], kept[1], true, false);
+            });
+        return cap->promise;
     }
-    ClosureFunction* job = interp.new_closure("", 0, { module_value, import_values, cap->resolve, cap->reject, Value::boolean(pair), Value::boolean(imports_read) },
+    enqueue_instantiation(interp, module_value, import_values, cap->resolve, cap->reject, pair, imports_read);
+    return cap->promise;
+}
+
+// The job that instantiates `module_value` with the imports and settles
+// the promise: with the instance, or {module, instance} as a pair.
+void enqueue_instantiation(Interpreter& interp, Value const& module_value, Value const& import_values, Value const& resolve_function,
+    Value const& reject_function, bool pair, bool imports_read)
+{
+    ClosureFunction* job = interp.new_closure("", 0, { module_value, import_values, resolve_function, reject_function, Value::boolean(pair), Value::boolean(imports_read) },
         [](Interpreter& in2, ClosureFunction& self, Value const&, Args) -> std::optional<Value> {
             Interpreter::Roots const job_roots(in2);
             Value const module_object = self.slot(0);
@@ -1760,20 +1837,38 @@ std::optional<Value> instantiate_promise(Interpreter& interp, Value const& sourc
             return Value::undefined();
         });
     interp.enqueue_microtask(Value::object(job), {});
-    return cap->promise;
 }
 
-// WebAssembly.compile's steps after its argument is read.
+// WebAssembly.compile's steps after its argument is read: the bytes copied
+// and the policy asked now, the compile off the thread, the promise settled
+// in a task.
 Value compile_promise(Interpreter& interp, Value const& source, Value const& options_value = Value::undefined())
 {
-    std::optional<Value> result;
-    if (std::optional<std::vector<std::uint8_t>> bytes = buffer_source(interp, source)) {
-        if (std::optional<CompileOptions> options = compile_options(interp, options_value)) {
-            if (auto module = compile_bytes(interp, *bytes, *options))
-                result = Value::object(interp.heap().allocate<WasmModuleObject>(prototype_of(interp, ModuleKind), std::move(*module)));
-        }
-    }
-    return settled_promise(interp, result);
+    std::optional<std::vector<std::uint8_t>> bytes = buffer_source(interp, source);
+    std::optional<CompileOptions> options;
+    if (bytes)
+        options = compile_options(interp, options_value);
+    if (!bytes || !options || !compile_allowed(interp))
+        return settled_promise(interp, std::nullopt);
+    Interpreter::Roots const roots(interp);
+    std::optional<PromiseCapability> cap = new_promise_capability(interp, Value::object(interp.intrinsics().promise_constructor));
+    if (!cap)
+        return Value::undefined();
+    interp.root(cap->promise);
+    compile_async(interp, std::move(*bytes), *options, { cap->resolve, cap->reject },
+        [](Interpreter& in, Compiled const& compiled, std::vector<Value> const& kept) {
+            if (!compiled.module) {
+                throw_wasm_error(in, CompileErrorKind, "WebAssembly.compile(): " + compiled.error);
+                Value const error = in.take_exception();
+                in.root(error);
+                (void)in.call(kept[1], Value::undefined(), std::span(&error, 1));
+                return;
+            }
+            Value const module = Value::object(in.heap().allocate<WasmModuleObject>(prototype_of(in, ModuleKind), compiled.module));
+            in.root(module);
+            (void)in.call(kept[0], Value::undefined(), std::span(&module, 1));
+        });
+    return cap->promise;
 }
 
 } // namespace

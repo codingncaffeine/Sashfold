@@ -984,10 +984,12 @@ void test_shared_workers_across_pages()
         page->eval(listen);
         page->eval("var w = new SharedWorker('counter.js', 'n'); w.port.onmessage = function (e) { log.push(e.data); };");
     }
-    page_a->eval("w.port.postMessage('a');");
-    CHECK(pump_until(*page_a, [&] { return page_a->string("String(log.length)") == "1"; }));
+    // Page b's answer means its connection is in: a connect event and a
+    // port's message are tasks of two sources, in no order to each other.
     page_b->eval("w.port.postMessage('b');");
     CHECK(pump_until(*page_b, [&] { return page_b->string("String(log.length)") == "1"; }));
+    page_a->eval("w.port.postMessage('a');");
+    CHECK(pump_until(*page_a, [&] { return page_a->string("String(log.length)") == "1"; }));
     CHECK_EQ(page_a->string("log[0]") + "|" + page_b->string("log[0]"), std::string("a #2 n true \"\"|b #2 n true \"\""));
     CHECK_EQ(threads.running(), std::size_t(1));
     page_a.reset();
@@ -1040,6 +1042,72 @@ void test_a_module_worker()
     for (int i = 0; i < 20; ++i)
         page.advance(1);
     CHECK(page.string("log.join()").find("error:") != std::string::npos);
+}
+
+// WebAssembly.compile and instantiate compile off the page's thread when the
+// host can be woken for the result: the call returns at once, the loop has
+// work outstanding, and the promise settles in a task when it is back.
+void test_webassembly_compiles_off_the_thread()
+{
+    Page page;
+    page.open();
+    std::atomic<int> wakes { 0 };
+    page.realm->set_wake_loop([&wakes] { ++wakes; });
+    // A module of many functions, each a long chain of additions.
+    page.eval(R"js(
+        function leb(n) { var out = []; do { var b = n & 127; n >>>= 7; if (n) b |= 128; out.push(b); } while (n); return out; }
+        function section(id, body) { return [id].concat(leb(body.length), body); }
+        function big(count, length) {
+            var body = [0, 0x41, 1];
+            for (var i = 0; i < length; ++i) body.push(0x41, 1, 0x6a);
+            body.push(0x0b);
+            var sized = leb(body.length).concat(body);
+            var code = leb(count);
+            var functions = leb(count);
+            for (var f = 0; f < count; ++f) { code = code.concat(sized); functions.push(0); }
+            var bytes = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
+                .concat(section(1, [1, 0x60, 0, 1, 0x7f]))
+                .concat(section(3, functions))
+                .concat(section(7, [1, 3, 0x6f, 0x6e, 0x65, 0, 0]))
+                .concat(section(10, code));
+            return new Uint8Array(bytes);
+        }
+        var bytes = big(3000, 300);
+        var log = [];
+    )js");
+    auto const time_ms = [&](std::string_view source) {
+        auto const began = std::chrono::steady_clock::now();
+        page.eval(source);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    };
+    double const sync_ms = time_ms("var direct = new WebAssembly.Module(bytes);");
+    double const call_ms = time_ms(R"js(
+        WebAssembly.compile(bytes).then(function (m) {
+            log.push('compiled ' + (m instanceof WebAssembly.Module) + ' ' + new WebAssembly.Instance(m).exports.one());
+        });
+    )js");
+    CHECK(page.realm->has_pending_timers());
+    auto const began = std::chrono::steady_clock::now();
+    while (page.string("String(log.length)") != "1" && std::chrono::steady_clock::now() - began < std::chrono::seconds(20)) {
+        page.realm->run_pending();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK_EQ(page.string("log[0]"), std::string("compiled true 301"));
+    CHECK(wakes.load() >= 1);
+    std::printf("    a %.0f ms compile: WebAssembly.compile returned in %.1f ms (band: under a quarter)\n", sync_ms, call_ms);
+    CHECK(call_ms < sync_ms / 4);
+    // instantiate(bytes) the same way, and an invalid module rejects with a CompileError.
+    page.eval(R"js(
+        WebAssembly.instantiate(bytes).then(function (pair) { log.push('pair ' + pair.instance.exports.one()); });
+        WebAssembly.compile(new Uint8Array([0, 0x61, 0x73, 0x6d, 2, 0, 0, 0])).catch(function (e) { log.push(e.constructor.name); });
+    )js");
+    auto const again = std::chrono::steady_clock::now();
+    while (page.string("String(log.length)") != "3" && std::chrono::steady_clock::now() - again < std::chrono::seconds(20)) {
+        page.realm->run_pending();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK_EQ(page.string("log.slice(1).sort().join()"), std::string("CompileError,pair 301"));
+    CHECK(!page.realm->has_pending_timers() || page.realm->next_timer_due().has_value());
 }
 
 // Not cross-origin isolated: a shared memory may not be posted.
@@ -1153,6 +1221,7 @@ int main()
     test_shared_workers_on_the_pages_thread();
     test_shared_workers_across_pages();
     test_a_module_worker();
+    test_webassembly_compiles_off_the_thread();
     test_the_threads_end_with_their_host();
     return test::report("test_workers");
 }

@@ -2597,9 +2597,30 @@ void Interpreter::clear_weak_roots()
     m_impl->clear_dead_feedback();
 }
 
+std::uint64_t Interpreter::keep_for_later(std::vector<Value> values)
+{
+    std::uint64_t const id = m_next_kept++;
+    m_kept.emplace(id, std::move(values));
+    return id;
+}
+
+std::vector<Value> Interpreter::take_kept(std::uint64_t id)
+{
+    auto const found = m_kept.find(id);
+    if (found == m_kept.end())
+        return {};
+    std::vector<Value> values = std::move(found->second);
+    m_kept.erase(found);
+    return values;
+}
+
 void Interpreter::trace_roots(Tracer& tracer)
 {
     m_roots.for_each([&tracer](Value const& value) { tracer.visit(value); });
+    for (auto const& [id, values] : m_kept) {
+        for (Value const& value : values)
+            tracer.visit(value);
+    }
     tracer.visit(m_exception);
     tracer.visit(m_realm);
     for (RealmRecord* realm : m_realms)

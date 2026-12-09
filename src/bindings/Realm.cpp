@@ -11,12 +11,16 @@
 #include "js/Regex.h"
 #include "js/Strings.h"
 #include "platform/Memory.h"
+#include "platform/ScriptThread.h"
+#include "wasm/Types.h"
 
 #include <algorithm>
 #include <iterator>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -1829,6 +1833,106 @@ void Realm::Internals::install_module_support()
     });
 }
 
+namespace {
+
+// The threads the engine's work off a page's thread runs on: two, for
+// every agent of the process, kept until it ends.
+class OffThreadPool {
+public:
+    OffThreadPool()
+    {
+        // Made first, so that it ends after these threads: a compile
+        // still running as the process ends uses it.
+        (void)wasm::TypeRegistry::the();
+        for (int i = 0; i < 2; ++i)
+            m_threads.emplace_back([this] { run(); });
+    }
+    ~OffThreadPool()
+    {
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            m_stop = true;
+        }
+        m_wake.notify_all();
+        for (platform::ScriptThread& thread : m_threads)
+            thread.join();
+    }
+    void post(std::function<void()> job)
+    {
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            m_jobs.push_back(std::move(job));
+        }
+        m_wake.notify_one();
+    }
+
+private:
+    void run()
+    {
+        for (;;) {
+            std::function<void()> job;
+            {
+                std::unique_lock<std::mutex> lock(m_mutex);
+                m_wake.wait(lock, [this] { return m_stop || !m_jobs.empty(); });
+                if (m_stop && m_jobs.empty())
+                    return;
+                job = std::move(m_jobs.front());
+                m_jobs.pop_front();
+            }
+            job();
+        }
+    }
+    std::mutex m_mutex;
+    std::condition_variable m_wake;
+    std::deque<std::function<void()>> m_jobs;
+    bool m_stop = false;
+    std::vector<platform::ScriptThread> m_threads;
+};
+
+OffThreadPool& off_thread_pool()
+{
+    static OffThreadPool pool;
+    return pool;
+}
+
+}
+
+// The engine's work off this realm's thread (Interpreter::run_off_thread):
+// on the pool, its end handed back as one of the agent's remote tasks — or,
+// where nothing can wake this agent's loop for it (a headless run, a test),
+// here and now, as deterministic as before.
+void install_off_thread(Realm::Internals& in)
+{
+    in.interpreter.run_off_thread = [tasks = in.agent.remote_tasks, jobs = in.agent.off_thread_jobs](std::function<void()> work,
+                                        std::function<void()> done) {
+        bool can_wake = false;
+        {
+            std::lock_guard<std::mutex> const lock(tasks->mutex);
+            can_wake = static_cast<bool>(tasks->wake);
+        }
+        if (!can_wake) {
+            work();
+            done();
+            return;
+        }
+        jobs->fetch_add(1);
+        off_thread_pool().post([tasks, jobs, work = std::move(work), done = std::move(done)]() mutable {
+            work();
+            std::function<void()> wake;
+            {
+                std::lock_guard<std::mutex> const lock(tasks->mutex);
+                tasks->tasks.push_back([jobs, done = std::move(done)] {
+                    jobs->fetch_sub(1);
+                    done();
+                });
+                wake = tasks->wake;
+            }
+            if (wake)
+                wake();
+        });
+    };
+}
+
 std::optional<std::string> Realm::Internals::run_top_level_module(std::string_view source, std::string const& name)
 {
     install_module_support();
@@ -2392,6 +2496,7 @@ Realm::Realm(dom::Document& document, net::Url url, HostHooks hooks)
     // The module map is the document's: its keys are URLs, and the realm
     // resolves and fetches modules for the engine (§8.1.7).
     in.install_module_support();
+    install_off_thread(in);
     if (in.hooks.should_stop)
         interpreter.set_interrupt([this] { return m_internals->hooks.should_stop(); });
     interpreter.heap().set_limit(in.hooks.js_heap_limit);
@@ -2468,6 +2573,7 @@ Realm::Realm(WorkerScope scope, dom::Document& document, net::Url url, HostHooks
     install_eval_hook(in);
     // A module worker's graph, and import() in any worker.
     in.install_module_support();
+    install_off_thread(in);
     if (in.hooks.should_stop)
         interpreter.set_interrupt([this] { return m_internals->hooks.should_stop(); });
     // A worker's heap is its own, under a ceiling of the same height as its page's.
@@ -4734,7 +4840,7 @@ std::optional<double> Realm::next_timer_due() const
 bool Realm::has_pending_timers() const
 {
     return !m_internals->agent.timers.empty() || !m_internals->agent.tasks.empty() || workers_pending(m_internals->agent)
-        || channel_ports_due(m_internals->agent) || remote_tasks_due(m_internals->agent)
+        || channel_ports_due(m_internals->agent) || remote_tasks_due(m_internals->agent) || m_internals->agent.off_thread_jobs->load() > 0
         || next_rendering_update(m_internals->agent).has_value();
 }
 
