@@ -471,6 +471,9 @@ struct HostHooks {
     // fetching through fetch_resource above and timed by `now`: what a test
     // or a headless run wants, since it keeps the run deterministic.
     WorkerThreads* worker_threads = nullptr;
+    // Which of the host's storage partitions the page's is (a container
+    // tab's name): shared workers are shared only inside one.
+    std::string storage_partition;
     std::function<net::FetchResult(net::Url const&, net::ResourceRequest const&, net::RequestGuard const&)> worker_fetch;
 
     // A fetch on a thread of the host's loader, for a media element reading
@@ -671,6 +674,9 @@ public:
     // Runs global code in this realm; an uncaught exception goes to the
     // console and is counted. `name` is for messages.
     js::Outcome run(std::string_view utf8_source, std::string name);
+    // A module worker's script, `name` its URL: why its graph could not be
+    // loaded, or none (what its evaluation throws is reported as uncaught).
+    std::optional<std::string> run_module(std::string_view utf8_source, std::string const& name);
     // A WebDriver-like command channel for a host that automates the page
     // (the test runner's testdriver vendor script): a function
     // `__sashfold_automation(command, node, argument)` put on the window,

@@ -124,14 +124,14 @@ Native pending_promise(js::Interpreter& interpreter)
 // Worker or a worker's scope), with the ports the message transferred; a
 // message a window posted carries the origin of that window's document.
 void deliver_message(Realm::Internals& in, js::Object* target, js::Value const& data, std::string_view origin, js::Value const& source,
-    std::span<js::Value const> transferred, std::optional<Origin> const& sender_origin)
+    std::span<js::Value const> transferred, std::optional<Origin> const& sender_origin, std::string_view type)
 {
     js::Interpreter::Roots const roots(in.interpreter);
     in.interpreter.root(js::Value::object(target));
     in.interpreter.root(data);
     in.interpreter.root(source);
     in.trace("message delivered from " + std::string(origin));
-    EventObject* event = in.new_event("MessageEvent", "message", false, false);
+    EventObject* event = in.new_event("MessageEvent", type, false, false);
     in.interpreter.root(js::Value::object(event));
     event->detail_value = data;
     event->origin = std::string(origin);

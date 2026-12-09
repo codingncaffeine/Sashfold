@@ -230,7 +230,7 @@ void test_the_scope_is_not_a_window()
     CHECK_EQ(page.requests.size(), std::size_t(1));
     CHECK_EQ(page.requests.back(), std::string("GET https://example.test/dir/scope.js?v=2"));
     CHECK_EQ(page.string("[facts.window, facts.document, facts.parent, facts.localStorage, facts.alert, facts.Node, facts.HTMLElement, facts.Worker].join()"),
-        std::string("undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined"));
+        std::string("undefined,undefined,undefined,undefined,undefined,undefined,undefined,function"));
     CHECK_EQ(page.string("[facts.self, facts.thisIs, facts.isScope, facts.tag, facts.name].join()"),
         std::string("true,true,true,[object DedicatedWorkerGlobalScope],helper"));
     CHECK_EQ(page.string("[facts.href, facts.origin, facts.pathname, facts.search, facts.locationIs, facts.locationText].join()"),
@@ -435,23 +435,26 @@ void test_a_script_that_cannot_be_had()
             return w;
         }
         var a = watch('page-as-worker.js'), b = watch('gone.js'), c = watch('nowhere.js'), d = watch('blob:https://example.test/nothing');
+        // A module worker from a data: URL runs (it once could not).
         var e = watch('data:text/javascript,postMessage("module")', { type: 'module' });
     )js");
     page.settle();
     CHECK_EQ(page.string("events.join('; ')"),
         std::string("page-as-worker.js Event error false; gone.js Event error false; nowhere.js Event error false; "
-                    "blob:https://example.test/nothing Event error false; data:text/javascript,postMessage(\"module\") Event error false"));
+                    "blob:https://example.test/nothing Event error false; data:text/javascript,postMessage(\"module\") said module"));
     CHECK(page.console.find("its MIME type ('text/html') is not a JavaScript one") != std::string::npos);
     CHECK(page.console.find("failed to load: HTTP 404") != std::string::npos);
     CHECK(page.console.find("failed to load: no such resource") != std::string::npos);
     CHECK(page.console.find("the blob: URL names nothing") != std::string::npos);
-    CHECK(page.console.find("module workers are not written yet") != std::string::npos);
     // Each has ended: nothing is left for the loop.
     CHECK(!page.realm->has_pending_timers());
     // What is wrong with the call itself throws where it is made.
     CHECK(page.throws("new Worker()").starts_with("TypeError"));
     CHECK(page.throws("new Worker('http://[bad')").starts_with("SyntaxError"));
-    CHECK(page.throws("new Worker('https://other.test/w.js')").starts_with("SecurityError"));
+    // Another origin's script is a network error, the worker's error event (HTML §10.2.4).
+    page.eval("var other = new Worker('https://other.test/w.js'); other.onerror = function (e) { events.push('other ' + e.type); };");
+    page.settle();
+    CHECK(page.string("events.join('; ')").ends_with("other error"));
     CHECK(page.throws("new Worker('w.js', { type: 'shared' })").starts_with("TypeError"));
     CHECK(page.throws("new Worker('w.js', 7)").starts_with("TypeError"));
     CHECK(page.throws("Worker('w.js')").starts_with("TypeError"));
@@ -855,6 +858,190 @@ void test_a_shared_wasm_memory_crosses_to_a_worker()
     CHECK_EQ(threads.running(), std::size_t(0));
 }
 
+// Runs a page's loop until `done` holds or the band ends.
+template<typename Done>
+bool pump_until(Page& page, Done done, double band_ms = 10000)
+{
+    auto const began = std::chrono::steady_clock::now();
+    while (!done() && elapsed_ms(began) < band_ms) {
+        page.realm->run_pending();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return done();
+}
+
+// A worker starts a worker of its own: on the page's thread, its loop is
+// turned inside its owner's; on threads, each has its own and the inner one
+// wakes the outer. Either way the inner one ends with the outer.
+void test_a_worker_starts_a_worker()
+{
+    constexpr std::string_view outer = R"js(
+        var inner = new Worker(URL.createObjectURL(new Blob(["onmessage = function (e) { postMessage(e.data * 2 + ' from ' + self.constructor.name); };"], { type: 'text/javascript' })));
+        inner.onmessage = function (e) { postMessage('inner said ' + e.data); };
+        onmessage = function (e) { inner.postMessage(e.data); };
+        postMessage(typeof Worker + ' ' + typeof SharedWorker);
+    )js";
+    {
+        Page page;
+        page.script("https://example.test/dir/outer.js", std::string(outer));
+        page.open();
+        page.eval(listen);
+        page.eval("var w = listen(new Worker('outer.js')); w.postMessage(21);");
+        for (int i = 0; i < 20; ++i)
+            page.advance(1);
+        CHECK_EQ(page.string("log.join()"), std::string("function undefined,inner said 42 from DedicatedWorkerGlobalScope"));
+    }
+    bindings::WorkerThreads threads;
+    std::atomic<int> wakes { 0 };
+    threads.set_wake([&wakes] { ++wakes; });
+    {
+        Page page("https://example.test/dir/page.html", {}, &threads);
+        page.script("https://example.test/dir/outer.js", std::string(outer));
+        page.open();
+        page.eval(listen);
+        page.eval("var w = listen(new Worker('outer.js')); w.postMessage(21);");
+        CHECK(pump_until(page, [&] { return page.string("String(log.length)") == "2"; }));
+        CHECK_EQ(page.string("log.join()"), std::string("function undefined,inner said 42 from DedicatedWorkerGlobalScope"));
+        CHECK_EQ(threads.running(), std::size_t(2));
+        page.eval("w.terminate();");
+        auto const stopping = std::chrono::steady_clock::now();
+        while (threads.running() > 0 && elapsed_ms(stopping) < 5000)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        // The inner worker ended with the outer.
+        CHECK_EQ(threads.running(), std::size_t(0));
+    }
+}
+
+constexpr std::string_view counter = R"js(
+    var connections = 0;
+    onconnect = function (e) {
+        ++connections;
+        var port = e.ports[0];
+        port.onmessage = function (m) { port.postMessage(m.data + ' #' + connections + ' ' + name + ' ' + (e.source === port) + ' ' + JSON.stringify(e.data)); };
+    };
+)js";
+
+// One shared worker per URL and name: two SharedWorkers of a page with the
+// same pair are two connections to one worker, a third with another name
+// another worker.
+void test_shared_workers_on_the_pages_thread()
+{
+    Page page;
+    page.script("https://example.test/dir/counter.js", std::string(counter));
+    page.open();
+    page.eval(listen);
+    CHECK_EQ(page.string("typeof SharedWorker + ' ' + SharedWorker.length"), std::string("function 1"));
+    page.eval(R"js(
+        function ask(worker, what) { worker.port.onmessage = function (e) { log.push(e.data); }; worker.port.postMessage(what); }
+        var a = new SharedWorker('counter.js', 'one');
+        var b = new SharedWorker('counter.js', { name: 'one' });
+        var c = new SharedWorker('counter.js', 'two');
+        ask(a, 'a'); ask(b, 'b'); ask(c, 'c');
+    )js");
+    for (int i = 0; i < 20; ++i)
+        page.advance(1);
+    CHECK_EQ(page.string("log.slice().sort().join()"), std::string("a #2 one true \"\",b #2 one true \"\",c #1 two true \"\""));
+    CHECK_EQ(page.string("String(a.port instanceof MessagePort && a.port === a.port && a instanceof EventTarget)"), std::string("true"));
+    CHECK_EQ(page.string("typeof a.postMessage"), std::string("undefined"));
+    // The scope.
+    page.script("https://example.test/dir/scope.js", R"js(
+        onconnect = function (e) {
+            e.ports[0].postMessage([self.constructor.name, typeof postMessage, typeof close, typeof onconnect, typeof Worker, e.type, e.constructor.name].join(' '));
+        };
+    )js");
+    page.eval("var s = new SharedWorker('scope.js'); s.port.onmessage = function (e) { log.push(e.data); }; s.port.start();");
+    for (int i = 0; i < 20; ++i)
+        page.advance(1);
+    CHECK_EQ(page.string("log[3]"), std::string("SharedWorkerGlobalScope undefined function function function connect MessageEvent"));
+    // One that cannot load: an error event at the SharedWorker.
+    page.eval("var missing = new SharedWorker('missing.js'); missing.onerror = function (e) { log.push('error ' + e.type); };");
+    for (int i = 0; i < 20; ++i)
+        page.advance(1);
+    CHECK_EQ(page.string("log[4]"), std::string("error error"));
+    page.eval("var elsewhere = new SharedWorker('https://elsewhere.test/x.js'); elsewhere.onerror = function (e) { log.push('elsewhere ' + e.type); };");
+    for (int i = 0; i < 20; ++i)
+        page.advance(1);
+    CHECK_EQ(page.string("log[5]"), std::string("elsewhere error"));
+    // Connecting with other options than the running worker's: an error, no connection.
+    page.eval("var mismatched = new SharedWorker('counter.js', { name: 'one', credentials: 'omit' }); mismatched.onerror = function (e) { log.push('mismatch ' + e.type); };");
+    for (int i = 0; i < 20; ++i)
+        page.advance(1);
+    CHECK_EQ(page.string("log[6]"), std::string("mismatch error"));
+    CHECK_EQ(page.string("new SharedWorker('counter.js', null).port ? 'made' : ''"), std::string("made"));
+}
+
+// With threads, a shared worker is the host's: two pages of one origin and
+// partition share it, and it ends when the last of them goes.
+void test_shared_workers_across_pages()
+{
+    bindings::WorkerThreads threads;
+    threads.set_wake([] {});
+    auto page_a = std::make_unique<Page>("https://example.test/dir/a.html", "", &threads);
+    auto page_b = std::make_unique<Page>("https://example.test/dir/b.html", "", &threads);
+    for (Page* page : { page_a.get(), page_b.get() }) {
+        page->script("https://example.test/dir/counter.js", std::string(counter));
+        page->open();
+        page->eval(listen);
+        page->eval("var w = new SharedWorker('counter.js', 'n'); w.port.onmessage = function (e) { log.push(e.data); };");
+    }
+    page_a->eval("w.port.postMessage('a');");
+    CHECK(pump_until(*page_a, [&] { return page_a->string("String(log.length)") == "1"; }));
+    page_b->eval("w.port.postMessage('b');");
+    CHECK(pump_until(*page_b, [&] { return page_b->string("String(log.length)") == "1"; }));
+    CHECK_EQ(page_a->string("log[0]") + "|" + page_b->string("log[0]"), std::string("a #2 n true \"\"|b #2 n true \"\""));
+    CHECK_EQ(threads.running(), std::size_t(1));
+    page_a.reset();
+    // Still held by page b.
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK_EQ(threads.running(), std::size_t(1));
+    page_b->eval("w.port.postMessage('again');");
+    CHECK(pump_until(*page_b, [&] { return page_b->string("String(log.length)") == "2"; }));
+    CHECK_EQ(page_b->string("log[1]"), std::string("again #2 n true \"\""));
+    page_b.reset();
+    auto const ending = std::chrono::steady_clock::now();
+    while (threads.running() > 0 && elapsed_ms(ending) < 5000)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK_EQ(threads.running(), std::size_t(0));
+}
+
+// A module worker: its script a module, its imports fetched relative to it,
+// importScripts a TypeError.
+void test_a_module_worker()
+{
+    Page page;
+    page.script("https://example.test/lib/twice.js", "export function twice(n) { return n * 2; }");
+    page.script("https://example.test/dir/module.js", R"js(
+        import { twice } from '../lib/twice.js';
+        var refused;
+        try { importScripts('/lib/twice.js'); } catch (e) { refused = e.name; }
+        onmessage = function (e) { postMessage(twice(e.data) + ' ' + refused + ' ' + (typeof this)); };
+    )js");
+    page.open();
+    page.eval(listen);
+    page.eval("var w = listen(new Worker('module.js', { type: 'module' })); w.postMessage(8);");
+    for (int i = 0; i < 20; ++i)
+        page.advance(1);
+    CHECK_EQ(page.string("log.join()"), std::string("16 TypeError object"));
+    // A script that does not parse is a failure to start: a plain Event,
+    // classic or module; one that throws once running, an ErrorEvent.
+    page.script("https://example.test/dir/broken.js", "var = ;");
+    page.eval(R"js(
+        var kinds = [];
+        [['broken.js', {}], ['broken.js', { type: 'module' }]].forEach(function (pair) {
+            new Worker(pair[0], pair[1]).onerror = function (e) { kinds.push(e.constructor.name); };
+        });
+    )js");
+    for (int i = 0; i < 20; ++i)
+        page.advance(1);
+    CHECK_EQ(page.string("kinds.join()"), std::string("Event,Event"));
+    // A module that throws as it is evaluated is the worker's error.
+    page.script("https://example.test/dir/throws.js", "export {}; throw new Error('at the top');");
+    page.eval("var t = listen(new Worker('throws.js', { type: 'module' }));");
+    for (int i = 0; i < 20; ++i)
+        page.advance(1);
+    CHECK(page.string("log.join()").find("error:") != std::string::npos);
+}
+
 // Not cross-origin isolated: a shared memory may not be posted.
 void test_a_shared_wasm_memory_needs_isolation()
 {
@@ -962,6 +1149,10 @@ int main()
     test_a_database_on_a_workers_thread_wakes_its_page();
     test_a_shared_wasm_memory_crosses_to_a_worker();
     test_a_shared_wasm_memory_needs_isolation();
+    test_a_worker_starts_a_worker();
+    test_shared_workers_on_the_pages_thread();
+    test_shared_workers_across_pages();
+    test_a_module_worker();
     test_the_threads_end_with_their_host();
     return test::report("test_workers");
 }

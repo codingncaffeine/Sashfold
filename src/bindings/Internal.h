@@ -699,6 +699,7 @@ struct IdbRealm;
 
 // A dedicated worker as the document that started it holds it (Workers.cpp).
 struct WorkerHandle;
+struct SharedWorkerEntry;
 struct WorkerHandleDeleter {
     void operator()(WorkerHandle*) const;
 };
@@ -1013,6 +1014,10 @@ struct Agent {
     // The workers the agent's documents have started and not seen end, each
     // owned by its document's realm: what the loop gives a turn to.
     std::vector<WorkerHandle*> worker_handles;
+    // The shared workers this agent's documents run on its own thread, when
+    // the host gives workers no threads (with threads, WorkerThreads keeps
+    // them, for every page): by their key.
+    std::unordered_map<std::string, std::weak_ptr<SharedWorkerEntry>> shared_workers;
     // Work another thread hands this agent — an IndexedDB database telling a
     // connection here of a version change, or a request here that its turn
     // has come — taken into the tasks at the next pump. Each closure checks
@@ -1098,6 +1103,7 @@ struct Realm::Internals {
     // Null for every window's realm.
     WorkerRuntime* worker = nullptr;
     std::string worker_name;
+    bool worker_starting = false; // the worker's own script is being run
     // The workers this document started, until each has ended and its last
     // word has been delivered.
     std::vector<WorkerHandlePtr> workers;
@@ -1483,6 +1489,7 @@ struct Realm::Internals {
     // policy judges every fetch of the graph by them.
     std::string module_nonce;
     bool module_parser_inserted = true;
+    bool module_hooks_installed = false; // a worker's realm installs them for a module worker
     std::unordered_set<dom::Element const*> started_scripts; // "already started" (§4.12.1)
     html::TreeBuilder* active_parser = nullptr; // set while the parser runs a script
     std::string ready_state = "loading";
@@ -1650,6 +1657,11 @@ struct Realm::Internals {
     std::optional<std::string> fetch_module_source(std::string const& key, bool include_credentials, std::string& error);
     void prepare_module_script(dom::Element& script, bool from_parser);
     void execute_module(dom::Element& script, js::ModuleRecord& record, std::string const& name);
+    // A module worker's script (HTML §10.2.4 "run a worker" for a module
+    // script): its graph loaded, linked and evaluated; false, with the error
+    // reported, when any of it could not be.
+    std::optional<std::string> run_top_level_module(std::string_view source, std::string const& name);
+    void install_module_support();
     void watch_module_evaluation(js::Value const& promise, std::string const& name);
 
     // Strings across the boundary.
@@ -2144,7 +2156,7 @@ bool worker_closing(Realm::Internals const&);
 // transferred, from the origin given; and the messageerror event in its
 // place for a message that could not be made in the receiving realm.
 void deliver_message(Realm::Internals&, js::Object* target, js::Value const& data, std::string_view origin, js::Value const& source,
-    std::span<js::Value const> transferred, std::optional<Origin> const& sender_origin = std::nullopt);
+    std::span<js::Value const> transferred, std::optional<Origin> const& sender_origin = std::nullopt, std::string_view type = "message");
 void deliver_message_error(Realm::Internals&, js::Object* target, std::string_view origin, js::Value const& source,
     std::optional<Origin> const& sender_origin = std::nullopt);
 

@@ -1,6 +1,6 @@
 #include "bindings/Workers.h"
 
-// Dedicated workers (HTML §10.2). Three parts:
+// Dedicated and shared workers (HTML §10.2). Three parts:
 //
 //   the link      what a worker and the document that started it share, and
 //                 all they share: the messages each has posted the other in
@@ -19,6 +19,12 @@
 // Nothing of one side's heap is ever reached from the other: a worker on a
 // thread of its own differs from one on the document's thread only in who
 // calls its loop.
+//
+// A worker may start workers of its own (nested workers): it is then the
+// owner, its loop pumps theirs, and they end with it. A shared worker has
+// one runtime and a handle in each document that connected to it: each
+// connection is a `connect` event carrying a port, and what the worker has
+// for its documents goes to every handle's link (WorkerLink::owners).
 
 #include "bindings/Fetching.h"
 #include "bindings/Internal.h"
@@ -32,6 +38,8 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <string>
+#include <unordered_map>
 
 #include "platform/ScriptThread.h"
 
@@ -49,6 +57,9 @@ struct WorkerLink {
 
     // To the worker.
     std::deque<std::shared_ptr<SerializedMessage const>> to_worker;
+    // A shared worker's new connections: each a message whose one
+    // transferred port its `connect` event carries.
+    std::deque<std::shared_ptr<SerializedMessage const>> connects;
     bool terminated = false; // by the document: terminate(), or its unloading
     // One of the worker's ports has been sent a message by another agent's.
     bool poked = false;
@@ -72,15 +83,48 @@ struct WorkerLink {
     std::deque<Word> to_owner;
     // Wakes the document's host; a worker on the document's thread needs none.
     std::function<void()> wake_owner;
+    // A shared worker's: the links of the SharedWorker objects connected to
+    // it, which hear what it says in place of to_owner; and whether it has
+    // ended, after which a new SharedWorker starts it anew.
+    bool shared = false;
+    std::vector<std::weak_ptr<WorkerLink>> owners;
+    std::atomic<bool> over { false };
 
     void say(Word word)
     {
+        if (shared)
+            return say_to_owners(std::move(word));
         {
             std::lock_guard<std::mutex> const lock(mutex);
             to_owner.push_back(std::move(word));
         }
         if (wake_owner)
             wake_owner();
+    }
+    // A failure to start and the end reach every SharedWorker; a console
+    // line or an uncaught error has no SharedWorker event (HTML §10.2.5):
+    // it is said once, on the console of the first document still there.
+    void say_to_owners(Word word)
+    {
+        if (word.kind == Word::Kind::Closed)
+            over.store(true);
+        std::vector<std::shared_ptr<WorkerLink>> listening;
+        {
+            std::lock_guard<std::mutex> const lock(mutex);
+            std::erase_if(owners, [](std::weak_ptr<WorkerLink> const& owner) { return owner.expired(); });
+            for (std::weak_ptr<WorkerLink> const& owner : owners) {
+                if (std::shared_ptr<WorkerLink> link = owner.lock())
+                    listening.push_back(std::move(link));
+            }
+        }
+        if (word.kind == Word::Kind::Error)
+            word = Word { Word::Kind::Console, nullptr, word.text + (word.detail.empty() ? std::string() : " (shared worker " + word.detail + ")"), "error" };
+        bool const to_all = word.kind == Word::Kind::Failed || word.kind == Word::Kind::Closed;
+        for (std::shared_ptr<WorkerLink> const& owner : listening) {
+            owner->say(word);
+            if (!to_all)
+                break;
+        }
     }
     void console(std::string_view level, std::string_view message)
     {
@@ -107,6 +151,31 @@ struct WorkerLink {
     }
 };
 
+// A shared worker as its documents' handles hold it: its link, and its
+// runtime when it runs on its documents' thread. It ends when the last
+// handle lets it go — when the last of its documents has unloaded.
+struct SharedWorkerEntry {
+    std::shared_ptr<WorkerLink> link;
+    std::unique_ptr<WorkerRuntime> runtime;
+    // The options it was started with, which every connection must match.
+    bool module = false;
+    std::string credentials;
+    bool extended_lifetime = false;
+    SharedWorkerEntry() = default;
+    SharedWorkerEntry(SharedWorkerEntry const&) = delete;
+    SharedWorkerEntry& operator=(SharedWorkerEntry const&) = delete;
+    ~SharedWorkerEntry();
+};
+
+namespace {
+
+bool shared_worker_over(SharedWorkerEntry const& entry)
+{
+    return entry.link->over.load() || entry.link->stop.load(std::memory_order_relaxed);
+}
+
+}
+
 // --- The threads -----------------------------------------------------------------------------
 
 struct WorkerThreads::Impl {
@@ -118,6 +187,7 @@ struct WorkerThreads::Impl {
         std::shared_ptr<std::atomic<bool>> done;
     };
     std::vector<Running> running;
+    std::unordered_map<std::string, std::weak_ptr<SharedWorkerEntry>> shared;
 
     // Joins the threads that have ended; the caller holds the lock.
     void reap()
@@ -178,6 +248,24 @@ void WorkerThreads::start(std::shared_ptr<WorkerLink> link, std::function<void()
     m_impl->running.push_back(Impl::Running { std::move(thread), std::move(link), std::move(done) });
 }
 
+std::shared_ptr<SharedWorkerEntry> WorkerThreads::shared(std::string const& key) const
+{
+    std::lock_guard<std::mutex> const lock(m_impl->mutex);
+    auto const found = m_impl->shared.find(key);
+    return found == m_impl->shared.end() ? nullptr : found->second.lock();
+}
+
+std::shared_ptr<SharedWorkerEntry> WorkerThreads::adopt_shared(std::string const& key, std::shared_ptr<SharedWorkerEntry> made)
+{
+    std::lock_guard<std::mutex> const lock(m_impl->mutex);
+    std::erase_if(m_impl->shared, [](auto const& entry) { return entry.second.expired(); });
+    std::weak_ptr<SharedWorkerEntry>& slot = m_impl->shared[key];
+    if (std::shared_ptr<SharedWorkerEntry> there = slot.lock(); there && !shared_worker_over(*there))
+        return there;
+    slot = made;
+    return made;
+}
+
 void WorkerThreads::wake() const
 {
     std::function<void()> wake;
@@ -208,8 +296,13 @@ public:
         // link: its worker-src judges the script's fetch, and a worker made
         // from a blob: or a data: URL runs under it.
         std::optional<net::ContentSecurityPolicy> owner_policy;
-        // fetch_resource, now, should_stop, js_heap_limit and user_agent.
+        // fetch_resource, now, should_stop, js_heap_limit and user_agent;
+        // with threads, worker_threads and worker_fetch, for its own workers.
         HostHooks hooks;
+        bool module = false; // WorkerType "module"
+        std::string credentials = "same-origin"; // RequestCredentials, a module script's fetch's
+        bool extended_lifetime = false; // a SharedWorker's
+        bool shared = false; // a SharedWorker's
     };
 
     WorkerRuntime(std::shared_ptr<WorkerLink> link, Init init)
@@ -225,6 +318,8 @@ public:
     void live();
 
     bool started() const { return m_started; }
+    bool shared() const { return m_init.shared; }
+    bool module() const { return m_init.module; }
     bool over() const { return m_over; }
     // When its loop next has something to do, on its clock; none when only
     // a message can give it something.
@@ -248,6 +343,10 @@ private:
     void start();
     void fail(std::string why);
     void deliver(std::shared_ptr<SerializedMessage const> const& message);
+    void connect(std::shared_ptr<SerializedMessage const> const& message);
+    // The messages and connections that have come, delivered in that order.
+    void deliver_all(std::deque<std::shared_ptr<SerializedMessage const>> const& messages,
+        std::deque<std::shared_ptr<SerializedMessage const>> const& connects);
     // After a turn: a script the host stopped, or a heap over its ceiling,
     // runs nothing again.
     void look_for_the_end();
@@ -339,7 +438,22 @@ void WorkerRuntime::start()
     // one of its ports, from another agent's, wakes it.
     if (m_link->wake_owner)
         m_realm->internals().agent.set_wake_loop([link = m_link] { link->poke(); });
-    m_realm->run(source, url.serialize());
+    // A script that does not parse, or a module graph that cannot be had,
+    // is the worker's failure to start: a plain error event at its Worker
+    // (HTML §10.2.4 "run a worker"). What it throws once running is an
+    // ErrorEvent (report_error).
+    m_realm->internals().worker_starting = true;
+    std::optional<std::string> failure;
+    if (m_init.module) {
+        failure = m_realm->run_module(source, url.serialize());
+    } else {
+        js::Outcome const outcome = m_realm->run(source, url.serialize());
+        if (!outcome.ok && outcome.parse_failed)
+            failure = m_realm->interpreter().describe(outcome.value);
+    }
+    m_realm->internals().worker_starting = false;
+    if (failure && !m_over)
+        return fail("The worker script at '" + address + "' could not be run: " + *failure);
     look_for_the_end();
 }
 
@@ -356,6 +470,39 @@ void WorkerRuntime::deliver(std::shared_ptr<SerializedMessage const> const& mess
         return;
     }
     deliver_message(in, scope, received->value, "", js::Value::null(), received->transferred);
+}
+
+// A connection (HTML §10.2.6.4 step 12): a `connect` MessageEvent at the
+// scope whose data is the empty string and whose source and one port are the
+// port entangled with the SharedWorker's.
+void WorkerRuntime::connect(std::shared_ptr<SerializedMessage const> const& message)
+{
+    Realm::Internals& in = m_realm->internals();
+    Realm::Internals::HostEntry const host(in.agent);
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    js::Interpreter::Roots const roots(in.interpreter);
+    js::Object* const scope = in.window_proxy();
+    std::optional<Deserialized> const received = structured_deserialize(in, *message);
+    if (!received || received->transferred.empty())
+        return;
+    deliver_message(in, scope, in.string(""), "", received->transferred[0], received->transferred, std::nullopt, "connect");
+}
+
+void WorkerRuntime::deliver_all(std::deque<std::shared_ptr<SerializedMessage const>> const& messages,
+    std::deque<std::shared_ptr<SerializedMessage const>> const& connects)
+{
+    for (std::shared_ptr<SerializedMessage const> const& message : connects) {
+        if (m_over)
+            return;
+        connect(message);
+        look_for_the_end();
+    }
+    for (std::shared_ptr<SerializedMessage const> const& message : messages) {
+        if (m_over)
+            return;
+        deliver(message);
+        look_for_the_end();
+    }
 }
 
 void WorkerRuntime::look_for_the_end()
@@ -389,15 +536,14 @@ bool WorkerRuntime::turn()
     }
     if (!m_over) {
         std::deque<std::shared_ptr<SerializedMessage const>> messages;
+        std::deque<std::shared_ptr<SerializedMessage const>> connects;
         {
             std::lock_guard<std::mutex> const lock(m_link->mutex);
             messages.swap(m_link->to_worker);
+            connects.swap(m_link->connects);
         }
-        for (std::shared_ptr<SerializedMessage const> const& message : messages) {
-            if (m_over)
-                break;
-            deliver(message);
-            look_for_the_end();
+        if (!messages.empty() || !connects.empty()) {
+            deliver_all(messages, connects);
             ran = true;
         }
     }
@@ -415,9 +561,12 @@ void WorkerRuntime::live()
     start();
     while (!m_over) {
         std::deque<std::shared_ptr<SerializedMessage const>> messages;
+        std::deque<std::shared_ptr<SerializedMessage const>> connects;
         {
             std::unique_lock<std::mutex> lock(m_link->mutex);
-            auto const wanted = [this] { return m_link->terminated || m_link->poked || !m_link->to_worker.empty(); };
+            auto const wanted = [this] {
+                return m_link->terminated || m_link->poked || !m_link->to_worker.empty() || !m_link->connects.empty();
+            };
             if (!wanted()) {
                 std::optional<double> const due = m_realm->next_timer_due();
                 if (!due) {
@@ -433,13 +582,9 @@ void WorkerRuntime::live()
                 break;
             m_link->poked = false;
             messages.swap(m_link->to_worker);
+            connects.swap(m_link->connects);
         }
-        for (std::shared_ptr<SerializedMessage const> const& message : messages) {
-            if (m_over)
-                break;
-            deliver(message);
-            look_for_the_end();
-        }
+        deliver_all(messages, connects);
         if (!m_over) {
             m_realm->run_pending();
             look_for_the_end();
@@ -461,15 +606,34 @@ void worker_report_error(Realm::Internals& in, std::string const& message, std::
 
 // --- The handle: the document's side ---------------------------------------------------------
 
-// A Worker (HTML §10.2.6.3), an EventTarget; its worker's handle, until the
-// worker has ended or the document has terminated it.
-class WorkerObject final : public EventTargetObject {
+SharedWorkerEntry::~SharedWorkerEntry()
+{
+    link->end();
+}
+
+// A Worker (HTML §10.2.6.3) or a SharedWorker (§10.2.6.4), an EventTarget;
+// its worker's handle, until the worker has ended or the document has let it go.
+class WorkerObject : public EventTargetObject {
 public:
     explicit WorkerObject(js::Object* prototype)
         : EventTargetObject(prototype)
     {
     }
     WorkerHandle* handle = nullptr;
+};
+
+class SharedWorkerObject final : public WorkerObject {
+public:
+    explicit SharedWorkerObject(js::Object* prototype)
+        : WorkerObject(prototype)
+    {
+    }
+    js::Object* port = nullptr; // `port`: this side of the connection
+    void trace(js::Tracer& tracer) override
+    {
+        WorkerObject::trace(tracer);
+        tracer.visit(port);
+    }
 };
 
 struct WorkerHandle {
@@ -492,7 +656,8 @@ struct WorkerHandle {
     WorkerHandle& operator=(WorkerHandle const&) = delete;
 
     // terminate(), and the document unloading: the worker is told to end, and
-    // nothing it said or says is delivered any more.
+    // nothing it said or says is delivered any more. A shared worker is only
+    // let go of: it ends when no document holds it.
     void terminate()
     {
         terminated = true;
@@ -503,12 +668,24 @@ struct WorkerHandle {
     bool pump();
     void hear(WorkerLink::Word const& word);
 
+    // The worker's runtime when it runs on this thread, and the link its
+    // messages go in by.
+    WorkerRuntime* runtime_here() const
+    {
+        if (runtime)
+            return runtime.get();
+        return shared ? shared->runtime.get() : nullptr;
+    }
+    WorkerLink& worker_link() const { return shared ? *shared->link : *link; }
+
     Realm::Internals& owner; // the realm of the document that started it
     std::shared_ptr<WorkerLink> link;
     // The Worker, alive for as long as its worker may have something for it.
     js::Persistent object;
     // The worker itself, when it runs on this thread.
     std::unique_ptr<WorkerRuntime> runtime;
+    // The shared worker this SharedWorker is connected to.
+    std::shared_ptr<SharedWorkerEntry> shared;
     bool terminated = false;
     bool ended = false; // nothing more will come of it: the next sweep lets it go
 };
@@ -567,8 +744,8 @@ void WorkerHandle::hear(WorkerLink::Word const& word)
 bool WorkerHandle::pump()
 {
     bool ran = false;
-    if (runtime && !terminated)
-        ran = runtime->turn();
+    if (WorkerRuntime* const here = runtime_here(); here != nullptr && !terminated)
+        ran = here->turn();
     std::deque<WorkerLink::Word> words;
     {
         std::lock_guard<std::mutex> const lock(link->mutex);
@@ -614,12 +791,19 @@ bool due_now(WorkerHandle const& handle)
 {
     if (handle.ended)
         return true; // the sweep
-    std::lock_guard<std::mutex> const lock(handle.link->mutex);
-    if (!handle.link->to_owner.empty())
-        return true;
-    if (!handle.runtime || handle.terminated)
+    {
+        std::lock_guard<std::mutex> const lock(handle.link->mutex);
+        if (!handle.link->to_owner.empty())
+            return true;
+    }
+    WorkerRuntime const* const here = handle.runtime_here();
+    if (here == nullptr || handle.terminated)
         return false;
-    return !handle.runtime->started() || !handle.link->to_worker.empty();
+    if (!here->started())
+        return true;
+    WorkerLink& in = handle.worker_link();
+    std::lock_guard<std::mutex> const lock(in.mutex);
+    return !in.to_worker.empty() || !in.connects.empty();
 }
 
 }
@@ -630,9 +814,10 @@ std::optional<double> workers_next_due(Agent const& agent, double now)
     for (WorkerHandle const* const handle : agent.worker_handles) {
         if (due_now(*handle))
             return now;
-        if (!handle->runtime || handle->terminated)
+        WorkerRuntime const* const here = handle->runtime_here();
+        if (here == nullptr || handle->terminated)
             continue;
-        std::optional<double> const own = handle->runtime->next_due();
+        std::optional<double> const own = here->next_due();
         if (own && (!due || *own < *due))
             due = own;
     }
@@ -644,7 +829,8 @@ bool workers_pending(Agent const& agent)
     for (WorkerHandle const* const handle : agent.worker_handles) {
         if (due_now(*handle))
             return true;
-        if (handle->runtime && !handle->terminated && handle->runtime->has_pending())
+        WorkerRuntime const* const here = handle->runtime_here();
+        if (here != nullptr && !handle->terminated && here->has_pending())
             return true;
     }
     return false;
@@ -656,17 +842,196 @@ void terminate_workers(Realm::Internals& in)
         handle->terminate();
 }
 
-// --- Worker, for a window --------------------------------------------------------------------
+// --- Worker and SharedWorker, for a window and a worker --------------------------------------
 
 namespace {
 
 std::optional<WorkerObject*> this_worker(js::Interpreter& interp, js::Value const& this_value)
 {
     if (this_value.is_object()) {
-        if (auto* worker = dynamic_cast<WorkerObject*>(this_value.as_object()))
+        if (auto* worker = dynamic_cast<WorkerObject*>(this_value.as_object()); worker != nullptr && dynamic_cast<SharedWorkerObject*>(worker) == nullptr)
             return worker;
     }
     return interp.throw_type_error("Illegal invocation");
+}
+
+// What a Worker and a SharedWorker constructor share (HTML §10.2.6.3 and
+// §10.2.6.4): the options read, the URL parsed and judged, and the worker's
+// Init made from its owner, with the link it will speak through. A script
+// that cannot be had is not thrown here but said by the worker's error event.
+struct Prepared {
+    WorkerRuntime::Init init;
+    std::shared_ptr<WorkerLink> link;
+    WorkerThreads* threads = nullptr;
+    std::string address;
+};
+
+std::optional<Prepared> prepare_worker(js::Interpreter& interp, Args args, std::string_view interface, bool shared)
+{
+    Realm::Internals& internals = internals_of(interp);
+    std::string const failed_to = "Failed to construct '" + std::string(interface) + "': ";
+    if (args.empty()) {
+        interp.throw_type_error(failed_to + "1 argument required, but only 0 present.");
+        return std::nullopt;
+    }
+    std::optional<std::string> const text = internals.to_utf8(args[0]);
+    if (!text)
+        return std::nullopt;
+    // WorkerOptions: the type, classic or module, the credentials of a
+    // module's fetch, and the name; a SharedWorker's second argument may be
+    // the name alone.
+    std::string name;
+    bool module = false;
+    std::string credentials = "same-origin";
+    bool extended_lifetime = false;
+    js::Value const options = js::argument(args, 1);
+    // (DOMString or WorkerOptions): null and undefined are the dictionary's.
+    if (shared && !options.is_nullish() && !options.is_object()) {
+        std::optional<std::string> name_text = internals.to_utf8(options);
+        if (!name_text)
+            return std::nullopt;
+        name = std::move(*name_text);
+    } else if (options.is_object()) {
+        std::optional<js::Value> const type = interp.get(options, "type");
+        if (!type)
+            return std::nullopt;
+        if (!type->is_undefined()) {
+            std::optional<std::string> const type_text = internals.to_utf8(*type);
+            if (!type_text)
+                return std::nullopt;
+            if (*type_text != "classic" && *type_text != "module") {
+                interp.throw_type_error(failed_to + "The provided value '" + *type_text + "' is not a valid enum value of type WorkerType.");
+                return std::nullopt;
+            }
+            module = *type_text == "module";
+        }
+        std::optional<js::Value> const credentials_value = interp.get(options, "credentials");
+        if (!credentials_value)
+            return std::nullopt;
+        if (!credentials_value->is_undefined()) {
+            std::optional<std::string> credentials_text = internals.to_utf8(*credentials_value);
+            if (!credentials_text)
+                return std::nullopt;
+            if (*credentials_text != "omit" && *credentials_text != "same-origin" && *credentials_text != "include") {
+                interp.throw_type_error(failed_to + "The provided value '" + *credentials_text
+                    + "' is not a valid enum value of type RequestCredentials.");
+                return std::nullopt;
+            }
+            credentials = std::move(*credentials_text);
+        }
+        // SharedWorkerOptions' extendedLifetime: the worker may outlive its
+        // last document for a while; only compared here, as the options are.
+        if (shared) {
+            std::optional<js::Value> const extended = interp.get(options, "extendedLifetime");
+            if (!extended)
+                return std::nullopt;
+            extended_lifetime = interp.to_boolean(*extended);
+        }
+        std::optional<js::Value> const name_value = interp.get(options, "name");
+        if (!name_value)
+            return std::nullopt;
+        if (!name_value->is_undefined()) {
+            std::optional<std::string> name_text = internals.to_utf8(*name_value);
+            if (!name_text)
+                return std::nullopt;
+            name = std::move(*name_text);
+        }
+    } else if (!options.is_nullish()) {
+        interp.throw_type_error(failed_to + "The provided value is not of type 'WorkerOptions'.");
+        return std::nullopt;
+    }
+    std::optional<net::Url> const url = net::parse_url(*text, &internals.base_url());
+    if (!url) {
+        internals.throw_dom_exception("SyntaxError", failed_to + "'" + *text + "' is not a valid URL.");
+        return std::nullopt;
+    }
+
+    Prepared prepared;
+    WorkerRuntime::Init& init = prepared.init;
+    init.url = *url;
+    init.name = std::move(name);
+    init.module = module;
+    init.credentials = credentials;
+    init.extended_lifetime = extended_lifetime;
+    init.shared = shared;
+    init.origin = url->scheme == "data" ? *url : internals.origin_url;
+    std::string const address = url->serialize();
+    prepared.address = address;
+    if (url->scheme == "blob") {
+        // What the URL names is in this agent's store, or nowhere.
+        auto const entry = internals.agent.blob_urls.find(url->serialize(true));
+        if (entry != internals.agent.blob_urls.end())
+            init.source = std::string(entry->second.bytes.begin(), entry->second.bytes.end());
+        else
+            init.failure = "The worker script at '" + address + "' failed to load: the blob: URL names nothing.";
+    } else if (url->scheme == "data") {
+        std::optional<net::DataUrlPayload> const payload = net::parse_data_url(*url);
+        if (payload)
+            init.source = std::string(payload->bytes.begin(), payload->bytes.end());
+        else
+            init.failure = "The worker script at '" + address + "' failed to load: not a data: URL.";
+    } else {
+        // A worker's script is fetched in same-origin mode (HTML §10.2.4
+        // "fetch a classic worker script"): one of another origin, or of a
+        // scheme nothing fetches, is a network error, which the worker's
+        // error event says. A local page may name a local script.
+        std::string const own = internals.origin_url.serialize_origin();
+        bool const local = url->scheme == "file" && internals.origin_url.scheme == "file";
+        if (!local && (own == "null" || url->serialize_origin() != own))
+            init.failure = "The worker script at '" + address + "' was not loaded: it is not of the origin '" + own + "'.";
+    }
+
+    auto link = std::make_shared<WorkerLink>();
+    link->shared = shared;
+    // The owner's policy as it stands, the <meta> ones adopted: its
+    // worker-src judges the script here and now when there is nothing
+    // to fetch, and on the way when there is.
+    internals.adopt_meta_policies();
+    if (internals.hooks.policy != nullptr) {
+        if (init.source && !init.failure) {
+            net::RequestGuard const guard = internals.request_guard(net::ResourceKind::Worker);
+            if (guard.refusal) {
+                if (std::optional<std::string> const refused = guard.refusal(*url, false))
+                    init.failure = *refused;
+            }
+        }
+        init.owner_policy = *internals.hooks.policy;
+        init.owner_policy->set_reporter([link](std::string_view message) { link->console("error", message); });
+    }
+
+    WorkerThreads* const threads = internals.hooks.worker_fetch ? internals.hooks.worker_threads : nullptr;
+    prepared.threads = threads;
+    init.hooks.user_agent = internals.hooks.user_agent;
+    init.hooks.cross_origin_isolated = internals.hooks.cross_origin_isolated;
+    init.hooks.js_heap_limit = internals.hooks.js_heap_limit;
+    init.hooks.storage_partition = internals.hooks.storage_partition;
+    // The worker's indexedDB is its owner's origin's storage, which
+    // is safe on any thread.
+    if (std::shared_ptr<idb::Storage> storage = indexeddb_storage(internals))
+        init.hooks.indexed_db = [storage](std::string const&) { return storage; };
+    if (threads != nullptr) {
+        init.hooks.fetch_resource = internals.hooks.worker_fetch;
+        // Its own workers get threads of their own too.
+        init.hooks.worker_threads = threads;
+        init.hooks.worker_fetch = internals.hooks.worker_fetch;
+        init.hooks.now = [] { return coarse_clock_ms(); };
+        init.hooks.should_stop = [link] { return link->stop.load(std::memory_order_relaxed); };
+        // A port of this document's entangled with one of a worker's is
+        // sent its messages from that worker's thread, and a database the
+        // worker holds open hands this document's connections their tasks
+        // from there too. A worker's own loop is woken by its link.
+        if (!internals.agent.wake_loop)
+            internals.agent.set_wake_loop([threads] { threads->wake(); });
+        link->wake_owner = internals.agent.wake_loop;
+    } else {
+        init.hooks.fetch_resource = internals.hooks.fetch_resource;
+        init.hooks.now = internals.hooks.now;
+        init.hooks.should_stop = [link, inner = internals.hooks.should_stop] {
+            return link->stop.load(std::memory_order_relaxed) || (inner && inner());
+        };
+    }
+    prepared.link = std::move(link);
+    return prepared;
 }
 
 }
@@ -677,128 +1042,19 @@ void install_workers(Realm::Internals& in)
     js::Object* const worker = define_interface(in, "Worker", in.prototype("EventTarget"),
         [](js::Interpreter& interp, Args args, js::Object*) -> Native {
             Realm::Internals& internals = internals_of(interp);
-            if (args.empty())
-                return interp.throw_type_error("Failed to construct 'Worker': 1 argument required, but only 0 present.");
-            std::optional<std::string> const text = internals.to_utf8(args[0]);
-            if (!text)
+            std::optional<Prepared> prepared = prepare_worker(interp, args, "Worker", false);
+            if (!prepared)
                 return std::nullopt;
-            // WorkerOptions: the type, classic or module, and the name.
-            std::string name;
-            bool module = false;
-            js::Value const options = js::argument(args, 1);
-            if (options.is_object()) {
-                std::optional<js::Value> const type = interp.get(options, "type");
-                if (!type)
-                    return std::nullopt;
-                if (!type->is_undefined()) {
-                    std::optional<std::string> const type_text = internals.to_utf8(*type);
-                    if (!type_text)
-                        return std::nullopt;
-                    if (*type_text != "classic" && *type_text != "module")
-                        return interp.throw_type_error("Failed to construct 'Worker': The provided value '" + *type_text
-                            + "' is not a valid enum value of type WorkerType.");
-                    module = *type_text == "module";
-                }
-                std::optional<js::Value> const name_value = interp.get(options, "name");
-                if (!name_value)
-                    return std::nullopt;
-                if (!name_value->is_undefined()) {
-                    std::optional<std::string> name_text = internals.to_utf8(*name_value);
-                    if (!name_text)
-                        return std::nullopt;
-                    name = std::move(*name_text);
-                }
-            } else if (!options.is_nullish()) {
-                return interp.throw_type_error("Failed to construct 'Worker': The provided value is not of type 'WorkerOptions'.");
-            }
-            std::optional<net::Url> const url = net::parse_url(*text, &internals.base_url());
-            if (!url)
-                return internals.throw_dom_exception("SyntaxError", "Failed to construct 'Worker': '" + *text + "' is not a valid URL.");
-
-            WorkerRuntime::Init init;
-            init.url = *url;
-            init.name = std::move(name);
-            init.origin = url->scheme == "data" ? *url : internals.origin_url;
-            std::string const address = url->serialize();
-            if (url->scheme == "blob") {
-                // What the URL names is in this agent's store, or nowhere.
-                auto const entry = internals.agent.blob_urls.find(url->serialize(true));
-                if (entry != internals.agent.blob_urls.end())
-                    init.source = std::string(entry->second.bytes.begin(), entry->second.bytes.end());
-                else
-                    init.failure = "The worker script at '" + address + "' failed to load: the blob: URL names nothing.";
-            } else if (url->scheme == "data") {
-                std::optional<net::DataUrlPayload> const payload = net::parse_data_url(*url);
-                if (payload)
-                    init.source = std::string(payload->bytes.begin(), payload->bytes.end());
-                else
-                    init.failure = "The worker script at '" + address + "' failed to load: not a data: URL.";
-            } else {
-                // A worker's script comes from its owner's origin (HTML
-                // §10.2.6.3); a local page may name a local script.
-                std::string const own = internals.origin_url.serialize_origin();
-                bool const local = url->scheme == "file" && internals.origin_url.scheme == "file";
-                if (!local && (own == "null" || url->serialize_origin() != own))
-                    return internals.throw_dom_exception("SecurityError",
-                        "Failed to construct 'Worker': Script at '" + address + "' cannot be accessed from origin '" + own + "'.");
-            }
-            if (module && !init.failure)
-                init.failure = "The worker at '" + address + "' was not started: module workers are not written yet.";
-
-            auto link = std::make_shared<WorkerLink>();
-            // The owner's policy as it stands, the <meta> ones adopted: its
-            // worker-src judges the script here and now when there is nothing
-            // to fetch, and on the way when there is.
-            internals.adopt_meta_policies();
-            if (internals.hooks.policy != nullptr) {
-                if (init.source && !init.failure) {
-                    net::RequestGuard const guard = internals.request_guard(net::ResourceKind::Worker);
-                    if (guard.refusal) {
-                        if (std::optional<std::string> const refused = guard.refusal(*url, false))
-                            init.failure = *refused;
-                    }
-                }
-                init.owner_policy = *internals.hooks.policy;
-                init.owner_policy->set_reporter([link](std::string_view message) { link->console("error", message); });
-            }
-
-            WorkerThreads* const threads = internals.hooks.worker_fetch ? internals.hooks.worker_threads : nullptr;
-            init.hooks.user_agent = internals.hooks.user_agent;
-            init.hooks.cross_origin_isolated = internals.hooks.cross_origin_isolated;
-            init.hooks.js_heap_limit = internals.hooks.js_heap_limit;
-            // The worker's indexedDB is its owner's origin's storage, which
-            // is safe on any thread.
-            if (std::shared_ptr<idb::Storage> storage = indexeddb_storage(internals))
-                init.hooks.indexed_db = [storage](std::string const&) { return storage; };
-            if (threads != nullptr) {
-                init.hooks.fetch_resource = internals.hooks.worker_fetch;
-                init.hooks.now = [] { return coarse_clock_ms(); };
-                init.hooks.should_stop = [link] { return link->stop.load(std::memory_order_relaxed); };
-                link->wake_owner = [threads] { threads->wake(); };
-                // A port of this document's entangled with one of a worker's
-                // is sent its messages from that worker's thread, and a
-                // database the worker holds open hands this document's
-                // connections their tasks from there too.
-                if (!internals.agent.wake_loop)
-                    internals.agent.set_wake_loop([threads] { threads->wake(); });
-            } else {
-                init.hooks.fetch_resource = internals.hooks.fetch_resource;
-                init.hooks.now = internals.hooks.now;
-                init.hooks.should_stop = [link, inner = internals.hooks.should_stop] {
-                    return link->stop.load(std::memory_order_relaxed) || (inner && inner());
-                };
-            }
-
             auto* const object = interp.heap().allocate<WorkerObject>(internals.prototype("Worker"));
-            WorkerHandlePtr handle(new WorkerHandle(internals, link, *object));
-            internals.trace("worker started: " + address);
-            if (threads != nullptr) {
-                threads->start(link, [link, init = std::move(init)]() mutable {
+            WorkerHandlePtr handle(new WorkerHandle(internals, prepared->link, *object));
+            internals.trace("worker started: " + prepared->address);
+            if (prepared->threads != nullptr) {
+                prepared->threads->start(prepared->link, [link = prepared->link, init = std::move(prepared->init)]() mutable {
                     WorkerRuntime runtime(link, std::move(init));
                     runtime.live();
                 });
             } else {
-                handle->runtime = std::make_unique<WorkerRuntime>(link, std::move(init));
+                handle->runtime = std::make_unique<WorkerRuntime>(prepared->link, std::move(prepared->init));
             }
             internals.workers.push_back(std::move(handle));
             return js::Value::object(object);
@@ -844,6 +1100,105 @@ void install_workers(Realm::Internals& in)
     });
     static constexpr std::string_view worker_events[] = { "message", "messageerror", "error" };
     define_event_handlers(in, *worker, worker_events);
+
+    // SharedWorker (HTML §10.2.6.4), a window's alone: the worker of this
+    // storage partition, origin, URL and name if one runs, else a new one;
+    // either way a new connection, a port pair whose other end the worker's
+    // `connect` event carries.
+    if (in.worker != nullptr)
+        return;
+    js::Object* const shared_worker = define_interface(in, "SharedWorker", in.prototype("EventTarget"),
+        [](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            std::optional<Prepared> prepared = prepare_worker(interp, args, "SharedWorker", true);
+            if (!prepared)
+                return std::nullopt;
+            js::Interpreter::Roots const roots(interp);
+            // The connection: this side's port, and the other's as a message
+            // another agent may hold.
+            auto* const near_port = interp.heap().allocate<MessagePortObject>(internals.prototype("MessagePort"), *internals.realm_record);
+            interp.root(js::Value::object(near_port));
+            auto* const far_port = interp.heap().allocate<MessagePortObject>(internals.prototype("MessagePort"), *internals.realm_record);
+            interp.root(js::Value::object(far_port));
+            near_port->entangled = far_port;
+            far_port->entangled = near_port;
+            js::Value const transfer[1] = { js::Value::object(far_port) };
+            std::shared_ptr<SerializedMessage const> const connection
+                = structured_serialize_for_another_agent(internals, js::Value::undefined(), transfer);
+            if (!connection)
+                return std::nullopt;
+
+            std::string const key = internals.hooks.storage_partition + "\n" + internals.origin_url.serialize_origin() + "\n"
+                + prepared->init.url.serialize() + "\n" + prepared->init.name;
+            WorkerThreads* const threads = prepared->threads;
+            std::shared_ptr<SharedWorkerEntry> entry = threads != nullptr ? threads->shared(key) : nullptr;
+            if (threads == nullptr) {
+                auto const found = internals.agent.shared_workers.find(key);
+                if (found != internals.agent.shared_workers.end())
+                    entry = found->second.lock();
+            }
+            if (entry && shared_worker_over(*entry))
+                entry = nullptr;
+            bool const module = prepared->init.module;
+            std::string const credentials = prepared->init.credentials;
+            bool const extended_lifetime = prepared->init.extended_lifetime;
+            if (!entry) {
+                auto made = std::make_shared<SharedWorkerEntry>();
+                made->link = prepared->link;
+                made->module = module;
+                made->credentials = credentials;
+                made->extended_lifetime = extended_lifetime;
+                if (threads != nullptr) {
+                    entry = threads->adopt_shared(key, made);
+                    if (entry == made) {
+                        internals.trace("shared worker started: " + prepared->address);
+                        threads->start(made->link, [link = made->link, init = std::move(prepared->init)]() mutable {
+                            WorkerRuntime runtime(link, std::move(init));
+                            runtime.live();
+                        });
+                    }
+                } else {
+                    made->runtime = std::make_unique<WorkerRuntime>(made->link, std::move(prepared->init));
+                    std::erase_if(internals.agent.shared_workers, [](auto const& kept) { return kept.second.expired(); });
+                    internals.agent.shared_workers[key] = made;
+                    entry = std::move(made);
+                }
+            }
+
+            // This SharedWorker's own link: what the worker says reaches it.
+            auto mine = std::make_shared<WorkerLink>();
+            mine->wake_owner = threads != nullptr ? internals.agent.wake_loop : nullptr;
+            auto* const object = interp.heap().allocate<SharedWorkerObject>(internals.prototype("SharedWorker"));
+            object->port = near_port;
+            WorkerHandlePtr handle(new WorkerHandle(internals, mine, *object));
+            handle->shared = entry;
+            if (entry->module != module || entry->credentials != credentials || entry->extended_lifetime != extended_lifetime) {
+                // The running worker was started with another type or other
+                // credentials: an error event, and no connection (§10.2.6.4
+                // step 11.3).
+                mine->say(WorkerLink::Word { WorkerLink::Word::Kind::Failed, nullptr,
+                    "The shared worker at '" + prepared->address + "' is running as a " + (entry->module ? "module" : "classic")
+                        + " worker with credentials '" + entry->credentials + "', not as this one asks.", {} });
+            } else {
+                {
+                    std::lock_guard<std::mutex> const lock(entry->link->mutex);
+                    entry->link->owners.push_back(mine);
+                    entry->link->connects.push_back(connection);
+                }
+                entry->link->for_worker.notify_all();
+            }
+            internals.workers.push_back(std::move(handle));
+            return js::Value::object(object);
+        },
+        1);
+    define_getter(in, *shared_worker, "port", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        auto* const object = this_value.is_object() ? dynamic_cast<SharedWorkerObject*>(this_value.as_object()) : nullptr;
+        if (object == nullptr)
+            return interp.throw_type_error("Illegal invocation");
+        return js::Value::object(object->port);
+    });
+    static constexpr std::string_view shared_worker_events[] = { "error" };
+    define_event_handlers(in, *shared_worker, shared_worker_events);
 }
 
 // --- The worker's scope ----------------------------------------------------------------------
@@ -871,7 +1226,7 @@ constexpr std::string_view shared_names[] = {
     "ByteLengthQueuingStrategy", "CountQueuingStrategy", "TextEncoderStream", "TextDecoderStream",
     "WebSocket", "CloseEvent", "BroadcastChannel", "FileReader", "Crypto", "SubtleCrypto", "CryptoKey",
     "PerformanceEntry", "PerformanceMark", "PerformanceMeasure", "PerformanceObserver", "PerformanceObserverEntryList",
-    "PerformanceResourceTiming",
+    "PerformanceResourceTiming", "Worker",
 };
 
 // An accessor of one prototype given to another with its getter alone: what
@@ -925,20 +1280,28 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
     }
 
     // The scope's prototype chain (WebIDL §3.7.4): the scope,
-    // DedicatedWorkerGlobalScope.prototype, WorkerGlobalScope.prototype,
-    // EventTarget.prototype. A [Global] interface's members are the global
-    // object's own.
+    // DedicatedWorkerGlobalScope.prototype or SharedWorkerGlobalScope's,
+    // WorkerGlobalScope.prototype, EventTarget.prototype. A [Global]
+    // interface's members are the global object's own.
+    bool const shared = in.worker != nullptr && in.worker->shared();
     js::Object* const scope_proto = define_interface(in, "WorkerGlobalScope", in.prototype("EventTarget"));
-    js::Object* const dedicated_proto = define_interface(in, "DedicatedWorkerGlobalScope", scope_proto);
-    global->set_prototype(dedicated_proto);
+    js::Object* const own_proto = define_interface(in, shared ? "SharedWorkerGlobalScope" : "DedicatedWorkerGlobalScope", scope_proto);
+    global->set_prototype(own_proto);
 
     define_getter(in, *global, "self", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         return js::Value::object(interp.global_this());
     });
-    define_getter(in, *global, "name", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        return internals.string(internals.worker_name);
-    });
+    // [Replaceable]: an assignment puts a data property in its place.
+    define_getter(
+        in, *global, "name",
+        [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            return internals.string(internals.worker_name);
+        },
+        [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            interp.global()->put(interp.key("name"), js::argument(args, 0), js::default_attributes);
+            return js::Value::undefined();
+        });
 
     // WorkerLocation (HTML §10.3.3): the script's URL, part by part.
     js::Object* const location_proto = define_interface(in, "WorkerLocation", nullptr);
@@ -969,8 +1332,20 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
         return internals_of(interp).window_values["navigator"];
     });
 
+    // A shared worker speaks only through the ports of its connections, and
+    // hears of each new one by its `connect` event.
+    if (shared) {
+        define_operation(interpreter, *global, "close", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            if (internals.worker != nullptr)
+                internals.worker->close();
+            return js::Value::undefined();
+        });
+    }
+
     // postMessage(message, transfer) and (message, options): to the Worker
     // in the document that started this worker.
+    if (!shared)
     define_operation(interpreter, *global, "postMessage", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
         Realm::Internals& internals = internals_of(interp);
         js::Interpreter::Roots const roots(interp);
@@ -985,12 +1360,14 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
             internals.worker->post(message);
         return js::Value::undefined();
     });
-    define_operation(interpreter, *global, "close", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
-        Realm::Internals& internals = internals_of(interp);
-        if (internals.worker != nullptr)
-            internals.worker->close();
-        return js::Value::undefined();
-    });
+    if (!shared) {
+        define_operation(interpreter, *global, "close", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            if (internals.worker != nullptr)
+                internals.worker->close();
+            return js::Value::undefined();
+        });
+    }
 
     // importScripts(...urls) (HTML §10.3.1): every URL parsed before any is
     // fetched; then each fetched, judged and run in turn, here and now. One
@@ -998,6 +1375,9 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
     // on to the caller.
     define_operation(interpreter, *global, "importScripts", 0, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
         Realm::Internals& internals = internals_of(interp);
+        // A module worker imports; importScripts is a TypeError there (HTML §10.3.1).
+        if (internals.worker != nullptr && internals.worker->module())
+            return interp.throw_type_error("Failed to execute 'importScripts' on 'WorkerGlobalScope': Module scripts don't support importScripts().");
         std::vector<net::Url> urls;
         for (js::Value const& argument : args) {
             std::optional<std::string> const text = internals.to_utf8(argument);
@@ -1058,7 +1438,12 @@ void install_worker_scope(Realm::Internals& in, std::vector<js::PropertyKey> con
 
     static constexpr std::string_view scope_events[] = { "message", "messageerror", "error", "rejectionhandled",
         "unhandledrejection", "languagechange", "offline", "online" };
-    define_event_handlers(in, *global, scope_events);
+    static constexpr std::string_view shared_scope_events[] = { "connect", "error", "rejectionhandled",
+        "unhandledrejection", "languagechange", "offline", "online" };
+    if (shared)
+        define_event_handlers(in, *global, shared_scope_events);
+    else
+        define_event_handlers(in, *global, scope_events);
 }
 
 }

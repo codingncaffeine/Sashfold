@@ -1,7 +1,8 @@
 #pragma once
 
-// Dedicated workers (HTML §10.2): a script a document starts with
-// `new Worker(url)`, run in a realm of its own — its own engine, its own
+// Workers (HTML §10.2): a script a document starts with `new Worker(url)`,
+// or shares with the other documents of its origin through
+// `new SharedWorker(url, name)`, run in a realm of its own — its own engine, its own
 // heap, its own event loop — that shares nothing with the document but the
 // messages the two post each other, each serialized where it is posted and
 // made again where it arrives.
@@ -16,10 +17,12 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <string>
 
 namespace sashfold::bindings {
 
 struct WorkerLink;
+struct SharedWorkerEntry;
 
 // The threads a host's workers run on. It outlives every page that names it
 // and everything a worker's fetch hook touches ends after it: its destructor
@@ -44,6 +47,12 @@ public:
     // `link` is of; and wakes the host.
     void start(std::shared_ptr<WorkerLink> link, std::function<void()> body);
     void wake() const;
+    // The shared workers of every page of this host, by their key (storage
+    // partition, origin, URL, name): the one running, or null. adopt_shared
+    // keeps `made` under the key unless another page's got there first, and
+    // answers whichever is kept.
+    std::shared_ptr<SharedWorkerEntry> shared(std::string const& key) const;
+    std::shared_ptr<SharedWorkerEntry> adopt_shared(std::string const& key, std::shared_ptr<SharedWorkerEntry> made);
 
 private:
     struct Impl;

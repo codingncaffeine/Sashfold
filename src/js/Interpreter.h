@@ -252,6 +252,7 @@ struct IteratorRecord {
 struct Outcome {
     bool ok = true;
     Value value; // the completion value, or the thrown value
+    bool parse_failed = false; // the thrown value is the SyntaxError of a script that did not parse
 };
 
 enum class PreferredType : std::uint8_t { Default, Number, String };

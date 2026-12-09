@@ -6015,6 +6015,7 @@ struct Browser::Impl {
         // A worker of the page's, on a thread of its own: the loader alone,
         // which is safe there and outlives the threads — nothing of the tab.
         hooks.worker_threads = worker_threads;
+        hooks.storage_partition = container;
         hooks.worker_fetch = [loader = &loader, page_url, container](net::Url const& target, net::ResourceRequest const& request,
                                  net::RequestGuard const& guard) {
             return loader->load_resource(target, page_url, referrer_for(&page_url, target), request, guard, container);

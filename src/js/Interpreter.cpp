@@ -2665,6 +2665,7 @@ Outcome Interpreter::run_script(std::u16string_view source, std::string name, bo
         Outcome outcome;
         outcome.ok = false;
         outcome.value = take_exception();
+        outcome.parse_failed = true;
         return outcome;
     }
     program->internal = internal;

@@ -1793,6 +1793,76 @@ void Realm::Internals::execute_module(dom::Element& script, js::ModuleRecord& re
         realm.dispatch_event(&script, "load");
 }
 
+// The module map and import.meta of a window's or a worker's realm: its keys
+// are URLs, and the realm resolves and fetches modules for the engine (§8.1.7).
+void Realm::Internals::install_module_support()
+{
+    if (module_hooks_installed)
+        return;
+    module_hooks_installed = true;
+    install_module_hooks();
+    // HostGetImportMetaProperties: a module's `import.meta.url` is its own
+    // URL, which is the key the module map named it by, except for an
+    // inline module, whose URL is the document's.
+    interpreter.set_module_meta_hook([](js::Interpreter& realm_interpreter, js::ModuleRecord& record, js::Object& meta) {
+        Internals const& internals = internals_of(realm_interpreter);
+        auto const inline_base = internals.inline_module_bases.find(record.key());
+        std::string const url_text = inline_base != internals.inline_module_bases.end() ? inline_base->second.serialize() : record.key();
+        meta.put(realm_interpreter.key("url"), js::Value::string(realm_interpreter.string(url_text)), js::default_attributes);
+        // import.meta.resolve(specifier) (§8.1.6.9): the URL an import of
+        // it from this module would be for, the import map consulted.
+        js::Heap::NoCollect const guard(realm_interpreter.heap());
+        std::string const key = record.key();
+        js::NativeFunction* const resolve = realm_interpreter.new_native("resolve", 1,
+            [key](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+                Internals& asking = internals_of(interp);
+                std::optional<std::string> const specifier = asking.to_utf8(js::argument(args, 0));
+                if (!specifier)
+                    return std::nullopt;
+                std::string error;
+                std::optional<net::Url> const resolved = resolve_module_specifier(asking.import_map, *specifier, asking.module_base_of(key), error);
+                if (!resolved)
+                    return interp.throw_type_error(error);
+                return asking.string(resolved->serialize());
+            });
+        meta.put(realm_interpreter.key("resolve"), js::Value::object(resolve), js::default_attributes);
+    });
+}
+
+std::optional<std::string> Realm::Internals::run_top_level_module(std::string_view source, std::string const& name)
+{
+    install_module_support();
+    ++stats.scripts_run;
+    ++stats.modules_run;
+    Entry const entry(*this);
+    std::string text(source);
+    if (text.starts_with("\xEF\xBB\xBF"))
+        text.erase(0, 3);
+    // The graph fetched, parsed and linked: a failure anywhere in it is the
+    // script's failure to be had, which the caller reports.
+    js::ModuleRecord* record = interpreter.find_module(name);
+    if (record == nullptr)
+        record = interpreter.parse_module(js::utf16_from_utf8(text), name);
+    bool ok = record != nullptr && interpreter.load_module(*record);
+    if (ok && record->status() == js::ModuleRecord::Status::Unlinked)
+        ok = interpreter.link_module(*record);
+    if (!ok) {
+        ++stats.scripts_failed;
+        if (interpreter.terminated())
+            return std::string("stopped");
+        return interpreter.describe(interpreter.take_exception());
+    }
+    // Evaluated: what it throws is its uncaught error, reported here.
+    if (std::optional<js::Value> const promise = interpreter.evaluate_module(*record)) {
+        watch_module_evaluation(*promise, name);
+    } else {
+        if (!interpreter.terminated())
+            report_uncaught(interpreter.take_exception(), name);
+        ++stats.scripts_failed;
+    }
+    return std::nullopt;
+}
+
 void Realm::Internals::watch_module_evaluation(js::Value const& promise, std::string const& name)
 {
     js::Interpreter::Roots const roots(interpreter);
@@ -2196,7 +2266,9 @@ void install_interfaces(Realm::Internals& in)
     for (std::size_t i = 0; i < group_count; ++i) {
         if (in.worker != nullptr && i == groups_of_a_worker) {
             // A worker's scope is its own global object: no WindowProxy stands in
-            // front of it, and no other origin ever reaches it.
+            // front of it, and no other origin ever reaches it. It may start
+            // workers of its own (a dedicated Worker; SharedWorker is a window's).
+            step("workers", [&] { install_workers(in); });
             install_worker_scope(in, language_globals);
             install_indexeddb(in);
             return;
@@ -2319,33 +2391,7 @@ Realm::Realm(dom::Document& document, net::Url url, HostHooks hooks)
     install_eval_hook(in);
     // The module map is the document's: its keys are URLs, and the realm
     // resolves and fetches modules for the engine (§8.1.7).
-    in.install_module_hooks();
-    // HostGetImportMetaProperties: a module's `import.meta.url` is its own
-    // URL, which is the key the module map named it by, except for an
-    // inline module, whose URL is the document's.
-    interpreter.set_module_meta_hook([](js::Interpreter& realm_interpreter, js::ModuleRecord& record, js::Object& meta) {
-        Internals const& internals = internals_of(realm_interpreter);
-        auto const inline_base = internals.inline_module_bases.find(record.key());
-        std::string const url_text = inline_base != internals.inline_module_bases.end() ? inline_base->second.serialize() : record.key();
-        meta.put(realm_interpreter.key("url"), js::Value::string(realm_interpreter.string(url_text)), js::default_attributes);
-        // import.meta.resolve(specifier) (§8.1.6.9): the URL an import of
-        // it from this module would be for, the import map consulted.
-        js::Heap::NoCollect const guard(realm_interpreter.heap());
-        std::string const key = record.key();
-        js::NativeFunction* const resolve = realm_interpreter.new_native("resolve", 1,
-            [key](js::Interpreter& interp, js::Value const&, Args args) -> Native {
-                Internals& asking = internals_of(interp);
-                std::optional<std::string> const specifier = asking.to_utf8(js::argument(args, 0));
-                if (!specifier)
-                    return std::nullopt;
-                std::string error;
-                std::optional<net::Url> const resolved = resolve_module_specifier(asking.import_map, *specifier, asking.module_base_of(key), error);
-                if (!resolved)
-                    return interp.throw_type_error(error);
-                return asking.string(resolved->serialize());
-            });
-        meta.put(realm_interpreter.key("resolve"), js::Value::object(resolve), js::default_attributes);
-    });
+    in.install_module_support();
     if (in.hooks.should_stop)
         interpreter.set_interrupt([this] { return m_internals->hooks.should_stop(); });
     interpreter.heap().set_limit(in.hooks.js_heap_limit);
@@ -2417,6 +2463,8 @@ Realm::Realm(WorkerScope scope, dom::Document& document, net::Url url, HostHooks
     interpreter.on_webassembly_namespace = [&interpreter](js::Object& webassembly) { install_wasm_streaming(interpreter, webassembly); };
     install_rejection_tracker(in);
     install_eval_hook(in);
+    // A module worker's graph, and import() in any worker.
+    in.install_module_support();
     if (in.hooks.should_stop)
         interpreter.set_interrupt([this] { return m_internals->hooks.should_stop(); });
     // A worker's heap is its own, under a ceiling of the same height as its page's.
@@ -2753,6 +2801,9 @@ js::Outcome Realm::run(std::string_view utf8_source, std::string name)
     if (!outcome.ok) {
         if (in.interpreter.out_of_memory()) {
             // Said once for the page, where the entry ends.
+        } else if (outcome.parse_failed && in.worker != nullptr && in.worker_starting) {
+            // A worker's own script that does not parse: its owner hears of
+            // it as a failure to start (WorkerRuntime::start), not an ErrorEvent.
         } else if (in.interpreter.terminated()) {
             in.console("error", "script stopped: " + name);
         } else {
@@ -2760,6 +2811,13 @@ js::Outcome Realm::run(std::string_view utf8_source, std::string name)
         }
     }
     return outcome;
+}
+
+std::optional<std::string> Realm::run_module(std::string_view utf8_source, std::string const& name)
+{
+    Internals& in = *m_internals;
+    Internals::HostEntry const host(in.agent);
+    return in.run_top_level_module(utf8_source, name);
 }
 
 namespace {
@@ -3149,6 +3207,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     frame_hooks.user_agent = hooks.user_agent;
     // A worker a frame's document starts runs where the page's would.
     frame_hooks.worker_threads = hooks.worker_threads;
+    frame_hooks.storage_partition = hooks.storage_partition;
     frame_hooks.worker_fetch = hooks.worker_fetch;
     // The frame's own geometry, and its viewport: its container's box.
     std::shared_ptr<FrameGeometry> const geometry = frame_geometry(*this, iframe, *opened.document, answer.url, frame_hooks);
