@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (15366 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT CSS reference tests passing (15373 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -5287,6 +5287,7 @@ css/CSS2/visuren/emptyspan-1.html
 css/CSS2/visuren/emptyspan-2.html
 css/CSS2/visuren/emptyspan-3.html
 css/CSS2/visuren/emptyspan-4.html
+css/CSS2/visuren/fixed-pos-stacking-001.xht
 css/CSS2/visuren/inherit-static-offset-001.xht
 css/CSS2/visuren/inherit-static-offset-002.xht
 css/CSS2/visuren/inherit-static-offset-003.xht
@@ -7016,6 +7017,8 @@ css/css-contain/content-visibility/content-visibility-012.html
 css/css-contain/content-visibility/content-visibility-013.html
 css/css-contain/content-visibility/content-visibility-014.html
 css/css-contain/content-visibility/content-visibility-019.sub.https.html
+css/css-contain/content-visibility/content-visibility-021.html
+css/css-contain/content-visibility/content-visibility-022.html
 css/css-contain/content-visibility/content-visibility-023.html
 css/css-contain/content-visibility/content-visibility-024.html
 css/css-contain/content-visibility/content-visibility-025.html
@@ -7070,6 +7073,7 @@ css/css-contain/content-visibility/content-visibility-auto-nested-scroll.html
 css/css-contain/content-visibility/content-visibility-auto-nested.html
 css/css-contain/content-visibility/content-visibility-auto-svg-image.html
 css/css-contain/content-visibility/content-visibility-auto-svg-text.html
+css/css-contain/content-visibility/content-visibility-canvas.html
 css/css-contain/content-visibility/content-visibility-fieldset-size.html
 css/css-contain/content-visibility/content-visibility-hidden-and-float-inside-skipped-subtree.html
 css/css-contain/content-visibility/content-visibility-hidden-and-innertext.html
@@ -7077,6 +7081,7 @@ css/css-contain/content-visibility/content-visibility-hidden-with-column-spanner
 css/css-contain/content-visibility/content-visibility-intrinsic-size-001.html
 css/css-contain/content-visibility/content-visibility-on-display-contents.html
 css/css-contain/content-visibility/content-visibility-on-g.html
+css/css-contain/content-visibility/content-visibility-on-root-svg.html
 css/css-contain/content-visibility/content-visibility-on-ruby.html
 css/css-contain/content-visibility/content-visibility-paint-containment-001.html
 css/css-contain/content-visibility/content-visibility-paint-containment-002.html
@@ -9886,6 +9891,7 @@ css/css-multicol/multicol-columns-invalid-001.xht
 css/css-multicol/multicol-columns-invalid-002.xht
 css/css-multicol/multicol-columns-toolong-001.xht
 css/css-multicol/multicol-contained-absolute.html
+css/css-multicol/multicol-containing-001.xht
 css/css-multicol/multicol-containing-002.xht
 css/css-multicol/multicol-containing-003.html
 css/css-multicol/multicol-count-001.xht
@@ -12051,6 +12057,7 @@ css/css-text/white-space/pre-wrap-012.html
 css/css-text/white-space/pre-wrap-013.html
 css/css-text/white-space/pre-wrap-015.html
 css/css-text/white-space/pre-wrap-016.html
+css/css-text/white-space/pre-wrap-017.html
 css/css-text/white-space/pre-wrap-018.html
 css/css-text/white-space/pre-wrap-051.html
 css/css-text/white-space/pre-wrap-052.html
