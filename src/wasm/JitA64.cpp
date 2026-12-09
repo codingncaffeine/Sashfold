@@ -23,6 +23,7 @@
 #    include "wasm/Module.h"
 #    include "wasm/Opcodes.h"
 
+#    include <algorithm>
 #    include <array>
 #    include <bit>
 #    include <cstdio>

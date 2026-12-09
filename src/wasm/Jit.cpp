@@ -20,6 +20,7 @@
 #include "wasm/Opcodes.h"
 #include "wasm/Runtime.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdio>
