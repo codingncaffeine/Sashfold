@@ -2304,9 +2304,18 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         }
 
         // --- Atomics (threads): sequentially consistent on any memory ---
-        case Op::AtomicFence:
+        case Op::AtomicFence: {
+#if defined(__SANITIZE_THREAD__)
+            // ThreadSanitizer models no standalone fences (GCC refuses
+            // them): a sequentially consistent read-modify-write orders
+            // the same way and is one it sees.
+            static std::atomic<int> fence_word { 0 };
+            fence_word.fetch_add(0, std::memory_order_seq_cst);
+#else
             std::atomic_thread_fence(std::memory_order_seq_cst);
+#endif
             break;
+        }
         case Op::MemoryAtomicNotify: {
             MEMARG();
             std::uint8_t* p = effective(mem, sp[-2], offset, 4);

@@ -1813,8 +1813,13 @@ Value make_webassembly(Object&, PropertyKey const&, RealmRecord& realm)
 
 void install_webassembly(Interpreter& in)
 {
-    wasm::memory_grew_hook = memory_grew;
-    ArrayBufferObject::external_resize_hook = resize_memory_buffer;
+    // Process-wide, set once: interpreters are made on many threads.
+    static bool const hooked = [] {
+        wasm::memory_grew_hook = memory_grew;
+        ArrayBufferObject::external_resize_hook = resize_memory_buffer;
+        return true;
+    }();
+    (void)hooked;
     in.global()->put_lazy_value(in.key("WebAssembly"), make_webassembly, *in.current_realm(), builtin_attributes);
 }
 
