@@ -29,6 +29,8 @@
 
 namespace sashfold::bindings {
 
+struct FetchOutcome; // Fetching.h
+
 using Args = std::span<js::Value const>;
 using Native = std::optional<js::Value>;
 
@@ -1641,6 +1643,12 @@ struct Realm::Internals {
     void give_document_states();
     // Lives as long as this; what the document holds of it watches it.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    // fetch() and XMLHttpRequest requests whose network part runs on a
+    // loader's thread (perform_fetch_later): what to do with each answer,
+    // kept here on the page's thread by number, as it holds the page's
+    // objects; the loader's thread carries only the number and the bytes.
+    std::unordered_map<std::uint64_t, std::function<void(FetchOutcome)>> fetches_in_flight;
+    std::uint64_t next_fetch_in_flight = 1;
 
     double now() const;
     void console(std::string_view level, std::string_view message) const;

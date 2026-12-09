@@ -126,6 +126,10 @@ public:
     // How many requests, inline blocks, compilations and submissions an
     // enforced policy refused.
     std::size_t refusals() const { return m_refusals; }
+    // What a copy of this policy judged on another thread (a fetch's
+    // redirects, followed on a loader's thread) said and refused, told here
+    // as if this one had: each message reported once, the refusals counted.
+    void adopt_reports(std::vector<std::string> const& messages, std::size_t refusals);
 
     // The guard for a request of `kind`, made for an element carrying
     // `nonce` (empty for none) that the parser inserted or a script did

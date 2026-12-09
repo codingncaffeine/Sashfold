@@ -10,6 +10,7 @@
 #include "net/Url.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,6 +57,13 @@ struct FetchOutcome {
 // same-origin check, the preflight when one is due, the request itself,
 // the CORS check on the answer. Runs no script.
 FetchOutcome perform_fetch(Realm::Internals&, PageRequest const&);
+// The same, with the network part on a thread of the host's loader, as an
+// engine's network never holds up the page: `done` is called on the page's
+// thread, in a task of its own, once the answer is in (or at once when
+// there is nothing to wait for). Where nothing can wake the page's loop
+// for it (a headless run, a test), the fetch is made here and now, as
+// perform_fetch makes it, so those runs stay deterministic.
+void perform_fetch_later(Realm::Internals&, PageRequest const&, std::function<void(FetchOutcome)> done);
 // The MIME essence of a Content-Type value: the type/subtype, lowercased.
 std::string mime_essence(std::string_view value);
 

@@ -132,6 +132,76 @@ void union_runs(layout::Fragment const& fragment, dom::Element const& element, L
     }
 }
 
+// An element's flat-tree ancestors, nearest first: the boxes that may hold
+// its own. A box of any other element holds none of the element's boxes or
+// runs unless that element is inside it, so the walks below go only down
+// the element's own line, as an engine goes from an element to its box
+// without searching the page.
+struct Lineage {
+    dom::Element const& element;
+    std::vector<dom::Node const*> above;
+    explicit Lineage(dom::Element const& the_element)
+        : element(the_element)
+    {
+        for (dom::Node const* node = dom::flat_parent(element); node; node = dom::flat_parent(*node))
+            above.push_back(node);
+    }
+    bool is_above(dom::Node const* node) const { return std::find(above.begin(), above.end(), node) != above.end(); }
+    // Whether `node` is the element or inside it: up from it to the element,
+    // or to one of the element's ancestors (it is not), whichever comes first.
+    bool holds(dom::Node const* node) const
+    {
+        for (; node; node = dom::flat_parent(*node)) {
+            if (node == &element)
+                return true;
+            if (is_above(node))
+                return false;
+        }
+        return false;
+    }
+};
+
+// union_runs down the element's line: a box inside the element has only
+// the element's runs, a box of no relation to it none.
+void union_runs_along(layout::Fragment const& fragment, Lineage const& lineage, bool inside, LayoutBox& box, bool& found,
+    Seen& seen, bool& transformed, css::PlaneTransform const* through = nullptr)
+{
+    std::optional<css::PlaneTransform> const own = joined(fragment, through);
+    if (own)
+        through = &*own;
+    for (layout::TextRun const& run : fragment.runs) {
+        if (run.element == nullptr || (!inside && !lineage.holds(run.element)))
+            continue;
+        float const size = run.style ? run.style->font_size : 16.0f;
+        float const top = run.baseline_y - size * 0.8f;
+        float const height = size * 1.2f;
+        seen.take(run.x, top, run.width, height, through);
+        transformed = transformed || through != nullptr;
+        if (!found) {
+            box = LayoutBox { run.x, top, run.width, height };
+            found = true;
+        } else {
+            float const right = std::max(box.x + box.width, run.x + run.width);
+            float const bottom = std::max(box.y + box.height, top + height);
+            box.x = std::min(box.x, run.x);
+            box.y = std::min(box.y, top);
+            box.width = right - box.x;
+            box.height = bottom - box.y;
+        }
+    }
+    for (auto const* list : { &fragment.children, &fragment.skipped }) {
+        for (layout::Fragment const& child : *list) {
+            bool child_inside = inside;
+            if (!inside && child.element != nullptr && !lineage.is_above(child.element)) {
+                if (!lineage.holds(child.element))
+                    continue;
+                child_inside = true;
+            }
+            union_runs_along(child, lineage, child_inside, box, found, seen, transformed, through);
+        }
+    }
+}
+
 } // namespace
 
 layout::Fragment const* find_element_fragment(layout::Fragment const& root, dom::Element const& element)
@@ -159,11 +229,14 @@ float length_px(css::LengthPercent const& length, float base)
 // `through` gathers the transforms the box found is drawn through, its
 // own and those of the boxes around it, outermost last to be applied.
 layout::Fragment const* find_fragment_within(layout::Fragment const& fragment, dom::Element const& element, float viewport, float in_flow,
-    float positioned, float& containing_width, std::optional<css::PlaneTransform>& through)
+    float positioned, float& containing_width, std::optional<css::PlaneTransform>& through, Lineage const* lineage = nullptr)
 {
     for (std::span<layout::Fragment const> const list : { std::span<layout::Fragment const>(fragment.children),
              std::span<layout::Fragment const>(fragment.skipped) })
     for (layout::Fragment const& child : list) {
+        // A box of an element the one sought is not inside cannot hold its box.
+        if (lineage != nullptr && child.element != nullptr && child.element != &element && !lineage->is_above(child.element))
+            continue;
         css::ComputedStyle const* const style = child.style;
         float cb = in_flow;
         if (style != nullptr && style->position == css::Position::Absolute)
@@ -185,7 +258,7 @@ layout::Fragment const* find_fragment_within(layout::Fragment const& fragment, d
                 inner_positioned = std::max(0.0f, child.width - borders);
         }
         if (layout::Fragment const* found
-            = find_fragment_within(child, element, viewport, inner_flow, inner_positioned, containing_width, through)) {
+            = find_fragment_within(child, element, viewport, inner_flow, inner_positioned, containing_width, through, lineage)) {
             if (child.transform) {
                 css::PlaneTransform const own = child.transform->about(static_cast<double>(child.x), static_cast<double>(child.y));
                 through = through ? own * *through : own;
@@ -430,30 +503,51 @@ std::optional<LayoutBox> find_element_box(layout::Fragment const& root, dom::Ele
     // as their element: they are not its box.
     if (auto const it = styles.find(&element); it != styles.end() && it->second.display == css::Display::Contents)
         return std::nullopt;
-    float containing_width = root.width;
-    std::optional<css::PlaneTransform> through;
-    if (root.element == &element)
-        through = joined(root, nullptr);
-    layout::Fragment const* const fragment = root.element == &element
-        ? &root
-        : find_fragment_within(root, element, root.width, root.width, root.width, containing_width, through);
-    if (fragment != nullptr && root.element != &element && root.transform) {
-        css::PlaneTransform const own = root.transform->about(static_cast<double>(root.x), static_cast<double>(root.y));
-        through = through ? own * *through : own;
+    Lineage const lineage(element);
+    auto const find = [&](bool whole) -> std::optional<LayoutBox> {
+        float containing_width = root.width;
+        std::optional<css::PlaneTransform> through;
+        if (root.element == &element)
+            through = joined(root, nullptr);
+        layout::Fragment const* const fragment = root.element == &element
+            ? &root
+            : find_fragment_within(root, element, root.width, root.width, root.width, containing_width, through, whole ? nullptr : &lineage);
+        if (fragment != nullptr && root.element != &element && root.transform) {
+            css::PlaneTransform const own = root.transform->about(static_cast<double>(root.x), static_cast<double>(root.y));
+            through = through ? own * *through : own;
+        }
+        if (fragment != nullptr)
+            return box_of_fragment(root, element, *fragment, containing_width, through);
+        LayoutBox box;
+        bool found = false;
+        Seen seen;
+        bool transformed = false;
+        if (whole)
+            union_runs(root, element, box, found, seen, transformed);
+        else
+            union_runs_along(root, lineage, root.element == &element, box, found, seen, transformed);
+        if (found) {
+            if (transformed && seen.any)
+                box.seen = std::array<float, 4> { seen.left, seen.top, seen.right - seen.left, seen.bottom - seen.top };
+            return box;
+        }
+        return std::nullopt;
+    };
+    std::optional<LayoutBox> const box = find(false);
+    // SASHFOLD_CHECK_LAYOUT: the walk down the element's line against the
+    // walk of the whole tree.
+    static bool const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_LAYOUT"); return value && *value && *value != '0'; }();
+    if (checked) {
+        std::optional<LayoutBox> const whole = find(true);
+        auto const far = [](float a, float b) { return std::fabs(a - b) > 0.01f; };
+        bool const differs = static_cast<bool>(box) != static_cast<bool>(whole)
+            || (box
+                && (far(box->x, whole->x) || far(box->y, whole->y) || far(box->width, whole->width) || far(box->height, whole->height)
+                    || static_cast<bool>(box->seen) != static_cast<bool>(whole->seen)));
+        if (differs)
+            std::cerr << "box check: " + element.local_name() + " found along its line differs from the whole walk\n";
     }
-    if (fragment != nullptr)
-        return box_of_fragment(root, element, *fragment, containing_width, through);
-    LayoutBox box;
-    bool found = false;
-    Seen seen;
-    bool transformed = false;
-    union_runs(root, element, box, found, seen, transformed);
-    if (found) {
-        if (transformed && seen.any)
-            box.seen = std::array<float, 4> { seen.left, seen.top, seen.right - seen.left, seen.bottom - seen.top };
-        return box;
-    }
-    return std::nullopt;
+    return box;
 }
 
 std::unordered_map<dom::Element const*, LayoutBox> find_element_boxes(layout::Fragment const& root,

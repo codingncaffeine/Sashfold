@@ -15,13 +15,16 @@
 #include "html/Encoding.h"
 #include "js/Object.h"
 #include "js/Strings.h"
+#include "net/Csp.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <span>
@@ -1267,30 +1270,60 @@ std::vector<net::Header> filter_cors_headers(std::vector<net::Header> const& hea
 
 } // namespace
 
-FetchOutcome perform_fetch(Realm::Internals& in, PageRequest const& page_request)
+namespace {
+
+// A request made ready on the page's thread: what the network part needs,
+// copied out of the realm, so that part may run on another thread.
+struct PreparedFetch {
+    std::optional<FetchOutcome> answered; // settled already: a blob:, a refusal, no loader
+    net::Url url;
+    std::optional<net::ResourceRequest> preflight;
+    std::vector<std::string> preflight_names; // the unsafelisted header names the preflight asked for
+    std::string method;
+    bool credentials = false;
+    net::ResourceRequest request;
+    std::string origin; // the page's, serialized
+    bool same_origin = false;
+    bool opaque_origin = false; // a sandboxed page: nothing is its own origin
+    FetchMode mode = FetchMode::Cors;
+    FetchRedirect redirect = FetchRedirect::Follow;
+};
+
+FetchOutcome network_error(std::string error)
 {
     FetchOutcome outcome;
+    outcome.error = std::move(error);
+    return outcome;
+}
+
+net::ResourceKind guard_kind(PageRequest const& page_request)
+{
+    return page_request.destination == "script" ? net::ResourceKind::Script : net::ResourceKind::Xhr;
+}
+
+PreparedFetch prepare_fetch(Realm::Internals& in, PageRequest const& page_request)
+{
+    PreparedFetch ready;
     // A blob: URL is answered from the blob URL store (Fetch §4.2 "scheme
     // fetch"): only to GET, with the blob's type and length as its headers;
     // one that names nothing, or was revoked, is a network error. The
     // page's policy still has its say over the address.
     if (page_request.url.scheme == "blob") {
         if (page_request.method != "GET") {
-            outcome.error = "a blob: URL answers only GET";
-            return outcome;
+            ready.answered = network_error("a blob: URL answers only GET");
+            return ready;
         }
         auto const entry = in.agent.blob_urls.find(page_request.url.serialize(true));
         if (entry == in.agent.blob_urls.end()) {
-            outcome.error = "the blob: URL names nothing";
-            return outcome;
+            ready.answered = network_error("the blob: URL names nothing");
+            return ready;
         }
-        net::RequestGuard const guard = in.request_guard(
-            page_request.destination == "script" ? net::ResourceKind::Script : net::ResourceKind::Xhr, page_request.nonce,
-            page_request.parser_inserted);
+        net::RequestGuard const guard = in.request_guard(guard_kind(page_request), page_request.nonce, page_request.parser_inserted);
         if (guard.refusal && guard.refusal(page_request.url, false)) {
-            outcome.error = "the page's policy refuses " + page_request.url.serialize();
-            return outcome;
+            ready.answered = network_error("the page's policy refuses " + page_request.url.serialize());
+            return ready;
         }
+        FetchOutcome outcome;
         outcome.ok = true;
         outcome.status = 200;
         outcome.status_text = "OK";
@@ -1298,19 +1331,20 @@ FetchOutcome perform_fetch(Realm::Internals& in, PageRequest const& page_request
         outcome.headers.push_back({ "Content-Length", std::to_string(entry->second.bytes.size()) });
         outcome.body = entry->second.bytes;
         outcome.url = page_request.url;
-        return outcome;
+        ready.answered = std::move(outcome);
+        return ready;
     }
     if (!in.hooks.fetch_resource) {
-        outcome.error = "the host gave no loader";
-        return outcome;
+        ready.answered = network_error("the host gave no loader");
+        return ready;
     }
     bool const same_origin = is_same_origin(in, page_request.url);
     if (!same_origin && page_request.mode == FetchMode::SameOrigin) {
-        outcome.error = "a same-origin request to " + page_request.url.serialize_origin();
-        return outcome;
+        ready.answered = network_error("a same-origin request to " + page_request.url.serialize_origin());
+        return ready;
     }
     std::string const origin = in.origin_url.serialize_origin();
-    bool const credentials =page_request.credentials == FetchCredentials::Include || (page_request.credentials == FetchCredentials::SameOrigin && same_origin);
+    bool const credentials = page_request.credentials == FetchCredentials::Include || (page_request.credentials == FetchCredentials::SameOrigin && same_origin);
     std::vector<net::Header> headers = page_request.headers;
     if (net::find_header(headers, "accept") == nullptr)
         headers.push_back({ "Accept", "*/*" });
@@ -1339,75 +1373,99 @@ FetchOutcome perform_fetch(Realm::Internals& in, PageRequest const& page_request
             joined += (joined.empty() ? "" : ",") + name;
         if (!joined.empty())
             preflight.headers.push_back({ "Access-Control-Request-Headers", joined });
-        net::FetchResult const result = in.hooks.fetch_resource(page_request.url, preflight,
-            in.request_guard(page_request.destination == "script" ? net::ResourceKind::Script : net::ResourceKind::Xhr,
-                page_request.nonce, page_request.parser_inserted));
-        if (!result.response) {
-            outcome.error = "preflight: " + result.error;
-            return outcome;
-        }
-        net::FetchResponse const& answer = *result.response;
-        bool ok = answer.status >= 200 && answer.status <= 299 && cors_check(answer.headers, origin, credentials);
-        if (ok && page_request.method != "GET" && page_request.method != "HEAD" && page_request.method != "POST") {
-            std::vector<std::string> methods;
-            if (std::string const* const allow = net::find_header(answer.headers, "access-control-allow-methods"))
-                methods = split_list(*allow);
-            ok = std::find(methods.begin(), methods.end(), lowercase(page_request.method)) != methods.end()
-                || (!credentials && std::find(methods.begin(), methods.end(), "*") != methods.end());
-        }
-        if (ok && !names.empty()) {
-            std::vector<std::string> allowed;
-            if (std::string const* const allow = net::find_header(answer.headers, "access-control-allow-headers"))
-                allowed = split_list(*allow);
-            bool const any = !credentials && std::find(allowed.begin(), allowed.end(), "*") != allowed.end();
-            for (std::string const& name : names) {
-                if (!any && std::find(allowed.begin(), allowed.end(), name) == allowed.end())
-                    ok = false;
-            }
-        }
-        if (!ok) {
-            outcome.error = "the preflight for " + page_request.url.serialize() + " was refused";
-            return outcome;
+        ready.preflight = std::move(preflight);
+        ready.preflight_names = std::move(names);
+    }
+    ready.url = page_request.url;
+    ready.method = page_request.method;
+    ready.credentials = credentials;
+    ready.request.method = page_request.method;
+    ready.request.headers = std::move(headers);
+    if (page_request.body)
+        ready.request.body = *page_request.body;
+    ready.request.credentials = credentials;
+    ready.request.follow_redirects = page_request.redirect == FetchRedirect::Follow;
+    ready.request.destination = page_request.destination;
+    ready.origin = origin;
+    ready.same_origin = same_origin;
+    ready.opaque_origin = (in.sandbox_flags & sandboxing::origin) != 0;
+    ready.mode = page_request.mode;
+    ready.redirect = page_request.redirect;
+    return ready;
+}
+
+// is_same_origin, from what was copied out of the realm.
+bool same_origin_as(PreparedFetch const& ready, net::Url const& url)
+{
+    if (url.scheme == "data" || url.scheme == "about" || url.scheme == "blob")
+        return true;
+    if (ready.opaque_origin)
+        return false;
+    return url.serialize_origin() == ready.origin;
+}
+
+// The preflight's answer judged (Fetch §4.8 "CORS-preflight fetch"): an
+// error when it does not let the request go. Touches nothing of the page's.
+std::optional<FetchOutcome> preflight_refusal(PreparedFetch const& ready, net::FetchResult const& result)
+{
+    if (!result.response)
+        return network_error("preflight: " + result.error);
+    net::FetchResponse const& answer = *result.response;
+    bool ok = answer.status >= 200 && answer.status <= 299 && cors_check(answer.headers, ready.origin, ready.credentials);
+    if (ok && ready.method != "GET" && ready.method != "HEAD" && ready.method != "POST") {
+        std::vector<std::string> methods;
+        if (std::string const* const allow = net::find_header(answer.headers, "access-control-allow-methods"))
+            methods = split_list(*allow);
+        ok = std::find(methods.begin(), methods.end(), lowercase(ready.method)) != methods.end()
+            || (!ready.credentials && std::find(methods.begin(), methods.end(), "*") != methods.end());
+    }
+    if (ok && !ready.preflight_names.empty()) {
+        std::vector<std::string> allowed;
+        if (std::string const* const allow = net::find_header(answer.headers, "access-control-allow-headers"))
+            allowed = split_list(*allow);
+        bool const any = !ready.credentials && std::find(allowed.begin(), allowed.end(), "*") != allowed.end();
+        for (std::string const& name : ready.preflight_names) {
+            if (!any && std::find(allowed.begin(), allowed.end(), name) == allowed.end())
+                ok = false;
         }
     }
-    net::ResourceRequest request;
-    request.method = page_request.method;
-    request.headers = std::move(headers);
-    if (page_request.body)
-        request.body = *page_request.body;
-    request.credentials = credentials;
-    request.follow_redirects = page_request.redirect == FetchRedirect::Follow;
-    request.destination = page_request.destination;
-    net::FetchResult result = in.hooks.fetch_resource(page_request.url, request,
-        in.request_guard(page_request.destination == "script" ? net::ResourceKind::Script : net::ResourceKind::Xhr,
-            page_request.nonce, page_request.parser_inserted));
+    if (!ok)
+        return network_error("the preflight for " + ready.url.serialize() + " was refused");
+    return std::nullopt;
+}
+
+// The response made into what the page may see: the redirect mode, the
+// origin it came from, the CORS check. Touches nothing of the page's.
+FetchOutcome finish_fetch(PreparedFetch const& ready, net::FetchResult result)
+{
+    FetchOutcome outcome;
     if (!result.response) {
         outcome.error = result.error;
         return outcome;
     }
     net::FetchResponse& response = *result.response;
     if (response.status >= 300 && response.status <= 399 && net::find_header(response.headers, "location") != nullptr
-        && page_request.redirect != FetchRedirect::Follow) {
-        if (page_request.redirect == FetchRedirect::Error) {
+        && ready.redirect != FetchRedirect::Follow) {
+        if (ready.redirect == FetchRedirect::Error) {
             outcome.error = "a redirect the request refused";
             return outcome;
         }
         outcome.ok = true;
         outcome.type = "opaqueredirect";
-        outcome.url = page_request.url;
+        outcome.url = ready.url;
         return outcome;
     }
     // A response from another origin — asked for, or reached through a
     // redirect — is subject to the CORS check, or opaque under no-cors.
-    bool const tainted = !is_same_origin(in, response.final_url) || !same_origin;
-    if (tainted && page_request.mode == FetchMode::SameOrigin) {
+    bool const tainted = !same_origin_as(ready, response.final_url) || !ready.same_origin;
+    if (tainted && ready.mode == FetchMode::SameOrigin) {
         outcome.error = "a redirect left the origin";
         return outcome;
     }
     outcome.ok = true;
     outcome.url = response.final_url;
     outcome.redirected = response.redirected;
-    if (tainted && page_request.mode == FetchMode::NoCors) {
+    if (tainted && ready.mode == FetchMode::NoCors) {
         // The filtered response hides all of it from a script; the internal
         // one's status and body are kept for the element that asked (a
         // picture a canvas draws, taint and all), and fetch() drops them.
@@ -1419,13 +1477,13 @@ FetchOutcome perform_fetch(Realm::Internals& in, PageRequest const& page_request
         return outcome;
     }
     if (tainted) {
-        if (!cors_check(response.headers, origin, credentials)) {
+        if (!cors_check(response.headers, ready.origin, ready.credentials)) {
             outcome.ok = false;
             outcome.error = "the CORS check on " + response.final_url.serialize() + " failed";
             return outcome;
         }
         outcome.type = "cors";
-        outcome.headers = filter_cors_headers(response.headers, credentials);
+        outcome.headers = filter_cors_headers(response.headers, ready.credentials);
     } else {
         outcome.type = "basic";
         for (net::Header const& header : response.headers) {
@@ -1437,6 +1495,144 @@ FetchOutcome perform_fetch(Realm::Internals& in, PageRequest const& page_request
     outcome.status_text = std::move(response.status_text);
     outcome.body = std::move(response.body);
     return outcome;
+}
+
+// A fetch on its way on a loader's thread: what that thread may hold. The
+// page's objects stay on the page's thread (fetches_in_flight), and the
+// page's policy is a copy whose reports come home with the answer.
+struct FetchAway {
+    PreparedFetch ready;
+    net::RequestGuard guard;
+    std::shared_ptr<net::ContentSecurityPolicy> policy_copy;
+    std::shared_ptr<std::mutex> reports_mutex = std::make_shared<std::mutex>();
+    std::shared_ptr<std::vector<std::string>> reports = std::make_shared<std::vector<std::string>>();
+    std::function<bool(net::Url const&, net::ResourceRequest const&, net::RequestGuard const&,
+        std::function<void(net::FetchResult const&)>)>
+        hook;
+    std::shared_ptr<Agent::RemoteTasks> remote;
+    std::shared_ptr<std::atomic<int>> jobs;
+    std::weak_ptr<bool> alive;
+    Realm::Internals* internals = nullptr;
+    std::uint64_t id = 0;
+};
+
+// The answer handed to the page's thread: the waiting step run there, and
+// the copy's reports told by the page's own policy.
+void bring_home(std::shared_ptr<FetchAway> const& away, FetchOutcome outcome)
+{
+    std::vector<std::string> reports;
+    std::size_t refusals = 0;
+    {
+        std::lock_guard<std::mutex> const lock(*away->reports_mutex);
+        reports.swap(*away->reports);
+    }
+    if (away->policy_copy)
+        refusals = away->policy_copy->refusals();
+    auto task = [alive = away->alive, internals = away->internals, id = away->id, jobs = away->jobs,
+                    outcome = std::make_shared<FetchOutcome>(std::move(outcome)), reports = std::move(reports), refusals]() mutable {
+        jobs->fetch_sub(1);
+        if (alive.expired())
+            return;
+        Realm::Internals& in = *internals;
+        auto const waiting = in.fetches_in_flight.find(id);
+        if (waiting == in.fetches_in_flight.end())
+            return;
+        std::function<void(FetchOutcome)> done = std::move(waiting->second);
+        in.fetches_in_flight.erase(waiting);
+        if (in.hooks.policy && (!reports.empty() || refusals > 0))
+            in.hooks.policy->adopt_reports(reports, refusals);
+        done(std::move(*outcome));
+    };
+    std::function<void()> wake;
+    {
+        std::lock_guard<std::mutex> const lock(away->remote->mutex);
+        away->remote->tasks.push_back(std::move(task));
+        wake = away->remote->wake;
+    }
+    if (wake)
+        wake();
+}
+
+void send_away(std::shared_ptr<FetchAway> const& away, net::ResourceRequest const& request,
+    std::function<void(net::FetchResult const&)> arrived)
+{
+    if (!away->hook(away->ready.url, request, away->guard, std::move(arrived)))
+        bring_home(away, network_error("the host gave no loader"));
+}
+
+} // namespace
+
+FetchOutcome perform_fetch(Realm::Internals& in, PageRequest const& page_request)
+{
+    PreparedFetch const ready = prepare_fetch(in, page_request);
+    if (ready.answered)
+        return *ready.answered;
+    if (ready.preflight) {
+        net::FetchResult const result = in.hooks.fetch_resource(ready.url, *ready.preflight,
+            in.request_guard(guard_kind(page_request), page_request.nonce, page_request.parser_inserted));
+        if (std::optional<FetchOutcome> refused = preflight_refusal(ready, result))
+            return std::move(*refused);
+    }
+    net::FetchResult result = in.hooks.fetch_resource(ready.url, ready.request,
+        in.request_guard(guard_kind(page_request), page_request.nonce, page_request.parser_inserted));
+    return finish_fetch(ready, std::move(result));
+}
+
+void perform_fetch_later(Realm::Internals& in, PageRequest const& page_request, std::function<void(FetchOutcome)> done)
+{
+    bool can_wake = false;
+    {
+        std::lock_guard<std::mutex> const lock(in.agent.remote_tasks->mutex);
+        can_wake = static_cast<bool>(in.agent.remote_tasks->wake);
+    }
+    bool const networked = page_request.url.scheme == "http" || page_request.url.scheme == "https";
+    if (!can_wake || !networked || !in.hooks.fetch_in_background) {
+        done(perform_fetch(in, page_request));
+        return;
+    }
+    auto away = std::make_shared<FetchAway>();
+    away->ready = prepare_fetch(in, page_request);
+    if (away->ready.answered) {
+        done(std::move(*away->ready.answered));
+        return;
+    }
+    // The page's policy judges the redirects on the loader's thread: a copy
+    // of it, as it stands now, whose reports are gathered for the page.
+    if (in.hooks.policy) {
+        in.adopt_meta_policies();
+        away->policy_copy = std::make_shared<net::ContentSecurityPolicy>(*in.hooks.policy);
+        away->policy_copy->set_reporter([mutex = away->reports_mutex, reports = away->reports](std::string_view message) {
+            std::lock_guard<std::mutex> const lock(*mutex);
+            reports->emplace_back(message);
+        });
+        away->guard = away->policy_copy->guard(guard_kind(page_request), page_request.nonce, page_request.parser_inserted);
+        // The copy is kept alive by the guard that calls into it.
+        if (away->guard.refusal)
+            away->guard.refusal = [copy = away->policy_copy, inner = std::move(away->guard.refusal)](net::Url const& url, bool redirected) {
+                return inner(url, redirected);
+            };
+    }
+    away->guard.client = in.request_guard(net::ResourceKind::Xhr).client;
+    away->hook = in.hooks.fetch_in_background;
+    away->remote = in.agent.remote_tasks;
+    away->jobs = in.agent.off_thread_jobs;
+    away->alive = in.alive;
+    away->internals = &in;
+    away->id = in.next_fetch_in_flight++;
+    in.fetches_in_flight.emplace(away->id, std::move(done));
+    away->jobs->fetch_add(1);
+    if (away->ready.preflight) {
+        net::ResourceRequest const preflight = *away->ready.preflight;
+        send_away(away, preflight, [away](net::FetchResult const& result) {
+            if (std::optional<FetchOutcome> refused = preflight_refusal(away->ready, result)) {
+                bring_home(away, std::move(*refused));
+                return;
+            }
+            send_away(away, away->ready.request, [away](net::FetchResult const& answer) { bring_home(away, finish_fetch(away->ready, answer)); });
+        });
+        return;
+    }
+    send_away(away, away->ready.request, [away](net::FetchResult const& answer) { bring_home(away, finish_fetch(away->ready, answer)); });
 }
 
 FetchMode fetch_mode_of(std::string_view mode)
@@ -1527,18 +1723,32 @@ Native fetch_function(js::Interpreter& interp, js::Value const&, Args args)
         page_request.mode = fetch_mode_of(pending.mode);
         page_request.credentials = fetch_credentials_of(pending.credentials);
         page_request.redirect = pending.redirect == "error" ? FetchRedirect::Error : pending.redirect == "manual" ? FetchRedirect::Manual : FetchRedirect::Follow;
-        FetchOutcome const outcome = perform_fetch(internals, page_request);
-        if (pending.signal != nullptr && pending.signal->aborted) {
-            settle(reject->value(), pending.signal->reason);
-            return;
-        }
-        if (!outcome.ok) {
-            internals.console("warn", "fetch " + pending.url.serialize() + ": " + outcome.error);
-            settle(reject->value(), js::Value::object(interp_inner.new_error(js::ErrorType::TypeError, "Failed to fetch")));
-            return;
-        }
-        ResponseObject* response = response_from(internals, outcome);
-        settle(resolve->value(), js::Value::object(response));
+        // The answer comes in a task of its own, the network's wait off
+        // this thread (or here and now where nothing can wake the loop).
+        perform_fetch_later(internals, page_request, [&internals, held_request, resolve, reject](FetchOutcome outcome) {
+            Realm::Internals::Entry const answer_entry(internals);
+            js::Interpreter& interp_answer = internals.interpreter;
+            js::Interpreter::Roots const answer_roots(interp_answer);
+            auto& asked = *static_cast<RequestObject*>(held_request->value().as_object());
+            auto const settle_answer = [&](js::Value const& function, js::Value const& value) {
+                js::Value const arguments[1] = { value };
+                interp_answer.root(value);
+                interp_answer.call(function, js::Value::undefined(), arguments);
+                if (interp_answer.has_exception())
+                    internals.report_uncaught(interp_answer.take_exception(), "fetch");
+            };
+            if (asked.signal != nullptr && asked.signal->aborted) {
+                settle_answer(reject->value(), asked.signal->reason);
+                return;
+            }
+            if (!outcome.ok) {
+                internals.console("warn", "fetch " + asked.url.serialize() + ": " + outcome.error);
+                settle_answer(reject->value(), js::Value::object(interp_answer.new_error(js::ErrorType::TypeError, "Failed to fetch")));
+                return;
+            }
+            ResponseObject* response = response_from(internals, outcome);
+            settle_answer(resolve->value(), js::Value::object(response));
+        });
     });
     return capability->promise;
 }

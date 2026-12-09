@@ -479,6 +479,13 @@ void ContentSecurityPolicy::report(std::string_view message)
     m_report(message);
 }
 
+void ContentSecurityPolicy::adopt_reports(std::vector<std::string> const& messages, std::size_t refusals)
+{
+    for (std::string const& message : messages)
+        report(message);
+    m_refusals += refusals;
+}
+
 std::string ContentSecurityPolicy::sha256_source(std::string_view text)
 {
     crypto::Sha256::Digest const digest = crypto::Sha256::hash(

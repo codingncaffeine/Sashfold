@@ -405,10 +405,15 @@ Native send(js::Interpreter& interp, js::Value const& this_value, Args args)
         auto& request = *static_cast<XhrObject*>(held->value().as_object());
         if (request.generation != generation || !request.send_flag)
             return;
-        FetchOutcome const outcome = perform_fetch(internals, *shared_request);
-        if (request.generation != generation || !request.send_flag)
-            return;
-        deliver(internals, request, outcome, had_body);
+        // The answer comes in a task of its own, the network's wait off
+        // this thread (or here and now where nothing can wake the loop).
+        perform_fetch_later(internals, *shared_request, [&internals, held, generation, had_body](FetchOutcome outcome) {
+            Realm::Internals::Entry const answer_entry(internals);
+            auto& answered = *static_cast<XhrObject*>(held->value().as_object());
+            if (answered.generation != generation || !answered.send_flag)
+                return;
+            deliver(internals, answered, outcome, had_body);
+        });
     });
     return js::Value::undefined();
 }

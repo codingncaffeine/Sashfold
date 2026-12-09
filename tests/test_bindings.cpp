@@ -14,6 +14,7 @@
 #include "media/Vp9Accelerator.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -24,6 +25,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -4470,6 +4472,140 @@ void test_interface_constructors_make_what_new_target_names()
 // A blob: URL is answered from the blob URL store for a classic script, a
 // module and fetch(); one revoked, or asked with another method, is a
 // network error.
+// fetch() and XMLHttpRequest with a loader that answers on threads of its
+// own (perform_fetch_later): the page's thread waits for nothing — the
+// call returns, the pump runs with the answer not in yet — and the answer
+// comes in a later pump, the same as the synchronous path gives; a
+// preflight goes before its request; the page's policy judges the request
+// on the loader's thread through its copy, and the refusal is told here.
+void test_fetch_and_xhr_off_the_page_thread()
+{
+    struct Loader {
+        std::mutex mutex;
+        std::map<std::string, net::FetchResponse> responses;
+        std::vector<std::string> requests;
+        std::vector<std::thread> threads;
+        std::thread::id page_thread = std::this_thread::get_id();
+        bool on_page_thread = false;
+        std::atomic<int> wakes { 0 };
+    };
+    auto loader = std::make_shared<Loader>();
+    net::FetchResponse json;
+    json.status = 200;
+    json.status_text = "OK";
+    json.headers.push_back({ "Content-Type", "application/json" });
+    std::string const body = "{\"a\":1}";
+    json.body.assign(body.begin(), body.end());
+    loader->responses["https://example.test/api"] = json;
+    net::FetchResponse allowed = json;
+    allowed.headers.push_back({ "Access-Control-Allow-Origin", "*" });
+    allowed.headers.push_back({ "Access-Control-Allow-Methods", "PUT" });
+    allowed.headers.push_back({ "Access-Control-Allow-Headers", "x-custom" });
+    loader->responses["https://other.test/open"] = allowed;
+    loader->responses["https://other.test/plain"] = json;
+    auto policy = std::make_shared<net::ContentSecurityPolicy>(*net::parse_url("https://example.test/dir/page.html"));
+    std::vector<std::string> reported;
+    policy->set_reporter([&reported](std::string_view message) { reported.emplace_back(message); });
+    policy->add_header("connect-src 'self' https://other.test", false);
+    bindings::HostHooks hooks;
+    hooks.policy = policy.get();
+    hooks.fetch_in_background = [loader](net::Url const& target, net::ResourceRequest const& request, net::RequestGuard const& guard,
+                                    std::function<void(net::FetchResult const&)> done) {
+        std::lock_guard<std::mutex> const lock(loader->mutex);
+        loader->threads.emplace_back([loader, target, request, guard, done = std::move(done)] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            net::FetchResult result;
+            {
+                std::lock_guard<std::mutex> const inner(loader->mutex);
+                if (std::this_thread::get_id() == loader->page_thread)
+                    loader->on_page_thread = true;
+                loader->requests.push_back(request.method + " " + target.serialize());
+                if (std::optional<std::string> refused = guard.refusal ? guard.refusal(target, false) : std::nullopt) {
+                    result.error = *refused;
+                } else if (auto const it = loader->responses.find(target.serialize()); it != loader->responses.end()) {
+                    result.response = it->second;
+                    result.response->final_url = target;
+                } else {
+                    result.error = "no such resource";
+                }
+            }
+            done(result);
+        });
+        return true;
+    };
+    auto page = std::make_unique<Page>("<!DOCTYPE html><p>x", "https://example.test/dir/page.html", hooks);
+    page->load();
+    page->realm->set_wake_loop([loader] { ++loader->wakes; });
+    // Pumps until `done` holds, two seconds at most.
+    auto const pump_until = [&](std::string_view done) {
+        auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!page->boolean(done) && std::chrono::steady_clock::now() < deadline) {
+            page->realm->run_pending();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return page->boolean(done);
+    };
+
+    page->eval("var out = []; fetch('/api').then(function (r) { out.push(r.status + ':' + r.type + ':' + r.url); return r.json(); }).then(function (j) { out.push(j.a); });");
+    // The request's task runs; the answer is not in, and nothing waited for it.
+    page->realm->run_pending();
+    CHECK_EQ(page->number("out.length"), 0);
+    CHECK(pump_until("out.length === 2"));
+    CHECK_EQ(page->string("out.join('|')"), "200:basic:https://example.test/api|1");
+    CHECK(loader->wakes.load() >= 1);
+
+    // A preflight before a PUT with a custom header, the two in order.
+    {
+        std::lock_guard<std::mutex> const lock(loader->mutex);
+        loader->requests.clear();
+    }
+    page->eval("out = []; fetch('https://other.test/open', { method: 'PUT', headers: { 'X-Custom': '1' }, body: 'b' }).then(function (r) { out.push(r.status); });");
+    CHECK(pump_until("out.length === 1"));
+    CHECK_EQ(page->string("out.join()"), "200");
+    {
+        std::lock_guard<std::mutex> const lock(loader->mutex);
+        CHECK_EQ(loader->requests.size(), 2u);
+        if (loader->requests.size() == 2) {
+            CHECK_EQ(loader->requests[0], "OPTIONS https://other.test/open");
+            CHECK_EQ(loader->requests[1], "PUT https://other.test/open");
+        }
+    }
+
+    // The CORS check fails on another origin's answer without the header.
+    page->eval("out = []; fetch('https://other.test/plain').catch(function (e) { out.push(e.name); });");
+    CHECK(pump_until("out.length === 1"));
+    CHECK_EQ(page->string("out.join()"), "TypeError");
+
+    // The policy refuses on the loader's thread; the page's own policy
+    // counts it and reports it.
+    std::size_t const refusals_before = policy->refusals();
+    page->eval("out = []; fetch('https://third.test/x').catch(function (e) { out.push(e.name); });");
+    CHECK(pump_until("out.length === 1"));
+    CHECK_EQ(page->string("out.join()"), "TypeError");
+    CHECK_EQ(policy->refusals(), refusals_before + 1);
+    CHECK(std::any_of(reported.begin(), reported.end(), [](std::string const& message) { return message.find("third.test") != std::string::npos; }));
+
+    // XMLHttpRequest: the events of a GET, in a later pump.
+    page->eval("var log = []; var x = new XMLHttpRequest(); x.onreadystatechange = function () { log.push('rs' + x.readyState); }; x.onload = function () { log.push('load:' + x.status + ':' + x.responseText); }; x.onloadend = function () { log.push('end'); }; x.open('GET', '/api'); x.send();");
+    page->realm->run_pending();
+    CHECK(page->boolean("log.indexOf('end') < 0"));
+    CHECK(pump_until("log.indexOf('end') >= 0"));
+    CHECK_EQ(page->string("log.join('|')"), "rs1|rs2|rs3|rs4|load:200:{\"a\":1}|end");
+
+    // A page gone before its answer: the answer finds no page and is let go.
+    page->eval("fetch('/api');");
+    page->realm->run_pending();
+    page.reset();
+    std::vector<std::thread> threads;
+    {
+        std::lock_guard<std::mutex> const lock(loader->mutex);
+        threads.swap(loader->threads);
+        CHECK(!loader->on_page_thread);
+    }
+    for (std::thread& thread : threads)
+        thread.join();
+}
+
 void test_blob_urls_are_fetched_from_the_store()
 {
     Page page("<!DOCTYPE html><body></body>");
@@ -7262,6 +7398,7 @@ int main()
     test_dom_parser_and_foreign_documents();
     test_binary_data();
     test_fetch_and_xhr();
+    test_fetch_and_xhr_off_the_page_thread();
     test_content_security_policy();
     test_local_storage_areas();
     test_frames_have_realms_of_their_own();
