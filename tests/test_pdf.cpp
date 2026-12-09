@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -1484,6 +1485,27 @@ void test_jpx(std::string const& fixtures)
         }
     }
     (void)pdf::decode_jpx(no_cod, 1u << 24);
+    // A tile grid past the 65,535 tiles a tile index can name (T.800 A.4.2),
+    // a million by a million here: declined, its count never overflowing.
+    Bytes tiles = read_file(fixtures + "/jpx/jpx-signed.j2k");
+    for (std::size_t i = 0; i + 38 < tiles.size(); ++i) {
+        if (tiles[i] == 0xFF && tiles[i + 1] == 0x51) {
+            auto const put = [&](std::size_t at, std::uint32_t value) {
+                for (int b = 0; b < 4; ++b)
+                    tiles[i + at + static_cast<std::size_t>(b)] = static_cast<std::uint8_t>(value >> (24 - 8 * b));
+            };
+            put(6, 0x100000); // Xsiz
+            put(10, 0x100000); // Ysiz
+            put(14, 0); // XOsiz
+            put(18, 0); // YOsiz
+            put(22, 1); // XTsiz
+            put(26, 1); // YTsiz
+            put(30, 0); // XTOsiz
+            put(34, 0); // YTOsiz
+            break;
+        }
+    }
+    CHECK(!pdf::decode_jpx(tiles, std::numeric_limits<std::size_t>::max()));
 }
 
 // The standard 14 fonts' widths are the reader's own, not the machine's: a

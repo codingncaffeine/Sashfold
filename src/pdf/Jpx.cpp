@@ -347,6 +347,11 @@ std::optional<Codestream> read_codestream(std::span<std::uint8_t const> data)
         return std::nullopt;
     int const tiles_across = ceil_div(cs.x1 - cs.tx0, cs.tw);
     int const tiles_down = ceil_div(cs.y1 - cs.ty0, cs.th);
+    // A tile's index (Isot) runs 0 to 65534 (T.800 A.4.2): a grid with more
+    // tiles than that cannot be addressed, and is no codestream.
+    std::int64_t const tile_count = static_cast<std::int64_t>(tiles_across) * tiles_down;
+    if (tiles_across <= 0 || tiles_down <= 0 || tile_count > 65535)
+        return std::nullopt;
     // PPM: the segments in their order (Zppm), joined, then cut into each
     // tile-part's headers by the length before each (Nppm), which may
     // run across segments (A.7.4).
@@ -382,7 +387,7 @@ std::optional<Codestream> read_codestream(std::span<std::uint8_t const> data)
         std::uint32_t const psot = r.u32();
         std::uint32_t const part = r.u8();
         r.u8(); // TNsot
-        if (tile >= tiles_across * tiles_down)
+        if (tile >= tile_count)
             return std::nullopt;
         // A tile's first part may change its parameters; they start as the main ones.
         auto [parameters, fresh] = cs.tile_parameters.try_emplace(tile, cs.main);
