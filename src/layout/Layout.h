@@ -82,7 +82,10 @@ struct TextRun {
     float root_shift = 0;
 };
 
-struct Fragment {
+// Everything a box holds but its children: shared by the tree readers get
+// (`Fragment`) and the tree layout builds (`Box`, layout/Box.h), whose
+// children are shared, immutable boxes.
+struct FragmentData {
     dom::Element const* element = nullptr; // null for anonymous boxes
     css::ComputedStyle const* style = nullptr; // null for anonymous boxes
     // Border box, absolute page coordinates.
@@ -90,12 +93,6 @@ struct Fragment {
     float y = 0;
     float width = 0;
     float height = 0;
-    std::vector<Fragment> children;
-    // What content-visibility: hidden skipped (css-contain-2 §4.1): laid
-    // out for the scripts that measure it, as the shipping engines do on
-    // demand, and never painted, hit or read out — nothing but the
-    // measuring looks here.
-    std::vector<Fragment> skipped;
     std::vector<TextRun> runs; // line content held by this fragment
 
     // A replaced element's picture, drawn scaled into this box; a null
@@ -328,6 +325,15 @@ struct Fragment {
         float bottom = 0;
     };
     std::vector<LineBox> lines;
+};
+
+struct Fragment : FragmentData {
+    std::vector<Fragment> children;
+    // What content-visibility: hidden skipped (css-contain-2 §4.1): laid
+    // out for the scripts that measure it, as the shipping engines do on
+    // demand, and never painted, hit or read out — nothing but the
+    // measuring looks here.
+    std::vector<Fragment> skipped;
 };
 
 struct LayoutResult {

@@ -1,4 +1,5 @@
 #include "layout/Layout.h"
+#include "layout/Box.h"
 #include "layout/Columns.h"
 
 #include "core/Ascii.h"
@@ -30,6 +31,96 @@
 #include <utility>
 
 namespace sashfold::layout {
+
+// Each child of a box, to be changed: a box layout builds copies a child it
+// shares with a kept result first (BoxLink::edit).
+template <typename Fn>
+void edit_children(Box& box, Fn&& fn)
+{
+    for (BoxLink& child : box.children.links())
+        fn(child.edit());
+    for (BoxLink& child : box.skipped.links())
+        fn(child.edit());
+}
+template <typename Fn>
+void edit_children(Fragment& box, Fn&& fn)
+{
+    for (Fragment& child : box.children)
+        fn(child);
+    for (Fragment& child : box.skipped)
+        fn(child);
+}
+
+void shift_own(FragmentData& fragment, float dx, float dy)
+{
+    fragment.x += dx;
+    fragment.y += dy;
+    if (fragment.last_baseline)
+        *fragment.last_baseline += dy;
+    if (fragment.first_baseline)
+        *fragment.first_baseline += dy;
+    if (fragment.elision) {
+        fragment.elision->left += dx;
+        fragment.elision->right += dx;
+    }
+    for (Fragment::LineBox& line : fragment.lines) {
+        line.baseline += dy;
+        line.top += dy;
+        line.bottom += dy;
+    }
+    for (TextRun& run : fragment.runs) {
+        // A run that has already been turned holds the page's y in `x`
+        // and the page's x in `baseline_y`, so it takes the two steps
+        // the other way round.
+        run.x += run.swapped ? dy : dx;
+        run.baseline_y += run.swapped ? dx : dy;
+    }
+    if (fragment.image) {
+        fragment.image->x += dx;
+        fragment.image->y += dy;
+        if (fragment.image->drawn) {
+            fragment.image->drawn->x += dx;
+            fragment.image->drawn->y += dy;
+        }
+    }
+    if (fragment.media_controls) {
+        fragment.media_controls->x += dx;
+        fragment.media_controls->y += dy;
+    }
+    if (fragment.control) {
+        fragment.control->x += dx;
+        fragment.control->y += dy;
+        if (fragment.control->caret_x)
+            *fragment.control->caret_x += dx;
+        if (fragment.control->focus_x)
+            *fragment.control->focus_x += dx;
+        fragment.control->caret_top += dy;
+        fragment.control->caret_bottom += dy;
+        for (auto* spans : { &fragment.control->selected, &fragment.control->misspelled }) {
+            for (Fragment::ControlBox::Span& span : *spans) {
+                span.x0 += dx;
+                span.x1 += dx;
+                span.top += dy;
+                span.bottom += dy;
+            }
+        }
+        if (fragment.control->preedit_span) {
+            fragment.control->preedit_span->first += dx;
+            fragment.control->preedit_span->second += dx;
+        }
+        for (Fragment::ControlBox::TextLine& text_line : fragment.control->lines) {
+            text_line.top += dy;
+            text_line.bottom += dy;
+            for (float& stop : text_line.stops)
+                stop += dx;
+        }
+    }
+    for (Fragment::ColumnRule& rule : fragment.column_rules) {
+        rule.x += dx;
+        rule.top += dy;
+        rule.bottom += dy;
+    }
+}
 
 namespace {
 
@@ -1207,7 +1298,7 @@ struct BoxKeyHash {
     }
 };
 struct KeptBox {
-    Fragment fragment;
+    Box fragment;
     float x;
     float y;
     HeightsRead heights;
@@ -1677,76 +1768,19 @@ struct Layouter {
         shift(fixed_boxes);
     }
 
-    // Moves a fragment and everything in it.
+    // Moves a box and everything in it: its own data, and its children by
+    // their links, without walking into them.
+    static void shift_fragment(Box& fragment, float dx, float dy)
+    {
+        shift_own(fragment, dx, dy);
+        for (BoxLink& child : fragment.children.links())
+            child.shift(dx, dy);
+        for (BoxLink& child : fragment.skipped.links())
+            child.shift(dx, dy);
+    }
     static void shift_fragment(Fragment& fragment, float dx, float dy)
     {
-        fragment.x += dx;
-        fragment.y += dy;
-        if (fragment.last_baseline)
-            *fragment.last_baseline += dy;
-        if (fragment.first_baseline)
-            *fragment.first_baseline += dy;
-        if (fragment.elision) {
-            fragment.elision->left += dx;
-            fragment.elision->right += dx;
-        }
-        for (Fragment::LineBox& line : fragment.lines) {
-            line.baseline += dy;
-            line.top += dy;
-            line.bottom += dy;
-        }
-        for (TextRun& run : fragment.runs) {
-            // A run that has already been turned holds the page's y in `x`
-            // and the page's x in `baseline_y`, so it takes the two steps
-            // the other way round.
-            run.x += run.swapped ? dy : dx;
-            run.baseline_y += run.swapped ? dx : dy;
-        }
-        if (fragment.image) {
-            fragment.image->x += dx;
-            fragment.image->y += dy;
-            if (fragment.image->drawn) {
-                fragment.image->drawn->x += dx;
-                fragment.image->drawn->y += dy;
-            }
-        }
-        if (fragment.media_controls) {
-            fragment.media_controls->x += dx;
-            fragment.media_controls->y += dy;
-        }
-        if (fragment.control) {
-            fragment.control->x += dx;
-            fragment.control->y += dy;
-            if (fragment.control->caret_x)
-                *fragment.control->caret_x += dx;
-            if (fragment.control->focus_x)
-                *fragment.control->focus_x += dx;
-            fragment.control->caret_top += dy;
-            fragment.control->caret_bottom += dy;
-            for (auto* spans : { &fragment.control->selected, &fragment.control->misspelled }) {
-                for (Fragment::ControlBox::Span& span : *spans) {
-                    span.x0 += dx;
-                    span.x1 += dx;
-                    span.top += dy;
-                    span.bottom += dy;
-                }
-            }
-            if (fragment.control->preedit_span) {
-                fragment.control->preedit_span->first += dx;
-                fragment.control->preedit_span->second += dx;
-            }
-            for (Fragment::ControlBox::TextLine& text_line : fragment.control->lines) {
-                text_line.top += dy;
-                text_line.bottom += dy;
-                for (float& stop : text_line.stops)
-                    stop += dx;
-            }
-        }
-        for (Fragment::ColumnRule& rule : fragment.column_rules) {
-            rule.x += dx;
-            rule.top += dy;
-            rule.bottom += dy;
-        }
+        shift_own(fragment, dx, dy);
         for (Fragment& child : fragment.children)
             shift_fragment(child, dx, dy);
         for (Fragment& child : fragment.skipped)
@@ -1778,7 +1812,7 @@ struct Layouter {
     // the pointer and the scripts that measure.
     // `containing_width` is what the box's padding is a percentage of, for
     // a transform measured in the content box.
-    static css::Matrix4 transform_matrix(Fragment const& box, ComputedStyle const& style, float containing_width)
+    static css::Matrix4 transform_matrix(FragmentData const& box, ComputedStyle const& style, float containing_width)
     {
         css::Transforms const& transforms = *style.transforms;
         bool const turned = (transforms.frame & css::Transforms::frame_turned) != 0;
@@ -1799,7 +1833,7 @@ struct Layouter {
         return css::Matrix4::translation(left, top) * transforms.matrix(width, height) * css::Matrix4::translation(-left, -top);
     }
 
-    static void apply_transform(Fragment& box, ComputedStyle const& style, float containing_width)
+    static void apply_transform(Box& box, ComputedStyle const& style, float containing_width)
     {
         css::Transforms const& transforms = *style.transforms;
         bool const turned = (transforms.frame & css::Transforms::frame_turned) != 0;
@@ -1873,7 +1907,7 @@ struct Layouter {
     // in the positioned layer, is a stacking context with a z-index or an
     // opacity below one, and a relative one is shifted by its offsets. Called
     // once the flow has read the box's bottom, since the shift is not flow.
-    static void mark_positioned(Fragment& box, ComputedStyle const& style, float containing_width,
+    static void mark_positioned(Box& box, ComputedStyle const& style, float containing_width,
         bool cb_rtl = false, std::optional<float> containing_height = std::nullopt)
     {
         if (style.transformed()) {
@@ -1978,7 +2012,7 @@ struct Layouter {
     }
 
     void place_out_of_flow(std::vector<OutOfFlow> const& unordered, float outer_x, float outer_y, float outer_width,
-        float outer_height, Fragment& parent, int list_depth, bool cb_rtl, bool viewport = false) const
+        float outer_height, Box& parent, int list_depth, bool cb_rtl, bool viewport = false) const
     {
         // Laid out, and so painted, in the tree's order — not the order
         // they were met in: a grid or flex container meets its own
@@ -2078,7 +2112,7 @@ struct Layouter {
             float const static_y = box.static_known && !in_area_down ? box.static_y : cb_y;
             // Laid out at x = 0 first, then moved: a right-anchored box needs its width.
             FloatContext own_floats;
-            Fragment fragment = layout_block(*box.element, s, 0, 0, cb_width, list_depth, own_floats, options);
+            Box fragment = layout_block(*box.element, s, 0, 0, cb_width, list_depth, own_floats, options);
             if (std::optional<float> const lowest = own_floats.lowest_bottom())
                 fragment.height = std::max(fragment.height, *lowest - fragment.y);
             float x;
@@ -2689,7 +2723,7 @@ struct Layouter {
     // A media element's controls over its content box, when it has the
     // controls attribute: the shell's view of it, or the look of one that
     // has not been played (paused at the start) until the shell has one.
-    void attach_media_controls(Fragment& fragment, dom::Element const& element, ComputedStyle const& style,
+    void attach_media_controls(Box& fragment, dom::Element const& element, ComputedStyle const& style,
         float x, float y, float width, float height) const
     {
         bool const video = element.is_html("video");
@@ -2855,7 +2889,7 @@ struct Layouter {
     // inside with it, as that containment makes the slot their containing
     // block, fixed ones too.
     void lay_out_closed_details(dom::Element const& details, ComputedStyle const& style, float x, float y,
-        float width, Fragment& fragment, int list_depth) const
+        float width, Box& fragment, int list_depth) const
     {
         std::vector<dom::Node const*> hidden;
         for (dom::Node const* child : dom::flat_children(details)) {
@@ -2868,7 +2902,7 @@ struct Layouter {
         details_shown = &details;
         absolute_stack.emplace_back();
         absolute_holds_fixed.push_back(1);
-        Fragment content;
+        Box content;
         content.x = x;
         content.y = y;
         content.width = width;
@@ -3248,12 +3282,10 @@ struct Layouter {
         turn(fixed_boxes);
     }
 
-    void to_page(Fragment& fragment, ToPage const& t) const
+    template <typename Node>
+    void to_page(Node& fragment, ToPage const& t) const
     {
-        for (Fragment& child : fragment.children)
-            to_page(child, t);
-        for (Fragment& child : fragment.skipped)
-            to_page(child, t);
+        edit_children(fragment, [&](auto& child) { to_page(child, t); });
         for (TextRun& run : fragment.runs) {
             // A run turned once already, by an orthogonal box inside this
             // frame, runs along the frame's block axis: `x` holds where it
@@ -4147,15 +4179,15 @@ struct Layouter {
     // its items itself), its baseline is its first line's or else the foot
     // of its content box, and it is the control it acts as, which is what
     // the painter draws its face from and what hit testing reaches.
-    void finish_button(Fragment& fragment, dom::Element const& element, ComputedStyle const& style,
+    void finish_button(Box& fragment, dom::Element const& element, ComputedStyle const& style,
         float content_y, float used_height, float natural_height, bool centre) const
     {
         if (centre && used_height > natural_height) {
             float const dy = (used_height - natural_height) / 2.0f;
-            for (Fragment& child : fragment.children)
-                shift_fragment(child, 0, dy);
-            for (Fragment& child : fragment.skipped)
-                shift_fragment(child, 0, dy);
+            for (BoxLink& child : fragment.children.links())
+                child.shift(0, dy);
+            for (BoxLink& child : fragment.skipped.links())
+                child.shift(0, dy);
             for (TextRun& run : fragment.runs)
                 run.baseline_y += dy;
             for (Fragment::LineBox& line : fragment.lines) {
@@ -4209,7 +4241,7 @@ struct Layouter {
     }
 
     // Gives a placed fragment a control's box and the runs of its text.
-    void fill_control(Fragment& box, ControlSpec const& spec, ComputedStyle const& style) const
+    void fill_control(Box& box, ControlSpec const& spec, ComputedStyle const& style) const
     {
         Fragment::ControlBox control = spec.box;
         control.x = box.x;
@@ -4671,7 +4703,7 @@ struct Layouter {
     }
 
     float layout_lines(std::vector<InlineItem> const& source_items, ComputedStyle const& block_style,
-        float content_x, float content_y, float content_width, Fragment& out,
+        float content_x, float content_y, float content_width, Box& out,
         FloatContext& floats, int list_depth, std::optional<float> containing_height = std::nullopt,
         bool opens_block = true) const
     {
@@ -4729,7 +4761,7 @@ struct Layouter {
             // at flush; its margin box reaches `ascent` above the baseline
             // and `descent` below it, and [since, until) names the
             // out-of-flow records made during its layout, moved with it.
-            std::optional<Fragment> block;
+            std::optional<Box> block;
             float ascent = 0;
             float descent = 0;
             // On a line whose baseline is the central one: how far the
@@ -5356,7 +5388,7 @@ struct Layouter {
                     // The border box inside the margin box, the content
                     // (the picture) inside the border and padding.
                     InlineEdges const& e = placed.edges;
-                    Fragment box;
+                    Box box;
                     box.element = placed.element;
                     box.style = placed.style;
                     box.x = x + e.margin_left;
@@ -5469,7 +5501,7 @@ struct Layouter {
                         copy->border_right.width = 0;
                     drawn = copy.get();
                 }
-                Fragment box;
+                Box box;
                 box.element = run.element;
                 box.style = drawn;
                 box.x = left;
@@ -5504,7 +5536,7 @@ struct Layouter {
                 // runs into the layer with it; until then the shift is what
                 // §9.4.3 asks for and the layer stays as it was.
                 if (std::optional<std::size_t> const own = box_fragment[r])
-                    shift_fragment(out.children[*own], dx, dy);
+                    out.children.links()[*own].shift(dx, dy);
                 // Entry by entry, since what each left behind is no longer
                 // one stretch of `out.runs` once the line has been reordered.
                 for (std::size_t k = from; k < to; ++k) {
@@ -5513,7 +5545,7 @@ struct Layouter {
                         out.runs[i].baseline_y += dy;
                     }
                     for (std::size_t i = child_from[k]; i < child_to[k]; ++i)
-                        shift_fragment(out.children[i], dx, dy);
+                        out.children.links()[i].shift(dx, dy);
                 }
                 // The boxes inside this one have their fragments past the
                 // line's own entries, so they are shifted by name. A box is
@@ -5527,7 +5559,7 @@ struct Layouter {
                     if (box_runs[inner].from < from || box_runs[inner].to > to)
                         continue;
                     if (std::optional<std::size_t> const nested = box_fragment[inner])
-                        shift_fragment(out.children[*nested], dx, dy);
+                        out.children.links()[*nested].shift(dx, dy);
                 }
             }
             // The line is finished. In a frame whose ascenders point at the
@@ -5543,8 +5575,8 @@ struct Layouter {
                 for (std::size_t r = runs_before; r < out.runs.size(); ++r)
                     out.runs[r].baseline_y = across - out.runs[r].baseline_y;
                 for (std::size_t c = children_before; c < out.children.size(); ++c) {
-                    Fragment& box = out.children[c];
-                    shift_fragment(box, 0, across - 2 * box.y - box.height);
+                    BoxLink& box = out.children.links()[c];
+                    box.shift(0, across - 2 * box->y - box->height);
                 }
                 line_baseline = across - line_baseline;
             }
@@ -5554,7 +5586,7 @@ struct Layouter {
             for (std::size_t r = runs_before; r < out.runs.size(); ++r)
                 out.runs[r].line = line_number;
             for (std::size_t c = children_before; c < out.children.size(); ++c)
-                out.children[c].line = line_number;
+                out.children.edit(c).line = line_number;
             // A block that ends its lines in an ellipsis keeps where each
             // one's box is: the painter ends the line there.
             if (ends_lines_in_ellipsis(block_style) && frame_mode == css::WritingMode::HorizontalTb) {
@@ -5644,14 +5676,14 @@ struct Layouter {
                     // In the order the block recorded them, which is the
                     // order they are painted in.
                     std::sort(children.begin(), children.end());
-                    Fragment& box = out.children[own];
+                    Box& box = out.children.edit(own);
                     for (std::size_t const i : runs) {
                         claimed_run[i - runs_before] = true;
                         box.runs.push_back(std::move(out.runs[i]));
                     }
                     for (std::size_t const i : children) {
                         claimed_child[i - children_before] = true;
-                        box.children.push_back(std::move(out.children[i]));
+                        box.children.push_back(std::move(out.children.links()[i]));
                     }
                     ComputedStyle const& s = *run.style;
                     box.positioned = s.positioned();
@@ -5664,7 +5696,7 @@ struct Layouter {
                     // replaced is not transformable (css-transforms-1 §2).
                 }
                 compact(out.runs, runs_before, claimed_run);
-                compact(out.children, children_before, claimed_child);
+                compact(out.children.links(), children_before, claimed_child);
             }
             box_runs.clear();
             for (OpenBox& box : open_boxes) {
@@ -6037,7 +6069,7 @@ struct Layouter {
                 options.zero_auto_margins = true;
                 options.own_context = true;
                 FloatContext own_floats;
-                Fragment box = anonymous_table
+                Box box = anonymous_table
                     ? layout_table(nullptr, item.element, item.nodes, *item.style, 0, 0, content_width, list_depth,
                           own_floats, options)
                     : layout_block(*item.element, *item.style, 0, 0, content_width, list_depth, own_floats,
@@ -6629,7 +6661,7 @@ struct Layouter {
         ComputedStyle const* const inner_style = style_of(element);
         float const inline_size
             = orthogonal_inline_size(element, *inner_style, inner_mode, own_height);
-        Fragment scratch;
+        Box scratch;
         FloatContext scratch_floats;
         float extent;
         if (is_flex_container(*inner_style)) {
@@ -6650,7 +6682,7 @@ struct Layouter {
 
     float layout_orthogonal(dom::Element const& element, css::WritingMode inner_mode,
         float content_x, float content_y, float content_width,
-        std::optional<float> const& own_height, Fragment& fragment, int list_depth,
+        std::optional<float> const& own_height, Box& fragment, int list_depth,
         bool is_containing_block) const
     {
         css::WritingMode const outer_mode = frame_mode;
@@ -6663,7 +6695,7 @@ struct Layouter {
         bool const parallel = css::is_vertical(inner_mode) == css::is_vertical(outer_mode);
         float const inner_inline
             = parallel ? content_width : orthogonal_inline_size(element, *inner_style, inner_mode, own_height);
-        Fragment inner;
+        Box inner;
         inner.element = fragment.element;
         inner.style = inner_style;
         FloatContext inner_floats;
@@ -6728,7 +6760,7 @@ struct Layouter {
             into.inline_edge = into.flip_inline ? content_y + block_extent : content_y;
             to_page(inner, into);
             turn_recorded(serial_before_children, into);
-            for (Fragment& child : inner.children)
+            for (BoxLink& child : inner.children.links())
                 fragment.children.push_back(std::move(child));
             for (TextRun& run : inner.runs)
                 fragment.runs.push_back(std::move(run));
@@ -6747,7 +6779,7 @@ struct Layouter {
         turn.inline_edge = turn.flip_inline ? content_y + inner_inline : content_y;
         to_page(inner, turn);
         turn_recorded(serial_before_children, turn);
-        for (Fragment& child : inner.children)
+        for (BoxLink& child : inner.children.links())
             fragment.children.push_back(std::move(child));
         for (TextRun& run : inner.runs)
             fragment.runs.push_back(std::move(run));
@@ -6761,17 +6793,17 @@ struct Layouter {
     // until the ellipsis fits inside the box; the standard property also
     // discards what came after (continue: discard). Returns the content
     // height.
-    float cut_clamped_lines(Fragment& box, LineClamp const& clamp, ComputedStyle const& style, float content_x,
+    float cut_clamped_lines(Box& box, LineClamp const& clamp, ComputedStyle const& style, float content_x,
         float content_y, float content_width, float content_height) const
     {
         std::vector<TextRun*> kept;
-        auto const gather = [&kept, &clamp](auto const& self, Fragment& fragment) -> void {
+        auto const gather = [&kept, &clamp](auto const& self, Box& fragment) -> void {
             for (TextRun& run : fragment.runs) {
                 if (run.line == clamp.cut_line)
                     kept.push_back(&run);
             }
-            for (Fragment& child : fragment.children)
-                self(self, child);
+            for (BoxLink& child : fragment.children.links())
+                self(self, child.edit());
         };
         gather(gather, box);
         float const moved = !kept.empty() && clamp.cut_baseline ? kept.front()->baseline_y - *clamp.cut_baseline : 0.0f;
@@ -6819,13 +6851,14 @@ struct Layouter {
             // What stands after the cut goes; a box the cut falls inside ends
             // at it, as the clamping box does; and a box out of the flow
             // stays with the box it is placed against, wherever it reaches.
-            auto const discard = [&clamp, cut](auto const& self, Fragment& fragment) -> void {
+            auto const discard = [&clamp, cut](auto const& self, Box& fragment) -> void {
                 std::erase_if(fragment.runs, [&clamp](TextRun const& run) { return run.line > clamp.cut_line; });
-                std::erase_if(fragment.children,
-                    [cut](Fragment const& child) { return !child.out_of_flow && child.y >= cut - 0.01f; });
-                for (Fragment& child : fragment.children) {
-                    if (child.out_of_flow)
+                std::erase_if(fragment.children.links(),
+                    [cut](BoxLink const& child) { return !child->out_of_flow && child->y >= cut - 0.01f; });
+                for (BoxLink& link : fragment.children.links()) {
+                    if (link->out_of_flow)
                         continue;
+                    Box& child = link.edit();
                     if (!child.floating && child.y + child.height > cut)
                         child.height = std::max(0.0f, cut - child.y);
                     self(self, child);
@@ -6872,7 +6905,7 @@ struct Layouter {
     // level. Not kept: a box that holds or records an out-of-flow box, or
     // one laid out in a turned frame,
     // under a multi-column spanner, in a clamp's lines or a closed details.
-    Fragment layout_block(dom::Element const& element, ComputedStyle const& style, float x,
+    Box layout_block(dom::Element const& element, ComputedStyle const& style, float x,
         float y, float containing_width, int list_depth, FloatContext& floats,
         BlockOptions const& options = {}) const
     {
@@ -6910,13 +6943,13 @@ struct Layouter {
         auto const this_layout = boxes_kept.find(key);
         if (this_layout != boxes_kept.end() && !this_layout->second.heights.beyond) {
             ++t_census.boxes_kept;
-            Fragment moved = this_layout->second.fragment;
+            Box moved = this_layout->second.fragment;
             shift_fragment(moved, x - this_layout->second.x, y - this_layout->second.y);
             return moved;
         }
         if (KeptBox const* const found = kept_box(key); found && !found->heights.percent) {
             ++t_census.boxes_kept;
-            Fragment moved = found->fragment;
+            Box moved = found->fragment;
             shift_fragment(moved, x - found->x, y - found->y);
             return moved;
         }
@@ -6936,7 +6969,7 @@ struct Layouter {
                     + style.border_top.width + style.border_bottom.width;
                 if (std::fabs(found->fragment.height - vertical_edges - *options.content_height) < 0.01f) {
                     ++t_census.boxes_kept;
-                    Fragment moved = found->fragment;
+                    Box moved = found->fragment;
                     shift_fragment(moved, x - found->x, y - found->y);
                     return moved;
                 }
@@ -6947,7 +6980,7 @@ struct Layouter {
         std::size_t recorded = 0;
         for (std::vector<OutOfFlow> const& list : absolute_stack)
             recorded += list.size();
-        Fragment made = lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
+        Box made = lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
         std::size_t recorded_after = 0;
         for (std::vector<OutOfFlow> const& list : absolute_stack)
             recorded_after += list.size();
@@ -7044,87 +7077,111 @@ struct Layouter {
     bool positions_out_of_flow(dom::Element const& element, bool& holds) const
     {
         ComputedStyle const* const own = style_of(element);
-        return positions_out_of_flow_below(element, own && own->contains_absolute(), own && own->contains_fixed(), holds);
+        std::uint8_t const below = out_of_flow_below(element);
+        holds = (below & oof_holds) != 0;
+        return (!(own && own->contains_absolute()) && (below & oof_absolute_escapes))
+            || (!(own && own->contains_fixed()) && (below & oof_fixed_escapes));
     }
-    bool positions_out_of_flow_below(dom::Element const& element, bool absolute_held, bool fixed_held, bool& holds) const
+    // What is out of flow below an element, as bits, worked out once per
+    // element in a layout (the styles hold still through one): whether an
+    // absolute, or a fixed, element in it has no element between the two
+    // that would contain it, and whether there is any out-of-flow element
+    // in it at all.
+    static constexpr std::uint8_t oof_absolute_escapes = 1;
+    static constexpr std::uint8_t oof_fixed_escapes = 2;
+    static constexpr std::uint8_t oof_holds = 4;
+    std::uint8_t out_of_flow_below(dom::Element const& element) const
     {
+        if (auto const found = out_of_flow_kept.find(&element); found != out_of_flow_kept.end())
+            return found->second;
+        std::uint8_t bits = 0;
         for (dom::Node const* child : dom::flat_children(element)) {
             if (!child->is_element())
                 continue;
             auto const& inner = static_cast<dom::Element const&>(*child);
             ComputedStyle const* const inner_style = style_of(inner);
             if (inner_style && inner_style->out_of_flow()) {
-                holds = true;
-                bool const fixed = inner_style->position == css::Position::Fixed;
-                if (fixed ? !fixed_held : !absolute_held)
-                    return true;
+                bits |= oof_holds;
+                bits |= inner_style->position == css::Position::Fixed ? oof_fixed_escapes : oof_absolute_escapes;
             }
-            bool const absolute_below = absolute_held || (inner_style && inner_style->contains_absolute());
-            bool const fixed_below = fixed_held || (inner_style && inner_style->contains_fixed());
-            if (positions_out_of_flow_below(inner, absolute_below, fixed_below, holds))
-                return true;
+            std::uint8_t const inner_bits = out_of_flow_below(inner);
+            bits |= inner_bits & oof_holds;
+            if ((inner_bits & oof_absolute_escapes) && !(inner_style && inner_style->contains_absolute()))
+                bits |= oof_absolute_escapes;
+            if ((inner_bits & oof_fixed_escapes) && !(inner_style && inner_style->contains_fixed()))
+                bits |= oof_fixed_escapes;
         }
-        return false;
+        out_of_flow_kept.emplace(&element, bits);
+        return bits;
     }
 
     // Whether anything in a laid-out box sizes itself, or places itself, by
     // a percentage of its containing block's height — or is a flex or grid
     // container, a table or columns, which share out a definite height
     // among what they hold (a column flex box's items grow into it).
-    static HeightsRead heights_read(Fragment const& box)
+    // What a box and everything in it reads from beyond its keys, as bits:
+    // worked out once for each shared box and kept on it (Box::reads), so
+    // keeping nested boxes does not walk each subtree again at every level.
+    static constexpr std::uint8_t reads_percent = 1;
+    static constexpr std::uint8_t reads_shared = 2;
+    static constexpr std::uint8_t reads_beyond = 4;
+    static std::uint8_t reads_of(Box const& at)
     {
-        HeightsRead read;
         auto const percent = [](LengthPercent const& length) {
             return length.kind == LengthPercent::Kind::Percent || (length.kind == LengthPercent::Kind::Calc && length.percent != 0);
         };
-        auto const walk = [&](auto const& self, Fragment const& at) -> void {
-            if (read.beyond)
-                return;
-            // A control's box reads its state, kept apart from the styles:
-            // not kept. A picture is kept with what holds it — the window
-            // drops the element when its picture comes or changes — save an
-            // <svg> sized by a percentage in its attributes.
-            if (at.control) {
-                read.percent = true;
-                read.beyond = true;
-                return;
-            }
-            if (at.image && at.element && at.element->is_svg("svg")) {
-                for (char const* name : { "width", "height" }) {
-                    if (dom::Attr const* const size = at.element->find_attribute(name); size && size->value.find('%') != std::string::npos) {
-                        read.percent = true;
-                        read.beyond = true;
-                    }
+        std::uint8_t reads = 0;
+        // A control's box reads its state, kept apart from the styles:
+        // not kept. A picture is kept with what holds it — the window
+        // drops the element when its picture comes or changes — save an
+        // <svg> sized by a percentage in its attributes.
+        if (at.control)
+            return reads_percent | reads_beyond;
+        if (at.image && at.element && at.element->is_svg("svg")) {
+            for (char const* name : { "width", "height" }) {
+                if (dom::Attr const* const size = at.element->find_attribute(name); size && size->value.find('%') != std::string::npos) {
+                    reads |= reads_percent;
+                    reads |= reads_beyond;
                 }
             }
-            if (at.style && at.element) {
-                ComputedStyle const& s = *at.style;
-                // A grid's tracks reach into its subgrids, laid out with the
-                // tracks of the grid around them: read from more than the keys.
-                // A last remembered size (contain-intrinsic-size: auto) and
-                // what content-visibility skips are kept with the element,
-                // apart from its styles: read from more than the keys too.
-                if (percent(s.height) || percent(s.min_height) || percent(s.max_height) || percent(s.flex_basis)
-                    || (s.positioned() && (percent(s.top) || percent(s.bottom))) || is_grid_container(s)
-                    || s.contain_intrinsic_width.automatic || s.contain_intrinsic_height.automatic
-                    || s.content_visibility != ComputedStyle::ContentVisibility::Visible)
-                    read.percent = true;
-                if (is_grid_container(s) || s.contain_intrinsic_width.automatic || s.contain_intrinsic_height.automatic
-                    || s.content_visibility != ComputedStyle::ContentVisibility::Visible)
-                    read.beyond = true;
-                if (is_flex_container(s) || is_table_display(s.display) || s.multicol())
-                    read.shared = true;
+        }
+        if (at.style && at.element) {
+            ComputedStyle const& s = *at.style;
+            // A grid's tracks reach into its subgrids, laid out with the
+            // tracks of the grid around them: read from more than the keys.
+            // A last remembered size (contain-intrinsic-size: auto) and
+            // what content-visibility skips are kept with the element,
+            // apart from its styles: read from more than the keys too.
+            if (percent(s.height) || percent(s.min_height) || percent(s.max_height) || percent(s.flex_basis)
+                || (s.positioned() && (percent(s.top) || percent(s.bottom))) || is_grid_container(s)
+                || s.contain_intrinsic_width.automatic || s.contain_intrinsic_height.automatic
+                || s.content_visibility != ComputedStyle::ContentVisibility::Visible)
+                reads |= reads_percent;
+            if (is_grid_container(s) || s.contain_intrinsic_width.automatic || s.contain_intrinsic_height.automatic
+                || s.content_visibility != ComputedStyle::ContentVisibility::Visible)
+                reads |= reads_beyond;
+            if (is_flex_container(s) || is_table_display(s.display) || s.multicol())
+                reads |= reads_shared;
+        }
+        for (BoxList const* list : { &at.children, &at.skipped }) {
+            for (BoxLink const& child : list->links()) {
+                if (reads & reads_beyond)
+                    return reads;
+                Box const& node = child.laid();
+                if (!(node.reads & Box::reads_known))
+                    node.reads = static_cast<std::uint8_t>(reads_of(node) | Box::reads_known);
+                reads |= static_cast<std::uint8_t>(node.reads & ~Box::reads_known);
             }
-            for (Fragment const& child : at.children)
-                self(self, child);
-            for (Fragment const& child : at.skipped)
-                self(self, child);
-        };
-        walk(walk, box);
-        return read;
+        }
+        return reads;
+    }
+    static HeightsRead heights_read(Box const& box)
+    {
+        std::uint8_t const reads = reads_of(box);
+        return HeightsRead { (reads & reads_percent) != 0, (reads & reads_shared) != 0, (reads & reads_beyond) != 0 };
     }
 
-    Fragment lay_out_block(dom::Element const& element, ComputedStyle const& style, float x,
+    Box lay_out_block(dom::Element const& element, ComputedStyle const& style, float x,
         float y, float containing_width, int list_depth, FloatContext& floats,
         BlockOptions const& options = {}) const
     {
@@ -7147,7 +7204,7 @@ struct Layouter {
                 options);
         }
 
-        Fragment fragment;
+        Box fragment;
         fragment.element = &element;
         fragment.style = &style;
         // A box with opacity below one paints as one unit: a stacking
@@ -7488,7 +7545,7 @@ struct Layouter {
             fragment.skipped = std::move(fragment.children);
             fragment.children.clear();
             if (!fragment.runs.empty()) {
-                Fragment lines;
+                Box lines;
                 lines.x = fragment.x;
                 lines.y = fragment.y;
                 lines.runs = std::move(fragment.runs);
@@ -7506,9 +7563,9 @@ struct Layouter {
         // it; with block children it is the last in-flow child's (a flex or
         // grid container's the first item's).
         if (!fragment.last_baseline) {
-            auto const in_flow = [](Fragment const& child) { return !child.floating && !child.out_of_flow; };
+            auto const in_flow = [](Box const& child) { return !child.floating && !child.out_of_flow; };
             if (flex || grid) {
-                for (Fragment const& child : fragment.children) {
+                for (Box const& child : fragment.children) {
                     if (in_flow(child) && child.last_baseline) {
                         fragment.last_baseline = child.last_baseline;
                         break;
@@ -7526,7 +7583,7 @@ struct Layouter {
         // And its first baseline, for a table cell's sake: the first
         // in-flow child's.
         if (!fragment.first_baseline) {
-            for (Fragment const& child : fragment.children) {
+            for (Box const& child : fragment.children) {
                 if (!child.floating && !child.out_of_flow && child.first_baseline) {
                     fragment.first_baseline = child.first_baseline;
                     break;
@@ -7605,7 +7662,7 @@ struct Layouter {
     // above it and stands across the whole box; the columns after it start
     // below. Returns the content height.
     float layout_multicol(dom::Element const& element, ComputedStyle const& style, float content_x,
-        float content_y, float content_width, Fragment& fragment, int list_depth,
+        float content_y, float content_width, Box& fragment, int list_depth,
         std::optional<float> definite_height, float ceiling, std::u32string_view inside_marker) const
     {
         // §3.4: the used column count and width.
@@ -7634,7 +7691,7 @@ struct Layouter {
             && style.column_rule.style != css::BorderStyle::Hidden;
 
         // The content as one column, the spanners in it across the box.
-        Fragment flow;
+        Box flow;
         flow.style = &style;
         flow.x = content_x;
         flow.y = content_y;
@@ -7650,8 +7707,8 @@ struct Layouter {
             end = std::max(end, *bottom);
         // An absolutely positioned box held inside the columns takes room in
         // them as its containing block does: balancing counts it.
-        std::function<void(Fragment const&)> held = [&](Fragment const& box) {
-            for (Fragment const& child : box.children) {
+        std::function<void(Box const&)> held = [&](Box const& box) {
+            for (Box const& child : box.children) {
                 if (child.out_of_flow && !child.fixed)
                     end = std::max(end, child.y + child.height);
                 held(child);
@@ -7732,7 +7789,7 @@ struct Layouter {
             std::cerr << "\n";
         }
         columns::distribute(flow, placements);
-        for (Fragment& child : flow.children)
+        for (BoxLink& child : flow.children.links())
             fragment.children.push_back(std::move(child));
         for (TextRun& run : flow.runs)
             fragment.runs.push_back(std::move(run));
@@ -7744,12 +7801,12 @@ struct Layouter {
         if (!fragment.first_baseline || !fragment.last_baseline) {
             std::optional<float> highest;
             std::optional<float> lowest;
-            auto const walk = [&](auto const& self, Fragment const& at) -> void {
+            auto const walk = [&](auto const& self, Box const& at) -> void {
                 for (Fragment::LineBox const& line : at.lines) {
                     highest = highest ? std::min(*highest, line.baseline) : line.baseline;
                     lowest = lowest ? std::max(*lowest, line.baseline) : line.baseline;
                 }
-                for (Fragment const& child : at.children) {
+                for (Box const& child : at.children) {
                     if (!child.floating && !child.out_of_flow)
                         self(self, child);
                 }
@@ -7772,7 +7829,7 @@ struct Layouter {
     // element's own — an anonymous box's run — and `anonymous` leaves the
     // element's generated boxes out.
     float layout_children(dom::Element const& element, ComputedStyle const& style,
-        float content_x, float content_y, float content_width, Fragment& fragment,
+        float content_x, float content_y, float content_width, Box& fragment,
         int list_depth, FloatContext& floats, bool collapse_top = false,
         bool collapse_bottom = false, std::optional<float> containing_height = std::nullopt,
         std::vector<dom::Node const*> const* nodes = nullptr, bool no_generated = false,
@@ -7836,7 +7893,7 @@ struct Layouter {
             }
             if (first_letter_owed && apply_first_letter(pending_inline, style))
                 first_letter_owed = false;
-            Fragment anonymous;
+            Box anonymous;
             anonymous.x = content_x;
             anonymous.y = cursor + previous_bottom_margin;
             anonymous.width = content_width;
@@ -7863,7 +7920,7 @@ struct Layouter {
             float y = cursor + (held_by_caller ? 0.0f : collapse_margins(previous_bottom_margin, margin_top));
             if (box.style.clear != css::Clear::None)
                 y = floats.cleared_y(box.style.clear, y);
-            Fragment child = layout_generated_block(box, owner, content_x, y, content_width, floats, std::nullopt,
+            Box child = layout_generated_block(box, owner, content_x, y, content_width, floats, std::nullopt,
                 std::nullopt, containing_height);
             cursor = child.y + child.height;
             previous_bottom_margin = margin_bottom;
@@ -7953,7 +8010,7 @@ struct Layouter {
                 float const table_y = cursor + previous_bottom_margin;
                 FloatContext::Band const band = floats.band_at(table_y, content_x, content_x + content_width);
                 ComputedStyle const& anonymous_table = anonymous_style(parent_style, Display::Table);
-                Fragment box = layout_table(nullptr, parent_element, run, anonymous_table, band.left, table_y,
+                Box box = layout_table(nullptr, parent_element, run, anonymous_table, band.left, table_y,
                     std::max(0.0f, band.right - band.left), list_depth, floats, BlockOptions {});
                 cursor = box.y + box.height;
                 previous_bottom_margin = 0;
@@ -8121,7 +8178,7 @@ struct Layouter {
                     child_options.inside_marker
                         = marker_text(*child_style, child_style->list_item_value);
             }
-            Fragment child_fragment = layout_block(child_element, *child_style, child_x, child_y,
+            Box child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                 child_width, child_list_depth, floats, child_options);
             if (establishes_bfc(*child_style) && !floats.floats.empty() && !spanner) {
                 // Its border box must not overlap a float anywhere along its
@@ -8188,7 +8245,7 @@ struct Layouter {
             // Relative: laid out in flow, then shifted once the flow has read
             // its bottom; sticky stays put until scroll containers land.
             // Either paints in the positioned layer.
-            auto const hand_over = [&](Fragment& box) {
+            auto const hand_over = [&](Box& box) {
                 mark_positioned(box, *child_style, content_width, style.direction == css::Direction::Rtl, containing_height);
                 fragment.children.push_back(std::move(box));
             };
@@ -8249,14 +8306,14 @@ struct Layouter {
     // its style, its text laid out in lines inside, no children of its own.
     // A flex line hands it settled content sizes. `containing_height` is
     // the height its percentages are of, when the box it is in has one.
-    Fragment layout_generated_block(css::GeneratedBox const& box, dom::Element const& element,
+    Box layout_generated_block(css::GeneratedBox const& box, dom::Element const& element,
         float x, float y, float containing_width, FloatContext& floats,
         std::optional<float> settled_width = std::nullopt,
         std::optional<float> settled_height = std::nullopt,
         std::optional<float> containing_height = std::nullopt) const
     {
         ComputedStyle const& style = box.style;
-        Fragment fragment;
+        Box fragment;
         fragment.element = &element;
         fragment.style = &style;
         float const margin_left = resolve(style.margin_left, containing_width);
@@ -8367,13 +8424,13 @@ struct Layouter {
             options.inside_marker = marker_text(style, style.list_item_value);
     }
 
-    void hang_item_marker(Fragment& box, ComputedStyle const& style, dom::Element const& element) const
+    void hang_item_marker(Box& box, ComputedStyle const& style, dom::Element const& element) const
     {
         if (style.display == Display::ListItem && style.list_style_position != css::ListStylePosition::Inside)
             add_list_marker(box, style, element, style.list_item_value);
     }
 
-    void add_list_marker(Fragment& item_fragment, ComputedStyle const& style,
+    void add_list_marker(Box& item_fragment, ComputedStyle const& style,
         dom::Element const& list_parent, int index) const
     {
         (void)list_parent;
@@ -8410,7 +8467,7 @@ struct Layouter {
                 // background and borders around the picture.
                 std::shared_ptr<ComputedStyle> const plain = owned_copy(ComputedStyle {});
                 plain->visibility = style.visibility;
-                Fragment picture;
+                Box picture;
                 picture.style = plain.get();
                 picture.x = x;
                 picture.y = baseline - height;
@@ -8431,7 +8488,7 @@ struct Layouter {
             std::shared_ptr<ComputedStyle> const plain = owned_copy(ComputedStyle {});
             plain->visibility = style.visibility;
             plain->background_images = std::make_shared<std::vector<css::BackgroundImage> const>(1, *style.list_style_image);
-            Fragment picture;
+            Box picture;
             picture.style = plain.get();
             picture.x = x;
             picture.y = baseline - side;
@@ -9058,7 +9115,7 @@ struct Layouter {
     // containing block's content edges [x0, x1] and beside the floats already
     // there; its box joins `parent`.
     void place_float(dom::Element const& element, ComputedStyle const& style, float x0, float x1,
-        float y, int list_depth, FloatContext& floats, Fragment& parent, bool cb_rtl,
+        float y, int list_depth, FloatContext& floats, Box& parent, bool cb_rtl,
         std::optional<float> containing_height) const
     {
         float const containing_width = x1 - x0;
@@ -9087,7 +9144,7 @@ struct Layouter {
         // A percentage height resolves against the containing block height,
         // as for any block child.
         options.containing_height = containing_height;
-        Fragment box = layout_block(element, style, outer_left, y + margin_top, containing_width,
+        Box box = layout_block(element, style, outer_left, y + margin_top, containing_width,
             list_depth, floats, options);
         floats.floats.push_back(FloatBox { outer_left, outer_left + width.outer(), y,
             box.y + box.height + margin_bottom, is_left });
@@ -9161,11 +9218,11 @@ struct Layouter {
     {
         FloatContext scratch_floats;
         if (!element) {
-            Fragment scratch;
+            Box scratch;
             return layout_lines(inline_items, s, 0, 0, width, scratch, scratch_floats, list_depth);
         }
         if (generated) {
-            Fragment const box = layout_generated_block(*generated, *element, 0, 0, containing_width,
+            Box const box = layout_generated_block(*generated, *element, 0, 0, containing_width,
                 scratch_floats, width);
             float const vertical_edges = resolve(s.padding_top, containing_width)
                 + resolve(s.padding_bottom, containing_width) + s.border_top.width + s.border_bottom.width;
@@ -9178,7 +9235,7 @@ struct Layouter {
         options.content_width = width;
         options.zero_auto_margins = true;
         options.own_context = true;
-        Fragment const box = layout_block(*element, s, 0, 0, containing_width, list_depth, scratch_floats,
+        Box const box = layout_block(*element, s, 0, 0, containing_width, list_depth, scratch_floats,
             options);
         float const vertical_edges = resolve(s.padding_top, containing_width)
             + resolve(s.padding_bottom, containing_width) + s.border_top.width + s.border_bottom.width;
@@ -9198,7 +9255,7 @@ struct Layouter {
     {
         FloatContext scratch_floats;
         if (!element) {
-            Fragment scratch;
+            Box scratch;
             layout_lines(inline_items, s, 0, 0, width, scratch, scratch_floats, list_depth);
             return scratch.first_baseline;
         }
@@ -9206,7 +9263,7 @@ struct Layouter {
         options.content_width = width;
         options.zero_auto_margins = true;
         options.own_context = true;
-        Fragment const box = layout_block(*element, s, 0, 0, containing_width, list_depth, scratch_floats,
+        Box const box = layout_block(*element, s, 0, 0, containing_width, list_depth, scratch_floats,
             options);
         return box.first_baseline;
     }
@@ -9253,16 +9310,16 @@ struct Layouter {
         options.content_width = width;
         options.zero_auto_margins = true;
         options.own_context = true;
-        Fragment const box = layout_block(element, s, 0, 0, containing_width, list_depth, scratch_floats, options);
+        Box const box = layout_block(element, s, 0, 0, containing_width, list_depth, scratch_floats, options);
         std::optional<float> found;
-        auto const walk = [&](auto const& self, Fragment const& fragment) -> void {
+        auto const walk = [&](auto const& self, Box const& fragment) -> void {
             for (TextRun const& run : fragment.runs) {
                 if (!css::is_vertical(run.mode) || !run.swapped)
                     continue;
                 if (!found || (lines_stack_left ? run.baseline_y > *found : run.baseline_y < *found))
                     found = run.baseline_y;
             }
-            for (Fragment const& child : fragment.children)
+            for (Box const& child : fragment.children)
                 self(self, child);
         };
         walk(walk, box);
@@ -9278,7 +9335,7 @@ struct Layouter {
 
     // A flex or grid item with a z-index paints in that order among its
     // container's positioned boxes, positioned itself or not.
-    static void mark_item_layer(Fragment& box, ComputedStyle const& style)
+    static void mark_item_layer(Box& box, ComputedStyle const& style)
     {
         if (style.positioned() || !style.z_index)
             return;
@@ -9289,13 +9346,13 @@ struct Layouter {
 
     // Lays an item out at its settled sizes, its margin box at (x, y).
     void place_flex_item(FlexItem const& item, bool horizontal, float x, float y,
-        float containing_width, int list_depth, Fragment& parent, bool cb_rtl) const
+        float containing_width, int list_depth, Box& parent, bool cb_rtl) const
     {
         float const content_w = horizontal ? item.main : item.cross;
         float const content_h = horizontal ? item.cross : item.main;
         FloatContext scratch_floats;
         if (!item.element) {
-            Fragment box;
+            Box box;
             box.x = x;
             box.y = y;
             box.width = content_w;
@@ -9324,7 +9381,7 @@ struct Layouter {
         options.zero_auto_margins = true;
         options.own_context = true;
         inside_item_marker(*item.style, options);
-        Fragment box = layout_block(*item.element, *item.style, x + lead_extra, y + margin_top,
+        Box box = layout_block(*item.element, *item.style, x + lead_extra, y + margin_top,
             containing_width, list_depth, scratch_floats, options);
         hang_item_marker(box, *item.style, *item.element);
         mark_positioned(box, *item.style, containing_width, cb_rtl);
@@ -9643,7 +9700,7 @@ struct Layouter {
     // the column and row backgrounds under the cells. `element` is the
     // table element (null for an anonymous table around `children`);
     // `owner` is the element the boxes answer to.
-    Fragment layout_table(dom::Element const* element, dom::Element const* owner,
+    Box layout_table(dom::Element const* element, dom::Element const* owner,
         std::vector<dom::Node const*> const& children, ComputedStyle const& style, float x, float y,
         float containing_width, int list_depth, FloatContext& floats, BlockOptions const& options) const
     {
@@ -9692,7 +9749,7 @@ struct Layouter {
                 wrapper_x = x + margin_left + free; // §10.3.3: the left margin gives way
         }
 
-        Fragment wrapper;
+        Box wrapper;
         wrapper.element = owner;
         wrapper.x = wrapper_x;
         wrapper.y = y;
@@ -9714,7 +9771,7 @@ struct Layouter {
             FloatContext scratch;
             float const top = resolve(caption.style->margin_top, table_width);
             float const bottom = resolve(caption.style->margin_bottom, table_width);
-            Fragment box = layout_block(*caption.element, *caption.style, wrapper_x, cursor + top, table_width,
+            Box box = layout_block(*caption.element, *caption.style, wrapper_x, cursor + top, table_width,
                 list_depth, scratch, BlockOptions {});
             cursor = box.y + box.height + bottom;
             mark_positioned(box, *caption.style, table_width, style.direction == css::Direction::Rtl);
@@ -9725,7 +9782,7 @@ struct Layouter {
                 lay_caption(caption);
         }
 
-        Fragment box;
+        Box box;
         box.element = element ? element : owner;
         box.style = setup.box_style ? setup.box_style : &style;
         box.x = wrapper_x;
@@ -9757,7 +9814,7 @@ struct Layouter {
 
         // The cells, laid out at the origin at their widths.
         struct CellBox {
-            Fragment fragment;
+            Box fragment;
             float height = 0; // as laid out
             float min_height = 0; // a written height
             float baseline = 0; // the first baseline's distance from the top
@@ -9776,7 +9833,7 @@ struct Layouter {
                 = n > 0 ? across(column_x[at(std::min(cell.column, n - 1))], width) : grid_x;
             FloatContext scratch;
             if (cell.anonymous()) {
-                Fragment anon;
+                Box anon;
                 table::Row const& row = structure.rows[at(cell.row)];
                 dom::Element const* const holder = row.element ? row.element : owner;
                 anon.element = holder;
@@ -9908,7 +9965,7 @@ struct Layouter {
             std::optional<Color> const background = background_of(group.style);
             if (!background || group.count <= 0 || group.first >= n)
                 continue;
-            Fragment f;
+            Box f;
             f.element = group.element;
             f.background = background;
             int const last = std::min(group.first + group.count, n);
@@ -9923,7 +9980,7 @@ struct Layouter {
             std::optional<Color> const background = background_of(column.style);
             if (!background)
                 continue;
-            Fragment f;
+            Box f;
             f.element = column.element;
             f.background = background;
             f.width = widths.columns[at(c)];
@@ -9937,7 +9994,7 @@ struct Layouter {
         // placed in its box by vertical-align.
         std::optional<float> table_baseline;
         for (table::RowGroup const& group : structure.groups) {
-            Fragment gf;
+            Box gf;
             gf.element = group.element;
             gf.background = group.element ? background_of(group.style) : std::nullopt;
             gf.x = n > 0 ? column_x[0] : grid_x;
@@ -9952,7 +10009,7 @@ struct Layouter {
             }
             for (std::size_t const r : group.rows) {
                 table::Row const& row = structure.rows[r];
-                Fragment rf;
+                Box rf;
                 rf.element = row.element;
                 rf.background = row.element ? background_of(row.style) : std::nullopt;
                 rf.x = gf.x;
@@ -10839,13 +10896,13 @@ struct Layouter {
     // axis, where normal alignment is the side the stacking starts from
     // (css-grid-3 §6.4): the top, or the bottom under `stacking_up`.
     void place_grid_item(GridItem const& item, float area_x, float area_y, float area_width,
-        float area_height, ComputedStyle const& container, int list_depth, Fragment& parent,
+        float area_height, ComputedStyle const& container, int list_depth, Box& parent,
         std::optional<float> minimum_height = std::nullopt, bool stacking = false, bool stacking_up = false) const
     {
         FloatContext scratch_floats;
         float const x = area_x + item.x_offset;
         if (!item.element) {
-            Fragment box;
+            Box box;
             box.x = x;
             box.y = area_y;
             box.width = item.content_width;
@@ -10915,7 +10972,7 @@ struct Layouter {
         options.own_context = true;
         options.containing_height = area_height;
         inside_item_marker(s, options);
-        Fragment box = layout_block(*item.element, s, area_x + across.x_offset, y, area_width, list_depth,
+        Box box = layout_block(*item.element, s, area_x + across.x_offset, y, area_width, list_depth,
             scratch_floats, options);
         hang_item_marker(box, s, *item.element);
         mark_positioned(box, s, area_width, container.direction == css::Direction::Rtl);
@@ -11301,7 +11358,7 @@ struct Layouter {
     }
 
     float layout_grid(dom::Element const& container, ComputedStyle const& style, float content_x,
-        float content_y, float content_width, Fragment& fragment, int list_depth,
+        float content_y, float content_width, Box& fragment, int list_depth,
         std::optional<float> own_height) const
     {
         if (style.grid_lanes)
@@ -11941,7 +11998,7 @@ struct Layouter {
     }
 
     float layout_grid_lanes(dom::Element const& container, ComputedStyle const& style, float content_x,
-        float content_y, float content_width, Fragment& fragment, int list_depth,
+        float content_y, float content_width, Box& fragment, int list_depth,
         std::optional<float> own_height) const
     {
         std::vector<GridItem> items = collect_grid_items(container, style, content_x, content_y, content_width);
@@ -12381,7 +12438,7 @@ struct Layouter {
     // lines, flexible lengths, cross sizes and alignment, then placement.
     // Returns the content height.
     float layout_flex(dom::Element const& container, ComputedStyle const& style, float content_x,
-        float content_y, float content_width, Fragment& fragment, int list_depth,
+        float content_y, float content_width, Box& fragment, int list_depth,
         std::optional<float> own_height = std::nullopt) const
     {
         using css::AlignContent;
@@ -13098,6 +13155,7 @@ struct Layouter {
     // it (volatile_inside), by element, for this layout.
     mutable std::unordered_map<dom::Element const*, bool> volatile_kept {};
     mutable std::unordered_map<dom::Element const*, bool> embeds_kept {};
+    mutable std::unordered_map<dom::Element const*, std::uint8_t> out_of_flow_kept {};
     bool keep_boxes = true;
     // The boxes kept from the page's layouts before this one, and the style
     // clock now: an entry stands while nothing in its element has been marked
@@ -13273,9 +13331,9 @@ Color frameset_border_color(Layouter& layouter, dom::Element const& element)
 // empty cell where the children run out, and the borders as boxes of the
 // frame border color. A frame's cell is its image box, which the shell
 // fills with the frame's document.
-Fragment layout_frameset(Layouter& layouter, dom::Element const& frameset, float x, float y, float width, float height)
+Box layout_frameset(Layouter& layouter, dom::Element const& frameset, float x, float y, float width, float height)
 {
-    Fragment box;
+    Box box;
     box.element = &frameset;
     box.style = layouter.style_of(frameset);
     box.x = x;
@@ -13319,7 +13377,7 @@ Fragment layout_frameset(Layouter& layouter, dom::Element const& frameset, float
                 if (child.is_html("frameset")) {
                     box.children.push_back(layout_frameset(layouter, child, cx, cy, col_width, row_height));
                 } else {
-                    Fragment frame;
+                    Box frame;
                     frame.element = &child;
                     frame.style = layouter.style_of(child);
                     frame.x = cx;
@@ -13339,7 +13397,7 @@ Fragment layout_frameset(Layouter& layouter, dom::Element const& frameset, float
         float at = x;
         for (std::size_t i = 0; i + 1 < col_sizes.size(); ++i) {
             at += col_sizes[i];
-            Fragment line;
+            Box line;
             line.x = at;
             line.y = y;
             line.width = border;
@@ -13351,7 +13409,7 @@ Fragment layout_frameset(Layouter& layouter, dom::Element const& frameset, float
         at = y;
         for (std::size_t i = 0; i + 1 < row_sizes.size(); ++i) {
             at += row_sizes[i];
-            Fragment line;
+            Box line;
             line.x = x;
             line.y = at;
             line.width = width;
@@ -13364,20 +13422,77 @@ Fragment layout_frameset(Layouter& layouter, dom::Element const& frameset, float
     return box;
 }
 
-// The first box an element made, in tree order; null when it made none.
-Fragment* fragment_of(Fragment& within, dom::Element const& element)
+// The first box an element made, in tree order, held by its parent alone
+// so it can be changed (each box on the way to it too); null when it made
+// none.
+Box const* find_box_of(Box const& within, dom::Element const& element)
 {
     if (within.element == &element)
         return &within;
-    for (Fragment& child : within.skipped) {
-        if (Fragment* const found = fragment_of(child, element))
+    for (Box const& child : within.skipped) {
+        if (Box const* const found = find_box_of(child, element))
             return found;
     }
-    for (Fragment& child : within.children) {
-        if (Fragment* const found = fragment_of(child, element))
+    for (Box const& child : within.children) {
+        if (Box const* const found = find_box_of(child, element))
             return found;
     }
     return nullptr;
+}
+Box* box_of(Box& within, dom::Element const& element)
+{
+    if (within.element == &element)
+        return &within;
+    for (BoxList* list : { &within.skipped, &within.children }) {
+        for (BoxLink& child : list->links()) {
+            if (find_box_of(*child, element))
+                return box_of(child.edit(), element);
+        }
+    }
+    return nullptr;
+}
+
+// The tree readers get, made once from the one layout built: every box
+// where its links' moves put it. A box nothing else holds (no kept result
+// shares it) is moved, not copied.
+Fragment materialize(Box&& box, float dx, float dy);
+Fragment materialize(Box const& box, float dx, float dy);
+Fragment materialize(BoxLink&& link, float dx, float dy)
+{
+    float const ldx = link.dx();
+    float const ldy = link.dy();
+    std::shared_ptr<Box const> node = link.release();
+    if (node.use_count() == 1)
+        return materialize(std::move(const_cast<Box&>(*node)), dx + ldx, dy + ldy);
+    return materialize(*node, dx + ldx, dy + ldy);
+}
+Fragment materialize(Box&& box, float dx, float dy)
+{
+    Fragment out;
+    static_cast<FragmentData&>(out) = std::move(static_cast<FragmentData&>(box));
+    if (dx != 0 || dy != 0)
+        shift_own(out, dx, dy);
+    out.children.reserve(box.children.size());
+    for (BoxLink& child : box.children.links())
+        out.children.push_back(materialize(std::move(child), dx, dy));
+    out.skipped.reserve(box.skipped.size());
+    for (BoxLink& child : box.skipped.links())
+        out.skipped.push_back(materialize(std::move(child), dx, dy));
+    return out;
+}
+Fragment materialize(Box const& box, float dx, float dy)
+{
+    Fragment out;
+    static_cast<FragmentData&>(out) = box;
+    if (dx != 0 || dy != 0)
+        shift_own(out, dx, dy);
+    out.children.reserve(box.children.size());
+    for (BoxLink const& child : box.children.links())
+        out.children.push_back(materialize(child.laid(), dx + child.dx(), dy + child.dy()));
+    out.skipped.reserve(box.skipped.size());
+    for (BoxLink const& child : box.skipped.links())
+        out.skipped.push_back(materialize(child.laid(), dx + child.dx(), dy + child.dy()));
+    return out;
 }
 
 // Whether an element with display: inline is still an atomic box on its
@@ -13507,10 +13622,12 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     EmbeddedStates const* embedded, BackgroundImages const* css_images, bool keep_boxes, LayoutCache* cache)
 {
     t_census = {};
+    std::uint64_t const copied_before = t_boxes_copied;
     auto const census_started = std::chrono::steady_clock::now();
     struct CensusReport {
         std::chrono::steady_clock::time_point started;
         css::StyleMap const& styles;
+        std::uint64_t copied_before;
         ~CensusReport()
         {
             if (!layout_traced())
@@ -13520,7 +13637,8 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
                 return;
             LayoutCensus const& c = t_census;
             std::cerr << "layout: " + std::to_string(static_cast<long>(ms)) + " ms, " + std::to_string(styles.size()) + " styles, "
-                    + std::to_string(c.blocks) + " blocks (" + std::to_string(c.boxes_kept) + " kept), " + std::to_string(c.lines) + " line runs in "
+                    + std::to_string(c.blocks) + " blocks (" + std::to_string(c.boxes_kept) + " kept, "
+                    + std::to_string(t_boxes_copied - copied_before) + " copied), " + std::to_string(c.lines) + " line runs in "
                     + std::to_string(static_cast<long>(c.lines_ms)) + " ms, " + std::to_string(c.intrinsics) + " intrinsic sizes in "
                     + std::to_string(static_cast<long>(c.intrinsics_ms)) + " ms, " + std::to_string(c.measures) + " measures in "
                     + std::to_string(static_cast<long>(c.measures_ms)) + " ms\n";
@@ -13541,7 +13659,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             }
             std::cerr << line + "\n";
         }
-    } const census_report { census_started, styles };
+    } const census_report { census_started, styles, copied_before };
     LayoutResult result;
     result.canvas_background = Color::rgb(255, 255, 255);
     result.device_scale = device_scale > 0 ? device_scale : 1.0f;
@@ -13632,7 +13750,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
         result.root.style = html_style;
         result.root.width = viewport_width;
         result.root.height = viewport_height > 0 ? viewport_height : viewport_width;
-        result.root.children.push_back(layout_frameset(layouter, frameset, 0, 0, result.root.width, result.root.height));
+        result.root.children.push_back(materialize(Box(layout_frameset(layouter, frameset, 0, 0, result.root.width, result.root.height)), 0, 0));
         result.page_height = result.root.height;
         result.owned_styles = std::move(layouter.owned_styles);
         return result;
@@ -13697,10 +13815,10 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     // starts below its own top margin, as a child's starts where its
     // parent's flow puts it, margin and all.
     float const root_top = resolve(html_style->margin_top, frame_width);
-    result.root = layouter.layout_block(*html, *html_style, 0, root_top, frame_width, 0, root_floats, root_options);
+    Box root = layouter.layout_block(*html, *html_style, 0, root_top, frame_width, 0, root_floats, root_options);
     if (std::optional<float> const bottom = root_floats.lowest_bottom())
-        result.root.height = std::max(result.root.height, *bottom - result.root.y);
-    float frame_block_extent = result.root.y + result.root.height
+        root.height = std::max(root.height, *bottom - root.y);
+    float frame_block_extent = root.y + root.height
         + resolve(html_style->margin_bottom, frame_width);
     {
         std::vector<Layouter::OutOfFlow> boxes = std::move(layouter.absolute_stack.back());
@@ -13714,10 +13832,10 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
         // is being placed here. They are placed in turn, until none is left.
         for (int round = 0; !boxes.empty() && round < 16; ++round) {
             float const icb_height = frame_height > 0 ? frame_height : frame_block_extent;
-            std::size_t const placed_from = result.root.children.size();
-            layouter.place_out_of_flow(boxes, 0, 0, frame_width, icb_height, result.root, 0,
+            std::size_t const placed_from = root.children.size();
+            layouter.place_out_of_flow(boxes, 0, 0, frame_width, icb_height, root, 0,
                 html_style->direction == css::Direction::Rtl, true);
-            for (Fragment const& child : result.root.children) {
+            for (Box const& child : root.children) {
                 if (child.positioned)
                     frame_block_extent = std::max(frame_block_extent, child.y + child.height);
             }
@@ -13730,34 +13848,35 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             // they were placed — the tree's — so that of two fixed boxes
             // under one ancestor (a dialog's backdrop, then the dialog) the
             // later one still paints over the earlier.
-            std::vector<std::pair<dom::Element const*, Fragment>> moved;
-            for (std::size_t i = result.root.children.size(); i > placed_from; --i) {
-                Fragment& placed = result.root.children[i - 1];
-                if (!placed.fixed || !placed.element)
+            std::vector<std::pair<dom::Element const*, BoxLink>> moved;
+            for (std::size_t i = root.children.size(); i > placed_from; --i) {
+                BoxLink& placed = root.children.links()[i - 1];
+                if (!placed->fixed || !placed->element)
                     continue;
                 dom::Element const* home = nullptr;
-                for (dom::Node const* up = dom::flat_parent(*placed.element); up && !home; up = dom::flat_parent(*up)) {
+                for (dom::Node const* up = dom::flat_parent(*placed->element); up && !home; up = dom::flat_parent(*up)) {
                     if (!up->is_element())
                         continue;
-                    Fragment* const found = fragment_of(result.root, static_cast<dom::Element const&>(*up));
-                    if (found && found != &result.root && found->stacking_context)
+                    Box const* const found = find_box_of(root, static_cast<dom::Element const&>(*up));
+                    if (found && found != &root && found->stacking_context)
                         home = static_cast<dom::Element const*>(up);
                 }
                 if (!home)
                     continue;
                 moved.emplace_back(home, std::move(placed));
-                result.root.children.erase(result.root.children.begin() + static_cast<std::ptrdiff_t>(i - 1));
+                root.children.erase(root.children.begin() + static_cast<std::ptrdiff_t>(i - 1));
             }
             for (auto entry = moved.rbegin(); entry != moved.rend(); ++entry) {
                 // Found again each time: putting one in can move the boxes
                 // around the next one's home.
-                if (Fragment* const home = fragment_of(result.root, *entry->first))
+                if (Box* const home = box_of(root, *entry->first))
                     home->children.push_back(std::move(entry->second));
             }
             boxes = std::move(layouter.fixed_boxes);
             layouter.fixed_boxes.clear();
         }
     }
+    result.root = materialize(std::move(root), 0, 0);
     // How far each box that scrolls can be moved to show the rest of what
     // is inside it. Before the sticky pass, because a box that sticks does
     // not add to what scrolling can reveal: it is held inside the
@@ -14067,6 +14186,9 @@ ScrollOffset scroll_of(Fragment const& fragment, ScrollOffsets const* offsets)
 }
 
 void shift_fragment(Fragment& fragment, float dx, float dy) { Layouter::shift_fragment(fragment, dx, dy); }
+void shift_fragment(Box& box, float dx, float dy) { Layouter::shift_fragment(box, dx, dy); }
+Fragment to_fragment(Box&& box) { return materialize(std::move(box), 0, 0); }
+Fragment to_fragment(Box const& box) { return materialize(box, 0, 0); }
 
 std::vector<std::string> check_fragments(LayoutResult const& result)
 {

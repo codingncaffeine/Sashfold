@@ -21,7 +21,7 @@ constexpr float slack = 0.01f;
 // A box nothing breaks inside (css-break-3 §4.4): a replaced element or a
 // control, a scroll container, a box with size containment, an atomic
 // inline, and for now a nested multi-column container.
-bool monolithic(Fragment const& box)
+bool monolithic(Box const& box)
 {
     if (box.image || box.control)
         return true;
@@ -49,7 +49,7 @@ bool monolithic(Fragment const& box)
 
 // A box in the block flow of its parent: not a float, not out of the
 // flow, not a box standing on one of the parent's lines.
-bool in_block_flow(Fragment const& box)
+bool in_block_flow(Box const& box)
 {
     return !box.floating && !box.out_of_flow && box.line == 0;
 }
@@ -58,15 +58,15 @@ bool forces_column(Between value) { return value == Between::Column || value == 
 
 bool avoids_column(Between value) { return value == Between::Avoid || value == Between::AvoidColumn; }
 
-bool avoids_inside(Fragment const& box)
+bool avoids_inside(Box const& box)
 {
     return box.style && (box.style->break_inside == Inside::Avoid || box.style->break_inside == Inside::AvoidColumn);
 }
 
-std::vector<Fragment const*> block_children(Fragment const& box)
+std::vector<Box const*> block_children(Box const& box)
 {
-    std::vector<Fragment const*> out;
-    for (Fragment const& child : box.children) {
+    std::vector<Box const*> out;
+    for (Box const& child : box.children) {
         if (in_block_flow(child))
             out.push_back(&child);
     }
@@ -85,12 +85,12 @@ int strength(Between value)
     return 0;
 }
 
-Between edge_break(Fragment const& box, bool before)
+Between edge_break(Box const& box, bool before)
 {
     Between own = box.style ? (before ? box.style->break_before : box.style->break_after) : Between::Auto;
     if (monolithic(box))
         return own;
-    std::vector<Fragment const*> const blocks = block_children(box);
+    std::vector<Box const*> const blocks = block_children(box);
     if (blocks.empty())
         return own;
     Between const inner = edge_break(before ? *blocks.front() : *blocks.back(), before);
@@ -101,7 +101,7 @@ Between edge_break(Fragment const& box, bool before)
 // a box taller than its content — an empty one, one with a height — may
 // be cut anywhere. Its padding and border are not cut (nor are they in
 // the engines that ship).
-std::optional<std::pair<float, float>> empty_room(Fragment const& box, float containing_width)
+std::optional<std::pair<float, float>> empty_room(Box const& box, float containing_width)
 {
     float top = box.y;
     float bottom = box.y + box.height;
@@ -115,7 +115,7 @@ std::optional<std::pair<float, float>> empty_room(Fragment const& box, float con
     }
     for (Fragment::LineBox const& line : box.lines)
         top = std::max(top, line.bottom);
-    for (Fragment const& child : box.children) {
+    for (Box const& child : box.children) {
         if (!child.out_of_flow)
             top = std::max(top, child.y + child.height);
     }
@@ -124,12 +124,12 @@ std::optional<std::pair<float, float>> empty_room(Fragment const& box, float con
     return std::pair { top, bottom };
 }
 
-ComputedStyle const* own_style_of(Fragment const& box, ComputedStyle const* paragraph)
+ComputedStyle const* own_style_of(Box const& box, ComputedStyle const* paragraph)
 {
     return box.style ? box.style : paragraph;
 }
 
-void collect(Fragment const& box, ComputedStyle const* paragraph, bool avoid, Breaks& breaks)
+void collect(Box const& box, ComputedStyle const* paragraph, bool avoid, Breaks& breaks)
 {
     std::vector<BreakPoint>& out = breaks.points;
     // A box's lines stand together: between two of them is no space, so
@@ -147,7 +147,7 @@ void collect(Fragment const& box, ComputedStyle const* paragraph, bool avoid, Br
     }
     // A float breaks as a block does, its content cut where it may be;
     // it offers no break between boxes of the flow around it.
-    for (Fragment const& child : box.children) {
+    for (Box const& child : box.children) {
         if (!child.floating)
             continue;
         if (monolithic(child)) {
@@ -187,7 +187,7 @@ void collect(Fragment const& box, ComputedStyle const* paragraph, bool avoid, Br
         }
     }
     // Between sibling blocks (class A).
-    std::vector<Fragment const*> const blocks = block_children(box);
+    std::vector<Box const*> const blocks = block_children(box);
     // Only between boxes stacked one over the next: flex items on a line,
     // grid items in a row and table cells stand side by side, and a break
     // between those would cut through the ones beside.
@@ -212,7 +212,7 @@ void collect(Fragment const& box, ComputedStyle const* paragraph, bool avoid, Br
         out.push_back({ blocks[j]->y, kind, blocks[j - 1]->y + blocks[j - 1]->height });
     }
     // And inside each block that may break.
-    for (Fragment const* child : blocks) {
+    for (Box const* child : blocks) {
         if (monolithic(*child)) {
             breaks.solid.emplace_back(child->y, child->y + child->height);
             breaks.lines.emplace_back(child->y, child->y + child->height);
@@ -363,37 +363,40 @@ struct Mover {
     // there: (placement, piece), in order.
     // How far down a box's content reaches: its own bottom, or what
     // overflows it in the flow — its floats, a child taller than it.
-    static float reach(Fragment const& box)
+    static float reach(Box const& box)
     {
         float bottom = box.y + box.height;
         if (monolithic(box))
             return bottom;
-        for (Fragment const& child : box.children) {
+        for (Box const& child : box.children) {
             if (!child.out_of_flow)
                 bottom = std::max(bottom, reach(child));
         }
         return bottom;
     }
 
-    std::vector<std::pair<int, Fragment>> split(Fragment box) const
+    std::vector<std::pair<int, BoxLink>> split(BoxLink link) const
     {
-        int const first = at(box.y);
-        int const last = std::max(first, at(reach(box) - slack));
+        Box const& whole = *link;
+        int const first = at(whole.y);
+        int const last = std::max(first, at(reach(whole) - slack));
         // A box that starts in a spanner's stretch is the spanner or inside
         // it: it goes there whole.
         // Floats and absolutely positioned boxes break too, at the cuts the
         // flow around them makes (css-break-3 §2.1: a fragmented box's
         // contents fragment with it, out-of-flow ones included).
         bool const breakable
-            = in_block_flow(box) || (box.floating && box.line == 0) || (box.out_of_flow && !box.fixed);
-        if (first == last || monolithic(box) || !breakable || spanner(first)) {
-            shift_fragment(box, dx_of(first), dy_of(first));
-            std::vector<std::pair<int, Fragment>> one;
-            one.emplace_back(first, std::move(box));
+            = in_block_flow(whole) || (whole.floating && whole.line == 0) || (whole.out_of_flow && !whole.fixed);
+        if (first == last || monolithic(whole) || !breakable || spanner(first)) {
+            link.shift(dx_of(first), dy_of(first));
+            std::vector<std::pair<int, BoxLink>> one;
+            one.emplace_back(first, std::move(link));
             return one;
         }
-        std::vector<Fragment> children = std::move(box.children);
-        std::vector<Fragment> skipped = std::move(box.skipped);
+        Box box = whole;
+        link = {};
+        std::vector<BoxLink> children = std::move(box.children.links());
+        std::vector<BoxLink> skipped = std::move(box.skipped.links());
         std::vector<TextRun> runs = std::move(box.runs);
         std::vector<Fragment::LineBox> lines = std::move(box.lines);
         std::vector<Fragment::ColumnRule> rules = std::move(box.column_rules);
@@ -410,9 +413,9 @@ struct Mover {
         float const whole_top = box.y;
         float const whole_bottom = box.y + box.height;
         std::uint32_t const index_base = box.slice ? box.slice->index : 0;
-        std::vector<std::pair<int, Fragment>> pieces;
+        std::vector<std::pair<int, BoxLink>> pieces;
         for (int k = first; k <= last; ++k) {
-            Fragment piece = box; // the shell: nothing inside it yet
+            Box piece = box; // the shell: nothing inside it yet
             float const top = k == first ? whole_top : starts[static_cast<std::size_t>(k)];
             float const column_bottom = std::max(placements[static_cast<std::size_t>(k)].bottom, top);
             float const bottom = k == last ? whole_bottom : std::min(whole_bottom, column_bottom);
@@ -427,8 +430,8 @@ struct Mover {
             shift_fragment(piece, dx_of(k), dy_of(k));
             pieces.emplace_back(k, std::move(piece));
         }
-        auto const piece_for = [&](int k) -> Fragment& {
-            return pieces[static_cast<std::size_t>(std::clamp(k, first, last) - first)].second;
+        auto const piece_for = [&](int k) -> Box& {
+            return pieces[static_cast<std::size_t>(std::clamp(k, first, last) - first)].second.edit();
         };
         std::unordered_map<std::uint32_t, float> tops;
         for (Fragment::LineBox const& line : lines)
@@ -445,19 +448,19 @@ struct Mover {
             move_run(run, dx_of(into), dy_of(into));
             piece_for(into).runs.push_back(std::move(run));
         }
-        for (Fragment& child : children) {
-            if (child.line != 0) {
+        for (BoxLink& child : children) {
+            if (child->line != 0) {
                 // A box on a line goes with its line, whole.
-                int const into = std::clamp(at_line(tops, child.line, child.y), first, last);
-                shift_fragment(child, dx_of(into), dy_of(into));
+                int const into = std::clamp(at_line(tops, child->line, child->y), first, last);
+                child.shift(dx_of(into), dy_of(into));
                 piece_for(into).children.push_back(std::move(child));
                 continue;
             }
             for (auto& [k, part] : split(std::move(child)))
                 piece_for(k).children.push_back(std::move(part));
         }
-        for (Fragment& child : skipped) {
-            shift_fragment(child, dx_of(first), dy_of(first));
+        for (BoxLink& child : skipped) {
+            child.shift(dx_of(first), dy_of(first));
             piece_for(first).skipped.push_back(std::move(child));
         }
         for (Fragment::ColumnRule rule : rules) {
@@ -468,8 +471,8 @@ struct Mover {
         }
         // A piece with no height and nothing in it is no piece: a cut at the
         // box's very end leaves it.
-        std::erase_if(pieces, [](std::pair<int, Fragment> const& entry) {
-            Fragment const& piece = entry.second;
+        std::erase_if(pieces, [](std::pair<int, BoxLink> const& entry) {
+            Box const& piece = *entry.second;
             return piece.height <= slack && piece.children.empty() && piece.runs.empty() && piece.skipped.empty()
                 && piece.slice && piece.slice->index > 0;
         });
@@ -479,7 +482,7 @@ struct Mover {
 
 } // namespace
 
-Breaks break_points(Fragment const& flow)
+Breaks break_points(Box const& flow)
 {
     Breaks breaks;
     collect(flow, flow.style, false, breaks);
@@ -564,12 +567,12 @@ float balanced_height(Breaks const& breaks, float top, float end, int count, flo
     return std::min(std::ceil(high * 64) / 64, std::max(high, std::min(ceiling, total)));
 }
 
-void distribute(Fragment& flow, std::vector<Placement> const& placements)
+void distribute(Box& flow, std::vector<Placement> const& placements)
 {
     if (placements.empty())
         return;
     Mover const mover(placements);
-    std::vector<Fragment> children = std::move(flow.children);
+    std::vector<BoxLink> children = std::move(flow.children.links());
     std::vector<TextRun> runs = std::move(flow.runs);
     std::vector<Fragment::LineBox> lines = std::move(flow.lines);
     flow.children.clear();
@@ -590,10 +593,10 @@ void distribute(Fragment& flow, std::vector<Placement> const& placements)
         Mover::move_run(run, mover.dx_of(k), mover.dy_of(k));
         flow.runs.push_back(std::move(run));
     }
-    for (Fragment& child : children) {
-        if (child.line != 0) {
-            int const k = mover.at_line(tops, child.line, child.y);
-            shift_fragment(child, mover.dx_of(k), mover.dy_of(k));
+    for (BoxLink& child : children) {
+        if (child->line != 0) {
+            int const k = mover.at_line(tops, child->line, child->y);
+            child.shift(mover.dx_of(k), mover.dy_of(k));
             flow.children.push_back(std::move(child));
             continue;
         }

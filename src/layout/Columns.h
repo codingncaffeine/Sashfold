@@ -14,7 +14,7 @@
 // have pushed it. What that costs is what follows such a push: content
 // after it is not re-flowed, so it keeps the place it had in the flow.
 
-#include "layout/Layout.h"
+#include "layout/Box.h"
 
 #include <cstdint>
 #include <utility>
@@ -51,7 +51,7 @@ struct Breaks {
     std::vector<std::pair<float, float>> boxes; // the boxes that may be cut through: never the space between them
     std::vector<std::pair<float, float>> lines; // every line and every box that does not break, one by one
 };
-Breaks break_points(Fragment const& flow);
+Breaks break_points(Box const& flow);
 
 // The breaks of `breaks` between `top` and `end`, for a stretch of the flow.
 Breaks within(Breaks const& breaks, float top, float end);
@@ -84,6 +84,6 @@ struct Placement {
 // Moves the content of `flow` (its runs, lines and children) to the
 // placements, which are in order of `start`. A box a cut passes through
 // is split into one piece per placement it reaches.
-void distribute(Fragment& flow, std::vector<Placement> const& placements);
+void distribute(Box& flow, std::vector<Placement> const& placements);
 
 } // namespace sashfold::layout::columns
