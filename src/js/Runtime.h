@@ -47,7 +47,7 @@ void install_shared_memory(Interpreter&); // SharedArrayBuffer and Atomics — R
 // A SharedArrayBuffer over bytes `owner` keeps (a shared WebAssembly memory's).
 ArrayBufferObject* new_shared_array_buffer_over(Interpreter&, Cell* owner, std::uint8_t* bytes, std::size_t length);
 // A SharedArrayBuffer of this realm over a block another agent's buffer shares.
-ArrayBufferObject* new_shared_array_buffer_on(Interpreter&, std::shared_ptr<SharedBlock> block);
+ArrayBufferObject* new_shared_array_buffer_on(Interpreter&, std::shared_ptr<SharedBlock> block, std::optional<std::size_t> fixed_length = std::nullopt);
 // Settles the Atomics.waitAsync waits a notify woke or whose time ran out.
 void settle_async_waits(Interpreter&);
 void install_proxy(Interpreter&); // Proxy and Proxy.revocable — RuntimeProxy.cpp
@@ -64,6 +64,18 @@ std::optional<Value> webassembly_compile_options(Interpreter&, Value const& opti
 // realm over one.
 std::shared_ptr<void const> webassembly_module_of(Value const&);
 Value webassembly_module_object(Interpreter&, std::shared_ptr<void const> const& module);
+// A shared WebAssembly.Memory as postMessage carries it: its block and its
+// type (min, max, address size, page size), and the Memory made over them
+// in another agent. Null block: not a shared memory.
+struct WasmSharedMemory {
+    std::shared_ptr<SharedBlock> block;
+    std::uint64_t max_pages = 0;
+    bool is64 = false;
+    std::uint8_t page_size_log2 = 16;
+};
+std::optional<WasmSharedMemory> webassembly_shared_memory_of(Value const&);
+bool is_webassembly_memory(Value const&);
+Value webassembly_memory_object(Interpreter&, WasmSharedMemory const&);
 
 // The promise operations the engine itself needs (an await, an async
 // function's result): NewPromiseCapability (§27.2.1.5), PromiseResolve

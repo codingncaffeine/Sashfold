@@ -184,6 +184,18 @@ MemoryInstance::MemoryInstance(MemoryType type)
     if (type.limits.min > ceiling / page)
         return; // ok() is false: too big to make
     m_bytes = type.limits.min * page;
+    if (type.limits.shared) {
+        // Reserved to the ceiling like any memory, so compiled bounds
+        // checks hold, and growable to it from any agent.
+        m_shared = js::SharedBlock::make(static_cast<std::size_t>(m_bytes), static_cast<std::size_t>(ceiling));
+        if (m_shared == nullptr) {
+            m_bytes = 0;
+            return;
+        }
+        m_base = m_shared->data();
+        m_reserved = round_to_os_page(std::max<std::uint64_t>(ceiling, 1));
+        return;
+    }
     m_reserved = round_to_os_page(std::max<std::uint64_t>(ceiling, 1));
     void* const block = platform::reserve_address_space(static_cast<std::size_t>(m_reserved));
     if (block == nullptr) {
@@ -202,9 +214,18 @@ MemoryInstance::MemoryInstance(MemoryType type)
     }
 }
 
+MemoryInstance::MemoryInstance(MemoryType type, std::shared_ptr<js::SharedBlock> block)
+    : Object(Kind::Memory)
+    , m_type(type)
+    , m_shared(std::move(block))
+{
+    m_base = m_shared->data();
+    m_reserved = round_to_os_page(std::max<std::uint64_t>(memory_ceiling_bytes(type), 1));
+}
+
 MemoryInstance::~MemoryInstance()
 {
-    if (m_base != nullptr)
+    if (m_base != nullptr && m_shared == nullptr)
         platform::release_address_space(m_base, static_cast<std::size_t>(m_reserved));
 }
 
@@ -218,6 +239,23 @@ std::uint64_t MemoryInstance::grow(std::uint64_t delta)
     if (delta > ceiling / page || old_pages + delta > ceiling / page)
         return ~std::uint64_t { 0 };
     std::uint64_t const bytes = (old_pages + delta) * page;
+    if (m_shared) {
+        // Agents race to grow: the block's lock settles it, and a loser
+        // whose length was overtaken retries from the new length.
+        for (;;) {
+            std::uint64_t const now = byte_length();
+            std::uint64_t const want = now + delta * page;
+            if (delta > ceiling / page || want > ceiling)
+                return ~std::uint64_t { 0 };
+            if (m_shared->grow_from(static_cast<std::size_t>(now), static_cast<std::size_t>(want))) {
+                if (memory_grew_hook != nullptr)
+                    memory_grew_hook(*this);
+                return now / page;
+            }
+            if (byte_length() == now)
+                return ~std::uint64_t { 0 };
+        }
+    }
     std::uint64_t const committed = round_to_os_page(bytes);
     if (committed > m_committed) {
         if (!platform::commit_pages(m_base + m_committed, static_cast<std::size_t>(committed - m_committed)))

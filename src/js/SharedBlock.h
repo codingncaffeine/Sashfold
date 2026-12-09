@@ -54,6 +54,20 @@ public:
         return true;
     }
 
+    // Grows from exactly `from` bytes (a WebAssembly memory.grow, which
+    // returns the old size): false when another agent grew it first or the
+    // growth is refused.
+    bool grow_from(std::size_t from, std::size_t length)
+    {
+        std::lock_guard const held(m_grow);
+        if (m_length.load() != from || !m_max || length > *m_max)
+            return false;
+        if (!commit(length))
+            return false;
+        m_length.store(length);
+        return true;
+    }
+
 private:
     SharedBlock(std::uint8_t* base, std::size_t reserved, std::optional<std::size_t> max)
         : m_base(base)

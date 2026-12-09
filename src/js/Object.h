@@ -1328,7 +1328,7 @@ public:
     std::size_t byte_length() const
     {
         if (m_block)
-            return m_block->length();
+            return m_block_length ? *m_block_length : m_block->length();
         return m_external_owner != nullptr ? m_external_length : m_bytes.size(); // 0 once detached
     }
     std::uint8_t* data() { return m_block ? m_block->data() : m_external_owner != nullptr ? m_external : m_bytes.data(); }
@@ -1376,13 +1376,18 @@ public:
     }
     void set_external_length(std::size_t length) { m_external_length = length; }
     // A SharedArrayBuffer's block, which other agents' buffers may share.
-    void set_shared_block(std::shared_ptr<SharedBlock> block)
+    // `fixed_length`: a fixed-length view of the block's first bytes (a
+    // shared WebAssembly memory's `buffer`, which keeps the length it had
+    // when it was made); otherwise growable to the block's maximum.
+    void set_shared_block(std::shared_ptr<SharedBlock> block, std::optional<std::size_t> fixed_length = std::nullopt)
     {
         std::vector<std::uint8_t>().swap(m_bytes);
         m_block = std::move(block);
         m_shared = true;
-        m_max_byte_length = m_block->max();
+        m_block_length = fixed_length;
+        m_max_byte_length = fixed_length ? std::nullopt : m_block->max();
     }
+    std::optional<std::size_t> fixed_block_length() const { return m_block_length; }
     std::shared_ptr<SharedBlock> const& shared_block() const { return m_block; }
     Cell* external_owner() const { return m_external_owner; }
     bool has_detach_key() const { return m_external_owner != nullptr; }
@@ -1397,6 +1402,7 @@ private:
     bool m_detached = false;
     bool m_shared = false;
     std::shared_ptr<SharedBlock> m_block;
+    std::optional<std::size_t> m_block_length;
     Cell* m_external_owner = nullptr;
     std::uint8_t* m_external = nullptr;
     std::size_t m_external_length = 0;

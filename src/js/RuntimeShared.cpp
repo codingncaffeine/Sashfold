@@ -683,12 +683,12 @@ void install_shared_memory(Interpreter& in)
     in.global()->put_lazy_value(in.key("Atomics"), make_atomics, *in.current_realm(), builtin_attributes);
 }
 
-ArrayBufferObject* new_shared_array_buffer_on(Interpreter& in, std::shared_ptr<SharedBlock> block)
+ArrayBufferObject* new_shared_array_buffer_on(Interpreter& in, std::shared_ptr<SharedBlock> block, std::optional<std::size_t> fixed_length)
 {
     if (in.intrinsics().shared_array_buffer_prototype == nullptr)
         build_shared_array_buffer(in);
     auto* buffer = in.heap().allocate<ArrayBufferObject>(in.intrinsics().shared_array_buffer_prototype, 0, std::nullopt);
-    buffer->set_shared_block(std::move(block));
+    buffer->set_shared_block(std::move(block), fixed_length);
     return buffer;
 }
 

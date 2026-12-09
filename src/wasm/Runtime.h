@@ -10,6 +10,7 @@
 // for null, (n << 1) | 1 for an i31, otherwise a Cell*.
 
 #include "js/Heap.h"
+#include "js/SharedBlock.h"
 #include "js/Value.h"
 #include "wasm/Module.h"
 
@@ -121,13 +122,18 @@ class MemoryInstance final : public Object {
 public:
     // Reserves the most the memory may grow to and commits `type.min`
     // pages; null data() when the system refuses.
+    // A shared memory's bytes are a js::SharedBlock, which other agents'
+    // memories (posted to workers) and SharedArrayBuffers hold too.
     explicit MemoryInstance(MemoryType type);
+    MemoryInstance(MemoryType type, std::shared_ptr<js::SharedBlock> block);
     ~MemoryInstance() override;
     MemoryType const& type() const { return m_type; }
     std::uint8_t* data() const { return m_base; }
-    std::uint64_t byte_length() const { return m_bytes; }
+    // Another agent may grow a shared memory: its length is the block's.
+    std::uint64_t byte_length() const { return m_shared ? m_shared->length() : m_bytes; }
+    std::shared_ptr<js::SharedBlock> const& shared_block() const { return m_shared; }
     std::uint64_t page_bytes() const { return std::uint64_t { 1 } << m_type.limits.page_size_log2; }
-    std::uint64_t pages() const { return m_bytes >> m_type.limits.page_size_log2; }
+    std::uint64_t pages() const { return byte_length() >> m_type.limits.page_size_log2; }
     bool ok() const { return m_base != nullptr || m_type.limits.min == 0; }
     // §4.5.3.9: the old size in pages, or −1 (all ones) when it cannot grow.
     std::uint64_t grow(std::uint64_t delta);
@@ -135,10 +141,11 @@ public:
     js::Cell* buffer_object() const { return m_buffer_object; }
     void set_buffer_object(js::Cell* c) { m_buffer_object = c; }
     void trace(js::Tracer&) override;
-    std::size_t size_in_bytes() const override { return sizeof(*this) + m_bytes; }
+    std::size_t size_in_bytes() const override { return sizeof(*this) + (m_shared ? 0 : m_bytes); }
 
 private:
     MemoryType m_type;
+    std::shared_ptr<js::SharedBlock> m_shared;
     std::uint8_t* m_base = nullptr;
     std::uint64_t m_bytes = 0;
     std::uint64_t m_reserved = 0;

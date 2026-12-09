@@ -33,6 +33,7 @@ struct Page {
     double clock = 1000;
     std::map<std::string, net::FetchResponse> responses;
     std::vector<std::string> requests;
+    bool isolated = false; // cross-origin isolated (COOP + COEP), set before open()
 
     explicit Page(std::string const& url = "https://example.test/dir/page.html", std::string const& policy_header = {},
         bindings::WorkerThreads* threads = nullptr)
@@ -77,6 +78,15 @@ struct Page {
     // fetch hook can carry a copy of them.
     void open()
     {
+        m_hooks.cross_origin_isolated = isolated;
+        if (isolated) {
+            // Isolation comes with the document's embedder policy, which a
+            // blob: worker inherits.
+            if (!policy)
+                policy = std::make_unique<net::ContentSecurityPolicy>(*net::parse_url(m_url));
+            policy->set_embedder_policy(net::EmbedderPolicy::RequireCorp);
+            m_hooks.policy = policy.get();
+        }
         if (m_hooks.worker_threads != nullptr) {
             auto const answers = std::make_shared<std::map<std::string, net::FetchResponse> const>(responses);
             m_hooks.worker_fetch = [answers](net::Url const& target, net::ResourceRequest const&,
@@ -780,6 +790,81 @@ void test_a_worker_on_a_thread_of_its_own()
     CHECK_EQ(threads.running(), std::size_t(0));
 }
 
+// A shared WebAssembly.Memory posted to a worker on its own thread is the
+// same memory there: what the worker stores and how far it grows it, the
+// page sees. A memory that is not shared cannot be posted at all.
+void test_a_shared_wasm_memory_crosses_to_a_worker()
+{
+    std::atomic<int> wakes { 0 };
+    bindings::WorkerThreads threads;
+    threads.set_wake([&wakes] { ++wakes; });
+    {
+        Page page("https://example.test/dir/page.html", {}, &threads);
+        page.isolated = true;
+        page.script("https://example.test/dir/memory.js", R"js(
+            onmessage = function (e) {
+                var m = e.data;
+                var before = m.buffer.byteLength;
+                new Int32Array(m.buffer)[1] = 1234;
+                var old = m.grow(2);
+                new Int32Array(m.buffer)[(65536 * 3 - 4) / 4] = 99;
+                Atomics.store(new Int32Array(m.buffer), 0, 1);
+                Atomics.notify(new Int32Array(m.buffer), 0);
+                postMessage([m instanceof WebAssembly.Memory, before, old, m.buffer.byteLength, m.buffer instanceof SharedArrayBuffer].join(' '));
+            };
+        )js");
+        net::FetchResponse& response = page.responses["https://example.test/dir/memory.js"];
+        response.headers.push_back(net::Header { "Cross-Origin-Embedder-Policy", "require-corp" });
+        page.open();
+        page.eval(listen);
+        CHECK_EQ(page.string("String(crossOriginIsolated)"), std::string("true"));
+        page.eval(R"js(
+            var memory = new WebAssembly.Memory({ initial: 1, maximum: 4, shared: true });
+            var old_buffer = memory.buffer;
+            var w = listen(new Worker('memory.js'));
+            w.postMessage(memory);
+        )js");
+        auto const began = std::chrono::steady_clock::now();
+        while (page.string("String(log.length)") != "1" && elapsed_ms(began) < 10000) {
+            page.realm->run_pending();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK_EQ(page.string("log.join()"), std::string("true 65536 1 196608 true"));
+        // The page's memory grew with the worker's, the old buffer kept its length.
+        CHECK_EQ(page.string("[memory.buffer.byteLength, old_buffer.byteLength, new Int32Array(memory.buffer)[1], new Int32Array(memory.buffer)[(65536 * 3 - 4) / 4], Atomics.load(new Int32Array(memory.buffer), 0)].join(' ')"),
+            std::string("196608 65536 1234 99 1"));
+        // memory.buffer posted on its own is a fixed-length view of the same bytes.
+        page.eval(R"js(
+            var echo = new Worker(blob("onmessage = function (e) { new Uint8Array(e.data)[8] = 7; postMessage(e.data.byteLength + ' ' + e.data.growable); };"));
+            echo.onmessage = function (e) { log.push(e.data); };
+            echo.postMessage(memory.buffer);
+        )js");
+        auto const echoing = std::chrono::steady_clock::now();
+        while (page.string("String(log.length)") != "2" && elapsed_ms(echoing) < 10000) {
+            page.realm->run_pending();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK_EQ(page.string("log[1] + ' ' + new Uint8Array(memory.buffer)[8]"), std::string("196608 false 7"));
+        // An unshared memory: a DataCloneError, and nothing sent.
+        CHECK_EQ(page.string("try { w.postMessage(new WebAssembly.Memory({ initial: 1 })); 'sent' } catch (e) { e.name }"), std::string("DataCloneError"));
+        page.eval("w.terminate(); echo.terminate();");
+    }
+    auto const ending = std::chrono::steady_clock::now();
+    while (threads.running() > 0 && elapsed_ms(ending) < 5000)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK_EQ(threads.running(), std::size_t(0));
+}
+
+// Not cross-origin isolated: a shared memory may not be posted.
+void test_a_shared_wasm_memory_needs_isolation()
+{
+    Page page;
+    page.open();
+    page.eval(listen);
+    CHECK_EQ(page.string("var w = new Worker(blob('')); try { w.postMessage(new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true })); 'sent' } catch (e) { e.name }"),
+        std::string("DataCloneError"));
+}
+
 // A database the page holds open, asked for at a higher version by a worker
 // on a thread of its own: the version change is handed to the page from the
 // worker's thread, and wakes the host although the page's side of IndexedDB
@@ -875,6 +960,8 @@ int main()
     test_a_page_that_ends_takes_its_workers();
     test_a_worker_on_a_thread_of_its_own();
     test_a_database_on_a_workers_thread_wakes_its_page();
+    test_a_shared_wasm_memory_crosses_to_a_worker();
+    test_a_shared_wasm_memory_needs_isolation();
     test_the_threads_end_with_their_host();
     return test::report("test_workers");
 }

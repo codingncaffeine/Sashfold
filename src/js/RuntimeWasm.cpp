@@ -1501,7 +1501,7 @@ Value refresh_buffer(Interpreter& in, wasm::MemoryInstance& memory)
             existing != nullptr && existing->byte_length() == memory.byte_length())
             return Value::object(existing);
         Heap::NoCollect const guard(in.heap());
-        ArrayBufferObject* buffer = new_shared_array_buffer_over(in, &memory, memory.data(), static_cast<std::size_t>(memory.byte_length()));
+        ArrayBufferObject* buffer = new_shared_array_buffer_on(in, memory.shared_block(), static_cast<std::size_t>(memory.byte_length()));
         buffer->prevent_extensions();
         memory.set_buffer_object(buffer);
         return Value::object(buffer);
@@ -2050,6 +2050,14 @@ void build_webassembly(Interpreter& in, Object* ns)
             return interp.throw_type_error("WebAssembly.Memory.toResizableBuffer(): the memory has no maximum");
         if (auto* b = static_cast<ArrayBufferObject*>((*m)->buffer_object()); b != nullptr && b->is_resizable())
             return Value::object(b);
+        if ((*m)->shared_block()) {
+            // A growable SharedArrayBuffer over the block; the fixed one
+            // before it stays as it was (shared buffers never detach).
+            Heap::NoCollect const guard(interp.heap());
+            ArrayBufferObject* buffer = new_shared_array_buffer_on(interp, (*m)->shared_block());
+            (*m)->set_buffer_object(buffer);
+            return Value::object(buffer);
+        }
         if (auto* b = static_cast<ArrayBufferObject*>((*m)->buffer_object()))
             b->detach();
         std::uint64_t const max_bytes = *(*m)->type().limits.max * (*m)->page_bytes();
@@ -2503,6 +2511,44 @@ std::shared_ptr<void const> webassembly_module_of(Value const& value)
     if (m == nullptr)
         return nullptr;
     return m->module;
+}
+
+bool is_webassembly_memory(Value const& value)
+{
+    return as_wrapper(value, MemoryKind) != nullptr;
+}
+
+std::optional<WasmSharedMemory> webassembly_shared_memory_of(Value const& value)
+{
+    auto* w = as_wrapper(value, MemoryKind);
+    if (w == nullptr)
+        return std::nullopt;
+    auto const* memory = static_cast<wasm::MemoryInstance const*>(w->object);
+    if (!memory->shared_block())
+        return std::nullopt;
+    WasmSharedMemory out;
+    out.block = memory->shared_block();
+    out.max_pages = memory->type().limits.max.value_or(0);
+    out.is64 = memory->type().limits.is64;
+    out.page_size_log2 = static_cast<std::uint8_t>(memory->type().limits.page_size_log2);
+    return out;
+}
+
+Value webassembly_memory_object(Interpreter& in, WasmSharedMemory const& shared)
+{
+    if (in.intrinsics().wasm_prototypes[MemoryKind] == nullptr)
+        make_webassembly(*in.global(), in.key("WebAssembly"), *in.current_realm());
+    wasm::MemoryType type;
+    type.limits.page_size_log2 = shared.page_size_log2;
+    type.limits.min = (std::uint64_t { shared.block->length() }) >> shared.page_size_log2;
+    type.limits.max = shared.max_pages;
+    type.limits.is64 = shared.is64;
+    type.limits.shared = true;
+    Heap::NoCollect const guard(in.heap());
+    auto* memory = in.heap().allocate<wasm::MemoryInstance>(type, shared.block);
+    auto* w = in.heap().allocate<WasmWrapper>(prototype_of(in, MemoryKind), MemoryKind, memory);
+    memory->js_wrapper = w;
+    return Value::object(w);
 }
 
 Value webassembly_module_object(Interpreter& in, std::shared_ptr<void const> const& module)

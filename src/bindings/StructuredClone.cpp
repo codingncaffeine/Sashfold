@@ -56,6 +56,7 @@ struct SerializedMessage {
         CryptoKey, // its slots and material in `bytes` (WebCrypto.cpp)
         Transferred, // an entry of the transfer list: made from its data holder
         WasmModule, // a WebAssembly.Module: the compiled module itself, shared
+        WasmMemory, // a shared WebAssembly.Memory: its block and type in `wasm_memory`
     };
     struct Record {
         Kind kind = Kind::Undefined;
@@ -88,7 +89,8 @@ struct SerializedMessage {
         std::optional<std::size_t> cause; // an error's own cause
         std::size_t transfer = 0; // Transferred: the data holder's index
         std::shared_ptr<void const> module; // WasmModule
-        std::shared_ptr<js::SharedBlock> block; // SharedArrayBuffer
+        std::shared_ptr<js::SharedBlock> block; // SharedArrayBuffer, WasmMemory
+        js::WasmSharedMemory wasm_memory; // WasmMemory
     };
     // A transferred ArrayBuffer's bytes; or the MessagePort detached for the
     // transfer, which whoever holds the message keeps alive until it arrives;
@@ -315,6 +317,7 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
                 return data_clone_error(m_in, "A SharedArrayBuffer cannot be shared outside a cross-origin isolated context.");
             std::size_t const index = add(Kind::SharedArrayBuffer);
             at(index).block = buffer.shared_block();
+            at(index).length = buffer.fixed_block_length(); // a shared memory's `buffer`
             memory[&object] = index;
             return index;
         }
@@ -402,6 +405,19 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
         // copied, ImageData, its pixels copied, and CryptoKey. Every other one — a
         // Response, a node, a port outside the transfer list — cannot be
         // cloned.
+        // A WebAssembly.Memory goes only when shared, and then as the
+        // same memory, on SharedArrayBuffer's terms (the JS API §5.1).
+        if (js::is_webassembly_memory(value)) {
+            std::optional<js::WasmSharedMemory> shared = js::webassembly_shared_memory_of(value);
+            if (!shared)
+                return data_clone_error(m_in, "A WebAssembly.Memory that is not shared could not be cloned.");
+            if (!m_in.hooks.cross_origin_isolated)
+                return data_clone_error(m_in, "A shared WebAssembly.Memory cannot be shared outside a cross-origin isolated context.");
+            std::size_t const index = add(Kind::WasmMemory);
+            at(index).wasm_memory = std::move(*shared);
+            memory[&object] = index;
+            return index;
+        }
         if (std::shared_ptr<void const> module = js::webassembly_module_of(value)) {
             std::size_t const index = add(Kind::WasmModule);
             at(index).module = std::move(module);
@@ -790,7 +806,7 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
                 // Only an isolated agent of the cluster takes it: elsewhere, a messageerror.
                 if (!target.hooks.cross_origin_isolated)
                     return deserialization_failed(target);
-                made = js::Value::object(js::new_shared_array_buffer_on(interp, record.block));
+                made = js::Value::object(js::new_shared_array_buffer_on(interp, record.block, record.length));
                 break;
             }
             case Kind::ArrayBuffer: {
@@ -859,6 +875,11 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
             }
             case Kind::WasmModule:
                 made = js::webassembly_module_object(interp, record.module);
+                break;
+            case Kind::WasmMemory:
+                if (!target.hooks.cross_origin_isolated)
+                    return deserialization_failed(target);
+                made = js::webassembly_memory_object(interp, record.wasm_memory);
                 break;
             case Kind::CryptoKey: {
                 std::optional<js::Value> const key = crypto_key_from_copy(target, record.bytes);
