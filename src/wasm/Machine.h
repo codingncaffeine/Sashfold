@@ -22,6 +22,8 @@
 
 namespace sashfold::wasm {
 
+enum class Op : std::uint32_t; // Code.h
+
 enum class Trap : std::uint8_t {
     None,
     Unreachable,
@@ -103,6 +105,9 @@ public:
     // Carries a suspended computation on: the awaited import returns
     // `values` (its result slots), or throws `exception`. Answers as call() does.
     Outcome resume(Continuation&, std::span<std::uint64_t const> values, ExceptionInstance* exception, std::span<std::uint64_t> results);
+    // A struct or array instruction on the operand stack (Machine.cpp),
+    // for the interpreter and for compiled code.
+    bool execute_aggregate(Op op, std::uint32_t const*& pc, std::uint64_t*& sp, Instance* inst, std::uint32_t frame_pc, Trap& trap);
 
     // Evaluates a constant expression for an instance under construction.
     Outcome evaluate(Instance& instance, ConstExpr const& expr, std::uint64_t out[2]);

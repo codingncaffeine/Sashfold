@@ -42,6 +42,8 @@ namespace {
 using detail::EntryPoint;
 using detail::indirect_target;
 using detail::instruction_after;
+using detail::aggregate_step;
+using detail::is_aggregate;
 using detail::is_vector;
 using detail::vector_step;
 using detail::NativeCode;
@@ -1162,6 +1164,28 @@ bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, 
     // slots; the rest through the interpreter's own steps (vector_step).
     if (is_vector(op) && vector_inline(op, imm, pc, h, next))
         return true;
+    // A struct or array instruction: the interpreter's own steps on the
+    // slots (aggregate_step), which tell the frame record where it stands.
+    if (is_aggregate(op)) {
+        std::uint32_t after = 0;
+        std::uint32_t out = 0;
+        if (!instruction_after(m_code, pc, after, out))
+            return false;
+        a.mov_imm32(X::x0, static_cast<std::uint32_t>(op));
+        a.mov_imm64(X::x1, reinterpret_cast<std::uint64_t>(imm));
+        a.mov_imm64(X::x2, static_cast<std::uint64_t>(h) * 8);
+        add_lsl(X::x2, FP, X::x2, 0);
+        a.mov(X::x3, EXIT);
+        a.mov_imm32(X::x4, pc);
+        a.str_pre(X::x30, X::sp, -16);
+        a.mov_imm64(A, reinterpret_cast<std::uint64_t>(&aggregate_step));
+        a.blr(A);
+        a.ldr_post(X::x30, X::sp, 16);
+        a.cbz(X::x0, slow_label(pc, h));
+        h = out;
+        next = after;
+        return true;
+    }
     if (is_vector(op)) {
         std::uint32_t after = 0;
         std::uint32_t out = 0;

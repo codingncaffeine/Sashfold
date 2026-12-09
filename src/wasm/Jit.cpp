@@ -49,6 +49,8 @@ using detail::EntryPoint;
 using detail::NativeCode;
 using detail::indirect_target;
 using detail::instruction_after;
+using detail::aggregate_step;
+using detail::is_aggregate;
 using detail::is_vector;
 using detail::vector_step;
 
@@ -1325,6 +1327,44 @@ bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, 
     // bitwise operations, lanes read and splatted.
     if (is_vector(op) && vector_inline(op, imm, pc, h, next))
         return true;
+    // A struct or array instruction: the interpreter's own steps on the
+    // slots (aggregate_step), which may allocate and so collect: every value
+    // is in its slot, and the step tells the frame record where it stands.
+    if (is_aggregate(op)) {
+        std::uint32_t after = 0;
+        std::uint32_t out = 0;
+        if (!instruction_after(m_code, pc, after, out))
+            return false;
+#    if defined(_WIN32)
+        e.mov_imm(RCX, static_cast<std::uint64_t>(op));
+        e.mov_imm(RDX, reinterpret_cast<std::uint64_t>(imm));
+        e.op_mem(true, {}, { 0x8D }, R8, RBX, -1, Emitter::slot(h));
+        e.op_reg(true, {}, { 0x8B }, R9, R14);
+        // The fifth goes on the stack, above the shadow space call_c makes:
+        // 16 bytes of its own, so rsp stays aligned.
+        e.op_reg(true, {}, { 0x83 }, 5, RSP);
+        e.b(16); // sub rsp, 16
+        e.mov_imm(RAX, pc);
+        e.op_mem(true, {}, { 0x89 }, RAX, RSP, -1, 0);
+#    else
+        e.mov_imm(RDI, static_cast<std::uint64_t>(op));
+        e.mov_imm(RSI, reinterpret_cast<std::uint64_t>(imm));
+        e.op_mem(true, {}, { 0x8D }, RDX, RBX, -1, Emitter::slot(h));
+        e.op_reg(true, {}, { 0x8B }, RCX, R14);
+        e.mov_imm(R8, pc);
+#    endif
+        e.mov_imm(RAX, reinterpret_cast<std::uint64_t>(&aggregate_step));
+        call_c();
+#    if defined(_WIN32)
+        e.op_reg(true, {}, { 0x83 }, 0, RSP);
+        e.b(16); // add rsp, 16
+#    endif
+        e.op_reg(false, {}, { 0x85 }, RAX, RAX);
+        slow(E, pc, h);
+        h = out;
+        next = after;
+        return true;
+    }
     // Any other vector instruction: a call to the interpreter's own steps
     // on the slots (vector_step), every value already in its slot; a trap
     // leaves for the interpreter at the instruction.

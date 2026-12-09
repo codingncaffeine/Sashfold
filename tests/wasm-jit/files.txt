@@ -3,3 +3,4 @@ mandel.wast
 kernels.wast
 cache.wast
 simd.wast
+gc.wast

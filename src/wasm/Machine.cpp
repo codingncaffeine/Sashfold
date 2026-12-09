@@ -915,6 +915,269 @@ bool Machine::unwind(std::size_t entry_depth, std::uint32_t const*& pc, std::uin
     return false;
 }
 
+// The struct and array instructions (§4.4.7), the interpreter's and
+// compiled code's (jit::detail::aggregate_step): on the operand stack at
+// `sp`, immediates at `pc`. Before anything is allocated the frame says
+// where it stands (`frame_pc`, for its stack map) and where its operands
+// end. False, with `trap`, when it traps — having changed no slot, so that
+// the interpreter can take the instruction again.
+bool Machine::execute_aggregate(Op op, std::uint32_t const*& pc, std::uint64_t*& sp, Instance* inst, std::uint32_t frame_pc, Trap& trap)
+{
+    auto sync = [&] {
+        m_frames.back().pc = frame_pc;
+        m_sp = sp;
+    };
+    auto fail = [&](Trap t) {
+        trap = t;
+        return false;
+    };
+    switch (op) {
+    case Op::StructNew:
+    case Op::StructNewDefault: {
+        std::uint32_t const type_id = pc[0];
+        pc += 1;
+        TypeDef const& t = TypeRegistry::the().get(type_id);
+        sync();
+        auto* s = m_heap.allocate<StructInstance>(type_id, t.struct_size);
+        if (op == Op::StructNew) {
+            std::size_t slots = 0;
+            for (FieldType const& f : t.fields)
+                slots += f.type.slots();
+            std::uint64_t const* v = sp - slots;
+            for (std::size_t i = 0; i < t.fields.size(); ++i) {
+                write_field(s->fields() + t.field_offsets[i], t.fields[i].type.kind, v);
+                v += t.fields[i].type.slots();
+            }
+            sp -= slots;
+        }
+        *sp++ = ref_of(s);
+        break;
+    }
+    case Op::StructGet:
+    case Op::StructGetS:
+    case Op::StructGetU: {
+        TypeDef const& t = TypeRegistry::the().get(pc[0]);
+        std::uint32_t const field = pc[1];
+        pc += 2;
+        Ref const r = sp[-1];
+        if (r == 0)
+            return fail(Trap::NullStruct);
+        auto* s = static_cast<StructInstance*>(ref_object(r));
+        FieldType const& f = t.fields[field];
+        std::uint8_t const* p = s->fields() + t.field_offsets[field];
+        if (f.type.kind == ValKind::V128) {
+            sp[-1] = load<std::uint64_t>(p);
+            *sp++ = load<std::uint64_t>(p + 8);
+        } else {
+            sp[-1] = read_field(p, f.type.kind, op == Op::StructGetS ? 1 : op == Op::StructGetU ? 2 : 0);
+        }
+        break;
+    }
+    case Op::StructSet: {
+        TypeDef const& t = TypeRegistry::the().get(pc[0]);
+        std::uint32_t const field = pc[1];
+        pc += 2;
+        FieldType const& f = t.fields[field];
+        std::uint32_t const n = f.type.slots();
+        Ref const r = sp[-1 - static_cast<std::ptrdiff_t>(n)];
+        if (r == 0)
+            return fail(Trap::NullStruct);
+        auto* s = static_cast<StructInstance*>(ref_object(r));
+        write_field(s->fields() + t.field_offsets[field], f.type.kind, sp - n);
+        sp -= n + 1;
+        break;
+    }
+    case Op::ArrayNew:
+    case Op::ArrayNewDefault: {
+        std::uint32_t const type_id = pc[0];
+        pc += 1;
+        TypeDef const& t = TypeRegistry::the().get(type_id);
+        ValKind const kind = t.fields[0].type.kind;
+        std::uint32_t const length = u32(sp[-1]);
+        std::uint32_t const bytes = storage_bytes(kind);
+        if (std::uint64_t { length } * bytes > (std::uint64_t { 1 } << 30))
+            return fail(Trap::ArrayTooLarge);
+        sync();
+        auto* a = m_heap.allocate<ArrayInstance>(type_id, length, bytes);
+        --sp;
+        if (op == Op::ArrayNew) {
+            std::uint32_t const n = t.fields[0].type.slots();
+            std::uint64_t const* v = sp - n;
+            for (std::uint32_t i = 0; i < length; ++i)
+                write_field(a->data() + std::size_t { i } * bytes, kind, v);
+            sp -= n;
+        }
+        *sp++ = ref_of(a);
+        break;
+    }
+    case Op::ArrayNewFixed: {
+        std::uint32_t const type_id = pc[0];
+        std::uint32_t const length = pc[1];
+        pc += 2;
+        TypeDef const& t = TypeRegistry::the().get(type_id);
+        ValKind const kind = t.fields[0].type.kind;
+        std::uint32_t const bytes = storage_bytes(kind);
+        std::uint32_t const n = t.fields[0].type.slots();
+        sync();
+        auto* a = m_heap.allocate<ArrayInstance>(type_id, length, bytes);
+        std::uint64_t const* v = sp - std::size_t { length } * n;
+        for (std::uint32_t i = 0; i < length; ++i, v += n)
+            write_field(a->data() + std::size_t { i } * bytes, kind, v);
+        sp -= std::size_t { length } * n;
+        *sp++ = ref_of(a);
+        break;
+    }
+    case Op::ArrayNewData:
+    case Op::ArrayNewElem: {
+        std::uint32_t const type_id = pc[0];
+        std::uint32_t const segment = pc[1];
+        pc += 2;
+        TypeDef const& t = TypeRegistry::the().get(type_id);
+        ValKind const kind = t.fields[0].type.kind;
+        std::uint32_t const bytes = storage_bytes(kind);
+        std::uint64_t const length = u32(sp[-1]);
+        std::uint64_t const s = u32(sp[-2]);
+        if (op == Op::ArrayNewData) {
+            DataSegment const& seg = inst->module().data[segment];
+            std::uint64_t const size = inst->data_dropped[segment] ? 0 : seg.data_size;
+            if (s > size || length * bytes > size - s)
+                return fail(Trap::MemoryOutOfBounds);
+            sync();
+            auto* a = m_heap.allocate<ArrayInstance>(type_id, static_cast<std::uint32_t>(length), bytes);
+            copy_bytes<memcpy_tag>(a->data(), inst->module().bytes.data() + seg.data_offset + s, static_cast<std::size_t>(length * bytes));
+            sp -= 2;
+            *sp++ = ref_of(a);
+        } else {
+            std::vector<Ref> const& seg = inst->elements[segment];
+            if (s > seg.size() || length > seg.size() - s)
+                return fail(Trap::TableOutOfBounds);
+            sync();
+            auto* a = m_heap.allocate<ArrayInstance>(type_id, static_cast<std::uint32_t>(length), bytes);
+            copy_bytes<memcpy_tag>(a->data(), seg.data() + s, static_cast<std::size_t>(length * sizeof(Ref)));
+            sp -= 2;
+            *sp++ = ref_of(a);
+        }
+        break;
+    }
+    case Op::ArrayGet:
+    case Op::ArrayGetS:
+    case Op::ArrayGetU: {
+        TypeDef const& t = TypeRegistry::the().get(pc[0]);
+        pc += 1;
+        std::uint32_t const i = u32(sp[-1]);
+        Ref const r = sp[-2];
+        if (r == 0)
+            return fail(Trap::NullArray);
+        auto* a = static_cast<ArrayInstance*>(ref_object(r));
+        if (i >= a->length())
+            return fail(Trap::ArrayOutOfBounds);
+        ValKind const kind = t.fields[0].type.kind;
+        std::uint8_t const* p = a->data() + std::size_t { i } * a->element_bytes();
+        --sp;
+        if (kind == ValKind::V128) {
+            sp[-1] = load<std::uint64_t>(p);
+            *sp++ = load<std::uint64_t>(p + 8);
+        } else {
+            sp[-1] = read_field(p, kind, op == Op::ArrayGetS ? 1 : op == Op::ArrayGetU ? 2 : 0);
+        }
+        break;
+    }
+    case Op::ArraySet: {
+        TypeDef const& t = TypeRegistry::the().get(pc[0]);
+        pc += 1;
+        ValKind const kind = t.fields[0].type.kind;
+        std::uint32_t const n = t.fields[0].type.slots();
+        std::uint32_t const i = u32(sp[-1 - static_cast<std::ptrdiff_t>(n)]);
+        Ref const r = sp[-2 - static_cast<std::ptrdiff_t>(n)];
+        if (r == 0)
+            return fail(Trap::NullArray);
+        auto* a = static_cast<ArrayInstance*>(ref_object(r));
+        if (i >= a->length())
+            return fail(Trap::ArrayOutOfBounds);
+        write_field(a->data() + std::size_t { i } * a->element_bytes(), kind, sp - n);
+        sp -= n + 2;
+        break;
+    }
+    case Op::ArrayLen: {
+        Ref const r = sp[-1];
+        if (r == 0)
+            return fail(Trap::NullArray);
+        sp[-1] = static_cast<ArrayInstance*>(ref_object(r))->length();
+        break;
+    }
+    case Op::ArrayFill: {
+        TypeDef const& t = TypeRegistry::the().get(pc[0]);
+        pc += 1;
+        ValKind const kind = t.fields[0].type.kind;
+        std::uint32_t const n = t.fields[0].type.slots();
+        std::uint64_t const count = u32(sp[-1]);
+        std::uint64_t const* value = sp - 1 - n;
+        std::uint64_t const d = u32(sp[-2 - static_cast<std::ptrdiff_t>(n)]);
+        Ref const r = sp[-3 - static_cast<std::ptrdiff_t>(n)];
+        if (r == 0)
+            return fail(Trap::NullArray);
+        auto* a = static_cast<ArrayInstance*>(ref_object(r));
+        if (d > a->length() || count > a->length() - d)
+            return fail(Trap::ArrayOutOfBounds);
+        for (std::uint64_t i = 0; i < count; ++i)
+            write_field(a->data() + (d + i) * a->element_bytes(), kind, value);
+        sp -= n + 3;
+        break;
+    }
+    case Op::ArrayCopy: {
+        pc += 2;
+        std::uint64_t const count = u32(sp[-1]);
+        std::uint64_t const s = u32(sp[-2]);
+        Ref const sr = sp[-3];
+        std::uint64_t const d = u32(sp[-4]);
+        Ref const dr = sp[-5];
+        if (dr == 0 || sr == 0)
+            return fail(Trap::NullArray);
+        auto* da = static_cast<ArrayInstance*>(ref_object(dr));
+        auto* sa = static_cast<ArrayInstance*>(ref_object(sr));
+        if (d > da->length() || count > da->length() - d || s > sa->length() || count > sa->length() - s)
+            return fail(Trap::ArrayOutOfBounds);
+        copy_bytes<memmove_tag>(da->data() + d * da->element_bytes(), sa->data() + s * sa->element_bytes(), static_cast<std::size_t>(count * da->element_bytes()));
+        sp -= 5;
+        break;
+    }
+    case Op::ArrayInitData:
+    case Op::ArrayInitElem: {
+        std::uint32_t const segment = pc[1];
+        pc += 2;
+        std::uint64_t const count = u32(sp[-1]);
+        std::uint64_t const s = u32(sp[-2]);
+        std::uint64_t const d = u32(sp[-3]);
+        Ref const r = sp[-4];
+        if (r == 0)
+            return fail(Trap::NullArray);
+        auto* a = static_cast<ArrayInstance*>(ref_object(r));
+        if (d > a->length() || count > a->length() - d)
+            return fail(Trap::ArrayOutOfBounds);
+        std::uint64_t const bytes = a->element_bytes();
+        if (op == Op::ArrayInitData) {
+            DataSegment const& seg = inst->module().data[segment];
+            std::uint64_t const size = inst->data_dropped[segment] ? 0 : seg.data_size;
+            if (s > size || count * bytes > size - s)
+                return fail(Trap::MemoryOutOfBounds);
+            copy_bytes<memcpy_tag>(a->data() + d * bytes, inst->module().bytes.data() + seg.data_offset + s, static_cast<std::size_t>(count * bytes));
+        } else {
+            std::vector<Ref> const& seg = inst->elements[segment];
+            if (s > seg.size() || count > seg.size() - s)
+                return fail(Trap::TableOutOfBounds);
+            copy_bytes<memcpy_tag>(a->data() + d * bytes, seg.data() + s, static_cast<std::size_t>(count * sizeof(Ref)));
+        }
+        sp -= 4;
+        break;
+    }
+
+    default:
+        break;
+    }
+    return true;
+}
+
+
 Machine::Outcome Machine::run(std::size_t entry_depth)
 {
     struct RunDepth {
@@ -1063,6 +1326,7 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
             ex.frames = &m_frames;                                                                         \
             ex.stack_end = m_stack_end;                                                                    \
             ex.instance = inst;                                                                            \
+            ex.machine = this;                                                                             \
             ex.stack_limit = static_cast<char const*>(__builtin_frame_address(0)) - jit::native_stack_budget; \
             MemoryInstance* const m0 = inst->memories.empty() ? nullptr : inst->memories[0];               \
             jit::call_native(code->native->entry(), fp, m0 != nullptr ? m0->data() : nullptr, m0 != nullptr ? m0->byte_length() : 0, &ex); \
@@ -2063,245 +2327,30 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
             break;
         }
 
-        // --- Structs and arrays ---
+        // --- Structs and arrays: execute_aggregate, which compiled code calls too ---
         case Op::StructNew:
-        case Op::StructNewDefault: {
-            std::uint32_t const type_id = pc[0];
-            pc += 1;
-            TypeDef const& t = TypeRegistry::the().get(type_id);
-            SYNC();
-            auto* s = m_heap.allocate<StructInstance>(type_id, t.struct_size);
-            if (op == Op::StructNew) {
-                std::size_t slots = 0;
-                for (FieldType const& f : t.fields)
-                    slots += f.type.slots();
-                std::uint64_t const* v = sp - slots;
-                for (std::size_t i = 0; i < t.fields.size(); ++i) {
-                    write_field(s->fields() + t.field_offsets[i], t.fields[i].type.kind, v);
-                    v += t.fields[i].type.slots();
-                }
-                sp -= slots;
-            }
-            *sp++ = ref_of(s);
-            break;
-        }
+        case Op::StructNewDefault:
         case Op::StructGet:
         case Op::StructGetS:
-        case Op::StructGetU: {
-            TypeDef const& t = TypeRegistry::the().get(pc[0]);
-            std::uint32_t const field = pc[1];
-            pc += 2;
-            Ref const r = sp[-1];
-            if (r == 0)
-                TRAP(Trap::NullStruct);
-            auto* s = static_cast<StructInstance*>(ref_object(r));
-            FieldType const& f = t.fields[field];
-            std::uint8_t const* p = s->fields() + t.field_offsets[field];
-            if (f.type.kind == ValKind::V128) {
-                sp[-1] = load<std::uint64_t>(p);
-                *sp++ = load<std::uint64_t>(p + 8);
-            } else {
-                sp[-1] = read_field(p, f.type.kind, op == Op::StructGetS ? 1 : op == Op::StructGetU ? 2 : 0);
-            }
-            break;
-        }
-        case Op::StructSet: {
-            TypeDef const& t = TypeRegistry::the().get(pc[0]);
-            std::uint32_t const field = pc[1];
-            pc += 2;
-            FieldType const& f = t.fields[field];
-            std::uint32_t const n = f.type.slots();
-            Ref const r = sp[-1 - static_cast<std::ptrdiff_t>(n)];
-            if (r == 0)
-                TRAP(Trap::NullStruct);
-            auto* s = static_cast<StructInstance*>(ref_object(r));
-            write_field(s->fields() + t.field_offsets[field], f.type.kind, sp - n);
-            sp -= n + 1;
-            break;
-        }
+        case Op::StructGetU:
+        case Op::StructSet:
         case Op::ArrayNew:
-        case Op::ArrayNewDefault: {
-            std::uint32_t const type_id = pc[0];
-            pc += 1;
-            TypeDef const& t = TypeRegistry::the().get(type_id);
-            ValKind const kind = t.fields[0].type.kind;
-            std::uint32_t const length = u32(sp[-1]);
-            std::uint32_t const bytes = storage_bytes(kind);
-            if (std::uint64_t { length } * bytes > (std::uint64_t { 1 } << 30))
-                TRAP(Trap::ArrayTooLarge);
-            SYNC();
-            auto* a = m_heap.allocate<ArrayInstance>(type_id, length, bytes);
-            --sp;
-            if (op == Op::ArrayNew) {
-                std::uint32_t const n = t.fields[0].type.slots();
-                std::uint64_t const* v = sp - n;
-                for (std::uint32_t i = 0; i < length; ++i)
-                    write_field(a->data() + std::size_t { i } * bytes, kind, v);
-                sp -= n;
-            }
-            *sp++ = ref_of(a);
-            break;
-        }
-        case Op::ArrayNewFixed: {
-            std::uint32_t const type_id = pc[0];
-            std::uint32_t const length = pc[1];
-            pc += 2;
-            TypeDef const& t = TypeRegistry::the().get(type_id);
-            ValKind const kind = t.fields[0].type.kind;
-            std::uint32_t const bytes = storage_bytes(kind);
-            std::uint32_t const n = t.fields[0].type.slots();
-            SYNC();
-            auto* a = m_heap.allocate<ArrayInstance>(type_id, length, bytes);
-            std::uint64_t const* v = sp - std::size_t { length } * n;
-            for (std::uint32_t i = 0; i < length; ++i, v += n)
-                write_field(a->data() + std::size_t { i } * bytes, kind, v);
-            sp -= std::size_t { length } * n;
-            *sp++ = ref_of(a);
-            break;
-        }
+        case Op::ArrayNewDefault:
+        case Op::ArrayNewFixed:
         case Op::ArrayNewData:
-        case Op::ArrayNewElem: {
-            std::uint32_t const type_id = pc[0];
-            std::uint32_t const segment = pc[1];
-            pc += 2;
-            TypeDef const& t = TypeRegistry::the().get(type_id);
-            ValKind const kind = t.fields[0].type.kind;
-            std::uint32_t const bytes = storage_bytes(kind);
-            std::uint64_t const length = u32(sp[-1]);
-            std::uint64_t const s = u32(sp[-2]);
-            if (op == Op::ArrayNewData) {
-                DataSegment const& seg = inst->module().data[segment];
-                std::uint64_t const size = inst->data_dropped[segment] ? 0 : seg.data_size;
-                if (s > size || length * bytes > size - s)
-                    TRAP(Trap::MemoryOutOfBounds);
-                SYNC();
-                auto* a = m_heap.allocate<ArrayInstance>(type_id, static_cast<std::uint32_t>(length), bytes);
-                copy_bytes<memcpy_tag>(a->data(), inst->module().bytes.data() + seg.data_offset + s, static_cast<std::size_t>(length * bytes));
-                sp -= 2;
-                *sp++ = ref_of(a);
-            } else {
-                std::vector<Ref> const& seg = inst->elements[segment];
-                if (s > seg.size() || length > seg.size() - s)
-                    TRAP(Trap::TableOutOfBounds);
-                SYNC();
-                auto* a = m_heap.allocate<ArrayInstance>(type_id, static_cast<std::uint32_t>(length), bytes);
-                copy_bytes<memcpy_tag>(a->data(), seg.data() + s, static_cast<std::size_t>(length * sizeof(Ref)));
-                sp -= 2;
-                *sp++ = ref_of(a);
-            }
-            break;
-        }
+        case Op::ArrayNewElem:
         case Op::ArrayGet:
         case Op::ArrayGetS:
-        case Op::ArrayGetU: {
-            TypeDef const& t = TypeRegistry::the().get(pc[0]);
-            pc += 1;
-            std::uint32_t const i = u32(sp[-1]);
-            Ref const r = sp[-2];
-            if (r == 0)
-                TRAP(Trap::NullArray);
-            auto* a = static_cast<ArrayInstance*>(ref_object(r));
-            if (i >= a->length())
-                TRAP(Trap::ArrayOutOfBounds);
-            ValKind const kind = t.fields[0].type.kind;
-            std::uint8_t const* p = a->data() + std::size_t { i } * a->element_bytes();
-            --sp;
-            if (kind == ValKind::V128) {
-                sp[-1] = load<std::uint64_t>(p);
-                *sp++ = load<std::uint64_t>(p + 8);
-            } else {
-                sp[-1] = read_field(p, kind, op == Op::ArrayGetS ? 1 : op == Op::ArrayGetU ? 2 : 0);
-            }
-            break;
-        }
-        case Op::ArraySet: {
-            TypeDef const& t = TypeRegistry::the().get(pc[0]);
-            pc += 1;
-            ValKind const kind = t.fields[0].type.kind;
-            std::uint32_t const n = t.fields[0].type.slots();
-            std::uint32_t const i = u32(sp[-1 - static_cast<std::ptrdiff_t>(n)]);
-            Ref const r = sp[-2 - static_cast<std::ptrdiff_t>(n)];
-            if (r == 0)
-                TRAP(Trap::NullArray);
-            auto* a = static_cast<ArrayInstance*>(ref_object(r));
-            if (i >= a->length())
-                TRAP(Trap::ArrayOutOfBounds);
-            write_field(a->data() + std::size_t { i } * a->element_bytes(), kind, sp - n);
-            sp -= n + 2;
-            break;
-        }
-        case Op::ArrayLen: {
-            Ref const r = sp[-1];
-            if (r == 0)
-                TRAP(Trap::NullArray);
-            sp[-1] = static_cast<ArrayInstance*>(ref_object(r))->length();
-            break;
-        }
-        case Op::ArrayFill: {
-            TypeDef const& t = TypeRegistry::the().get(pc[0]);
-            pc += 1;
-            ValKind const kind = t.fields[0].type.kind;
-            std::uint32_t const n = t.fields[0].type.slots();
-            std::uint64_t const count = u32(sp[-1]);
-            std::uint64_t const* value = sp - 1 - n;
-            std::uint64_t const d = u32(sp[-2 - static_cast<std::ptrdiff_t>(n)]);
-            Ref const r = sp[-3 - static_cast<std::ptrdiff_t>(n)];
-            if (r == 0)
-                TRAP(Trap::NullArray);
-            auto* a = static_cast<ArrayInstance*>(ref_object(r));
-            if (d > a->length() || count > a->length() - d)
-                TRAP(Trap::ArrayOutOfBounds);
-            for (std::uint64_t i = 0; i < count; ++i)
-                write_field(a->data() + (d + i) * a->element_bytes(), kind, value);
-            sp -= n + 3;
-            break;
-        }
-        case Op::ArrayCopy: {
-            pc += 2;
-            std::uint64_t const count = u32(sp[-1]);
-            std::uint64_t const s = u32(sp[-2]);
-            Ref const sr = sp[-3];
-            std::uint64_t const d = u32(sp[-4]);
-            Ref const dr = sp[-5];
-            if (dr == 0 || sr == 0)
-                TRAP(Trap::NullArray);
-            auto* da = static_cast<ArrayInstance*>(ref_object(dr));
-            auto* sa = static_cast<ArrayInstance*>(ref_object(sr));
-            if (d > da->length() || count > da->length() - d || s > sa->length() || count > sa->length() - s)
-                TRAP(Trap::ArrayOutOfBounds);
-            copy_bytes<memmove_tag>(da->data() + d * da->element_bytes(), sa->data() + s * sa->element_bytes(), static_cast<std::size_t>(count * da->element_bytes()));
-            sp -= 5;
-            break;
-        }
+        case Op::ArrayGetU:
+        case Op::ArraySet:
+        case Op::ArrayLen:
+        case Op::ArrayFill:
+        case Op::ArrayCopy:
         case Op::ArrayInitData:
-        case Op::ArrayInitElem: {
-            std::uint32_t const segment = pc[1];
-            pc += 2;
-            std::uint64_t const count = u32(sp[-1]);
-            std::uint64_t const s = u32(sp[-2]);
-            std::uint64_t const d = u32(sp[-3]);
-            Ref const r = sp[-4];
-            if (r == 0)
-                TRAP(Trap::NullArray);
-            auto* a = static_cast<ArrayInstance*>(ref_object(r));
-            if (d > a->length() || count > a->length() - d)
-                TRAP(Trap::ArrayOutOfBounds);
-            std::uint64_t const bytes = a->element_bytes();
-            if (op == Op::ArrayInitData) {
-                DataSegment const& seg = inst->module().data[segment];
-                std::uint64_t const size = inst->data_dropped[segment] ? 0 : seg.data_size;
-                if (s > size || count * bytes > size - s)
-                    TRAP(Trap::MemoryOutOfBounds);
-                copy_bytes<memcpy_tag>(a->data() + d * bytes, inst->module().bytes.data() + seg.data_offset + s, static_cast<std::size_t>(count * bytes));
-            } else {
-                std::vector<Ref> const& seg = inst->elements[segment];
-                if (s > seg.size() || count > seg.size() - s)
-                    TRAP(Trap::TableOutOfBounds);
-                copy_bytes<memcpy_tag>(a->data() + d * bytes, seg.data() + s, static_cast<std::size_t>(count * sizeof(Ref)));
-            }
-            sp -= 4;
+        case Op::ArrayInitElem:
+            if (!execute_aggregate(op, pc, sp, inst, static_cast<std::uint32_t>(op_pc - base), trap))
+                goto trapped;
             break;
-        }
 
         // --- Atomics (threads): sequentially consistent on any memory ---
         case Op::AtomicFence: {

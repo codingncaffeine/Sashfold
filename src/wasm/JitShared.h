@@ -93,6 +93,31 @@ inline std::uint64_t vector_step(std::uint32_t op, std::uint32_t const* immediat
     return execute_simd(static_cast<Op>(op), pc, sp, instance, trap) ? 1 : 0;
 }
 
+// Whether `op` is a struct or array instruction (Machine::execute_aggregate).
+inline bool is_aggregate(Op op)
+{
+    switch (op) {
+    case Op::StructNew: case Op::StructNewDefault: case Op::StructGet: case Op::StructGetS: case Op::StructGetU: case Op::StructSet:
+    case Op::ArrayNew: case Op::ArrayNewDefault: case Op::ArrayNewFixed: case Op::ArrayNewData: case Op::ArrayNewElem:
+    case Op::ArrayGet: case Op::ArrayGetS: case Op::ArrayGetU: case Op::ArraySet: case Op::ArrayLen: case Op::ArrayFill:
+    case Op::ArrayCopy: case Op::ArrayInitData: case Op::ArrayInitElem:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// A struct or array instruction from compiled code: the interpreter's own
+// steps (Machine::execute_aggregate) on the frame's slots from `sp`, the
+// frame record told the instruction's place first (a collection may run).
+// 0 when it traps, which the interpreter then raises at the instruction.
+inline std::uint64_t aggregate_step(std::uint32_t op, std::uint32_t const* immediates, std::uint64_t* sp, Exit* exit, std::uint32_t frame_pc)
+{
+    std::uint32_t const* pc = immediates;
+    Trap trap {};
+    return exit->machine->execute_aggregate(static_cast<Op>(op), pc, sp, exit->instance, frame_pc, trap) ? 1 : 0;
+}
+
 // Where the instruction after the one at `pc` begins, and the height there;
 // false where the validator could not say (the compiler then leaves it).
 inline bool instruction_after(Code const& code, std::uint32_t pc, std::uint32_t& next, std::uint32_t& height)

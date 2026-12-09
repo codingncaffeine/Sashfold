@@ -20,6 +20,7 @@ namespace sashfold::wasm {
 struct Code;
 struct Module;
 class Instance;
+class Machine;
 
 namespace jit {
 
@@ -55,12 +56,14 @@ struct Exit {
     void const* stack_limit = nullptr;
     // The instance the code runs in (compiled calls stay within it).
     Instance* instance = nullptr;
+    // The machine, for the instructions compiled code calls back into.
+    wasm::Machine* machine = nullptr;
 };
 // The machine code reads these fields at fixed offsets.
 static_assert(offsetof(Exit, kind) == 0 && offsetof(Exit, pc) == 4 && offsetof(Exit, height) == 8);
 static_assert(offsetof(Exit, interrupt) == 16 && offsetof(Exit, enter_at) == 24 && offsetof(Exit, globals) == 32);
 static_assert(offsetof(Exit, saved_rsp) == 40 && offsetof(Exit, frames) == 48 && offsetof(Exit, stack_end) == 56 && offsetof(Exit, stack_limit) == 64);
-static_assert(offsetof(Exit, instance) == 72);
+static_assert(offsetof(Exit, instance) == 72 && offsetof(Exit, machine) == 80);
 // A machine frame as compiled code writes it (Machine::Frame).
 inline constexpr std::int32_t frame_bytes = 32;
 inline constexpr std::int32_t frame_code = 0;
