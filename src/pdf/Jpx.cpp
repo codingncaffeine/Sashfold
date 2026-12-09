@@ -64,8 +64,16 @@ struct CodingStyle {
     int block_h = 6;
     BlockStyle block;
     bool reversible = true; // 5/3, else 9/7
-    std::array<std::uint8_t, 33> precinct_w {}; // exponents, per resolution
-    std::array<std::uint8_t, 33> precinct_h {};
+    // Exponents, per resolution: 15 (no precincts signalled, T.800 A.6.1)
+    // until a COD or COC says otherwise; never 0 past resolution 0.
+    std::array<std::uint8_t, 33> precinct_w = filled(15);
+    std::array<std::uint8_t, 33> precinct_h = filled(15);
+    static constexpr std::array<std::uint8_t, 33> filled(std::uint8_t v)
+    {
+        std::array<std::uint8_t, 33> a {};
+        a.fill(v);
+        return a;
+    }
 };
 
 struct Quantization {

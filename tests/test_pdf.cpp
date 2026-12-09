@@ -1473,6 +1473,17 @@ void test_jpx(std::string const& fixtures)
         }
     }
     CHECK(!pdf::decode_jpx(precincts, 1u << 24));
+    // No COD at all: the default coding style's precincts are the standard's
+    // (exponent 15), not zero — whatever is made of the rest, safely.
+    Bytes no_cod = read_file(fixtures + "/jpx/jpx-signed.j2k");
+    for (std::size_t i = 0; i + 3 < no_cod.size(); ++i) {
+        if (no_cod[i] == 0xFF && no_cod[i + 1] == 0x52) {
+            std::size_t const length = std::size_t { no_cod[i + 2] } << 8 | no_cod[i + 3];
+            no_cod.erase(no_cod.begin() + static_cast<std::ptrdiff_t>(i), no_cod.begin() + static_cast<std::ptrdiff_t>(i + 2 + length));
+            break;
+        }
+    }
+    (void)pdf::decode_jpx(no_cod, 1u << 24);
 }
 
 // The standard 14 fonts' widths are the reader's own, not the machine's: a
