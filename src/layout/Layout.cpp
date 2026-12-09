@@ -1177,6 +1177,11 @@ struct KeptIntrinsic {
 struct HeightsRead {
     bool percent = false; // a percentage of a height, or a picture or control: read from more than the keys
     bool shared = false; // a container that shares out a definite height
+    // Of those, what reads from outside the box and its keys altogether: a
+    // control's state, a subgrid's tracks, an <svg>'s percentage size, a
+    // remembered size, skipped content. A percentage of a height alone
+    // resolves against the containing height in the key and the box's own.
+    bool beyond = false;
 };
 
 // The boxes of their own formatting context laid out so far in this
@@ -6896,6 +6901,16 @@ struct Layouter {
             return lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
         }
         BoxKey key { &element, &style, containing_width, list_depth, options };
+        // The same inputs in this same layout: the same box, a percentage
+        // height inside it included (its base is in the key or the box's
+        // own); from an earlier layout, only one that read no percentage.
+        auto const this_layout = boxes_kept.find(key);
+        if (this_layout != boxes_kept.end() && !this_layout->second.heights.beyond) {
+            ++t_census.boxes_kept;
+            Fragment moved = this_layout->second.fragment;
+            shift_fragment(moved, x - this_layout->second.x, y - this_layout->second.y);
+            return moved;
+        }
         if (KeptBox const* const found = kept_box(key); found && !found->heights.percent) {
             ++t_census.boxes_kept;
             Fragment moved = found->fragment;
@@ -7060,7 +7075,7 @@ struct Layouter {
             return length.kind == LengthPercent::Kind::Percent || (length.kind == LengthPercent::Kind::Calc && length.percent != 0);
         };
         auto const walk = [&](auto const& self, Fragment const& at) -> void {
-            if (read.percent)
+            if (read.beyond)
                 return;
             // A control's box reads its state, kept apart from the styles:
             // not kept. A picture is kept with what holds it — the window
@@ -7068,12 +7083,15 @@ struct Layouter {
             // <svg> sized by a percentage in its attributes.
             if (at.control) {
                 read.percent = true;
+                read.beyond = true;
                 return;
             }
             if (at.image && at.element && at.element->is_svg("svg")) {
                 for (char const* name : { "width", "height" }) {
-                    if (dom::Attr const* const size = at.element->find_attribute(name); size && size->value.find('%') != std::string::npos)
+                    if (dom::Attr const* const size = at.element->find_attribute(name); size && size->value.find('%') != std::string::npos) {
                         read.percent = true;
+                        read.beyond = true;
+                    }
                 }
             }
             if (at.style && at.element) {
@@ -7088,6 +7106,9 @@ struct Layouter {
                     || s.contain_intrinsic_width.automatic || s.contain_intrinsic_height.automatic
                     || s.content_visibility != ComputedStyle::ContentVisibility::Visible)
                     read.percent = true;
+                if (is_grid_container(s) || s.contain_intrinsic_width.automatic || s.contain_intrinsic_height.automatic
+                    || s.content_visibility != ComputedStyle::ContentVisibility::Visible)
+                    read.beyond = true;
                 if (is_flex_container(s) || is_table_display(s.display) || s.multicol())
                     read.shared = true;
             }
