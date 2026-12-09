@@ -67,10 +67,22 @@ constexpr std::uint32_t double_bit(bool dbl) { return dbl ? 0x00400000u : 0; }
 // The slots this pass reaches with a scaled 12-bit offset.
 constexpr std::uint32_t max_slots = 4095;
 
+// Where a slot's value is (Jit.cpp's register cache, in A64): in the slot,
+// a constant not yet written, a copy of a local not yet made, a general or
+// a float register; Copy: a slow path's record of a copy from a slot.
+struct Loc {
+    enum Kind : std::uint8_t { Mem, Const, Local, Gpr, Fpr, Copy };
+    Kind kind = Mem;
+    std::uint8_t reg = 0;
+    bool single = false;     // an Fpr holding an f32
+    std::uint64_t value = 0; // Const: the bits; Local, Copy: the local's slot
+};
+
 struct SlowExit {
     ALabel label;
     std::uint32_t pc;
     std::uint32_t height;
+    std::vector<std::pair<std::uint32_t, Loc>> cached; // written back before leaving
 };
 
 class Compiler {
@@ -118,9 +130,280 @@ private:
     ALabel slow_label(std::uint32_t pc, std::uint32_t height)
     {
         ALabel const l = a.label();
-        m_slow.push_back({ l, pc, height });
+        SlowExit exit { l, pc, height, {} };
+        for (std::uint32_t s = m_code.local_slots; s < height; ++s) {
+            Loc const& c = m_loc[s];
+            if (c.kind == Loc::Local) {
+                Loc const& source = m_loc[c.value]; // the local's value as it is now
+                exit.cached.push_back({ s, source.kind == Loc::Mem ? Loc { Loc::Copy, 0, false, c.value } : source });
+            } else if (c.kind != Loc::Mem) {
+                exit.cached.push_back({ s, c });
+            }
+        }
+        for (std::uint32_t s = 0; s < m_code.local_slots && s < height; ++s) {
+            if (m_loc[s].kind != Loc::Mem)
+                exit.cached.push_back({ s, m_loc[s] });
+        }
+        m_slow.push_back(std::move(exit));
         return l;
     }
+
+    // --- The register cache ---
+    std::vector<Loc> m_loc; // by slot
+    static constexpr std::uint32_t no_owner = 0xFFFFFFFFu;
+    std::array<std::uint32_t, 32> m_gpr_owner {};
+    std::array<std::uint32_t, 32> m_fpr_owner {};
+    std::vector<bool> m_target;
+
+    void write_back(std::uint32_t s, Loc const& l)
+    {
+        switch (l.kind) {
+        case Loc::Mem:
+            break;
+        case Loc::Const:
+            if (l.value == 0) {
+                a.str(X::zr, FP, static_cast<std::int32_t>(s * 8));
+            } else {
+                a.mov_imm64(T0, l.value);
+                st(s, T0);
+            }
+            break;
+        case Loc::Local: {
+            Loc const& source = m_loc[l.value];
+            if (source.kind == Loc::Mem) {
+                ld(T0, static_cast<std::uint32_t>(l.value));
+                st(s, T0);
+            } else {
+                write_back(s, source);
+            }
+            break;
+        }
+        case Loc::Copy:
+            ld(T0, static_cast<std::uint32_t>(l.value));
+            st(s, T0);
+            break;
+        case Loc::Gpr:
+            st(s, static_cast<X>(l.reg));
+            break;
+        case Loc::Fpr:
+            if (l.single) {
+                emit(0x1E260000u | std::uint32_t { l.reg } << 5 | r(T0)); // fmov w16, s<reg>
+                st(s, T0);
+            } else {
+                std_slot(s, l.reg);
+            }
+            break;
+        }
+    }
+    void release(Loc const& l)
+    {
+        if (l.kind == Loc::Gpr)
+            m_gpr_owner[l.reg] = no_owner;
+        else if (l.kind == Loc::Fpr)
+            m_fpr_owner[l.reg] = no_owner;
+    }
+    void forget(std::uint32_t s)
+    {
+        release(m_loc[s]);
+        m_loc[s] = {};
+    }
+    void spill(std::uint32_t s)
+    {
+        write_back(s, m_loc[s]);
+        forget(s);
+    }
+    void flush(std::uint32_t h)
+    {
+        for (std::uint32_t s = m_code.local_slots; s < h; ++s)
+            spill(s);
+        for (std::uint32_t s = 0; s < m_code.local_slots && s < h; ++s)
+            spill(s);
+    }
+    bool cache_empty(std::uint32_t h) const
+    {
+        for (std::uint32_t s = 0; s < h; ++s) {
+            if (m_loc[s].kind != Loc::Mem)
+                return false;
+        }
+        return true;
+    }
+    void reset_cache()
+    {
+        std::fill(m_loc.begin(), m_loc.end(), Loc {});
+        m_gpr_owner.fill(no_owner);
+        m_fpr_owner.fill(no_owner);
+    }
+    // A register for slot `owner`, writing back the lowest slot below
+    // `keep` (the current op's operands) when none is free. Never x18
+    // (Apple's platform register) nor the scratch ones.
+    X take_gpr(std::uint32_t owner, std::uint32_t keep)
+    {
+        static constexpr X pool[] = { X::x1, X::x2, X::x3, X::x4, X::x5, X::x6, X::x7, X::x13, X::x14, X::x15 };
+        for (int pass = 0; pass < 2; ++pass) {
+            for (X x : pool) {
+                if (m_gpr_owner[r(x)] == no_owner) {
+                    m_gpr_owner[r(x)] = owner;
+                    return x;
+                }
+            }
+            std::uint32_t victim = no_owner;
+            for (X x : pool) {
+                if (m_gpr_owner[r(x)] < keep && (victim == no_owner || m_gpr_owner[r(x)] < victim))
+                    victim = m_gpr_owner[r(x)];
+            }
+            spill(victim);
+        }
+        std::abort();
+    }
+    std::uint32_t take_fpr(std::uint32_t owner, std::uint32_t keep)
+    {
+        static constexpr std::uint32_t pool[] = { 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23 };
+        for (int pass = 0; pass < 2; ++pass) {
+            for (std::uint32_t v : pool) {
+                if (m_fpr_owner[v] == no_owner) {
+                    m_fpr_owner[v] = owner;
+                    return v;
+                }
+            }
+            std::uint32_t victim = no_owner;
+            for (std::uint32_t v : pool) {
+                if (m_fpr_owner[v] < keep && (victim == no_owner || m_fpr_owner[v] < victim))
+                    victim = m_fpr_owner[v];
+            }
+            spill(victim);
+        }
+        std::abort();
+    }
+    X in_gpr(std::uint32_t s, std::uint32_t keep)
+    {
+        Loc const l = m_loc[s];
+        if (l.kind == Loc::Gpr)
+            return static_cast<X>(l.reg);
+        X const x = take_gpr(s, keep);
+        switch (l.kind) {
+        case Loc::Mem:
+            ld(x, s);
+            break;
+        case Loc::Const:
+            a.mov_imm64(x, l.value);
+            break;
+        case Loc::Local: {
+            Loc const source = m_loc[l.value]; // where the local is now (taking x may have moved it)
+            if (source.kind == Loc::Gpr)
+                a.mov(x, static_cast<X>(source.reg));
+            else if (source.kind == Loc::Fpr)
+                emit((source.single ? 0x1E260000u : 0x9E660000u) | std::uint32_t { source.reg } << 5 | r(x)); // fmov w/x, s/d
+            else if (source.kind == Loc::Const)
+                a.mov_imm64(x, source.value);
+            else
+                ld(x, static_cast<std::uint32_t>(l.value));
+            break;
+        }
+        case Loc::Fpr:
+            emit((l.single ? 0x1E260000u : 0x9E660000u) | std::uint32_t { l.reg } << 5 | r(x));
+            m_fpr_owner[l.reg] = no_owner;
+            break;
+        case Loc::Gpr:
+        case Loc::Copy:
+            break;
+        }
+        m_loc[s] = { Loc::Gpr, static_cast<std::uint8_t>(r(x)), false, 0 };
+        return x;
+    }
+    std::uint32_t in_fpr(std::uint32_t s, bool single, std::uint32_t keep)
+    {
+        Loc const l = m_loc[s];
+        if (l.kind == Loc::Fpr)
+            return l.reg;
+        std::uint32_t const v = take_fpr(s, keep);
+        Loc const source = l.kind == Loc::Local ? m_loc[l.value] : Loc {};
+        switch (l.kind) {
+        case Loc::Local:
+            if (source.kind == Loc::Fpr) {
+                emit(0x1E604000u | std::uint32_t { source.reg } << 5 | v); // fmov d<v>, d<src>
+                break;
+            }
+            if (source.kind == Loc::Gpr) {
+                fmov_to_d(v, static_cast<X>(source.reg));
+                break;
+            }
+            if (source.kind == Loc::Const) {
+                a.mov_imm64(T0, source.value);
+                fmov_to_d(v, T0);
+                break;
+            }
+            ldd(v, static_cast<std::uint32_t>(l.value));
+            break;
+        case Loc::Mem:
+            ldd(v, s); // an f32 is the low half
+            break;
+        case Loc::Const:
+            a.mov_imm64(T0, l.value);
+            fmov_to_d(v, T0);
+            break;
+        case Loc::Gpr:
+            fmov_to_d(v, static_cast<X>(l.reg));
+            m_gpr_owner[l.reg] = no_owner;
+            break;
+        case Loc::Fpr:
+        case Loc::Copy:
+            break;
+        }
+        m_loc[s] = { Loc::Fpr, static_cast<std::uint8_t>(v), single, 0 };
+        return v;
+    }
+    void set_gpr(std::uint32_t s, X x)
+    {
+        m_gpr_owner[r(x)] = s;
+        m_loc[s] = { Loc::Gpr, static_cast<std::uint8_t>(r(x)), false, 0 };
+    }
+    void set_fpr(std::uint32_t s, std::uint32_t v, bool single)
+    {
+        m_fpr_owner[v] = s;
+        m_loc[s] = { Loc::Fpr, static_cast<std::uint8_t>(v), single, 0 };
+    }
+    // Every pc a branch or an exception handler lands on.
+    void find_targets()
+    {
+        std::uint32_t const length = static_cast<std::uint32_t>(m_code.words.size());
+        m_target.assign(length + 1, false);
+        auto mark = [&](std::uint32_t target) {
+            if (target < length)
+                m_target[target] = true;
+        };
+        for (std::uint32_t pc = 0; pc < length; ++pc) {
+            if (!m_code.starts[pc])
+                continue;
+            switch (static_cast<Op>(w(pc))) {
+            case Op::Jump:
+            case Op::BrIfJump:
+            case Op::BrUnlessJump:
+            case Op::BrMove:
+            case Op::BrIfMove:
+            case Op::BrOnNullOp:
+            case Op::BrOnNonNullOp:
+            case Op::BrOnCastOp:
+                mark(w(pc + 1));
+                break;
+            case Op::BrTableOp: {
+                std::uint32_t const count = w(pc + 1);
+                for (std::uint32_t i = 0; i <= count; ++i)
+                    mark(w(pc + 2 + i * 3));
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        for (Handler const& handler : m_code.handlers) {
+            for (Handler::Catch const& c : handler.catches) {
+                if (c.kind != Handler::Catch::Kind::Delegate)
+                    mark(c.target);
+            }
+        }
+    }
+    bool cached(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next);
+    bool generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends);
     void slow(ACond c, std::uint32_t pc, std::uint32_t height) { a.b(c, slow_label(pc, height)); }
 
     // Frame slots.
@@ -213,7 +496,525 @@ private:
     }
 };
 
+// An instruction through the register cache, or false (nothing emitted)
+// for one it does not take.
+bool Compiler::cached(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next)
+{
+    Op const op = static_cast<Op>(w(pc));
+    std::uint32_t const* imm = m_code.words.data() + pc + 1;
+    auto int_binary = [&](std::uint32_t base, bool wide) {
+        X const x = in_gpr(h - 2, h - 2);
+        X const y = in_gpr(h - 1, h - 2);
+        alu(base, wide, x, x, y);
+        forget(h - 1);
+        h -= 1;
+    };
+    auto int_mul = [&](bool wide) {
+        X const x = in_gpr(h - 2, h - 2);
+        X const y = in_gpr(h - 1, h - 2);
+        mul(wide, x, x, y);
+        forget(h - 1);
+        h -= 1;
+    };
+    auto int_shift = [&](std::uint32_t base, bool wide, bool left_rotate) {
+        X const x = in_gpr(h - 2, h - 2);
+        X const y = in_gpr(h - 1, h - 2);
+        if (left_rotate)
+            alu(0x4B000000u, wide, y, X::zr, y);
+        alu(base, wide, x, x, y);
+        forget(h - 1);
+        h -= 1;
+    };
+    auto int_compare = [&](bool wide, ACond c) {
+        X const x = in_gpr(h - 2, h - 2);
+        X const y = in_gpr(h - 1, h - 2);
+        cmp(wide, x, y);
+        cset(x, c);
+        forget(h - 1);
+        h -= 1;
+    };
+    auto float_binary = [&](std::uint32_t base, bool dbl) {
+        std::uint32_t const x = in_fpr(h - 2, !dbl, h - 2);
+        std::uint32_t const y = in_fpr(h - 1, !dbl, h - 2);
+        fop2(base, dbl, x, x, y);
+        forget(h - 1);
+        h -= 1;
+    };
+    auto float_unary = [&](std::uint32_t base, bool dbl) {
+        std::uint32_t const x = in_fpr(h - 1, !dbl, h - 1);
+        fop1(base, dbl, x, x);
+    };
+    auto float_compare = [&](bool dbl, ACond c) {
+        std::uint32_t const x = in_fpr(h - 2, !dbl, h - 2);
+        std::uint32_t const y = in_fpr(h - 1, !dbl, h - 2);
+        fcmp(dbl, x, y);
+        forget(h - 1);
+        forget(h - 2);
+        X const t = take_gpr(h - 2, h - 2);
+        cset(t, c);
+        set_gpr(h - 2, t);
+        h -= 1;
+    };
+    bool const memory0 = !m_module.memories.empty() && !m_module.memories[0].limits.is64;
+    // x16 = address + offset, checked; a failed check leaves with the cache written back.
+    auto address = [&](std::uint32_t at, std::uint32_t size) {
+        std::uint64_t const offset = imm[1] | (std::uint64_t { imm[2] } << 32);
+        X const x = in_gpr(at, at);
+        if (offset == 0) {
+            a.mov(T0, x);
+        } else {
+            a.mov_imm64(T0, offset);
+            a.add(T0, x, T0);
+        }
+        a.add(T1, T0, size);
+        a.cmp(T1, LEN);
+        slow(ACond::hi, pc, h);
+    };
+
+    switch (op) {
+    case Op::LocalGet1:
+        m_loc[h] = { Loc::Local, 0, false, imm[0] };
+        h += 1;
+        next = pc + 2;
+        return true;
+    case Op::I32Const:
+    case Op::F32Const:
+        m_loc[h] = { Loc::Const, 0, false, imm[0] };
+        h += 1;
+        next = pc + 2;
+        return true;
+    case Op::I64Const:
+    case Op::F64Const:
+        m_loc[h] = { Loc::Const, 0, false, imm[0] | (std::uint64_t { imm[1] } << 32) };
+        h += 1;
+        next = pc + 3;
+        return true;
+    case Op::LocalSet1:
+    case Op::LocalTee1: {
+        std::uint32_t const local = imm[0];
+        bool const tee = op == Op::LocalTee1;
+        Loc const v = m_loc[h - 1];
+        if (!(v.kind == Loc::Local && v.value == local)) {
+            // Copies of the local's old value still pending are made first.
+            for (std::uint32_t s = m_code.local_slots; s + 1 < h; ++s) {
+                if (m_loc[s].kind == Loc::Local && m_loc[s].value == local)
+                    spill(s);
+            }
+            switch (v.kind) {
+            case Loc::Gpr:
+            case Loc::Fpr:
+                // The register becomes the local's; a tee leaves a pending copy.
+                forget(local);
+                m_loc[local] = v;
+                if (v.kind == Loc::Gpr)
+                    m_gpr_owner[v.reg] = local;
+                else
+                    m_fpr_owner[v.reg] = local;
+                m_loc[h - 1] = tee ? Loc { Loc::Local, 0, false, local } : Loc {};
+                break;
+            case Loc::Const:
+                forget(local);
+                m_loc[local] = v;
+                if (!tee)
+                    m_loc[h - 1] = {};
+                break;
+            case Loc::Local: {
+                forget(local);
+                X const x = in_gpr(h - 1, h - 1);
+                m_gpr_owner[r(x)] = local;
+                m_loc[local] = { Loc::Gpr, static_cast<std::uint8_t>(r(x)), false, 0 };
+                m_loc[h - 1] = tee ? Loc { Loc::Local, 0, false, local } : Loc {};
+                break;
+            }
+            case Loc::Mem:
+            case Loc::Copy:
+                forget(local);
+                ld(T0, h - 1);
+                st(local, T0);
+                break;
+            }
+        } else if (!tee) {
+            m_loc[h - 1] = {};
+        }
+        if (!tee)
+            h -= 1;
+        next = pc + 2;
+        return true;
+    }
+    case Op::Drop1:
+        forget(h - 1);
+        h -= 1;
+        next = pc + 1;
+        return true;
+
+    case Op::I32Add:
+        int_binary(0x0B000000u, false);
+        break;
+    case Op::I32Sub:
+        int_binary(0x4B000000u, false);
+        break;
+    case Op::I32And:
+        int_binary(0x0A000000u, false);
+        break;
+    case Op::I32Or:
+        int_binary(0x2A000000u, false);
+        break;
+    case Op::I32Xor:
+        int_binary(0x4A000000u, false);
+        break;
+    case Op::I64Add:
+        int_binary(0x0B000000u, true);
+        break;
+    case Op::I64Sub:
+        int_binary(0x4B000000u, true);
+        break;
+    case Op::I64And:
+        int_binary(0x0A000000u, true);
+        break;
+    case Op::I64Or:
+        int_binary(0x2A000000u, true);
+        break;
+    case Op::I64Xor:
+        int_binary(0x4A000000u, true);
+        break;
+    case Op::I32Mul:
+    case Op::I64Mul:
+        int_mul(op == Op::I64Mul);
+        break;
+    case Op::I32Shl:
+        int_shift(0x1AC02000u, false, false);
+        break;
+    case Op::I32ShrU:
+        int_shift(0x1AC02400u, false, false);
+        break;
+    case Op::I32ShrS:
+        int_shift(0x1AC02800u, false, false);
+        break;
+    case Op::I32Rotr:
+        int_shift(0x1AC02C00u, false, false);
+        break;
+    case Op::I32Rotl:
+        int_shift(0x1AC02C00u, false, true);
+        break;
+    case Op::I64Shl:
+        int_shift(0x1AC02000u, true, false);
+        break;
+    case Op::I64ShrU:
+        int_shift(0x1AC02400u, true, false);
+        break;
+    case Op::I64ShrS:
+        int_shift(0x1AC02800u, true, false);
+        break;
+    case Op::I64Rotr:
+        int_shift(0x1AC02C00u, true, false);
+        break;
+    case Op::I64Rotl:
+        int_shift(0x1AC02C00u, true, true);
+        break;
+    case Op::I32Eq:
+        int_compare(false, ACond::eq);
+        break;
+    case Op::I32Ne:
+        int_compare(false, ACond::ne);
+        break;
+    case Op::I32LtS:
+        int_compare(false, ACond::lt);
+        break;
+    case Op::I32LtU:
+        int_compare(false, ACond::lo);
+        break;
+    case Op::I32GtS:
+        int_compare(false, ACond::gt);
+        break;
+    case Op::I32GtU:
+        int_compare(false, ACond::hi);
+        break;
+    case Op::I32LeS:
+        int_compare(false, ACond::le);
+        break;
+    case Op::I32LeU:
+        int_compare(false, ACond::ls);
+        break;
+    case Op::I32GeS:
+        int_compare(false, ACond::ge);
+        break;
+    case Op::I32GeU:
+        int_compare(false, ACond::hs);
+        break;
+    case Op::I64Eq:
+        int_compare(true, ACond::eq);
+        break;
+    case Op::I64Ne:
+        int_compare(true, ACond::ne);
+        break;
+    case Op::I64LtS:
+        int_compare(true, ACond::lt);
+        break;
+    case Op::I64LtU:
+        int_compare(true, ACond::lo);
+        break;
+    case Op::I64GtS:
+        int_compare(true, ACond::gt);
+        break;
+    case Op::I64GtU:
+        int_compare(true, ACond::hi);
+        break;
+    case Op::I64LeS:
+        int_compare(true, ACond::le);
+        break;
+    case Op::I64LeU:
+        int_compare(true, ACond::ls);
+        break;
+    case Op::I64GeS:
+        int_compare(true, ACond::ge);
+        break;
+    case Op::I64GeU:
+        int_compare(true, ACond::hs);
+        break;
+    case Op::I32Eqz:
+    case Op::I64Eqz: {
+        X const x = in_gpr(h - 1, h - 1);
+        cmp_zero(op == Op::I64Eqz, x);
+        cset(x, ACond::eq);
+        break;
+    }
+    case Op::I32WrapI64: {
+        X const x = in_gpr(h - 1, h - 1);
+        mov32(x, x);
+        break;
+    }
+    case Op::I64ExtendI32S: {
+        X const x = in_gpr(h - 1, h - 1);
+        emit(0x93407C00u | r(x) << 5 | r(x)); // sxtw
+        break;
+    }
+    case Op::I64ExtendI32U:
+    case Op::I32ReinterpretF32:
+    case Op::F32ReinterpretI32:
+    case Op::I64ReinterpretF64:
+    case Op::F64ReinterpretI64:
+        break; // the same bits: the cache moves them between register kinds as used
+
+    case Op::F32Add:
+    case Op::F64Add:
+        float_binary(0x1E202800u, op == Op::F64Add);
+        break;
+    case Op::F32Sub:
+    case Op::F64Sub:
+        float_binary(0x1E203800u, op == Op::F64Sub);
+        break;
+    case Op::F32Mul:
+    case Op::F64Mul:
+        float_binary(0x1E200800u, op == Op::F64Mul);
+        break;
+    case Op::F32Div:
+    case Op::F64Div:
+        float_binary(0x1E201800u, op == Op::F64Div);
+        break;
+    case Op::F32Min:
+    case Op::F64Min:
+        float_binary(0x1E205800u, op == Op::F64Min);
+        break;
+    case Op::F32Max:
+    case Op::F64Max:
+        float_binary(0x1E204800u, op == Op::F64Max);
+        break;
+    case Op::F32Sqrt:
+    case Op::F64Sqrt:
+        float_unary(0x1E21C000u, op == Op::F64Sqrt);
+        break;
+    case Op::F32Abs:
+    case Op::F64Abs:
+        float_unary(0x1E20C000u, op == Op::F64Abs);
+        break;
+    case Op::F32Neg:
+    case Op::F64Neg:
+        float_unary(0x1E214000u, op == Op::F64Neg);
+        break;
+    case Op::F32Eq:
+    case Op::F64Eq:
+        float_compare(op == Op::F64Eq, ACond::eq);
+        break;
+    case Op::F32Ne:
+    case Op::F64Ne:
+        float_compare(op == Op::F64Ne, ACond::ne);
+        break;
+    case Op::F32Lt:
+    case Op::F64Lt:
+        float_compare(op == Op::F64Lt, ACond::mi);
+        break;
+    case Op::F32Gt:
+    case Op::F64Gt:
+        float_compare(op == Op::F64Gt, ACond::gt);
+        break;
+    case Op::F32Le:
+    case Op::F64Le:
+        float_compare(op == Op::F64Le, ACond::ls);
+        break;
+    case Op::F32Ge:
+    case Op::F64Ge:
+        float_compare(op == Op::F64Ge, ACond::ge);
+        break;
+    case Op::F32ConvertI32S:
+    case Op::F32ConvertI32U:
+    case Op::F32ConvertI64S:
+    case Op::F32ConvertI64U:
+    case Op::F64ConvertI32S:
+    case Op::F64ConvertI32U:
+    case Op::F64ConvertI64S:
+    case Op::F64ConvertI64U: {
+        bool const dbl = op == Op::F64ConvertI32S || op == Op::F64ConvertI32U || op == Op::F64ConvertI64S || op == Op::F64ConvertI64U;
+        bool const from_wide = op == Op::F32ConvertI64S || op == Op::F32ConvertI64U || op == Op::F64ConvertI64S || op == Op::F64ConvertI64U;
+        bool const is_signed = op == Op::F32ConvertI32S || op == Op::F32ConvertI64S || op == Op::F64ConvertI32S || op == Op::F64ConvertI64S;
+        X const x = in_gpr(h - 1, h - 1);
+        forget(h - 1);
+        std::uint32_t const v = take_fpr(h - 1, h - 1);
+        emit((is_signed ? 0x1E220000u : 0x1E230000u) | double_bit(dbl) | wide_bit(from_wide) | r(x) << 5 | v);
+        set_fpr(h - 1, v, !dbl);
+        break;
+    }
+    case Op::F64PromoteF32:
+    case Op::F32DemoteF64: {
+        bool const promote = op == Op::F64PromoteF32;
+        std::uint32_t const v = in_fpr(h - 1, promote, h - 1);
+        emit((promote ? 0x1E22C000u : 0x1E624000u) | v << 5 | v);
+        set_fpr(h - 1, v, !promote);
+        break;
+    }
+
+    // --- memory 0: loads into a general register (a float's bits too) ---
+    case Op::I32Load:
+    case Op::F32Load:
+    case Op::I64Load:
+    case Op::F64Load:
+    case Op::I32Load8U:
+    case Op::I32Load8S:
+    case Op::I32Load16U:
+    case Op::I32Load16S:
+    case Op::I64Load8U:
+    case Op::I64Load8S:
+    case Op::I64Load16U:
+    case Op::I64Load16S:
+    case Op::I64Load32U:
+    case Op::I64Load32S: {
+        if (imm[0] != 0 || !memory0)
+            return false;
+        std::uint32_t load = 0;
+        std::uint32_t size = 0;
+        switch (op) {
+        case Op::I32Load:
+        case Op::F32Load:
+        case Op::I64Load32U:
+            load = 0xB8606800u;
+            size = 4;
+            break;
+        case Op::I64Load:
+        case Op::F64Load:
+            load = 0xF8606800u;
+            size = 8;
+            break;
+        case Op::I32Load8U:
+        case Op::I64Load8U:
+            load = 0x38606800u;
+            size = 1;
+            break;
+        case Op::I32Load8S:
+            load = 0x38E06800u;
+            size = 1;
+            break;
+        case Op::I64Load8S:
+            load = 0x38A06800u;
+            size = 1;
+            break;
+        case Op::I32Load16U:
+        case Op::I64Load16U:
+            load = 0x78606800u;
+            size = 2;
+            break;
+        case Op::I32Load16S:
+            load = 0x78E06800u;
+            size = 2;
+            break;
+        case Op::I64Load16S:
+            load = 0x78A06800u;
+            size = 2;
+            break;
+        default:
+            load = 0xB8A06800u;
+            size = 4;
+            break;
+        }
+        address(h - 1, size);
+        forget(h - 1);
+        X const t = take_gpr(h - 1, h - 1);
+        mem(load, t);
+        set_gpr(h - 1, t);
+        next = pc + 4;
+        return true;
+    }
+    case Op::I32Store:
+    case Op::F32Store:
+    case Op::I64Store:
+    case Op::F64Store:
+    case Op::I32Store8:
+    case Op::I64Store8:
+    case Op::I32Store16:
+    case Op::I64Store16:
+    case Op::I64Store32: {
+        if (imm[0] != 0 || !memory0)
+            return false;
+        std::uint32_t const size = (op == Op::I32Store || op == Op::F32Store || op == Op::I64Store32) ? 4
+            : (op == Op::I64Store || op == Op::F64Store)                                            ? 8
+            : (op == Op::I32Store16 || op == Op::I64Store16)                                        ? 2
+                                                                                                    : 1;
+        X const value = in_gpr(h - 1, h - 2);
+        address(h - 2, size);
+        mem(size == 1 ? 0x38206800u : size == 2 ? 0x78206800u : size == 4 ? 0xB8206800u : 0xF8206800u, value);
+        forget(h - 1);
+        forget(h - 2);
+        h -= 2;
+        next = pc + 4;
+        return true;
+    }
+
+    // --- branches on a value: the rest written back, the condition tested ---
+    case Op::BrIfJump:
+    case Op::BrUnlessJump: {
+        X const c = in_gpr(h - 1, h - 1);
+        // Operands below, then the locals, to their slots (not the condition).
+        for (std::uint32_t s = m_code.local_slots; s + 1 < h; ++s)
+            spill(s);
+        for (std::uint32_t s = 0; s < m_code.local_slots; ++s)
+            spill(s);
+        poll_interrupt(imm[0], pc, h);
+        forget(h - 1);
+        h -= 1;
+        m_height_at.emplace(imm[0], h);
+        if (op == Op::BrIfJump)
+            a.cbnz32(c, label_at(imm[0]));
+        else
+            a.cbz32(c, label_at(imm[0]));
+        next = pc + 2;
+        return true;
+    }
+    default:
+        return false;
+    }
+    next = pc + 1;
+    return true;
+}
+
 bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends)
+{
+    ends = false;
+    if (cached(pc, h, next))
+        return true;
+    flush(h);
+    return generic(pc, h, next, ends);
+}
+
+// An instruction on values in their slots.
+bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends)
 {
     Op const op = static_cast<Op>(w(pc));
     std::uint32_t const* imm = m_code.words.data() + pc + 1;
@@ -1092,6 +1893,9 @@ std::shared_ptr<Native> Compiler::run()
     a.ret();
 
     std::vector<EntryPoint> entries(length);
+    m_loc.assign(m_code.max_slots + 8, Loc {});
+    reset_cache();
+    find_targets();
     std::uint32_t pc = 0;
     std::uint32_t h = m_code.local_slots;
     bool reachable = true;
@@ -1112,6 +1916,9 @@ std::shared_ptr<Native> Compiler::run()
                 continue;
             }
             reachable = true;
+            reset_cache();
+        } else if (m_target[pc]) {
+            flush(h); // a branch lands here with every value in its slot
         }
         if (given != Code::unknown_height && given != h)
             return disagree(pc, given, h);
@@ -1123,8 +1930,10 @@ std::shared_ptr<Native> Compiler::run()
         std::uint32_t next = pc + 1;
         bool ends = false;
         std::uint32_t const before = h;
+        bool const clean = cache_empty(h);
         if (instruction(pc, h, next, ends)) {
-            entries[pc] = { at, before };
+            if (clean) // the interpreter comes in only where every value is in its slot
+                entries[pc] = { at, before };
             ++compiled;
             if (ends)
                 reachable = false;
@@ -1156,6 +1965,8 @@ std::shared_ptr<Native> Compiler::run()
     }
     for (SlowExit const& s : m_slow) {
         a.bind(s.label);
+        for (auto const& [slot, loc] : s.cached)
+            write_back(slot, loc);
         leave(s.pc, s.height);
     }
     // The entry for a call from compiled code (Jit.cpp's, in A64): push
