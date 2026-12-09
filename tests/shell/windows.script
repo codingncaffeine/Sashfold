@@ -5,7 +5,7 @@
 # written as #rgb here, and no fragment: a # in a data URL starts its
 # fragment and the rest of the page is lost.
 resize 800 500
-open data:text/html,<title>Opener</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}iframe{display:block;border:0;width:300px;height:60px}</style><script>window.open('data:text/html,<title>Early</title>')</script><p><button onclick="window.open('data:text/html,<title>Popup</title><p>popped</p>')">open</button> <a href="data:text/html,<p>named arrived</p>" target="side">sidelink</a></p><iframe name="side" srcdoc="<p>side at rest</p>"></iframe>
+open data:text/html,<title>Opener</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}iframe{display:block;border:0;width:300px;height:60px}</style><script>window.open('data:text/html,<title>Early</title>')</script><script>var w;var P='data:text/html,<title>Talker</title><p>talking</p><scr'+'ipt>opener.postMessage("hi","*")</scr'+'ipt>';addEventListener('message',function(e){document.getElementById('heard').textContent='heard '+e.data+' '+(e.source===w)})</script><p><button onclick="w=window.open(P)">talk</button> <button onclick="w.close()">shut</button> <button onclick="document.getElementById('st').textContent='closed '+w.closed">check</button></p><p id=heard>none</p><p id=st>unknown</p><p><button onclick="window.open('data:text/html,<title>Popup</title><p>popped</p>')">open</button> <a href="data:text/html,<p>named arrived</p>" target="side">sidelink</a></p><iframe name="side" srcdoc="<p>side at rest</p>"></iframe>
 assert-title Opener
 assert-tabs 1
 assert-console window.open blocked: not from a gesture
@@ -27,3 +27,17 @@ assert-text named arrived
 assert-no-text side at rest
 assert-title Opener
 assert-tabs 2
+
+# A window a script opened and its opener reach each other: the popup's
+# message arrives with the popup's window as its source, and the opener
+# closes it and sees it closed.
+select-tab 0
+click-text talk
+assert-tabs 3
+assert-title Talker
+select-tab 0
+assert-text heard hi true
+click-text shut
+assert-tabs 2
+click-text check
+assert-text closed true

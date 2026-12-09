@@ -799,7 +799,8 @@ void follow_hyperlink(Realm::Internals& in, net::Url const& url, std::string con
         in.console("info", "Link to a new window blocked: not from a gesture of the reader's (" + url.serialize() + ")");
         return;
     }
-    in.hooks.open_window(url, noreferrer);
+    // A link's new window has no opener (HTML §4.6.6: target=_blank implies noopener).
+    in.hooks.open_window(url, noreferrer, nullptr);
 }
 
 // --- install_window ---------------------------------------------------------------------------------
@@ -1083,7 +1084,27 @@ void install_window(Realm::Internals& in)
         },
         replaceable("length"));
     define_getter(
-        in, *global, "opener", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::null(); }, replaceable("opener"));
+        in, *global, "opener",
+        // The window that opened this one's tab, unless it was opened with
+        // noopener, a policy cut them apart, or a script set it to null
+        // (HTML §7.2.2.1: null disowns; anything else replaces it).
+        [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            std::shared_ptr<OpenerLink> const& link = internals.hooks.opener;
+            if (!link || link->severed.load() || internals.parent_realm != nullptr)
+                return js::Value::null();
+            return remote_window(internals, link, OpenerLink::opener_side);
+        },
+        [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            js::Value const value = js::argument(args, 0);
+            if (value.is_null() && internals.hooks.opener && internals.parent_realm == nullptr) {
+                internals.hooks.opener->severed.store(true);
+                return js::Value::undefined();
+            }
+            interp.global()->put(interp.key("opener"), value, js::default_attributes);
+            return js::Value::undefined();
+        });
     define_getter(in, *global, "frameElement", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         // The iframe this window is shown in, as its own document's realm
         // wraps it, when that document has this one's origin.
@@ -1237,7 +1258,23 @@ void install_window(Realm::Internals& in)
         internals.console("info", "prompt: " + *message + " (cancelled)");
         return js::Value::null();
     });
-    for (std::string_view const name : { "print", "close", "stop", "focus", "blur", "captureEvents", "releaseEvents" })
+    // close() (HTML §7.2.2.1): a top-level window a script opened is
+    // script-closable, and its host closes its tab; any other is left open.
+    define_operation(interpreter, *global, "close", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        if (internals.parent_realm == nullptr && internals.hooks.opener && internals.hooks.close_window)
+            internals.hooks.close_window();
+        else if (internals.parent_realm == nullptr)
+            internals.console("warn", "Scripts may close only the windows that were opened by them.");
+        return js::Value::undefined();
+    });
+    define_operation(interpreter, *global, "focus", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        if (internals.parent_realm == nullptr && internals.hooks.focus_window)
+            internals.hooks.focus_window();
+        return js::Value::undefined();
+    });
+    for (std::string_view const name : { "print", "stop", "blur", "captureEvents", "releaseEvents" })
         define_operation(interpreter, *global, name, 0, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
     for (std::string_view const name : { "moveTo", "moveBy", "resizeTo", "resizeBy" })
         define_operation(interpreter, *global, name, 2, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
@@ -1302,8 +1339,21 @@ void install_window(Realm::Internals& in)
             internals.console("info", "window.open blocked: not from a gesture of the reader's (" + url->serialize() + ")");
             return js::Value::null();
         }
-        internals.hooks.open_window(*url, noreferrer);
-        return js::Value::null();
+        // A new window: its tab tied to this one's unless noopener, and its
+        // remote window given back (HTML §7.2.2.1 step 14).
+        std::shared_ptr<OpenerLink> link = noopener ? nullptr : make_opener_link();
+        if (link) {
+            {
+                std::lock_guard<std::mutex> const lock(link->mutex);
+                link->opener_origin = internals.origin_url.serialize_origin();
+                link->opener_policy = internals.hooks.policy ? internals.hooks.policy->opener_policy() : net::OpenerPolicy::UnsafeNone;
+            }
+            link->attach(OpenerLink::opener_side, internals);
+        }
+        internals.hooks.open_window(*url, noreferrer, link);
+        if (!link)
+            return js::Value::null();
+        return remote_window(internals, link, OpenerLink::opened_side);
     });
     define_operation(interpreter, *global, "reportError", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
         internals_of(interp).report_uncaught(js::argument(args, 0), "reportError");

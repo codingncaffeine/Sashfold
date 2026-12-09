@@ -1049,6 +1049,36 @@ struct Agent {
     std::map<std::string, std::shared_ptr<idb::Storage>> indexed_db_storages;
 };
 
+// What ties a window a page opened to the page that opened it when each is a
+// tab on a thread of its own (Opener.cpp): for each side, the document it
+// shows now — its realm, alive while `alive` is, and its agent's remote
+// tasks — and what was sent to it before it had one.
+struct OpenerLink {
+    static constexpr int opener_side = 0;
+    static constexpr int opened_side = 1;
+    struct End {
+        Realm::Internals* realm = nullptr; // touched only on its own thread, by a task
+        std::weak_ptr<bool> alive;
+        std::weak_ptr<Agent::RemoteTasks> tasks;
+        std::deque<std::function<void(Realm::Internals&)>> waiting;
+    };
+    std::mutex mutex;
+    End ends[2];
+    std::string opener_origin; // the opener's document's, as it attached
+    net::OpenerPolicy opener_policy = net::OpenerPolicy::UnsafeNone;
+    std::atomic<bool> closed { false }; // the opened window's tab is gone
+    std::atomic<bool> opener_gone { false }; // the opener's tab is gone
+    std::atomic<bool> severed { false }; // the opened window has no opener: COOP, or `opener = null`
+    // Runs `task` on the thread of the document `side` shows, with its realm,
+    // as a task of its loop; held until there is one.
+    void send(int side, std::function<void(Realm::Internals&)> task);
+    // `in` is now the document `side` shows.
+    void attach(int side, Realm::Internals& in);
+
+private:
+    void hand_over(End& end, Agent::RemoteTasks& tasks, std::function<void(Realm::Internals&)> task);
+};
+
 // A document's import map (HTML §8.1.5.2): what its `<script type=importmap>`
 // elements say, each key normalized and each map kept longest key first —
 // the order "resolve a module specifier" tries them in. An address that
@@ -1067,6 +1097,14 @@ std::optional<ImportMap> parse_import_map(Realm::Internals&, std::string_view te
 void merge_import_map(ImportMap& into, ImportMap&& added, std::vector<std::string>& warnings);
 // "Resolve a module specifier" for a script whose base URL is `base`.
 std::optional<net::Url> resolve_module_specifier(ImportMap const&, std::string_view specifier, net::Url const& base, std::string& error);
+
+// The remote window of `side` of a link, as this realm shows it, and its
+// Location (Opener.cpp); one object each for the realm's life.
+js::Value remote_window(Realm::Internals&, std::shared_ptr<OpenerLink> const&, int side);
+js::Value remote_location(Realm::Internals&, std::shared_ptr<OpenerLink> const&, int side);
+// A top-level document's realm becomes the side its hooks name of each link.
+void attach_opener_links(Realm::Internals&);
+void trace_remote_windows(Realm::Internals&, js::Tracer&);
 
 struct Realm::Internals {
     Realm& realm;
@@ -1573,6 +1611,14 @@ struct Realm::Internals {
     // screen.orientation, document.fonts and the rest — made once each and
     // kept here with the realm's roots (see same_object).
     std::unordered_map<std::string, js::Object*> same_objects;
+    // The remote windows and locations made for this realm (Opener.cpp).
+    struct RemoteWindow {
+        std::shared_ptr<OpenerLink> link;
+        int side = 0;
+        bool location = false;
+        js::Object* object = nullptr;
+    };
+    std::vector<RemoteWindow> remote_windows;
     js::Object* local_storage_object = nullptr;
     js::Object* session_storage_object = nullptr;
     js::Object* history_state_holder = nullptr;

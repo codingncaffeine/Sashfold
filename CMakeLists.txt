@@ -131,6 +131,7 @@ add_library(sashfold_core STATIC
   src/bindings/Window.cpp
   src/bindings/WindowProxy.cpp
   src/bindings/Workers.cpp
+  src/bindings/Opener.cpp
   src/bindings/Xhr.cpp
   src/bindings/generated/HtmlElements.gen.cpp
   src/core/Base64.cpp

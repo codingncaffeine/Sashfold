@@ -59,6 +59,7 @@ class VideoPipeline; // media/VideoPipeline.h
 namespace sashfold::bindings {
 
 class WorkerThreads; // Workers.h
+struct OpenerLink; // a window opened by a page and its opener, on two threads (Opener.cpp)
 class WorkerRuntime; // a worker's side of itself, private to the bindings
 
 // A border box in page coordinates (CSS px), as last laid out.
@@ -408,11 +409,21 @@ struct HostHooks {
         net::ContentSecurityPolicy* policy, std::vector<FrameAncestor> const& ancestors,
         std::optional<net::Url> const& target)> frame_document;
 
-    // window.open's new window: the host shows `url` in a window of its own
-    // that no script here reaches, as with noopener, and with no referrer
-    // when `noreferrer`. Without it window.open answers null and says so on
-    // the console.
-    std::function<void(net::Url const& url, bool noreferrer)> open_window;
+    // window.open's new window: the host shows `url` in a window of its own,
+    // with no referrer when `noreferrer`, and ties it to this document's
+    // tab by `link` unless noopener left it null: the new window's
+    // documents get it as `opener`, this tab's as one of `opened`.
+    // Without it window.open answers null and says so on the console.
+    std::function<void(net::Url const& url, bool noreferrer, std::shared_ptr<OpenerLink> link)> open_window;
+    // This top-level document's tab was opened by a page (OpenerLink): its
+    // window.opener stands for that page's tab. And the windows this tab's
+    // documents opened, whose messages and closing reach this document.
+    std::shared_ptr<OpenerLink> opener;
+    std::vector<std::shared_ptr<OpenerLink>> opened;
+    // window.close() of a window a script opened, and focus(): the host
+    // closes or raises this document's tab.
+    std::function<void()> close_window;
+    std::function<void()> focus_window;
     // Whether the reader has acted on the page lately — a click or a key
     // within the last seconds (HTML §6.4.2, transient activation): a new
     // window opens only then. Without it every ask counts as a gesture.
@@ -999,5 +1010,10 @@ private:
 // or a button, " " a button, a check box or a radio button, either a details'
 // summary; not a disabled control.
 bool keyboard_activates(dom::Element const& element, std::string_view key);
+
+// A new link for window.open's host, and the opened window's tab gone.
+std::shared_ptr<OpenerLink> make_opener_link();
+void opened_window_closed(OpenerLink&);
+void opener_window_closed(OpenerLink&);
 
 }

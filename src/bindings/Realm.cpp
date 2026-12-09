@@ -2420,6 +2420,9 @@ Realm::Realm(dom::Document& document, net::Url url, HostHooks hooks)
     interpreter.set_stack_budget(platform::js_stack_budget_for(platform::current_thread_stack_bytes()));
     in.time_origin = in.hooks.time_origin.value_or(in.now());
     install_interfaces(in);
+    // A tab opened by a page, or one that opened windows: this document is
+    // now the one the other side reaches.
+    attach_opener_links(in);
 }
 
 Realm::Realm(Internals& parent, dom::Element& container, dom::Document& document, net::Url url, HostHooks hooks)
@@ -4828,6 +4831,7 @@ void Realm::trace_roots(js::Tracer& tracer)
             tracer.visit(*member.set);
     }
     trace_channel_ports(in.agent, tracer);
+    trace_remote_windows(in, tracer);
     // Timers and microtasks hold their callbacks in Persistents, which the
     // heap roots by itself.
 }

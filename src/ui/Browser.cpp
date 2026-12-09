@@ -585,6 +585,11 @@ struct Browser::Impl {
         // container, the status and the icon are then a mirror of what the
         // engine last said (hear).
         std::shared_ptr<Engine> engine;
+        // window.open's ties (bindings::OpenerLink): to the page that opened
+        // this tab, which its documents' window.opener stands for; and to the
+        // windows this tab's pages opened, which reach its document of the day.
+        std::shared_ptr<bindings::OpenerLink> opener_link;
+        std::vector<std::shared_ptr<bindings::OpenerLink>> opened_links;
         // The site whose page here has asked to show notifications, while
         // the reader has not answered: the question's bar is this tab's.
         std::string permission_ask;
@@ -825,6 +830,7 @@ struct Browser::Impl {
         net::Url url;
         std::size_t opener = 0; // the tab whose page asked, as it stood then
         bool to_front = true; // a folder's bookmarks opened all at once stand behind
+        std::shared_ptr<bindings::OpenerLink> link; // window.open's, unless noopener
     };
 
     struct KeptHistory;
@@ -1083,6 +1089,9 @@ struct Browser::Impl {
     static constexpr double smooth_scroll_ms = 150;
     // This shell is an engine's: the page of one tab of `engine_shell`.
     Engine* engine_self = nullptr;
+    // The same, to be woken from another thread safely: set on the engine's
+    // own thread (run_engine).
+    std::weak_ptr<Engine> engine_weak;
     // An engine's page: whether its tab is the one in front in the shell it
     // belongs to. What a whole shell does for its tab in front only — the
     // pictures and fonts taken up as they come, the styles and layout kept
@@ -1222,6 +1231,8 @@ struct Browser::Impl {
     std::size_t active = 0;
     std::vector<Pending> pending;
     std::vector<PendingWindow> pending_windows;
+    // The documents whose window.close() closes their tab, on the next tick.
+    std::vector<dom::Document const*> pending_closes;
     // The ceiling on each page's script heap, in bytes; 0 is none. A page
     // opened from now on has it (Browser::set_js_heap_limit).
     std::size_t js_heap_limit = 0;
@@ -2070,6 +2081,7 @@ struct Browser::Impl {
             std::lock_guard<std::mutex> const turn(self->turn);
             self->browser = make_page(*setup, *self);
             Impl& page = self->page();
+            page.engine_weak = self;
             page.page_shown = setup->shown;
             page.downloads_directory = setup->downloads_directory;
             page.user_themes_directory = setup->user_themes_directory;
@@ -2428,6 +2440,14 @@ struct Browser::Impl {
 
     ~Impl()
     {
+        // A page's engine ending is its tab gone (or the browser): the same
+        // as close_tab says to the windows it is tied to.
+        for (Tab const& tab : tabs) {
+            if (tab.opener_link)
+                bindings::opened_window_closed(*tab.opener_link);
+            for (std::shared_ptr<bindings::OpenerLink> const& link : tab.opened_links)
+                bindings::opener_window_closed(*link);
+        }
         // A clipboard read still out finds no one to wake.
         {
             std::lock_guard const lock(wake_sink->mutex);
@@ -6232,9 +6252,33 @@ struct Browser::Impl {
         // no history behind it and so no referrer and no opener, only while
         // the reader's last click or key is fresh — opened on the next tick,
         // never in the middle of the script asking.
-        hooks.open_window = [this, document](net::Url const& target, bool) {
+        hooks.open_window = [this, document](net::Url const& target, bool, std::shared_ptr<bindings::OpenerLink> link) {
+            if (Tab* const owner = tab_of(document)) {
+                // This tab's later documents are the opener's side too.
+                if (link)
+                    owner->opened_links.push_back(link);
+                pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true, std::move(link) });
+            }
+        };
+        hooks.opener = tab.opener_link;
+        hooks.opened = tab.opened_links;
+        // window.close() of a window a script opened, and focus(): the tab
+        // is closed (on the next tick: never under the script asking) or
+        // brought to the front, by the shell that keeps the tabs.
+        hooks.close_window = [this, document] {
+            if (engine_self) {
+                ask_shell([](Impl& shell, std::size_t index) { shell.close_tab(index); });
+                return;
+            }
+            pending_closes.push_back(document);
+        };
+        hooks.focus_window = [this, document] {
+            if (engine_self) {
+                ask_shell([](Impl& shell, std::size_t index) { shell.select_tab(index); });
+                return;
+            }
             if (Tab const* const owner = tab_of(document))
-                pending_windows.push_back(PendingWindow { owner->container, target, index_of(*owner), true });
+                select_tab(index_of(*owner));
         };
         // The reader's act is this document's (HTML §6.4.2: a new document
         // starts with none): a click on the page before, the one that led
@@ -6540,8 +6584,21 @@ struct Browser::Impl {
         realm->trace_if_asked();
         // What other threads hand this page (a media file's parts, a
         // worker's words) wakes its loop through the worker threads' wake.
-        if (worker_threads != nullptr)
+        // Without them, a page on a thread of its own is woken by poking
+        // its engine: a message from a window it opened comes that way.
+        if (worker_threads != nullptr) {
             realm->set_wake_loop([threads = worker_threads] { threads->wake(); });
+        } else if (!engine_weak.expired()) {
+            realm->set_wake_loop([weak = engine_weak] {
+                if (std::shared_ptr<Engine> const engine = weak.lock()) {
+                    {
+                        std::lock_guard<std::mutex> const lock(engine->mutex);
+                        engine->poked = true;
+                    }
+                    engine->wake.notify_one();
+                }
+            });
+        }
         // The scripts asked for ahead of this document are parsed for this
         // page's heap; one an earlier page holds already (a load that began
         // no navigation of the network's) gives way to a fresh one.
@@ -8062,6 +8119,11 @@ struct Browser::Impl {
     {
         if (index >= tabs.size())
             return;
+        // Its opener sees it closed; the windows it opened see their opener gone.
+        if (tabs[index].opener_link)
+            bindings::opened_window_closed(*tabs[index].opener_link);
+        for (std::shared_ptr<bindings::OpenerLink> const& link : tabs[index].opened_links)
+            bindings::opener_window_closed(*link);
         close_menus();
         remember_closed(index);
         opened_beside = 0;
@@ -8442,7 +8504,7 @@ struct Browser::Impl {
                 std::optional<net::Url> const where = child.folder ? std::nullopt : net::parse_url(child.url);
                 if (!where)
                     continue;
-                pending_windows.push_back(PendingWindow { container, *where, tab_index, false });
+                pending_windows.push_back(PendingWindow { container, *where, tab_index, false, nullptr });
                 ++opened;
             }
             notice.words = opened == 0 ? "There is no bookmark in that folder to open."
@@ -16147,12 +16209,13 @@ struct Browser::Impl {
     // front has already opened since it came to the front, so that three
     // links opened from one page stand in the order they were opened. (Where
     // both browsers put them.)
-    void open_tab_beside(std::string const& container, net::Url const& url, std::size_t opener, bool to_front)
+    void open_tab_beside(std::string const& container, net::Url const& url, std::size_t opener, bool to_front,
+        std::shared_ptr<bindings::OpenerLink> link = nullptr)
     {
         if (engine_self) {
             // A tab is the shell's to open, beside the tab whose page asked.
-            ask_shell([container, url, to_front](Impl& shell, std::size_t tab) {
-                shell.open_tab_beside(container, url, tab, to_front);
+            ask_shell([container, url, to_front, link](Impl& shell, std::size_t tab) {
+                shell.open_tab_beside(container, url, tab, to_front, link);
             });
             return;
         }
@@ -16160,6 +16223,7 @@ struct Browser::Impl {
             blur_address();
         Tab tab;
         tab.container = container;
+        tab.opener_link = std::move(link);
         tab.history.push_back(blank_entry());
         // The run is the tab in front's: a tab behind it that opens a window
         // neither reads it nor adds to it.
@@ -18009,6 +18073,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     first.scroll_y = tab.scroll_y;
     first.favicon = tab.favicon;
     first.favicon_key = tab.favicon_key;
+    first.opener_link = tab.opener_link;
+    first.opened_links = tab.opened_links;
     bool const blank = tab.history.size() == 1 && is_about_blank(tab.history.front().url) && !tab.history.front().unloaded
         && tab.history.front().bytes.empty();
     engine->began_blank = blank;
@@ -18113,6 +18179,7 @@ void Browser::set_pages_in_engines(bool apart)
     m_impl->tabs.clear();
     m_impl->pending.clear();
     m_impl->pending_windows.clear();
+    m_impl->pending_closes.clear();
     // Nothing had been opened: what was counted was the blank tab's that
     // is gone, and the tab that takes its place is counted afresh.
     m_impl->profile = Profile {};
@@ -18685,7 +18752,7 @@ bool Browser::load_ready() const
             || std::any_of(m_impl->tabs.begin(), m_impl->tabs.end(),
                 [](Impl::Tab const& tab) { return tab.engine && tab.engine->browser->load_ready(); });
     }
-    if (!m_impl->pending.empty() || !m_impl->pending_windows.empty() || m_impl->any_navigation_ready())
+    if (!m_impl->pending.empty() || !m_impl->pending_windows.empty() || !m_impl->pending_closes.empty() || m_impl->any_navigation_ready())
         return true;
     Impl::Tab const* const tab = m_impl->shown_tab();
     return tab && (Impl::pictures_ready(*tab) || Impl::fonts_ready(*tab));
@@ -18731,7 +18798,15 @@ bool Browser::tick()
         m_impl->pending_windows.erase(m_impl->pending_windows.begin());
         // (Asked of the shell it is a tab of, in an engine.)
         // Beside the tab whose page asked — in front, when a page asked.
-        m_impl->open_tab_beside(window.container, window.url, window.opener, window.to_front);
+        m_impl->open_tab_beside(window.container, window.url, window.opener, window.to_front, window.link);
+    }
+    // A window a script opened closes itself.
+    if (!m_impl->pending_closes.empty()) {
+        dom::Document const* const document = m_impl->pending_closes.front();
+        m_impl->pending_closes.erase(m_impl->pending_closes.begin());
+        if (Impl::Tab* const tab = m_impl->tab_of(document))
+            m_impl->close_tab(m_impl->index_of(*tab));
+        return true;
     }
     // A load begun on another thread is taken up where it has something to
     // show for itself.

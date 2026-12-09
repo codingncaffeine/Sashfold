@@ -3024,8 +3024,8 @@ void test_window_open()
     bool active = false;
     std::vector<std::string> opened;
     bindings::HostHooks hooks;
-    hooks.open_window = [&opened](net::Url const& url, bool noreferrer) {
-        opened.push_back(url.serialize() + (noreferrer ? " noreferrer" : ""));
+    hooks.open_window = [&opened](net::Url const& url, bool noreferrer, std::shared_ptr<bindings::OpenerLink> link) {
+        opened.push_back(url.serialize() + (noreferrer ? " noreferrer" : "") + (link ? "" : " noopener"));
     };
     hooks.user_activation = [&active] { return active; };
     Page popup("<!DOCTYPE html><p>x</p>", "https://example.test/dir/page.html", std::move(hooks));
@@ -3036,13 +3036,96 @@ void test_window_open()
     active = true;
     CHECK(popup.boolean("window.open('b.html', '_blank', 'noreferrer') === null"));
     CHECK(popup.boolean("window.open('c.html', 'nowhere', 'noopener=1,width=100') === null"));
-    CHECK(popup.boolean("window.open() === null"));
+    // Without noopener, the new window's remote window comes back.
+    CHECK(popup.boolean("var w = window.open(); w !== null && typeof w === 'object' && w.window === w && w.self === w && w.top === w"));
     CHECK_EQ(opened.size(), std::size_t(3));
     if (opened.size() == 3) {
-        CHECK_EQ(opened[0], std::string("https://example.test/dir/b.html noreferrer"));
-        CHECK_EQ(opened[1], std::string("https://example.test/dir/c.html"));
+        CHECK_EQ(opened[0], std::string("https://example.test/dir/b.html noreferrer noopener"));
+        CHECK_EQ(opened[1], std::string("https://example.test/dir/c.html noopener"));
         CHECK_EQ(opened[2], std::string("about:blank"));
     }
+}
+
+// A window a page opened and the page that opened it, each a realm of its
+// own as two tabs' documents are: they reach each other through the link,
+// as windows of other origins do.
+void test_an_opened_window_and_its_opener()
+{
+    std::shared_ptr<bindings::OpenerLink> link;
+    bindings::HostHooks opener_hooks;
+    opener_hooks.open_window = [&link](net::Url const&, bool, std::shared_ptr<bindings::OpenerLink> made) { link = std::move(made); };
+    Page opener("<!DOCTYPE html><p>opener</p>", "https://example.test/opener.html", std::move(opener_hooks));
+    opener.load();
+    CHECK(opener.boolean("var got = []; addEventListener('message', function (e) { got.push(e.data + ' from ' + e.origin + ' ' + (e.source === popup)); }); "
+                         "var popup = window.open('https://other.test/popup.html'); popup !== null"));
+    CHECK(link != nullptr);
+    // Sent before the window has a document: kept for it.
+    opener.eval("popup.postMessage('early', '*');");
+
+    bool closed_asked = false;
+    bool focused = false;
+    bindings::HostHooks popup_hooks;
+    popup_hooks.opener = link;
+    popup_hooks.close_window = [&closed_asked] { closed_asked = true; };
+    popup_hooks.focus_window = [&focused] { focused = true; };
+    Page popup("<!DOCTYPE html><p>popup</p>", "https://other.test/popup.html", std::move(popup_hooks));
+    popup.load();
+    popup.eval("var heard = []; addEventListener('message', function (e) { heard.push(e.data + ' from ' + e.origin + ' ' + (e.source === opener)); });");
+    for (int i = 0; i < 5; ++i)
+        popup.realm->run_pending();
+    CHECK_EQ(popup.string("heard.join()"), std::string("early from https://example.test true"));
+    CHECK(popup.boolean("opener !== null && opener === window.opener && opener.closed === false"));
+    // Another origin: the cross-origin members and nothing else.
+    CHECK(popup.throws("opener.document").starts_with("SecurityError"));
+    CHECK(opener.throws("popup.document").starts_with("SecurityError"));
+    CHECK(opener.throws("popup.foo = 1").starts_with("SecurityError"));
+    CHECK_EQ(opener.string("Object.getPrototypeOf(popup) === null ? 'null' : 'other'"), std::string("null"));
+    // Each way, with the target origin checked where the message arrives.
+    popup.eval("opener.postMessage('wrong place', 'https://nowhere.test'); opener.postMessage('hello', 'https://example.test');");
+    for (int i = 0; i < 5; ++i)
+        opener.realm->run_pending();
+    CHECK_EQ(opener.string("got.join()"), std::string("hello from https://other.test true"));
+    opener.eval("popup.postMessage({ n: 2 }, { targetOrigin: 'https://other.test' });");
+    for (int i = 0; i < 5; ++i)
+        popup.realm->run_pending();
+    CHECK_EQ(popup.string("heard.length + ' ' + typeof heard[1]"), std::string("2 string"));
+    // focus() and close() are the popup's host's to do; its closing is seen.
+    opener.eval("popup.focus(); popup.close();");
+    for (int i = 0; i < 5; ++i)
+        popup.realm->run_pending();
+    CHECK(focused);
+    CHECK(closed_asked);
+    CHECK(opener.boolean("popup.closed === false"));
+    bindings::opened_window_closed(*link);
+    CHECK(opener.boolean("popup.closed === true"));
+    // opener = null disowns it for good.
+    CHECK(popup.boolean("window.opener = null; window.opener === null"));
+    opener.eval("popup.postMessage('after', '*');");
+    for (int i = 0; i < 5; ++i)
+        popup.realm->run_pending();
+    CHECK_EQ(popup.string("String(heard.length)"), std::string("2"));
+    // A window that is no opened one may not be closed by script.
+    CHECK(opener.boolean("window.close(); true"));
+    CHECK(opener.console.find("may close only the windows that were opened by them") != std::string::npos);
+}
+
+// A popup whose Cross-Origin-Opener-Policy keeps other origins out has no opener.
+void test_an_opener_policy_cuts_the_opener_off()
+{
+    std::shared_ptr<bindings::OpenerLink> link;
+    bindings::HostHooks opener_hooks;
+    opener_hooks.open_window = [&link](net::Url const&, bool, std::shared_ptr<bindings::OpenerLink> made) { link = std::move(made); };
+    Page opener("<!DOCTYPE html><p>opener</p>", "https://example.test/opener.html", std::move(opener_hooks));
+    opener.load();
+    opener.eval("var popup = window.open('https://other.test/popup.html');");
+    net::ContentSecurityPolicy policy(*net::parse_url("https://other.test/popup.html"));
+    policy.set_cross_origin_policies({ { "Cross-Origin-Opener-Policy", "same-origin" } });
+    bindings::HostHooks popup_hooks;
+    popup_hooks.opener = link;
+    popup_hooks.policy = &policy;
+    Page popup("<!DOCTYPE html><p>popup</p>", "https://other.test/popup.html", std::move(popup_hooks));
+    popup.load();
+    CHECK(popup.boolean("window.opener === null"));
 }
 
 void test_a_navigable_keeps_its_target_name()
@@ -7193,6 +7276,8 @@ int main()
     test_the_origin_interface();
     test_attributes_in_namespaces();
     test_a_frame_navigates();
+    test_an_opened_window_and_its_opener();
+    test_an_opener_policy_cuts_the_opener_off();
     test_a_navigable_keeps_its_target_name();
     test_window_open();
     test_every_iframe_has_a_window();
