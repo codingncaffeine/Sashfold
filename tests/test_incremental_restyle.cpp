@@ -108,6 +108,20 @@ body:has(.frame .inner) { word-spacing: 3px }
 // the subject and on an anchor, through :is() and :not(), reaching into the
 // later siblings: what a change after an element among its siblings, or
 // inside one of those, turns.
+// :has() on an anchor that names nothing — any element — the shape a
+// page's components write (`:has(> [aria-hidden=true] .host) [dialog]`):
+// an ancestor's subtree is computed again only when its answer turned.
+constexpr std::string_view has_any_anchor_sheet = R"(
+body { color: rgb(10, 20, 30); font-size: 15px }
+:has(> .row > .leaf.on) .tail { margin-left: 3px }
+:has(> .on) > .leaf { font-style: italic }
+:has(.pick .leaf) .row { padding-left: 4px }
+:not(:has(.on)) > .tail { text-indent: 2px }
+:has(> [data-k="2"] .leaf) [data-k] { word-spacing: 2px }
+:has(.e:empty) .group { letter-spacing: 1px }
+.leaf { color: inherit }
+)";
+
 constexpr std::string_view has_sibling_sheet = R"(
 body { color: rgb(10, 20, 30); font-size: 15px }
 .row:has(+ .row.on) { color: rgb(200, 0, 0) }
@@ -824,8 +838,9 @@ void reaches()
         CHECK_EQ(named_back.difference.value_or(""), std::string());
     }
     // An anchor that is any element, or a :has() inside another selector's
-    // argument other than on an anchor's own element: a change reaches
-    // further, and the update is whole.
+    // argument: the update need not be whole (an ancestor's subtree is
+    // computed again only where its :has() answer turned), and it must come
+    // out as a whole one would.
     for (std::string_view const sheet : { ":has(.on) p { color: red }", ":not(div:has(.on)) > p { color: red }",
              ":not(:has(.on)) span { color: red }", "div:not(:has(.on) b) span { color: red }" }) {
         css::StyleSet wide(std::vector<css::SheetSource> { { std::string(sheet), std::nullopt } });
@@ -833,8 +848,10 @@ void reaches()
         update_and_check(*document, wide, wide_kept);
         toggle_class(*by_id("s2"), "on");
         Step const reached = update_and_check(*document, wide, wide_kept);
-        CHECK(reached.outcome.whole);
         CHECK_EQ(reached.difference.value_or(""), std::string());
+        toggle_class(*by_id("s2"), "on");
+        Step const back = update_and_check(*document, wide, wide_kept);
+        CHECK_EQ(back.difference.value_or(""), std::string());
     }
 }
 
@@ -1468,6 +1485,7 @@ int main(int argc, char** argv)
         [] { random_mutations(page_sheet, 0x1234abcdu); },
         [] { random_mutations(argument_sheet, 0x9e3779b9u); },
         [] { random_mutations(has_sheet, 0x51ed27f3u); },
+        [] { random_mutations(has_any_anchor_sheet, 0xbb67ae85u); },
         [] { random_mutations(has_sibling_sheet, 0x3c6ef372u); },
         [] { random_mutations(has_every_sibling_sheet, 0x3c6ef372u, 1); },
         [] { random_mutations(state_sheet, 0x2545f491u); },

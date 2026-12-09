@@ -181,6 +181,17 @@ struct StyleRecord {
     // compute again still holds it, and gives it up before they are handed
     // down anew.
     std::vector<std::pair<dom::Element const*, std::shared_ptr<ComputedStyle const>>> handed_first_letters;
+    // What each :has() of the anchors an element matches answered for it
+    // when it was last an ancestor of a change, stamped with the style clock
+    // then: the next change below it computes its subtree again only when an
+    // answer turned. Kept for one set of rules (cleared by a whole resolve).
+    struct HasAnswers {
+        std::uint32_t at = 0;
+        std::vector<std::pair<void const*, bool>> answers;
+        bool turned = false; // what the update at `at` found, for its other changes below
+        void const* style = nullptr; // the element's style entry then: another element at the same address has another
+    };
+    std::unordered_map<dom::Element const*, HasAnswers> has_answers;
 };
 
 // How an update went: how many elements it computed, whether it computed
@@ -215,6 +226,8 @@ struct RestyleOutcome {
 // or was never computed, is computed whole as resolve_styles does, and
 // the outcome says so.
 RestyleOutcome update_styles(dom::Document const& document, StyleSet const& set, StyleMap& styles, StyleRecord& record);
+// The time the updates so far spent asking whether :has() answers turned (a trace's).
+double has_turned_ms();
 
 // Resolves the document from scratch and compares every element's style
 // with the one `styles` holds, field by field: the first element that is

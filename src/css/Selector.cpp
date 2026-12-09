@@ -1757,6 +1757,11 @@ bool contains_has(SimpleSelector const& simple)
     return false;
 }
 
+bool matches_simple_selector(SimpleSelector const& simple, dom::Element const& element)
+{
+    return matches_simple(simple, element);
+}
+
 bool matches_compound_but_has(CompoundSelector const& compound, dom::Element const& element)
 {
     // A :not(:has(...)) is as open as the :has() inside it: its answer now

@@ -42,6 +42,8 @@
 
 namespace sashfold::css {
 
+thread_local double g_has_turned_ms = 0; // the time asking whether :has() answers turned (trace)
+
 namespace {
 
 GapSink& gap_sink()
@@ -3871,6 +3873,10 @@ struct RuleSet {
     // and everything in it is computed again.
     std::vector<CompoundSelector const*> has_anchors;
     std::unordered_set<CompoundSelector const*> has_anchor_set;
+    // Anchors named above the compound their :has() is tested on (`.box
+    // :has(.on) p`): the :has() answers for elements inside them, so a
+    // change inside one always computes its subtree again.
+    std::unordered_set<CompoundSelector const*> has_anchors_above;
     // What the anchors are tested for, but the :has() (all their test reads):
     // the rules a component writes once per case — the same anchor with a
     // :has() for each — are one anchor, not one each.
@@ -3910,7 +3916,10 @@ struct RuleSet {
     // false when it cannot be kept, which leaves its :has() unbounded.
     CompoundSelector const* keep_has_anchor(CompoundSelector const& anchor)
     {
-        std::optional<std::string> const key = anchor_key(anchor);
+        std::optional<std::string> key = anchor_key(anchor);
+        // One that names nothing is kept by itself: its :has() is all it tests.
+        if (key && key->empty())
+            key.reset();
         if (key) {
             if (auto const found = has_anchor_keys.find(*key); found != has_anchor_keys.end())
                 return found->second;
@@ -4006,17 +4015,26 @@ struct RuleSet {
         // the :has() is tested on is then inside that element, and so is
         // everything the rest of the selector reaches from there (siblings
         // of something inside it are inside it), so that element anchors it.
+        // With none named above, the compound itself anchors it, matching
+        // every element: the restyle then computes an ancestor's subtree
+        // again only when the :has() answers for it turned (Updater::has_turned).
+        bool const beside_here = beside;
         std::size_t at = c;
         while (!names_something(selector.compounds[at])) {
             if (at == 0
-                || (selector.combinators[at - 1] != Combinator::Descendant && selector.combinators[at - 1] != Combinator::Child))
-                return false;
+                || (selector.combinators[at - 1] != Combinator::Descendant && selector.combinators[at - 1] != Combinator::Child)) {
+                at = c;
+                beside = beside_here;
+                break;
+            }
             --at;
             beside = false;
         }
         CompoundSelector const* const kept = keep_has_anchor(selector.compounds[at]);
         if (kept == nullptr)
             return false;
+        if (at != c)
+            has_anchors_above.insert(kept);
         if (beside)
             uses.has_anchor_siblings = true;
         // What its turning reaches below it: a rule's own subject, by the
@@ -4620,6 +4638,8 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
             uses.has_beyond_ancestors = true;
             continue;
         }
+        if (scope.has_anchors_above.contains(anchor))
+            has_anchors_above.insert(kept);
         Reach& own = has_anchor_reach[kept];
         auto const theirs = scope.has_anchor_reach.find(anchor);
         if (theirs == scope.has_anchor_reach.end()) {
@@ -12150,6 +12170,67 @@ struct Updater {
         return false;
     }
 
+    // Whether a :has() of the anchors the element matches answers otherwise
+    // than when it was last asked (StyleRecord::has_answers): only then can a
+    // change inside it have turned what it anchors. Unknown answers have.
+    bool has_turned(dom::Element const& element)
+    {
+        auto const started = std::chrono::steady_clock::now();
+        struct Account {
+            std::chrono::steady_clock::time_point started;
+            ~Account() { g_has_turned_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(); }
+        } const account { started };
+        // Asked already in this update (from another change below it).
+        if (auto const asked = record.has_answers.find(&element); asked != record.has_answers.end() && asked->second.at == record.read_at)
+            return asked->second.turned;
+        RuleSet const& set = resolver.set;
+        std::vector<std::pair<void const*, bool>> now;
+        bool above = false;
+        auto const take = [&](std::vector<CompoundSelector const*> const& anchors) {
+            for (CompoundSelector const* anchor : anchors) {
+                if (!matches_compound_but_has(*anchor, element))
+                    continue;
+                // An anchor that names something is one the restyle always
+                // computed again below (as before); only one that names
+                // nothing — every element, which made the update whole — is
+                // asked whether its answer turned.
+                if (set.has_anchors_above.contains(anchor)
+                    || std::any_of(anchor->simples.begin(), anchor->simples.end(), [](SimpleSelector const& simple) { return !contains_has(simple); }))
+                    above = true;
+                for (SimpleSelector const& simple : anchor->simples) {
+                    if (contains_has(simple))
+                        now.emplace_back(&simple, matches_simple_selector(simple, element));
+                }
+            }
+        };
+        take(set.has_anchors_unfiled);
+        auto const filed = [&](std::string const& key) {
+            if (auto const found = set.has_anchors_filed.find(key); found != set.has_anchors_filed.end())
+                take(found->second);
+        };
+        filed("t" + RuleSet::lowercased(element.local_name()));
+        for (dom::Attr const& attribute : element.attributes()) {
+            std::string const lower = RuleSet::lowercased(attribute.qualified_name());
+            if (lower == "id")
+                filed("#" + RuleSet::lowercased(attribute.value));
+            else if (lower == "class")
+                Resolver::for_each_class(attribute.value, [&](std::string_view word) { filed("." + RuleSet::lowercased(word)); });
+        }
+        StyleRecord::HasAnswers& kept = record.has_answers[&element];
+        // An answer kept from before the element came (or came again) is
+        // another element's, its address since reused: so is one kept with
+        // another style entry, an element inside a subtree that came.
+        auto const entry = resolver.map.find(&element);
+        void const* const style = entry != resolver.map.end() ? static_cast<void const*>(&entry->second) : nullptr;
+        bool const known = kept.at != 0 && element.style_marks().subtree < kept.at && kept.style == style && style != nullptr;
+        kept.style = style;
+        bool const turned = above || !known || kept.answers != now;
+        kept.at = record.read_at;
+        kept.answers = std::move(now);
+        kept.turned = turned;
+        return turned;
+    }
+
     // What a change inside an anchor reaches below it, for every anchor the
     // element matches but for its :has(): the subjects of the selectors
     // they anchor, or — `any` — everything in it. Asked once an element.
@@ -12199,8 +12280,12 @@ struct Updater {
     {
         if (!forced.insert(&element).second)
             return;
-        if (is_has_anchor(element))
+        if (is_has_anchor(element)) {
             forced_subtrees.insert(&element);
+            // Its answers as they stand now are the ones its subtree is
+            // computed with: kept for the next change below it.
+            (void)has_turned(element);
+        }
     }
 
     // The elements before `node` among its siblings in the tree (where
@@ -12241,7 +12326,7 @@ struct Updater {
                 // A change in the element itself turns no :has() tested on it.
                 if (up == &node && !changed(marks.children) && !changed(marks.subtree))
                     continue;
-                if (is_has_anchor(element))
+                if (is_has_anchor(element) && has_turned(element))
                     forced_subtrees.insert(&element);
             }
         }
@@ -12729,6 +12814,8 @@ std::string describe(dom::Element const& element)
 
 }
 
+double has_turned_ms() { return g_has_turned_ms; }
+
 // The whole resolution, and the incremental one over it; a friend of
 // StyleSet, which keeps its compiled rules to itself.
 struct Restyler {
@@ -12751,6 +12838,7 @@ struct Restyler {
             resolver.give_first_line_styles(document, nullptr);
         RootAndBody const pair = root_and_body(document);
         if (record) {
+            record->has_answers.clear();
             record->document = &document;
             record->set_generation = set.m_rules->generation;
             record->quirks = static_cast<int>(document.quirks_mode);

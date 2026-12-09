@@ -241,6 +241,8 @@ bool matches(ComplexSelector const& selector, dom::Element const& element);
 // its :has() ones, and those holding one in their arguments (:not(:has())):
 // an element a :has() in the compound is tested on.
 bool matches_compound_but_has(CompoundSelector const& compound, dom::Element const& element);
+// One simple selector's answer for the element (a :has() among them).
+bool matches_simple_selector(SimpleSelector const& simple, dom::Element const& element);
 
 // Whether a simple selector is a :has() or holds one in its arguments.
 bool contains_has(SimpleSelector const& simple);
