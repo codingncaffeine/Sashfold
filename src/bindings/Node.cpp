@@ -240,7 +240,10 @@ void insert_one(Realm::Internals& in, dom::Node& parent, dom::Node& node, dom::N
     }
     in.adopt_into(parent.document(), node);
     parent.insert_before(node, reference);
-    in.realm.note_mutation();
+    // Built outside the document and kept there, nothing is drawn of it: a
+    // host lays nothing out again for it.
+    if (was_connected || parent.is_connected())
+        in.realm.note_mutation();
     // Taken out of the document on its way here: its custom elements are
     // told so before they are told where they are now.
     if (was_connected)
@@ -382,7 +385,7 @@ Native pre_insert(Realm::Internals& in, dom::Node& parent, dom::Node& node, dom:
         std::vector<dom::Node*> const children = node.children();
         for (dom::Node* fragment_child : children)
             insert_one(in, parent, *fragment_child, reference);
-        if (!children.empty())
+        if (!children.empty() && parent.is_connected())
             in.realm.note_mutation();
     } else {
         insert_one(in, parent, node, reference);
@@ -404,7 +407,8 @@ void remove_node(Realm::Internals& in, dom::Node& node)
         custom_elements_removed(in, node);
     if (parent != nullptr)
         mutation_children_changed(in, *parent, {}, { &node }, previous, next);
-    in.realm.note_mutation();
+    if (was_connected)
+        in.realm.note_mutation();
     dom::Node* const removed = &node;
     form_associated_tree_changed(in, { &removed, 1 });
 }

@@ -341,9 +341,12 @@ static bool reaches_layout_through_styles_alone(dom::Element const& element, std
 void attribute_written(Realm::Internals& in, dom::Element& element, std::string_view namespace_uri, std::string_view local_name,
     std::optional<std::string> const& old_value)
 {
-    in.realm.note_mutation();
-    if (reaches_layout_through_styles_alone(element, namespace_uri, local_name))
-        ++in.style_mutations;
+    // An element outside the document draws nothing: its attributes move no box.
+    if (element.is_connected()) {
+        in.realm.note_mutation();
+        if (reaches_layout_through_styles_alone(element, namespace_uri, local_name))
+            ++in.style_mutations;
+    }
     // An observer hears of every attribute, of any namespace, with the value
     // it had before (DOM §4.9.3 "handle attribute changes").
     mutation_attribute_changed(in, element, namespace_uri, local_name, old_value);
