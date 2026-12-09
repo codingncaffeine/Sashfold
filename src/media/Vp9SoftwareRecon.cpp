@@ -121,7 +121,7 @@ void intra(FrameState const& f, int plane, int x, int y, bool have_left, bool ha
 
     int above_storage[65];
     int* const above = above_storage + 1;
-    int left[32];
+    int left[32] = {}; // every case below fills it; GCC on AArch64 cannot tell
     if (!have_above) {
         for (int i = 0; i < 2 * size; ++i)
             above[i] = base - 1;

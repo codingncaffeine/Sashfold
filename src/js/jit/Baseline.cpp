@@ -99,7 +99,7 @@ public:
             label = a.label();
     }
 
-    std::unique_ptr<Code> write();
+    [[maybe_unused]] std::unique_ptr<Code> write(); // x86-64 only (AArch64: BaselineA64.cpp)
 
 private:
     struct Cold {
