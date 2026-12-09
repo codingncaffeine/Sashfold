@@ -4144,7 +4144,7 @@ struct Browser::Impl {
             else if (traced)
                 std::cerr << "restyle: " + trace_stamp() + std::to_string(outcome->computed) + " elements in "
                         + std::to_string(static_cast<long>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - restyle_started).count()))
-                        + " ms\n";
+                        + " ms (has " + std::to_string(static_cast<long>(css::has_turned_ms())) + " ms so far)\n";
         }
         ++profile.restyles;
         return outcome;
@@ -4245,6 +4245,19 @@ struct Browser::Impl {
         tab.laid_out_height = c.content.height;
         tab.laid_out_scale = scale;
         layout::EmbeddedStates const embedded = tab.realm ? bindings::embedded_states(*tab.realm) : layout::EmbeddedStates {};
+        static bool const relayout_traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_REFRESH"); return asked && *asked == '1'; }();
+        auto relayout_mark = std::chrono::steady_clock::now();
+        std::string relayout_line;
+        auto const relayout_lap = [&](char const* what) {
+            if (!relayout_traced)
+                return;
+            auto const now = std::chrono::steady_clock::now();
+            char part[64];
+            std::snprintf(part, sizeof part, " %s %.2f", what, std::chrono::duration<double, std::milli>(now - relayout_mark).count());
+            relayout_line += part;
+            relayout_mark = now;
+        };
+        relayout_lap("before");
         {
             Stopwatch const laying_out(profile.relayout_ms);
             tab.layout = layout::layout_document(*tab.document, tab.styles,
@@ -4268,6 +4281,7 @@ struct Browser::Impl {
             });
         }
         ++profile.relayouts;
+        relayout_lap("layout");
         // The frames' documents, drawn into the layout; a frame drawn before
         // at the same size is taken as it was — but the frame whose document
         // holds the focused control is drawn again, and so is the one that
@@ -4289,6 +4303,7 @@ struct Browser::Impl {
             tab.closed_views.clear();
             text::FontManager::instance().set_page_fonts(tab.fonts);
         }
+        relayout_lap("frames");
         tab.scroll_y = std::clamp(tab.scroll_y, 0, max_scroll(tab));
         // A page laid out again is at every scrollport's origin: what the
         // reader had moved is put back on, held inside whatever the new
@@ -4300,6 +4315,7 @@ struct Browser::Impl {
         // The selection pointed into the old layout's runs — the page's, or
         // a frame's whose view was made again; one in a frame whose view
         // stands keeps its positions and its picture.
+        relayout_lap("scrolls");
         tab.runs.clear();
         gather_runs(tab.layout.root, tab.runs);
         tab.media_controlled.clear();
@@ -4315,8 +4331,12 @@ struct Browser::Impl {
             tab.selection_view.reset();
             selecting = false;
         }
+        relayout_lap("runs");
         update_matches(tab);
         stop_hints(); // the labels pointed into the old layout
+        relayout_lap("matches");
+        if (relayout_traced)
+            std::cerr << "relayout:" + relayout_line + "\n";
     }
 
     // --- Frames the reader is inside ----------------------------------------------
@@ -6674,7 +6694,22 @@ struct Browser::Impl {
         };
         auto const fetch_sheet = fetch_kind(net::ResourceKind::Stylesheet);
         auto const fetch_font = fetch_kind(net::ResourceKind::Font);
+        // SASHFOLD_TRACE_REFRESH=1: what each refresh of the page spent where.
+        static bool const refresh_traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_REFRESH"); return asked && *asked == '1'; }();
+        using refresh_clock = std::chrono::steady_clock;
+        refresh_clock::time_point mark = refresh_clock::now();
+        std::string refresh_line;
+        auto const lap = [&](char const* what) {
+            if (!refresh_traced)
+                return;
+            refresh_clock::time_point const now = refresh_clock::now();
+            char part[64];
+            std::snprintf(part, sizeof part, " %s %.2f", what, std::chrono::duration<double, std::milli>(now - mark).count());
+            refresh_line += part;
+            mark = now;
+        };
         std::string const signature = sheet_signature(*tab.document) + css::scripted_sheets_signature(*tab.document);
+        lap("signature");
         if (signature != tab.sheet_signature && tab.style_set) {
             // SASHFOLD_TRACE_FRAMES: where the page's sheets changed.
             static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
@@ -6738,7 +6773,9 @@ struct Browser::Impl {
             tab.style_set.reset();
             tab.sheet_signature = signature;
         }
-        restyle(tab);
+        lap("sheets");
+        std::optional<css::RestyleOutcome> const restyled = restyle(tab);
+        lap(restyled && !restyled->whole && !restyled->layout ? "restyle-nolayout" : "restyle");
         auto const fetch_image = [&](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
             net::RequestGuard const guard = policy ? policy->guard(net::ResourceKind::Image) : net::RequestGuard {};
             net::FetchResult result = loader.load_subresource(url, page_url, referrer_for(&page_url, url),
@@ -6795,6 +6832,7 @@ struct Browser::Impl {
             for (auto& [url, bitmap] : collect_background_images(tab.styles, fetch_image, &tab.backgrounds, tab.pictures_ahead.get()))
                 tab.backgrounds[url] = std::move(bitmap);
         }
+        lap("pictures");
         if (!entry->unloaded) // a restored entry keeps its saved title until its page arrives
             entry->title = find_title(*tab.document);
         // The page's icon: the last <link rel=icon>, else /favicon.ico on a
@@ -6828,7 +6866,11 @@ struct Browser::Impl {
                 bookmarks.set_icon(marked->id, std::string(png.begin(), png.end()));
             }
         }
+        lap("title+icon");
         relayout(tab);
+        lap("relayout");
+        if (refresh_traced)
+            std::cerr << "refresh:" + refresh_line + "\n";
         tab.page_mutations = tab.realm ? tab.realm->tree_mutation_count() : 0;
         tab.page_style_mutations = tab.realm ? tab.realm->style_mutation_count() : 0;
     }
