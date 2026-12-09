@@ -77,6 +77,7 @@
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <source_location>
 #include <mutex>
 #include <set>
 #include <memory>
@@ -721,6 +722,12 @@ struct Browser::Impl {
         // the painter is given them.
         std::unordered_map<Bitmap const*, std::shared_ptr<media::VideoPipeline>> video_pipelines;
         std::vector<Bitmap const*> shown_apart;
+        // For the bands of the page kept painted (paint_banded): when each
+        // element's style last changed, by a clock of the tab's own, and
+        // an epoch that moves when every style may have (a whole restyle).
+        std::unordered_map<dom::Element const*, std::uint64_t> paint_stamps;
+        std::uint64_t paint_clock = 0;
+        std::uint64_t paint_epoch = 0;
         layout::BackgroundImages backgrounds; // the pictures its styles name as backgrounds
         DrawnFrames frames; // its frames' pictures as last drawn, by element
         // The views of frames whose documents have closed since the last
@@ -925,7 +932,11 @@ struct Browser::Impl {
     // stood when it was painted, `wheels_applied` how many of the window's
     // wheel steps it had taken by then. Device px throughout.
     struct ScrollPicture {
-        std::shared_ptr<Bitmap const> page;
+        // The page around the view without its fixed boxes, in bands of
+        // tall_band_rows rows, each by the page row it starts at: a band is
+        // never changed once said, so the window may draw it while the
+        // page paints the next one.
+        std::vector<std::pair<int, std::shared_ptr<Bitmap const>>> bands;
         std::shared_ptr<Bitmap const> fixed;
         int origin_y = 0;
         int scroll_y = 0;
@@ -1064,12 +1075,36 @@ struct Browser::Impl {
     // many of the window's wheel steps it has taken.
     std::shared_ptr<ScrollPicture const> painted_scroll;
     std::uint64_t wheels_applied = 0;
-    // When it was last painted whole, at which layout and width, and where
-    // the page stood then (the picture's own scroll_y follows the page).
-    std::uint64_t painted_scroll_layouts = 0;
-    int painted_scroll_width = 0;
-    double painted_scroll_at = 0;
-    int painted_scroll_around = 0;
+    // The page around the view as painted, in bands by page row (as an
+    // engine keeps its tiles): each with the content generation it was
+    // painted at and when. A band of the view whose generation is the
+    // page's now is shown as it is, not painted again; the bands off the
+    // view are painted again a few at a time, nearest first, while any is
+    // behind (tall_pending), never all at once.
+    struct TallBand {
+        std::shared_ptr<Bitmap const> bitmap;
+        std::uint64_t epoch = 0; // tall_epoch then
+        std::uint64_t signature = 0; // paint::band_signatures then
+        double painted_at = 0;
+    };
+    static constexpr int tall_band_rows = 128;
+    // How long a band of the view is shown as kept before it is painted
+    // again regardless: what changed the page without saying so shows by
+    // then.
+    static constexpr double tall_band_trust_ms = 5000;
+    std::map<int, TallBand> tall_bands;
+    int tall_width = 0;
+    bool tall_pending = false;
+    // The fixed boxes painted apart (and the sticky ones with them), for
+    // the epoch and the signature of what is painted apart they were
+    // painted at.
+    std::shared_ptr<Bitmap const> fixed_boxes;
+    std::uint64_t fixed_boxes_generation = 0; // tall_epoch then
+    std::uint64_t fixed_boxes_signature = 0; // the apart signature then
+    std::uint64_t tall_apart_signature = 0; // the last paint_banded's
+    std::unordered_set<layout::Fragment const*> sticky_apart;
+    std::uint64_t sticky_apart_layouts = ~std::uint64_t { 0 };
+    layout::Fragment const* sticky_apart_root = nullptr;
     // The window: the wheel steps it sent the page in front, by number,
     // with how far each moves the page, until the page's picture says it
     // took them; the picture to scroll, taken with the page's picture.
@@ -1282,7 +1317,7 @@ struct Browser::Impl {
                 sink->wake();
         });
         builtin_chooser = made.get();
-        dirty = true;
+        dirty.mark();
         return made;
     }
     ChooserLook chooser_look() const
@@ -1354,7 +1389,7 @@ struct Browser::Impl {
         case KeySheetAction::Kind::Account: security_keys->choose_account(id, action.account); break;
         case KeySheetAction::Kind::Consent: security_keys->consent(id, action.allow); break;
         }
-        dirty = true;
+        dirty.mark();
     }
     // A request's sheet changed on a ceremony's thread: drawn again. The
     // key settings likewise; they end when a page's request comes, which
@@ -1368,12 +1403,12 @@ struct Browser::Impl {
         }
         settings = key_settings.hear() || settings;
         if (settings)
-            dirty = true;
+            dirty.mark();
         std::uint64_t const now = security_keys->generation();
         if (now == key_sheet_seen)
             return settings;
         key_sheet_seen = now;
-        dirty = true;
+        dirty.mark();
         return true;
     }
     // The window's key settings (ui/KeySettings.h), opened from the main
@@ -1693,7 +1728,38 @@ struct Browser::Impl {
     std::atomic<std::size_t> new_tabs_opened { 0 };
 
     Bitmap frame;
-    bool dirty = true;
+    // Whether the page is to be painted again, and the content generation:
+    // every `dirty = true` moves it on, as something the page shows may
+    // have changed; scrolled() asks for a paint without moving it, for a
+    // change that moved the page and nothing in it (tall_bands).
+    struct PaintDirt {
+        bool value = true;
+        std::uint64_t generation = 1;
+        PaintDirt& operator=(bool painted_again)
+        {
+            if (painted_again)
+                ++generation;
+            value = painted_again;
+            return *this;
+        }
+        // Something the page shows may have changed, here: SASHFOLD_TRACE_DIRTY
+        // names the place each time.
+        void mark(std::source_location const where = std::source_location::current())
+        {
+            static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_DIRTY"); return asked && *asked && *asked != '0'; }();
+            if (traced)
+                std::cerr << "dirty: line " << where.line() << " (" << where.function_name() << ")\n";
+            ++generation;
+            value = true;
+        }
+        operator bool() const { return value; }
+        void scrolled() { value = true; }
+        // A change the kept bands' signatures see for themselves (styles
+        // and layout brought up to date): painted, without the generation
+        // moving.
+        void covered() { value = true; }
+    };
+    PaintDirt dirty;
     // Only video pictures changed since the frame was painted: painted
     // again where they are, and nothing else (paint_videos).
     bool video_dirty = false;
@@ -2005,7 +2071,7 @@ struct Browser::Impl {
         if (changed) {
             if (front)
                 sync_address();
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -2065,7 +2131,7 @@ struct Browser::Impl {
             scale = to_scale;
             theme = base_theme.scaled(scale);
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // The loop of an engine that has a thread of its own: the page's shell
@@ -2388,7 +2454,7 @@ struct Browser::Impl {
                 tab.page_fullscreen = *fullscreen_now;
                 if (&tab == active_tab())
                     window_request = *fullscreen_now ? Browser::WindowRequest::EnterFullscreen : Browser::WindowRequest::ExitFullscreen;
-                dirty = true;
+                dirty.mark();
             }
         }
         std::erase_if(leaving, [](std::shared_ptr<Engine> const& engine) {
@@ -2523,7 +2589,7 @@ struct Browser::Impl {
             engine->shown_told = shown;
             ask(tabs[i], [shown](Browser& shell) {
                 shell.m_impl->page_shown = shown;
-                shell.m_impl->dirty = true;
+                shell.m_impl->dirty.mark();
             });
         }
     }
@@ -2535,7 +2601,7 @@ struct Browser::Impl {
         if (pages_in_engines) {
             ask(tab, [words](Browser& shell) {
                 shell.m_impl->tabs.front().status = words;
-                shell.m_impl->dirty = true;
+                shell.m_impl->dirty.mark();
             });
             return;
         }
@@ -2635,6 +2701,9 @@ struct Browser::Impl {
         sum.paint_ms += page.paint_ms;
         sum.scroll_paint_ms += page.scroll_paint_ms;
         sum.scroll_strip_paints += page.scroll_strip_paints;
+        sum.view_band_paints += page.view_band_paints;
+        sum.view_band_reuses += page.view_band_reuses;
+        sum.band_sign_ms += page.band_sign_ms;
     }
 
     // What the shell and its tabs' pages have done between them.
@@ -2708,7 +2777,7 @@ struct Browser::Impl {
         } else if (active >= position) {
             ++active;
         }
-        dirty = true;
+        dirty.mark();
         return position;
     }
 
@@ -3058,7 +3127,7 @@ struct Browser::Impl {
         ensure_loaded(active);
         sync_address();
         refresh_hover();
-        dirty = true;
+        dirty.mark();
         return true;
     }
 
@@ -3117,7 +3186,7 @@ struct Browser::Impl {
         bool const on = key.key == Key::Right || (key.key == Key::Tab && !key.shift);
         if (back || on) {
             question_focus = (at + (back ? 2 : 1)) % 3;
-            dirty = true;
+            dirty.mark();
         } else if (key.key == Key::Enter || key.key == Key::Space || key.key == Key::Escape) {
             question_focus.reset();
             std::optional<bool> const answer = key.key == Key::Escape || at == 2 ? std::nullopt : std::optional<bool>(at == 0);
@@ -3133,7 +3202,7 @@ struct Browser::Impl {
         address_focus = true;
         select_all = select_everything && !address.empty();
         caret = address.size();
-        dirty = true;
+        dirty.mark();
     }
 
     void blur_address()
@@ -3142,7 +3211,7 @@ struct Browser::Impl {
             return;
         address_focus = false;
         select_all = false;
-        dirty = true;
+        dirty.mark();
     }
 
     // --- Notifications ---------------------------------------------------------
@@ -3216,7 +3285,7 @@ struct Browser::Impl {
             return;
         }
         tabs[tab].permission_ask = site;
-        dirty = true;
+        dirty.mark();
     }
 
     // The reader's answer to the question tab `tab` asks: allowed, blocked,
@@ -3226,7 +3295,7 @@ struct Browser::Impl {
         if (tab >= tabs.size() || tabs[tab].permission_ask.empty())
             return;
         std::string const site = std::exchange(tabs[tab].permission_ask, {});
-        dirty = true;
+        dirty.mark();
         if (!allowed) {
             answer_page(tabs[tab], site, "default");
             return;
@@ -3263,7 +3332,7 @@ struct Browser::Impl {
                     notifier->close(id);
             }
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // Each page's copy of what the reader has said, told again.
@@ -3295,7 +3364,7 @@ struct Browser::Impl {
         if (!tab.realm || !entry || notification_site(entry->final_url) != site)
             return;
         tab.realm->notification_permission_answered(state);
-        dirty = true;
+        dirty.mark();
     }
 
     // A page shows a notification: named by the page, shown by the shell.
@@ -3480,7 +3549,7 @@ struct Browser::Impl {
         if (!tab.realm)
             return;
         bool const forward = tab.realm->notification_event(page_id, type) && type == "click";
-        dirty = true;
+        dirty.mark();
         if (!forward)
             return;
         if (engine_self)
@@ -3497,7 +3566,7 @@ struct Browser::Impl {
             select_tab(tab);
         if (raise_window)
             raise_window(token);
-        dirty = true;
+        dirty.mark();
     }
 
     // A page takes its notification down.
@@ -3548,7 +3617,7 @@ struct Browser::Impl {
         for (Tab& tab : tabs) {
             if (!tab.permission_ask.empty() && !notification_question(tab)) {
                 tab.permission_ask.clear();
-                dirty = true;
+                dirty.mark();
             }
         }
         if (!notifier)
@@ -3795,10 +3864,13 @@ struct Browser::Impl {
         if (HistoryEntry* const entry = tab.current())
             entry->scroll_y = clamped;
         settle_scrolls(tab);
-        dirty = true;
+        // The page moved under the view: what it shows is painted from the
+        // bands kept, which see for themselves any box that moved with it.
+        dirty.scrolled();
         if (tab.realm)
             tab.realm->scrolled(nullptr);
     }
+
 
     // Puts the reader's scrolling on the fragments — each box's own, then
     // the page's, then whatever sticks — so that everything reading the
@@ -3886,7 +3958,7 @@ struct Browser::Impl {
             return false;
         at = want;
         settle_scrolls(tab);
-        dirty = true;
+        dirty.mark();
         if (tab.realm)
             tab.realm->scrolled(box.element);
         return true;
@@ -4084,6 +4156,18 @@ struct Browser::Impl {
     // differ — a breakpoint crossed, or a length of theirs taken against the
     // viewport. Between breakpoints, for a page with no such length, a new
     // size costs a layout and nothing else.
+    // What a restyle changed, stamped for the kept bands of the page.
+    static void note_paint_changes(Tab& tab, css::RestyleOutcome const& outcome)
+    {
+        if (outcome.whole || tab.paint_stamps.size() > 200000) {
+            tab.paint_stamps.clear();
+            ++tab.paint_epoch;
+            return;
+        }
+        for (dom::Element const* element : outcome.changed)
+            tab.paint_stamps[element] = ++tab.paint_clock;
+    }
+
     std::optional<css::RestyleOutcome> restyle(Tab& tab, bool for_the_viewport = false)
     {
         if (!tab.document)
@@ -4126,6 +4210,7 @@ struct Browser::Impl {
             auto const restyle_started = std::chrono::steady_clock::now();
             tab.styled_states = tab.document->state_version();
             outcome = css::update_styles(*tab.document, *tab.style_set, tab.styles, tab.style_record);
+            note_paint_changes(tab, *outcome);
             profile.restyled_elements += outcome->computed;
             profile.whole_restyles += outcome->whole ? 1 : 0;
             // What the restyle may have moved no longer stands in the boxes
@@ -4269,6 +4354,7 @@ struct Browser::Impl {
             // in them, and the page laid out again.
             layout::settle_containers(*tab.style_set, tab.layout, [&] {
                 css::RestyleOutcome const outcome = css::update_styles(*tab.document, *tab.style_set, tab.styles, tab.style_record);
+                note_paint_changes(tab, outcome);
                 profile.restyled_elements += outcome.computed;
                 if (outcome.whole || outcome.boxes_reset)
                     tab.layout_cache->clear();
@@ -4534,7 +4620,7 @@ struct Browser::Impl {
                 it->second.bitmap = picture;
         }
         text::FontManager::instance().set_page_fonts(tab.fonts);
-        dirty = true;
+        dirty.mark();
     }
 
     // Moves a chain's innermost document down its frame; true when it moved.
@@ -4643,7 +4729,7 @@ struct Browser::Impl {
         } else {
             open_in_front(url); // a name no frame goes by: a tab of its own
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // --- Scripts ---------------------------------------------------------------------
@@ -4698,7 +4784,7 @@ struct Browser::Impl {
         if (fullscreen_document != nullptr) {
             fullscreen_document = nullptr;
             window_request = Browser::WindowRequest::ExitFullscreen;
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -4811,9 +4897,9 @@ struct Browser::Impl {
         if (!fresh.empty()) {
             tab.layout_cache->drop(fresh);
             relayout(tab);
-            dirty = true;
+            dirty.mark();
         } else if (repaint) {
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -4859,7 +4945,7 @@ struct Browser::Impl {
             break;
         }
         update_media_controls(tab);
-        dirty = true;
+        dirty.mark();
         return true;
     }
 
@@ -4888,7 +4974,7 @@ struct Browser::Impl {
         }
         tab.media_bar_until[media_drag->element] = script_now() + media_bar_linger_ms;
         update_media_controls(tab);
-        dirty = true;
+        dirty.mark();
     }
 
     void release_media_controls(Tab& tab)
@@ -4899,7 +4985,7 @@ struct Browser::Impl {
             view->scrubbing.reset();
         media_drag.reset();
         update_media_controls(tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // The pointer over a page: which part of which controls it is over —
@@ -4921,13 +5007,13 @@ struct Browser::Impl {
                     tab.media_bar_until[element] = script_now() + media_bar_linger_ms;
                     if (!view->bar_shown) {
                         view->bar_shown = true;
-                        dirty = true;
+                        dirty.mark();
                     }
                 }
             }
             if (view->hover != part) {
                 view->hover = part;
-                dirty = true;
+                dirty.mark();
             }
         }
     }
@@ -4949,7 +5035,7 @@ struct Browser::Impl {
             tab.realm->media_action(*focused, action, value);
             tab.media_bar_until[focused] = script_now() + media_bar_linger_ms;
             update_media_controls(tab);
-            dirty = true;
+            dirty.mark();
             return true;
         };
         switch (key.key) {
@@ -5004,7 +5090,7 @@ struct Browser::Impl {
             tab.shown_apart.clear();
             for (auto const& [bitmap, pipeline] : tab.video_pipelines)
                 tab.shown_apart.push_back(bitmap);
-            dirty = true;
+            dirty.mark();
         }
         for (auto const& [element, last] : tab.videos_seen) {
             if (!seen.contains(element)) {
@@ -5015,7 +5101,7 @@ struct Browser::Impl {
         tab.videos_seen = std::move(seen);
         if (lay_out) {
             relayout(tab);
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -5034,7 +5120,7 @@ struct Browser::Impl {
         std::string title = find_title(*tab.document);
         if (title != entry->title) {
             entry->title = std::move(title);
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -5130,7 +5216,7 @@ struct Browser::Impl {
     // stood, moved by the steps it had not taken, within how far it goes.
     std::optional<int> wheel_target() const
     {
-        if (!shown_scroll || !shown_scroll->page)
+        if (!shown_scroll || shown_scroll->bands.empty())
             return std::nullopt;
         long long moved = 0;
         for (auto const& [step, delta] : wheels_sent) {
@@ -5164,7 +5250,7 @@ struct Browser::Impl {
     // the page's own picture stands.
     std::optional<int> scrolled_to() const
     {
-        if (!shown_scroll || !shown_scroll->page || (shown_patches && !shown_patches->empty()))
+        if (!shown_scroll || shown_scroll->bands.empty() || (shown_patches && !shown_patches->empty()))
             return std::nullopt;
         double const now = script_now();
         std::optional<int> at;
@@ -5186,7 +5272,7 @@ struct Browser::Impl {
         if (tab.realm && tab.page_mutations != tab.realm->tree_mutation_count()) {
             if (!restyle_alone(tab))
                 refresh_page(tab); // styles and layout both, for the viewport as it is
-            dirty = true;
+            dirty.covered();
             return;
         }
         // Laid out for another viewport — the window has changed size or
@@ -5203,7 +5289,7 @@ struct Browser::Impl {
             }
             if (&tab == active_tab())
                 refresh_hover();
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -5354,7 +5440,7 @@ struct Browser::Impl {
                     else if (pre && pre->changed)
                         fire_input_and_change(tab, element);
                     relayout(tab);
-                    dirty = true;
+                    dirty.mark();
                     break;
                 }
                 if (kind == layout::ControlKind::File) {
@@ -5387,7 +5473,7 @@ struct Browser::Impl {
                 state.value = action.value;
                 restyle_value(tab, element);
                 relayout(tab);
-                dirty = true;
+                dirty.mark();
                 fire_input_and_change(tab, element);
             }
             break;
@@ -5411,7 +5497,7 @@ struct Browser::Impl {
                 focus_control(tab, &element, true);
                 state_of(tab, element).selection = selection;
                 relayout(tab);
-                dirty = true;
+                dirty.mark();
             }
             break;
         }
@@ -5650,7 +5736,7 @@ struct Browser::Impl {
         // all still on their way changes nothing.
         if (took_some) {
             relayout(tab);
-            dirty = true;
+            dirty.covered();
         }
     }
 
@@ -5876,7 +5962,7 @@ struct Browser::Impl {
             // restyle computes everything.
             tab.document->mark_style_everything();
             relayout(tab);
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -6092,7 +6178,7 @@ struct Browser::Impl {
         hooks.out_of_memory = [this, document] {
             if (Tab* const owner = tab_of(document)) {
                 owner->status = "This page ran out of memory: its scripts were stopped";
-                dirty = true;
+                dirty.mark();
             }
         };
         // The page gave itself another address without loading anything
@@ -6119,7 +6205,7 @@ struct Browser::Impl {
             }
             if (owner == active_tab())
                 sync_address();
-            dirty = true;
+            dirty.mark();
         };
         // An element of a frame's document is measured in that document,
         // from the frame's own viewport: a frame's hooks are the page's.
@@ -6266,7 +6352,7 @@ struct Browser::Impl {
                 scroll_to_fragment(*owner, *target.fragment);
             if (owner == active_tab())
                 sync_address();
-            dirty = true;
+            dirty.mark();
         };
         // A window the page opens: a new tab in the page's container, with
         // no history behind it and so no referrer and no opener, only while
@@ -6359,7 +6445,7 @@ struct Browser::Impl {
                     window_request = enter ? Browser::WindowRequest::EnterFullscreen : Browser::WindowRequest::ExitFullscreen;
                 }
             }
-            dirty = true;
+            dirty.mark();
             return true;
         };
         hooks.scroll_to = [this, document](dom::Document const& from, int, int y) {
@@ -6447,7 +6533,7 @@ struct Browser::Impl {
                 ++state.files_version;
                 restyle_control(element);
                 relayout(*owner);
-                dirty = true;
+                dirty.mark();
             }
         };
         hooks.choose_files = [this, document](dom::Element& element) {
@@ -6888,7 +6974,7 @@ struct Browser::Impl {
             Engine& engine = *engine_of(tab);
             if (!(made_now && engine.began_blank))
                 ask(tab, [](Browser& shell) { shell.m_impl->render(shell.m_impl->tabs.front()); });
-            dirty = true;
+            dirty.mark();
             return;
         }
         HistoryEntry* const entry = tab.current();
@@ -6968,6 +7054,8 @@ struct Browser::Impl {
         tab.sheet_signature.clear();
         tab.styles.clear();
         tab.style_record = {};
+        tab.paint_stamps.clear();
+        ++tab.paint_epoch;
         tab.layout = layout::LayoutResult {};
         tab.runs.clear();
         tab.selection.reset();
@@ -7006,7 +7094,7 @@ struct Browser::Impl {
         refresh_page(tab);
         if (entry->scroll_y == 0 && entry->final_url.fragment && !entry->final_url.fragment->empty())
             scroll_to_fragment(tab, *entry->final_url.fragment);
-        dirty = true;
+        dirty.mark();
     }
 
     // The element a window point lands on: what is uppermost there.
@@ -7163,7 +7251,7 @@ struct Browser::Impl {
             ask(tabs[tab_index], [url, mode, https_first, post](Browser& shell) {
                 shell.m_impl->queue(0, url, mode, https_first, post);
             });
-            dirty = true;
+            dirty.mark();
             return;
         }
         tabs[tab_index].status = "Loading " + url.serialize();
@@ -7178,7 +7266,7 @@ struct Browser::Impl {
         bool const own_page = from && from->internal && from->url.scheme == "about" && url.scheme == "about"
             && from->url.serialize_path() == url.serialize_path();
         pending.push_back(Pending { tab_index, std::move(url), mode, https_first, own_page, std::move(post) });
-        dirty = true;
+        dirty.mark();
     }
 
     static void set_document(HistoryEntry& entry, std::string const& html)
@@ -7448,7 +7536,7 @@ struct Browser::Impl {
                                                      : "Download failed: " + saved.error;
                 }
             }
-            dirty = true;
+            dirty.mark();
             return true;
         }
         // The certificate warning's "Proceed": honored only while the tab
@@ -7464,7 +7552,7 @@ struct Browser::Impl {
                 net::Url const site = shown->url;
                 queue(load.tab, site, Mode::Replace);
             }
-            dirty = true;
+            dirty.mark();
             return true;
         }
         // A load on its way for this tab is let go of: this one takes its place.
@@ -7551,7 +7639,7 @@ struct Browser::Impl {
                     tab.scripts_ahead.reset();
                     // And its pictures decoded for it: the last page's are let go.
                     tab.pictures_ahead = std::make_shared<PictureDecodes>();
-                    dirty = true;
+                    dirty.mark();
                     return true;
                 }
             }
@@ -7637,7 +7725,7 @@ struct Browser::Impl {
                     queue(load.tab, *again, Mode::Replace);
             }
             refresh_hover();
-            dirty = true;
+            dirty.mark();
             return false;
         }
         return true;
@@ -7670,7 +7758,7 @@ struct Browser::Impl {
         if (&tab == active_tab())
             sync_address();
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     // Whether a load begun on another thread has something to be taken up
@@ -7840,7 +7928,7 @@ struct Browser::Impl {
             tab->index = tab->history.size() - 1;
             scroll_to_fragment(*tab, *url.fragment);
             sync_address();
-            dirty = true;
+            dirty.mark();
             return;
         }
         queue(active, url, Mode::Push);
@@ -7874,7 +7962,7 @@ struct Browser::Impl {
         tab->status = "Done";
         sync_address();
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     void reload()
@@ -8117,7 +8205,7 @@ struct Browser::Impl {
         active = moved(active);
         opened_beside = 0;
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     // Pinning takes a tab to the end of the pinned tabs, unpinning to the
@@ -8130,7 +8218,7 @@ struct Browser::Impl {
         tabs[index].pinned = pinned;
         move_tab(index, pinned ? row : row - 1);
         close_menus();
-        dirty = true;
+        dirty.mark();
     }
 
     // A tab whose history came with it is shown from what it holds.
@@ -8142,7 +8230,7 @@ struct Browser::Impl {
             ask(tab, [](Browser& shell) { shell.m_impl->show_kept(0); });
             sync_address();
             refresh_hover();
-            dirty = true;
+            dirty.mark();
             return;
         }
         HistoryEntry const* const entry = tab.current();
@@ -8154,7 +8242,7 @@ struct Browser::Impl {
         }
         sync_address();
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     void close_tab(std::size_t index)
@@ -8212,7 +8300,7 @@ struct Browser::Impl {
         blur_address();
         sync_address();
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     void select_tab(std::size_t index)
@@ -8232,7 +8320,7 @@ struct Browser::Impl {
         if (find_open)
             update_matches(tabs[index]); // the query may have changed while another tab showed
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     // --- Bookmarks ----------------------------------------------------------------
@@ -8339,7 +8427,7 @@ struct Browser::Impl {
             say_status(*tab, "Bookmarked: it is on the bookmarks bar");
         }
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     // Ctrl+Shift+B: shown, or not at all. (On the new-tab page alone is the
@@ -8353,7 +8441,7 @@ struct Browser::Impl {
                                                                              : "The bookmarks bar is shown");
         }
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     void open_bookmark(std::uint64_t id, bool in_a_tab_of_its_own)
@@ -8440,7 +8528,7 @@ struct Browser::Impl {
         items.push_back(menu_item("Remove", {}, [this, id] {
             bookmarks.remove(id);
             refresh_hover();
-            dirty = true;
+            dirty.mark();
         }));
         items.push_back({});
         items.push_back(menu_item("Manage bookmarks", "Ctrl+Shift+O", [this] { open_bookmarks_page(); }));
@@ -8458,7 +8546,7 @@ struct Browser::Impl {
             MenuItem item = menu_item(label, {}, [this, which] {
                 bookmarks.set_bar_mode(which);
                 refresh_hover();
-                dirty = true;
+                dirty.mark();
             });
             item.checked = bookmarks.bar_mode() == which;
             return item;
@@ -8623,7 +8711,7 @@ struct Browser::Impl {
             }
         }
         refresh_hover();
-        dirty = true;
+        dirty.mark();
         return bookmarks_page(bookmarks, request, notice, surroundings);
     }
 
@@ -9131,7 +9219,11 @@ struct Browser::Impl {
             hover_link = std::move(link);
             hover_link_frame = link_frame;
             hover_link_target = std::move(link_target);
-            dirty = true;
+            // What the page shows of the hover comes by its restyle.
+            if (engine_self != nullptr)
+                dirty.covered();
+            else
+                dirty.mark();
         }
         if (!menus.empty())
             follow_pointer_in_menus(from_x, from_y);
@@ -9301,7 +9393,7 @@ struct Browser::Impl {
             write_clipboard_content(platform::ClipboardContent { outcome.items->text, outcome.items->html, {} });
         if (outcome.cancelled) {
             ensure_fresh(tab);
-            dirty = true;
+            dirty.mark();
         }
         return outcome.cancelled;
     }
@@ -9414,7 +9506,7 @@ struct Browser::Impl {
                 palette_matches.push_back(i);
         }
         palette_index = 0;
-        dirty = true;
+        dirty.mark();
     }
 
     void open_palette(std::string const& query)
@@ -9443,7 +9535,7 @@ struct Browser::Impl {
         palette_matches.clear();
         palette_index = 0;
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     // The first of the matches shown: the list scrolls to keep the
@@ -9472,7 +9564,7 @@ struct Browser::Impl {
         close_palette();
         if (run)
             run();
-        dirty = true;
+        dirty.mark();
     }
 
     void edit_palette(KeyEvent const& key)
@@ -9489,7 +9581,7 @@ struct Browser::Impl {
             if (!palette_matches.empty()) {
                 std::size_t const count = palette_matches.size();
                 palette_index = key.key == Key::Down ? (palette_index + 1) % count : (palette_index + count - 1) % count;
-                dirty = true;
+                dirty.mark();
             }
             return;
         }
@@ -9549,7 +9641,7 @@ struct Browser::Impl {
                     ask(tabs[i], [told = base_theme](Browser& shell) { shell.set_theme(told); });
             }
             refresh_hover();
-            dirty = true;
+            dirty.mark();
             return;
         }
         for (Tab& tab : tabs) {
@@ -9563,7 +9655,7 @@ struct Browser::Impl {
                 relayout(tab);
         }
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     // The pictures the theme names, read and decoded, a surface at a time.
@@ -9680,7 +9772,7 @@ struct Browser::Impl {
     {
         caret_rest_from = script_now();
         if (!caret_drawn_shown)
-            dirty = true;
+            dirty.mark();
     }
 
     // A caret is being drawn by this Browser: the address bar's, the find
@@ -9740,7 +9832,7 @@ struct Browser::Impl {
             return false;
         if (caret_phase_shown() == caret_drawn_shown)
             return false;
-        dirty = true;
+        dirty.mark();
         return true;
     }
 
@@ -9987,7 +10079,7 @@ struct Browser::Impl {
         level.right_aligned = right_aligned;
         menus.push_back(std::move(level));
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     void close_menus()
@@ -9997,7 +10089,7 @@ struct Browser::Impl {
         menus.clear();
         main_menu_open = false;
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     // The next item that can be chosen after `from` — before it, going
@@ -10031,7 +10123,7 @@ struct Browser::Impl {
             next.highlighted = next_choosable(next.items, std::nullopt, true);
         menus[level].highlighted = index;
         menus.push_back(std::move(next));
-        dirty = true;
+        dirty.mark();
     }
 
     // An item chosen: its submenu opens, or the menus close and it runs —
@@ -10052,7 +10144,7 @@ struct Browser::Impl {
         if (run)
             run();
         refresh_hover();
-        dirty = true;
+        dirty.mark();
     }
 
     bool choose_menu_item(std::string const& label)
@@ -10114,7 +10206,7 @@ struct Browser::Impl {
         menus[level].highlighted = index;
         if (!menus[level].items[index].children.empty())
             open_submenu(level, index, false);
-        dirty = true;
+        dirty.mark();
     }
 
     // A key while a menu is open: every one of them is the menu's.
@@ -10153,7 +10245,7 @@ struct Browser::Impl {
         default:
             break;
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // A letter typed at a menu goes to the next item that begins with it.
@@ -10174,7 +10266,7 @@ struct Browser::Impl {
                 continue;
             if (lower(static_cast<unsigned char>(item.label[0])) == lower(code_point)) {
                 level.highlighted = index;
-                dirty = true;
+                dirty.mark();
                 return;
             }
         }
@@ -10305,7 +10397,7 @@ struct Browser::Impl {
             tab->status = saved.error.empty() ? "Saved " + saved.file_name + " to " + downloads_directory
                                               : "Could not save the picture: " + saved.error;
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // The page hears a right click at a window point — `mousedown`, then
@@ -10338,7 +10430,7 @@ struct Browser::Impl {
         realm->dispatch_mouse_event(element, "mousedown", init);
         bool const proceed = realm->dispatch_mouse_event(element, "contextmenu", init);
         ensure_fresh(tab);
-        dirty = true;
+        dirty.mark();
         return proceed;
     }
 
@@ -10492,7 +10584,7 @@ struct Browser::Impl {
                             if (each.document && each.controls.focused)
                                 spell_check_control(each, *each.controls.focused);
                         }
-                        dirty = true;
+                        dirty.mark();
                     }));
                     items.push_back({});
                     break;
@@ -10623,7 +10715,7 @@ struct Browser::Impl {
         address.clear();
         caret = 0;
         select_all = false;
-        dirty = true;
+        dirty.mark();
     }
 
     void open_address_menu(int x, int y)
@@ -11085,7 +11177,7 @@ struct Browser::Impl {
         selecting = false;
         if (previous)
             repaint_frames(tab, frames_to(tab, previous));
-        dirty = true;
+        dirty.mark();
     }
 
     // A selection begins under the pointer, in one document: the page's, or
@@ -11142,7 +11234,7 @@ struct Browser::Impl {
         // A word, a paragraph or a whole element stays selected: the press is
         // not the start of a drag that would put the focus under the pointer.
         selecting = !unit;
-        dirty = true;
+        dirty.mark();
     }
 
     void mouse_move(int x, int y)
@@ -11150,17 +11242,17 @@ struct Browser::Impl {
         if (builtin_chooser) {
             builtin_chooser->layout(layout_chrome().content, chooser_look());
             builtin_chooser->mouse_move(x, y);
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (front_key_sheet() && (key_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
             key_sheet.mouse_move(x, y);
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (key_settings_up() && (key_settings.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
             key_settings.mouse_move(x, y);
-            dirty = true;
+            dirty.mark();
             return;
         }
         update_hover(x, y);
@@ -11255,7 +11347,7 @@ struct Browser::Impl {
             focus && !(*focus == tab->selection->focus)) {
             tab->selection->focus = *focus;
             push_selection(*tab);
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -11282,7 +11374,7 @@ struct Browser::Impl {
             pressed_realm = nullptr; // no mouseup or click after a drag
             if (pressed != Hover::None) {
                 pressed = Hover::None;
-                dirty = true;
+                dirty.mark();
             }
             return;
         }
@@ -11317,7 +11409,7 @@ struct Browser::Impl {
             bar_drag.reset();
             if (pressed != Hover::None) {
                 pressed = Hover::None;
-                dirty = true;
+                dirty.mark();
             }
         }
         // The button that opened a menu, let go over one of its items after
@@ -11367,7 +11459,7 @@ struct Browser::Impl {
         script_started = std::chrono::steady_clock::now();
         bindings::PointerRelease const release = realm->pointer_released(same_document ? hit->element : nullptr, init);
         ensure_fresh(*tab);
-        dirty = true;
+        dirty.mark();
         if (pre && (!release.proceed || !tab->document)) {
             undo_pre_activation(*tab, *pre);
             return;
@@ -11377,7 +11469,7 @@ struct Browser::Impl {
         // A details' summary: it opens or closes, and nothing else is done.
         if (!pre && release.click_target && realm_alive(*tab, realm) && realm->activate_summary_at(*release.click_target)) {
             ensure_fresh(*tab);
-            dirty = true;
+            dirty.mark();
             return;
         }
         update_hover(mouse_x, mouse_y); // the page may have changed under the pointer
@@ -11405,7 +11497,7 @@ struct Browser::Impl {
         clear_selection(tab); // the page's text, whatever frame held one
         tab.selection = Selection { TextPosition { 0, 0 },
             TextPosition { tab.runs.size() - 1, tab.runs.back()->text.size() } };
-        dirty = true;
+        dirty.mark();
     }
 
     // Shift with an arrow, Home or End: the focus moves, the anchor stays.
@@ -11428,7 +11520,7 @@ struct Browser::Impl {
             tab.selection->focus = *next;
             if (tab.selection_frame)
                 repaint_frames(tab, frames_to(tab, tab.selection_frame));
-            dirty = true;
+            dirty.mark();
         }
         return true;
     }
@@ -11939,7 +12031,7 @@ struct Browser::Impl {
         }
         // (A selection that is only a caret stays for the drag to extend;
         // the next look at the document's selection lets it go.)
-        dirty = true;
+        dirty.mark();
         return true;
     }
 
@@ -12002,7 +12094,7 @@ struct Browser::Impl {
                 }
             }
         }
-        dirty = true;
+        dirty.mark();
         return true;
     }
 
@@ -12093,7 +12185,7 @@ struct Browser::Impl {
             editing.realm->set_selection(*place->first, place->second, *place->first, place->second);
         pull_selection(tab);
         reveal_caret(tab, editing);
-        dirty = true;
+        dirty.mark();
         return true;
     }
 
@@ -12161,7 +12253,7 @@ struct Browser::Impl {
         pull_selection(tab);
         if (std::optional<EditingFocus> const editing = editing_focus(tab))
             reveal_caret(tab, *editing);
-        dirty = true;
+        dirty.mark();
     }
 
     // --- Drag and drop (HTML §6.11.5) -------------------------------------------------
@@ -12312,7 +12404,7 @@ struct Browser::Impl {
         script_started = std::chrono::steady_clock::now();
         if (!candidate.realm->drag_start(*candidate.source, candidate.init, candidate.data, candidate.kind)) {
             ensure_fresh(*tab);
-            dirty = true;
+            dirty.mark();
             return false;
         }
         // A drag under way: the press is over for the page (pointercancel,
@@ -12334,7 +12426,7 @@ struct Browser::Impl {
         operation.field_range = candidate.field_range;
         drag_op = std::move(operation);
         ensure_fresh(*tab);
-        dirty = true;
+        dirty.mark();
         return true;
     }
 
@@ -12438,7 +12530,7 @@ struct Browser::Impl {
                 }
             }
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // Where in an editing host a drop at a window point puts its text.
@@ -12792,7 +12884,7 @@ struct Browser::Impl {
             edited(*tab);
         else
             ensure_fresh(*tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // The page's drag has left the window: dragleave where it stood, and it
@@ -12821,7 +12913,7 @@ struct Browser::Impl {
             || (allowed == "uninitialized" && editable_source);
         out_drag = OutDrag { realm, op.init, op.field, op.field_range, op.dragged, op.from_selection };
         ensure_fresh(*tab);
-        dirty = true;
+        dirty.mark();
         if (engine_self)
             ask_shell([out](Impl& shell, std::size_t) { shell.start_drag_out(out); });
         else
@@ -12882,7 +12974,7 @@ struct Browser::Impl {
             edited(*tab);
         else
             ensure_fresh(*tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // Escape, or the page's drag event cancelled: dragleave where the drag
@@ -12902,7 +12994,7 @@ struct Browser::Impl {
             realm->drag_event(*source, "dragend", op.init, "none");
         realm->drag_finished();
         ensure_fresh(*tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // A key while an editing host has the focus; true when it took it.
@@ -12924,7 +13016,7 @@ struct Browser::Impl {
                 script_started = std::chrono::steady_clock::now();
                 realm.set_selection(*editing->host, 0, *editing->host, static_cast<std::uint32_t>(editing->host->children().size()));
                 pull_selection(tab);
-                dirty = true;
+                dirty.mark();
                 return true;
             }
             case U'B': return run_edit("formatBold");
@@ -13332,7 +13424,7 @@ struct Browser::Impl {
                 tab.tree_scroll = std::max(0, index - visible / 2);
             break;
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // The element under a window point: what is uppermost there.
@@ -13372,14 +13464,14 @@ struct Browser::Impl {
         devtools_open = open;
         if (pages_in_engines) {
             tell_pages([open](Browser& shell) { shell.m_impl->set_devtools(open); });
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (engine_self)
             ask_shell([open](Impl& shell, std::size_t) { shell.set_devtools(open); });
         if (Tab* const tab = active_tab())
             set_scroll(*tab, tab->scroll_y); // the content is shorter or taller now
-        dirty = true;
+        dirty.mark();
     }
 
     // --- Keyboard link-hints ---------------------------------------------------------
@@ -13442,7 +13534,7 @@ struct Browser::Impl {
             hints[i].label = label;
         }
         hints_active = true;
-        dirty = true;
+        dirty.mark();
     }
 
     void stop_hints()
@@ -13452,7 +13544,7 @@ struct Browser::Impl {
         hints_active = false;
         hints.clear();
         hint_typed.clear();
-        dirty = true;
+        dirty.mark();
     }
 
     // A letter narrows the labels; the full label follows its link; a
@@ -13466,7 +13558,7 @@ struct Browser::Impl {
         if (key.key == Key::Backspace) {
             if (!hint_typed.empty())
                 hint_typed.pop_back();
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (key.key != Key::Letter || key.ctrl || key.alt)
@@ -13485,7 +13577,7 @@ struct Browser::Impl {
         }
         if (!any)
             hint_typed.clear();
-        dirty = true;
+        dirty.mark();
     }
 
     // --- Reader mode -----------------------------------------------------------------
@@ -13653,7 +13745,7 @@ struct Browser::Impl {
                     page.find_open = open;
                     page.find_query = query;
                     page.update_matches(page.tabs.front());
-                    page.dirty = true;
+                    page.dirty.mark();
                 });
             }
             return;
@@ -13738,7 +13830,7 @@ struct Browser::Impl {
         find_focus = true;
         find_select_all = select_everything && !find_query.empty();
         find_caret = find_query.size();
-        dirty = true;
+        dirty.mark();
     }
 
     void blur_find()
@@ -13747,7 +13839,7 @@ struct Browser::Impl {
             return;
         find_focus = false;
         find_select_all = false;
-        dirty = true;
+        dirty.mark();
     }
 
     void open_find()
@@ -13759,7 +13851,7 @@ struct Browser::Impl {
             update_matches(*tab);
             scroll_to_match(*tab);
         }
-        dirty = true;
+        dirty.mark();
     }
 
     void close_find()
@@ -13769,7 +13861,7 @@ struct Browser::Impl {
         find_select_all = false;
         for (Tab& tab : tabs)
             update_matches(tab);
-        dirty = true;
+        dirty.mark();
     }
 
     void find_step(int direction)
@@ -13777,7 +13869,7 @@ struct Browser::Impl {
         Tab* const tab = active_tab();
         if (tab && pages_in_engines) {
             ask(*tab, [direction](Browser& shell) { shell.m_impl->find_step(direction); });
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (!tab || tab->matches.empty())
@@ -13785,7 +13877,7 @@ struct Browser::Impl {
         std::size_t const count = tab->matches.size();
         tab->current_match = (tab->current_match + (direction > 0 ? 1 : count - 1)) % count;
         scroll_to_match(*tab);
-        dirty = true;
+        dirty.mark();
     }
 
     void refind()
@@ -13797,7 +13889,7 @@ struct Browser::Impl {
                 page.find_query = query;
                 page.refind();
             });
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (Tab* const tab = active_tab()) {
@@ -13805,7 +13897,7 @@ struct Browser::Impl {
             update_matches(*tab);
             scroll_to_match(*tab);
         }
-        dirty = true;
+        dirty.mark();
     }
 
     void edit_find(KeyEvent const& key)
@@ -14052,7 +14144,7 @@ struct Browser::Impl {
             return false;
         bool heard = false;
         if (builtin_chooser && builtin_chooser->poll()) {
-            dirty = true;
+            dirty.mark();
             heard = true;
         }
         std::optional<std::vector<std::string>> paths = open_chooser->chooser->take_result();
@@ -14068,7 +14160,7 @@ struct Browser::Impl {
         if (builtin_chooser) {
             builtin_chooser_folder = builtin_chooser->folder();
             builtin_chooser = nullptr;
-            dirty = true;
+            dirty.mark();
         }
         open_chooser.reset();
         if (tab >= tabs.size())
@@ -14124,7 +14216,7 @@ struct Browser::Impl {
             if (realm)
                 realm->dispatch_event(&target, "cancel", bindings::Realm::EventInit { true, false, false });
             ensure_fresh(tab);
-            dirty = true;
+            dirty.mark();
             return;
         }
         std::vector<dom::forms::ChosenFile> files;
@@ -14152,7 +14244,7 @@ struct Browser::Impl {
         ++state.files_version;
         restyle_control(*control);
         relayout(tab);
-        dirty = true;
+        dirty.mark();
         if (realm && !same) {
             realm->dispatch_event(&target, "input", bindings::Realm::EventInit { true, false, true });
             realm->dispatch_event(&target, "change", bindings::Realm::EventInit { true, false, false });
@@ -14211,7 +14303,7 @@ struct Browser::Impl {
             realm_for(tab, control)->text_control_selection_changed(const_cast<dom::Element&>(control), tell_select && !selection.collapsed());
         }
         relayout(tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // Ctrl+A in a field: the whole of its value selected.
@@ -14265,7 +14357,7 @@ struct Browser::Impl {
         if (found != state.misspelled) {
             state.misspelled = std::move(found);
             relayout(tab);
-            dirty = true;
+            dirty.mark();
         }
     }
 
@@ -14307,7 +14399,7 @@ struct Browser::Impl {
             if (each.document && each.controls.focused)
                 spell_check_control(each, *each.controls.focused);
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // Whether a rich editor's words are checked (HTML §6.8.4): by default
@@ -14473,7 +14565,7 @@ struct Browser::Impl {
             if (tab.document && tab.controls.focused)
                 spell_check_control(tab, *tab.controls.focused);
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // The maxlength the reader's typing stops at, in UTF-16 code units.
@@ -14523,7 +14615,7 @@ struct Browser::Impl {
             bool const proceed = realm->dispatch_input_event(target, "beforeinput", init);
             ensure_fresh(tab);
             if (!proceed || !tab.document) {
-                dirty = true;
+                dirty.mark();
                 return false;
             }
             // The page may have moved the value under the edit: it is made
@@ -14552,7 +14644,7 @@ struct Browser::Impl {
         restyle_value(tab, control);
         spell_check_control(tab, control);
         relayout(tab);
-        dirty = true;
+        dirty.mark();
         if (realm) {
             script_started = std::chrono::steady_clock::now();
             realm->dispatch_input_event(target, "input", init);
@@ -14581,7 +14673,7 @@ struct Browser::Impl {
             bool const proceed = realm->dispatch_input_event(target, "beforeinput", init);
             ensure_fresh(tab);
             if (!proceed || !tab.document) {
-                dirty = true;
+                dirty.mark();
                 return;
             }
         }
@@ -14599,7 +14691,7 @@ struct Browser::Impl {
         now.goal_x.reset();
         restyle_value(tab, control);
         relayout(tab);
-        dirty = true;
+        dirty.mark();
         if (realm) {
             script_started = std::chrono::steady_clock::now();
             realm->dispatch_input_event(target, "input", init);
@@ -15025,7 +15117,7 @@ struct Browser::Impl {
             return;
         focus_control(*tab, nullptr, false);
         relayout(*tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // Checks a radio button and clears the rest of its group: the same
@@ -15068,7 +15160,7 @@ struct Browser::Impl {
         bindings::Realm* const realm = view ? view->realm : tab.realm.get();
         if (realm && !realm->submit_requested(const_cast<dom::Element&>(*form), const_cast<dom::Element*>(submitter))) {
             ensure_fresh(tab);
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (tab.current() != entry || !tab.document)
@@ -15088,7 +15180,7 @@ struct Browser::Impl {
         std::optional<FormSubmission> submission = form_submission(form, submitter, &tab.controls, document_url);
         if (!submission) {
             tab.status = "This form names a dialog, or an address that is none";
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (!submission_allowed(tab, submission->url))
@@ -15103,7 +15195,7 @@ struct Browser::Impl {
         }
         if (view) {
             tab.status = "A form that posts from inside a frame is not written yet";
-            dirty = true;
+            dirty.mark();
             return;
         }
         std::string const origin = document_url.scheme == "http" || document_url.scheme == "https"
@@ -15121,12 +15213,12 @@ struct Browser::Impl {
             return true;
         if (!tab.policy->sandbox_allows_forms()) {
             tab.status = "This page's policy sandboxes it without forms";
-            dirty = true;
+            dirty.mark();
             return false;
         }
         if (tab.policy->form_action_refusal(target)) {
             tab.status = "This form's target is refused by the page's Content Security Policy";
-            dirty = true;
+            dirty.mark();
             return false;
         }
         return true;
@@ -15179,7 +15271,7 @@ struct Browser::Impl {
             restyle_control(*pre.control);
         }
         relayout(tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // The click stood: the control takes focus and, where its state
@@ -15190,7 +15282,7 @@ struct Browser::Impl {
             return;
         focus_control(tab, pre.control, false);
         relayout(tab);
-        dirty = true;
+        dirty.mark();
         if (pre.changed)
             fire_input_and_change(tab, *pre.control);
     }
@@ -15248,7 +15340,7 @@ struct Browser::Impl {
             break;
         }
         relayout(*tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // --- Keyboard focus (HTML §6.6) ---------------------------------------------
@@ -15431,7 +15523,7 @@ struct Browser::Impl {
                 tab.selection_frame = nullptr;
                 tab.selection_view.reset();
                 selecting = false;
-                dirty = true;
+                dirty.mark();
             }
         }
         auto const detach = [&](auto const& self, DrawnFrames& frames) -> void {
@@ -15493,7 +15585,7 @@ struct Browser::Impl {
         }
         relayout(tab);
         reveal_element(tab, element);
-        dirty = true;
+        dirty.mark();
     }
 
     // Scrolls what it takes to show an element: the boxes that scroll around
@@ -15549,7 +15641,7 @@ struct Browser::Impl {
             focus_control(tab, nullptr, false);
         tab.focus_start = nullptr;
         relayout(tab);
-        dirty = true;
+        dirty.mark();
         if (engine_self) {
             ask_shell([backward](Impl& shell, std::size_t) { shell.focus_chrome_edge(backward); });
             return;
@@ -15569,7 +15661,7 @@ struct Browser::Impl {
         dom::focus::Environment const env = focus_environment(*tab);
         if (dom::Element const* const first = dom::focus::sequential_next(*tab->document, nullptr, backward, env))
             focus_by_keyboard(*tab, *first);
-        dirty = true;
+        dirty.mark();
     }
 
     // The toolbar's stops in the order they stand, those that do something
@@ -15606,7 +15698,7 @@ struct Browser::Impl {
             blur_address();
             chrome_focus = stop;
         }
-        dirty = true;
+        dirty.mark();
     }
 
     void focus_chrome_edge(bool backward)
@@ -15633,7 +15725,7 @@ struct Browser::Impl {
                 ask_front([backward](Browser& shell) { shell.m_impl->enter_page_focus(backward); });
             else
                 enter_page_focus(backward);
-            dirty = true;
+            dirty.mark();
             return;
         }
         set_chrome_stop(stops[backward ? index - 1 : index + 1]);
@@ -15664,7 +15756,7 @@ struct Browser::Impl {
         }
         case Key::Escape:
             chrome_focus.reset();
-            dirty = true;
+            dirty.mark();
             return true;
         case Key::Enter:
         case Key::Space:
@@ -15684,7 +15776,7 @@ struct Browser::Impl {
                 if (std::find(stops.begin(), stops.end(), *chrome_focus) == stops.end())
                     focus_chrome_edge(false);
             }
-            dirty = true;
+            dirty.mark();
             return true;
         default: return true; // the toolbar's keys are its own
         }
@@ -15747,7 +15839,7 @@ struct Browser::Impl {
             focus_control(*tab, focus_to, false);
             relayout(*tab);
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // Enter or Space activating the focused element (Realm::keyboard_click):
@@ -15770,7 +15862,7 @@ struct Browser::Impl {
             init.shift = key.shift;
             bool const proceed = realm->dispatch_mouse_event(target, "click", init);
             ensure_fresh(tab);
-            dirty = true;
+            dirty.mark();
             if (!proceed || !element.is_connected())
                 return;
             net::Url const base = realm->base_url();
@@ -15793,7 +15885,7 @@ struct Browser::Impl {
             ensure_fresh(tab);
         }
         relayout(tab);
-        dirty = true;
+        dirty.mark();
     }
 
     // A key at a focused element that is no form control: Enter on a link,
@@ -15938,7 +16030,7 @@ struct Browser::Impl {
         if (!changed)
             return false;
         relayout(*tab);
-        dirty = true;
+        dirty.mark();
         return true;
     }
 
@@ -15961,7 +16053,7 @@ struct Browser::Impl {
         if (builtin_chooser) {
             builtin_chooser->layout(layout_chrome().content, chooser_look());
             builtin_chooser->mouse_down(x, y, button, modifiers);
-            dirty = true;
+            dirty.mark();
             return;
         }
         // A security key's sheet is modal to its tab: a press on it is its,
@@ -15969,14 +16061,14 @@ struct Browser::Impl {
         if (front_key_sheet() && (key_sheet.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
             if (button == 1 && key_sheet.bounds().contains(x, y))
                 act_on_key_sheet(key_sheet.mouse_down(x, y));
-            dirty = true;
+            dirty.mark();
             return;
         }
         // The key settings are modal to the window's content likewise.
         if (key_settings_up() && (key_settings.bounds().contains(x, y) || layout_chrome().content.contains(x, y))) {
             if (button == 1 && key_settings.bounds().contains(x, y))
                 key_settings.mouse_down(x, y);
-            dirty = true;
+            dirty.mark();
             return;
         }
         update_hover(x, y);
@@ -16014,7 +16106,7 @@ struct Browser::Impl {
         if (button == 3 && pages_in_engines && hover == Hover::Content && !palette_open) {
             // The page's own menu, or what its script makes of the click.
             press_page(x, y, button, modifiers);
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (button == 3) {
@@ -16024,7 +16116,7 @@ struct Browser::Impl {
                 menu_press_x = x;
                 menu_press_y = y;
             }
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (button == 1) {
@@ -16042,7 +16134,7 @@ struct Browser::Impl {
             pressed = hover; // a toolbar button paints itself held until the button comes up
             if (chrome_focus) {
                 chrome_focus.reset(); // the pointer takes the keyboard's place
-                dirty = true;
+                dirty.mark();
             }
             if (hover != Hover::PermissionAllow && hover != Hover::PermissionBlock && hover != Hover::PermissionClose)
                 question_focus.reset(); // a press elsewhere takes the keyboard with it
@@ -16158,7 +16250,7 @@ struct Browser::Impl {
                             press_modifiers = modifiers;
                             bool const proceed = realm->pointer_pressed(element, init);
                             ensure_fresh(*tab);
-                            dirty = true;
+                            dirty.mark();
                             if (!proceed || !tab->document)
                                 break;
                             update_hover(x, y); // the page may have changed under the pointer
@@ -16227,7 +16319,7 @@ struct Browser::Impl {
                 press_bookmark_under(hover, hover_index, 2); // a tab of its own, as a link's is
             }
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // A link the reader sends to a tab of its own — Ctrl or the middle button
@@ -16452,7 +16544,7 @@ struct Browser::Impl {
         if (builtin_chooser) {
             builtin_chooser->layout(layout_chrome().content, chooser_look());
             builtin_chooser->key(key);
-            dirty = true;
+            dirty.mark();
             return;
         }
         // The keys are a security key sheet's while it is up and the reader
@@ -16465,7 +16557,7 @@ struct Browser::Impl {
             }
         }
         if (!address_focus && !find_focus && !palette_open && menus.empty() && key_settings_up() && key_settings.key(key)) {
-            dirty = true;
+            dirty.mark();
             return;
         }
         // Escape lets go of a drag: nothing is dropped.
@@ -16527,7 +16619,7 @@ struct Browser::Impl {
                 question_focus = 0;
                 address_focus = false;
                 find_focus = false;
-                dirty = true;
+                dirty.mark();
                 return;
             }
             if (question_focus && !key.ctrl) {
@@ -16559,7 +16651,7 @@ struct Browser::Impl {
                     key_init_for(key));
                 ensure_fresh(*tab);
                 if (!proceed) {
-                    dirty = true;
+                    dirty.mark();
                     return;
                 }
                 if (media_key(*tab, target, key))
@@ -16618,7 +16710,7 @@ struct Browser::Impl {
             case U'A':
                 if (address_focus) {
                     select_all = !address.empty();
-                    dirty = true;
+                    dirty.mark();
                 } else if (pages_in_engines) {
                     key_to_page(key);
                 } else if (Tab* const with_control = tab_with_focused_control()) {
@@ -16793,7 +16885,7 @@ struct Browser::Impl {
         default:
             return;
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // --- An input method's composing text -------------------------------------
@@ -16858,7 +16950,7 @@ struct Browser::Impl {
         } else {
             return;
         }
-        dirty = true;
+        dirty.mark();
     }
 
     // Text or a key arrived, or focus moved: whatever was composing is over
@@ -16867,7 +16959,7 @@ struct Browser::Impl {
     {
         if (!preedit.empty()) {
             preedit.clear();
-            dirty = true;
+            dirty.mark();
         }
         preedit_owner = PreeditOwner::None;
         for (Tab& tab : tabs) {
@@ -16886,7 +16978,7 @@ struct Browser::Impl {
                 tab.controls.preedit.clear();
                 tab.controls.preedit_owner = nullptr;
                 relayout(tab);
-                dirty = true;
+                dirty.mark();
             }
         }
     }
@@ -16931,14 +17023,14 @@ struct Browser::Impl {
         if (stale) {
             preedit.clear();
             preedit_owner = PreeditOwner::None;
-            dirty = true;
+            dirty.mark();
         }
         for (Tab& tab : tabs) {
             if (tab.controls.preedit_owner && tab.controls.preedit_owner != tab.controls.focused) {
                 tab.controls.preedit.clear();
                 tab.controls.preedit_owner = nullptr;
                 relayout(tab);
-                dirty = true;
+                dirty.mark();
             }
         }
     }
@@ -17011,17 +17103,17 @@ struct Browser::Impl {
         if (builtin_chooser && code_point >= 0x20 && code_point != 0x7F) {
             builtin_chooser->layout(layout_chrome().content, chooser_look());
             builtin_chooser->text(code_point);
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (!address_focus && !find_focus && !palette_open && menus.empty() && front_key_sheet()) {
             key_sheet.text(code_point);
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (!address_focus && !find_focus && !palette_open && menus.empty() && key_settings_up()) {
             key_settings.text(code_point);
-            dirty = true;
+            dirty.mark();
             return;
         }
         if (code_point < 0x20 || code_point == 0x7F || hints_active)
@@ -17074,7 +17166,7 @@ struct Browser::Impl {
         append_utf8(utf8, code_point);
         address.insert(caret, utf8);
         caret += utf8.size();
-        dirty = true;
+        dirty.mark();
     }
 
     // --- Painting ------------------------------------------------------------------
@@ -17535,6 +17627,202 @@ struct Browser::Impl {
 
     // The page, and what lies over it: the developer tools, the palette,
     // the words at the page's foot, the menus.
+    // The page into `content` (the view, scrolled to tab.scroll_y, no
+    // fixed boxes), through the bands kept around it. A band whose
+    // signature (paint::band_signatures) and epoch (tall_epoch) are what
+    // they were when it was painted is shown as it is; only the view's
+    // bands that are not, or are tall_band_trust_ms old (anything that
+    // changed what is shown without saying so shows by then), are painted
+    // again. The bands off the view are then brought up to date a few at a
+    // time, nearest the view first, within a few milliseconds; tall_pending
+    // asks for the next turn while any is behind. A page with videos has
+    // its view painted whole each time, as its videos' places are noted by
+    // the painting.
+    // What every kept band was painted under: a change the bands' own
+    // signatures cannot see moves it — any `dirty.mark()` but those that
+    // only restyle and lay out (dirty.covered()), a whole restyle, and the
+    // stylesheets' pictures changing.
+    std::uint64_t tall_epoch(Tab const& tab) const
+    {
+        std::uint64_t folded = dirty.generation * 0x9E3779B97F4A7C15ull ^ tab.paint_epoch * 0xBF58476D1CE4E5B9ull;
+        folded ^= tab.backgrounds.size() * 0x94D049BB133111EBull;
+        for (auto const& [url, picture] : tab.backgrounds)
+            folded ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(picture.get())) * 0x100000001B3ull;
+        return folded;
+    }
+
+    // The sticky boxes painted apart, for the layout the tab has now.
+    void refresh_sticky_apart(Tab const& tab)
+    {
+        if (sticky_apart_layouts == profile.relayouts && sticky_apart_root == &tab.layout.root)
+            return;
+        sticky_apart.clear();
+        for (layout::Fragment const* box : paint::sticky_apart_boxes(tab.layout))
+            sticky_apart.insert(box);
+        sticky_apart_layouts = profile.relayouts;
+        sticky_apart_root = &tab.layout.root;
+    }
+
+    void paint_banded(Tab const& tab, Bitmap& content, int band_width, int view_height, int reach, double now_ms)
+    {
+        auto const band_of = [](int row) { return row >= 0 ? row / tall_band_rows : -((-row + tall_band_rows - 1) / tall_band_rows); };
+        std::uint64_t const epoch = tall_epoch(tab);
+        if (band_width != tall_width) {
+            tall_bands.clear();
+            tall_width = band_width;
+        }
+        int const above = std::clamp(tab.scroll_y, 0, 2 * view_height);
+        int const below = std::clamp(reach - tab.scroll_y, 0, 4 * view_height);
+        int const first = band_of(tab.scroll_y - above);
+        int const last = band_of(tab.scroll_y + view_height + below - 1);
+        int const view_first = band_of(tab.scroll_y);
+        int const view_last = band_of(tab.scroll_y + std::max(1, view_height) - 1);
+        std::erase_if(tall_bands, [&](auto const& entry) { return entry.first < first || entry.first > last; });
+        refresh_sticky_apart(tab);
+        paint::BandSignatures const signed_now = [&] {
+            Stopwatch const signing(profile.band_sign_ms);
+            return paint::band_signatures(tab.layout, tall_band_rows, first, last - first + 1, tab.paint_stamps, sticky_apart, caret_shown(),
+                static_cast<float>(tab.scroll_y));
+        }();
+        tall_apart_signature = signed_now.apart;
+        auto const signature_of = [&](int index) { return signed_now.bands[static_cast<std::size_t>(index - first)]; };
+        // Paints the bands from..to (inclusive) at once, in one walk of the
+        // boxes; the pictures noted when asked (in the view's coordinates).
+        auto const paint_bands = [&](int from, int to, bool note_pictures) {
+            int const top = from * tall_band_rows;
+            int const rows = (to - from + 1) * tall_band_rows;
+            Bitmap region(band_width, rows, theme.content_background);
+            std::vector<paint::PaintedPicture> pictures;
+            paint::paint_page(region, tab.layout, 0, -static_cast<float>(top), &tab.backgrounds, &tab.scrolls,
+                note_pictures ? &pictures : nullptr, &tab.shown_apart, paint::FixedBoxes::Without);
+            if (note_pictures) {
+                for (paint::PaintedPicture placed : pictures) {
+                    placed.rect.y += top - tab.scroll_y;
+                    placed.drawn.y += top - tab.scroll_y;
+                    active_tab()->painted_pictures.push_back(placed);
+                }
+            }
+            for (int index = from; index <= to; ++index) {
+                auto band = std::make_shared<Bitmap>(band_width, tall_band_rows, theme.content_background);
+                band->blit(region, 0, -(index - from) * tall_band_rows);
+                tall_bands[index] = TallBand { std::move(band), epoch, signature_of(index), now_ms };
+            }
+        };
+        bool const with_videos = !tab.videos_seen.empty() || !tab.video_pipelines.empty() || !tab.shown_apart.empty();
+        bool view_current = !with_videos;
+        for (int index = view_first; view_current && index <= view_last; ++index) {
+            auto const found = tall_bands.find(index);
+            view_current = found != tall_bands.end() && found->second.epoch == epoch && found->second.signature == signature_of(index)
+                && now_ms - found->second.painted_at < tall_band_trust_ms;
+        }
+        if (!view_current && with_videos) {
+            paint_bands(view_first, view_last, true);
+            ++profile.view_band_paints;
+        } else if (!view_current) {
+            // The view's bands behind, in runs: what is damaged and no more.
+            for (int index = view_first; index <= view_last; ++index) {
+                auto const found = tall_bands.find(index);
+                bool const stale = found == tall_bands.end() || found->second.epoch != epoch || found->second.signature != signature_of(index)
+                    || now_ms - found->second.painted_at >= tall_band_trust_ms;
+                if (!stale)
+                    continue;
+                int to = index;
+                while (to + 1 <= view_last) {
+                    auto const next = tall_bands.find(to + 1);
+                    if (next != tall_bands.end() && next->second.epoch == epoch && next->second.signature == signature_of(to + 1)
+                        && now_ms - next->second.painted_at < tall_band_trust_ms)
+                        break;
+                    ++to;
+                }
+                paint_bands(index, to, false);
+                ++profile.view_band_paints;
+                index = to;
+            }
+        } else {
+            ++profile.view_band_reuses;
+        }
+        for (int index = view_first; index <= view_last; ++index)
+            content.blit(*tall_bands[index].bitmap, 0, index * tall_band_rows - tab.scroll_y);
+        // SASHFOLD_CHECK_PAINT: a view shown from kept bands against the
+        // view painted now; any pixel apart is a change nothing said.
+        static bool const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_PAINT"); return value && *value && *value != '0'; }();
+        if (checked && view_current) {
+            Bitmap fresh(content.width(), content.height(), theme.content_background);
+            paint::paint_page(fresh, tab.layout, 0, -static_cast<float>(tab.scroll_y), &tab.backgrounds, &tab.scrolls, nullptr,
+                &tab.shown_apart, paint::FixedBoxes::Without);
+            std::size_t apart = 0;
+            int first_x = -1;
+            int first_y = -1;
+            for (int y = 0; y < fresh.height(); ++y) {
+                for (int x = 0; x < fresh.width(); ++x) {
+                    if (fresh.pixel(x, y) != content.pixel(x, y)) {
+                        ++apart;
+                        if (first_y < 0) {
+                            first_x = x;
+                            first_y = y;
+                        }
+                    }
+                }
+            }
+            if (apart > 0) {
+                Color const was = content.pixel(first_x, first_y);
+                Color const now = fresh.pixel(first_x, first_y);
+                std::cerr << "paint check: " << apart << " pixels of the kept view differ from a fresh paint, the first at " << first_x << "," << first_y
+                          << " (scrolled to " << tab.scroll_y << "): kept " << int(was.r) << "," << int(was.g) << "," << int(was.b) << "," << int(was.a)
+                          << " fresh " << int(now.r) << "," << int(now.g) << "," << int(now.b) << "," << int(now.a) << "\n";
+                // The first few apart, each where it is, once a run.
+                static int told = 0;
+                if (told++ == 0) {
+                    int listed = 0;
+                    for (int y = 0; y < fresh.height() && listed < 24; ++y) {
+                        for (int x = 0; x < fresh.width() && listed < 24; ++x) {
+                            if (fresh.pixel(x, y) != content.pixel(x, y)) {
+                                ++listed;
+                                std::cerr << "  " << x << "," << y << " kept " << int(content.pixel(x, y).r) << " fresh " << int(fresh.pixel(x, y).r) << "\n";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The rest, nearest the view first, in runs of up to four bands,
+        // for as long as the budget lasts — a turn that painted the view
+        // paints one run at most.
+        Stopwatch const painting_apart(profile.scroll_paint_ms);
+        auto const started = std::chrono::steady_clock::now();
+        auto const behind = [&](int index) {
+            auto const found = tall_bands.find(index);
+            return found == tall_bands.end() || found->second.epoch != epoch || found->second.signature != signature_of(index);
+        };
+        tall_pending = false;
+        int runs = 0;
+        for (int distance = 1; distance <= std::max(view_first - first, last - view_last); ++distance) {
+            for (int const index : { view_last + distance, view_first - distance }) {
+                if (index < first || index > last || !behind(index))
+                    continue;
+                double const spent = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+                if ((runs > 0 && (spent >= 6 || !view_current)) || runs >= 4) {
+                    tall_pending = true;
+                    continue;
+                }
+                // A run away from the view: this band and its behind
+                // neighbors further out.
+                int from = index;
+                int to = index;
+                if (index > view_last) {
+                    while (to + 1 <= last && to - from < 3 && behind(to + 1))
+                        ++to;
+                } else {
+                    while (from - 1 >= first && to - from < 3 && behind(from - 1))
+                        --from;
+                }
+                paint_bands(from, to, false);
+                ++profile.scroll_strip_paints;
+                ++runs;
+            }
+        }
+    }
+
     void paint_below(ChromeLayout const& c, Tab const* const tab)
     {
         Theme const& t = theme;
@@ -17554,7 +17842,8 @@ struct Browser::Impl {
                 // page, under its fixed boxes.
                 frame.set_clip(c.content);
                 frame.fill_rect(c.content, t.content_background);
-                frame.blit(*shown_scroll->page, c.content.x, c.content.y - (*moved_to - shown_scroll->origin_y));
+                for (auto const& [top, band] : shown_scroll->bands)
+                    frame.blit(*band, c.content.x, c.content.y + top - *moved_to);
                 if (shown_scroll->fixed)
                     frame.draw(*shown_scroll->fixed, c.content.x, c.content.y);
                 frame.set_clip(std::nullopt);
@@ -17575,77 +17864,24 @@ struct Browser::Impl {
             // part in view is taken from the middle, and what is drawn over
             // the page below goes back into it.
             int const reach = max_scroll(*tab);
-            // The tall picture costs more than the view where the page is
-            // full of pictures, so it is painted again only when the one
-            // kept no longer serves: the boxes moved, the page went more than
-            // a screen from where it was painted around, or a second passed.
-            // Between, the view alone is painted, and the kept one is said
-            // again with where the page stands now.
+            // An engine's page is painted in bands kept around the view,
+            // above and below as far as the page can go, without its fixed
+            // boxes, which go on a layer of their own: the window scrolls
+            // the two itself while this thread is busy (paint_banded).
             double const now_ms = script_now();
             paint::FixedApart const fixed_kind = engine_self != nullptr && active_tab() == tab
                 ? paint::fixed_apart(tab->layout) : paint::FixedApart::None;
             // Fixed boxes tangled with the page (something else paints over
             // one) cannot stay still apart from it: no picture to scroll.
-            if (fixed_kind == paint::FixedApart::Tangled)
-                painted_scroll.reset();
-            bool const scrolls_apart = engine_self != nullptr && active_tab() == tab && fixed_kind != paint::FixedApart::Tangled
-                && (!painted_scroll || painted_scroll_layouts != profile.relayouts || painted_scroll_width != c.content.width
-                    || std::abs(tab->scroll_y - painted_scroll_around) > c.content.height || now_ms - painted_scroll_at >= 1000);
-            // Two screens above and four below, as an engine keeps
-            // thousands of px around the view ready: painting the taller
-            // picture costs little more than the view alone (the walk of
-            // the boxes is most of a paint), and reading goes down.
-            int const above = scrolls_apart ? std::clamp(tab->scroll_y, 0, 2 * c.content.height) : 0;
-            int const below = scrolls_apart ? std::clamp(reach - tab->scroll_y, 0, 4 * c.content.height) : 0;
-            std::optional<Bitmap> tall;
-            // Gone a screen from where the kept one was painted, with the
-            // boxes where they were and within its second: what the two
-            // pictures share is taken from the kept one, and only the view
-            // and the rows it does not hold are painted (as an engine's
-            // tiles that scroll into reach are the only ones rastered). It
-            // keeps the kept one's time, so no row is older than a second.
-            bool const strips_only = scrolls_apart && painted_scroll && painted_scroll_layouts == profile.relayouts
-                && painted_scroll_width == c.content.width && now_ms - painted_scroll_at < 1000
-                && painted_scroll->page && painted_scroll->page->width() == c.content.width;
-            if (scrolls_apart && strips_only) {
-                Stopwatch const painting_apart(profile.scroll_paint_ms);
-                int const rows = c.content.height + above + below;
-                int const origin = tab->scroll_y - above;
-                Bitmap const& kept = *painted_scroll->page;
-                int const kept_top = painted_scroll->origin_y - origin; // the kept rows, in the new picture's
-                int const kept_bottom = kept_top + kept.height();
-                tall.emplace(c.content.width, rows, t.content_background);
-                tall->blit(kept, 0, kept_top);
-                auto const paint_rows = [&](int from, int to) {
-                    from = std::max(from, 0);
-                    to = std::min(to, rows);
-                    if (to <= from)
-                        return;
-                    Bitmap strip(c.content.width, to - from, t.content_background);
-                    paint::paint_page(strip, tab->layout, 0, -static_cast<float>(origin + from), &tab->backgrounds, &tab->scrolls,
-                        nullptr, &tab->shown_apart, paint::FixedBoxes::Without);
-                    tall->blit(strip, 0, from);
-                };
-                if (kept_bottom <= 0 || kept_top >= rows) {
-                    paint_rows(0, rows);
-                } else {
-                    paint_rows(0, kept_top);
-                    paint_rows(kept_bottom, rows);
-                }
-                // The view is the page as it is now; it goes into the tall
-                // picture below, with what is drawn over it.
-                paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds, &tab->scrolls,
-                    &active_tab()->painted_pictures, &tab->shown_apart, paint::FixedBoxes::Without);
-            } else if (scrolls_apart) {
-                Stopwatch const painting_apart(profile.scroll_paint_ms);
-                tall.emplace(c.content.width, c.content.height + above + below, t.content_background);
-                paint::paint_page(*tall, tab->layout, 0, -static_cast<float>(tab->scroll_y - above),
-                    &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart, paint::FixedBoxes::Without);
-                for (paint::PaintedPicture& placed : active_tab()->painted_pictures) {
-                    placed.rect.y -= above;
-                    placed.drawn.y -= above;
-                }
-                content.blit(*tall, 0, -above);
+            bool const scrolls_apart = engine_self != nullptr && active_tab() == tab && fixed_kind != paint::FixedApart::Tangled;
+            if (!scrolls_apart) {
+                tall_bands.clear();
+                tall_pending = false;
+                if (fixed_kind == paint::FixedApart::Tangled)
+                    painted_scroll.reset();
+            }
+            if (scrolls_apart) {
+                paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms);
             } else {
                 paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y),
                     &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart);
@@ -17806,44 +18042,41 @@ struct Browser::Impl {
             }
             if (scrolls_apart) {
                 // The fixed boxes and the scroll bar's thumb stay where they
-                // are while the page moves under them.
+                // are while the page moves under them. The fixed boxes are
+                // painted again only when the page's content changed.
                 std::shared_ptr<Bitmap> fixed;
                 if (fixed_kind == paint::FixedApart::Apart || thumb_rect) {
                     Stopwatch const painting_apart(profile.scroll_paint_ms);
-                    fixed = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
-                    if (fixed_kind == paint::FixedApart::Apart)
-                        paint::paint_page(*fixed, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds,
+                    if (fixed_kind == paint::FixedApart::Apart
+                        && (!fixed_boxes || fixed_boxes_generation != tall_epoch(*tab) || fixed_boxes_signature != tall_apart_signature
+                            || fixed_boxes->width() != c.content.width
+                            || fixed_boxes->height() != c.content.height)) {
+                        auto painted = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
+                        paint::paint_page(*painted, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds,
                             &tab->scrolls, nullptr, &tab->shown_apart, paint::FixedBoxes::Only);
+                        fixed_boxes = std::move(painted);
+                        fixed_boxes_generation = tall_epoch(*tab);
+                        fixed_boxes_signature = tall_apart_signature;
+                    }
+                    if (fixed_kind == paint::FixedApart::Apart)
+                        fixed = std::make_shared<Bitmap>(*fixed_boxes);
+                    else
+                        fixed = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
                     if (thumb_rect)
                         fixed->fill_round_rect(*thumb_rect, 2, thumb_paint);
                 }
-                tall->blit(content, 0, above);
                 if (fixed)
                     content.draw(*fixed, 0, 0);
                 auto scrolled = std::make_shared<ScrollPicture>();
-                scrolled->page = std::make_shared<Bitmap const>(std::move(*tall));
+                for (auto const& [index, band] : tall_bands)
+                    scrolled->bands.emplace_back(index * tall_band_rows, band.bitmap);
                 scrolled->fixed = std::move(fixed);
-                scrolled->origin_y = tab->scroll_y - above;
+                scrolled->origin_y = scrolled->bands.empty() ? tab->scroll_y : scrolled->bands.front().first;
                 scrolled->scroll_y = tab->scroll_y;
                 scrolled->max_scroll = reach;
                 scrolled->wheels_applied = wheels_applied;
                 wheel_regions(*tab, scrolled->wheel_regions, scrolled->wheel_everywhere);
                 painted_scroll = std::move(scrolled);
-                painted_scroll_layouts = profile.relayouts;
-                painted_scroll_width = c.content.width;
-                painted_scroll_around = tab->scroll_y;
-                if (!strips_only)
-                    painted_scroll_at = now_ms;
-                else
-                    ++profile.scroll_strip_paints;
-            } else if (engine_self != nullptr && active_tab() == tab && painted_scroll && fixed_kind != paint::FixedApart::Tangled) {
-                auto kept = std::make_shared<ScrollPicture>(*painted_scroll);
-                kept->scroll_y = tab->scroll_y;
-                kept->max_scroll = reach;
-                kept->wheels_applied = wheels_applied;
-                kept->wheel_regions.clear();
-                wheel_regions(*tab, kept->wheel_regions, kept->wheel_everywhere);
-                painted_scroll = std::move(kept);
             }
             frame.blit(content, c.content.x, c.content.y);
         }
@@ -18231,7 +18464,7 @@ void Browser::set_pages_in_engines(bool apart)
     for (std::string& container : containers)
         m_impl->add_blank_tab(std::move(container));
     m_impl->active = 0;
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 
 bool Browser::pages_in_engines() const { return m_impl->pages_in_engines; }
@@ -18342,7 +18575,7 @@ void Browser::set_scale(float scale)
     m_impl->scale = clamped;
     m_impl->theme = m_impl->base_theme.scaled(clamped);
     // Nothing is laid out here: see resize().
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 
 float Browser::scale() const { return m_impl->scale; }
@@ -18530,7 +18763,7 @@ void Browser::resize(int width, int height)
     m_impl->ask_front([](Browser& shown) { shown.m_impl->close_menus(); });
     m_impl->width = std::max(width, 1);
     m_impl->height = std::max(height, 1);
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 
 int Browser::width() const { return m_impl->width; }
@@ -18558,7 +18791,7 @@ void Browser::wheel(int x, int y, int notches)
     if (m_impl->builtin_chooser) {
         m_impl->builtin_chooser->layout(m_impl->layout_chrome().content, m_impl->chooser_look());
         m_impl->builtin_chooser->wheel(x, y, notches);
-        m_impl->dirty = true;
+        m_impl->dirty.mark();
         return;
     }
     m_impl->update_hover(x, y);
@@ -18631,7 +18864,7 @@ void Browser::set_window_controls(bool shown)
         return;
     m_impl->window_controls = shown;
     m_impl->refresh_hover();
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 
 bool Browser::window_controls() const { return m_impl->window_controls; }
@@ -18648,7 +18881,7 @@ void Browser::set_spell_service(std::shared_ptr<SpellService> spell)
     m_impl->spell = spell;
     m_impl->spell_seen = 0;
     m_impl->tell_pages([spell](Browser& page) { page.set_spell_service(spell); });
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 
 void Browser::set_caret_blinks(bool blinks, std::optional<platform::CaretBlink> fixed)
@@ -18656,7 +18889,7 @@ void Browser::set_caret_blinks(bool blinks, std::optional<platform::CaretBlink> 
     m_impl->caret_blinks = blinks;
     m_impl->caret_blink_fixed = fixed;
     m_impl->tell_pages([blinks, fixed](Browser& page) { page.set_caret_blinks(blinks, fixed); });
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 
 void Browser::set_window_active(bool active)
@@ -18665,7 +18898,7 @@ void Browser::set_window_active(bool active)
         return;
     m_impl->window_active = active;
     m_impl->tell_pages([active](Browser& page) { page.set_window_active(active); });
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 
 bool Browser::window_active() const { return m_impl->window_active; }
@@ -18686,7 +18919,7 @@ void Browser::set_window_visible(bool visible)
         for (Impl::ThemeLayers::Layer& layer : surface->layers)
             layer.next_frame_at = -1;
     }
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 
 bool Browser::window_visible() const { return m_impl->window_visible; }
@@ -18701,7 +18934,7 @@ bool Browser::restore_bookmarks(std::string_view json)
         return false;
     m_impl->bookmarks = std::move(*read);
     m_impl->refresh_hover();
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
     return true;
 }
 
@@ -18711,7 +18944,7 @@ std::size_t Browser::import_bookmarks_html(std::string_view html)
 {
     std::size_t const came = m_impl->bookmarks.import_netscape_html(html);
     m_impl->refresh_hover();
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
     return came;
 }
 
@@ -18923,7 +19156,7 @@ void Browser::set_containers(std::vector<Container> containers)
 {
     m_impl->containers = std::move(containers);
     m_impl->tell_pages([told = m_impl->containers](Browser& page) { page.set_containers(told); });
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
 }
 std::vector<Browser::Container> const& Browser::containers() const { return m_impl->containers; }
 void Browser::new_tab_in(std::string const& container) { m_impl->new_tab_in(container); }
@@ -18982,7 +19215,7 @@ bool Browser::run_scripts()
     if (impl.fullscreen_document != nullptr && impl.tab_of(impl.fullscreen_document) == nullptr) {
         impl.fullscreen_document = nullptr;
         impl.window_request = WindowRequest::ExitFullscreen;
-        impl.dirty = true;
+        impl.dirty.mark();
     }
     Impl::Tab* const shown = impl.shown_tab();
     if (shown) {
@@ -19071,13 +19304,13 @@ Bitmap const& Browser::frame()
     // that size here, once.
     if (m_impl->frame.width() != m_impl->width || m_impl->frame.height() != m_impl->height) {
         m_impl->frame = Bitmap(m_impl->width, m_impl->height, m_impl->theme.chrome_background);
-        m_impl->dirty = true;
+        m_impl->dirty.mark();
     }
     if (m_impl->pages_in_engines)
         m_impl->take_picture(); // the page in front paints itself, in its engine
     if (Impl::Tab* const tab = m_impl->active_tab())
         m_impl->ensure_fresh(*tab);
-    if (m_impl->dirty || m_impl->header_dirty || m_impl->content_dirty)
+    if (m_impl->dirty || m_impl->header_dirty || m_impl->content_dirty || m_impl->tall_pending)
         m_impl->paint();
     if (m_impl->video_dirty)
         m_impl->paint_videos();
@@ -19097,7 +19330,7 @@ bool Browser::needs_paint() const
     } else if (Impl::FrontPage const page = m_impl->front_page(); page && page->needs_paint()) {
         return true;
     }
-    return m_impl->dirty || m_impl->header_dirty || m_impl->video_dirty || m_impl->content_dirty;
+    return m_impl->dirty || m_impl->header_dirty || m_impl->video_dirty || m_impl->content_dirty || m_impl->tall_pending;
 }
 
 void Browser::settle_video(double timeout_ms)
@@ -19558,7 +19791,7 @@ bool Browser::focus_control(std::string const& name)
     m_impl->focus_control(*tab, control, false);
     m_impl->caret_to_end(*tab, *control);
     m_impl->relayout(*tab);
-    m_impl->dirty = true;
+    m_impl->dirty.mark();
     return true;
 }
 
@@ -19698,7 +19931,7 @@ bool Browser::select_text(std::string const& text)
     if (std::optional<Impl::Selection> const found = find_in(tab->runs)) {
         tab->selection = *found;
         m_impl->blur_address();
-        m_impl->dirty = true;
+        m_impl->dirty.mark();
         return true;
     }
     std::function<bool(DrawnFrames&)> const search = [&](DrawnFrames& drawn) {

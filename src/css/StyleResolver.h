@@ -217,6 +217,10 @@ struct RestyleOutcome {
     // layouts drops (layout::LayoutCache).
     std::vector<dom::Element const*> moved_elements;
     bool boxes_reset = false;
+    // Every element computed again whose style is not what it was in any
+    // way, or that had none: what a painter that keeps pictures of the
+    // page paints again (ui's bands). Not filled by a whole update.
+    std::vector<dom::Element const*> changed;
 };
 
 // Brings `styles` up to date with the document: the elements the style

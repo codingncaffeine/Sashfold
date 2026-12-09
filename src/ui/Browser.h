@@ -445,8 +445,13 @@ struct Profile {
     // itself: the page above and below its part of the window, and the
     // fixed boxes apart.
     double scroll_paint_ms = 0;
-    // How many of those pictures took the rows they share from the one before.
+    // How many runs of bands off the view were painted.
     std::uint64_t scroll_strip_paints = 0;
+    // How many times the view's bands were painted, and how many times
+    // they were shown as kept (the page had only moved).
+    std::uint64_t view_band_paints = 0;
+    std::uint64_t view_band_reuses = 0;
+    double band_sign_ms = 0; // finding which bands changed
     double last_paint_ms = 0; // the most recent frame alone
 };
 

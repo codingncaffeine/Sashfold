@@ -658,6 +658,7 @@ ShadowRoot& Element::attach_shadow()
     Slotting& held = slotting();
     if (held.shadow_root == nullptr) {
         held.shadow_root = document().create<ShadowRoot>(*this);
+        document().note_flat_tree_change();
         // The children are no longer what is drawn in this element's place:
         // none is, until a slot of the new tree takes it.
         mark_style_children();
@@ -794,6 +795,7 @@ void assign_slottables(Element& slot)
     std::vector<Node*> const& old = slot.assigned_nodes();
     if (slottables == old)
         return;
+    slot.document().note_flat_tree_change();
     slot.document().signal_slot_change(slot);
     // What the slot shows changed, and so did where each node that came
     // or went is drawn and what it inherits.

@@ -5,6 +5,7 @@
 #include "text/TrueTypeWriter.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstdlib>
 #include <deque>
@@ -582,8 +583,8 @@ void SashfoldMono::draw_glyph(Bitmap& target, char32_t code_point, float x, floa
     GlyphMask const& mask = rasterizer().mask_for(code_point, size_q, bold, italic);
 
     float const ascent = design_ascent * size / static_cast<float>(units_per_em);
-    int const origin_x = static_cast<int>(x + 0.5f) + mask.left;
-    int const origin_y = static_cast<int>(baseline_y - ascent + 0.5f) + mask.top;
+    int const origin_x = static_cast<int>(std::floor(x + 0.5f)) + mask.left;
+    int const origin_y = static_cast<int>(std::floor(baseline_y - ascent + 0.5f)) + mask.top;
     for (int py = 0; py < mask.height; ++py) {
         for (int px = 0; px < mask.width; ++px) {
             std::uint8_t const alpha = mask.alpha[static_cast<std::size_t>(py)

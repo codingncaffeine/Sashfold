@@ -525,6 +525,15 @@ public:
     std::uint64_t attribute_version() const { return m_attribute_version; }
     void note_tree_change() { ++m_tree_version; }
     void note_attribute_change() { ++m_attribute_version; }
+    // Moves with every change to the flat tree (DOM §4.2.2.3): the tree's,
+    // a shadow root attached, a slot's assigned nodes. What keeps an order
+    // of the flat tree compares it.
+    std::uint64_t flat_tree_version() const { return m_tree_version + m_flat_version; }
+    // This document alone among every one the process has made: what a
+    // cache keyed by a document survives the document's address being
+    // reused by another with.
+    std::uint64_t serial() const { return m_serial; }
+    void note_flat_tree_change() { ++m_flat_version; }
     // A form control's live checkedness, which the host keeps (what the
     // reader toggled, what a script set); nothing for one the host has no
     // say over, whose checked attribute then answers. Whoever changes it
@@ -702,6 +711,13 @@ private:
     Element const* m_fullscreen = nullptr;
     std::uint64_t m_state_version = 0;
     std::uint64_t m_tree_version = 0;
+    std::uint64_t m_flat_version = 0;
+    std::uint64_t m_serial = next_serial();
+    static std::uint64_t next_serial()
+    {
+        static std::atomic<std::uint64_t> counter { 0 };
+        return ++counter;
+    }
     std::uint64_t m_attribute_version = 0;
     std::vector<std::unique_ptr<Node>> m_nodes;
     std::vector<Range*> m_ranges;

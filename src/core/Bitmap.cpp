@@ -1,6 +1,7 @@
 #include "core/Bitmap.h"
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <utility>
 
@@ -157,6 +158,26 @@ void Bitmap::fill_rect(Rect rect, Color color)
     }
 
     bool const opaque = color.a == 255;
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    if (m_round_clips.empty()) {
+        // Inside every clip already: a row at a time, as set_pixel and
+        // blend_pixel would have written each pixel.
+        if (opaque) {
+            std::uint8_t const pattern[4] = { color.r, color.g, color.b, color.a };
+            for (int y = y0; y < y1; ++y) {
+                std::uint8_t* row = m_pixels.data() + offset_of(x0, y);
+                for (int x = x0; x < x1; ++x, row += 4)
+                    std::memcpy(row, pattern, 4);
+            }
+        } else {
+            for (int y = y0; y < y1; ++y) {
+                for (int x = x0; x < x1; ++x)
+                    blend_raw(x, y, color);
+            }
+        }
+        return;
+    }
     for (int y = y0; y < y1; ++y) {
         for (int x = x0; x < x1; ++x) {
             if (opaque)

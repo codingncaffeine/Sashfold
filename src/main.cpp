@@ -1452,6 +1452,9 @@ ui::Profile profile_since(ui::Profile const& now, ui::Profile const& base)
     d.paint_ms -= base.paint_ms;
     d.scroll_paint_ms -= base.scroll_paint_ms;
     d.scroll_strip_paints -= base.scroll_strip_paints;
+    d.view_band_paints -= base.view_band_paints;
+    d.view_band_reuses -= base.view_band_reuses;
+    d.band_sign_ms -= base.band_sign_ms;
     return d;
 }
 
@@ -2901,7 +2904,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                           << " in " << spent.restyle_ms << " ms, layouts " << spent.relayouts << " (" << spent.layouts_kept << " kept) in " << spent.relayout_ms
                           << " ms, frames' documents " << spent.frames_ms << " ms, sheets " << spent.sheets_ms
                           << " ms (fonts " << spent.fonts_ms << " ms, compile " << spent.style_compile_ms
-                          << " ms), pictures " << spent.images_ms << " ms, paint " << spent.paint_ms << " ms (" << spent.scroll_paint_ms << " apart, " << spent.scroll_strip_paints << " from strips), present "
+                          << " ms), pictures " << spent.images_ms << " ms, paint " << spent.paint_ms << " ms (" << spent.scroll_paint_ms << " apart, " << spent.scroll_strip_paints << " band runs, view " << spent.view_band_paints << " painted " << spent.view_band_reuses << " kept, signed in " << spent.band_sign_ms << " ms), present "
                           << presented << " ms]\n";
             }
         }

@@ -67,6 +67,28 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
 // it), else they are tangled with the page and go with it.
 enum class FixedApart : std::uint8_t { None, Apart, Tangled };
 FixedApart fixed_apart(layout::LayoutResult const& page);
+// The sticky boxes that stick to the page itself (no box around one
+// scrolls) and paint at the page's own level: painted apart with the fixed
+// boxes, as an engine gives each its own layer, since the page moving
+// moves them on it.
+std::vector<layout::Fragment const*> sticky_apart_boxes(layout::LayoutResult const& page);
+
+// What a painter that keeps bands of the page reads to know whether a band
+// still shows the page (paint damage, as an engine's invalidation finds
+// it): for each band of `band_rows` page rows from `first_band` on, a
+// number folding in every box and run whose ink may fall in it — where it
+// is, what it is, its pictures, its control's state, and when its
+// element's style last changed (`stamps`, by the host's own clock) — and
+// one number for what is painted apart (the fixed boxes and the sticky ones
+// given), by where it stands in the view (`scroll_y` down the page): what
+// stays where it is on the screen while the page scrolls does not change it. Equal numbers: the band painted then is the band painted now.
+struct BandSignatures {
+    std::vector<std::uint64_t> bands;
+    std::uint64_t apart = 0;
+};
+BandSignatures band_signatures(layout::LayoutResult const& page, int band_rows, int first_band, int band_count,
+    std::unordered_map<dom::Element const*, std::uint64_t> const& stamps,
+    std::unordered_set<layout::Fragment const*> const& sticky_apart, bool carets_shown, float scroll_y = 0);
 
 // The room a scrollbar takes inside a scrollport, in CSS px — one number
 // for both axes, as a desktop engine's default is.

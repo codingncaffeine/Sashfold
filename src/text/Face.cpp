@@ -156,8 +156,8 @@ private:
     {
         if (mask.empty())
             return;
-        int const origin_x = static_cast<int>(x + 0.5f) + mask.left;
-        int const origin_y = static_cast<int>(baseline_y + 0.5f) + mask.top;
+        int const origin_x = static_cast<int>(std::floor(x + 0.5f)) + mask.left;
+        int const origin_y = static_cast<int>(std::floor(baseline_y + 0.5f)) + mask.top;
         for (int py = 0; py < mask.height; ++py) {
             for (int px = 0; px < mask.width; ++px) {
                 std::uint8_t const alpha = mask.alpha[static_cast<std::size_t>(py)
@@ -205,9 +205,9 @@ private:
         if (!picture || picture->width <= 0 || picture->height <= 0)
             return false;
         float const scale = size / static_cast<float>(picture->ppem);
-        int const left = static_cast<int>(std::lround(x + static_cast<float>(picture->left) * scale));
+        int const left = static_cast<int>(std::floor(x + static_cast<float>(picture->left) * scale + 0.5f));
         int const top = static_cast<int>(
-            std::lround(baseline_y - static_cast<float>(picture->bottom + picture->height) * scale));
+            std::floor(baseline_y - static_cast<float>(picture->bottom + picture->height) * scale + 0.5f));
         int const width = std::max(1, static_cast<int>(std::lround(static_cast<float>(picture->width) * scale)));
         int const height = std::max(1, static_cast<int>(std::lround(static_cast<float>(picture->height) * scale)));
         target.draw_scaled(picture->bitmap, Rect { left, top, width, height });
@@ -287,8 +287,8 @@ void Face::draw_glyph_turned(Bitmap& target, std::uint32_t glyph, float baseline
         scratch = Bitmap(side, side, Color::rgba(0, 0, 0, 0));
     float const pen = static_cast<float>(reach);
     draw_glyph(scratch, glyph, pen, pen, size, color, bold, italic);
-    int const pen_page_x = static_cast<int>(baseline_x + 0.5f);
-    int const pen_page_y = static_cast<int>(y + 0.5f);
+    int const pen_page_x = static_cast<int>(std::floor(baseline_x + 0.5f));
+    int const pen_page_y = static_cast<int>(std::floor(y + 0.5f));
     for (int row = 0; row < side; ++row) {
         int const above = row - reach; // how far below the baseline it sits
         for (int column = 0; column < side; ++column) {

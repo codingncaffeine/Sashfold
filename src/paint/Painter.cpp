@@ -11,6 +11,7 @@
 #include "text/FontManager.h"
 
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <list>
 #include <algorithm>
@@ -87,13 +88,18 @@ struct Context {
     // root they stand at.
     FixedBoxes fixed_boxes = FixedBoxes::All;
     Fragment const* page_root = nullptr;
+    // The sticky boxes painted apart with the fixed ones (sticky_apart_boxes).
+    std::unordered_set<Fragment const*> const* sticky_apart = nullptr;
 };
 
 int round_px(float value)
 {
-    // A coordinate beyond the int range saturates: the cast is undefined
-    // for it, and nothing that far from the canvas is drawn anyway.
-    float const rounded = value >= 0 ? value + 0.5f : value - 0.5f;
+    // Halves go down the page and to the right whatever the sign, so a
+    // picture painted in parts (the bands an engine keeps) has its edges
+    // on the same rows as one painted whole. A coordinate beyond the int
+    // range saturates: the cast is undefined for it, and nothing that far
+    // from the canvas is drawn anyway.
+    float const rounded = std::floor(value + 0.5f);
     if (rounded != rounded)
         return 0;
     if (rounded >= 2147483648.0f)
@@ -2897,6 +2903,45 @@ std::vector<dom::Node const*> tree_path(dom::Element const& element)
     return path;
 }
 
+// Each node of a document's flat tree by its place in tree order, kept on
+// this thread until the flat tree changes (Document::flat_tree_version):
+// what orders the layers without walking up from each one every paint.
+struct FlatTreeOrder {
+    std::uint64_t version = ~std::uint64_t { 0 };
+    std::unordered_map<dom::Node const*, std::uint32_t> index;
+};
+// By document serial: a page and its frames each keep theirs.
+thread_local std::unordered_map<std::uint64_t, FlatTreeOrder> g_flat_tree_orders;
+
+std::optional<std::uint32_t> flat_tree_index(dom::Element const& element)
+{
+    dom::Document const& document = element.document();
+    if (g_flat_tree_orders.size() > 16 && !g_flat_tree_orders.contains(document.serial()))
+        g_flat_tree_orders.clear();
+    FlatTreeOrder& order = g_flat_tree_orders[document.serial()];
+    if (order.version != document.flat_tree_version()) {
+        order.version = document.flat_tree_version();
+        order.index.clear();
+        std::uint32_t next = 0;
+        std::vector<dom::Node const*> stack { &document };
+        while (!stack.empty()) {
+            dom::Node const* node = stack.back();
+            stack.pop_back();
+            if (node->is_element())
+                order.index.emplace(node, next++);
+            std::vector<dom::Node const*> children;
+            for (dom::Node const* child : dom::flat_children(*node))
+                children.push_back(child);
+            for (auto it = children.rbegin(); it != children.rend(); ++it)
+                stack.push_back(*it);
+        }
+    }
+    auto const found = order.index.find(&element);
+    if (found == order.index.end())
+        return std::nullopt;
+    return found->second;
+}
+
 // Whether the element `a` leads to comes after the one `b` leads to in tree
 // order: inside it, or in a later branch of the ancestor they share.
 bool follows_in_tree(std::vector<dom::Node const*> const& a, std::vector<dom::Node const*> const& b)
@@ -2934,19 +2979,31 @@ void put_in_tree_order(Layers& layers)
     struct Placed {
         Entry layer;
         std::vector<dom::Node const*> path;
+        std::optional<std::uint32_t> index; // in the flat tree's order, when known
         bool hoisted = false;
     };
     std::vector<Placed> kept;
     std::vector<Placed> moved;
     for (Entry& layer : layers) {
         bool const out = hoisted(layer);
-        std::vector<dom::Node const*> path = layer.box->element ? tree_path(*layer.box->element)
-                                                               : std::vector<dom::Node const*> {};
-        (out ? moved : kept).push_back(Placed { std::move(layer), std::move(path), out });
+        std::optional<std::uint32_t> const index = layer.box->element ? flat_tree_index(*layer.box->element) : std::nullopt;
+        // The path up is walked only for an element the order does not hold.
+        std::vector<dom::Node const*> path = layer.box->element && !index ? tree_path(*layer.box->element)
+                                                                          : std::vector<dom::Node const*> {};
+        (out ? moved : kept).push_back(Placed { std::move(layer), std::move(path), index, out });
     }
+    // `a` after `b` in tree order: a later index (a node inside another
+    // comes after it), or by their paths up where either has no index.
+    auto const follows = [](Placed const& a, Placed const& b) {
+        if (a.index && b.index)
+            return *a.index > *b.index;
+        std::vector<dom::Node const*> const a_path = !a.path.empty() || !a.layer.box->element ? a.path : tree_path(*a.layer.box->element);
+        std::vector<dom::Node const*> const b_path = !b.path.empty() || !b.layer.box->element ? b.path : tree_path(*b.layer.box->element);
+        return !a_path.empty() && !b_path.empty() && follows_in_tree(a_path, b_path);
+    };
     for (Placed& placed : moved) {
         auto at = kept.begin();
-        while (at != kept.end() && (at->hoisted || at->path.empty() || !follows_in_tree(at->path, placed.path)))
+        while (at != kept.end() && (at->hoisted || !at->layer.box->element || !follows(*at, placed)))
             ++at;
         kept.insert(at, std::move(placed));
     }
@@ -3067,7 +3124,9 @@ void paint_opaque_context(Context& context, Fragment const& root, bool is_canvas
     // The page's fixed boxes over the flow, painted apart from the rest of
     // the page or alone.
     bool const split = context.fixed_boxes != FixedBoxes::All && &root == context.page_root;
-    auto const apart = [](Layer const& layer) { return layer.box->fixed && layer.box->z_index >= 0; };
+    auto const apart = [&context](Layer const& layer) {
+        return (layer.box->fixed || (context.sticky_apart != nullptr && context.sticky_apart->contains(layer.box))) && layer.box->z_index >= 0;
+    };
     if (split && context.fixed_boxes == FixedBoxes::Only) {
         for (Layer const& layer : positioned) {
             if (apart(layer))
@@ -4107,6 +4166,12 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
     context.elisions = &elisions;
     context.fixed_boxes = fixed_boxes;
     context.page_root = &page.root;
+    std::unordered_set<Fragment const*> sticky;
+    if (fixed_boxes != FixedBoxes::All) {
+        for (Fragment const* box : sticky_apart_boxes(page))
+            sticky.insert(box);
+        context.sticky_apart = &sticky;
+    }
     // The canvas takes the whole background of the box that owns it, its
     // pictures included: they cover the surface, sized and placed against
     // the root element's box whichever box they came from.
@@ -4116,6 +4181,318 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
         paint_background_layers(context, page.root, &whole, owner->style);
     }
     paint_stacking_context(context, page.root, true);
+}
+
+namespace {
+
+// The sticky boxes no scrolling box is around.
+void gather_page_sticky(Fragment const& box, bool root, std::unordered_set<Fragment const*>& out)
+{
+    if (!root && box.style != nullptr && box.style->position == css::Position::Sticky)
+        out.insert(&box);
+    if (!root && layout::is_scroll_container(box))
+        return;
+    for (auto const* list : { &box.children, &box.skipped }) {
+        for (Fragment const& child : *list)
+            gather_page_sticky(child, false, out);
+    }
+}
+
+}
+
+std::vector<Fragment const*> sticky_apart_boxes(layout::LayoutResult const& page)
+{
+    std::vector<Fragment const*> boxes;
+    if (!page.root.style)
+        return boxes;
+    std::unordered_set<Fragment const*> page_sticky;
+    gather_page_sticky(page.root, true, page_sticky);
+    if (page_sticky.empty())
+        return boxes;
+    // Of those, the ones that paint at the root's own level, as
+    // paint_opaque_context gathers its layers: the only ones it can leave
+    // out or paint alone.
+    Bitmap scratch(1, 1);
+    Context context { scratch, 0, 0, nullptr, nullptr, nullptr, page.device_scale, std::nullopt, nullptr, nullptr };
+    std::vector<Layer> positioned;
+    std::vector<Layer> bars;
+    Clips const none { std::nullopt, {} };
+    collect_positioned(context, page.root, none, none, positioned, bars);
+    for (Layer const& layer : positioned) {
+        if (layer.box->z_index >= 0 && page_sticky.contains(layer.box))
+            boxes.push_back(layer.box);
+    }
+    return boxes;
+}
+
+namespace {
+
+struct Signer {
+    int band_rows = 128;
+    int first_band = 0;
+    std::unordered_map<dom::Element const*, std::uint64_t> const& stamps;
+    std::unordered_set<Fragment const*> const& sticky_apart;
+    bool carets_shown = true;
+    float scroll_y = 0;
+    BandSignatures out;
+
+    static std::uint64_t mix(std::uint64_t seed, std::uint64_t value)
+    {
+        std::uint64_t z = seed + 0x9E3779B97F4A7C15ull + value;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+        return z ^ (z >> 31);
+    }
+    static std::uint64_t bits(float value)
+    {
+        std::uint32_t raw = 0;
+        std::memcpy(&raw, &value, sizeof raw);
+        return raw;
+    }
+    static std::uint64_t pointer(void const* value) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(value)); }
+    std::uint64_t stamp(dom::Element const* element) const
+    {
+        if (element == nullptr)
+            return 0;
+        auto const found = stamps.find(element);
+        return found == stamps.end() ? 0 : found->second;
+    }
+    static float own_reach(css::ComputedStyle const& style)
+    {
+        float reach = 0;
+        if (style.outline.style != css::BorderStyle::None || style.outline.automatic)
+            reach = std::max(reach, style.outline.width + std::fabs(style.outline.offset) + 2);
+        for (css::Shadows const* shadows : { style.box_shadow.get(), style.text_shadow.get() }) {
+            if (shadows == nullptr)
+                continue;
+            for (css::Shadow const& shadow : *shadows)
+                reach = std::max(reach, std::fabs(shadow.x) + std::fabs(shadow.y) + 2 * shadow.blur + std::fabs(shadow.spread) + 2);
+        }
+        for (css::FilterList const* filters : { style.filter.get(), style.backdrop_filter.get() }) {
+            if (filters == nullptr)
+                continue;
+            Reach const r = reach_of(*filters);
+            reach = std::max(reach, static_cast<float>(std::max({ r.left, r.top, r.right, r.bottom })) + 2);
+        }
+        return reach;
+    }
+    // The bands a page rectangle (grown by `reach`, drawn through `through`) touches.
+    void put(std::uint64_t hash, float left, float top, float right, float bottom, float reach, css::PlaneTransform const* through, bool apart)
+    {
+        if (apart) {
+            out.apart = mix(out.apart, hash);
+            return;
+        }
+        double l = static_cast<double>(left - reach);
+        double t = static_cast<double>(top - reach);
+        double r = static_cast<double>(right + reach);
+        double b = static_cast<double>(bottom + reach);
+        if (through != nullptr) {
+            double ml = 0, mt = 0, mr = 0, mb = 0;
+            if (!through->map_rect(l, t, r - l, b - t, ml, mt, mr, mb)) {
+                // Nowhere to say: every band.
+                for (std::uint64_t& band : out.bands)
+                    band = mix(band, hash);
+                return;
+            }
+            l = ml, t = mt, r = mr, b = mb;
+        }
+        if (!(b > t) || !std::isfinite(t) || !std::isfinite(b))
+            return;
+        double const rows = static_cast<double>(band_rows);
+        long long const from = std::max<long long>(0, static_cast<long long>(std::floor(t / rows)) - first_band);
+        long long const to = std::min<long long>(static_cast<long long>(out.bands.size()) - 1,
+            static_cast<long long>(std::floor((b - 1e-3) / rows)) - first_band);
+        for (long long index = from; index <= to; ++index)
+            out.bands[static_cast<std::size_t>(index)] = mix(out.bands[static_cast<std::size_t>(index)], hash);
+    }
+    // put() for a box whose paint in a band reads only the part of it
+    // there and its edges near it: each band takes the box's rows within
+    // its own (grown by the reach), so a box growing far below a band
+    // leaves the band as it was.
+    void put_clipped(std::uint64_t hash, float left, float top, float right, float bottom, float reach, bool apart)
+    {
+        if (apart) {
+            out.apart = mix(mix(out.apart, hash), bits(top) << 32 | bits(bottom));
+            return;
+        }
+        float const rows = static_cast<float>(band_rows);
+        float const t = top - reach;
+        float const b = bottom + reach;
+        if (!(b > t) || !std::isfinite(t) || !std::isfinite(b))
+            return;
+        long long const from = std::max<long long>(0, static_cast<long long>(std::floor(t / rows)) - first_band);
+        long long const to = std::min<long long>(static_cast<long long>(out.bands.size()) - 1,
+            static_cast<long long>(std::floor((b - 1e-3f) / rows)) - first_band);
+        for (long long index = from; index <= to; ++index) {
+            float const band_top = static_cast<float>(index + first_band) * rows - reach;
+            float const band_bottom = static_cast<float>(index + first_band + 1) * rows + reach;
+            std::uint64_t const seen = bits(std::max(top, band_top)) << 32 | bits(std::min(bottom, band_bottom));
+            out.bands[static_cast<std::size_t>(index)] = mix(out.bands[static_cast<std::size_t>(index)], mix(hash, seen ^ bits(left) << 7 ^ bits(right) << 21));
+        }
+    }
+    // Whether a box paints from its whole size (a picture placed or sized
+    // by it, a radius of a share of it, what it scrolls, what is cut or
+    // masked to it) and not from its part in a band alone.
+    static bool paints_from_whole(Fragment const& box, css::PlaneTransform const* through)
+    {
+        if (through != nullptr || box.transform || box.image || box.control || box.media_controls || box.slice || !box.column_rules.empty()
+            || box.elision || layout::is_scroll_container(box))
+            return true;
+        css::ComputedStyle const* const style = box.style;
+        if (style == nullptr)
+            return false;
+        if ((style->background_images && !style->background_images->empty()) || style->clip_path || style->masked() || style->filter
+            || style->backdrop_filter)
+            return true;
+        for (css::CornerRadius const* corner : { &style->border_top_left_radius, &style->border_top_right_radius,
+                 &style->border_bottom_right_radius, &style->border_bottom_left_radius }) {
+            if (corner->x.percent != 0 || corner->y.percent != 0)
+                return true;
+        }
+        return false;
+    }
+    void walk(Fragment const& box, css::PlaneTransform const* through, float inherited_reach, bool apart)
+    {
+        apart = apart || box.fixed || sticky_apart.contains(&box);
+        std::optional<css::PlaneTransform> own;
+        if (box.transform) {
+            css::PlaneTransform const mine = box.transform->about(static_cast<double>(box.x), static_cast<double>(box.y));
+            own = through ? *through * mine : mine;
+            through = &*own;
+        }
+        float reach = inherited_reach;
+        if (box.style != nullptr)
+            reach += own_reach(*box.style);
+        std::uint64_t h = mix(pointer(box.element), stamp(box.element));
+        h = mix(h, pointer(box.style));
+        bool const whole = paints_from_whole(box, through);
+        // What is painted apart, by where it is in the view.
+        float const shown_y = apart ? box.y - scroll_y : box.y;
+        h = mix(h, bits(box.x) << 32 | (whole || apart ? bits(shown_y) : 0));
+        h = mix(h, bits(box.width) << 32 | (whole ? bits(box.height) : 0));
+        h = mix(h, (box.transform ? 1u : 0u) | (box.back_hidden ? 2u : 0u) | (box.positioned ? 4u : 0u) | (box.stacking_context ? 8u : 0u));
+        h = mix(h, static_cast<std::uint64_t>(static_cast<std::int64_t>(box.z_index)));
+        h = mix(h, bits(box.scroll_range_x) << 32 | bits(box.scroll_range_y));
+        if (box.background)
+            h = mix(h, static_cast<std::uint64_t>(box.background->r) << 24 | static_cast<std::uint64_t>(box.background->g) << 16
+                    | static_cast<std::uint64_t>(box.background->b) << 8 | box.background->a);
+        if (box.slice)
+            h = mix(h, bits(box.slice->before) << 32 | bits(box.slice->whole_height) | (box.slice->bare ? 1ull << 63 : 0));
+        for (Fragment::ColumnRule const& rule : box.column_rules)
+            h = mix(h, bits(rule.x) ^ bits(rule.top) << 20 ^ bits(rule.bottom) << 40);
+        if (box.elision)
+            h = mix(h, bits(box.elision->left) << 32 | bits(box.elision->right));
+        if (box.image) {
+            Fragment::ImageBox const& image = *box.image;
+            h = mix(h, pointer(image.bitmap.get()));
+            h = mix(h, bits(image.x) << 32 | bits(apart ? image.y - scroll_y : image.y));
+            h = mix(h, bits(image.width) << 32 | bits(image.height));
+            if (image.drawn)
+                h = mix(h, bits(image.drawn->x) ^ bits(image.drawn->y) << 16 ^ bits(image.drawn->width) << 32 ^ bits(image.drawn->height) << 48);
+            h = mix(h, image.video ? 1 : 0);
+        }
+        if (box.media_controls) {
+            h = mix(h, pointer(box.media_controls->view.get()));
+            h = mix(h, bits(box.media_controls->x) << 32 | bits(box.media_controls->y));
+            h = mix(h, bits(box.media_controls->width) << 32 | bits(box.media_controls->height));
+        }
+        if (box.control) {
+            Fragment::ControlBox const& control = *box.control;
+            h = mix(h, static_cast<std::uint64_t>(control.kind) | (control.checked ? 1u << 8 : 0) | (control.focused ? 1u << 9 : 0)
+                    | (control.disabled ? 1u << 10 : 0) | (control.contents ? 1u << 11 : 0) | (control.themed ? 1u << 12 : 0)
+                    | (control.focused && carets_shown ? 1u << 13 : 0));
+            h = mix(h, bits(control.x) << 32 | bits(apart ? control.y - scroll_y : control.y));
+            h = mix(h, bits(control.width) << 32 | bits(control.height));
+            h = mix(h, control.caret_x ? bits(*control.caret_x) | 1ull << 40 : 0);
+            h = mix(h, control.focus_x ? bits(*control.focus_x) | 1ull << 40 : 0);
+            if (control.preedit_span)
+                h = mix(h, bits(control.preedit_span->first) << 32 | bits(control.preedit_span->second));
+            for (auto const* spans : { &control.selected, &control.misspelled }) {
+                h = mix(h, spans->size());
+                for (Fragment::ControlBox::Span const& span : *spans)
+                    h = mix(h, bits(span.x0) ^ bits(span.x1) << 16 ^ bits(span.top) << 32 ^ bits(span.bottom) << 48);
+            }
+            h = mix(h, bits(control.caret_top) << 32 | bits(control.caret_bottom));
+            h = mix(h, bits(control.pad_top) << 32 | bits(control.pad_bottom));
+            h = mix(h, bits(control.button_width) << 32 | control.line_count << 16 | control.rows_shown);
+            for (Fragment::ControlBox::TextLine const& line : control.lines) {
+                h = mix(h, line.from << 32 | line.to);
+                h = mix(h, bits(line.top) << 32 | bits(line.bottom));
+                for (float const stop : line.stops)
+                    h = mix(h, bits(stop));
+            }
+        }
+        for (Fragment::LineBox const& line : box.lines)
+            h = mix(h, bits(line.baseline) ^ bits(line.top) << 16 ^ bits(line.bottom) << 32 ^ bits(line.left_inset) << 48 ^ bits(line.right_inset));
+        float left = box.x;
+        float top = box.y;
+        float right = box.x + box.width;
+        float bottom = box.y + box.height;
+        if (box.image) {
+            left = std::min(left, box.image->x);
+            top = std::min(top, box.image->y);
+            right = std::max(right, box.image->x + box.image->width);
+            bottom = std::max(bottom, box.image->y + box.image->height);
+        }
+        if (apart)
+            out.apart = mix(out.apart, h);
+        else if (whole)
+            put(h, left, top, right, bottom, reach + 2, through, apart);
+        else
+            put_clipped(h, left, top, right, bottom, reach + 2, apart);
+        for (layout::TextRun const& run : box.runs) {
+            float const size = run.style ? run.style->font_size : 16.0f;
+            std::uint64_t r = mix(pointer(run.element), stamp(run.element));
+            r = mix(r, pointer(run.style));
+            r = mix(r, pointer(run.fonts));
+            r = mix(r, bits(run.x) << 32 | bits(apart ? run.baseline_y - scroll_y : run.baseline_y));
+            r = mix(r, bits(run.width) << 32 | bits(run.root_shift));
+            r = mix(r, pointer(run.shaped.get()));
+            r = mix(r, static_cast<std::uint64_t>(run.mode) | (run.swapped ? 1u << 8 : 0) | (run.placeholder ? 1u << 9 : 0) | static_cast<std::uint64_t>(run.line) << 16);
+            for (char32_t const c : run.text)
+                r = mix(r, c);
+            float const run_reach = reach + (run.style ? own_reach(*run.style) : 0) + size;
+            // Sideways runs reach along the other axis: the box around them is the bound.
+            if (run.mode != css::WritingMode::HorizontalTb)
+                put(r, box.x, box.y, box.x + box.width, box.y + box.height, run_reach, through, apart);
+            else
+                put(r, run.x, run.baseline_y - size, run.x + run.width, run.baseline_y + size * 0.5f, run_reach, through, apart);
+        }
+        // What a filter blurs spreads its descendants' ink as far.
+        float inner = inherited_reach;
+        if (box.style != nullptr && box.style->filter) {
+            Reach const r = reach_of(*box.style->filter);
+            inner += static_cast<float>(std::max({ r.left, r.top, r.right, r.bottom }));
+        }
+        for (auto const* list : { &box.children, &box.skipped }) {
+            for (Fragment const& child : *list)
+                walk(child, through, inner, apart);
+        }
+    }
+};
+
+}
+
+BandSignatures band_signatures(layout::LayoutResult const& page, int band_rows, int first_band, int band_count,
+    std::unordered_map<dom::Element const*, std::uint64_t> const& stamps, std::unordered_set<Fragment const*> const& sticky_apart,
+    bool carets_shown, float scroll_y)
+{
+    Signer signer { band_rows, first_band, stamps, sticky_apart, carets_shown, scroll_y, {} };
+    signer.out.bands.assign(static_cast<std::size_t>(std::max(0, band_count)), 0x51AB5u);
+    std::optional<css::PlaneTransform> around;
+    if (page.root.transform)
+        around = page.root.transform->about(static_cast<double>(page.root.x), static_cast<double>(page.root.y));
+    // The page's own: what every band shows behind the boxes.
+    std::uint64_t const canvas = Signer::mix(page.canvas_background.r | page.canvas_background.g << 8 | page.canvas_background.b << 16
+            | static_cast<std::uint64_t>(page.canvas_background.a) << 24,
+        Signer::bits(page.device_scale) | (page.vertical ? 1ull << 40 : 0));
+    for (std::uint64_t& band : signer.out.bands)
+        band = Signer::mix(band, canvas);
+    signer.out.apart = Signer::mix(signer.out.apart, canvas);
+    signer.walk(page.root, nullptr, 0, false);
+    (void)around;
+    return std::move(signer.out);
 }
 
 FixedApart fixed_apart(layout::LayoutResult const& page)
@@ -4133,6 +4510,9 @@ FixedApart fixed_apart(layout::LayoutResult const& page)
     put_in_tree_order(positioned);
     std::stable_sort(positioned.begin(), positioned.end(),
         [](Layer const& a, Layer const& b) { return a.box->z_index < b.box->z_index; });
+    std::unordered_set<Fragment const*> sticky;
+    for (Fragment const* box : sticky_apart_boxes(page))
+        sticky.insert(box);
     // A box that paints over a fixed one is tangled with it only where the
     // two can meet: the page moves up and down under the fixed boxes, so
     // what shares no column with one never comes under it.
@@ -4159,7 +4539,7 @@ FixedApart fixed_apart(layout::LayoutResult const& page)
         }
         if (column.second <= column.first)
             continue;
-        if (layer.box->fixed) {
+        if (layer.box->fixed || sticky.contains(layer.box)) {
             columns.push_back(column);
             continue;
         }
