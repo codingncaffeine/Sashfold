@@ -1887,7 +1887,10 @@ struct Layouter {
             return;
         box.positioned = true;
         box.z_index = style.z_index.value_or(0);
-        box.stacking_context = box.stacking_context || style.z_index.has_value() || style.effects_stack();
+        // A fixed or sticky box is one always (css-position-3 §6.1), as
+        // every engine makes it.
+        box.stacking_context = box.stacking_context || style.z_index.has_value() || style.effects_stack()
+            || style.position == css::Position::Fixed || style.position == css::Position::Sticky;
         if (style.position == css::Position::Relative)
             shift_fragment(box, relative_dx(style, containing_width, cb_rtl), relative_dy(style, containing_height));
     }
@@ -2282,7 +2285,7 @@ struct Layouter {
             fragment.out_of_flow = true;
             fragment.fixed = viewport && s.position == css::Position::Fixed;
             fragment.z_index = s.z_index.value_or(0);
-            fragment.stacking_context = s.z_index.has_value() || s.effects_stack();
+            fragment.stacking_context = s.z_index.has_value() || s.effects_stack() || s.position == css::Position::Fixed;
             if (in_top_layer(*box.element)) {
                 // Over everything the page stacks, z-index or not.
                 fragment.z_index = std::numeric_limits<int>::max();
