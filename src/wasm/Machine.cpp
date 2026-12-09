@@ -915,7 +915,8 @@ bool Machine::unwind(std::size_t entry_depth, std::uint32_t const*& pc, std::uin
     return false;
 }
 
-// The struct and array instructions (§4.4.7), the interpreter's and
+// The reference, i31, struct and array instructions (§4.4.6, §4.4.7) that
+// do not branch, the interpreter's and
 // compiled code's (jit::detail::aggregate_step): on the operand stack at
 // `sp`, immediates at `pc`. Before anything is allocated the frame says
 // where it stands (`frame_pc`, for its stack map) and where its operands
@@ -932,6 +933,64 @@ bool Machine::execute_aggregate(Op op, std::uint32_t const*& pc, std::uint64_t*&
         return false;
     };
     switch (op) {
+    case Op::RefNull:
+        *sp++ = 0;
+        break;
+    case Op::RefIsNull:
+        sp[-1] = sp[-1] == 0 ? 1u : 0u;
+        break;
+    case Op::RefFunc:
+        *sp++ = ref_of(inst->functions[pc[0]]);
+        pc += 1;
+        break;
+    case Op::RefEq: {
+        Ref const b = sp[-1];
+        Ref const a = sp[-2];
+        --sp;
+        sp[-1] = a == b ? 1u : 0u;
+        break;
+    }
+    case Op::RefAsNonNull:
+        if (sp[-1] == 0)
+            return fail(Trap::NullReference);
+        break;
+    case Op::RefTest: {
+        bool const null_ok = pc[0] != 0;
+        Ref const r = sp[-1];
+        sp[-1] = (r == 0 ? null_ok : ref_matches(r, pc[1] != 0, pc[2])) ? 1u : 0u;
+        pc += 3;
+        break;
+    }
+    case Op::RefCast: {
+        bool const null_ok = pc[0] != 0;
+        Ref const r = sp[-1];
+        if (!(r == 0 ? null_ok : ref_matches(r, pc[1] != 0, pc[2])))
+            return fail(Trap::CastFailure);
+        pc += 3;
+        break;
+    }
+    case Op::AnyConvertExtern:
+    case Op::ExternConvertAny:
+        break; // one representation for both hierarchies
+    case Op::RefI31:
+        sp[-1] = i31_ref(u32(sp[-1]));
+        break;
+    case Op::I31GetS: {
+        Ref const r = sp[-1];
+        if (r == 0)
+            return fail(Trap::NullI31);
+        std::uint32_t const v = static_cast<std::uint32_t>(r >> 1) & 0x7FFFFFFFu;
+        sp[-1] = of_i32(static_cast<std::int32_t>(v << 1) >> 1);
+        break;
+    }
+    case Op::I31GetU: {
+        Ref const r = sp[-1];
+        if (r == 0)
+            return fail(Trap::NullI31);
+        sp[-1] = static_cast<std::uint32_t>(r >> 1) & 0x7FFFFFFFu;
+        break;
+    }
+
     case Op::StructNew:
     case Op::StructNewDefault: {
         std::uint32_t const type_id = pc[0];
@@ -2226,27 +2285,6 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
         }
 
         // --- References ---
-        case Op::RefNull:
-            *sp++ = 0;
-            break;
-        case Op::RefIsNull:
-            sp[-1] = sp[-1] == 0 ? 1u : 0u;
-            break;
-        case Op::RefFunc:
-            *sp++ = ref_of(inst->functions[pc[0]]);
-            pc += 1;
-            break;
-        case Op::RefEq: {
-            Ref const b = sp[-1];
-            Ref const a = sp[-2];
-            --sp;
-            sp[-1] = a == b ? 1u : 0u;
-            break;
-        }
-        case Op::RefAsNonNull:
-            if (sp[-1] == 0)
-                TRAP(Trap::NullReference);
-            break;
         case Op::BrOnNullOp:
             if (sp[-1] == 0) {
                 --sp;
@@ -2273,21 +2311,6 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
                 pc += 3;
             }
             break;
-        case Op::RefTest: {
-            bool const null_ok = pc[0] != 0;
-            Ref const r = sp[-1];
-            sp[-1] = (r == 0 ? null_ok : ref_matches(r, pc[1] != 0, pc[2])) ? 1u : 0u;
-            pc += 3;
-            break;
-        }
-        case Op::RefCast: {
-            bool const null_ok = pc[0] != 0;
-            Ref const r = sp[-1];
-            if (!(r == 0 ? null_ok : ref_matches(r, pc[1] != 0, pc[2])))
-                TRAP(Trap::CastFailure);
-            pc += 3;
-            break;
-        }
         case Op::BrOnCastOp: {
             // target dst keep fail null is_index heap
             Ref const r = sp[-1];
@@ -2305,29 +2328,19 @@ Machine::Outcome Machine::run(std::size_t entry_depth)
             }
             break;
         }
+        // --- References, i31, structs and arrays: execute_aggregate, which compiled code calls too ---
+        case Op::RefNull:
+        case Op::RefIsNull:
+        case Op::RefFunc:
+        case Op::RefEq:
+        case Op::RefAsNonNull:
+        case Op::RefTest:
+        case Op::RefCast:
         case Op::AnyConvertExtern:
         case Op::ExternConvertAny:
-            break; // one representation for both hierarchies
         case Op::RefI31:
-            sp[-1] = i31_ref(u32(sp[-1]));
-            break;
-        case Op::I31GetS: {
-            Ref const r = sp[-1];
-            if (r == 0)
-                TRAP(Trap::NullI31);
-            std::uint32_t const v = static_cast<std::uint32_t>(r >> 1) & 0x7FFFFFFFu;
-            sp[-1] = of_i32(static_cast<std::int32_t>(v << 1) >> 1);
-            break;
-        }
-        case Op::I31GetU: {
-            Ref const r = sp[-1];
-            if (r == 0)
-                TRAP(Trap::NullI31);
-            sp[-1] = static_cast<std::uint32_t>(r >> 1) & 0x7FFFFFFFu;
-            break;
-        }
-
-        // --- Structs and arrays: execute_aggregate, which compiled code calls too ---
+        case Op::I31GetS:
+        case Op::I31GetU:
         case Op::StructNew:
         case Op::StructNewDefault:
         case Op::StructGet:

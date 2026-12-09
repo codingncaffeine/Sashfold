@@ -93,10 +93,13 @@ inline std::uint64_t vector_step(std::uint32_t op, std::uint32_t const* immediat
     return execute_simd(static_cast<Op>(op), pc, sp, instance, trap) ? 1 : 0;
 }
 
-// Whether `op` is a struct or array instruction (Machine::execute_aggregate).
+// Whether `op` is one of Machine::execute_aggregate's: a reference, i31,
+// struct or array instruction that does not branch.
 inline bool is_aggregate(Op op)
 {
     switch (op) {
+    case Op::RefNull: case Op::RefIsNull: case Op::RefFunc: case Op::RefEq: case Op::RefAsNonNull: case Op::RefTest: case Op::RefCast:
+    case Op::AnyConvertExtern: case Op::ExternConvertAny: case Op::RefI31: case Op::I31GetS: case Op::I31GetU:
     case Op::StructNew: case Op::StructNewDefault: case Op::StructGet: case Op::StructGetS: case Op::StructGetU: case Op::StructSet:
     case Op::ArrayNew: case Op::ArrayNewDefault: case Op::ArrayNewFixed: case Op::ArrayNewData: case Op::ArrayNewElem:
     case Op::ArrayGet: case Op::ArrayGetS: case Op::ArrayGetU: case Op::ArraySet: case Op::ArrayLen: case Op::ArrayFill:
