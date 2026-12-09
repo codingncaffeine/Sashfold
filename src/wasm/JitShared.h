@@ -7,12 +7,17 @@
 #include "platform/ExecutableMemory.h"
 #include "wasm/Code.h"
 #include "wasm/Jit.h"
+#include "wasm/Machine.h"
 #include "wasm/Runtime.h"
 #include "wasm/Types.h"
 
 #include <cstdint>
 #include <memory>
 #include <vector>
+
+namespace sashfold::wasm {
+bool execute_simd(Op op, std::uint32_t const*& pc, std::uint64_t*& sp, Instance* instance, Trap& trap); // Simd.cpp
+}
 
 namespace sashfold::wasm::jit::detail {
 
@@ -68,6 +73,39 @@ inline void const* indirect_target(Instance* instance, std::uint32_t table, std:
     return code != nullptr ? code->native_call : nullptr;
 }
 
+
+// Whether `op` is a vector instruction (the 0xFD prefix): one range of the
+// enumeration, as the specification's index lists them.
+inline bool is_vector(Op op)
+{
+    return op >= Op::V128Load && op <= Op::I32X4RelaxedDotI8X16I7X16AddS;
+}
+
+// A vector instruction from compiled code: the interpreter's own steps over
+// 16-byte values (Simd.cpp), on the frame's slots from `sp` (the
+// instruction's height) and its immediates. 0 when it traps; a trapping
+// one has changed no slot, so the interpreter takes the instruction again
+// and raises the trap itself.
+inline std::uint64_t vector_step(std::uint32_t op, std::uint32_t const* immediates, std::uint64_t* sp, Instance* instance)
+{
+    std::uint32_t const* pc = immediates;
+    Trap trap {};
+    return execute_simd(static_cast<Op>(op), pc, sp, instance, trap) ? 1 : 0;
+}
+
+// Where the instruction after the one at `pc` begins, and the height there;
+// false where the validator could not say (the compiler then leaves it).
+inline bool instruction_after(Code const& code, std::uint32_t pc, std::uint32_t& next, std::uint32_t& height)
+{
+    std::uint32_t after = pc + 1;
+    while (after < code.starts.size() && !code.starts[after])
+        ++after;
+    if (after >= code.heights.size() || code.heights[after] == Code::unknown_height)
+        return false;
+    next = after;
+    height = code.heights[after];
+    return true;
+}
 
 } // namespace sashfold::wasm::jit::detail
 

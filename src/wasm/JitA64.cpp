@@ -41,6 +41,9 @@ namespace {
 
 using detail::EntryPoint;
 using detail::indirect_target;
+using detail::instruction_after;
+using detail::is_vector;
+using detail::vector_step;
 using detail::NativeCode;
 using js::jit::ACond;
 using js::jit::ALabel;
@@ -422,6 +425,18 @@ private:
     // Encodings beyond the assembler's.
     void alu(std::uint32_t base, bool wide, X d, X n, X m) { emit(base | wide_bit(wide) | r(m) << 16 | r(n) << 5 | r(d)); }
     void add_lsl(X d, X n, X m, std::uint32_t shift) { emit(0x8B000000u | r(m) << 16 | shift << 10 | r(n) << 5 | r(d)); }
+    // q<t> to or from [FP + 8 * slot], and [MEM + T0] (LDR/STR Q, register offset).
+    void vld(std::uint32_t q, std::uint32_t s)
+    {
+        a.mov_imm64(T1, static_cast<std::uint64_t>(s) * 8);
+        emit(0x3CE06800u | r(T1) << 16 | r(FP) << 5 | q);
+    }
+    void vst(std::uint32_t s, std::uint32_t q)
+    {
+        a.mov_imm64(T1, static_cast<std::uint64_t>(s) * 8);
+        emit(0x3CA06800u | r(T1) << 16 | r(FP) << 5 | q);
+    }
+    bool vector_inline(Op op, std::uint32_t const* imm, std::uint32_t pc, std::uint32_t& h, std::uint32_t& next);
     void mul(bool wide, X d, X n, X m) { emit(0x1B007C00u | wide_bit(wide) | r(m) << 16 | r(n) << 5 | r(d)); }
     void msub(bool wide, X d, X n, X m, X ra) { emit(0x1B008000u | wide_bit(wide) | r(m) << 16 | r(ra) << 10 | r(n) << 5 | r(d)); }
     void cmp(bool wide, X n, X m) { emit(0x6B00001Fu | wide_bit(wide) | r(m) << 16 | r(n) << 5); }
@@ -1014,6 +1029,128 @@ bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& ne
     return generic(pc, h, next, ends);
 }
 
+// A vector instruction in NEON on its slots (a v128 takes two); false for
+// one left to vector_step.
+bool Compiler::vector_inline(Op op, std::uint32_t const* imm, std::uint32_t pc, std::uint32_t& h, std::uint32_t& next)
+{
+    // v0 = v0 <op> v1, for an encoding with Rd = Rn = 0, Rm = 1.
+    auto binary = [&](std::uint32_t word, bool swap = false) {
+        vld(0, swap ? h - 2 : h - 4);
+        vld(1, swap ? h - 4 : h - 2);
+        emit(word | 1u << 16);
+        vst(h - 4, 0);
+        h -= 2;
+        next = pc + 1;
+        return true;
+    };
+    // T0 = the i32 address at `at` + offset, checked against LEN.
+    auto address = [&](std::uint32_t at) {
+        std::uint64_t const offset = imm[1] | (std::uint64_t { imm[2] } << 32);
+        ld(A, at);
+        if (offset == 0) {
+            a.mov(T0, A);
+        } else {
+            a.mov_imm64(T0, offset);
+            a.add(T0, A, T0);
+        }
+        a.add(T1, T0, 16);
+        a.cmp(T1, LEN);
+        slow(ACond::hi, pc, h);
+    };
+    bool const memory0 = !m_module.memories.empty() && !m_module.memories[0].limits.is64;
+    switch (op) {
+    case Op::V128Load:
+        if (imm[0] != 0 || !memory0)
+            return false;
+        address(h - 1);
+        emit(0x3CE06800u | r(T0) << 16 | r(MEM) << 5 | 0);
+        vst(h - 1, 0);
+        h += 1;
+        next = pc + 4;
+        return true;
+    case Op::V128Store:
+        if (imm[0] != 0 || !memory0)
+            return false;
+        address(h - 3);
+        vld(0, h - 2);
+        emit(0x3CA06800u | r(T0) << 16 | r(MEM) << 5 | 0);
+        h -= 3;
+        next = pc + 4;
+        return true;
+    case Op::V128Const:
+        a.mov_imm64(A, imm[0] | (std::uint64_t { imm[1] } << 32));
+        st(h, A);
+        a.mov_imm64(A, imm[2] | (std::uint64_t { imm[3] } << 32));
+        st(h + 1, A);
+        h += 2;
+        next = pc + 5;
+        return true;
+    case Op::F32X4Add: return binary(0x4E20D400u);
+    case Op::F32X4Sub: return binary(0x4EA0D400u);
+    case Op::F32X4Mul: return binary(0x6E20DC00u);
+    case Op::F32X4Div: return binary(0x6E20FC00u);
+    case Op::F64X2Add: return binary(0x4E60D400u);
+    case Op::F64X2Sub: return binary(0x4EE0D400u);
+    case Op::F64X2Mul: return binary(0x6E60DC00u);
+    case Op::F64X2Div: return binary(0x6E60FC00u);
+    case Op::I8X16Add: return binary(0x4E208400u);
+    case Op::I16X8Add: return binary(0x4E208400u | 1u << 22);
+    case Op::I32X4Add: return binary(0x4E208400u | 2u << 22);
+    case Op::I64X2Add: return binary(0x4E208400u | 3u << 22);
+    case Op::I8X16Sub: return binary(0x6E208400u);
+    case Op::I16X8Sub: return binary(0x6E208400u | 1u << 22);
+    case Op::I32X4Sub: return binary(0x6E208400u | 2u << 22);
+    case Op::I64X2Sub: return binary(0x6E208400u | 3u << 22);
+    case Op::I16X8Mul: return binary(0x4E209C00u | 1u << 22);
+    case Op::I32X4Mul: return binary(0x4E209C00u | 2u << 22);
+    case Op::V128And: return binary(0x4E201C00u);
+    case Op::V128Or: return binary(0x4EA01C00u);
+    case Op::V128Xor: return binary(0x6E201C00u);
+    case Op::V128Andnot: return binary(0x4E601C00u); // BIC: n & ~m
+    case Op::I32X4ExtractLane:
+    case Op::F32X4ExtractLane:
+        if (imm[0] > 3)
+            return false;
+        ld(A, h - 2 + imm[0] / 2);
+        if (imm[0] % 2 != 0)
+            emit(0xD360FC00u | r(A) << 5 | r(A)); // lsr x, x, #32
+        else
+            emit(0x2A0003E0u | r(A) << 16 | r(A)); // mov w, w: the upper half zero
+        st(h - 2, A);
+        h -= 1;
+        next = pc + 2;
+        return true;
+    case Op::I64X2ExtractLane:
+    case Op::F64X2ExtractLane:
+        if (imm[0] > 1)
+            return false;
+        ld(A, h - 2 + imm[0]);
+        st(h - 2, A);
+        h -= 1;
+        next = pc + 2;
+        return true;
+    case Op::I32X4Splat:
+    case Op::F32X4Splat:
+        ld(A, h - 1);
+        emit(0x2A0003E0u | r(A) << 16 | r(A));                 // mov w, w
+        emit(0xAA008000u | r(A) << 16 | r(A) << 5 | r(B));     // orr b, a, a, lsl #32
+        st(h - 1, B);
+        st(h, B);
+        h += 1;
+        next = pc + 1;
+        return true;
+    case Op::I64X2Splat:
+    case Op::F64X2Splat:
+        ld(A, h - 1);
+        st(h, A);
+        h += 1;
+        next = pc + 1;
+        return true;
+    default:
+        return false;
+    }
+}
+
 // An instruction on values in their slots.
 bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends)
 {
@@ -1021,6 +1158,29 @@ bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, 
     std::uint32_t const* imm = m_code.words.data() + pc + 1;
     ends = false;
     next = pc + 1;
+    // The vector instructions loops spend their time in, in NEON on the
+    // slots; the rest through the interpreter's own steps (vector_step).
+    if (is_vector(op) && vector_inline(op, imm, pc, h, next))
+        return true;
+    if (is_vector(op)) {
+        std::uint32_t after = 0;
+        std::uint32_t out = 0;
+        if (!instruction_after(m_code, pc, after, out))
+            return false;
+        a.mov_imm32(X::x0, static_cast<std::uint32_t>(op));
+        a.mov_imm64(X::x1, reinterpret_cast<std::uint64_t>(imm));
+        a.mov_imm64(X::x2, static_cast<std::uint64_t>(h) * 8);
+        add_lsl(X::x2, FP, X::x2, 0);
+        a.ldr(X::x3, EXIT, 72);
+        a.str_pre(X::x30, X::sp, -16);
+        a.mov_imm64(A, reinterpret_cast<std::uint64_t>(&vector_step));
+        a.blr(A);
+        a.ldr_post(X::x30, X::sp, 16);
+        a.cbz(X::x0, slow_label(pc, h));
+        h = out;
+        next = after;
+        return true;
+    }
     auto bin = [&](std::uint32_t base, bool wide) {
         ld(A, h - 2);
         ld(B, h - 1);
@@ -1193,6 +1353,18 @@ bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, 
         csel(true, A, A, B, ACond::ne);
         st(h - 3, A);
         h -= 2;
+        return true;
+    case Op::Select2:
+        // Two v128s and a condition: the second where it is zero.
+        ld(C, h - 1);
+        cmp_zero(false, C);
+        for (std::uint32_t half = 0; half < 2; ++half) {
+            ld(A, h - 5 + half);
+            ld(B, h - 3 + half);
+            csel(true, A, A, B, ACond::ne);
+            st(h - 5 + half, A);
+        }
+        h -= 3;
         return true;
     case Op::GlobalGet1:
     case Op::GlobalGet2:

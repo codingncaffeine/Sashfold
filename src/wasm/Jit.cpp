@@ -48,11 +48,15 @@ namespace {
 using detail::EntryPoint;
 using detail::NativeCode;
 using detail::indirect_target;
+using detail::instruction_after;
+using detail::is_vector;
+using detail::vector_step;
 
 struct CpuFeatures {
     bool lzcnt = false;
     bool tzcnt = false;
     bool popcnt = false;
+    bool sse41 = false;
 };
 
 CpuFeatures const& cpu()
@@ -61,8 +65,10 @@ CpuFeatures const& cpu()
         CpuFeatures f;
 #    if defined(__GNUC__)
         unsigned a = 0, b = 0, c = 0, d = 0;
-        if (__get_cpuid(1, &a, &b, &c, &d))
+        if (__get_cpuid(1, &a, &b, &c, &d)) {
             f.popcnt = (c & bit_POPCNT) != 0;
+            f.sse41 = (c & bit_SSE4_1) != 0;
+        }
         if (__get_cpuid(0x80000001, &a, &b, &c, &d))
             f.lzcnt = (c & bit_LZCNT) != 0;
         if (__get_cpuid_count(7, 0, &a, &b, &c, &d))
@@ -596,6 +602,7 @@ private:
         }
     }
     bool instruction(std::uint32_t pc, std::uint32_t& height, std::uint32_t& next, bool& ends);
+    bool vector_inline(Op op, std::uint32_t const* imm, std::uint32_t pc, std::uint32_t& h, std::uint32_t& next);
     // The validator and this pass disagree on a height: decline the
     // function (SASHFOLD_WASM_JIT_STRICT=1, as the tests run: abort).
     std::shared_ptr<Native> disagree(std::uint32_t pc, std::uint32_t expected, std::uint32_t got)
@@ -1181,12 +1188,170 @@ bool Compiler::instruction(std::uint32_t pc, std::uint32_t& h, std::uint32_t& ne
     return generic(pc, h, next, ends);
 }
 
+// A vector instruction in SSE, its operands and result 16 bytes at their
+// slots (a v128 takes two); false for one left to vector_step.
+bool Compiler::vector_inline(Op op, std::uint32_t const* imm, std::uint32_t pc, std::uint32_t& h, std::uint32_t& next)
+{
+    auto vload = [&](int x, std::uint32_t s) { e.op_mem(false, { 0xF3 }, { 0x0F, 0x6F }, x, RBX, -1, Emitter::slot(s)); };   // movdqu
+    auto vstore = [&](std::uint32_t s, int x) { e.op_mem(false, { 0xF3 }, { 0x0F, 0x7F }, x, RBX, -1, Emitter::slot(s)); }; // movdqu
+    auto binary = [&](std::initializer_list<std::uint8_t> prefix, std::initializer_list<std::uint8_t> opcode) {
+        vload(0, h - 4);
+        vload(1, h - 2);
+        e.op_reg(false, prefix, opcode, 0, 1);
+        vstore(h - 4, 0);
+        h -= 2;
+        next = pc + 1;
+        return true;
+    };
+    // Memory 0, 32-bit: rcx = the address at `at` + offset, checked
+    // against r13; a failed check leaves for the interpreter's trap.
+    auto address = [&](std::uint32_t at, std::uint64_t offset) {
+        e.op_mem(false, {}, { 0x8B }, RCX, RBX, -1, Emitter::slot(at)); // mov ecx, the i32
+        if (offset != 0) {
+            e.mov_imm(RDX, offset);
+            e.alu(true, 0x01, RCX, RDX);
+        }
+        e.op_mem(true, {}, { 0x8D }, RAX, RCX, -1, 16);
+        e.alu(true, 0x39, RAX, R13);
+        slow(A, pc, h);
+    };
+    bool const memory0 = !m_module.memories.empty() && !m_module.memories[0].limits.is64;
+    switch (op) {
+    case Op::V128Load:
+        if (imm[0] != 0 || !memory0)
+            return false;
+        address(h - 1, imm[1] | (std::uint64_t { imm[2] } << 32));
+        e.op_mem(false, { 0xF3 }, { 0x0F, 0x6F }, 0, R12, RCX, 0);
+        vstore(h - 1, 0);
+        h += 1;
+        next = pc + 4;
+        return true;
+    case Op::V128Store:
+        if (imm[0] != 0 || !memory0)
+            return false;
+        address(h - 3, imm[1] | (std::uint64_t { imm[2] } << 32));
+        vload(0, h - 2);
+        e.op_mem(false, { 0xF3 }, { 0x0F, 0x7F }, 0, R12, RCX, 0);
+        h -= 3;
+        next = pc + 4;
+        return true;
+    case Op::V128Const:
+        e.mov_imm(RAX, imm[0] | (std::uint64_t { imm[1] } << 32));
+        e.store(h, RAX);
+        e.mov_imm(RAX, imm[2] | (std::uint64_t { imm[3] } << 32));
+        e.store(h + 1, RAX);
+        h += 2;
+        next = pc + 5;
+        return true;
+    case Op::F32X4Add: return binary({}, { 0x0F, 0x58 });
+    case Op::F32X4Sub: return binary({}, { 0x0F, 0x5C });
+    case Op::F32X4Mul: return binary({}, { 0x0F, 0x59 });
+    case Op::F32X4Div: return binary({}, { 0x0F, 0x5E });
+    case Op::F64X2Add: return binary({ 0x66 }, { 0x0F, 0x58 });
+    case Op::F64X2Sub: return binary({ 0x66 }, { 0x0F, 0x5C });
+    case Op::F64X2Mul: return binary({ 0x66 }, { 0x0F, 0x59 });
+    case Op::F64X2Div: return binary({ 0x66 }, { 0x0F, 0x5E });
+    case Op::I8X16Add: return binary({ 0x66 }, { 0x0F, 0xFC });
+    case Op::I16X8Add: return binary({ 0x66 }, { 0x0F, 0xFD });
+    case Op::I32X4Add: return binary({ 0x66 }, { 0x0F, 0xFE });
+    case Op::I64X2Add: return binary({ 0x66 }, { 0x0F, 0xD4 });
+    case Op::I8X16Sub: return binary({ 0x66 }, { 0x0F, 0xF8 });
+    case Op::I16X8Sub: return binary({ 0x66 }, { 0x0F, 0xF9 });
+    case Op::I32X4Sub: return binary({ 0x66 }, { 0x0F, 0xFA });
+    case Op::I64X2Sub: return binary({ 0x66 }, { 0x0F, 0xFB });
+    case Op::I16X8Mul: return binary({ 0x66 }, { 0x0F, 0xD5 });
+    case Op::I32X4Mul:
+        if (!cpu().sse41)
+            return false;
+        return binary({ 0x66 }, { 0x0F, 0x38, 0x40 });
+    case Op::V128And: return binary({ 0x66 }, { 0x0F, 0xDB });
+    case Op::V128Or: return binary({ 0x66 }, { 0x0F, 0xEB });
+    case Op::V128Xor: return binary({ 0x66 }, { 0x0F, 0xEF });
+    case Op::V128Andnot:
+        // a & ~b: pandn complements its destination, so b goes there.
+        vload(0, h - 2);
+        vload(1, h - 4);
+        e.op_reg(false, { 0x66 }, { 0x0F, 0xDF }, 0, 1);
+        vstore(h - 4, 0);
+        h -= 2;
+        next = pc + 1;
+        return true;
+    case Op::I32X4ExtractLane:
+    case Op::F32X4ExtractLane:
+        if (imm[0] > 3)
+            return false;
+        e.op_mem(false, {}, { 0x8B }, RAX, RBX, -1, Emitter::slot(h - 2) + static_cast<std::int32_t>(imm[0] * 4)); // mov eax: the upper half zero
+        e.store(h - 2, RAX);
+        h -= 1;
+        next = pc + 2;
+        return true;
+    case Op::I64X2ExtractLane:
+    case Op::F64X2ExtractLane:
+        if (imm[0] > 1)
+            return false;
+        e.op_mem(true, {}, { 0x8B }, RAX, RBX, -1, Emitter::slot(h - 2) + static_cast<std::int32_t>(imm[0] * 8));
+        e.store(h - 2, RAX);
+        h -= 1;
+        next = pc + 2;
+        return true;
+    case Op::I32X4Splat:
+    case Op::F32X4Splat:
+        e.op_mem(false, {}, { 0x8B }, RAX, RBX, -1, Emitter::slot(h - 1));
+        for (std::int32_t at = 0; at < 16; at += 4)
+            e.op_mem(false, {}, { 0x89 }, RAX, RBX, -1, Emitter::slot(h - 1) + at); // mov dword
+        h += 1;
+        next = pc + 1;
+        return true;
+    case Op::I64X2Splat:
+    case Op::F64X2Splat:
+        e.load(RAX, h - 1);
+        e.store(h, RAX);
+        h += 1;
+        next = pc + 1;
+        return true;
+    default:
+        return false;
+    }
+}
+
 // An instruction on values in their slots.
 bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, bool& ends)
 {
     Op const op = static_cast<Op>(w(pc));
     std::uint32_t const* imm = m_code.words.data() + pc + 1;
     ends = false;
+    // The vector instructions a loop spends its time in, in SSE on the
+    // slots: loads and stores of memory 0, constants, lane arithmetic,
+    // bitwise operations, lanes read and splatted.
+    if (is_vector(op) && vector_inline(op, imm, pc, h, next))
+        return true;
+    // Any other vector instruction: a call to the interpreter's own steps
+    // on the slots (vector_step), every value already in its slot; a trap
+    // leaves for the interpreter at the instruction.
+    if (is_vector(op)) {
+        std::uint32_t after = 0;
+        std::uint32_t out = 0;
+        if (!instruction_after(m_code, pc, after, out))
+            return false;
+#    if defined(_WIN32)
+        e.mov_imm(RCX, static_cast<std::uint64_t>(op));
+        e.mov_imm(RDX, reinterpret_cast<std::uint64_t>(imm));
+        e.op_mem(true, {}, { 0x8D }, R8, RBX, -1, Emitter::slot(h));
+        e.op_mem(true, {}, { 0x8B }, R9, R14, -1, 72);
+#    else
+        e.mov_imm(RDI, static_cast<std::uint64_t>(op));
+        e.mov_imm(RSI, reinterpret_cast<std::uint64_t>(imm));
+        e.op_mem(true, {}, { 0x8D }, RDX, RBX, -1, Emitter::slot(h));
+        e.op_mem(true, {}, { 0x8B }, RCX, R14, -1, 72);
+#    endif
+        e.mov_imm(RAX, reinterpret_cast<std::uint64_t>(&vector_step));
+        call_c();
+        e.op_reg(false, {}, { 0x85 }, RAX, RAX);
+        slow(E, pc, h);
+        h = out;
+        next = after;
+        return true;
+    }
     auto bin32 = [&](std::uint8_t opcode) {
         e.load(RAX, h - 2);
         e.load(RCX, h - 1);
@@ -1431,6 +1596,20 @@ bool Compiler::generic(std::uint32_t pc, std::uint32_t& h, std::uint32_t& next, 
         e.op_reg(true, {}, { 0x0F, 0x44 }, RAX, RDX); // cmove rax, rdx (c == 0: the second)
         e.store(h - 3, RAX);
         h -= 2;
+        next = pc + 1;
+        return true;
+    }
+    case Op::Select2: {
+        // Two v128s and a condition: the second where it is zero.
+        e.load(RCX, h - 1);
+        e.op_reg(false, {}, { 0x85 }, RCX, RCX);
+        for (std::uint32_t half = 0; half < 2; ++half) {
+            e.load(RAX, h - 5 + half);
+            e.load(RDX, h - 3 + half);
+            e.op_reg(true, {}, { 0x0F, 0x44 }, RAX, RDX); // cmove rax, rdx
+            e.store(h - 5 + half, RAX);
+        }
+        h -= 3;
         next = pc + 1;
         return true;
     }
