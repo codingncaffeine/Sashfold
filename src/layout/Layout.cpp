@@ -1,5 +1,6 @@
 #include "layout/Layout.h"
 #include "layout/Box.h"
+#include "core/Reaper.h"
 #include "layout/Columns.h"
 
 #include "core/Ascii.h"
@@ -13688,16 +13689,29 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             if (!layouter.earlier_boxes)
                 return;
             auto& boxes = layouter.earlier_boxes->boxes;
-            if (boxes.size() > 4 * layouter.boxes_kept.size() + 1024)
-                boxes.clear();
+            // What is let go of — the earlier layout's boxes this one did not
+            // take — is freed off the page's thread.
+            std::vector<KeptBox> replaced;
+            if (boxes.size() > 4 * layouter.boxes_kept.size() + 1024) {
+                release_later(std::move(boxes));
+                boxes = {};
+            }
             // A box with an object, an embed or a frame in it reads what was
             // decided about each (its fallback shown or not, its document's
             // size), which no mark on the tree says has changed: such boxes
             // are kept within a layout, not across.
             for (auto& [key, kept] : layouter.boxes_kept) {
-                if (!layouter.embeds_inside(*key.element))
-                    boxes.insert_or_assign(key, std::move(kept));
+                if (layouter.embeds_inside(*key.element))
+                    continue;
+                auto [at, made] = boxes.try_emplace(key, std::move(kept));
+                if (!made) {
+                    replaced.push_back(std::move(at->second));
+                    at->second = std::move(kept);
+                }
             }
+            release_later(std::move(replaced));
+            release_later(std::move(layouter.boxes_kept));
+            layouter.boxes_kept = {};
             auto& intrinsics = layouter.earlier_boxes->intrinsics;
             if (intrinsics.size() > 4 * layouter.intrinsic_kept.size() + 1024)
                 intrinsics.clear();

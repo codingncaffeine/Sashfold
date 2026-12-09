@@ -138,6 +138,7 @@ add_library(sashfold_core STATIC
   src/core/Bidi.cpp
   src/core/AnimatedImage.cpp
   src/core/Bitmap.cpp
+  src/core/Reaper.cpp
   src/core/LineBreak.cpp
   src/core/WordBreak.cpp
   src/core/Bmp.cpp
