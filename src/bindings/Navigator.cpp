@@ -814,6 +814,13 @@ void install_navigator_objects(Realm::Internals& in, js::Object& navigator)
     install_geolocation(in, navigator);
     install_media_devices(in, navigator);
     install_wake_lock(in, navigator);
+    install_clipboard(in);
+    define_getter(in, navigator, "clipboard", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        return js::Value::object(same_object(internals, "navigator.clipboard", [&] { return interp.heap().allocate<EventTargetObject>(internals.prototype("Clipboard")); }));
+    });
+    install_web_locks(in);
+    define_same_object(in, navigator, "locks", "LockManager");
     install_web_authn(in, navigator);
     install_navigator_operations(in, navigator);
 }

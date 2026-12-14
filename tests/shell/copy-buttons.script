@@ -1,0 +1,29 @@
+# The copy buttons pages have: navigator.clipboard.writeText from a click,
+# the older way through a field made, selected and copied by
+# document.execCommand('copy'), the same over a selection in the page, and a
+# cut out of a field. Without the reader's act, a script that asks is
+# refused and the clipboard stays as it was; what the clipboard holds is
+# never given to a script.
+resize 600 300
+set-clipboard before
+open data:text/html,<title>Start</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px}</style><button id=n>New</button> <button id=o>Old</button> <button id=s>Page</button> <button id=c>Cut</button> <button id=r>Read</button> <button id=h>Markup</button><p id=p>some <b>words</b> here</p><input id=f value="field text"><script>var T=function(t){document.title=t};navigator.clipboard.writeText('unasked').then(function(){T('wrote')},function(e){T(e.name+' '+document.execCommand('copy'))});n.onclick=function(){navigator.clipboard.writeText('new way').then(function(){T('new')},function(e){T(e.name)})};o.onclick=function(){var t=document.createElement('textarea');t.value='old way';document.body.appendChild(t);t.select();var ok=document.execCommand('copy');t.remove();T('old '+ok)};s.onclick=function(){getSelection().selectAllChildren(p);T('page '+document.execCommand('copy'))};c.onclick=function(){f.focus();f.setSelectionRange(0,5);T('cut '+document.execCommand('cut')+' '+f.value)};r.onclick=function(){navigator.clipboard.readText().then(T,function(e){T('read '+e.name)})};h.onclick=function(){navigator.clipboard.write([new ClipboardItem({'text/plain':'plain',"text/html":new Blob(['<i>rich</i>'],{type:'text/html'})})]).then(function(){T('markup')},function(e){T(e.message)})}</script>
+assert-title NotAllowedError false
+assert-clipboard before
+click-text New
+assert-title new
+assert-clipboard new way
+click-text Old
+assert-title old true
+assert-clipboard old way
+click-text Page
+assert-title page true
+assert-clipboard some words here
+click-text Cut
+assert-title cut true text
+assert-clipboard field
+click-text Markup
+assert-title markup
+assert-clipboard plain
+assert-clipboard-html <i>rich</i>
+click-text Read
+assert-title read NotAllowedError

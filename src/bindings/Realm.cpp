@@ -2050,6 +2050,7 @@ constexpr InterfaceGroup interface_groups[] = {
     { "cssom", install_cssom, true },
     { "animations", install_animations, true },
     { "streams", install_streams, false },
+    { "web_apis", install_web_apis, false }, // works with what streams keeps
 };
 constexpr std::size_t group_count = std::size(interface_groups);
 constexpr std::size_t groups_of_a_worker = 15;
@@ -2646,6 +2647,7 @@ void erase_loop_work(Realm::Internals& in)
 void discard_windows(Realm::Internals& in)
 {
     in.discarded = true;
+    release_web_locks(in);
     for (ChildFrame const& listed : in.child_frames)
         discard_windows(listed.realm->internals());
 }
@@ -2681,6 +2683,7 @@ Realm::~Realm()
     // it made go with it.
     in.workers.clear();
     abort_websockets(in);
+    release_web_locks(in);
     end_credential_calls(in);
     std::erase_if(in.agent.blob_urls, [&in](auto const& entry) { return entry.second.document == in.document; });
     in.media_source_urls.clear();
@@ -4923,6 +4926,7 @@ void Realm::trace_roots(js::Tracer& tracer)
     trace_resize_observers(in, tracer);
     trace_performance(in, tracer);
     trace_broadcast_channels(in, tracer);
+    trace_web_locks(in, tracer);
     trace_font_faces(in, tracer);
     trace_animations(in, tracer);
     trace_presenting_media(in, tracer);

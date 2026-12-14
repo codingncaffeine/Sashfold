@@ -592,7 +592,23 @@ enum class NodeKind : std::uint8_t {
     Repeat,
 };
 
+// What an instruction's `b` says beside the opcode: the character before the
+// position is read (a lookbehind), letters match whatever their case, and
+// ^ and $ hold at line ends. The last two, with `.` matching line ends, are
+// the flags as they stand where the term is written, for a modifier group
+// turns them on and off inside it (§22.2.1 RegularExpressionModifiers).
+constexpr std::uint32_t reads_backward = 1;
+constexpr std::uint32_t folds_case = 2;
+constexpr std::uint32_t by_lines = 4;
+
+struct Modes {
+    bool ignore_case = false;
+    bool multiline = false;
+    bool dot_all = false;
+};
+
 struct Node {
+    Modes modes;
     NodeKind kind = NodeKind::Empty;
     char32_t ch = 0; // Char
     std::uint32_t index = 0; // Class: class index; Group, Backref: group number
@@ -650,8 +666,9 @@ class PatternParser {
 public:
     PatternParser(std::u16string_view pattern, RegexFlags flags)
         : m_pattern(pattern)
-        , m_unicode(flags.unicode)
-        , m_ignore_case(flags.ignore_case)
+        , m_unicode(flags.unicode || flags.unicode_sets)
+        , m_sets(flags.unicode_sets)
+        , m_modes { flags.ignore_case, flags.multiline, flags.dot_all }
     {
     }
 
@@ -683,6 +700,7 @@ private:
     }
     std::uint32_t make(Node node)
     {
+        node.modes = m_modes;
         m_nodes.push_back(std::move(node));
         return static_cast<std::uint32_t>(m_nodes.size() - 1);
     }
@@ -703,7 +721,7 @@ private:
     {
         CharClass cls;
         cls.ranges = normalized(std::move(ranges));
-        if (m_ignore_case)
+        if (m_modes.ignore_case)
             cls.ranges = canonicalized(cls.ranges, m_unicode);
         cls.negated = negated;
         m_classes.push_back(std::move(cls));
@@ -746,11 +764,26 @@ private:
     std::optional<std::u16string> parse_group_name();
     std::optional<std::uint32_t> parse_class();
     bool parse_class_atom(ClassAtom& out);
+    // What a class holds under `v`: characters, and strings of none or of
+    // more than one.
+    struct ClassSet {
+        std::vector<Range> ranges;
+        std::vector<std::u32string> strings;
+    };
+    std::optional<std::uint32_t> parse_set_class(int depth);
+    bool parse_set_contents(int depth, ClassSet& out);
+    bool parse_set_operand(int depth, ClassSet& out, std::optional<char32_t>& character);
+    bool parse_set_character(char32_t& out);
+    bool parse_class_strings(ClassSet& out);
+    bool at_operator(char16_t c) const { return at(c) && unit_at(1) == c; }
+    void fold(ClassSet& set) const;
+    std::vector<Range> everything_but(std::vector<Range> ranges) const;
 
     std::u16string_view m_pattern;
     std::size_t m_pos = 0;
-    bool m_unicode;
-    bool m_ignore_case;
+    bool m_unicode; // u or v: characters are code points
+    bool m_sets; // v: classes nest, subtract and hold strings
+    Modes m_modes; // as they stand at the current position
     std::uint32_t m_total_groups = 0; // from the prescan: what \N may refer to
     bool m_has_named_groups = false;
     std::uint32_t m_group_index = 0; // groups opened so far, in order
@@ -773,7 +806,7 @@ private:
 // before parsing by a pass that only tracks escapes and classes.
 void PatternParser::prescan()
 {
-    bool in_class = false;
+    std::size_t in_class = 0; // how many are open: they nest under `v`
     std::size_t const size = m_pattern.size();
     for (std::size_t i = 0; i < size; ++i) {
         char16_t const c = m_pattern[i];
@@ -783,11 +816,13 @@ void PatternParser::prescan()
         }
         if (in_class) {
             if (c == u']')
-                in_class = false;
+                --in_class;
+            else if (c == u'[' && m_sets)
+                ++in_class;
             continue;
         }
         if (c == u'[') {
-            in_class = true;
+            in_class = 1;
             continue;
         }
         if (c != u'(')
@@ -1023,6 +1058,46 @@ std::optional<std::uint32_t> PatternParser::parse_term(int depth)
                 atom = make(std::move(node));
                 break;
             }
+            if (kind == u'i' || kind == u'm' || kind == u's' || kind == u'-') {
+                // (?ims-ims:…): the flags turned on, then those turned off,
+                // each named once, and not none at all.
+                m_pos += 2;
+                Modes inside = m_modes;
+                bool off = false;
+                std::u16string seen;
+                while (!at_end() && unit() != u':') {
+                    char16_t const letter = m_pattern[m_pos++];
+                    if (letter == u'-' && !off) {
+                        off = true;
+                        continue;
+                    }
+                    bool* const mode = letter == u'i' ? &inside.ignore_case
+                        : letter == u'm'              ? &inside.multiline
+                        : letter == u's'              ? &inside.dot_all
+                                                      : nullptr;
+                    if (!mode || seen.find(letter) != std::u16string::npos) {
+                        error("Invalid group", term_start);
+                        return std::nullopt;
+                    }
+                    seen += letter;
+                    *mode = !off;
+                }
+                if (at_end() || seen.empty()) {
+                    error("Invalid group", term_start);
+                    return std::nullopt;
+                }
+                ++m_pos;
+                Modes const outside = std::exchange(m_modes, inside);
+                auto const body = parse_group_body(depth, term_start);
+                m_modes = outside;
+                if (!body)
+                    return std::nullopt;
+                Node node;
+                node.kind = NodeKind::NonCapturingGroup;
+                node.child = *body;
+                atom = make(std::move(node));
+                break;
+            }
             if (kind == u'<') {
                 m_pos += 3;
                 auto const name = parse_group_name();
@@ -1102,7 +1177,7 @@ std::optional<std::uint32_t> PatternParser::parse_term(int depth)
         atom = make_simple(NodeKind::Any);
         break;
     case u'[':
-        atom = parse_class();
+        atom = m_sets ? parse_set_class(depth) : parse_class();
         break;
     default:
         atom = make_char(read_pattern_char());
@@ -1226,7 +1301,7 @@ std::optional<std::uint32_t> PatternParser::parse_atom_escape()
     case Escape::Kind::Character:
         return make_char(escape.ch);
     case Escape::Kind::ClassEscape:
-        return make_class(class_escape_ranges(escape.letter, m_unicode, m_ignore_case), false);
+        return make_class(class_escape_ranges(escape.letter, m_unicode, m_modes.ignore_case), false);
     case Escape::Kind::Backslash:
         return make_char(u'\\');
     case Escape::Kind::Property:
@@ -1608,7 +1683,7 @@ bool PatternParser::parse_class_atom(ClassAtom& out)
         return true;
     case Escape::Kind::ClassEscape:
         out.is_set = true;
-        out.set = class_escape_ranges(escape.letter, m_unicode, m_ignore_case);
+        out.set = class_escape_ranges(escape.letter, m_unicode, m_modes.ignore_case);
         return true;
     case Escape::Kind::Backslash:
         out.ch = u'\\';
@@ -1621,6 +1696,255 @@ bool PatternParser::parse_class_atom(ClassAtom& out)
     return false;
 }
 
+// --- Classes under `v` (§22.2.1 ClassSetExpression) ---
+
+// Both sides of a set operation are compared by their canonical characters
+// when letters match whatever their case (MaybeSimpleCaseFolding).
+void PatternParser::fold(ClassSet& set) const
+{
+    set.ranges = normalized(std::move(set.ranges));
+    if (m_modes.ignore_case) {
+        set.ranges = canonicalized(set.ranges, true);
+        for (std::u32string& text : set.strings) {
+            for (char32_t& c : text)
+                c = canonicalize_unicode(c);
+        }
+    }
+    std::sort(set.strings.begin(), set.strings.end());
+    set.strings.erase(std::unique(set.strings.begin(), set.strings.end()), set.strings.end());
+}
+
+// The complement of a folded set: of the canonical characters alone when
+// letters match whatever their case, since no other is ever asked about.
+std::vector<Range> PatternParser::everything_but(std::vector<Range> ranges) const
+{
+    if (m_modes.ignore_case) {
+        for (CaseFoldEntry const& entry : case_fold_table()) {
+            if (entry.unicode != entry.from)
+                ranges.push_back({ entry.from, entry.from });
+        }
+        ranges = normalized(std::move(ranges));
+    }
+    return complemented(ranges, 0x10FFFF);
+}
+
+std::optional<std::uint32_t> PatternParser::parse_set_class(int depth)
+{
+    std::size_t const class_start = m_pos;
+    bool const negated = unit_at(1) == u'^';
+    m_pos += negated ? 2 : 1;
+    ClassSet set;
+    if (!parse_set_contents(depth + 1, set))
+        return std::nullopt;
+    if (negated && !set.strings.empty()) {
+        error("Negated character class may contain strings", class_start);
+        return std::nullopt;
+    }
+    std::uint32_t const characters = make_class(std::move(set.ranges), negated);
+    if (set.strings.empty())
+        return characters;
+    // The longest string first, the single characters among the rest by
+    // their length of one, the empty string last (§22.2.2.8).
+    std::stable_sort(set.strings.begin(), set.strings.end(), [](std::u32string const& a, std::u32string const& b) { return a.size() > b.size(); });
+    Node choice;
+    choice.kind = NodeKind::Alternation;
+    bool empty = false;
+    for (std::u32string const& text : set.strings) {
+        if (text.empty()) {
+            empty = true;
+            continue;
+        }
+        Node sequence;
+        sequence.kind = NodeKind::Sequence;
+        for (char32_t const c : text)
+            sequence.children.push_back(make_char(c));
+        choice.children.push_back(make(std::move(sequence)));
+    }
+    choice.children.push_back(characters);
+    if (empty)
+        choice.children.push_back(make_simple(NodeKind::Empty));
+    Node group;
+    group.kind = NodeKind::NonCapturingGroup;
+    group.child = make(std::move(choice));
+    return make(std::move(group));
+}
+
+// ClassUnion, ClassIntersection or ClassSubtraction up to and with the
+// closing bracket: one kind of operator to a class.
+bool PatternParser::parse_set_contents(int depth, ClassSet& out)
+{
+    std::size_t const start = m_pos;
+    if (depth > max_nesting_depth)
+        return error("Regular expression too large", start);
+    enum class Kind : std::uint8_t { First, Union, Intersection, Subtraction };
+    Kind kind = Kind::First;
+    for (;;) {
+        if (at_end())
+            return error("Unterminated character class", start);
+        if (unit() == u']') {
+            ++m_pos;
+            fold(out);
+            return true;
+        }
+        bool const intersects = at_operator(u'&');
+        bool const subtracts = !intersects && at_operator(u'-');
+        if (intersects || subtracts) {
+            Kind const asked = intersects ? Kind::Intersection : Kind::Subtraction;
+            // An operator stands between two operands and is the class's only kind.
+            if (m_pos == start || (kind != Kind::First && kind != asked))
+                return error("Invalid set operation in character class", m_pos);
+            kind = asked;
+            m_pos += 2;
+            if (intersects && at(u'&'))
+                return error("Invalid character in character class", m_pos);
+            ClassSet right;
+            std::optional<char32_t> character;
+            if (at_end() || !parse_set_operand(depth, right, character))
+                return error("Invalid set operation in character class", m_pos);
+            fold(out);
+            fold(right);
+            std::vector<Range> const others = intersects ? complemented(right.ranges, 0x10FFFF) : right.ranges;
+            // a minus b is everything outside (what is outside a, or in b).
+            std::vector<Range> outside = complemented(out.ranges, 0x10FFFF);
+            outside.insert(outside.end(), others.begin(), others.end());
+            out.ranges = complemented(normalized(std::move(outside)), 0x10FFFF);
+            std::erase_if(out.strings, [&](std::u32string const& text) {
+                return std::binary_search(right.strings.begin(), right.strings.end(), text) != intersects;
+            });
+            continue;
+        }
+        if (kind == Kind::Intersection || kind == Kind::Subtraction)
+            return error("Invalid set operation in character class", m_pos);
+        bool const first = m_pos == start;
+        std::size_t const operand_start = m_pos;
+        std::optional<char32_t> character;
+        if (!parse_set_operand(depth, out, character))
+            return false;
+        if (character && at(u'-') && unit_at(1) != u'-') {
+            ++m_pos;
+            char32_t last = 0;
+            if (at_end() || !parse_set_character(last))
+                return error("Invalid character class", operand_start);
+            if (*character > last)
+                return error("Range out of order in character class", operand_start);
+            out.ranges.push_back({ *character, last });
+            kind = Kind::Union;
+            continue;
+        }
+        // A lone operand may yet be the left side of an operator.
+        if (!first)
+            kind = Kind::Union;
+    }
+}
+
+// ClassSetOperand: a nested class, a \q{…}, an escape that names a set, or
+// one character, which is also said, for a range may start there. What it
+// holds is added to `out`.
+bool PatternParser::parse_set_operand(int depth, ClassSet& out, std::optional<char32_t>& character)
+{
+    if (unit() == u'[') {
+        std::size_t const start = m_pos;
+        bool const negated = unit_at(1) == u'^';
+        m_pos += negated ? 2 : 1;
+        ClassSet inner;
+        if (!parse_set_contents(depth + 1, inner))
+            return false;
+        if (negated) {
+            if (!inner.strings.empty())
+                return error("Negated character class may contain strings", start);
+            inner.ranges = everything_but(std::move(inner.ranges));
+        }
+        out.ranges.insert(out.ranges.end(), inner.ranges.begin(), inner.ranges.end());
+        out.strings.insert(out.strings.end(), inner.strings.begin(), inner.strings.end());
+        return true;
+    }
+    if (unit() == u'\\') {
+        char16_t const letter = unit_at(1);
+        if (letter == u'q') {
+            m_pos += 2;
+            return parse_class_strings(out);
+        }
+        if (letter == u'd' || letter == u'D' || letter == u's' || letter == u'S' || letter == u'w' || letter == u'W' || letter == u'p' || letter == u'P') {
+            ++m_pos;
+            Escape escape;
+            if (!parse_escape(true, escape))
+                return false;
+            std::vector<Range> set
+                = escape.kind == Escape::Kind::Property ? std::move(escape.set) : class_escape_ranges(escape.letter, true, m_modes.ignore_case);
+            // The capital ones are the complement of the set already folded.
+            if (m_modes.ignore_case && (letter == u'D' || letter == u'S' || letter == u'W' || letter == u'P'))
+                set = everything_but(canonicalized(complemented(normalized(std::move(set)), 0x10FFFF), true));
+            out.ranges.insert(out.ranges.end(), set.begin(), set.end());
+            return true;
+        }
+    }
+    char32_t c = 0;
+    if (!parse_set_character(c))
+        return false;
+    character = c;
+    out.ranges.push_back({ c, c });
+    return true;
+}
+
+// ClassSetCharacter: the characters that mean something in a class, and the
+// pairs kept for later, only behind a backslash.
+bool PatternParser::parse_set_character(char32_t& out)
+{
+    static constexpr std::u16string_view doubled = u"&!#$%*+,.:;<=>?@^`~";
+    static constexpr std::u16string_view syntax = u"()[]{}/-|";
+    static constexpr std::u16string_view punctuation = u"&-!#%,:;<=>@`~";
+    std::size_t const start = m_pos;
+    char16_t const c = unit();
+    if (c != u'\\') {
+        if (syntax.find(c) != std::u16string_view::npos)
+            return error("Invalid character in character class", start);
+        if (doubled.find(c) != std::u16string_view::npos && m_pos + 1 < m_pattern.size() && unit_at(1) == c)
+            return error("Invalid set operation in character class", start);
+        out = read_pattern_char();
+        return true;
+    }
+    ++m_pos;
+    if (!at_end() && punctuation.find(unit()) != std::u16string_view::npos) {
+        out = m_pattern[m_pos++];
+        return true;
+    }
+    Escape escape;
+    if (!parse_escape(true, escape))
+        return false;
+    if (escape.kind != Escape::Kind::Character)
+        return error("Invalid character class", start);
+    out = escape.ch;
+    return true;
+}
+
+// \q{abc|d|}: strings, one of a single character being that character.
+bool PatternParser::parse_class_strings(ClassSet& out)
+{
+    std::size_t const start = m_pos;
+    if (!at(u'{'))
+        return error("Invalid escape", start);
+    ++m_pos;
+    std::u32string text;
+    for (;;) {
+        if (at_end())
+            return error("Invalid escape", start);
+        if (unit() == u'|' || unit() == u'}') {
+            if (text.size() == 1)
+                out.ranges.push_back({ text[0], text[0] });
+            else
+                out.strings.push_back(text);
+            text.clear();
+            if (m_pattern[m_pos++] == u'}')
+                return true;
+            continue;
+        }
+        char32_t c = 0;
+        if (!parse_set_character(c))
+            return false;
+        text += c;
+    }
+}
+
 // ------------------------------------------------------------- compiling
 
 class CodeGenerator {
@@ -1628,9 +1952,7 @@ public:
     CodeGenerator(PatternParser const& parser, RegexProgram& program)
         : m_nodes(parser.nodes())
         , m_program(program)
-        , m_ignore_case(program.flags.ignore_case)
-        , m_unicode(program.flags.unicode)
-        , m_dot_all(program.flags.dot_all)
+        , m_unicode(program.flags.unicode || program.flags.unicode_sets)
     {
     }
 
@@ -1651,8 +1973,6 @@ private:
 
     char32_t canonical(char32_t ch) const
     {
-        if (!m_ignore_case)
-            return ch;
         return m_unicode ? canonicalize_unicode(ch) : canonicalize_non_unicode(ch);
     }
 
@@ -1670,20 +1990,24 @@ private:
         return std::nullopt;
     }
 
-    // In a lookbehind (m_backward) the consuming instructions carry b = 1:
-    // they read the character before the position and step back over it.
+    // An instruction's `b`: in a lookbehind (m_backward) the consuming ones
+    // read the character before the position and step back over it.
+    std::uint32_t marks_of(Node const& node) const
+    {
+        return (m_backward ? reads_backward : 0) | (node.modes.ignore_case ? folds_case : 0) | (node.modes.multiline ? by_lines : 0);
+    }
     void emit_single(Node const& node)
     {
-        std::uint32_t const backward = m_backward ? 1u : 0u;
+        std::uint32_t const how = marks_of(node);
         switch (node.kind) {
         case NodeKind::Char:
-            add({ Op::Char, canonical(node.ch), backward });
+            add({ Op::Char, node.modes.ignore_case ? canonical(node.ch) : node.ch, how });
             break;
         case NodeKind::Any:
-            add({ m_dot_all ? Op::AnyAll : Op::Any, 0, backward });
+            add({ node.modes.dot_all ? Op::AnyAll : Op::Any, 0, how });
             break;
         default:
-            add({ Op::Class, node.index, backward });
+            add({ Op::Class, node.index, how });
             break;
         }
     }
@@ -1703,23 +2027,23 @@ private:
             break;
         case NodeKind::Backref:
         case NodeKind::NamedBackref:
-            add({ Op::Backref, node.index, m_backward ? 1u : 0u });
+            add({ Op::Backref, node.index, marks_of(node) });
             break;
         case NodeKind::BackrefSet:
             m_program.backref_sets.push_back(node.group_set);
-            add({ Op::BackrefSet, static_cast<std::uint32_t>(m_program.backref_sets.size() - 1), m_backward ? 1u : 0u });
+            add({ Op::BackrefSet, static_cast<std::uint32_t>(m_program.backref_sets.size() - 1), marks_of(node) });
             break;
         case NodeKind::LineStart:
-            add({ Op::LineStart, 0, 0 });
+            add({ Op::LineStart, 0, marks_of(node) });
             break;
         case NodeKind::LineEnd:
-            add({ Op::LineEnd, 0, 0 });
+            add({ Op::LineEnd, 0, marks_of(node) });
             break;
         case NodeKind::WordBoundary:
-            add({ Op::WordBoundary, 0, 0 });
+            add({ Op::WordBoundary, 0, marks_of(node) });
             break;
         case NodeKind::NotWordBoundary:
-            add({ Op::NotWordBoundary, 0, 0 });
+            add({ Op::NotWordBoundary, 0, marks_of(node) });
             break;
         case NodeKind::Group:
             // Matched backward, a group's end is met first.
@@ -1806,9 +2130,7 @@ private:
 
     std::vector<Node> const& m_nodes;
     RegexProgram& m_program;
-    bool m_ignore_case;
     bool m_unicode;
-    bool m_dot_all;
     bool m_backward = false; // emitting the body of a lookbehind
 };
 
@@ -1844,9 +2166,7 @@ public:
         , m_input(input)
         , m_length(static_cast<std::uint32_t>(input.size()))
         , m_budget(budget)
-        , m_unicode(program.flags.unicode)
-        , m_ignore_case(program.flags.ignore_case)
-        , m_multiline(program.flags.multiline)
+        , m_unicode(program.flags.unicode || program.flags.unicode_sets)
     {
     }
 
@@ -1884,22 +2204,20 @@ private:
     }
     char32_t canonicalize(char32_t c) const
     {
-        if (!m_ignore_case)
-            return c;
         return m_unicode ? canonicalize_unicode(c) : canonicalize_non_unicode(c);
     }
     // IsWordChar (§22.2.2.9.3).
-    bool is_word_char(char32_t c) const
+    bool is_word_char(char32_t c, bool folds) const
     {
         if (is_ascii_word(c))
             return true;
-        return m_unicode && m_ignore_case && is_ascii_word(canonicalize_unicode(c));
+        return m_unicode && folds && is_ascii_word(canonicalize_unicode(c));
     }
-    bool word_before(std::uint32_t pos) const { return pos > 0 && is_word_char(read_char_before(pos)); }
-    bool word_at(std::uint32_t pos) const
+    bool word_before(std::uint32_t pos, bool folds) const { return pos > 0 && is_word_char(read_char_before(pos), folds); }
+    bool word_at(std::uint32_t pos, bool folds) const
     {
         std::uint32_t width = 0;
-        return pos < m_length && is_word_char(read_char(pos, width));
+        return pos < m_length && is_word_char(read_char(pos, width), folds);
     }
     // The same test on the character that ends at pos (a lookbehind's
     // direction); pos > 0. `width` is how far back it reaches.
@@ -1917,14 +2235,14 @@ private:
     {
         switch (instruction.op) {
         case Op::Char:
-            return canonicalize(c) == instruction.a;
+            return ((instruction.b & folds_case) != 0 ? canonicalize(c) : c) == instruction.a;
         case Op::Any:
             return !is_line_terminator(c);
         case Op::AnyAll:
             return true;
         case Op::Class: {
             CharClass const& cls = m_program.classes[instruction.a];
-            return cls.contains(canonicalize(c)) != cls.negated;
+            return cls.contains((instruction.b & folds_case) != 0 ? canonicalize(c) : c) != cls.negated;
         }
         default:
             return false;
@@ -1945,7 +2263,7 @@ private:
         m_registers[slot] = value;
     }
 
-    bool match_backreference(std::uint32_t group, std::uint32_t& pos, bool backward) const;
+    bool match_backreference(std::uint32_t group, std::uint32_t& pos, std::uint32_t how) const;
     bool finish_lookahead(std::uint32_t& pc, std::uint32_t& pos);
     bool backtrack(std::uint32_t& pc, std::uint32_t& pos);
 
@@ -1955,8 +2273,6 @@ private:
     std::size_t m_budget;
     std::size_t m_steps = 0;
     bool m_unicode;
-    bool m_ignore_case;
-    bool m_multiline;
     bool m_overflow = false;
     std::vector<std::uint32_t> m_registers;
     std::vector<Entry> m_stack;
@@ -1965,8 +2281,10 @@ private:
 // BackreferenceMatcher (§22.2.2.7.2): a group that did not participate
 // matches the empty string; otherwise the captured text must recur here,
 // character by character under ignoreCase.
-bool Matcher::match_backreference(std::uint32_t group, std::uint32_t& pos, bool backward) const
+bool Matcher::match_backreference(std::uint32_t group, std::uint32_t& pos, std::uint32_t how) const
 {
+    bool const backward = (how & reads_backward) != 0;
+    bool const folds = (how & folds_case) != 0;
     std::uint32_t const start = m_registers[2 * group];
     std::uint32_t const end = m_registers[2 * group + 1];
     if (start == unset || end == unset)
@@ -1981,7 +2299,7 @@ bool Matcher::match_backreference(std::uint32_t group, std::uint32_t& pos, bool 
                 return false;
             char32_t const a = read_char_before(i);
             char32_t const b = read_char_before(j);
-            if (m_ignore_case ? canonicalize(a) != canonicalize(b) : a != b)
+            if (folds ? canonicalize(a) != canonicalize(b) : a != b)
                 return false;
             i -= a > 0xFFFF ? 2 : 1;
             j -= b > 0xFFFF ? 2 : 1;
@@ -1989,7 +2307,7 @@ bool Matcher::match_backreference(std::uint32_t group, std::uint32_t& pos, bool 
         pos = j;
         return true;
     }
-    if (!m_ignore_case) {
+    if (!folds) {
         std::uint32_t const length = end - start;
         if (length > m_length - pos)
             return false;
@@ -2131,7 +2449,7 @@ Matcher::Outcome Matcher::run(std::uint32_t start)
         case Op::AnyAll:
         case Op::Class: {
             std::uint32_t width = 0;
-            if (instruction.b != 0) {
+            if ((instruction.b & reads_backward) != 0) {
                 if (pos > 0 && matches_single_before(instruction, pos, width)) {
                     pos -= width;
                     ++pc;
@@ -2147,7 +2465,7 @@ Matcher::Outcome Matcher::run(std::uint32_t start)
             break;
         }
         case Op::Backref:
-            ok = match_backreference(instruction.a, pos, instruction.b != 0);
+            ok = match_backreference(instruction.a, pos, instruction.b);
             if (ok)
                 ++pc;
             break;
@@ -2162,29 +2480,29 @@ Matcher::Outcome Matcher::run(std::uint32_t start)
                     break;
                 }
             }
-            ok = chosen == 0 || match_backreference(chosen, pos, instruction.b != 0);
+            ok = chosen == 0 || match_backreference(chosen, pos, instruction.b);
             if (ok)
                 ++pc;
             break;
         }
         case Op::LineStart:
             // Multiline ^ also holds after a LineTerminator (§22.2.2.4).
-            ok = pos == 0 || (m_multiline && is_line_terminator(m_input[pos - 1]));
+            ok = pos == 0 || ((instruction.b & by_lines) != 0 && is_line_terminator(m_input[pos - 1]));
             if (ok)
                 ++pc;
             break;
         case Op::LineEnd:
-            ok = pos == m_length || (m_multiline && is_line_terminator(m_input[pos]));
+            ok = pos == m_length || ((instruction.b & by_lines) != 0 && is_line_terminator(m_input[pos]));
             if (ok)
                 ++pc;
             break;
         case Op::WordBoundary:
-            ok = word_before(pos) != word_at(pos);
+            ok = word_before(pos, (instruction.b & folds_case) != 0) != word_at(pos, (instruction.b & folds_case) != 0);
             if (ok)
                 ++pc;
             break;
         case Op::NotWordBoundary:
-            ok = word_before(pos) == word_at(pos);
+            ok = word_before(pos, (instruction.b & folds_case) != 0) == word_at(pos, (instruction.b & folds_case) != 0);
             if (ok)
                 ++pc;
             break;
@@ -2346,6 +2664,9 @@ std::optional<RegexFlags> RegexFlags::parse(std::u16string_view text)
         case u'u':
             field = &flags.unicode;
             break;
+        case u'v':
+            field = &flags.unicode_sets;
+            break;
         case u'y':
             field = &flags.sticky;
             break;
@@ -2356,6 +2677,8 @@ std::optional<RegexFlags> RegexFlags::parse(std::u16string_view text)
             return std::nullopt;
         *field = true;
     }
+    if (flags.unicode && flags.unicode_sets)
+        return std::nullopt;
     return flags;
 }
 
@@ -2374,6 +2697,8 @@ std::u16string RegexFlags::to_string() const
         out += u's';
     if (unicode)
         out += u'u';
+    if (unicode_sets)
+        out += u'v';
     if (sticky)
         out += u'y';
     return out;
@@ -2514,18 +2839,19 @@ std::optional<Regex::Match> Regex::exec(std::u16string_view input, std::size_t s
         return std::nullopt;
     }
     RegexFlags const& program_flags = compiled->flags;
+    bool const by_code_point = program_flags.unicode || program_flags.unicode_sets;
     Matcher matcher(*compiled, input, g_step_budget);
     std::uint32_t pos = static_cast<std::uint32_t>(start);
     // RegExpBuiltinExec (§22.2.7.2) step 12: under `u` the matcher starts
     // at the character that contains lastIndex, so a position inside a
     // surrogate pair backs up to the pair's lead.
-    if (program_flags.unicode && pos > 0 && pos < input.size() && is_low_surrogate(input[pos])
+    if (by_code_point && pos > 0 && pos < input.size() && is_low_surrogate(input[pos])
         && is_high_surrogate(input[pos - 1]))
         --pos;
     // A pattern that opens with ^ outside multiline mode can only match at
     // the start of the input, so a failure there is the whole answer rather
     // than the first of one attempt per position.
-    bool const anchored = !program_flags.multiline && compiled->code[0].op == Op::LineStart;
+    bool const anchored = compiled->code[0].op == Op::LineStart && (compiled->code[0].b & by_lines) == 0;
     if (anchored && pos > 0)
         return std::nullopt;
     for (;;) {
@@ -2552,7 +2878,7 @@ std::optional<Regex::Match> Regex::exec(std::u16string_view input, std::size_t s
         if (program_flags.sticky || anchored || pos >= input.size())
             return std::nullopt;
         // AdvanceStringIndex (§22.2.7.3): by a code point under `u`.
-        if (program_flags.unicode && pos + 1 < input.size() && is_high_surrogate(input[pos]) && is_low_surrogate(input[pos + 1]))
+        if (by_code_point && pos + 1 < input.size() && is_high_surrogate(input[pos]) && is_low_surrogate(input[pos + 1]))
             pos += 2;
         else
             pos += 1;

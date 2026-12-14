@@ -196,6 +196,8 @@ public:
         Proxy, // a proxy exotic object (§10.5): every internal method is a call to a handler's trap
         Intl, // an object an ECMA-402 constructor made (js/Intl.h: IntlObject, its kind says which)
         DisposableStack, // §27.4 and §27.5: a stack of resources to dispose of, sync or async
+        IteratorHelper, // §27.1.2: what Iterator.prototype.map and its like answer
+        WrappedIterator, // §27.1.3.2.1: what Iterator.from puts around a foreign iterator
     };
 
     // Made by a heap's allocate(), which it takes its first shape from: the

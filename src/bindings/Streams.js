@@ -3572,6 +3572,93 @@ class TextDecoderStream {
     }
 }
 
+// --- The Compression Standard ------------------------------------------------------------------
+
+const compressionFormats = { __proto__: null, "gzip": true, "deflate": true, "deflate-raw": true };
+function compressionFormat(name, format)
+{
+    format = `${format}`;
+    if (!(format in compressionFormats))
+        throw new TypeError_(`Failed to construct '${name}': Unsupported compression format: '${format}'`);
+    return format;
+}
+
+// A chunk's bytes, as they are now.
+function chunkBytes(name, chunk)
+{
+    let bytes;
+    if (ArrayBufferIsView(chunk)) {
+        const view = ReflectApply(typedArrayName, chunk, []) !== undefined;
+        const buffer = ReflectApply(view ? typedArrayBuffer : dataViewBuffer, chunk, []);
+        if (buffer instanceof ArrayBuffer_)
+            bytes = new Uint8Array_(buffer, ReflectApply(view ? typedArrayByteOffset : dataViewByteOffset, chunk, []), ReflectApply(view ? typedArrayByteLength : dataViewByteLength, chunk, []));
+    } else if (chunk instanceof ArrayBuffer_) {
+        bytes = new Uint8Array_(chunk);
+    }
+    if (bytes === undefined)
+        throw new TypeError_(`Failed to execute 'transform' on '${name}': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.`);
+    const copy = new Uint8Array_(bytes.length);
+    ReflectApply(typedArraySet, copy, [bytes]);
+    return copy;
+}
+
+// What is written is packed whole when the writing ends.
+function packingTransform(format)
+{
+    format = compressionFormat("CompressionStream", format);
+    const packBytes = primordials.packBytes;
+    const chunks = [];
+    let total = 0;
+    return newTransform((controller, chunk) => {
+        const bytes = chunkBytes("CompressionStream", chunk);
+        chunks[chunks.length] = bytes;
+        total += bytes.length;
+    }, (controller) => {
+        const all = new Uint8Array_(total);
+        let offset = 0;
+        for (let i = 0; i < chunks.length; i++) {
+            ReflectApply(typedArraySet, all, [chunks[i], offset]);
+            offset += chunks[i].length;
+        }
+        transformStreamDefaultControllerEnqueue(controller, packBytes(format, all));
+    });
+}
+
+// What is written is unpacked as it comes.
+function unpackingTransform(format)
+{
+    const unpackBytes = primordials.unpackBytes;
+    const unpacker = primordials.unpacker(compressionFormat("DecompressionStream", format));
+    return newTransform((controller, chunk) => {
+        const output = unpackBytes(unpacker, chunkBytes("DecompressionStream", chunk));
+        if (output === undefined)
+            throw new TypeError_("The compressed data was not valid.");
+        if (output.length > 0)
+            transformStreamDefaultControllerEnqueue(controller, output);
+    }, () => {
+        if (!unpackBytes(unpacker))
+            throw new TypeError_("The compressed data ended before its end.");
+    });
+}
+
+let compressionSlots;
+class CompressionStream {
+    #s;
+    static { compressionSlots = (o) => { if (!isObject(o) || !(#s in o)) throw new TypeError_("Illegal invocation"); return o.#s; }; }
+    constructor(format) { this.#s = packingTransform(format); }
+    get readable() { return compressionSlots(this).readable.object; }
+    get writable() { return compressionSlots(this).writable.object; }
+}
+
+let decompressionSlots;
+class DecompressionStream {
+    #s;
+    static { decompressionSlots = (o) => { if (!isObject(o) || !(#s in o)) throw new TypeError_("Illegal invocation"); return o.#s; }; }
+    constructor(format) { this.#s = unpackingTransform(format); }
+    get readable() { return decompressionSlots(this).readable.object; }
+    get writable() { return decompressionSlots(this).writable.object; }
+}
+
 // --- The interfaces, shaped as WebIDL shapes them ---------------------------------------------
 
 // Operations and attributes are enumerable on a WebIDL prototype, which a
@@ -3611,6 +3698,8 @@ expose(TransformStream, "TransformStream");
 expose(TransformStreamDefaultController, "TransformStreamDefaultController");
 expose(ByteLengthQueuingStrategy, "ByteLengthQueuingStrategy");
 expose(CountQueuingStrategy, "CountQueuingStrategy");
+expose(CompressionStream, "CompressionStream");
+expose(DecompressionStream, "DecompressionStream");
 if (TextEncoder_)
     expose(TextEncoderStream, "TextEncoderStream");
 if (TextDecoder_)

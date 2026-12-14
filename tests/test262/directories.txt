@@ -104,3 +104,5 @@ test/intl402
 # Excluded on size, not on standard: the generated Unicode property-escape
 # tests are hundreds of files each building strings of every code point.
 -test/built-ins/RegExp/property-escapes
+test/built-ins/Iterator
+test/built-ins/Uint8Array

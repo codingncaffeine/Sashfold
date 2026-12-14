@@ -12,6 +12,7 @@
 // shrank the buffer is undefined, and a write there is silently dropped,
 // never an error.
 
+#include "core/Base64.h"
 #include "js/Object.h"
 #include "js/Strings.h"
 
@@ -1382,6 +1383,266 @@ void install_prototype(Interpreter& in, Object& prototype)
         prototype.put(PropertyKey::symbol(atoms.symbol_iterator), values->value, builtin_attributes);
 }
 
+// --- Uint8Array to and from base64 and hexadecimal (§23.3.1, §23.3.3) ---
+
+enum class LastChunk : std::uint8_t { Loose, Strict, StopBeforePartial };
+
+struct Decoded {
+    std::vector<std::uint8_t> bytes;
+    std::size_t read = 0; // how much of the text they came from
+    bool bad = false; // the text is wrong past `read`
+};
+
+// FromBase64 (§23.3.3.6), no more than `limit` bytes.
+Decoded decode_base64(std::u16string_view text, bool url, LastChunk last, std::size_t limit)
+{
+    Decoded out;
+    if (limit == 0)
+        return out;
+    std::uint32_t chunk = 0;
+    int held = 0;
+    std::size_t at = 0;
+    auto const skip_space = [&] {
+        while (at < text.size() && (text[at] == 0x09 || text[at] == 0x0A || text[at] == 0x0C || text[at] == 0x0D || text[at] == 0x20))
+            ++at;
+    };
+    auto const fail = [&] {
+        out.bad = true;
+        return out;
+    };
+    // The two or three digits left over; their spare bits must be 0 when strict.
+    auto const partial = [&](bool strict) {
+        std::uint32_t const spare = held == 2 ? chunk & 0xF : chunk & 0x3;
+        if (strict && spare != 0)
+            return false;
+        if (held == 2) {
+            out.bytes.push_back(static_cast<std::uint8_t>(chunk >> 4));
+        } else {
+            out.bytes.push_back(static_cast<std::uint8_t>(chunk >> 10));
+            out.bytes.push_back(static_cast<std::uint8_t>(chunk >> 2));
+        }
+        return true;
+    };
+    while (true) {
+        skip_space();
+        if (at == text.size()) {
+            if (held > 0) {
+                if (last == LastChunk::StopBeforePartial)
+                    return out;
+                if (last == LastChunk::Strict || held == 1)
+                    return fail();
+                partial(false);
+            }
+            out.read = text.size();
+            return out;
+        }
+        char16_t const c = text[at++];
+        if (c == u'=') {
+            if (held < 2)
+                return fail();
+            skip_space();
+            if (held == 2) {
+                if (at == text.size())
+                    return last == LastChunk::StopBeforePartial ? out : fail();
+                if (text[at] != u'=')
+                    return fail();
+                ++at;
+                skip_space();
+            }
+            if (at < text.size() || !partial(last == LastChunk::Strict))
+                return fail();
+            out.read = text.size();
+            return out;
+        }
+        int digit = -1;
+        if (c >= u'A' && c <= u'Z')
+            digit = c - u'A';
+        else if (c >= u'a' && c <= u'z')
+            digit = c - u'a' + 26;
+        else if (c >= u'0' && c <= u'9')
+            digit = c - u'0' + 52;
+        else if (c == (url ? u'-' : u'+'))
+            digit = 62;
+        else if (c == (url ? u'_' : u'/'))
+            digit = 63;
+        if (digit < 0)
+            return fail();
+        std::size_t const room = limit - out.bytes.size();
+        if ((room == 1 && held == 2) || (room == 2 && held == 3))
+            return out;
+        chunk = chunk << 6 | static_cast<std::uint32_t>(digit);
+        if (++held == 4) {
+            for (int const shift : { 16, 8, 0 })
+                out.bytes.push_back(static_cast<std::uint8_t>(chunk >> shift));
+            chunk = 0;
+            held = 0;
+            out.read = at;
+            if (out.bytes.size() == limit)
+                return out;
+        }
+    }
+}
+
+Decoded decode_hex(std::u16string_view text, std::size_t limit)
+{
+    Decoded out;
+    if (text.size() % 2 != 0) {
+        out.bad = true;
+        return out;
+    }
+    auto const digit = [](char16_t c) {
+        return c >= u'0' && c <= u'9' ? c - u'0' : c >= u'a' && c <= u'f' ? c - u'a' + 10 : c >= u'A' && c <= u'F' ? c - u'A' + 10 : -1;
+    };
+    while (out.read < text.size() && out.bytes.size() < limit) {
+        int const high = digit(text[out.read]);
+        int const low = digit(text[out.read + 1]);
+        if (high < 0 || low < 0) {
+            out.bad = true;
+            return out;
+        }
+        out.bytes.push_back(static_cast<std::uint8_t>(high * 16 + low));
+        out.read += 2;
+    }
+    return out;
+}
+
+// An option of the base64 functions: undefined for the first of `words`.
+std::optional<std::size_t> word_option(Interpreter& in, Value const& options, std::string_view name, std::span<std::string_view const> words)
+{
+    if (options.is_undefined())
+        return 0;
+    if (!options.is_object())
+        return in.throw_type_error("options is not an object");
+    std::optional<Value> const given = in.get(*options.as_object(), in.key(name));
+    if (!given)
+        return std::nullopt;
+    if (given->is_undefined())
+        return 0;
+    if (given->is_string()) {
+        std::string const text = given->as_string()->to_utf8();
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (words[i] == text)
+                return i;
+        }
+    }
+    return in.throw_type_error("Invalid " + std::string(name));
+}
+constexpr std::string_view alphabets[] = { "base64", "base64url" };
+constexpr std::string_view last_chunks[] = { "loose", "strict", "stop-before-partial" };
+
+std::optional<TypedArrayObject*> this_bytes(Interpreter& in, Value const& this_value)
+{
+    if (this_value.is_object() && this_value.as_object()->class_id() == Object::Class::TypedArray) {
+        auto* const array = static_cast<TypedArrayObject*>(this_value.as_object());
+        if (array->element_type() == ElementType::Uint8)
+            return array;
+    }
+    return in.throw_type_error("this is not a Uint8Array");
+}
+
+// The decoded bytes of the first argument, read by its options.
+std::optional<Decoded> decoded_argument(Interpreter& in, Args args, bool hex, std::size_t limit)
+{
+    Value const given = argument(args, 0);
+    if (!given.is_string())
+        return in.throw_type_error(in.describe(given) + " is not a string");
+    if (hex)
+        return decode_hex(std::u16string(given.as_string()->view()), limit);
+    std::optional<std::size_t> const alphabet = word_option(in, argument(args, 1), "alphabet", alphabets);
+    if (!alphabet)
+        return std::nullopt;
+    std::optional<std::size_t> const last = word_option(in, argument(args, 1), "lastChunkHandling", last_chunks);
+    if (!last)
+        return std::nullopt;
+    return decode_base64(std::u16string(given.as_string()->view()), *alphabet == 1, static_cast<LastChunk>(*last), limit);
+}
+
+template<bool hex>
+std::optional<Value> bytes_from_text(Interpreter& in, Value const&, Args args)
+{
+    std::optional<Decoded> const decoded = decoded_argument(in, args, hex, std::numeric_limits<std::size_t>::max());
+    if (!decoded)
+        return std::nullopt;
+    if (decoded->bad)
+        return in.throw_syntax_error(hex ? "The string is not hexadecimal" : "The string is not base64");
+    std::optional<TypedArrayObject*> const array = allocate_typed_array(in, ElementType::Uint8, nullptr, static_cast<double>(decoded->bytes.size()));
+    if (!array)
+        return std::nullopt;
+    std::copy(decoded->bytes.begin(), decoded->bytes.end(), (*array)->buffer()->data() + (*array)->byte_offset());
+    return Value::object(*array);
+}
+
+template<bool hex>
+std::optional<Value> set_from_text(Interpreter& in, Value const& this_value, Args args)
+{
+    std::optional<TypedArrayObject*> const array = this_bytes(in, this_value);
+    if (!array)
+        return std::nullopt;
+    Interpreter::Roots const roots(in);
+    in.root(this_value);
+    if (!argument(args, 0).is_string())
+        return in.throw_type_error(in.describe(argument(args, 0)) + " is not a string");
+    // The options run script, which may take the buffer away.
+    std::optional<Decoded> const whole = decoded_argument(in, args, hex, (*array)->is_out_of_bounds() ? 0 : (*array)->length());
+    if (!whole)
+        return std::nullopt;
+    if ((*array)->is_out_of_bounds())
+        return in.throw_type_error("The array's buffer is detached or too short");
+    std::size_t const count = std::min(whole->bytes.size(), (*array)->length());
+    std::copy_n(whole->bytes.begin(), count, (*array)->buffer()->data() + (*array)->byte_offset());
+    if (whole->bad)
+        return in.throw_syntax_error(hex ? "The string is not hexadecimal" : "The string is not base64");
+    Object* const result = in.new_object();
+    in.root(Value::object(result));
+    result->put(in.key("read"), Value::number(static_cast<double>(whole->read)));
+    result->put(in.key("written"), Value::number(static_cast<double>(count)));
+    return Value::object(result);
+}
+
+std::optional<Value> bytes_to_base64(Interpreter& in, Value const& this_value, Args args)
+{
+    std::optional<TypedArrayObject*> const array = this_bytes(in, this_value);
+    if (!array)
+        return std::nullopt;
+    Value const options = argument(args, 0);
+    std::optional<std::size_t> const alphabet = word_option(in, options, "alphabet", alphabets);
+    if (!alphabet)
+        return std::nullopt;
+    bool unpadded = false;
+    if (options.is_object()) {
+        std::optional<Value> const omit = in.get(*options.as_object(), in.key("omitPadding"));
+        if (!omit)
+            return std::nullopt;
+        unpadded = Interpreter::to_boolean(*omit);
+    }
+    if ((*array)->is_out_of_bounds())
+        return in.throw_type_error("The array's buffer is detached or too short");
+    std::string text = base64_encode({ (*array)->buffer()->data() + (*array)->byte_offset(), (*array)->length() });
+    if (*alphabet == 1) {
+        std::replace(text.begin(), text.end(), '+', '-');
+        std::replace(text.begin(), text.end(), '/', '_');
+    }
+    while (unpadded && !text.empty() && text.back() == '=')
+        text.pop_back();
+    return Value::string(in.heap().string(std::u16string(text.begin(), text.end())));
+}
+
+std::optional<Value> bytes_to_hex(Interpreter& in, Value const& this_value, Args)
+{
+    std::optional<TypedArrayObject*> const array = this_bytes(in, this_value);
+    if (!array)
+        return std::nullopt;
+    if ((*array)->is_out_of_bounds())
+        return in.throw_type_error("The array's buffer is detached or too short");
+    std::u16string text;
+    std::uint8_t const* const bytes = (*array)->buffer()->data() + (*array)->byte_offset();
+    for (std::size_t i = 0; i < (*array)->length(); ++i) {
+        text += static_cast<char16_t>(u"0123456789abcdef"[bytes[i] >> 4]);
+        text += static_cast<char16_t>(u"0123456789abcdef"[bytes[i] & 0xF]);
+    }
+    return Value::string(in.heap().string(text));
+}
+
 } // namespace
 
 std::optional<TypedArrayObject*> new_typed_array(Interpreter& in, ElementType type, double length)
@@ -1434,6 +1695,14 @@ void install_typed_arrays(Interpreter& in)
         in.global()->put(in.key(name), Value::object(constructor), builtin_attributes);
         i.typed_array_prototypes[type_index(type)] = kind_prototype;
         i.typed_array_constructors[type_index(type)] = constructor;
+        if (type == ElementType::Uint8) {
+            define_method(in, *constructor, "fromBase64", 1, bytes_from_text<false>);
+            define_method(in, *constructor, "fromHex", 1, bytes_from_text<true>);
+            define_method(in, *kind_prototype, "setFromBase64", 1, set_from_text<false>);
+            define_method(in, *kind_prototype, "setFromHex", 1, set_from_text<true>);
+            define_method(in, *kind_prototype, "toBase64", 0, bytes_to_base64);
+            define_method(in, *kind_prototype, "toHex", 0, bytes_to_hex);
+        }
     }
 }
 

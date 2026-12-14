@@ -8,6 +8,7 @@
 // protocol.
 
 #include "js/Object.h"
+#include "js/Vm.h"
 #include "js/Strings.h"
 
 #include <algorithm>
@@ -590,6 +591,255 @@ std::optional<Object*> construct_or_array(Interpreter& in, Value const& construc
     if (!constructed)
         return std::nullopt;
     return constructed->as_object();
+}
+
+// Array.fromAsync (§23.1.2.2): what is under way between its awaits. An
+// async iterable is walked by its iterator, a sync one through the wrapper
+// that awaits its values, and an array-like by index; each value, and each
+// the mapper makes of it, is awaited before it is kept.
+class FromAsyncState final : public Object {
+public:
+    explicit FromAsyncState(Object* prototype)
+        : Object(prototype, Class::AsyncContext)
+    {
+    }
+    enum class Wait : std::uint8_t { Result, Element, Mapped };
+    PromiseCapability capability;
+    std::optional<IteratorRecord> record;
+    Value source; // the array-like
+    double length = 0;
+    Value target;
+    Value mapper;
+    Value this_argument;
+    double k = 0;
+    Wait wait = Wait::Result;
+    void trace(Tracer& tracer) override
+    {
+        Object::trace(tracer);
+        for (Value const* value : { &capability.promise, &capability.resolve, &capability.reject, &source, &target, &mapper, &this_argument })
+            tracer.visit(*value);
+        if (record) {
+            tracer.visit(record->iterator);
+            tracer.visit(record->next_method);
+        }
+    }
+};
+
+void from_async_settle(Interpreter& in, FromAsyncState& state, bool fulfilled, Value const& value)
+{
+    Value const given[1] = { value };
+    in.call(fulfilled ? state.capability.resolve : state.capability.reject, Value::undefined(), given);
+}
+
+// What was thrown is the outcome; an iterator still open is closed first,
+// what its return() gives awaited (AsyncIteratorClose, §7.4.13).
+void from_async_fail(Interpreter& in, FromAsyncState& state, bool close)
+{
+    Value const thrown = in.take_exception();
+    Interpreter::Roots const roots(in);
+    in.root(thrown);
+    if (close && state.record) {
+        std::optional<Value> const method = in.get_method(state.record->iterator, in.key("return"));
+        std::optional<Value> result;
+        if (method && !method->is_undefined())
+            result = in.call(*method, state.record->iterator, {});
+        if (!result)
+            in.take_exception();
+        if (result) {
+            in.root(*result);
+            if (std::optional<Value> const promise = promise_resolve(in, Value::object(in.intrinsics().promise_constructor), *result)) {
+                in.root(*promise);
+                ClosureFunction* const after = in.new_closure("", 1, { Value::object(&state), thrown },
+                    [](Interpreter& interp, ClosureFunction& self, Value const&, Args) -> std::optional<Value> {
+                        from_async_settle(interp, *static_cast<FromAsyncState*>(self.slot(0).as_object()), false, self.slot(1));
+                        return Value::undefined();
+                    });
+                in.root(Value::object(after));
+                perform_then(in, *static_cast<PromiseObject*>(promise->as_object()), Value::object(after), Value::object(after), std::nullopt);
+                return;
+            }
+            in.take_exception();
+        }
+    }
+    from_async_settle(in, state, false, thrown);
+}
+
+void from_async_resume(Interpreter& in, FromAsyncState& state, Value const& settled);
+
+void from_async_await(Interpreter& in, FromAsyncState& state, Value const& value, FromAsyncState::Wait wait)
+{
+    Interpreter::Roots const roots(in);
+    in.root(value);
+    state.wait = wait;
+    // The iterator's own promise failing leaves nothing to close.
+    bool const close = wait != FromAsyncState::Wait::Result;
+    std::optional<Value> const promise = promise_resolve(in, Value::object(in.intrinsics().promise_constructor), value);
+    if (!promise) {
+        from_async_fail(in, state, close);
+        return;
+    }
+    in.root(*promise);
+    ClosureFunction* const fulfilled = in.new_closure("", 1, { Value::object(&state) },
+        [](Interpreter& interp, ClosureFunction& self, Value const&, Args arguments) -> std::optional<Value> {
+            from_async_resume(interp, *static_cast<FromAsyncState*>(self.slot(0).as_object()), argument(arguments, 0));
+            return Value::undefined();
+        });
+    in.root(Value::object(fulfilled));
+    ClosureFunction* const rejected = in.new_closure("", 1, { Value::object(&state), Value::boolean(close) },
+        [](Interpreter& interp, ClosureFunction& self, Value const&, Args arguments) -> std::optional<Value> {
+            interp.throw_value(argument(arguments, 0));
+            from_async_fail(interp, *static_cast<FromAsyncState*>(self.slot(0).as_object()), self.slot(1).as_boolean());
+            return Value::undefined();
+        });
+    in.root(Value::object(rejected));
+    perform_then(in, *static_cast<PromiseObject*>(promise->as_object()), Value::object(fulfilled), Value::object(rejected), std::nullopt);
+}
+
+// Asks for the next value, or finishes.
+void from_async_advance(Interpreter& in, FromAsyncState& state)
+{
+    Interpreter::Roots const roots(in);
+    if (state.record) {
+        std::optional<Value> const result = in.call(state.record->next_method, state.record->iterator, {});
+        if (!result) {
+            from_async_fail(in, state, false);
+            return;
+        }
+        from_async_await(in, state, *result, FromAsyncState::Wait::Result);
+        return;
+    }
+    if (state.k >= state.length) {
+        if (!set_length(in, *state.target.as_object(), state.length))
+            from_async_fail(in, state, false);
+        else
+            from_async_settle(in, state, true, state.target);
+        return;
+    }
+    std::optional<Value> const element = get_at(in, *state.source.as_object(), state.k);
+    if (!element) {
+        from_async_fail(in, state, false);
+        return;
+    }
+    from_async_await(in, state, *element, FromAsyncState::Wait::Element);
+}
+
+void from_async_resume(Interpreter& in, FromAsyncState& state, Value const& settled)
+{
+    Interpreter::Roots const roots(in);
+    in.root(Value::object(&state));
+    in.root(settled);
+    Value value = settled;
+    if (state.wait == FromAsyncState::Wait::Result) {
+        if (!settled.is_object()) {
+            in.throw_type_error("Iterator result " + in.describe(settled) + " is not an object");
+            from_async_fail(in, state, false);
+            return;
+        }
+        std::optional<Value> const done = in.get(*settled.as_object(), PropertyKey::atom(in.atoms().done));
+        if (done && Interpreter::to_boolean(*done)) {
+            if (!set_length(in, *state.target.as_object(), state.k))
+                from_async_fail(in, state, false);
+            else
+                from_async_settle(in, state, true, state.target);
+            return;
+        }
+        std::optional<Value> const next = done ? in.get(*settled.as_object(), PropertyKey::atom(in.atoms().value)) : std::nullopt;
+        if (!next) {
+            from_async_fail(in, state, false);
+            return;
+        }
+        value = *next;
+        in.root(value);
+    }
+    if (state.wait != FromAsyncState::Wait::Mapped && !state.mapper.is_undefined()) {
+        Value const given[2] = { value, Value::number(state.k) };
+        std::optional<Value> const mapped = in.call(state.mapper, state.this_argument, given);
+        if (!mapped) {
+            from_async_fail(in, state, true);
+            return;
+        }
+        from_async_await(in, state, *mapped, FromAsyncState::Wait::Mapped);
+        return;
+    }
+    if (!create_at(in, *state.target.as_object(), state.k, value)) {
+        from_async_fail(in, state, true);
+        return;
+    }
+    state.k += 1;
+    from_async_advance(in, state);
+}
+
+// Everything before the first await; false with the exception pending.
+bool from_async_start(Interpreter& in, FromAsyncState& state, Value const& constructor, Value const& items)
+{
+    if (!state.mapper.is_undefined() && !Interpreter::is_callable(state.mapper)) {
+        in.throw_type_error(in.describe(state.mapper) + " is not a function");
+        return false;
+    }
+    std::optional<Value> const async_method = in.get_method(items, PropertyKey::symbol(in.atoms().symbol_async_iterator));
+    if (!async_method)
+        return false;
+    std::optional<Value> const sync_method = async_method->is_undefined() ? in.get_method(items, PropertyKey::symbol(in.atoms().symbol_iterator)) : async_method;
+    if (!sync_method)
+        return false;
+    bool const iterable = !sync_method->is_undefined();
+    if (iterable) {
+        std::optional<Object*> const target = construct_or_array(in, constructor, std::nullopt);
+        if (!target)
+            return false;
+        state.target = Value::object(*target);
+        // The method read above is the one used: it is not asked for again.
+        std::optional<IteratorRecord> const record = in.get_iterator_from_method(items, *sync_method);
+        if (!record)
+            return false;
+        state.record = *record;
+        if (async_method->is_undefined()) {
+            Object* const wrapper = in.heap().allocate<AsyncFromSyncIteratorObject>(in.intrinsics().async_from_sync_iterator_prototype, *record);
+            state.record->iterator = Value::object(wrapper);
+            std::optional<Value> const next = in.get(*wrapper, PropertyKey::atom(in.atoms().next));
+            if (!next)
+                return false;
+            state.record->next_method = *next;
+        }
+        return true;
+    }
+    std::optional<Object*> const source = in.to_object(items);
+    if (!source)
+        return false;
+    state.source = Value::object(*source);
+    std::optional<double> const length = in.length_of_array_like(**source);
+    if (!length)
+        return false;
+    state.length = *length;
+    std::optional<Object*> const target = construct_or_array(in, constructor, *length);
+    if (!target)
+        return false;
+    state.target = Value::object(*target);
+    return true;
+}
+
+std::optional<Value> array_from_async(Interpreter& in, Value const& this_value, Args args)
+{
+    Interpreter::Roots const roots(in);
+    in.root(this_value);
+    for (Value const& arg : args)
+        in.root(arg);
+    std::optional<PromiseCapability> const capability = new_promise_capability(in, Value::object(in.intrinsics().promise_constructor));
+    if (!capability)
+        return std::nullopt;
+    in.root(capability->promise);
+    in.root(capability->resolve);
+    in.root(capability->reject);
+    auto* const state = in.heap().allocate<FromAsyncState>(nullptr);
+    in.root(Value::object(state));
+    state->capability = *capability;
+    state->mapper = argument(args, 1);
+    state->this_argument = argument(args, 2);
+    if (from_async_start(in, *state, this_value, argument(args, 0)))
+        from_async_advance(in, *state);
+    else
+        from_async_fail(in, *state, false);
+    return capability->promise;
 }
 
 // Array(...) called or constructed (§23.1.1.1).
@@ -1440,6 +1690,7 @@ void install_array(Interpreter& in)
             return std::nullopt;
         return Value::object(*array);
     });
+    define_method(in, *constructor, "fromAsync", 1, array_from_async);
     install_prototype(in, prototype);
     {
         // §23.1.3.41: the names a `with` over an array must not see.

@@ -2428,6 +2428,9 @@ void RealmRecord::trace(Tracer& tracer)
     tracer.visit(i.eval);
     tracer.visit(i.throw_type_error);
     tracer.visit(i.iterator_prototype);
+    tracer.visit(i.iterator_constructor);
+    tracer.visit(i.iterator_helper_prototype);
+    tracer.visit(i.wrapped_iterator_prototype);
     tracer.visit(i.array_iterator_prototype);
     tracer.visit(i.string_iterator_prototype);
     tracer.visit(i.regexp_string_iterator_prototype);

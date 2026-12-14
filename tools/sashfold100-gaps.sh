@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ranks what the Sashfold 100 wrote that the engine dropped, from the
 # <id>.gaps.tsv files a `tools/sashfold100.sh ... --gaps` run leaves beside
-# the pictures: each property, at-rule, selector part, script error and
+# the pictures: each property, each value refused of a property that is read, at-rule, selector part, script error and
 # element by how many of the pages use it.
 #
 #   tools/sashfold100-gaps.sh <out-dir> [<top per kind>]
@@ -63,7 +63,7 @@ END {
 AWK
 
 echo "${#files[@]} pages with a census"
-for kind in "css property" "css at-rule" "css selector" "css selector sample" "script error" "html custom element" "html unknown element"; do
+for kind in "css property" "css value" "css at-rule" "css selector" "css selector sample" "script error" "html custom element" "html unknown element"; do
     echo
     echo "== $kind (pages, hits, item, a page) =="
     awk -F'\t' -v kind="$kind" -v top="$top" '$3 == kind && shown++ < top { printf "%5d %7d  %s  [%s]\n", $1, $2, substr($4, 1, 110), $5 }' "$out/gaps.tsv"

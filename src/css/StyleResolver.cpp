@@ -44,6 +44,8 @@ namespace sashfold::css {
 
 thread_local double g_has_turned_ms = 0; // the time asking whether :has() answers turned (trace)
 
+void note_refused_value(Declaration const& declaration);
+
 namespace {
 
 GapSink& gap_sink()
@@ -1338,6 +1340,30 @@ std::optional<Color> parse_color_component(ComponentValue const& value, Color cu
             if (ascii_ci_equals(name, entry.name))
                 return entry.color;
         }
+        // The system colors (css-color-4 §6.2), as Chrome and Firefox have
+        // them on a light page, the deprecated names (§A) as the ones they
+        // now stand for.
+        static constexpr NamedColor system_colors[] = {
+            { "canvas", Color::rgb(255, 255, 255) }, { "canvastext", Color::rgb(0, 0, 0) }, { "linktext", Color::rgb(0, 0, 238) },
+            { "visitedtext", Color::rgb(85, 26, 139) }, { "activetext", Color::rgb(255, 0, 0) }, { "buttonface", Color::rgb(239, 239, 239) },
+            { "buttontext", Color::rgb(0, 0, 0) }, { "buttonborder", Color::rgb(118, 118, 118) }, { "field", Color::rgb(255, 255, 255) },
+            { "fieldtext", Color::rgb(0, 0, 0) }, { "highlight", Color::rgb(0, 120, 215) }, { "highlighttext", Color::rgb(255, 255, 255) },
+            { "selecteditem", Color::rgb(0, 120, 215) }, { "selecteditemtext", Color::rgb(255, 255, 255) }, { "mark", Color::rgb(255, 255, 0) },
+            { "marktext", Color::rgb(0, 0, 0) }, { "graytext", Color::rgb(128, 128, 128) }, { "accentcolor", Color::rgb(0, 117, 255) },
+            { "accentcolortext", Color::rgb(255, 255, 255) },
+            { "activeborder", Color::rgb(118, 118, 118) }, { "activecaption", Color::rgb(255, 255, 255) }, { "appworkspace", Color::rgb(255, 255, 255) },
+            { "background", Color::rgb(255, 255, 255) }, { "buttonhighlight", Color::rgb(239, 239, 239) }, { "buttonshadow", Color::rgb(239, 239, 239) },
+            { "captiontext", Color::rgb(0, 0, 0) }, { "inactiveborder", Color::rgb(118, 118, 118) }, { "inactivecaption", Color::rgb(255, 255, 255) },
+            { "inactivecaptiontext", Color::rgb(128, 128, 128) }, { "infobackground", Color::rgb(255, 255, 255) }, { "infotext", Color::rgb(0, 0, 0) },
+            { "menu", Color::rgb(255, 255, 255) }, { "menutext", Color::rgb(0, 0, 0) }, { "scrollbar", Color::rgb(255, 255, 255) },
+            { "threeddarkshadow", Color::rgb(118, 118, 118) }, { "threedface", Color::rgb(239, 239, 239) }, { "threedhighlight", Color::rgb(118, 118, 118) },
+            { "threedlightshadow", Color::rgb(118, 118, 118) }, { "threedshadow", Color::rgb(118, 118, 118) }, { "window", Color::rgb(255, 255, 255) },
+            { "windowframe", Color::rgb(118, 118, 118) }, { "windowtext", Color::rgb(0, 0, 0) },
+        };
+        for (NamedColor const& entry : system_colors) {
+            if (ascii_ci_equals(name, entry.name))
+                return entry.color;
+        }
         return std::nullopt;
     }
     if (value.is_function()) {
@@ -2176,6 +2202,10 @@ bool settle_numbers(std::vector<ComponentValue>& values, LengthContext const& co
         if (!value.is_function())
             continue;
         FunctionValue& call = std::get<FunctionValue>(value.value);
+        // An easing function clamps what a calc() came to where it refuses
+        // the number written: it reads its own.
+        if (ascii_ci_equals(call.name, "steps") || ascii_ci_equals(call.name, "cubic-bezier") || ascii_ci_equals(call.name, "linear"))
+            continue;
         if (!is_math_function(call.name)) {
             settled = settle_numbers(call.values, context) || settled;
             continue;
@@ -5080,6 +5110,10 @@ struct RuleSet {
                 if (gap_sink())
                     note_gap("css selector", unparsed_selector_part(qualified.prelude));
                 continue; // and every rule nested in it with it
+            }
+            if (gap_sink()) {
+                for (Declaration const& declaration : qualified.declarations)
+                    note_refused_value(declaration);
             }
             if (!qualified.declarations.empty() || qualified.child_rules.empty())
                 add_rule(&*read->second, &qualified.declarations, context, order);
@@ -8306,7 +8340,8 @@ struct Resolver {
             std::vector<Measure> sides;
             bool fill = false;
             for (ComponentValue const* value : given) {
-                if (is_ident(value, "fill") && !fill) {
+                // Before the sides or after them, not among them.
+                if (is_ident(value, "fill") && !fill && (value == given.front() || value == given.back())) {
                     fill = true;
                     continue;
                 }
@@ -12018,16 +12053,18 @@ struct Resolver {
                     color_seen = !is_ident(value, "currentcolor");
                     continue;
                 }
-                return; // junk: whole declaration ignored
+                return false; // junk: whole declaration ignored
             }
             if (!style_seen)
                 result.style = BorderStyle::None;
             side = result;
             color_set = color_seen;
+            return true;
         };
 
         if (name == "border") {
-            apply_border_shorthand(style.border_top, border_top_color_set);
+            if (!apply_border_shorthand(style.border_top, border_top_color_set))
+                return;
             style.border_right = style.border_top;
             style.border_bottom = style.border_top;
             style.border_left = style.border_top;
@@ -14092,6 +14129,41 @@ bool at_rule_is_supported(std::vector<ComponentValue> const& arguments)
 }
 
 } // namespace
+
+// For the census: a declaration of a property that is read, whose value is
+// not — by what the value is made of, its numbers and names of its own left
+// out so that alike ones count together. One that waits for a var() cannot
+// be judged here.
+void note_refused_value(Declaration const& declaration)
+{
+    std::string const name = lowercase_copy(declaration.name);
+    if (name.starts_with("--") || name.starts_with("-moz-") || name.starts_with("-ms-") || name.starts_with("-o-"))
+        return;
+    auto const waits = [](auto const& self, std::vector<ComponentValue> const& values) -> bool {
+        return std::any_of(values.begin(), values.end(), [&](ComponentValue const& value) {
+            if (value.is_function())
+                return ascii_ci_equals(value.function().name, "var") || ascii_ci_equals(value.function().name, "env") || self(self, value.function().values);
+            return value.is_block() && self(self, value.block().values);
+        });
+    };
+    if (declaration.value.empty() || waits(waits, declaration.value) || declaration_is_supported(name, declaration.value))
+        return;
+    // Not a property at all: counted by its name already.
+    bool unknown = false;
+    {
+        ComponentValue inherit;
+        Token word;
+        word.type = Token::Type::Ident;
+        word.value = "inherit";
+        inherit.value = std::move(word);
+        unknown = !declaration_is_supported(name, { inherit });
+    }
+    if (unknown)
+        return;
+    std::string text = name + ": ";
+    append_selector_text(declaration.value, text);
+    note_gap("css value", text);
+}
 
 // A declaration is supported when the resolver actually understands
 // `property` and accepts `value` for it — decided by literally trying the

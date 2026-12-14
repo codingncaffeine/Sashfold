@@ -3,9 +3,9 @@
 // Regular expressions (§22.2), matched by backtracking over UTF-16 code
 // units — or code points under the `u` flag. Written to the ES5 grammar
 // plus the additions modern pages lean on: named groups, `s`, `y`, `u`,
-// lookahead and lookbehind (a lookbehind's body is matched backward), and
-// \p{…} escapes over the tables in core/PropertyData.h. Not written: the `v`
-// flag, and with it the properties of strings.
+// lookahead and lookbehind (a lookbehind's body is matched backward), \p{…}
+// escapes over the tables in core/PropertyData.h, the `v` flag's classes, and
+// (?i:…) modifiers. Not written: the properties of strings (\p{RGI_Emoji}).
 //
 // The matcher is iterative with an explicit backtrack stack and a step
 // budget, so a pathological pattern on hostile input exhausts the budget
@@ -28,10 +28,12 @@ struct RegexFlags {
     bool multiline = false; // m
     bool dot_all = false; // s
     bool unicode = false; // u
+    bool unicode_sets = false; // v: `u`, with classes that nest, subtract and hold strings
     bool sticky = false; // y
     bool has_indices = false; // d: the match result carries an `indices` array
 
-    // Parses "dgimsuy" in any order; nullopt on a repeat or an unknown letter.
+    // Parses "dgimsuvy" in any order; nullopt on a repeat, an unknown
+    // letter, or `u` and `v` together.
     static std::optional<RegexFlags> parse(std::u16string_view);
     std::u16string to_string() const; // canonical order: d g i m s u v y
 };

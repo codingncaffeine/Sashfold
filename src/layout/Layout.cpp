@@ -4721,6 +4721,14 @@ struct Layouter {
                 && item.kind != InlineItem::Kind::BoxStart && item.kind != InlineItem::Kind::BoxEnd)
                 return none;
         }
+        // The trials count no lines toward the clamps around the block.
+        struct KeptClamps {
+            std::vector<LineClamp>& clamps;
+            std::vector<LineClamp> value;
+            ~KeptClamps() { clamps = std::move(value); }
+        };
+        KeptClamps const kept_clamps { line_clamps, std::exchange(line_clamps, {}) };
+        bool const clamped = !kept_clamps.value.empty() && !kept_clamps.value.back().barrier;
         auto const lines_within = [&](float limit) {
             Box scratch;
             FloatContext scratch_floats;
@@ -4730,7 +4738,7 @@ struct Layouter {
         // A limit no line reaches: finite, so that the trial does not balance.
         auto const [count, height] = lines_within(content_width + 1);
         // Lines a clamp cuts off are not there to be balanced with.
-        if (count < 2 || count > most_lines || (block_style.line_clamp > 0 && count > static_cast<std::size_t>(block_style.line_clamp)))
+        if (count < 2 || count > most_lines || (clamped && count > static_cast<std::size_t>(std::max(0, kept_clamps.value.back().remaining))))
             return none;
         FloatContext::Band const band = floats.band_over(content_y, content_y + height, content_x, content_x + content_width);
         if (band.right - band.left < content_width - 0.01f)

@@ -663,6 +663,9 @@ add_test(NAME shell_hidpi
 add_test(NAME shell_ime
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/ime.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# A page's own copy buttons, the new way and the old.
+add_test(NAME shell_copy_buttons
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/copy-buttons.script)
 add_test(NAME shell_decorations
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/decorations.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

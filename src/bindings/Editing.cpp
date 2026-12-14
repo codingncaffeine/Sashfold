@@ -2331,12 +2331,13 @@ void install_editing(Realm::Internals& in, js::Object& document)
                 internals.realm.set_selection(*body, 0, *body, static_cast<std::uint32_t>(body->children().size()));
             return js::Value::boolean(true);
         }
-        if (!current)
-            return js::Value::boolean(false);
-        // copy, cut and paste reach the clipboard only from the reader's
-        // own keys, never from a script's call; undo and redo are the
-        // window's (⛔ not yet a history of edits here).
-        if (lower == "copy" || lower == "cut" || lower == "paste")
+        // copy and cut are the reader's own key's, while the reader is
+        // acting on the page; a paste is never a script's to make.
+        if (lower == "copy" || lower == "cut") {
+            bool const acted = !internals.hooks.user_activation || internals.hooks.user_activation();
+            return js::Value::boolean(acted && internals.hooks.copy_selection && internals.hooks.copy_selection(lower == "cut"));
+        }
+        if (!current || lower == "paste")
             return js::Value::boolean(false);
         dom::Element* const host = current->host;
         if (lower == "undo" || lower == "redo") {
@@ -2407,7 +2408,9 @@ void install_editing(Realm::Internals& in, js::Object& document)
         std::string const lower = lowered(*name);
         if (lower == "selectall")
             return js::Value::boolean(true);
-        if (lower == "copy" || lower == "cut" || lower == "paste")
+        if (lower == "copy" || lower == "cut")
+            return js::Value::boolean(internals.hooks.copy_selection && (!internals.hooks.user_activation || internals.hooks.user_activation()));
+        if (lower == "paste")
             return js::Value::boolean(false);
         if (lower == "undo" || lower == "redo") {
             std::optional<Current> const current = current_selection(internals);

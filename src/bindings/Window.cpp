@@ -2052,6 +2052,26 @@ void install_window(Realm::Internals& in)
                 }
                 return js::Value::boolean(net::parse_url(*text, base ? &*base : nullptr).has_value());
             });
+            // URL.parse: what the constructor makes, or null where it throws.
+            define_operation(interpreter, url_constructor, "parse", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+                Realm::Internals& internals = internals_of(interp);
+                std::optional<std::string> const text = internals.to_utf8(js::argument(args, 0));
+                if (!text)
+                    return std::nullopt;
+                std::optional<net::Url> base;
+                if (!js::argument(args, 1).is_undefined()) {
+                    std::optional<std::string> const base_text = internals.to_utf8(args[1]);
+                    if (!base_text)
+                        return std::nullopt;
+                    base = net::parse_url(*base_text);
+                    if (!base)
+                        return js::Value::null();
+                }
+                std::optional<net::Url> url = net::parse_url(*text, base ? &*base : nullptr);
+                if (!url)
+                    return js::Value::null();
+                return js::Value::object(interp.heap().allocate<UrlObject>(internals.prototype("URL"), std::move(*url)));
+            });
             // URL.createObjectURL (File API §8.3): a new blob: URL, the
             // serialized origin of the document asking and a random UUID, put
             // in the blob URL store for the Blob given.

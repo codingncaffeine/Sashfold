@@ -108,6 +108,9 @@ add_library(sashfold_core STATIC
   src/bindings/SvgElements.cpp
   src/bindings/WebSockets.cpp
   src/bindings/BroadcastChannel.cpp
+  src/bindings/Clipboard.cpp
+  src/bindings/WebApis.cpp
+  src/bindings/WebLocks.cpp
   src/bindings/Notifications.cpp
   src/bindings/FontFace.cpp
   src/bindings/ElementInternals.cpp
@@ -406,6 +409,7 @@ add_library(sashfold_core STATIC
   src/js/RuntimeCollections.cpp
   src/js/RuntimeDate.cpp
   src/js/RuntimeDisposable.cpp
+  src/js/RuntimeIteratorHelpers.cpp
   src/js/RuntimeGenerator.cpp
   src/js/RuntimeIntl.cpp
   src/js/RuntimeIntlDate.cpp
@@ -466,30 +470,36 @@ endif()
 target_include_directories(sashfold_core PUBLIC src)
 # The engine's own code written in JS (src/bindings/*.js), compiled in as
 # strings: read again whenever one of them changes.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/bindings/Streams.js)
-file(READ ${CMAKE_SOURCE_DIR}/src/bindings/Streams.js SASHFOLD_STREAMS_JS)
-# In pieces cut at line ends, each well under the 65,536 characters a
-# compiler must take in one literal (clang's -Woverlength-strings counts
-# adjacent literals as one, so the pieces are an array).
-set(SASHFOLD_STREAMS_PARTS "")
-string(LENGTH "${SASHFOLD_STREAMS_JS}" SASHFOLD_STREAMS_LEFT)
-while(SASHFOLD_STREAMS_LEFT GREATER 0)
-  string(SUBSTRING "${SASHFOLD_STREAMS_JS}" 0 16000 SASHFOLD_STREAMS_PIECE)
-  string(LENGTH "${SASHFOLD_STREAMS_PIECE}" SASHFOLD_STREAMS_TAKEN)
-  if(SASHFOLD_STREAMS_TAKEN LESS SASHFOLD_STREAMS_LEFT)
-    string(FIND "${SASHFOLD_STREAMS_PIECE}" "\n" SASHFOLD_STREAMS_CUT REVERSE)
-    if(SASHFOLD_STREAMS_CUT GREATER_EQUAL 0)
-      math(EXPR SASHFOLD_STREAMS_TAKEN "${SASHFOLD_STREAMS_CUT} + 1")
-      string(SUBSTRING "${SASHFOLD_STREAMS_JS}" 0 ${SASHFOLD_STREAMS_TAKEN} SASHFOLD_STREAMS_PIECE)
+function(sashfold_embed_js name variable)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/bindings/${name}.js)
+  file(READ ${CMAKE_SOURCE_DIR}/src/bindings/${name}.js SASHFOLD_JS)
+  # In pieces cut at line ends, each well under the 65,536 characters a
+  # compiler must take in one literal (clang's -Woverlength-strings counts
+  # adjacent literals as one, so the pieces are an array).
+  set(SASHFOLD_JS_PARTS "")
+  string(LENGTH "${SASHFOLD_JS}" SASHFOLD_JS_LEFT)
+  while(SASHFOLD_JS_LEFT GREATER 0)
+    string(SUBSTRING "${SASHFOLD_JS}" 0 16000 SASHFOLD_JS_PIECE)
+    string(LENGTH "${SASHFOLD_JS_PIECE}" SASHFOLD_JS_TAKEN)
+    if(SASHFOLD_JS_TAKEN LESS SASHFOLD_JS_LEFT)
+      string(FIND "${SASHFOLD_JS_PIECE}" "\n" SASHFOLD_JS_CUT REVERSE)
+      if(SASHFOLD_JS_CUT GREATER_EQUAL 0)
+        math(EXPR SASHFOLD_JS_TAKEN "${SASHFOLD_JS_CUT} + 1")
+        string(SUBSTRING "${SASHFOLD_JS}" 0 ${SASHFOLD_JS_TAKEN} SASHFOLD_JS_PIECE)
+      endif()
     endif()
-  endif()
-  string(APPEND SASHFOLD_STREAMS_PARTS "    R\"SFJS(${SASHFOLD_STREAMS_PIECE})SFJS\",\n")
-  string(SUBSTRING "${SASHFOLD_STREAMS_JS}" ${SASHFOLD_STREAMS_TAKEN} -1 SASHFOLD_STREAMS_JS)
-  math(EXPR SASHFOLD_STREAMS_LEFT "${SASHFOLD_STREAMS_LEFT} - ${SASHFOLD_STREAMS_TAKEN}")
-endwhile()
-file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/bindings/StreamsSource.h
-  CONTENT "// Generated from src/bindings/Streams.js; do not edit.\n#pragma once\n#include <string_view>\nnamespace sashfold::bindings {\ninline constexpr std::string_view streams_source_parts[] = {\n\@SASHFOLD_STREAMS_PARTS\@};\n}\n"
-  @ONLY)
+    string(APPEND SASHFOLD_JS_PARTS "    R\"SFJS(${SASHFOLD_JS_PIECE})SFJS\",\n")
+    string(SUBSTRING "${SASHFOLD_JS}" ${SASHFOLD_JS_TAKEN} -1 SASHFOLD_JS)
+    math(EXPR SASHFOLD_JS_LEFT "${SASHFOLD_JS_LEFT} - ${SASHFOLD_JS_TAKEN}")
+  endwhile()
+  set(SASHFOLD_JS_NAME ${name})
+  set(SASHFOLD_JS_VARIABLE ${variable})
+  file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/bindings/${name}Source.h
+    CONTENT "// Generated from src/bindings/@SASHFOLD_JS_NAME@.js; do not edit.\n#pragma once\n#include <string_view>\nnamespace sashfold::bindings {\ninline constexpr std::string_view @SASHFOLD_JS_VARIABLE@[] = {\n@SASHFOLD_JS_PARTS@};\n}\n"
+    @ONLY)
+endfunction()
+sashfold_embed_js(Streams streams_source_parts)
+sashfold_embed_js(WebApis web_apis_source_parts)
 target_include_directories(sashfold_core PRIVATE ${CMAKE_BINARY_DIR}/generated)
 # The one place the version lives: the user-agent string and the about page read it from here.
 target_compile_definitions(sashfold_core PUBLIC SASHFOLD_VERSION="${PROJECT_VERSION}")

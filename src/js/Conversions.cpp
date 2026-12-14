@@ -96,6 +96,8 @@ std::string class_name(Object const& object)
     case Object::Class::Proxy: return "Object";
     case Object::Class::Intl: return std::string(intl_kind_name(static_cast<IntlObject const&>(object).kind()));
     case Object::Class::DisposableStack: return "DisposableStack";
+    case Object::Class::IteratorHelper: return "Iterator Helper";
+    case Object::Class::WrappedIterator: return "Object";
     }
     return "Object";
 }

@@ -1296,6 +1296,10 @@ struct Realm::Internals {
     // page made, and the observers watching for entries.
     // The BroadcastChannels this realm has open (BroadcastChannel.cpp).
     std::vector<js::Object*> broadcast_channels;
+    // The Web Locks this realm holds or waits for (WebLocks.cpp), and what
+    // query() calls it.
+    std::vector<js::Object*> lock_requests;
+    std::string lock_client;
     // The FontFaces in document.fonts, in the order added (FontFace.cpp).
     std::vector<js::Object*> font_faces;
     std::vector<js::Object*> performance_entries;
@@ -1612,6 +1616,7 @@ struct Realm::Internals {
     js::Object* stream_primordials = nullptr;
     bool streams_loading = false; // the script is running now
     bool streams_failed = false; // it ran and did not install; not tried again
+    bool web_apis_loaded = false; // WebApis.js has run, or tried to
     // The objects an attribute marked [SameObject] hands out — crypto.subtle,
     // screen.orientation, document.fonts and the rest — made once each and
     // kept here with the realm's roots (see same_object).
@@ -2182,6 +2187,11 @@ void terminate_workers(Realm::Internals&);
 void abort_websockets(Realm::Internals&);
 void install_websockets(Realm::Internals&); // WebSockets.cpp: WebSocket
 // BroadcastChannel.cpp: BroadcastChannel, and the open channels a collection keeps.
+void install_clipboard(Realm::Internals&); // Clipboard.cpp: Clipboard, ClipboardItem
+void install_web_locks(Realm::Internals&); // WebLocks.cpp: LockManager, Lock
+void trace_web_locks(Realm::Internals const&, js::Tracer&);
+void release_web_locks(Realm::Internals&); // the realm's document is going away
+void install_web_apis(Realm::Internals&); // WebApis.cpp: Scheduler and its kin, XPath
 void install_broadcast_channel(Realm::Internals&);
 // Notifications.cpp: Notification, with the permission denied.
 void install_notifications(Realm::Internals&);

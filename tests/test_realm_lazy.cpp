@@ -193,8 +193,10 @@ int main()
         CHECK_EQ(census.groups_described, std::uint64_t { 0 });
         // 16 since 2026-12-08 with the WebAssembly namespace, made at its first
         // touch; 18 with SharedArrayBuffer and Atomics (the window then takes
-        // SharedArrayBuffer off its global, unmade).
-        CHECK_EQ(census.values_described, std::uint64_t { 18 });
+        // SharedArrayBuffer off its global, unmade); 32 on 2026-12-14 with the
+        // compression streams, the task scheduling and XPath interfaces and
+        // two second names.
+        CHECK_EQ(census.values_described, std::uint64_t { 32 });
         CHECK(census.natives_described >= 4000);
         // 477 on 2026-10-11, after the SVG DOM's 85 interfaces, WebSocket,
         // CryptoKey, ValidityState and FileReader joined (420 before); 504
@@ -203,7 +205,9 @@ int main()
         // Plugin, MimeTypeArray and MimeType (their constructors); 558 on
         // 2026-12-08 with Web Audio, whose members given as closures (27 of
         // them, owed as plain members) are made here, where every group is.
-        CHECK(census.natives_made_at_once <= 560);
+        // 2026-12-14: Clipboard, ClipboardItem, LockManager, Lock, Iterator,
+        // and what the streams and web API scripts work with.
+        CHECK(census.natives_made_at_once <= 580);
     }
 
     // --- What a realm is born with.
@@ -241,7 +245,8 @@ int main()
         // Audio's names). What was added is names: the checks above hold
         // that no value or function of theirs was made.
         heap.collect();
-        CHECK(heap.cell_count() <= 3210);
+        // 2026-12-14: Iterator's prototypes and the new interfaces' names.
+        CHECK(heap.cell_count() <= 3290);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;
@@ -331,9 +336,9 @@ int main()
         CHECK_EQ(census.values_made, std::uint64_t { 0 });
         // A data property like any interface object: the first look runs the script.
         CHECK_EQ(page.string("describe(window, 'WritableStream')"), "value WritableStream/0 wtrue efalse ctrue");
-        // (Each of the fifteen names is given its interface as the script
+        // (Each of the seventeen names is given its interface as the script
         // defines it, which counts as its making.)
-        CHECK_EQ(census.values_made, std::uint64_t { 15 });
+        CHECK_EQ(census.values_made, std::uint64_t { 17 });
         CHECK(census.script_functions - functions_before > 200);
         // One run defines them all: no other name runs it again.
         std::uint64_t const functions_loaded = census.script_functions;

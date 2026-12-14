@@ -96,6 +96,9 @@ struct Intrinsics {
     // The iterator prototypes (§27.1.2, §23.1.5.2, §22.1.5.1), and
     // %Array.prototype.values%, which arguments objects carry as @@iterator.
     Object* iterator_prototype = nullptr;
+    Object* iterator_constructor = nullptr;
+    Object* iterator_helper_prototype = nullptr; // %IteratorHelperPrototype%
+    Object* wrapped_iterator_prototype = nullptr; // %WrapForValidIteratorPrototype%
     Object* array_iterator_prototype = nullptr;
     Object* string_iterator_prototype = nullptr;
     Object* regexp_string_iterator_prototype = nullptr;

@@ -223,6 +223,13 @@ struct NotificationRequest {
 // What the page's host provides to its scripts. Every hook is optional;
 // a missing one answers with the least surprising nothing (no box, the
 // attribute's value, no navigation).
+// What a page puts on the clipboard or is pasted: any of the three.
+struct ClipboardItems {
+    std::string text;
+    std::string html;
+    std::vector<std::uint8_t> png = {}; // a picture: clipboardData's file "image.png"
+};
+
 struct HostHooks {
     // HTML's cross-origin isolated capability (COOP + COEP): the realm
     // shows SharedArrayBuffer, says so in crossOriginIsolated, and may post
@@ -428,6 +435,13 @@ struct HostHooks {
     // within the last seconds (HTML §6.4.2, transient activation): a new
     // window opens only then. Without it every ask counts as a gesture.
     std::function<bool()> user_activation;
+    // navigator.clipboard's write, once the reader's act has allowed it.
+    // Unset, no script writes the clipboard.
+    std::function<void(ClipboardItems const&)> write_clipboard;
+    // document.execCommand('copy') or, when `cut`, 'cut': what the reader's
+    // own key does with what is selected, the page's events first. True
+    // when the clipboard was written.
+    std::function<bool(bool cut)> copy_selection;
     // A page's element going full screen (true), or leaving it (false): the
     // host puts its chrome away and asks for the whole screen, or brings
     // them back. True when it did. Unset, no element goes full screen.
@@ -846,11 +860,7 @@ public:
     // reads (paste) or fills (copy, cut). Cancelled: the page took the
     // action as its own, and `items` is what it set (a copy or cut whose
     // listener set nothing leaves the clipboard as it was).
-    struct ClipboardItems {
-        std::string text;
-        std::string html;
-        std::vector<std::uint8_t> png = {}; // a picture: clipboardData's file "image.png"
-    };
+    using ClipboardItems = bindings::ClipboardItems;
     struct ClipboardOutcome {
         bool cancelled = false;
         std::optional<ClipboardItems> items;

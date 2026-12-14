@@ -1891,6 +1891,7 @@ void install_intrinsics(Interpreter& in)
     install_json(in);
     install_date(in);
     install_iterators(in);
+    install_iterator_helpers(in);
     install_collections(in);
     install_array_buffer(in);
     install_typed_arrays(in);

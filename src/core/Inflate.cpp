@@ -160,12 +160,37 @@ std::optional<HuffmanTable> fixed_distance_table()
     return HuffmanTable::build(lengths.data(), lengths.size());
 }
 
+// What each byte does to a CRC-32.
+std::array<std::uint32_t, 256> const& crc_table()
+{
+    static std::array<std::uint32_t, 256> const table = [] {
+        std::array<std::uint32_t, 256> made {};
+        for (std::uint32_t byte = 0; byte < 256; ++byte) {
+            std::uint32_t crc = byte;
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc & 1u) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+            made[byte] = crc;
+        }
+        return made;
+    }();
+    return table;
+}
+
+// Where a block begins: in the data, and in what came of it.
+struct BlockMark {
+    std::size_t byte = 0;
+    int bit = 0;
+    std::size_t out = 0;
+};
+
 // Decodes into `out`: false on malformed input, on the cap, or when the
 // input ends first — the reader says which (`overrun`), and `out` then
 // holds every symbol decoded whole before it.
-bool inflate_into(BitReader& reader, std::size_t max_output, std::vector<std::uint8_t>& out)
+bool inflate_into(BitReader& reader, std::size_t max_output, std::vector<std::uint8_t>& out, BlockMark* mark = nullptr)
 {
     while (true) {
+        if (mark)
+            *mark = { reader.byte, reader.bit, out.size() };
         unsigned const is_final = reader.take(1);
         unsigned const type = reader.take(2);
         if (reader.overrun)
@@ -286,14 +311,8 @@ std::uint32_t adler32(std::vector<std::uint8_t> const& data)
 std::uint32_t crc32_of(std::vector<std::uint8_t> const& data)
 {
     std::uint32_t crc = 0xFFFFFFFFu;
-    for (std::uint8_t const byte : data) {
-        crc ^= byte;
-        for (int bit = 0; bit < 8; ++bit) {
-            std::uint32_t const mask
-                = static_cast<std::uint32_t>(-static_cast<std::int32_t>(crc & 1u));
-            crc = (crc >> 1) ^ (0xEDB88320u & mask);
-        }
-    }
+    for (std::uint8_t const byte : data)
+        crc = crc_table()[(crc ^ byte) & 0xFF] ^ (crc >> 8);
     return ~crc;
 }
 
@@ -431,6 +450,133 @@ std::optional<std::vector<std::uint8_t>> gzip_decompress_prefix(std::vector<std:
     if (!inflate_into(reader, max_output, out) && !reader.overrun)
         return std::nullopt;
     return out;
+}
+
+
+bool InflateStream::read_header()
+{
+    if (m_format == Format::Raw) {
+        m_started = true;
+        return true;
+    }
+    if (m_format == Format::Zlib) {
+        if (m_data.size() < 2)
+            return true;
+        unsigned const word = static_cast<unsigned>(m_data[0]) << 8 | m_data[1];
+        if ((m_data[0] & 0x0F) != 8 || (m_data[0] >> 4) > 7 || word % 31 != 0 || (m_data[1] & 0x20) != 0)
+            return false;
+        m_byte = 2;
+        m_started = true;
+        return true;
+    }
+    static constexpr std::uint8_t magic[3] = { 0x1F, 0x8B, 8 };
+    for (std::size_t i = 0; i < std::min<std::size_t>(3, m_data.size()); ++i) {
+        if (m_data[i] != magic[i])
+            return false;
+    }
+    if (m_data.size() < 10)
+        return true;
+    std::uint8_t const flags = m_data[3];
+    if (flags & 0xE0)
+        return false;
+    std::size_t at = 10;
+    if (flags & 0x04) {
+        if (at + 2 > m_data.size())
+            return true;
+        at += 2 + (m_data[at] | (static_cast<std::size_t>(m_data[at + 1]) << 8));
+    }
+    for (int field = 0; field < 2; ++field) {
+        if (!(flags & (field == 0 ? 0x08 : 0x10)))
+            continue;
+        while (at < m_data.size() && m_data[at] != 0)
+            ++at;
+        if (at >= m_data.size())
+            return true;
+        ++at;
+    }
+    if (flags & 0x02)
+        at += 2;
+    if (at > m_data.size())
+        return true;
+    m_byte = at;
+    m_started = true;
+    return true;
+}
+
+bool InflateStream::feed(std::span<std::uint8_t const> bytes, std::vector<std::uint8_t>& out)
+{
+    if (m_failed || (m_finished && !bytes.empty()))
+        return false;
+    m_data.insert(m_data.end(), bytes.begin(), bytes.end());
+    auto const fail = [&] {
+        m_failed = true;
+        return false;
+    };
+    if (!m_started && !read_header())
+        return fail();
+    if (!m_started || m_finished)
+        return true;
+    if (!m_body_done) {
+        // From the last block begun, which is decoded again whole: what was
+        // given of it before is not given twice.
+        m_window.resize(m_block_out);
+        BitReader reader { m_data, m_byte, m_bit, false };
+        BlockMark mark;
+        bool const done = inflate_into(reader, static_cast<std::size_t>(-1) / 2, m_window, &mark);
+        if (!done && !reader.overrun)
+            return fail();
+        if (m_window.size() > m_given) {
+            std::span<std::uint8_t const> const fresh = std::span(m_window).subspan(m_given);
+            out.insert(out.end(), fresh.begin(), fresh.end());
+            for (std::uint8_t const byte : fresh) {
+                m_crc = crc_table()[(m_crc ^ byte) & 0xFF] ^ (m_crc >> 8);
+                m_adler_a = (m_adler_a + byte) % 65521;
+                m_adler_b = (m_adler_b + m_adler_a) % 65521;
+            }
+            m_total += static_cast<std::uint32_t>(fresh.size());
+            m_given = m_window.size();
+        }
+        if (done) {
+            reader.align();
+            m_byte = reader.byte;
+            m_bit = 0;
+            m_body_done = true;
+            m_window.clear();
+        } else {
+            m_byte = mark.byte;
+            m_bit = mark.bit;
+            m_block_out = mark.out;
+            // No distance reaches past 32 KB behind the block.
+            if (m_block_out > 4 * 32768) {
+                std::size_t const past = m_block_out - 32768;
+                m_window.erase(m_window.begin(), m_window.begin() + static_cast<std::ptrdiff_t>(past));
+                m_block_out -= past;
+                m_given -= past;
+            }
+            if (m_byte > 65536) {
+                m_data.erase(m_data.begin(), m_data.begin() + static_cast<std::ptrdiff_t>(m_byte));
+                m_byte = 0;
+            }
+            return true;
+        }
+    }
+    // The checks at the end, and nothing after them.
+    std::size_t const trailer = m_format == Format::Raw ? 0 : m_format == Format::Zlib ? 4 : 8;
+    std::size_t const left = m_data.size() - m_byte;
+    if (left < trailer)
+        return true;
+    auto const at = [&](std::size_t i) { return static_cast<std::uint32_t>(m_data[m_byte + i]); };
+    if (m_format == Format::Zlib && (at(0) << 24 | at(1) << 16 | at(2) << 8 | at(3)) != (m_adler_b << 16 | m_adler_a))
+        return fail();
+    if (m_format == Format::Gzip
+        && ((at(0) | at(1) << 8 | at(2) << 16 | at(3) << 24) != ~m_crc || (at(4) | at(5) << 8 | at(6) << 16 | at(7) << 24) != m_total))
+        return fail();
+    if (left > trailer)
+        return fail();
+    m_finished = true;
+    m_data.clear();
+    m_byte = 0;
+    return true;
 }
 
 }

@@ -7,6 +7,7 @@
 // (String.prototype[@@iterator], matchAll) wait for the iterator protocol.
 
 #include "core/Unicode.h"
+#include "js/Lexer.h"
 #include "js/Object.h"
 #include "js/Regex.h"
 #include "js/Strings.h"
@@ -327,8 +328,14 @@ std::optional<Value> regexp_builtin_exec(Interpreter& in, RegExpObject& regexp, 
         Object* groups = in.new_object(nullptr);
         groups->set_prototype(nullptr);
         in.root(Value::object(groups));
-        for (auto const& [name, index] : names)
-            groups->put(in.key(std::u16string_view(name)), result->element(static_cast<std::uint32_t>(index)));
+        // Groups of one name stand in different alternatives: the one that
+        // took part, if any did, gives the name its value.
+        for (auto const& [name, index] : names) {
+            PropertyKey const key = in.key(std::u16string_view(name));
+            Value const captured = result->element(static_cast<std::uint32_t>(index));
+            if (!captured.is_undefined() || groups->peek_own(key) == nullptr)
+                groups->put(key, captured);
+        }
         result->put(PropertyKey::atom(in.atoms().groups), Value::object(groups));
     }
     if (flags.has_indices) {
@@ -351,8 +358,12 @@ std::optional<Value> regexp_builtin_exec(Interpreter& in, RegExpObject& regexp, 
             Object* index_groups = in.new_object(nullptr);
             index_groups->set_prototype(nullptr);
             in.root(Value::object(index_groups));
-            for (auto const& [name, index] : names)
-                index_groups->put(in.key(std::u16string_view(name)), indices->element(static_cast<std::uint32_t>(index)));
+            for (auto const& [name, index] : names) {
+                PropertyKey const key = in.key(std::u16string_view(name));
+                Value const pair = indices->element(static_cast<std::uint32_t>(index));
+                if (!pair.is_undefined() || index_groups->peek_own(key) == nullptr)
+                    index_groups->put(key, pair);
+            }
             indices->put(PropertyKey::atom(in.atoms().groups), Value::object(index_groups));
         }
         result->put(in.key("indices"), Value::object(indices));
@@ -867,8 +878,6 @@ void define_flag_getter(Interpreter& in, Object& prototype, std::string_view nam
                 return Value::undefined();
             return interp.throw_type_error("RegExp flag getter called on incompatible receiver");
         }
-        if (member == nullptr)
-            return Value::boolean(false);
         return Value::boolean(static_cast<RegExpObject*>(object)->regex().flags().*member);
     });
 }
@@ -883,6 +892,54 @@ void install_regexp_library(Interpreter& in)
         [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> { return construct_regexp(interp, args, nullptr, true); },
         [](Interpreter& interp, Args args, Object* new_target) -> std::optional<Value> { return construct_regexp(interp, args, new_target, false); });
     i.regexp_constructor = constructor;
+    // RegExp.escape (§22.2.5.1): a text as a pattern that matches it alone,
+    // wherever in a pattern it is put.
+    define_method(in, *constructor, "escape", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        Value const given = argument(args, 0);
+        if (!given.is_string())
+            return interp.throw_type_error(interp.describe(given) + " is not a string");
+        std::u16string const text(given.as_string()->view());
+        std::u16string out;
+        auto const hex = [&out](unsigned value, int digits) {
+            for (int shift = (digits - 1) * 4; shift >= 0; shift -= 4)
+                out += static_cast<char16_t>(u"0123456789abcdef"[(value >> shift) & 0xF]);
+        };
+        for (std::size_t at = 0; at < text.size(); ++at) {
+            char16_t const c = text[at];
+            bool const letter_or_digit = (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z');
+            if (at == 0 && letter_or_digit) {
+                // Not to be read on from a \0 or a \c before it.
+                out += u"\\x";
+                hex(c, 2);
+                continue;
+            }
+            if (std::u16string_view(u"^$\\.*+?()[]{}|/").find(c) != std::u16string_view::npos) {
+                out += u'\\';
+                out += c;
+                continue;
+            }
+            if (c >= 0x09 && c <= 0x0D) {
+                out += u'\\';
+                out += u"tnvfr"[c - 0x09];
+                continue;
+            }
+            bool const lead = c >= 0xD800 && c <= 0xDBFF;
+            bool const trail = c >= 0xDC00 && c <= 0xDFFF;
+            if (lead && at + 1 < text.size() && text[at + 1] >= 0xDC00 && text[at + 1] <= 0xDFFF) {
+                out += c;
+                out += text[++at];
+                continue;
+            }
+            bool const punctuation = std::u16string_view(u",-=<>#&!%:;@~'`\"").find(c) != std::u16string_view::npos;
+            if (punctuation || lead || trail || Lexer::is_whitespace(c) || Lexer::is_line_terminator(c)) {
+                out += c < 0x100 ? u"\\x" : u"\\u";
+                hex(c, c < 0x100 ? 2 : 4);
+                continue;
+            }
+            out += c;
+        }
+        return make_string(interp, out);
+    });
     constructor->put(PropertyKey::atom(in.atoms().prototype), Value::object(&prototype), frozen_attributes);
     prototype.put(PropertyKey::atom(in.atoms().constructor), Value::object(constructor), builtin_attributes);
     in.global()->put(in.key("RegExp"), Value::object(constructor), builtin_attributes);
@@ -1005,9 +1062,9 @@ void install_regexp_library(Interpreter& in)
     define_flag_getter(in, prototype, "multiline", &RegexFlags::multiline);
     define_flag_getter(in, prototype, "dotAll", &RegexFlags::dot_all);
     define_flag_getter(in, prototype, "unicode", &RegexFlags::unicode);
+    define_flag_getter(in, prototype, "unicodeSets", &RegexFlags::unicode_sets);
     define_flag_getter(in, prototype, "sticky", &RegexFlags::sticky);
     define_flag_getter(in, prototype, "hasIndices", &RegexFlags::has_indices);
-    define_flag_getter(in, prototype, "unicodeSets", nullptr);
     {
         Heap::NoCollect const symbol_guard(in.heap());
         struct SymbolMethod {

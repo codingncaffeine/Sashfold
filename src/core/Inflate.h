@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace sashfold {
@@ -38,6 +39,42 @@ std::optional<std::vector<std::uint8_t>> gzip_decompress(std::vector<std::uint8_
 // made. nullopt when what has come is already malformed.
 std::optional<std::vector<std::uint8_t>> gzip_decompress_prefix(std::vector<std::uint8_t> const& data,
     std::size_t max_output = 256u * 1024u * 1024u);
+
+// The same three, a piece at a time, as the bytes come: each piece gives
+// all that can be known of the output by then. What is kept is the block
+// under way and the 32 KB a distance can reach back over.
+class InflateStream {
+public:
+    enum class Format : std::uint8_t { Raw, Zlib, Gzip };
+    explicit InflateStream(Format format)
+        : m_format(format)
+    {
+    }
+    // Adds to `out` what the bytes give; false when they are not of the
+    // format, or go on past its end.
+    bool feed(std::span<std::uint8_t const> bytes, std::vector<std::uint8_t>& out);
+    // Whether all of it has come, its checks right.
+    bool finished() const { return m_finished; }
+
+private:
+    bool read_header();
+
+    Format m_format;
+    std::vector<std::uint8_t> m_data; // from the block under way on
+    std::size_t m_byte = 0; // where that block begins
+    int m_bit = 0;
+    std::vector<std::uint8_t> m_window; // what came of the data, as far back as it is needed
+    std::size_t m_block_out = 0; // where the block's own begins in it
+    std::size_t m_given = 0; // how much of it has been given out
+    std::uint32_t m_crc = 0xFFFFFFFF;
+    std::uint32_t m_adler_a = 1;
+    std::uint32_t m_adler_b = 0;
+    std::uint32_t m_total = 0;
+    bool m_started = false; // the header has been read
+    bool m_body_done = false;
+    bool m_finished = false;
+    bool m_failed = false;
+};
 
 // The CRC-32 of the bytes (the polynomial gzip, zip and PNG share): what a
 // gzip member and a zip entry are checked against once they are unpacked.

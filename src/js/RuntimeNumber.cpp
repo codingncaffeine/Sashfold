@@ -7,6 +7,8 @@
 #include "js/Object.h"
 #include "js/Strings.h"
 
+#include <bit>
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -373,6 +375,107 @@ void install_math_library(Interpreter& in)
         for (std::uint32_t bit = 0x80000000u; bit != 0 && (*n & bit) == 0; bit >>= 1)
             ++count;
         return Value::number(*n == 0 ? 32.0 : static_cast<double>(count));
+    });
+    define_method(in, *math, "sumPrecise", 1, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        // §21.3.2.33: the sum as if worked exactly, then rounded once. The
+        // numbers are added into fixed point wide enough for all of them:
+        // words of 32 bits from 2^-1074 up, each kept in 64 so that carries
+        // wait until they are asked for.
+        Interpreter::Roots const roots(interp);
+        std::optional<IteratorRecord> record = interp.get_iterator(argument(args, 0));
+        if (!record)
+            return std::nullopt;
+        interp.root(record->iterator);
+        interp.root(record->next_method);
+        constexpr std::size_t words = 70;
+        std::array<std::int64_t, words> sum {};
+        bool negative_zero = true;
+        bool up = false;
+        bool down = false;
+        bool not_a_number = false;
+        std::uint32_t added = 0;
+        auto const carry = [&sum] {
+            for (std::size_t w = 0; w + 1 < words; ++w) {
+                std::int64_t const low = sum[w] & 0xFFFFFFFF;
+                sum[w + 1] += (sum[w] - low) / 0x100000000;
+                sum[w] = low;
+            }
+        };
+        while (true) {
+            Value value;
+            std::optional<bool> const stepped = interp.iterator_step(*record, value);
+            if (!stepped)
+                return std::nullopt;
+            if (!*stepped)
+                break;
+            if (!value.is_number()) {
+                interp.throw_type_error(interp.describe(value) + " is not a number");
+                interp.iterator_close(*record, true);
+                return std::nullopt;
+            }
+            double const x = value.as_number();
+            if (std::isnan(x)) {
+                not_a_number = true;
+                continue;
+            }
+            if (std::isinf(x)) {
+                (x > 0 ? up : down) = true;
+                continue;
+            }
+            if (x == 0) {
+                negative_zero = negative_zero && std::signbit(x);
+                continue;
+            }
+            negative_zero = false;
+            std::uint64_t const bits = std::bit_cast<std::uint64_t>(x);
+            std::uint64_t const exponent = (bits >> 52) & 0x7FF;
+            std::uint64_t const mantissa = (bits & 0xFFFFFFFFFFFFFull) | (exponent != 0 ? 1ull << 52 : 0);
+            std::size_t const shift = exponent != 0 ? static_cast<std::size_t>(exponent - 1) : 0;
+            std::size_t const word = shift / 32;
+            std::uint64_t const within = shift % 32;
+            std::uint64_t const low = (mantissa & 0xFFFFFFFF) << within;
+            std::uint64_t const high = (mantissa >> 32) << within;
+            std::int64_t const sign = x < 0 ? -1 : 1;
+            sum[word] += sign * static_cast<std::int64_t>(low & 0xFFFFFFFF);
+            sum[word + 1] += sign * static_cast<std::int64_t>((low >> 32) + (high & 0xFFFFFFFF));
+            sum[word + 2] += sign * static_cast<std::int64_t>(high >> 32);
+            if (++added % (1u << 28) == 0)
+                carry();
+        }
+        if (not_a_number || (up && down))
+            return Value::number(std::numeric_limits<double>::quiet_NaN());
+        if (up || down)
+            return Value::number(up ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity());
+        if (negative_zero)
+            return Value::number(-0.0);
+        carry();
+        bool const negative = sum[words - 1] < 0;
+        if (negative) {
+            for (std::int64_t& w : sum)
+                w = -w;
+            carry();
+        }
+        std::size_t top = words;
+        while (top > 0 && sum[top - 1] == 0)
+            --top;
+        if (top == 0)
+            return Value::number(0);
+        // The highest 53 bits, or down to the lowest there is, and whether
+        // what is left out rounds them up (to even at the half).
+        std::size_t const highest = (top - 1) * 32 + static_cast<std::size_t>(std::bit_width(static_cast<std::uint64_t>(sum[top - 1]))) - 1;
+        auto const bit = [&sum](std::size_t at) { return ((sum[at / 32] >> (at % 32)) & 1) != 0; };
+        std::size_t const lowest = highest >= 52 ? highest - 52 : 0;
+        std::uint64_t mantissa = 0;
+        for (std::size_t at = highest + 1; at-- > lowest;)
+            mantissa = mantissa << 1 | (bit(at) ? 1u : 0u);
+        if (lowest > 0 && bit(lowest - 1)) {
+            bool beyond = (mantissa & 1) != 0;
+            for (std::size_t at = lowest - 1; !beyond && at-- > 0;)
+                beyond = bit(at);
+            mantissa += beyond ? 1 : 0;
+        }
+        double const result = std::ldexp(static_cast<double>(mantissa), static_cast<int>(lowest) - 1074);
+        return Value::number(negative ? -result : result);
     });
     define_method(in, *math, "hypot", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         // §21.3.2.18: every argument coerces first; an infinity wins over

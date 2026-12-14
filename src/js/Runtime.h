@@ -36,6 +36,7 @@ void install_regexp(Interpreter&); // RegExp — RuntimeString.cpp
 void install_json(Interpreter&); // JSON — RuntimeJson.cpp
 void install_date(Interpreter&); // Date — RuntimeDate.cpp
 void install_iterators(Interpreter&); // %IteratorPrototype%, the array and string iterators, Array.prototype.values and kin — RuntimeIterator.cpp
+void install_iterator_helpers(Interpreter&); // Iterator, Iterator.from and the methods of %Iterator.prototype% — RuntimeIteratorHelpers.cpp
 void install_collections(Interpreter&); // Map, Set, WeakMap, WeakSet, their iterators, Map.groupBy and Object.groupBy — RuntimeCollections.cpp
 void install_promise(Interpreter&); // Promise, AggregateError, and the job queue's definitions — RuntimePromise.cpp
 void install_disposable(Interpreter&); // SuppressedError, DisposableStack, AsyncDisposableStack, @@dispose on the iterator prototypes — RuntimeDisposable.cpp

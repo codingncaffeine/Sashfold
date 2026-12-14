@@ -1085,6 +1085,13 @@ void install_text_selection(Realm::Internals& in, js::Object& proto)
         // A control whose selection does not show (email, number...) still
         // has its whole value taken, as the platform's own field would.
         set_text_selection(internals, e, value, all);
+        // And it takes the focus, as in every engine: what is copied next
+        // is its text.
+        if (e.is_connected() && is_focusable(internals, e)) {
+            FocusOptions quietly;
+            quietly.prevent_scroll = true;
+            move_focus(internals, &e, quietly);
+        }
         return js::Value::undefined();
     });
     for (bool const is_start : { true, false }) {

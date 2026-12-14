@@ -12,6 +12,7 @@
 
 #include "bindings/Internal.h"
 #include "bindings/StreamsSource.h"
+#include "core/Inflate.h"
 
 #include <iostream>
 #include <string>
@@ -25,7 +26,7 @@ constexpr std::string_view stream_interfaces[] = {
     "ReadableStream", "ReadableStreamDefaultReader", "ReadableStreamBYOBReader", "ReadableStreamDefaultController",
     "ReadableByteStreamController", "ReadableStreamBYOBRequest", "WritableStream", "WritableStreamDefaultWriter",
     "WritableStreamDefaultController", "TransformStream", "TransformStreamDefaultController", "ByteLengthQueuingStrategy",
-    "CountQueuingStrategy",
+    "CountQueuingStrategy", "CompressionStream", "DecompressionStream",
 };
 // The two it defines where the realm has the Encoding Standard's classes.
 constexpr std::string_view text_encoder_stream = "TextEncoderStream";
@@ -100,6 +101,26 @@ private:
     js::Object& m_kept;
 };
 
+// The decoder behind one DecompressionStream, held by its script object.
+class UnpackerObject final : public js::Object {
+public:
+    explicit UnpackerObject(InflateStream::Format format)
+        : Object(nullptr, Class::Host)
+        , stream(format)
+    {
+    }
+    InflateStream stream;
+};
+
+std::vector<std::uint8_t> bytes_of(js::Value const& value)
+{
+    auto* const array = value.is_object() ? dynamic_cast<js::TypedArrayObject*>(value.as_object()) : nullptr;
+    if (array == nullptr || array->is_out_of_bounds())
+        return {};
+    std::uint8_t const* const from = array->buffer()->data() + array->byte_offset();
+    return std::vector<std::uint8_t>(from, from + array->byte_length());
+}
+
 void keep_primordials(Realm::Internals& in)
 {
     js::Interpreter& interpreter = in.interpreter;
@@ -154,6 +175,59 @@ void keep_primordials(Realm::Internals& in)
     keep.attribute("abortControllerSignal", "AbortController", "signal");
     keep.property("eventTargetAdd", in.prototype("EventTarget"), "addEventListener");
     keep.property("eventTargetRemove", in.prototype("EventTarget"), "removeEventListener");
+    // What WebApis.js works with besides.
+    keep.property("eventTargetDispatch", in.prototype("EventTarget"), "dispatchEvent");
+    keep.property("setTimeout", interpreter.global(), "setTimeout");
+    keep.object("Event", keep.global_object("Event"));
+    keep.object("DOMException", keep.global_object("DOMException"));
+    keep.object("DocumentPrototype", in.prototype("Document"));
+    keep.object("queueTask", interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        // A task of its own for the function, which the realm keeps until
+        // it runs.
+        Realm::Internals& internals = internals_of(interp);
+        auto const held = std::make_shared<js::Persistent>(interp.heap(), js::argument(args, 0));
+        internals.post_task([&internals, held] { internals.call_reporting(held->value(), js::Value::undefined(), {}, "task"); });
+        return js::Value::undefined();
+    }));
+    // CompressionStream's: the bytes given, packed whole.
+    keep.object("packBytes", interpreter.new_native("", 2, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        std::string const format = js::argument(args, 0).is_string() ? js::argument(args, 0).as_string()->to_utf8() : std::string();
+        std::vector<std::uint8_t> const bytes = bytes_of(js::argument(args, 1));
+        std::vector<std::uint8_t> out = zlib_compress(bytes);
+        if (format == "deflate")
+            return uint8_array_of(interp, out);
+        // The deflate data alone, without zlib's two bytes before it and
+        // four after.
+        std::vector<std::uint8_t> raw(out.begin() + 2, out.end() - 4);
+        if (format != "gzip")
+            return uint8_array_of(interp, raw);
+        std::vector<std::uint8_t> member { 0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0xFF };
+        member.insert(member.end(), raw.begin(), raw.end());
+        for (std::uint32_t const word : { crc32_of(bytes), static_cast<std::uint32_t>(bytes.size()) }) {
+            for (int shift = 0; shift < 32; shift += 8)
+                member.push_back(static_cast<std::uint8_t>(word >> shift));
+        }
+        return uint8_array_of(interp, member);
+    }));
+    // DecompressionStream's: a decoder of a format, and a piece given to one:
+    // what came of it, or undefined when it is not of the format. With no
+    // piece, whether the end has come.
+    keep.object("unpacker", interpreter.new_native("", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        std::string const format = js::argument(args, 0).is_string() ? js::argument(args, 0).as_string()->to_utf8() : std::string();
+        using Format = InflateStream::Format;
+        return js::Value::object(interp.heap().allocate<UnpackerObject>(format == "gzip" ? Format::Gzip : format == "deflate" ? Format::Zlib : Format::Raw));
+    }));
+    keep.object("unpackBytes", interpreter.new_native("", 2, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        auto* const unpacker = js::argument(args, 0).is_object() ? dynamic_cast<UnpackerObject*>(js::argument(args, 0).as_object()) : nullptr;
+        if (unpacker == nullptr)
+            return js::Value::undefined();
+        if (args.size() < 2)
+            return js::Value::boolean(unpacker->stream.finished());
+        std::vector<std::uint8_t> out;
+        if (!unpacker->stream.feed(bytes_of(args[1]), out))
+            return js::Value::undefined();
+        return uint8_array_of(interp, out);
+    }));
     keep.object("TextEncoder", keep.global_object("TextEncoder"));
     keep.object("TextDecoder", keep.global_object("TextDecoder"));
     keep.property("textEncoderEncode", in.prototype("TextEncoder"), "encode");

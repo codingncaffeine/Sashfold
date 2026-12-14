@@ -224,3 +224,9 @@ content-security-policy/wasm-unsafe-eval
 fetch/cross-origin-resource-policy
 html/cross-origin-embedder-policy
 workers
+
+# Added 2026-12-14 with the interfaces they score.
+compression
+web-locks
+scheduler
+domxpath

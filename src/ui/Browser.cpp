@@ -6393,6 +6393,22 @@ struct Browser::Impl {
         hooks.user_activation = [this, made = std::chrono::steady_clock::now()] {
             return std::chrono::steady_clock::now() < activation_until && activation_until - activation_lasts >= made;
         };
+        hooks.write_clipboard = [this](bindings::ClipboardItems const& items) {
+            write_clipboard_content(platform::ClipboardContent { items.text, items.html, items.png });
+        };
+        hooks.copy_selection = [this, document](bool cut) {
+            Tab* const owner = tab_of(document);
+            if (!owner || owner != active_tab())
+                return false;
+            // What the script selected a moment ago is what is copied.
+            pull_selection(*owner);
+            std::uint64_t const before = clipboard_writes;
+            if (cut && tab_with_focused_control())
+                cut_in_control();
+            else
+                copy_selection();
+            return clipboard_writes != before;
+        };
         // Notifications: the site is the document's, fixed when it was made.
         std::string const site = notification_site(page_url);
         hooks.notification_permission = [this, site] { return notification_state(site); };
@@ -9359,8 +9375,10 @@ struct Browser::Impl {
             return std::nullopt;
         return std::move(content->text);
     }
+    std::uint64_t clipboard_writes = 0;
     void write_clipboard_content(platform::ClipboardContent const& content)
     {
+        ++clipboard_writes;
         if (engine_self && engine_self->threaded) {
             clipboard_told = content;
             ask_shell([content](Impl&, std::size_t) { platform::write_clipboard(content); });
@@ -13100,7 +13118,10 @@ struct Browser::Impl {
             ask_front([](Browser& shell) { shell.m_impl->copy_selection(); });
             return;
         }
-        if (Tab* const with_control = tab_with_focused_control(); with_control && !editing_focus(*with_control)) {
+        // A field's own selection; with the focus on a button or a checkbox
+        // it is the page's that is copied.
+        if (Tab* const with_control = tab_with_focused_control(); with_control && !editing_focus(*with_control)
+            && layout::is_text_kind(layout::control_kind(*with_control->controls.focused))) {
             if (page_took_clipboard(*with_control, "copy"))
                 return;
             if (std::optional<std::string> const value = selected_in_control(*with_control); value && !value->empty())
