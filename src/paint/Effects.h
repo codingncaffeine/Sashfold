@@ -30,7 +30,8 @@ struct EffectLayer {
 // that it composites source-over, which is all it does.
 EffectLayer layer_from(Bitmap const& over_black, Bitmap const& over_white);
 
-// An opaque picture as a layer: a backdrop, for the filters laid over it.
+// A picture as a layer: a backdrop, for the filters laid over it, or a
+// group painted once on a transparent surface.
 EffectLayer layer_of(Bitmap const& picture);
 
 // The layer as a bitmap of straight colors and alpha, for Bitmap::draw.

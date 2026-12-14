@@ -1,5 +1,6 @@
 #include "pdf/Font.h"
 
+#include "svg/GlyphPath.h"
 #include "core/Unicode.h"
 #include "pdf/Encoding.h"
 #include "pdf/Type1.h"
@@ -22,61 +23,6 @@ namespace {
 double upem_scale(text::TrueTypeFont const& font)
 {
     return font.units_per_em() > 0 ? 1.0 / font.units_per_em() : 0.001;
-}
-
-svg::Path path_of(text::GlyphOutline const& outline, double scale)
-{
-    // TrueType's quadratic contours: on-curve points joined by lines, an
-    // off-curve point a control point, two in a row with the implied
-    // on-curve point between them.
-    svg::Path path;
-    std::size_t start = 0;
-    auto const point = [&](text::GlyphPoint const& p) {
-        return svg::Point { static_cast<float>(p.x * scale), static_cast<float>(p.y * scale) };
-    };
-    auto const mid = [](svg::Point a, svg::Point b) { return svg::Point { (a.x + b.x) / 2, (a.y + b.y) / 2 }; };
-    for (std::uint16_t const end_index : outline.contour_ends) {
-        std::size_t const end = end_index;
-        if (end < start || end >= outline.points.size()) {
-            start = end + 1;
-            continue;
-        }
-        std::size_t const n = end - start + 1;
-        auto const at = [&](std::size_t i) { return outline.points[start + (i % n)]; };
-        // Begin on an on-curve point (or the middle of the first two off-curve ones).
-        std::size_t first = 0;
-        while (first < n && !at(first).on_curve)
-            ++first;
-        svg::Point begin;
-        if (first == n) {
-            begin = mid(point(at(0)), point(at(1)));
-            first = 0;
-        } else {
-            begin = point(at(first));
-        }
-        path.move_to(begin);
-        std::optional<svg::Point> control;
-        for (std::size_t k = 1; k <= n; ++k) {
-            text::GlyphPoint const& p = at(first + k);
-            svg::Point const q = point(p);
-            if (p.on_curve) {
-                if (control)
-                    path.quadratic_to(*control, q);
-                else
-                    path.line_to(q);
-                control.reset();
-            } else {
-                if (control)
-                    path.quadratic_to(*control, mid(*control, q));
-                control = q;
-            }
-        }
-        if (control)
-            path.quadratic_to(*control, begin);
-        path.close();
-        start = end + 1;
-    }
-    return path;
 }
 
 std::vector<double> numbers(Document const& doc, Object const& object)
@@ -743,13 +689,13 @@ std::shared_ptr<svg::Path const> Font::build_outline(std::uint16_t glyph, std::s
         text::GlyphOutline outline;
         if (!m_cff->outline(*m_program_bytes, glyph, outline))
             return nullptr;
-        return std::make_shared<svg::Path const>(path_of(outline, m_program_scale));
+        return std::make_shared<svg::Path const>(svg::glyph_path(outline, m_program_scale));
     }
     if (m_truetype) {
         std::optional<text::GlyphOutline> const outline = m_truetype->outline(glyph);
         if (!outline)
             return nullptr;
-        return std::make_shared<svg::Path const>(path_of(*outline, m_program_scale));
+        return std::make_shared<svg::Path const>(svg::glyph_path(*outline, m_program_scale));
     }
     return nullptr;
 }

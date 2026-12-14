@@ -139,6 +139,20 @@ public:
     // Source-over compositing against the existing destination pixel.
     void blend_pixel(int x, int y, Color color);
 
+    // Lays a color over a pixel by a rule of its own (a blend mode): the
+    // clips fade the color as they do any other, then `mixed(under, color)`
+    // is what the pixel becomes.
+    template<typename Mix>
+    void mix_pixel(int x, int y, Color color, Mix&& mixed)
+    {
+        if (!writable(x, y))
+            return;
+        if (!m_round_clips.empty())
+            color.a = static_cast<std::uint8_t>((static_cast<unsigned>(color.a) * round_clip_coverage(x, y) + 127u) / 255u);
+        if (color.a != 0)
+            write_raw(x, y, mixed(pixel(x, y), color));
+    }
+
     void fill_rect(Rect rect, Color color);
 
     // Opens the rectangle to whatever is shown BEHIND this bitmap: a pixel

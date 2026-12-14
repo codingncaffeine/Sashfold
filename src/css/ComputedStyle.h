@@ -4,9 +4,11 @@
 // reader web's block/inline content. Lengths that layout must resolve against
 // a containing block stay as LengthPercent; everything else is resolved here.
 
+#include "css/LengthMath.h"
 #include "core/Bitmap.h"
 #include "css/Transform.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <array>
 #include <cstdint>
@@ -201,6 +203,7 @@ struct LengthPercent {
         Px,
         Percent, // value holds 0-100
         Calc, // value holds the pixels, percent the percentage: calc(100% - 20px)
+        Math, // an expression only layout can work: min(100%, 500px) (LengthMath.h)
         // The content-based sizes of css-sizing-3 §5, written only on the
         // size properties and flex-basis: the box at its narrowest, the box
         // on one line however wide that is, and the larger of its narrowest
@@ -212,8 +215,10 @@ struct LengthPercent {
     Kind kind = Kind::Px;
     float value = 0;
     float percent = 0; // Calc only
+    std::uint32_t expression = 0; // Math only
 
     static constexpr LengthPercent auto_value() { return { Kind::Auto, 0, 0 }; }
+    static constexpr LengthPercent math(std::uint32_t expression) { return { Kind::Math, 0, 0, expression }; }
     static constexpr LengthPercent px(float value) { return { Kind::Px, value, 0 }; }
     static constexpr LengthPercent percent_of(float value) { return { Kind::Percent, value, 0 }; }
     static constexpr LengthPercent content(Kind kind) { return { kind, 0, 0 }; }
@@ -228,6 +233,11 @@ struct LengthPercent {
     bool is_content_size() const
     {
         return kind == Kind::MinContent || kind == Kind::MaxContent || kind == Kind::FitContent;
+    }
+    // Whether what it comes to depends on what percentages are taken of.
+    bool has_percent() const
+    {
+        return kind == Kind::Percent || kind == Kind::Math || (kind == Kind::Calc && percent != 0);
     }
     // A content keyword sizes a box from its own content, which only the
     // places holding those measures can do. Everywhere else it reads as
@@ -746,6 +756,15 @@ enum class TextJustify : std::uint8_t {
     InterCharacter,
 };
 
+// text-wrap-style (css-text-4 §6.4). `pretty` and `stable` say how much care
+// to take and leave the how to the engine; lines break here as under auto.
+enum class TextWrapStyle : std::uint8_t {
+    Auto,
+    Balance, // lines as near one length as they go, in as few lines as ever
+    Pretty,
+    Stable,
+};
+
 enum class WhiteSpace : std::uint8_t {
     Normal,
     Pre,
@@ -1155,6 +1174,9 @@ struct FlowTolerance {
 // along the gradient line.
 struct GradientStop {
     Color color;
+    // A color hint (css-images-4 §3.5.3) instead of a stop: where, between
+    // the stops on either side, their middle color falls.
+    bool hint = false;
     std::optional<LengthPercent> position;
     // The color before it was mapped into sRGB, as sRGB-encoded r, g, b
     // (past 0..1 when outside the gamut) and alpha: what a mix in another
@@ -1168,11 +1190,13 @@ struct Gradient {
     enum class Kind : std::uint8_t {
         Linear,
         Radial,
+        Conic,
     };
     Kind kind = Kind::Linear;
     bool repeating = false;
     // Linear: the angle in degrees (0 points up, 90 right; 180, down, is
-    // the default), or the corner the line points at.
+    // the default), or the corner the line points at. Conic: where its
+    // turn starts, 0 unless written.
     float angle = 180;
     enum class Corner : std::uint8_t {
         None,
@@ -1195,6 +1219,9 @@ struct Gradient {
         FarthestSide,
     };
     Extent extent = Extent::FarthestCorner;
+    // A size written out: the circle's radius, or the ellipse's two.
+    std::optional<LengthPercent> radius_x;
+    std::optional<LengthPercent> radius_y;
     LengthPercent center_x = LengthPercent::percent_of(50);
     LengthPercent center_y = LengthPercent::percent_of(50);
     std::vector<GradientStop> stops;
@@ -1211,11 +1238,14 @@ struct Gradient {
 struct BackgroundImage {
     std::string url;
     std::shared_ptr<Gradient const> gradient;
+    // How many of the picture's pixels make one of its own px, where
+    // image-set() says.
+    float resolution = 1;
 
     bool none() const { return url.empty() && !gradient; }
     // The same URL, or the very same gradient: two gradients written alike
     // apart compare unequal, which costs a restyle and nothing else.
-    bool operator==(BackgroundImage const& other) const { return url == other.url && gradient == other.gradient; }
+    bool operator==(BackgroundImage const& other) const { return url == other.url && gradient == other.gradient && resolution == other.resolution; }
 };
 
 enum class BackgroundRepeat : std::uint8_t {
@@ -1238,6 +1268,67 @@ enum class BackgroundBox : std::uint8_t {
     BorderBox,
     PaddingBox,
     ContentBox,
+    Text, // background-clip alone (css-backgrounds-4 §2.2): the ink of the box's text
+};
+
+// How a box's picture, or one layer of its background, is mixed with what
+// lies under it (compositing-1 §3.1, §3.4 and §10).
+enum class BlendMode : std::uint8_t {
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    Darken,
+    Lighten,
+    ColorDodge,
+    ColorBurn,
+    HardLight,
+    SoftLight,
+    Difference,
+    Exclusion,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+    PlusLighter, // mix-blend-mode alone
+};
+inline constexpr std::string_view blend_mode_keywords[] = { "normal", "multiply", "screen", "overlay", "darken", "lighten",
+    "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color",
+    "luminosity", "plus-lighter" };
+
+// border-image (css-backgrounds-3 §6): a picture cut in nine and drawn in
+// place of the border's styles. Sides are top, right, bottom, left.
+struct BorderImage {
+    enum class Repeat : std::uint8_t { Stretch, Repeat, Round, Space };
+    // A slice in the picture's pixels or a percentage of its side; a width
+    // as so many of the border's own, a length, or (auto) the slice's size;
+    // an outset as so many of the border's widths, or a length.
+    struct Measure {
+        enum class Kind : std::uint8_t { Number, Length, Auto };
+        Kind kind = Kind::Number;
+        float number = 0;
+        LengthPercent length;
+    };
+    BackgroundImage source;
+    std::array<Measure, 4> slice = whole();
+    bool fill = false;
+    std::array<Measure, 4> width = ones();
+    std::array<Measure, 4> outset {};
+    Repeat repeat_x = Repeat::Stretch;
+    Repeat repeat_y = Repeat::Stretch;
+
+    static std::array<Measure, 4> whole()
+    {
+        std::array<Measure, 4> sides;
+        sides.fill(Measure { Measure::Kind::Length, 0, LengthPercent::percent_of(100) });
+        return sides;
+    }
+    static std::array<Measure, 4> ones()
+    {
+        std::array<Measure, 4> sides;
+        sides.fill(Measure { Measure::Kind::Number, 1, {} });
+        return sides;
+    }
 };
 
 struct BackgroundSize {
@@ -1474,6 +1565,10 @@ struct ComputedStyle {
     // isolation (compositing-1 §3.3): `isolate` makes the box a stacking
     // context and changes nothing else about it.
     bool isolate = false;
+    // mix-blend-mode (compositing-1 §3.1): how the box, as one picture, is
+    // mixed with what its stacking context has painted under it. A box with
+    // one is a stacking context.
+    BlendMode mix_blend = BlendMode::Normal;
     // perspective (css-transforms-2 §9): how far the viewer stands from the
     // box's plane, for its children turned in three dimensions, in px; none
     // by default. A box with one is a stacking context and holds the
@@ -1619,7 +1714,7 @@ struct ComputedStyle {
     // masked, or laid over a filtered backdrop.
     bool paints_through_effects() const
     {
-        return filter != nullptr || backdrop_filter != nullptr || clip_path != nullptr || masked();
+        return filter != nullptr || backdrop_filter != nullptr || clip_path != nullptr || masked() || mix_blend != BlendMode::Normal;
     }
     bool out_of_flow() const { return position == Position::Absolute || position == Position::Fixed; }
     bool hidden() const { return visibility == Visibility::Hidden; }
@@ -1762,6 +1857,13 @@ struct ComputedStyle {
     std::shared_ptr<std::vector<BackgroundSize> const> background_sizes;
     std::shared_ptr<std::vector<BackgroundBox> const> background_origins;
     std::shared_ptr<std::vector<BackgroundBox> const> background_clips;
+    std::shared_ptr<std::vector<BlendMode> const> background_blends;
+    std::shared_ptr<BorderImage const> border_image; // null: every part of it at its initial value
+    // Whether any layer, or the color, is cut to the box's text.
+    bool background_clips_text() const
+    {
+        return background_clips && std::find(background_clips->begin(), background_clips->end(), BackgroundBox::Text) != background_clips->end();
+    }
     float font_size = 16;
     int font_weight = 400; // 700+ paints bold
     int font_stretch = 100; // percent: 50 ultra-condensed to 200 ultra-expanded, 100 normal; picks among a family's faces
@@ -1779,6 +1881,15 @@ struct ComputedStyle {
     TextAlignLast text_align_last = TextAlignLast::Auto;
     TextJustify text_justify = TextJustify::Auto;
     WhiteSpace white_space = WhiteSpace::Normal;
+    TextWrapStyle text_wrap_style = TextWrapStyle::Auto;
+    // -webkit-text-fill-color, -webkit-text-stroke-color and -width (the
+    // Compatibility Standard §4.3): what the glyphs are filled with and
+    // outlined in, currentColor when none is given. All inherited.
+    std::optional<Color> text_fill_color;
+    std::optional<Color> text_stroke_color;
+    float text_stroke_width = 0;
+    Color text_ink() const { return text_fill_color.value_or(color); }
+    Color text_stroke_ink() const { return text_stroke_color.value_or(color); }
     WordBreak word_break = WordBreak::Normal;
     Hyphens hyphens = Hyphens::Manual;
     // hyphenate-character: the string a hyphenated line ends with, UTF-8;
@@ -1858,7 +1969,11 @@ struct ComputedStyle {
         Decoration own;
         own.lines = lines;
         own.style = text_decoration_style;
-        own.color = text_decoration_current_color ? color : text_decoration_color;
+        // currentColor is here what the text is drawn in: its outline's
+        // color where it has one that shows, else its fill's, as Chrome's.
+        own.color = !text_decoration_current_color                     ? text_decoration_color
+            : text_stroke_width > 0 && text_stroke_ink().a != 0 ? text_stroke_ink()
+                                                                : text_ink();
         own.thickness = text_decoration_thickness;
         own.offset = text_underline_offset;
         own.position = text_underline_position;

@@ -1288,8 +1288,32 @@ std::optional<Color> parse_color_component(ComponentValue const& value, Color cu
 
 // Any color, before it is mapped into sRGB's gamut: the spaces past sRGB
 // keep what sRGB cannot show, the rest are their 8-bit selves.
+constexpr std::string_view color_functions[] = { "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color" };
+
+// A color function whose channels were worked out: what the math functions
+// in it came to, and in the relative form (css-color-5 §4) the other
+// color's channels in place of their keywords, with `from` taken off.
+struct ColorTerms {
+    FunctionValue function;
+    bool relative = false;
+};
+std::optional<ColorTerms> color_terms(FunctionValue const& function, Color current);
+
 std::optional<ColorF> parse_color_component_wide(ComponentValue const& value, Color current)
 {
+    if (value.is_function()) {
+        if (std::optional<ColorTerms> const terms = color_terms(value.function(), current)) {
+            if (terms->relative) {
+                std::vector<ComponentValue const*> items;
+                for (ComponentValue const& item : terms->function.values) {
+                    if (!item.is_token(Token::Type::Whitespace))
+                        items.push_back(&item);
+                }
+                return parse_relative_color(terms->function.name, items);
+            }
+            return parse_color_component_wide(ComponentValue { terms->function }, current);
+        }
+    }
     if (value.is_function() && is_color_space_function(value.function().name)) {
         std::function<std::optional<ColorF>(ComponentValue const&)> nested;
         nested = [&](ComponentValue const& inner) { return parse_color_component_wide(inner, current); };
@@ -1318,6 +1342,10 @@ std::optional<Color> parse_color_component(ComponentValue const& value, Color cu
     }
     if (value.is_function()) {
         FunctionValue const& function = value.function();
+        if (std::optional<ColorTerms> const terms = color_terms(function, current)) {
+            std::optional<ColorF> const color = parse_color_component_wide(value, current);
+            return color ? std::optional<Color>(to_display_color(*color)) : std::nullopt;
+        }
         bool const is_hsl = ascii_ci_equals(function.name, "hsl") || ascii_ci_equals(function.name, "hsla");
         bool const is_rgb = ascii_ci_equals(function.name, "rgb") || ascii_ci_equals(function.name, "rgba");
         // The other spaces, color-mix() and light-dark() (css-color-4/5):
@@ -1492,6 +1520,12 @@ struct LengthContext {
     // the element being styled; none set answers the small viewport's.
     float (*container_length)(void const* source, char unit) = nullptr;
     void const* container_source = nullptr;
+    // What `lh` and `rlh` stand for (css-values-4 §6.1.1): the line height
+    // of the element, with the font size it was set at, and of the root.
+    LineHeight line = {};
+    float line_font_size = 16;
+    LineHeight root_line = {};
+    float lh_size(bool root) const;
 };
 
 // How much of a font size one `ex` and one `ch` are, for a face: ratios, not
@@ -1520,6 +1554,12 @@ struct FontRatios {
         measure();
         return m_ch;
     }
+    // What `line-height: normal` comes to.
+    float line() const
+    {
+        measure();
+        return m_line;
+    }
 
 private:
     // A face that does not say its x-height, and one with no "0", keep the
@@ -1538,8 +1578,11 @@ private:
         text::Face const& face = text::FontManager::instance().resolve(request).primary();
         // Measured at a size large enough that the division keeps its digits.
         constexpr float probe = 1024;
-        if (float const x = face.metrics(probe).x_height; x > 0)
+        text::FaceMetrics const metrics = face.metrics(probe);
+        if (float const x = metrics.x_height; x > 0)
             m_ex = x / probe;
+        if (float const tall = metrics.ascent + metrics.descent + metrics.line_gap; tall > 0)
+            m_line = tall / probe;
         if (float const zero = face.advance(face.glyph_index(U'0'), probe); zero > 0)
             m_ch = zero / probe;
     }
@@ -1551,11 +1594,24 @@ private:
     mutable bool m_measured = true; // one made from no style is the halves
     mutable float m_ex = 0.5f;
     mutable float m_ch = 0.5f;
+    mutable float m_line = 1.2f;
 };
 
 float LengthContext::ex_size() const
 {
     return font_size * (ratios ? ratios->ex() : 0.5f);
+}
+
+float LengthContext::lh_size(bool root) const
+{
+    LineHeight const& height = root ? root_line : line;
+    float const size = root ? root_font_size : line_font_size;
+    switch (height.kind) {
+    case LineHeight::Kind::Px: return height.value;
+    case LineHeight::Kind::Number: return size * height.value;
+    case LineHeight::Kind::Normal: break;
+    }
+    return size * (ratios ? ratios->line() : 1.2f);
 }
 
 float LengthContext::ch_size() const
@@ -1574,6 +1630,10 @@ std::string lowercase_name(std::string_view text)
         out += static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
     return out;
 }
+
+// What the number a math function came to carries in its token's unit, so
+// that a calc(0) is not taken for the 0 a length may be written as.
+constexpr std::string_view calculated_number = "calc";
 
 // An angle written as one token, in degrees; a bare zero is one.
 std::optional<float> angle_token(ComponentValue const& value)
@@ -1606,6 +1666,7 @@ struct CalcValue {
     float percent = 0;
     bool number = false; // a unitless number: only a factor
     float scalar = 0;
+    std::uint32_t expression = 0; // when set, the length is this alone
 };
 
 class CalcEvaluator {
@@ -1621,6 +1682,41 @@ public:
     // The context is kept by reference: a temporary would be gone before
     // whole() reads it.
     CalcEvaluator(std::vector<ComponentValue const*>, LengthContext&&, bool, bool = false) = delete;
+
+    // A length as an expression: what is compared, or added to one.
+    static std::optional<std::uint32_t> as_expression(CalcValue const& value)
+    {
+        if (value.expression != 0)
+            return value.expression;
+        return keep_expression({ LengthExpression::Op::Leaf, value.px, value.percent });
+    }
+    static std::optional<CalcValue> made_of(LengthExpression::Op op, std::vector<CalcValue> const& values, float factor = 1)
+    {
+        LengthExpression expression;
+        expression.op = op;
+        expression.factor = factor;
+        for (CalcValue const& value : values) {
+            std::optional<std::uint32_t> const argument = as_expression(value);
+            if (!argument)
+                return std::nullopt;
+            expression.arguments.push_back(*argument);
+        }
+        std::optional<std::uint32_t> const kept = keep_expression(std::move(expression));
+        if (!kept)
+            return std::nullopt;
+        CalcValue result;
+        result.expression = *kept;
+        return result;
+    }
+    static std::optional<CalcValue> scaled(CalcValue value, float factor)
+    {
+        if (value.expression != 0)
+            return made_of(LengthExpression::Op::Scale, { value }, factor);
+        value.px *= factor;
+        value.percent *= factor;
+        value.scalar *= factor;
+        return value;
+    }
 
     std::optional<CalcValue> whole()
     {
@@ -1649,6 +1745,13 @@ private:
             if (!right || left->number != right->number)
                 return std::nullopt;
             float const sign = minus ? -1.0f : 1.0f;
+            if (left->expression != 0 || right->expression != 0) {
+                std::optional<CalcValue> const addend = scaled(*right, sign);
+                left = addend ? made_of(LengthExpression::Op::Sum, { *left, *addend }) : std::nullopt;
+                if (!left)
+                    return std::nullopt;
+                continue;
+            }
             left->px += sign * right->px;
             left->percent += sign * right->percent;
             left->scalar += sign * right->scalar;
@@ -1670,21 +1773,22 @@ private:
             if (divide) {
                 if (!right->number || right->scalar == 0)
                     return std::nullopt;
-                left->px /= right->scalar;
-                left->percent /= right->scalar;
-                left->scalar /= right->scalar;
+                if (left->expression != 0) {
+                    left = scaled(*left, 1 / right->scalar);
+                } else {
+                    left->px /= right->scalar;
+                    left->percent /= right->scalar;
+                    left->scalar /= right->scalar;
+                }
             } else if (right->number) {
-                left->px *= right->scalar;
-                left->percent *= right->scalar;
-                left->scalar *= right->scalar;
+                left = scaled(*left, right->scalar);
             } else if (left->number) {
-                float const factor = left->scalar;
-                left = right;
-                left->px *= factor;
-                left->percent *= factor;
+                left = scaled(*right, left->scalar);
             } else {
                 return std::nullopt; // a length times a length
             }
+            if (!left)
+                return std::nullopt;
         }
         return left;
     }
@@ -1710,6 +1814,21 @@ private:
             number.scalar = static_cast<float>(value.token().numeric_value);
             return number;
         }
+        if (value.is_token(Token::Type::Ident)) {
+            std::string const word = lowercase_name(value.token().value);
+            CalcValue number;
+            number.number = true;
+            if (word == "pi")
+                number.scalar = 3.14159265358979f;
+            else if (word == "e")
+                number.scalar = 2.71828182845905f;
+            else if (word == "infinity" || word == "-infinity")
+                number.scalar = (word[0] == '-' ? -1.0f : 1.0f) * std::numeric_limits<float>::max();
+            else
+                return std::nullopt;
+            ++m_at;
+            return number;
+        }
         if (m_angles) {
             std::optional<float> const degrees = angle_token(value);
             if (!degrees)
@@ -1729,7 +1848,9 @@ private:
         else if (length->kind == LengthPercent::Kind::Calc) {
             result.px = length->value;
             result.percent = length->percent;
-        } else
+        } else if (length->kind == LengthPercent::Kind::Math)
+            result.expression = length->expression;
+        else
             result.px = length->value;
         return result;
     }
@@ -1744,9 +1865,35 @@ private:
             else
                 arguments.back().push_back(item);
         }
+        // round() may name how it rounds first.
+        LengthExpression::Op rounding = LengthExpression::Op::RoundNearest;
+        if (name == "round" && arguments.size() > 1 && arguments[0].size() == 1 && arguments[0][0]->is_token(Token::Type::Ident)) {
+            std::string const way = lowercase_name(arguments[0][0]->token().value);
+            if (way == "up")
+                rounding = LengthExpression::Op::RoundUp;
+            else if (way == "down")
+                rounding = LengthExpression::Op::RoundDown;
+            else if (way == "to-zero")
+                rounding = LengthExpression::Op::RoundToZero;
+            else if (way != "nearest")
+                return std::nullopt;
+            arguments.erase(arguments.begin());
+        }
+        // clamp() may leave an end open.
+        bool open_below = false;
+        bool open_above = false;
+        if (name == "clamp" && arguments.size() == 3) {
+            open_below = arguments[0].size() == 1 && is_ident(arguments[0][0], "none");
+            open_above = arguments[2].size() == 1 && is_ident(arguments[2][0], "none");
+            if (open_below)
+                arguments[0] = arguments[1];
+            if (open_above)
+                arguments[2] = arguments[1];
+        }
+        bool const of_angle = name == "sin" || name == "cos" || name == "tan";
         std::vector<CalcValue> values;
         for (std::vector<ComponentValue const*> const& argument : arguments) {
-            CalcEvaluator inner(argument, m_context, m_allow_percent, m_angles);
+            CalcEvaluator inner(argument, m_context, of_angle ? false : m_allow_percent, of_angle || m_angles);
             std::optional<CalcValue> const value = inner.whole();
             if (!value)
                 return std::nullopt;
@@ -1755,17 +1902,30 @@ private:
         if (name == "calc")
             return values.size() == 1 ? std::optional<CalcValue>(values[0]) : std::nullopt;
         if (name != "min" && name != "max" && name != "clamp")
-            return std::nullopt;
+            return other_function(name, rounding, values);
         if (name == "clamp" ? values.size() != 3 : values.empty())
             return std::nullopt;
         // Comparable only in one currency.
         bool const pixels = std::all_of(values.begin(), values.end(),
-            [](CalcValue const& v) { return !v.number && v.percent == 0; });
+            [](CalcValue const& v) { return !v.number && v.percent == 0 && v.expression == 0; });
         bool const percents = std::all_of(values.begin(), values.end(),
-            [](CalcValue const& v) { return !v.number && v.px == 0; });
-        if (!pixels && !percents)
-            return std::nullopt;
-        auto const measure = [&](CalcValue const& v) { return pixels ? v.px : v.percent; };
+            [](CalcValue const& v) { return !v.number && v.px == 0 && v.expression == 0; });
+        bool const numbers = std::all_of(values.begin(), values.end(), [](CalcValue const& v) { return v.number; });
+        if (!pixels && !percents && !numbers) {
+            // Lengths against percentages: layout decides.
+            if (std::any_of(values.begin(), values.end(), [](CalcValue const& v) { return v.number; }))
+                return std::nullopt;
+            if (name != "clamp")
+                return made_of(name == "min" ? LengthExpression::Op::Min : LengthExpression::Op::Max, values);
+            // The lower end wins over the upper.
+            std::optional<CalcValue> held = values[1];
+            if (!open_above)
+                held = made_of(LengthExpression::Op::Min, { *held, values[2] });
+            if (held && !open_below)
+                held = made_of(LengthExpression::Op::Max, { values[0], *held });
+            return held;
+        }
+        auto const measure = [&](CalcValue const& v) { return numbers ? v.scalar : pixels ? v.px : v.percent; };
         CalcValue result = values[0];
         if (name == "min") {
             for (CalcValue const& v : values)
@@ -1777,12 +1937,111 @@ private:
                     result = v;
         } else {
             result = values[1];
-            if (measure(result) < measure(values[0]))
-                result = values[0];
             if (measure(result) > measure(values[2]))
                 result = values[2];
+            if (measure(result) < measure(values[0]))
+                result = values[0];
         }
         return result;
+    }
+
+    // The stepped, trigonometric, exponential and sign functions
+    // (css-values-4 §10.3 to §10.6).
+    std::optional<CalcValue> other_function(std::string const& name, LengthExpression::Op rounding, std::vector<CalcValue> const& values) const
+    {
+        using Op = LengthExpression::Op;
+        auto const number = [](double value) -> std::optional<CalcValue> {
+            if (std::isnan(value))
+                value = 0;
+            CalcValue result;
+            result.number = true;
+            result.scalar = static_cast<float>(std::clamp(value, -static_cast<double>(std::numeric_limits<float>::max()),
+                static_cast<double>(std::numeric_limits<float>::max())));
+            return result;
+        };
+        if (values.empty())
+            return std::nullopt;
+        bool const numbers = std::all_of(values.begin(), values.end(), [](CalcValue const& v) { return v.number; });
+        if (!numbers && std::any_of(values.begin(), values.end(), [](CalcValue const& v) { return v.number; })
+            && name != "sin" && name != "cos" && name != "tan")
+            return std::nullopt;
+        bool const plain = std::all_of(values.begin(), values.end(), [](CalcValue const& v) { return v.percent == 0 && v.expression == 0; });
+        double const first = static_cast<double>(numbers ? values[0].scalar : values[0].px);
+        if (name == "round" || name == "mod" || name == "rem") {
+            Op const op = name == "mod" ? Op::Mod : name == "rem" ? Op::Rem : rounding;
+            if (name == "round" && numbers && values.size() == 1)
+                return number(static_cast<double>(apply_rounding(op, values[0].scalar, 1)));
+            if (values.size() != 2)
+                return std::nullopt;
+            if (numbers)
+                return number(static_cast<double>(apply_rounding(op, values[0].scalar, values[1].scalar)));
+            if (!plain)
+                return made_of(op, values);
+            float const rounded = apply_rounding(op, values[0].px, values[1].px);
+            CalcValue result;
+            result.px = std::isnan(rounded) ? 0 : rounded;
+            return result;
+        }
+        if (name == "abs") {
+            if (values.size() != 1)
+                return std::nullopt;
+            if (numbers)
+                return number(std::fabs(first));
+            if (!plain)
+                return made_of(Op::Abs, values);
+            CalcValue result;
+            result.px = std::fabs(values[0].px);
+            return result;
+        }
+        if (name == "hypot") {
+            if (!numbers && !plain)
+                return made_of(Op::Hypot, values);
+            double sum = 0;
+            for (CalcValue const& v : values) {
+                double const side = static_cast<double>(numbers ? v.scalar : v.px);
+                sum += side * side;
+            }
+            if (numbers)
+                return number(std::sqrt(sum));
+            CalcValue result;
+            result.px = static_cast<float>(std::sqrt(sum));
+            return result;
+        }
+        if (name == "sign")
+            return values.size() == 1 && plain ? number(first > 0 ? 1 : first < 0 ? -1 : 0) : std::nullopt;
+        if (name == "sin" || name == "cos" || name == "tan") {
+            if (values.size() != 1)
+                return std::nullopt;
+            // A bare number is radians.
+            double const radians = values[0].number ? static_cast<double>(values[0].scalar) : static_cast<double>(values[0].px) * 3.14159265358979323846 / 180.0;
+            return number(name == "sin" ? std::sin(radians) : name == "cos" ? std::cos(radians) : std::tan(radians));
+        }
+        if (name == "asin" || name == "acos" || name == "atan" || name == "atan2") {
+            // These give an angle, where one is wanted.
+            if (!m_angles || values.size() != (name == "atan2" ? 2u : 1u) || (name != "atan2" && !numbers))
+                return std::nullopt;
+            double const radians = name == "asin" ? std::asin(first)
+                : name == "acos"                  ? std::acos(first)
+                : name == "atan"                  ? std::atan(first)
+                                                  : std::atan2(first, static_cast<double>(numbers ? values[1].scalar : values[1].px));
+            CalcValue result;
+            result.px = std::isnan(radians) ? 0 : static_cast<float>(radians * 180.0 / 3.14159265358979323846);
+            return result;
+        }
+        if (!numbers)
+            return std::nullopt;
+        if (name == "pow")
+            return values.size() == 2 ? number(std::pow(first, static_cast<double>(values[1].scalar))) : std::nullopt;
+        if (name == "sqrt")
+            return values.size() == 1 ? number(std::sqrt(first)) : std::nullopt;
+        if (name == "exp")
+            return values.size() == 1 ? number(std::exp(first)) : std::nullopt;
+        if (name == "log") {
+            if (values.size() > 2)
+                return std::nullopt;
+            return number(values.size() == 2 ? std::log(first) / std::log(static_cast<double>(values[1].scalar)) : std::log(first));
+        }
+        return std::nullopt;
     }
 
     std::vector<ComponentValue const*> m_items;
@@ -1796,13 +2055,14 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
     LengthContext const& context, bool allow_auto, bool allow_percent)
 {
     if (value.is_function()) {
-        std::string const name = lowercase_name(value.function().name);
-        if (name != "calc" && name != "min" && name != "max" && name != "clamp")
+        if (!is_math_function(value.function().name))
             return std::nullopt;
         CalcEvaluator evaluator({ &value }, context, allow_percent);
         std::optional<CalcValue> const result = evaluator.whole();
         if (!result || result->number)
             return std::nullopt;
+        if (result->expression != 0)
+            return LengthPercent::math(result->expression);
         return LengthPercent::calc(result->px, result->percent);
     }
     if (!value.is_token())
@@ -1811,7 +2071,8 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
     if (token.type == Token::Type::Ident && allow_auto && ascii_ci_equals(token.value, "auto"))
         return LengthPercent::auto_value();
     if (token.type == Token::Type::Number) {
-        if (token.numeric_value == 0)
+        // Only a 0 written as one: what calc() came to is a number.
+        if (token.numeric_value == 0 && token.unit != calculated_number)
             return LengthPercent::px(0);
         return std::nullopt;
     }
@@ -1851,6 +2112,10 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
         return LengthPercent::px(static_cast<float>(number * static_cast<double>(context.ex_size())));
     if (ascii_ci_equals(unit, "ch"))
         return LengthPercent::px(static_cast<float>(number * static_cast<double>(context.ch_size())));
+    if (ascii_ci_equals(unit, "ic"))
+        return LengthPercent::px(static_cast<float>(number * static_cast<double>(context.font_size)));
+    if (ascii_ci_equals(unit, "lh") || ascii_ci_equals(unit, "rlh"))
+        return LengthPercent::px(static_cast<float>(number * static_cast<double>(context.lh_size(unit.size() == 3))));
     // The viewport units, against the viewport this resolution is for. The
     // small, large and dynamic ones (css-values-4 §6.1.2: svh, lvh, dvh and
     // the rest) are the same lengths here: no interface of the window comes
@@ -1899,6 +2164,130 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
         : least ? std::min(viewport_width, viewport_height)
         : std::max(viewport_width, viewport_height);
     return LengthPercent::px(static_cast<float>(number * whole / 100.0));
+}
+
+// Writes the number each math function among the values comes to in its
+// place, inside other functions too; whether there was any. One that comes
+// to anything else is left for the property to read.
+bool settle_numbers(std::vector<ComponentValue>& values, LengthContext const& context)
+{
+    bool settled = false;
+    for (ComponentValue& value : values) {
+        if (!value.is_function())
+            continue;
+        FunctionValue& call = std::get<FunctionValue>(value.value);
+        if (!is_math_function(call.name)) {
+            settled = settle_numbers(call.values, context) || settled;
+            continue;
+        }
+        CalcEvaluator evaluator({ &value }, context, true);
+        std::optional<CalcValue> const result = evaluator.whole();
+        if (!result || !result->number)
+            continue;
+        Token number;
+        number.type = Token::Type::Number;
+        number.numeric_value = static_cast<double>(result->scalar);
+        number.unit = calculated_number;
+        number.numeric_type = number.numeric_value == std::floor(number.numeric_value) ? Token::NumericType::Integer : Token::NumericType::Number;
+        value.value = std::move(number);
+        settled = true;
+    }
+    return settled;
+}
+
+// See the declaration: nullopt when there is nothing to work out, the
+// function being read as it stands, and when what is there cannot be.
+std::optional<ColorTerms> color_terms(FunctionValue const& function, Color current)
+{
+    bool const plain = std::any_of(std::begin(color_functions), std::end(color_functions),
+        [&](std::string_view name) { return ascii_ci_equals(function.name, name); });
+    if (!plain)
+        return std::nullopt;
+    std::vector<ComponentValue const*> const items = significant(function.values);
+    bool const relative = items.size() > 2 && is_ident(items[0], "from");
+    if (!relative && std::none_of(items.begin(), items.end(), [](ComponentValue const* item) { return item->is_function() && is_math_function(item->function().name); }))
+        return std::nullopt;
+    ColorTerms out;
+    out.function.name = function.name;
+    out.relative = relative;
+    auto const number = [](double value) {
+        Token token;
+        token.type = Token::Type::Number;
+        token.numeric_value = value;
+        token.numeric_type = Token::NumericType::Number;
+        return ComponentValue { token };
+    };
+    std::vector<std::pair<std::string_view, double>> keywords;
+    std::size_t at = 0;
+    if (relative) {
+        std::optional<ColorF> const origin = parse_color_component_wide(*items[1], current);
+        if (!origin)
+            return std::nullopt;
+        at = 2;
+        std::string_view const space = items[2]->is_token(Token::Type::Ident) ? std::string_view(items[2]->token().value) : std::string_view();
+        std::optional<ColorChannels> const channels = channels_of(function.name, space, *origin);
+        if (!channels)
+            return std::nullopt;
+        for (std::size_t i = 0; i < 3; ++i)
+            keywords.emplace_back(channels->names[i], channels->values[i]);
+        keywords.emplace_back("alpha", origin->alpha);
+        if (ascii_ci_equals(function.name, "color"))
+            out.function.values.push_back(*items[at++]);
+    }
+    auto const put_in = [&](auto const& self, ComponentValue const& value) -> ComponentValue {
+        if (value.is_token(Token::Type::Ident)) {
+            for (auto const& [word, amount] : keywords) {
+                if (ascii_ci_equals(value.token().value, word))
+                    return number(amount);
+            }
+            return value;
+        }
+        ComponentValue copy = value;
+        std::vector<ComponentValue>* const inside = value.is_function() ? &std::get<FunctionValue>(copy.value).values
+            : value.is_block()                                          ? &std::get<SimpleBlock>(copy.value).values
+                                                                        : nullptr;
+        if (inside) {
+            for (ComponentValue& item : *inside)
+                item = self(self, item);
+        }
+        return copy;
+    };
+    LengthContext const context {};
+    bool slash = false;
+    for (; at < items.size(); ++at) {
+        slash = slash || (items[at]->is_token(Token::Type::Delim) && items[at]->token().delim == U'/');
+        ComponentValue item = relative ? put_in(put_in, *items[at]) : *items[at];
+        if (!item.is_function() || !is_math_function(item.function().name)) {
+            out.function.values.push_back(std::move(item));
+            continue;
+        }
+        // A number, a percentage, or an angle.
+        CalcEvaluator evaluator({ &item }, context, true);
+        if (std::optional<CalcValue> const result = evaluator.whole(); result && result->expression == 0 && (result->number || result->px == 0)) {
+            ComponentValue settled = number(static_cast<double>(result->number ? result->scalar : result->percent));
+            if (!result->number)
+                std::get<Token>(settled.value).type = Token::Type::Percentage;
+            out.function.values.push_back(std::move(settled));
+            continue;
+        }
+        CalcEvaluator angles({ &item }, context, false, true);
+        std::optional<CalcValue> const angle = angles.whole();
+        if (!angle || angle->number)
+            return std::nullopt;
+        ComponentValue settled = number(static_cast<double>(angle->px));
+        std::get<Token>(settled.value).type = Token::Type::Dimension;
+        std::get<Token>(settled.value).unit = "deg";
+        out.function.values.push_back(std::move(settled));
+    }
+    // The alpha left out is the other color's.
+    if (relative && !slash) {
+        Token divide;
+        divide.type = Token::Type::Delim;
+        divide.delim = U'/';
+        out.function.values.push_back(ComponentValue { divide });
+        out.function.values.push_back(number(keywords.back().second));
+    }
+    return out;
 }
 
 std::optional<float> parse_border_width(ComponentValue const& value, LengthContext const& context)
@@ -2551,8 +2940,7 @@ std::optional<float> parse_angle(ComponentValue const& value)
 {
     if (!value.is_function())
         return angle_token(value);
-    std::string const name = lowercase_name(value.function().name);
-    if (name != "calc" && name != "min" && name != "max" && name != "clamp")
+    if (!is_math_function(value.function().name))
         return std::nullopt;
     LengthContext const context {};
     CalcEvaluator evaluator({ &value }, context, false, true);
@@ -2569,8 +2957,31 @@ TransformLength transform_length(LengthPercent const& length)
     switch (length.kind) {
     case LengthPercent::Kind::Percent: return { 0, static_cast<double>(length.value) };
     case LengthPercent::Kind::Calc: return { static_cast<double>(length.value), static_cast<double>(length.percent) };
+    case LengthPercent::Kind::Math: return { 0, 0, length.expression };
     default: return { static_cast<double>(length.value), 0 };
     }
+}
+
+// white-space is css-text-4's shorthand of text-wrap-mode and
+// white-space-collapse; a style keeps the pair as the one keyword. pre-line
+// without wrapping has no keyword, and stays as it is.
+bool wraps(WhiteSpace mode) { return mode != WhiteSpace::NoWrap && mode != WhiteSpace::Pre; }
+WhiteSpace with_wrap(WhiteSpace mode, bool wrap)
+{
+    if (wrap)
+        return mode == WhiteSpace::NoWrap ? WhiteSpace::Normal : mode == WhiteSpace::Pre ? WhiteSpace::PreWrap : mode;
+    return mode == WhiteSpace::Normal ? WhiteSpace::NoWrap
+        : mode == WhiteSpace::PreWrap || mode == WhiteSpace::BreakSpaces ? WhiteSpace::Pre
+                                                                         : mode;
+}
+
+template<typename Copy>
+void copy_border_image(ComputedStyle& to, ComputedStyle const& from, Copy const& copy)
+{
+    BorderImage const initial;
+    BorderImage whole = to.border_image ? *to.border_image : initial;
+    copy(whole, from.border_image ? *from.border_image : initial);
+    to.border_image = std::make_shared<BorderImage const>(std::move(whole));
 }
 
 // One part of a style's transform taken from another style: what
@@ -2906,6 +3317,15 @@ LengthPercent offset_from_edge(PositionKeyword edge, std::optional<LengthPercent
     switch (offset->kind) {
     case LengthPercent::Kind::Percent: return LengthPercent::percent_of(100 - offset->value);
     case LengthPercent::Kind::Calc: return LengthPercent::calc(-offset->value, 100 - offset->percent);
+    case LengthPercent::Kind::Math: {
+        CalcValue whole;
+        whole.percent = 100;
+        CalcValue from_far;
+        from_far.expression = offset->expression;
+        std::optional<CalcValue> const less = CalcEvaluator::scaled(from_far, -1);
+        std::optional<CalcValue> const rest = less ? CalcEvaluator::made_of(LengthExpression::Op::Sum, { whole, *less }) : std::nullopt;
+        return rest ? LengthPercent::math(rest->expression) : LengthPercent::percent_of(100);
+    }
     default: return LengthPercent::calc(-offset->value, 100);
     }
 }
@@ -3161,9 +3581,9 @@ std::optional<BackgroundBox> parse_background_box(ComponentValue const& value)
     return std::nullopt;
 }
 
-// linear-gradient() and radial-gradient(), repeating or not: the direction
-// or shape and center, then the color stops (a color with up to two
-// positions; a bare length between stops, a hint, is passed over).
+// linear-gradient(), radial-gradient() and conic-gradient(), repeating or
+// not: the direction, or shape and center, then the color stops (a color with
+// up to two positions) and the hints between them.
 std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContext const& context, Color current)
 {
     if (!value.is_function())
@@ -3174,8 +3594,13 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
         gradient.kind = Gradient::Kind::Linear;
     else if (name == "radial-gradient" || name == "repeating-radial-gradient")
         gradient.kind = Gradient::Kind::Radial;
+    else if (name == "conic-gradient" || name == "repeating-conic-gradient")
+        gradient.kind = Gradient::Kind::Conic;
     else
         return std::nullopt;
+    bool const conic = gradient.kind == Gradient::Kind::Conic;
+    if (conic)
+        gradient.angle = 0;
     gradient.repeating = name.starts_with("repeating");
     Values const all = significant(value.function().values);
     std::vector<Values> const args = split_commas(all);
@@ -3231,13 +3656,17 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
         }
     } else if (gradient.kind == Gradient::Kind::Radial && !head.empty()) {
         bool consumed = false;
+        bool shaped = false;
+        bool sized = false;
         std::size_t i = 0;
         while (i < head.size()) {
             ComponentValue const& item = *head[i];
             if (is_ident(&item, "circle")) {
                 gradient.shape = Gradient::Shape::Circle;
+                shaped = true;
             } else if (is_ident(&item, "ellipse")) {
                 gradient.shape = Gradient::Shape::Ellipse;
+                shaped = true;
             } else if (is_ident(&item, "closest-side")) {
                 gradient.extent = Gradient::Extent::ClosestSide;
             } else if (is_ident(&item, "closest-corner")) {
@@ -3257,8 +3686,12 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
                 i += 1 + taken;
                 consumed = true;
                 continue;
-            } else if (parse_length_percent(item, context, false)) {
-                // An explicit size: drawn at the extent for now.
+            } else if (std::optional<LengthPercent> const radius = parse_length_percent(item, context, false); radius && !gradient.radius_y) {
+                // A size written out: one length, a circle's; two, an ellipse's.
+                if ((radius->kind == LengthPercent::Kind::Px || radius->kind == LengthPercent::Kind::Percent) && radius->value < 0)
+                    return std::nullopt;
+                (gradient.radius_x ? gradient.radius_y : gradient.radius_x) = radius;
+                sized = true;
             } else {
                 break;
             }
@@ -3268,32 +3701,81 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
         if (consumed) {
             if (i != head.size())
                 return std::nullopt;
+            if (sized) {
+                bool const ellipse = gradient.radius_y.has_value();
+                if (shaped && (gradient.shape == Gradient::Shape::Ellipse) != ellipse)
+                    return std::nullopt;
+                gradient.shape = ellipse ? Gradient::Shape::Ellipse : Gradient::Shape::Circle;
+                if (!ellipse && gradient.radius_x->kind != LengthPercent::Kind::Px)
+                    return std::nullopt; // a circle's radius is a length
+            }
             first_stop = 1;
         }
     }
+    if (conic && !head.empty()) {
+        // [ from <angle> ]? [ at <position> ]? (css-images-4 §3.3)
+        std::size_t i = 0;
+        if (is_ident(head[i], "from")) {
+            std::optional<float> const angle = head.size() > 1 ? parse_angle(*head[1]) : std::nullopt;
+            if (!angle)
+                return std::nullopt;
+            gradient.angle = *angle;
+            i = 2;
+        }
+        if (i < head.size() && is_ident(head[i], "at")) {
+            std::size_t taken = 0;
+            std::optional<BackgroundPosition> const center = parse_background_position(head, i + 1, context, taken);
+            if (!center)
+                return std::nullopt;
+            gradient.center_x = center->x;
+            gradient.center_y = center->y;
+            i += 1 + taken;
+        }
+        if (i > 0) {
+            if (i != head.size())
+                return std::nullopt;
+            first_stop = 1;
+        }
+    }
+    // A position along the line: a length or a percentage; around a cone an
+    // angle or a percentage, kept as a share of the turn.
+    auto const stop_position = [&](ComponentValue const& written) -> std::optional<LengthPercent> {
+        if (!conic)
+            return parse_length_percent(written, context, false);
+        if (std::optional<float> const angle = parse_angle(written))
+            return LengthPercent::percent_of(*angle / 3.6f);
+        std::optional<LengthPercent> const share = parse_length_percent(written, context, false);
+        return share && share->kind == LengthPercent::Kind::Percent ? share : std::nullopt;
+    };
     for (std::size_t a = first_stop; a < args.size(); ++a) {
         Values const& arg = args[a];
         if (arg.empty() || arg.size() > 3)
             return std::nullopt;
         std::optional<ColorF> const wide = parse_color_component_wide(*arg[0], current);
         if (!wide) {
-            if (arg.size() == 1 && parse_length_percent(*arg[0], context, false))
-                continue; // a hint
-            return std::nullopt;
+            // A hint, which stands between two stops.
+            std::optional<LengthPercent> const at = arg.size() == 1 ? stop_position(*arg[0]) : std::nullopt;
+            if (!at || gradient.stops.empty() || gradient.stops.back().hint || a + 1 == args.size())
+                return std::nullopt;
+            GradientStop hint;
+            hint.hint = true;
+            hint.position = at;
+            gradient.stops.push_back(hint);
+            continue;
         }
         GradientStop stop;
         stop.color = to_display_color(*wide);
         stop.wide = { static_cast<float>(wide->r), static_cast<float>(wide->g), static_cast<float>(wide->b),
             static_cast<float>(wide->alpha) };
         if (arg.size() >= 2) {
-            std::optional<LengthPercent> const position = parse_length_percent(*arg[1], context, false);
+            std::optional<LengthPercent> const position = stop_position(*arg[1]);
             if (!position)
                 return std::nullopt;
             stop.position = position;
         }
         gradient.stops.push_back(stop);
         if (arg.size() == 3) {
-            std::optional<LengthPercent> const position = parse_length_percent(*arg[2], context, false);
+            std::optional<LengthPercent> const position = stop_position(*arg[2]);
             if (!position)
                 return std::nullopt;
             GradientStop second = stop;
@@ -3301,7 +3783,7 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
             gradient.stops.push_back(second);
         }
     }
-    if (gradient.stops.size() < 2)
+    if (std::count_if(gradient.stops.begin(), gradient.stops.end(), [](GradientStop const& stop) { return !stop.hint; }) < 2)
         return std::nullopt;
     if (method && first_stop == 0)
         return std::nullopt; // a method and nothing else read as a direction or shape
@@ -3319,12 +3801,78 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
     return gradient;
 }
 
+std::optional<BackgroundImage> parse_background_image(ComponentValue const& value, LengthContext const& context,
+    Color current, net::Url const* base);
+
+// image-set() (css-images-4 §2.4): the picture whose resolution suits the
+// screen best — the least that is enough, else the most there is — of the
+// ones in a format that is read here.
+std::optional<BackgroundImage> parse_image_set(FunctionValue const& set, LengthContext const& context, Color current, net::Url const* base)
+{
+    std::optional<BackgroundImage> best;
+    std::vector<std::vector<ComponentValue const*>> const options = split_commas(significant(set.values));
+    for (std::vector<ComponentValue const*> const& option : options) {
+        std::optional<BackgroundImage> image;
+        std::optional<float> resolution;
+        bool readable = true;
+        bool typed = false;
+        for (ComponentValue const* part : option) {
+            if (!image) {
+                if (part->is_token(Token::Type::String)) {
+                    Token url = part->token();
+                    url.type = Token::Type::Url;
+                    image = parse_background_image(ComponentValue { std::move(url) }, context, current, base);
+                } else if (!part->is_function() || !ascii_ci_equals(part->function().name, "image-set")) {
+                    image = parse_background_image(*part, context, current, base);
+                }
+                if (!image || image->none())
+                    return std::nullopt;
+                continue;
+            }
+            if (part->is_function() && ascii_ci_equals(part->function().name, "type") && !typed) {
+                std::vector<ComponentValue const*> const name = significant(part->function().values);
+                if (name.size() != 1 || !name[0]->is_token(Token::Type::String))
+                    return std::nullopt;
+                typed = true;
+                static constexpr std::string_view known[] = { "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/svg+xml", "image/bmp", "image/x-icon" };
+                readable = std::any_of(std::begin(known), std::end(known), [&](std::string_view type) { return ascii_ci_equals(name[0]->token().value, type); });
+                continue;
+            }
+            if (!part->is_token(Token::Type::Dimension) || resolution)
+                return std::nullopt;
+            auto const amount = static_cast<float>(part->token().numeric_value);
+            std::string_view const unit = part->token().unit;
+            if (ascii_ci_equals(unit, "x") || ascii_ci_equals(unit, "dppx"))
+                resolution = amount;
+            else if (ascii_ci_equals(unit, "dpi"))
+                resolution = amount / 96.0f;
+            else if (ascii_ci_equals(unit, "dpcm"))
+                resolution = amount * 2.54f / 96.0f;
+            if (!resolution || *resolution < 0)
+                return std::nullopt;
+        }
+        if (!image)
+            return std::nullopt;
+        if (!readable)
+            continue;
+        image->resolution = resolution.value_or(1.0f);
+        float const wanted = context.device_scale;
+        auto const better = [&](float a, float b) { return b < wanted ? a > b : a >= wanted && a < b; };
+        if (!best || better(image->resolution, best->resolution))
+            best = std::move(image);
+    }
+    // None that can be read draws nothing, and the declaration stands.
+    return best ? best : options.empty() ? std::nullopt : std::optional(BackgroundImage {});
+}
+
 // <bg-image>: none, a url() resolved against `base`, or a gradient.
 std::optional<BackgroundImage> parse_background_image(ComponentValue const& value, LengthContext const& context,
     Color current, net::Url const* base)
 {
     if (is_ident(&value, "none"))
         return BackgroundImage {};
+    if (value.is_function() && (ascii_ci_equals(value.function().name, "image-set") || ascii_ci_equals(value.function().name, "-webkit-image-set")))
+        return parse_image_set(value.function(), context, current, base);
     if (std::optional<std::string> const url = url_of(value)) {
         BackgroundImage image;
         std::optional<net::Url> const resolved = net::parse_url(*url, base);
@@ -4909,6 +5457,13 @@ struct Resolver {
     // for its parent: which face they are of is settled as soon as the font
     // is, and the face is measured by the first length in those units.
     FontRatios own_ratios;
+    // The line height `lh` is taken of: the parent's while the element's
+    // own font size and line height are settled, then its own.
+    LineHeight styled_line;
+    float styled_line_font_size = 16;
+    LineHeight outer_line;
+    float outer_line_font_size = 16;
+    LineHeight root_line;
     FontRatios parent_ratios;
 
     // A length context: this style's font size, with one `ex` and one `ch`
@@ -4916,7 +5471,7 @@ struct Resolver {
     LengthContext length_context(ComputedStyle const& style, FontRatios const& ratios) const
     {
         return LengthContext { style.font_size, root_font_size, set.media.width, set.media.height, &ratios,
-            set.media.device_scale, &set.viewport_lengths, styling ? &container_length_of : nullptr, this };
+            set.media.device_scale, &set.viewport_lengths, styling ? &container_length_of : nullptr, this, styled_line, styled_line_font_size, root_line };
     }
 
     explicit Resolver(RuleSet const& the_set)
@@ -5523,7 +6078,7 @@ struct Resolver {
             ComputedStyle style = compute_for(element, parent_style);
             bool const is_root = node.parent() && node.parent()->type() == dom::NodeType::Document;
             if (is_root)
-                root_font_size = style.font_size; // rem resolves against this
+                root_font_size = style.font_size, root_line = style.line_height; // rem and rlh resolve against these
             // A box that is never generated does no counter work, and neither
             // does anything inside it (§12.4.3). visibility: hidden is not
             // that — a hidden box is generated and counts.
@@ -5673,6 +6228,7 @@ struct Resolver {
                     line.background_sizes = style.background_sizes;
                     line.background_origins = style.background_origins;
                     line.background_clips = style.background_clips;
+                    line.background_blends = style.background_blends;
                     // An equal one stays the object it was.
                     if (!style.first_line || first_style_difference(*style.first_line, line)) {
                         style.first_line = std::make_shared<ComputedStyle const>(std::move(line));
@@ -5719,7 +6275,8 @@ struct Resolver {
         &ComputedStyle::font_stretch, &ComputedStyle::font_style, &ComputedStyle::font_family, &ComputedStyle::line_height,
         &ComputedStyle::direction, &ComputedStyle::writing_mode, &ComputedStyle::text_orientation, &ComputedStyle::text_align,
         &ComputedStyle::text_align_last, &ComputedStyle::text_justify, &ComputedStyle::letter_spacing,
-        &ComputedStyle::word_spacing, &ComputedStyle::text_indent, &ComputedStyle::white_space, &ComputedStyle::word_break,
+        &ComputedStyle::word_spacing, &ComputedStyle::text_indent, &ComputedStyle::white_space, &ComputedStyle::text_wrap_style, &ComputedStyle::text_fill_color,
+        &ComputedStyle::text_stroke_color, &ComputedStyle::text_stroke_width, &ComputedStyle::word_break,
         &ComputedStyle::hyphens, &ComputedStyle::hyphenate_character, &ComputedStyle::line_break,
         &ComputedStyle::overflow_wrap, &ComputedStyle::font_kerning, &ComputedStyle::font_synthesis_weight,
         &ComputedStyle::font_synthesis_style, &ComputedStyle::font_synthesis_small_caps,
@@ -5864,6 +6421,7 @@ struct Resolver {
                     to.border_right = from.border_right;
                     to.border_bottom = from.border_bottom;
                     to.border_left = from.border_left;
+                    to.border_image = from.border_image;
                 },
                 15 },
             { "border-top-width", false, [](S& to, S const& from) { to.border_top.width = from.border_top.width; }, 0 },
@@ -5996,6 +6554,17 @@ struct Resolver {
             { "-webkit-mask", false, [](S& to, S const& from) { to.mask = from.mask; }, 0 },
             { "text-overflow", false, [](S& to, S const& from) { to.text_overflow_ellipsis = from.text_overflow_ellipsis; }, 0 },
             { "isolation", false, [](S& to, S const& from) { to.isolate = from.isolate; }, 0 },
+            { "mix-blend-mode", false, [](S& to, S const& from) { to.mix_blend = from.mix_blend; }, 0 },
+            { "background-blend-mode", false, [](S& to, S const& from) { to.background_blends = from.background_blends; }, 0 },
+            { "-webkit-text-fill-color", true, [](S& to, S const& from) { to.text_fill_color = from.text_fill_color; }, 0 },
+            { "-webkit-text-stroke-color", true, [](S& to, S const& from) { to.text_stroke_color = from.text_stroke_color; }, 0 },
+            { "-webkit-text-stroke-width", true, [](S& to, S const& from) { to.text_stroke_width = from.text_stroke_width; }, 0 },
+            { "-webkit-text-stroke", true,
+                [](S& to, S const& from) {
+                    to.text_stroke_color = from.text_stroke_color;
+                    to.text_stroke_width = from.text_stroke_width;
+                },
+                0 },
             { "perspective", false, [](S& to, S const& from) { to.perspective = from.perspective; }, 0 },
             { "contain", false, [](S& to, S const& from) { to.contain = from.contain; }, 0 },
             { "content-visibility", false, [](S& to, S const& from) { to.content_visibility = from.content_visibility; }, 0 },
@@ -6341,6 +6910,7 @@ struct Resolver {
                     to.background_sizes = from.background_sizes;
                     to.background_origins = from.background_origins;
                     to.background_clips = from.background_clips;
+                    to.background_blends = from.background_blends;
                 },
                 0 },
             { "font-size", true, [](S& to, S const& from) { to.font_size = from.font_size; }, 0 },
@@ -6384,6 +6954,21 @@ struct Resolver {
             { "word-spacing", true, [](S& to, S const& from) { to.word_spacing = from.word_spacing; }, 0 },
             { "text-indent", true, [](S& to, S const& from) { to.text_indent = from.text_indent; }, 0 },
             { "white-space", true, [](S& to, S const& from) { to.white_space = from.white_space; }, 0 },
+            { "text-wrap", true,
+                [](S& to, S const& from) {
+                    to.white_space = with_wrap(to.white_space, wraps(from.white_space));
+                    to.text_wrap_style = from.text_wrap_style;
+                },
+                0 },
+            { "text-wrap-mode", true,
+                [](S& to, S const& from) { to.white_space = with_wrap(to.white_space, wraps(from.white_space)); }, 0 },
+            { "text-wrap-style", true, [](S& to, S const& from) { to.text_wrap_style = from.text_wrap_style; }, 0 },
+            { "border-image", false, [](S& to, S const& from) { to.border_image = from.border_image; }, 0 },
+            { "border-image-source", false, [](S& to, S const& from) { copy_border_image(to, from, [](BorderImage& a, BorderImage const& b) { a.source = b.source; }); }, 0 },
+            { "border-image-slice", false, [](S& to, S const& from) { copy_border_image(to, from, [](BorderImage& a, BorderImage const& b) { a.slice = b.slice; a.fill = b.fill; }); }, 0 },
+            { "border-image-width", false, [](S& to, S const& from) { copy_border_image(to, from, [](BorderImage& a, BorderImage const& b) { a.width = b.width; }); }, 0 },
+            { "border-image-outset", false, [](S& to, S const& from) { copy_border_image(to, from, [](BorderImage& a, BorderImage const& b) { a.outset = b.outset; }); }, 0 },
+            { "border-image-repeat", false, [](S& to, S const& from) { copy_border_image(to, from, [](BorderImage& a, BorderImage const& b) { a.repeat_x = b.repeat_x; a.repeat_y = b.repeat_y; }); }, 0 },
             { "word-break", true, [](S& to, S const& from) { to.word_break = from.word_break; }, 0 },
             { "hyphens", true, [](S& to, S const& from) { to.hyphens = from.hyphens; }, 0 },
             { "hyphenate-character", true,
@@ -7325,6 +7910,8 @@ struct Resolver {
         // whatever order they were written in, and applied again with the
         // rest below, to the same values.
         parent_ratios = FontRatios(parent);
+        outer_line = styled_line = parent.line_height;
+        outer_line_font_size = styled_line_font_size = parent.font_size;
         bool font_pass_top = false;
         bool font_pass_right = false;
         bool font_pass_bottom = false;
@@ -7396,6 +7983,15 @@ struct Resolver {
                 // `writing-mode` settles with it, and for the same reason:
                 // which physical edge a flow-relative name stands for is a
                 // question about both.
+                // And the line height, which a length in `lh` is taken of.
+                bool const is_line = ascii_ci_equals(declaration.name, "line-height");
+                if (is_line || ascii_ci_equals(declaration.name, "font")) {
+                    if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value)))
+                        style.line_height = *wide == Wide::Initial ? LineHeight {} : parent.line_height;
+                    else
+                        apply(style, declaration, entry.base, font_pass_top, font_pass_right, font_pass_bottom, font_pass_left);
+                    return;
+                }
                 if (!is_direction && !ascii_ci_equals(declaration.name, "writing-mode"))
                     return;
                 if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value))) {
@@ -7411,10 +8007,23 @@ struct Resolver {
                     unused_border_color, unused_border_color);
             });
         }
-        bool border_top_color_set = false;
-        bool border_right_color_set = false;
-        bool border_bottom_color_set = false;
-        bool border_left_color_set = false;
+        styled_line = style.line_height;
+        styled_line_font_size = style.font_size;
+        // A text field whose border the page touched is drawn from its CSS:
+        // what the page did not say is the built-in border, as every
+        // engine's own sheet gives a field.
+        bool const built_in_border = target == 0 && style.author_border && takes_text(element);
+        if (built_in_border) {
+            for (BorderSide* const side : { &style.border_top, &style.border_right, &style.border_bottom, &style.border_left }) {
+                side->width = 1.0f * set.media.device_scale;
+                side->style = BorderStyle::Solid;
+                side->color = Color::rgb(0x76, 0x76, 0x76);
+            }
+        }
+        bool border_top_color_set = built_in_border;
+        bool border_right_color_set = built_in_border;
+        bool border_bottom_color_set = built_in_border;
+        bool border_left_color_set = built_in_border;
         for (MatchedDeclaration const& entry : matched) {
             if (entry.animated) {
                 write_animated_property(style, *entry.animated, border_top_color_set, border_right_color_set,
@@ -7661,6 +8270,154 @@ struct Resolver {
             style.font_size = length->value;
         else if (length->kind == LengthPercent::Kind::Percent)
             style.font_size = parent.font_size * length->value / 100.0f;
+        else if (length->kind == LengthPercent::Kind::Calc)
+            style.font_size = std::max(0.0f, length->value + parent.font_size * length->percent / 100.0f);
+        else if (length->kind == LengthPercent::Kind::Math)
+            style.font_size = std::max(0.0f, resolve_expression(length->expression, parent.font_size));
+    }
+
+    // border-image and its five longhands (css-backgrounds-3 §6).
+    static void apply_border_image(ComputedStyle& style, std::string const& name, std::vector<ComponentValue const*> const& values,
+        LengthContext const& context, net::Url const* base)
+    {
+        using Measure = BorderImage::Measure;
+        BorderImage whole = style.border_image && name != "border-image" ? *style.border_image : BorderImage {};
+        // One to four values for the four sides, as margin's.
+        auto const shared_out = [](std::vector<Measure> const& given) {
+            std::array<Measure, 4> sides;
+            sides[0] = given[0];
+            sides[1] = given.size() > 1 ? given[1] : given[0];
+            sides[2] = given.size() > 2 ? given[2] : given[0];
+            sides[3] = given.size() > 3 ? given[3] : sides[1];
+            return sides;
+        };
+        auto const number = [](ComponentValue const& value) -> std::optional<Measure> {
+            if (!value.is_token(Token::Type::Number) || value.token().numeric_value < 0)
+                return std::nullopt;
+            return Measure { Measure::Kind::Number, static_cast<float>(value.token().numeric_value), {} };
+        };
+        auto const length = [&](ComponentValue const& value) -> std::optional<Measure> {
+            std::optional<LengthPercent> const parsed = parse_length_percent(value, context, false);
+            if (!parsed || parsed->value < 0)
+                return std::nullopt;
+            return Measure { Measure::Kind::Length, 0, *parsed };
+        };
+        auto const slice = [&](Values const& given) {
+            std::vector<Measure> sides;
+            bool fill = false;
+            for (ComponentValue const* value : given) {
+                if (is_ident(value, "fill") && !fill) {
+                    fill = true;
+                    continue;
+                }
+                std::optional<Measure> side = number(*value);
+                if (!side && value->is_token(Token::Type::Percentage))
+                    side = length(*value);
+                if (!side)
+                    return false;
+                sides.push_back(*side);
+            }
+            if (sides.empty() || sides.size() > 4)
+                return false;
+            whole.slice = shared_out(sides);
+            whole.fill = fill;
+            return true;
+        };
+        auto const measured = [&](Values const& given, bool outset) {
+            std::vector<Measure> sides;
+            for (ComponentValue const* value : given) {
+                std::optional<Measure> side = number(*value);
+                if (!side)
+                    side = length(*value);
+                if (!side && !outset && is_ident(value, "auto"))
+                    side = Measure { Measure::Kind::Auto, 0, {} };
+                if (!side || (outset && side->length.has_percent()))
+                    return false;
+                sides.push_back(*side);
+            }
+            if (sides.empty() || sides.size() > 4)
+                return false;
+            (outset ? whole.outset : whole.width) = shared_out(sides);
+            return true;
+        };
+        auto const repeat = [&](Values const& given) {
+            std::vector<BorderImage::Repeat> ways;
+            for (ComponentValue const* value : given) {
+                if (is_ident(value, "stretch"))
+                    ways.push_back(BorderImage::Repeat::Stretch);
+                else if (is_ident(value, "repeat"))
+                    ways.push_back(BorderImage::Repeat::Repeat);
+                else if (is_ident(value, "round"))
+                    ways.push_back(BorderImage::Repeat::Round);
+                else if (is_ident(value, "space"))
+                    ways.push_back(BorderImage::Repeat::Space);
+                else
+                    return false;
+            }
+            if (ways.empty() || ways.size() > 2)
+                return false;
+            whole.repeat_x = ways[0];
+            whole.repeat_y = ways.back();
+            return true;
+        };
+        auto const source = [&](ComponentValue const& value) {
+            std::optional<BackgroundImage> image = parse_background_image(value, context, style.color, base);
+            if (!image)
+                return false;
+            whole.source = std::move(*image);
+            return true;
+        };
+        bool taken = false;
+        if (name == "border-image-source") {
+            taken = values.size() == 1 && source(*values[0]);
+        } else if (name == "border-image-slice") {
+            taken = slice(values);
+        } else if (name == "border-image-width") {
+            taken = measured(values, false);
+        } else if (name == "border-image-outset") {
+            taken = measured(values, true);
+        } else if (name == "border-image-repeat") {
+            taken = repeat(values);
+        } else if (name == "border-image") {
+            // <source> || <slice> [ / <width>? [ / <outset> ]? ]? || <repeat>
+            Values parts[3];
+            Values ways;
+            std::size_t part = 0;
+            bool sliced = false;
+            bool closed = false; // something else came after the measures
+            bool pictured = false;
+            for (ComponentValue const* value : values) {
+                if (value->is_token(Token::Type::Delim) && value->token().delim == U'/') {
+                    if (!sliced || closed || ++part > 2)
+                        return;
+                    continue;
+                }
+                bool const measure = value->is_token(Token::Type::Number) || value->is_token(Token::Type::Percentage)
+                    || value->is_token(Token::Type::Dimension) || is_ident(value, "fill") || is_ident(value, "auto")
+                    || (value->is_function() && is_math_function(value->function().name));
+                if (measure) {
+                    if (closed)
+                        return;
+                    sliced = true;
+                    parts[part].push_back(value);
+                    continue;
+                }
+                closed = closed || sliced;
+                if (is_ident(value, "stretch") || is_ident(value, "repeat") || is_ident(value, "round") || is_ident(value, "space")) {
+                    ways.push_back(value);
+                } else {
+                    if (pictured || !source(*value))
+                        return;
+                    pictured = true;
+                }
+            }
+            if ((part == 1 && parts[1].empty()) || (part == 2 && parts[2].empty()))
+                return;
+            taken = (!sliced || slice(parts[0])) && (parts[1].empty() || measured(parts[1], false))
+                && (parts[2].empty() || measured(parts[2], true)) && (ways.empty() || repeat(ways));
+        }
+        if (taken)
+            style.border_image = std::make_shared<BorderImage const>(std::move(whole));
     }
 
     void apply(ComputedStyle& style, Declaration const& declaration, net::Url const* base,
@@ -7685,6 +8442,16 @@ struct Resolver {
         auto const values = significant(declaration.value);
         if (values.empty())
             return;
+        // A math function that comes to a number is read as the number, so
+        // every property that takes one takes calc(1 - .3).
+        if (!name.starts_with("--") && std::any_of(values.begin(), values.end(), [](ComponentValue const* value) { return value->is_function(); })) {
+            Declaration settled = declaration;
+            if (settle_numbers(settled.value, length_context(style, own_ratios))) {
+                apply(style, settled, base, border_top_color_set, border_right_color_set, border_bottom_color_set,
+                    border_left_color_set);
+                return;
+            }
+        }
         // A flow-relative property is the physical one it names for this
         // element's direction, written here on the way in so that nothing
         // below the cascade has to know the difference. Doing it in
@@ -8382,6 +9149,75 @@ struct Resolver {
                 style.isolate = true;
             else if (is_ident(values[0], "auto"))
                 style.isolate = false;
+            return;
+        }
+        if (name == "mix-blend-mode" || name == "background-blend-mode") {
+            // <blend-mode> | plus-lighter; or one <blend-mode> for each layer
+            auto const named = [](std::vector<ComponentValue const*> const& words) -> std::optional<BlendMode> {
+                if (words.size() != 1)
+                    return std::nullopt;
+                for (std::size_t i = 0; i < std::size(blend_mode_keywords); ++i) {
+                    if (is_ident(words[0], blend_mode_keywords[i]))
+                        return static_cast<BlendMode>(i);
+                }
+                return std::nullopt;
+            };
+            if (name == "mix-blend-mode") {
+                if (std::optional<BlendMode> const mode = named(values))
+                    style.mix_blend = *mode;
+                return;
+            }
+            std::vector<BlendMode> modes;
+            for (std::vector<ComponentValue const*> const& layer : split_commas(values)) {
+                std::optional<BlendMode> const mode = named(layer);
+                if (!mode || *mode == BlendMode::PlusLighter)
+                    return;
+                modes.push_back(*mode);
+            }
+            style.background_blends = std::make_shared<std::vector<BlendMode> const>(std::move(modes));
+            return;
+        }
+        if (name == "-webkit-text-fill-color" || name.starts_with("-webkit-text-stroke")) {
+            // <color>; or <line-width> || <color> (the Compatibility Standard §4.3)
+            if (values.empty() || values.size() > 2 || (values.size() == 2 && name != "-webkit-text-stroke"))
+                return;
+            bool const takes_width = name == "-webkit-text-stroke" || name == "-webkit-text-stroke-width";
+            bool const takes_color = name != "-webkit-text-stroke-width";
+            std::optional<float> width;
+            std::optional<std::optional<Color>> color; // set: written; its value none: currentColor
+            for (ComponentValue const* value : values) {
+                if (takes_width && !width) {
+                    if (std::optional<float> const keyword = is_ident(value, "thin") ? std::optional(1.0f)
+                            : is_ident(value, "medium")                             ? std::optional(3.0f)
+                            : is_ident(value, "thick")                              ? std::optional(5.0f)
+                                                                                    : std::nullopt) {
+                        width = *keyword;
+                        continue;
+                    }
+                    if (std::optional<LengthPercent> const length = parse_length_percent(*value, context, false);
+                        length && length->kind == LengthPercent::Kind::Px && length->value >= 0) {
+                        width = length->value;
+                        continue;
+                    }
+                }
+                if (!takes_color || color)
+                    return;
+                if (is_ident(value, "currentcolor"))
+                    color.emplace(std::nullopt);
+                else if (std::optional<Color> const parsed = parse_color_component(*value, style.color))
+                    color.emplace(*parsed);
+                else
+                    return;
+            }
+            if (name == "-webkit-text-fill-color") {
+                if (color)
+                    style.text_fill_color = *color;
+                return;
+            }
+            if (takes_width)
+                style.text_stroke_width = width.value_or(0);
+            if (takes_color)
+                style.text_stroke_color = color.value_or(std::nullopt);
             return;
         }
         if (name == "perspective") {
@@ -9967,7 +10803,9 @@ struct Resolver {
             for (std::vector<ComponentValue const*> const& layer : split_commas(values)) {
                 if (layer.size() != 1)
                     return;
-                std::optional<BackgroundBox> const box = parse_background_box(*layer[0]);
+                std::optional<BackgroundBox> const box = name == "background-clip" && is_ident(layer[0], "text")
+                    ? std::optional(BackgroundBox::Text)
+                    : parse_background_box(*layer[0]);
                 if (!box)
                     return;
                 boxes.push_back(*box);
@@ -10223,6 +11061,11 @@ struct Resolver {
                         ++i;
                         continue;
                     }
+                    if (is_ident(&value, "text")) {
+                        clip = BackgroundBox::Text;
+                        ++i;
+                        continue;
+                    }
                     if (!seen_image) {
                         if (std::optional<BackgroundImage> parsed
                             = parse_background_image(value, context, style.color, base)) {
@@ -10270,6 +11113,7 @@ struct Resolver {
             style.background_sizes = std::make_shared<std::vector<BackgroundSize> const>(std::move(sizes));
             style.background_origins = std::make_shared<std::vector<BackgroundBox> const>(std::move(origins));
             style.background_clips = std::make_shared<std::vector<BackgroundBox> const>(std::move(clips));
+            style.background_blends.reset();
             return;
         }
         if (name == "width" || name == "height" || name == "min-width" || name == "min-height"
@@ -10492,9 +11336,19 @@ struct Resolver {
                     style.font_size * static_cast<float>(value.token().numeric_value) / 100.0f };
                 return;
             }
-            auto length = parse_length_percent(value, context, false, false);
-            if (length && length->kind == LengthPercent::Kind::Px)
-                style.line_height = { LineHeight::Kind::Px, length->value };
+            // The property's own `lh` is the parent's.
+            LengthContext above = context;
+            above.line = outer_line;
+            above.line_font_size = outer_line_font_size;
+            std::optional<LengthPercent> const length = parse_length_percent(value, above, false);
+            if (!length)
+                return;
+            float const height = length->kind == LengthPercent::Kind::Math ? resolve_expression(length->expression, style.font_size)
+                : length->kind == LengthPercent::Kind::Calc                ? length->value + style.font_size * length->percent / 100.0f
+                : length->kind == LengthPercent::Kind::Percent             ? style.font_size * length->value / 100.0f
+                                                                           : length->value;
+            if (height >= 0 || value.is_function())
+                style.line_height = { LineHeight::Kind::Px, std::max(0.0f, height) };
             return;
         }
         // The spacing pair: `normal` asks for no extra room, anything else
@@ -10647,6 +11501,36 @@ struct Resolver {
                 style.text_align_last = TextAlignLast::Center;
             else if (is_ident(values[0], "justify"))
                 style.text_align_last = TextAlignLast::Justify;
+            return;
+        }
+        if (name == "text-wrap" || name == "text-wrap-mode" || name == "text-wrap-style") {
+            // [ wrap | nowrap ] || [ auto | balance | pretty | stable ]
+            std::optional<bool> wrap;
+            std::optional<TextWrapStyle> how;
+            for (ComponentValue const* value : values) {
+                std::optional<bool> const mode = is_ident(value, "wrap") ? std::optional(true)
+                    : is_ident(value, "nowrap")                          ? std::optional(false)
+                                                                         : std::nullopt;
+                std::optional<TextWrapStyle> const named = is_ident(value, "auto") ? std::optional(TextWrapStyle::Auto)
+                    : is_ident(value, "balance")                                   ? std::optional(TextWrapStyle::Balance)
+                    : is_ident(value, "pretty")                                    ? std::optional(TextWrapStyle::Pretty)
+                    : is_ident(value, "stable")                                    ? std::optional(TextWrapStyle::Stable)
+                                                                                   : std::nullopt;
+                if (mode && !wrap && name != "text-wrap-style")
+                    wrap = mode;
+                else if (named && !how && name != "text-wrap-mode")
+                    how = named;
+                else
+                    return;
+            }
+            if (name != "text-wrap-style")
+                style.white_space = with_wrap(style.white_space, wrap.value_or(true));
+            if (name != "text-wrap-mode")
+                style.text_wrap_style = how.value_or(TextWrapStyle::Auto);
+            return;
+        }
+        if (name == "border-image" || name.starts_with("border-image-")) {
+            apply_border_image(style, name, values, context, base);
             return;
         }
         if (name == "white-space") {
@@ -11150,6 +12034,7 @@ struct Resolver {
             border_right_color_set = border_top_color_set;
             border_bottom_color_set = border_top_color_set;
             border_left_color_set = border_top_color_set;
+            style.border_image.reset();
             return;
         }
         if (name == "border-top") {
@@ -11445,7 +12330,7 @@ struct Resolver {
         if (!value.is_function())
             return std::nullopt;
         std::string const function = lowercase_name(value.function().name);
-        if (function != "calc" && function != "min" && function != "max" && function != "clamp")
+        if (!is_math_function(function))
             return std::nullopt;
         // The same tree with every time a length: refused if it holds a
         // length of its own.
@@ -12408,7 +13293,7 @@ struct Updater {
             root = static_cast<dom::Element const*>(child);
         }
         if (root && resolver.map.contains(root))
-            resolver.root_font_size = kept_style(*root).font_size;
+            resolver.root_font_size = kept_style(*root).font_size, resolver.root_line = kept_style(*root).line_height;
         ComputedStyle initial;
         initial.font_size = resolver.initial_font_size;
         update_children(document, initial, Redo::None, false, {});
@@ -12631,7 +13516,8 @@ struct Updater {
         static constexpr std::string_view painted[] = {
             "opacity", "transforms", "filter", "backdrop_filter", "clip_path", "mask", "box_shadow", "outline",
             "background_color", "background_color_current", "background_repeats", "background_positions",
-            "background_sizes", "background_origins", "background_clips", "fill", "stroke", "fill_opacity",
+            "background_sizes", "background_origins", "background_clips", "background_blends", "mix_blend",
+            "text_fill_color", "text_stroke_color", "text_stroke_width", "border_image", "fill", "stroke", "fill_opacity",
             "stroke_opacity", "stroke_width", "fill_rule", "stroke_linecap", "stroke_linejoin", "stroke_miterlimit",
             "stroke_dasharray", "stroke_dashoffset", "stop_color", "stop_opacity", "custom", "animation",
             "transition", "cursor", "selector_features",
@@ -12683,7 +13569,12 @@ struct Updater {
                 bail = "the root's font size changed, which every rem length reads";
                 return false;
             }
+            if (old && old->line_height != style.line_height) {
+                bail = "the root's line height changed, which every rlh length reads";
+                return false;
+            }
             resolver.root_font_size = style.font_size;
+            resolver.root_line = style.line_height;
         }
         GeneratedContent* const generated = resolver.dress(element, style);
         // Counters and quotation marks run through the document in tree
@@ -12979,7 +13870,7 @@ std::optional<double> parse_number_value(ComponentValue const& value)
     if (!value.is_function())
         return std::nullopt;
     std::string const name = lowercase_name(value.function().name);
-    if (name != "calc" && name != "min" && name != "max" && name != "clamp")
+    if (!is_math_function(name))
         return std::nullopt;
     LengthContext const context {};
     CalcEvaluator evaluator({ &value }, context, false);
@@ -12998,7 +13889,7 @@ std::optional<double> parse_percentage_value(ComponentValue const& value)
     if (!value.is_function())
         return std::nullopt;
     std::string const name = lowercase_name(value.function().name);
-    if (name != "calc" && name != "min" && name != "max" && name != "clamp")
+    if (!is_math_function(name))
         return std::nullopt;
     LengthContext const context {};
     CalcEvaluator evaluator({ &value }, context, true);
@@ -13134,7 +14025,9 @@ ComputedStyle const& perturbed_style_baseline()
                  "text-decoration-style: wavy; text-decoration-thickness: 2px; text-overflow: ellipsis; "
                  "text-underline-offset: 3px; text-underline-position: under; user-select: none; "
                  "will-change: transform; content-visibility: hidden; contain-intrinsic-size: 15px 16px; "
-                 "mix-blend-mode: multiply; column-count: 2; column-width: 7px; column-rule: 2px solid rgb(1, 2, 3); "
+                 "mix-blend-mode: multiply; background-blend-mode: multiply; -webkit-text-fill-color: rgb(1, 2, 3); "
+                 "-webkit-text-stroke: 3px rgb(1, 2, 3); text-wrap-style: stable; "
+                 "border-image: linear-gradient(red, blue) 7 / 8px / 9px space; column-count: 2; column-width: 7px; column-rule: 2px solid rgb(1, 2, 3); "
                  "column-span: all; column-fill: auto; break-before: column; break-after: column; "
                  "break-inside: avoid; orphans: 3; widows: 3; box-decoration-break: clone; writing-mode: vertical-rl; "
                  "-webkit-box-orient: vertical; line-clamp: 3; grid-lanes-direction: row track-reverse; "
@@ -13613,7 +14506,7 @@ std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, S
     }
     if (!chain.empty()) {
         if (auto const root = styles.find(chain.back()); root != styles.end())
-            resolver.root_font_size = root->second.font_size;
+            resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height;
     }
     resolver.matching_rules(element);
     ComputedStyle style = resolver.cascade_with(target, element, own->second, false, nullptr);

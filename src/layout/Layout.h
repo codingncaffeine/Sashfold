@@ -271,6 +271,9 @@ struct FragmentData {
     // no style of its own to paint by, only a background color under the
     // cells. Null paints nothing.
     std::optional<Color> background;
+    // The style that gives it background pictures, when one does: they are
+    // laid out over the whole row, group or column (CSS 2.1 §17.5.1).
+    css::ComputedStyle const* background_style = nullptr;
 
     // How far a reader can move this box's content to reach what is out
     // of sight (css-overflow-3 §3): the scrollable overflow region beyond

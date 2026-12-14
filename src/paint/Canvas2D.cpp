@@ -1147,6 +1147,27 @@ std::optional<Composite> composite_by_name(std::string_view name)
     return std::nullopt;
 }
 
+Color composite_colors(Composite op, Color over, Color under)
+{
+    auto const premultiplied = [](Color c, float out[4]) {
+        out[3] = to_unit(c.a);
+        out[0] = to_unit(c.r) * out[3];
+        out[1] = to_unit(c.g) * out[3];
+        out[2] = to_unit(c.b) * out[3];
+    };
+    float s[4];
+    float d[4];
+    float r[4];
+    premultiplied(over, s);
+    premultiplied(under, d);
+    composite_pixel(op, s, d, r);
+    if (r[3] <= 0)
+        return Color::rgba(0, 0, 0, 0);
+    return Color::rgba(to_byte(r[0] / r[3]), to_byte(r[1] / r[3]), to_byte(r[2] / r[3]), to_byte(r[3]));
+}
+
+double portable_atan2(double y, double x) { return arctangent2(y, x); }
+
 std::string_view composite_name(Composite op)
 {
     for (auto const& [text, value] : composite_names) {

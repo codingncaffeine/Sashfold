@@ -29,6 +29,7 @@ std::optional<std::string_view> property_alias_of(std::string_view name)
         { "-webkit-background-size", "background-size" },
         { "-webkit-border-bottom-left-radius", "border-bottom-left-radius" },
         { "-webkit-border-bottom-right-radius", "border-bottom-right-radius" },
+        { "-webkit-border-image", "border-image" },
         { "-webkit-border-radius", "border-radius" },
         { "-webkit-border-top-left-radius", "border-top-left-radius" },
         { "-webkit-border-top-right-radius", "border-top-right-radius" },

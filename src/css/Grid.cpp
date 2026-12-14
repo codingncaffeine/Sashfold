@@ -101,7 +101,8 @@ bool negative(LengthPercent const& length)
     case LengthPercent::Kind::Auto: return false;
     case LengthPercent::Kind::Px: return length.value < 0;
     case LengthPercent::Kind::Percent: return length.value < 0;
-    case LengthPercent::Kind::Calc: return false; // its sign depends on the base
+    case LengthPercent::Kind::Calc:
+    case LengthPercent::Kind::Math: return false; // its sign depends on the base
     // A track's own keywords are TrackBreadth kinds, not these.
     case LengthPercent::Kind::MinContent:
     case LengthPercent::Kind::MaxContent:
@@ -294,8 +295,7 @@ std::optional<TrackSize> parse_track_size(ComponentValue const& value, LengthPar
         size.fit_content = *cap;
         return size;
     }
-    if (value.is_function() && !is_function(value, "calc") && !is_function(value, "min")
-        && !is_function(value, "max") && !is_function(value, "clamp"))
+    if (value.is_function() && !is_math_function(value.function().name))
         return std::nullopt;
     std::optional<TrackBreadth> const breadth = parse_breadth(value, length, true);
     if (!breadth)

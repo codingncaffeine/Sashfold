@@ -142,6 +142,7 @@ float resolve(LengthPercent const& length, float percent_base)
     case LengthPercent::Kind::Px: return length.value;
     case LengthPercent::Kind::Percent: return percent_base * length.value / 100.0f;
     case LengthPercent::Kind::Calc: return length.value + percent_base * length.percent / 100.0f;
+    case LengthPercent::Kind::Math: return css::resolve_expression(length.expression, percent_base);
     // A content keyword has no length in it: the sites that can size a box
     // from its own content read it before they ever get here, and the rest
     // treat it as auto (see LengthPercent::is_auto).
@@ -4703,11 +4704,53 @@ struct Layouter {
         return true;
     }
 
+    // text-wrap: balance (css-text-4 §6.4.2): the narrowest the lines may be
+    // and still be as few as in the whole width, found by halving. Text
+    // alone is balanced, beside no float, up to as many lines as the
+    // engines do; infinity leaves the lines as they break.
+    float balanced_limit(std::vector<InlineItem> const& items, ComputedStyle const& block_style, float content_y, float content_x,
+        float content_width, FloatContext const& floats, int list_depth, std::optional<float> containing_height, bool opens_block) const
+    {
+        constexpr std::size_t most_lines = 10;
+        float const none = std::numeric_limits<float>::infinity();
+        if (block_style.white_space == WhiteSpace::NoWrap || block_style.white_space == WhiteSpace::Pre || !(content_width > 1)
+            || content_width > 1.0e6f)
+            return none;
+        for (InlineItem const& item : items) {
+            if (item.kind != InlineItem::Kind::Word && item.kind != InlineItem::Kind::Space && item.kind != InlineItem::Kind::HardBreak
+                && item.kind != InlineItem::Kind::BoxStart && item.kind != InlineItem::Kind::BoxEnd)
+                return none;
+        }
+        auto const lines_within = [&](float limit) {
+            Box scratch;
+            FloatContext scratch_floats;
+            float const height = layout_lines(items, block_style, 0, 0, content_width, scratch, scratch_floats, list_depth, containing_height, opens_block, limit);
+            return std::pair { scratch.lines.size(), height };
+        };
+        // A limit no line reaches: finite, so that the trial does not balance.
+        auto const [count, height] = lines_within(content_width + 1);
+        // Lines a clamp cuts off are not there to be balanced with.
+        if (count < 2 || count > most_lines || (block_style.line_clamp > 0 && count > static_cast<std::size_t>(block_style.line_clamp)))
+            return none;
+        FloatContext::Band const band = floats.band_over(content_y, content_y + height, content_x, content_x + content_width);
+        if (band.right - band.left < content_width - 0.01f)
+            return none;
+        float enough = content_width;
+        float short_of = 0;
+        while (enough - short_of > 0.5f) {
+            float const middle = (enough + short_of) / 2;
+            (lines_within(middle).first <= count ? enough : short_of) = middle;
+        }
+        return enough;
+    }
+
     float layout_lines(std::vector<InlineItem> const& source_items, ComputedStyle const& block_style,
         float content_x, float content_y, float content_width, Box& out,
         FloatContext& floats, int list_depth, std::optional<float> containing_height = std::nullopt,
-        bool opens_block = true) const
+        bool opens_block = true, float wrap_limit = std::numeric_limits<float>::infinity()) const
     {
+        if (block_style.text_wrap_style == css::TextWrapStyle::Balance && std::isinf(wrap_limit))
+            wrap_limit = balanced_limit(source_items, block_style, content_y, content_x, content_width, floats, list_depth, containing_height, opens_block);
         ++t_census.lines;
         CensusTimer const timed(&t_census.lines_ms);
         // Which way each item reads, and so what order the entries of a
@@ -4851,7 +4894,7 @@ struct Layouter {
         // floats, a hair short now and then: what is over by less than the
         // layout unit of the engines that count in 1/64 px fits, as it does
         // in them.
-        auto const past_line_end = [&](float extent) { return extent > line_avail + fit_slack; };
+        auto const past_line_end = [&](float extent) { return extent > std::min(line_avail, wrap_limit) + fit_slack; };
         // text-indent: how far the first line of this block starts in, and
         // nothing after it. A percentage is of the block's own content width.
         float const indent = opens_block ? resolve(block_style.text_indent, content_width) : 0.0f;
@@ -6447,7 +6490,8 @@ struct Layouter {
         LengthPercent const& min_height = style.min_height;
         if (!min_height.is_auto() && !min_height.is_content_size()
             && ((min_height.kind == LengthPercent::Kind::Px && min_height.value > 0)
-                || (min_height.kind == LengthPercent::Kind::Calc && min_height.value > 0)))
+                || (min_height.kind == LengthPercent::Kind::Calc && min_height.value > 0)
+                || (min_height.kind == LengthPercent::Kind::Math && resolve(min_height, 0) > 0)))
             return false;
         float const inner_width = content_width_of(style, containing_width);
         return holds_nothing_in_flow(element, inner_width);
@@ -7129,7 +7173,7 @@ struct Layouter {
     static std::uint8_t reads_of(Box const& at)
     {
         auto const percent = [](LengthPercent const& length) {
-            return length.kind == LengthPercent::Kind::Percent || (length.kind == LengthPercent::Kind::Calc && length.percent != 0);
+            return length.has_percent();
         };
         std::uint8_t reads = 0;
         // A control's box reads its state, kept apart from the styles:
@@ -9962,13 +10006,17 @@ struct Layouter {
                 return std::nullopt;
             return s->background_color;
         };
+        auto const pictured = [](ComputedStyle const* s) -> ComputedStyle const* {
+            return s && s->background_images && !s->background_images->empty() ? s : nullptr;
+        };
         for (table::ColumnGroup const& group : structure.column_groups) {
             std::optional<Color> const background = background_of(group.style);
-            if (!background || group.count <= 0 || group.first >= n)
+            if ((!background && !pictured(group.style)) || group.count <= 0 || group.first >= n)
                 continue;
             Box f;
             f.element = group.element;
             f.background = background;
+            f.background_style = pictured(group.style);
             int const last = std::min(group.first + group.count, n);
             f.width = column_x[at(last)] - hs - column_x[at(group.first)];
             f.x = across(column_x[at(group.first)], f.width);
@@ -9979,11 +10027,12 @@ struct Layouter {
         for (int c = 0; c < n; ++c) {
             table::Column const& column = structure.columns[at(c)];
             std::optional<Color> const background = background_of(column.style);
-            if (!background)
+            if (!background && !pictured(column.style))
                 continue;
             Box f;
             f.element = column.element;
             f.background = background;
+            f.background_style = pictured(column.style);
             f.width = widths.columns[at(c)];
             f.x = across(column_x[at(c)], f.width);
             f.y = rows_top;
@@ -9998,6 +10047,7 @@ struct Layouter {
             Box gf;
             gf.element = group.element;
             gf.background = group.element ? background_of(group.style) : std::nullopt;
+            gf.background_style = group.element ? pictured(group.style) : nullptr;
             gf.x = n > 0 ? column_x[0] : grid_x;
             gf.width = n > 0 ? column_x[at(n)] - hs - gf.x : 0.0f;
             if (!group.rows.empty()) {
@@ -10013,6 +10063,7 @@ struct Layouter {
                 Box rf;
                 rf.element = row.element;
                 rf.background = row.element ? background_of(row.style) : std::nullopt;
+                rf.background_style = row.element ? pictured(row.style) : nullptr;
                 rf.x = gf.x;
                 rf.width = gf.width;
                 rf.y = row_y[r];
@@ -11513,7 +11564,7 @@ struct Layouter {
                 return false;
             };
             auto const percentage = [](css::LengthPercent const& length) {
-                return length.kind == css::LengthPercent::Kind::Percent || length.kind == css::LengthPercent::Kind::Calc;
+                return length.has_percent();
             };
             auto const cyclic = [&](GridItem const& item) {
                 if (!item.element)

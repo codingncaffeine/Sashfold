@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Blending, gradients, border images, text cut from a background</title>
+<style>
+body { margin: 8px; width: 600px; font: bold 26px sans-serif }
+.row { display: flex; gap: 8px; margin-bottom: 8px }
+.row > div { width: 88px; height: 56px; box-sizing: border-box }
+.cut { background: linear-gradient(90deg, red, blue); background-clip: text; color: transparent }
+</style>
+<div class=row><div style="background: conic-gradient(red, lime, blue, red)"></div><div style="background: conic-gradient(from 45deg at 30% 30%, gold 25%, navy 0 50%, teal 0)"></div><div style="background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / 20px 20px"></div><div style="background: radial-gradient(circle 20px at 25px 25px, red 50%, blue)"></div><div style="background: radial-gradient(40px 12px, #fff, #063)"></div></div>
+<div class=row style="background: linear-gradient(90deg, #f80, #08f)"><div style="background: #8c8; mix-blend-mode: multiply">mu</div><div style="background: #8c8; mix-blend-mode: difference">di</div><div style="background: #8c8; mix-blend-mode: luminosity">lu</div><div style="isolation: isolate"><p style="margin: 0; background: #8c8; mix-blend-mode: multiply">is</p></div><div style="opacity: .5; background: #fff"><p style="margin: 0; background: red; mix-blend-mode: multiply">op</p></div><div style="background: linear-gradient(red, blue), linear-gradient(90deg, lime, #000); background-blend-mode: screen"></div></div>
+<div class=row><div class=cut>Cut</div><div><span class=cut>span</span> x</div><div style="border: 8px solid; border-image: linear-gradient(45deg, gold, teal) 1"></div><div style="border: 8px solid; border-image: conic-gradient(red, lime, blue, red) 8 / 8px / 3px"></div></div>

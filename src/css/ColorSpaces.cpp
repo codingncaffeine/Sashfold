@@ -535,7 +535,8 @@ ColorF from_space(Space space, Vec c, double alpha)
     return ColorF { rgb[0], rgb[1], rgb[2], alpha };
 }
 
-std::optional<ColorF> parse_space_function(Space space, std::vector<ComponentValue const*> const& items)
+// `bytes`: rgb()'s channels, numbers up to 255.
+std::optional<ColorF> parse_space_function(Space space, std::vector<ComponentValue const*> const& items, bool bytes = false)
 {
     std::optional<Channels> const channels = split_channels(items);
     if (!channels)
@@ -551,7 +552,12 @@ std::optional<ColorF> parse_space_function(Space space, std::vector<ComponentVal
     case Space::Lch: hundred[0] = 100; hundred[1] = 150; hue[2] = true; break;
     case Space::Oklab: hundred[1] = 0.4; hundred[2] = 0.4; break;
     case Space::Oklch: hundred[1] = 0.4; hue[2] = true; break;
+    case Space::Hsl:
     case Space::Hwb: hue[0] = true; hundred[1] = 1; hundred[2] = 1; break;
+    case Space::Srgb:
+        if (bytes)
+            hundred[0] = hundred[1] = hundred[2] = 255;
+        break;
     default: break;
     }
     Vec c {};
@@ -576,8 +582,13 @@ std::optional<ColorF> parse_space_function(Space space, std::vector<ComponentVal
         c[0] = std::clamp(c[0], 0.0, 1.0);
         c[1] = std::max(c[1], 0.0);
         break;
+    case Space::Srgb:
+        if (bytes)
+            c = { c[0] / 255.0, c[1] / 255.0, c[2] / 255.0 };
+        break;
+    case Space::Hsl:
     case Space::Hwb: {
-        // A bare number is a percentage here (css-color-4 §8).
+        // A bare number is a percentage here (css-color-4 §7, §8).
         for (std::size_t i = 1; i < 3; ++i) {
             ComponentValue const* const value = channels->values[i];
             if (!is_none(value) && value->token().type == Token::Type::Number)
@@ -768,6 +779,62 @@ Color to_display_color(ColorF color)
     return Color { byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(std::clamp(color.alpha, 0.0, 1.0)) };
 }
 
+std::optional<ColorChannels> channels_of(std::string_view function, std::string_view space_name, ColorF const& color)
+{
+    auto const is = [&](std::string_view name) { return ascii_ci_equals(function, name); };
+    ColorChannels out;
+    Space space = Space::Srgb;
+    double scale[3] = { 1, 1, 1 };
+    if (is("rgb") || is("rgba")) {
+        out.names = { "r", "g", "b" };
+        scale[0] = scale[1] = scale[2] = 255;
+    } else if (is("hsl") || is("hsla")) {
+        space = Space::Hsl;
+        out.names = { "h", "s", "l" };
+        scale[1] = scale[2] = 100;
+    } else if (is("hwb")) {
+        space = Space::Hwb;
+        out.names = { "h", "w", "b" };
+        scale[1] = scale[2] = 100;
+    } else if (is("lab") || is("oklab")) {
+        space = is("lab") ? Space::Lab : Space::Oklab;
+        out.names = { "l", "a", "b" };
+    } else if (is("lch") || is("oklch")) {
+        space = is("lch") ? Space::Lch : Space::Oklch;
+        out.names = { "l", "c", "h" };
+    } else if (is("color")) {
+        std::optional<Space> const named = space_named(space_name, true);
+        if (!named)
+            return std::nullopt;
+        space = *named;
+        if (space == Space::XyzD50 || space == Space::XyzD65)
+            out.names = { "x", "y", "z" };
+        else
+            out.names = { "r", "g", "b" };
+    } else {
+        return std::nullopt;
+    }
+    Vec const channels = from_srgb(space, { color.r, color.g, color.b });
+    for (std::size_t i = 0; i < 3; ++i)
+        out.values[i] = std::isnan(channels[i]) ? 0 : channels[i] * scale[i]; // a hue that is none of them is 0
+    return out;
+}
+
+std::optional<ColorF> parse_relative_color(std::string_view function, std::vector<ComponentValue const*> const& items)
+{
+    if (ascii_ci_equals(function, "color"))
+        return parse_color_of_space(items);
+    if (ascii_ci_equals(function, "rgb") || ascii_ci_equals(function, "rgba"))
+        return parse_space_function(Space::Srgb, items, true);
+    if (ascii_ci_equals(function, "hsl") || ascii_ci_equals(function, "hsla"))
+        return parse_space_function(Space::Hsl, items);
+    for (std::string_view const own : { "lab", "lch", "oklab", "oklch", "hwb" }) {
+        if (ascii_ci_equals(function, own))
+            return parse_space_function(*space_named(own, false), items);
+    }
+    return std::nullopt;
+}
+
 bool is_color_space_function(std::string_view name)
 {
     for (std::string_view const known : { "lab", "lch", "oklab", "oklch", "color", "hwb", "color-mix", "light-dark" }) {
@@ -846,6 +913,14 @@ bool is_non_legacy_color(ComponentValue const& value)
 {
     if (!value.is_function())
         return false;
+    // The relative form of any of them is none of the legacy ones.
+    for (ComponentValue const& first : value.function().values) {
+        if (first.is_token(Token::Type::Whitespace))
+            continue;
+        if (first.is_token(Token::Type::Ident) && ascii_ci_equals(first.token().value, "from"))
+            return true;
+        break;
+    }
     for (std::string_view const name : { "lab", "lch", "oklab", "oklch", "color", "color-mix" }) {
         if (ascii_ci_equals(value.function().name, name))
             return true;

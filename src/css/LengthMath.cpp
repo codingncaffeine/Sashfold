@@ -1,0 +1,201 @@
+#include "css/LengthMath.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cmath>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+
+namespace sashfold::css {
+
+namespace {
+
+using Op = LengthExpression::Op;
+
+constexpr std::size_t chunk_size = 256;
+constexpr std::size_t chunk_count = 4096;
+using Chunk = std::array<LengthExpression, chunk_size>;
+
+struct Table {
+    // Written under the lock, each slot before its number is given out.
+    std::array<std::atomic<Chunk*>, chunk_count> chunks {};
+    std::mutex mutex;
+    std::unordered_multimap<std::size_t, std::uint32_t> by_hash;
+    std::uint32_t count = 1; // 0 names none
+};
+
+// Never taken down: a page's thread may still read it as the program ends.
+Table& table()
+{
+    static Table* const kept = new Table;
+    return *kept;
+}
+
+LengthExpression const& expression_at(std::uint32_t id)
+{
+    return (*table().chunks[id / chunk_size].load(std::memory_order_acquire))[id % chunk_size];
+}
+
+std::size_t hash_of(LengthExpression const& e)
+{
+    std::size_t seed = static_cast<std::size_t>(e.op);
+    auto const add = [&seed](std::size_t value) { seed ^= value + 0x9E3779B9u + (seed << 6) + (seed >> 2); };
+    for (float const value : { e.px, e.percent, e.factor })
+        add(std::bit_cast<std::uint32_t>(value));
+    for (std::uint32_t const argument : e.arguments)
+        add(argument);
+    return seed;
+}
+
+}
+
+bool is_math_function(std::string_view name)
+{
+    static constexpr std::string_view names[] = { "calc", "min", "max", "clamp", "round", "mod", "rem", "sin", "cos", "tan", "asin",
+        "acos", "atan", "atan2", "pow", "sqrt", "hypot", "log", "exp", "abs", "sign" };
+    auto const same = [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a + 32 : a) == b; };
+    return std::any_of(std::begin(names), std::end(names),
+        [&](std::string_view known) { return std::equal(name.begin(), name.end(), known.begin(), known.end(), same); });
+}
+
+std::optional<std::uint32_t> keep_expression(LengthExpression expression)
+{
+    Table& kept = table();
+    std::size_t const hash = hash_of(expression);
+    std::lock_guard const lock(kept.mutex);
+    auto const [first, last] = kept.by_hash.equal_range(hash);
+    for (auto it = first; it != last; ++it) {
+        if (expression_at(it->second) == expression)
+            return it->second;
+    }
+    std::uint32_t const id = kept.count;
+    if (id >= chunk_size * chunk_count)
+        return std::nullopt;
+    std::atomic<Chunk*>& chunk = kept.chunks[id / chunk_size];
+    if (!chunk.load(std::memory_order_relaxed))
+        chunk.store(new Chunk, std::memory_order_release);
+    (*chunk.load(std::memory_order_relaxed))[id % chunk_size] = std::move(expression);
+    kept.by_hash.emplace(hash, id);
+    ++kept.count;
+    return id;
+}
+
+float apply_rounding(Op op, float value, float step)
+{
+    if (op == Op::Mod || op == Op::Rem) {
+        if (step == 0 || std::isinf(value))
+            return std::nanf("");
+        if (std::isinf(step))
+            return op == Op::Mod && value != 0 && std::signbit(value) != std::signbit(step) ? std::nanf("") : value;
+        float const left = std::fmod(value, step);
+        return op == Op::Mod && left != 0 && std::signbit(left) != std::signbit(step) ? left + step : left;
+    }
+    step = std::fabs(step);
+    if (step == 0)
+        return std::nanf("");
+    float const ratio = value / step;
+    switch (op) {
+    case Op::RoundUp: return std::ceil(ratio) * step;
+    case Op::RoundDown: return std::floor(ratio) * step;
+    case Op::RoundToZero: return std::trunc(ratio) * step;
+    default: return std::floor(ratio + 0.5f) * step;
+    }
+}
+
+float resolve_expression(std::uint32_t id, float base)
+{
+    if (id == 0)
+        return 0;
+    LengthExpression const& e = expression_at(id);
+    auto const argument = [&](std::size_t i) { return resolve_expression(e.arguments[i], base); };
+    switch (e.op) {
+    case Op::Leaf: return e.px + base * e.percent / 100.0f;
+    case Op::Sum: {
+        float sum = 0;
+        for (std::size_t i = 0; i < e.arguments.size(); ++i)
+            sum += argument(i);
+        return sum;
+    }
+    case Op::Scale: return argument(0) * e.factor;
+    case Op::Min: {
+        float least = argument(0);
+        for (std::size_t i = 1; i < e.arguments.size(); ++i)
+            least = std::min(least, argument(i));
+        return least;
+    }
+    case Op::Max: {
+        float most = argument(0);
+        for (std::size_t i = 1; i < e.arguments.size(); ++i)
+            most = std::max(most, argument(i));
+        return most;
+    }
+    case Op::Abs: return std::fabs(argument(0));
+    case Op::Hypot: {
+        float sum = 0;
+        for (std::size_t i = 0; i < e.arguments.size(); ++i)
+            sum += argument(i) * argument(i);
+        return std::sqrt(sum);
+    }
+    default: {
+        // A step of nothing rounds to no number, which is 0 to a length.
+        float const value = apply_rounding(e.op, argument(0), argument(1));
+        return std::isnan(value) ? 0 : value;
+    }
+    }
+}
+
+std::string expression_text(std::uint32_t id, std::function<std::string(float)> const& px,
+    std::function<std::string(float)> const& number)
+{
+    if (id == 0)
+        return px(0);
+    // `inner` writes a sum without calc() around it: within a function's
+    // arguments it needs none.
+    std::function<std::string(std::uint32_t, bool)> write = [&](std::uint32_t at, bool inner) -> std::string {
+        LengthExpression const& e = expression_at(at);
+        auto const sum = [&](std::string const& text) { return inner ? text : "calc(" + text + ")"; };
+        auto const call = [&](std::string const& name) {
+            std::string out = name;
+            for (std::size_t i = 0; i < e.arguments.size(); ++i)
+                out += (i ? ", " : "") + write(e.arguments[i], true);
+            return out + ")";
+        };
+        switch (e.op) {
+        case Op::Leaf:
+            if (e.percent == 0)
+                return px(e.px);
+            if (e.px == 0)
+                return number(e.percent) + "%";
+            return sum(number(e.percent) + "% " + (e.px < 0 ? "- " + px(-e.px) : "+ " + px(e.px)));
+        case Op::Sum: {
+            std::string out;
+            for (std::size_t i = 0; i < e.arguments.size(); ++i)
+                out += (i ? " + " : "") + write(e.arguments[i], true);
+            return sum(out);
+        }
+        case Op::Scale: {
+            LengthExpression const& scaled = expression_at(e.arguments[0]);
+            std::string const text = write(e.arguments[0], true);
+            bool const wrap = scaled.op == Op::Sum || (scaled.op == Op::Leaf && scaled.px != 0 && scaled.percent != 0);
+            return sum(number(e.factor) + " * " + (wrap ? "(" + text + ")" : text));
+        }
+        case Op::Min: return call("min(");
+        case Op::Max: return call("max(");
+        case Op::RoundNearest: return call("round(");
+        case Op::RoundUp: return call("round(up, ");
+        case Op::RoundDown: return call("round(down, ");
+        case Op::RoundToZero: return call("round(to-zero, ");
+        case Op::Mod: return call("mod(");
+        case Op::Rem: return call("rem(");
+        case Op::Abs: return call("abs(");
+        case Op::Hypot: return call("hypot(");
+        }
+        return {};
+    };
+    return write(id, false);
+}
+
+}

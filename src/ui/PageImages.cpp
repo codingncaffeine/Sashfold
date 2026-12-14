@@ -233,6 +233,8 @@ layout::BackgroundImages collect_background_images(css::StyleMap const& styles, 
             for (css::BackgroundImage const& image : *style.background_images)
                 take(image);
         }
+        if (style.border_image)
+            take(style.border_image->source);
         if (style.mask) {
             for (css::BackgroundImage const& image : style.mask->images)
                 take(image);

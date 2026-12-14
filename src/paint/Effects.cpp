@@ -17,6 +17,7 @@ float resolve(css::LengthPercent const& length, float base)
     case css::LengthPercent::Kind::Px: return length.value;
     case css::LengthPercent::Kind::Percent: return base * length.value / 100.0f;
     case css::LengthPercent::Kind::Calc: return length.value + base * length.percent / 100.0f;
+    case css::LengthPercent::Kind::Math: return css::resolve_expression(length.expression, base);
     default: return 0;
     }
 }
@@ -212,10 +213,11 @@ EffectLayer layer_of(Bitmap const& picture)
     if (pixels.size() < area * 4)
         return layer;
     for (std::size_t i = 0; i < area; ++i) {
-        layer.red[i] = static_cast<float>(pixels[i * 4]) / 255.0f;
-        layer.green[i] = static_cast<float>(pixels[i * 4 + 1]) / 255.0f;
-        layer.blue[i] = static_cast<float>(pixels[i * 4 + 2]) / 255.0f;
-        layer.alpha[i] = 1.0f;
+        float const alpha = static_cast<float>(pixels[i * 4 + 3]) / 255.0f;
+        layer.red[i] = static_cast<float>(pixels[i * 4]) / 255.0f * alpha;
+        layer.green[i] = static_cast<float>(pixels[i * 4 + 1]) / 255.0f * alpha;
+        layer.blue[i] = static_cast<float>(pixels[i * 4 + 2]) / 255.0f * alpha;
+        layer.alpha[i] = alpha;
     }
     return layer;
 }

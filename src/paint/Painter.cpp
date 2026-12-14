@@ -4,11 +4,14 @@
 #include "css/ColorSpaces.h"
 #include "dom/Dom.h"
 #include "paint/Blur.h"
+#include "paint/Canvas2D.h"
 #include "layout/RunGlyphs.h"
 #include "paint/Effects.h"
+#include "svg/GlyphPath.h"
 #include "svg/Svg.h"
 #include "text/Face.h"
 #include "text/FontManager.h"
+#include "text/TrueType.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -90,7 +93,86 @@ struct Context {
     Fragment const* page_root = nullptr;
     // The sticky boxes painted apart with the fixed ones (sticky_apart_boxes).
     std::unordered_set<Fragment const*> const* sticky_apart = nullptr;
+    // Whether any box of the page has a blend mode: a group is then painted
+    // once on a transparent surface, where a box in it can tell what the
+    // group has under it from the nothing the group stands on.
+    bool blends = false;
+    // Text is laid down in this color alone, with no shadow: its ink, for
+    // the background cut to it (background-clip: text).
+    std::optional<Color> ink_alone = std::nullopt;
+    // The box whose lines are being painted: it holds the words of the
+    // inline boxes in them.
+    Fragment const* line_holder = nullptr;
 };
+
+canvas::Composite composite_of(css::BlendMode mode)
+{
+    switch (mode) {
+    case css::BlendMode::Normal: return canvas::Composite::SourceOver;
+    case css::BlendMode::Multiply: return canvas::Composite::Multiply;
+    case css::BlendMode::Screen: return canvas::Composite::Screen;
+    case css::BlendMode::Overlay: return canvas::Composite::Overlay;
+    case css::BlendMode::Darken: return canvas::Composite::Darken;
+    case css::BlendMode::Lighten: return canvas::Composite::Lighten;
+    case css::BlendMode::ColorDodge: return canvas::Composite::ColorDodge;
+    case css::BlendMode::ColorBurn: return canvas::Composite::ColorBurn;
+    case css::BlendMode::HardLight: return canvas::Composite::HardLight;
+    case css::BlendMode::SoftLight: return canvas::Composite::SoftLight;
+    case css::BlendMode::Difference: return canvas::Composite::Difference;
+    case css::BlendMode::Exclusion: return canvas::Composite::Exclusion;
+    case css::BlendMode::Hue: return canvas::Composite::Hue;
+    case css::BlendMode::Saturation: return canvas::Composite::Saturation;
+    case css::BlendMode::Color: return canvas::Composite::Color;
+    case css::BlendMode::Luminosity: return canvas::Composite::Luminosity;
+    case css::BlendMode::PlusLighter: return canvas::Composite::Lighter;
+    }
+    return canvas::Composite::SourceOver;
+}
+
+// A color laid on a pixel of the target by a blend mode.
+void blend_by(Bitmap& target, int x, int y, Color color, css::BlendMode mode)
+{
+    if (mode == css::BlendMode::Normal) {
+        target.blend_pixel(x, y, color);
+        return;
+    }
+    canvas::Composite const op = composite_of(mode);
+    target.mix_pixel(x, y, color, [op](Color under, Color over) { return canvas::composite_colors(op, over, under); });
+}
+
+// A picture laid on the target by a blend mode, through its clips.
+void draw_blended(Bitmap& target, Bitmap const& picture, int left, int top, css::BlendMode mode)
+{
+    if (mode == css::BlendMode::Normal) {
+        target.draw(picture, left, top);
+        return;
+    }
+    for (int y = 0; y < picture.height(); ++y) {
+        for (int x = 0; x < picture.width(); ++x)
+            blend_by(target, left + x, top + y, picture.pixel(x, y), mode);
+    }
+}
+
+// Whether a box of the context that `root` makes blends with what the
+// context paints under it: the context is then a picture of its own
+// (compositing-1 §3.2), and nothing outside it is blended with.
+bool holds_blend(Fragment const& root)
+{
+    for (Fragment const& child : root.children) {
+        if (child.stacking_context ? child.style && child.style->mix_blend != css::BlendMode::Normal : holds_blend(child))
+            return true;
+    }
+    return false;
+}
+
+// The same, of any box in the page.
+bool any_blend(Fragment const& box)
+{
+    return (box.style && box.style->mix_blend != css::BlendMode::Normal)
+        || std::any_of(box.children.begin(), box.children.end(), [](Fragment const& child) { return any_blend(child); });
+}
+
+void paint_text_ink(Context& context, Fragment const& box);
 
 int round_px(float value)
 {
@@ -125,6 +207,7 @@ float resolve_length(css::LengthPercent const& length, float base)
     case css::LengthPercent::Kind::Px: return length.value;
     case css::LengthPercent::Kind::Percent: return base * length.value / 100.0f;
     case css::LengthPercent::Kind::Calc: return length.value + base * length.percent / 100.0f;
+    case css::LengthPercent::Kind::Math: return css::resolve_expression(length.expression, base);
     // Painting is given lengths, never a size property: a content keyword
     // can only arrive here through a value that never carries one.
     case css::LengthPercent::Kind::MinContent:
@@ -328,18 +411,33 @@ std::vector<std::pair<float, Color>> settle_stops(css::Gradient const& gradient,
             positions[k] = from + (to - from) * static_cast<float>(k - i + 1) / count;
         i = next;
     }
+    // The stops alone, each with the hint before the next one, if any, as
+    // the share of the way there its middle color stands at.
     std::vector<std::pair<float, Color>> settled;
-    for (std::size_t i = 0; i < positions.size(); ++i)
-        settled.emplace_back(*positions[i], gradient.stops[i].color);
+    std::vector<std::size_t> at_stop;
+    std::vector<std::optional<double>> hint_after;
+    for (std::size_t i = 0; i < positions.size(); ++i) {
+        if (!gradient.stops[i].hint) {
+            settled.emplace_back(*positions[i], gradient.stops[i].color);
+            at_stop.push_back(i);
+            hint_after.emplace_back();
+            continue;
+        }
+        double const from = static_cast<double>(*positions[i - 1]);
+        double const span = static_cast<double>(*positions[i + 1]) - from;
+        hint_after.back() = span > 0 ? (static_cast<double>(*positions[i]) - from) / span : 0.5;
+    }
+    bool const hinted = std::any_of(hint_after.begin(), hint_after.end(), [](auto const& hint) { return hint.has_value(); });
     auto const wide = [&](std::size_t i) {
-        std::array<float, 4> const& w = gradient.stops[i].wide;
+        std::array<float, 4> const& w = gradient.stops[at_stop[i]].wide;
         return css::ColorF { static_cast<double>(w[0]), static_cast<double>(w[1]), static_cast<double>(w[2]),
             static_cast<double>(w[3]) };
     };
     // Mixed in another space (css-images-4 §3.4): each span between two
     // stops gets stops of its own, worked in that space, so the sRGB blend
     // between them follows its curve.
-    if (gradient.interpolation_space != 0) {
+    // A hint bends the way from one to the next (css-images-4 §3.5.3).
+    if (gradient.interpolation_space != 0 || hinted) {
         css::InterpolationMethod const method { static_cast<css::InterpolationSpace>(gradient.interpolation_space),
             static_cast<css::HueInterpolation>(gradient.hue_interpolation) };
         constexpr int pieces = 512;
@@ -348,12 +446,21 @@ std::vector<std::pair<float, Color>> settle_stops(css::Gradient const& gradient,
             dense.push_back(settled[i]);
             if (i + 1 == settled.size() || settled[i + 1].first <= settled[i].first)
                 continue;
+            std::optional<double> const hint = hint_after[i];
+            if (!hint && gradient.interpolation_space == 0)
+                continue;
+            // At an end of the way, the whole of it is the other stop's color.
+            if (hint && (*hint <= 0 || *hint >= 1)) {
+                dense.emplace_back(*hint <= 0 ? settled[i].first : settled[i + 1].first, settled[*hint <= 0 ? i + 1 : i].second);
+                continue;
+            }
+            double const bend = hint ? std::log(0.5) / std::log(*hint) : 1.0;
             css::ColorF const from = wide(i);
             css::ColorF const to = wide(i + 1);
             for (int k = 1; k < pieces; ++k) {
                 double const t = static_cast<double>(k) / pieces;
                 float const at = settled[i].first + (settled[i + 1].first - settled[i].first) * static_cast<float>(t);
-                dense.emplace_back(at, css::to_display_color(css::interpolate_colors(from, to, t, method)));
+                dense.emplace_back(at, css::to_display_color(css::interpolate_colors(from, to, hint ? std::pow(t, bend) : t, method)));
             }
         }
         return dense;
@@ -452,9 +559,26 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
         }
         return;
     }
-    // Radial.
     float const cx = tile.x + resolve_length(gradient.center_x, w);
     float const cy = tile.y + resolve_length(gradient.center_y, h);
+    if (gradient.kind == css::Gradient::Kind::Conic) {
+        // Around the center, clockwise from the top (css-images-4 §3.3): the
+        // stops' positions are shares of the turn.
+        std::vector<std::pair<float, Color>> const stops = settle_stops(gradient, 1);
+        constexpr double turn = 6.28318530717958647692;
+        double const start = static_cast<double>(gradient.angle) / 360.0;
+        for (int py = bounds.y; py < bounds.bottom(); ++py) {
+            for (int px = bounds.x; px < bounds.right(); ++px) {
+                double const rx = static_cast<double>(px) + 0.5 - static_cast<double>(cx);
+                double const ry = static_cast<double>(py) + 0.5 - static_cast<double>(cy);
+                double t = canvas::portable_atan2(rx, -ry) / turn - start;
+                t -= std::floor(t);
+                target.blend_pixel(px, py, gradient_color(stops, static_cast<float>(t), gradient.repeating));
+            }
+        }
+        return;
+    }
+    // Radial.
     float const to_left = cx - tile.x;
     float const to_right = tile.x + w - cx;
     float const to_top = cy - tile.y;
@@ -483,8 +607,14 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
             ry = rx * ratio;
         }
     }
-    if (rx <= 0 || ry <= 0)
-        return;
+    if (gradient.radius_x) {
+        rx = resolve_length(*gradient.radius_x, w);
+        ry = gradient.radius_y ? resolve_length(*gradient.radius_y, h) : rx;
+    }
+    // A shape with no size is next to nothing across, and all of the tile
+    // lies past its last stop (css-images-3 §3.2.3).
+    rx = std::max(rx, 1e-4f);
+    ry = std::max(ry, 1e-4f);
     std::vector<std::pair<float, Color>> const stops = settle_stops(gradient, rx);
     for (int py = bounds.y; py < bounds.bottom(); ++py) {
         for (int px = bounds.x; px < bounds.right(); ++px) {
@@ -515,7 +645,7 @@ void paint_image_layer(Context& context, css::BackgroundImage const& image, Bitm
     if (bitmap && bitmap->width() > 0 && bitmap->height() > 0) {
         Bitmap::NaturalSize const& natural = bitmap->natural;
         float const scale = context.device_scale > 0 ? context.device_scale : 1.0f;
-        float const per_pixel = scale / (natural.density > 0 ? natural.density : 1.0f);
+        float const per_pixel = scale / (natural.density > 0 ? natural.density : 1.0f) / (image.resolution > 0 ? image.resolution : 1.0f);
         if (natural.width)
             own_w = static_cast<float>(bitmap->width()) * per_pixel;
         if (natural.height)
@@ -598,6 +728,8 @@ void paint_image_layer(Context& context, css::BackgroundImage const& image, Bitm
             return (room - extent) * length.value / 100.0f;
         if (length.kind == css::LengthPercent::Kind::Calc)
             return length.value + (room - extent) * length.percent / 100.0f;
+        if (length.kind == css::LengthPercent::Kind::Math)
+            return css::resolve_expression(length.expression, room - extent);
         return resolve_length(length, room);
     };
     float const x0 = area.x + offset(position.x, area.width, w);
@@ -660,8 +792,9 @@ void paint_image_layer(Context& context, css::BackgroundImage const& image, Bitm
 // the fragment's own: a background the body handed to the canvas is laid
 // out as if it had been written on the root element (css-backgrounds-3
 // §2.11.2), so the layers come from the body and the box from the root.
+// `only` draws that one layer.
 void paint_background_layers(Context& context, Fragment const& fragment, Rect const* over = nullptr,
-    ComputedStyle const* layers_from = nullptr)
+    ComputedStyle const* layers_from = nullptr, std::optional<std::size_t> only = std::nullopt)
 {
     ComputedStyle const& style = layers_from ? *layers_from : *fragment.style;
     std::vector<css::BackgroundImage> const& images = *style.background_images;
@@ -673,7 +806,7 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
     std::optional<Rect> const saved = context.target.clip();
     for (std::size_t n = images.size(); n-- > 0;) {
         css::BackgroundImage const& image = images[n];
-        if (image.none())
+        if (image.none() || (only && *only != n))
             continue;
         Bitmap const* bitmap = nullptr;
         if (!image.url.empty()) {
@@ -1123,6 +1256,239 @@ bool casts_shadow(ComputedStyle const& style, bool inset)
     return std::any_of(style.box_shadow->begin(), style.box_shadow->end(), [inset](css::Shadow const& s) { return s.inset == inset; });
 }
 
+// border-image (css-backgrounds-3 §6): the picture cut in nine by its
+// slices, the corners drawn in the corners of the border image area, the
+// sides and the middle stretched or tiled between them. False when there is
+// no picture to draw, and the border's own styles show.
+bool paint_border_image(Context& context, Fragment const& fragment)
+{
+    ComputedStyle const& style = *fragment.style;
+    css::BorderImage const& image = *style.border_image;
+    using Measure = css::BorderImage::Measure;
+    using Repeat = css::BorderImage::Repeat;
+    if (image.source.none())
+        return false;
+    std::array<float, 4> const border { style.border_top.width, style.border_right.width, style.border_bottom.width, style.border_left.width };
+    float const device = context.device_scale > 0 ? context.device_scale : 1.0f;
+    // The area the picture is drawn over.
+    std::array<float, 4> out {};
+    for (std::size_t i = 0; i < 4; ++i)
+        out[i] = image.outset[i].kind == Measure::Kind::Number ? image.outset[i].number * border[i] : resolve_length(image.outset[i].length, 0);
+    Area const area { fragment.x + context.dx - out[3], fragment.y + context.dy - out[0], fragment.width + out[1] + out[3],
+        fragment.height + out[0] + out[2] };
+    Rect const whole = snap(area.x, area.y, area.width, area.height);
+    if (whole.is_empty() || static_cast<long long>(whole.width) * whole.height > 64LL * 1024 * 1024)
+        return true;
+    Bitmap const* picture = nullptr;
+    std::optional<Bitmap> drawn;
+    float per_px = 1; // picture pixels in one of its own px
+    if (image.source.gradient) {
+        // A gradient has no size of its own: it takes the area's.
+        drawn.emplace(whole.width, whole.height, Color::rgba(0, 0, 0, 0));
+        Rect const all { 0, 0, whole.width, whole.height };
+        paint_gradient(*drawn, *image.source.gradient, Area { 0, 0, static_cast<float>(whole.width), static_cast<float>(whole.height) }, all);
+        picture = &*drawn;
+        per_px = device;
+    } else {
+        if (!context.backgrounds)
+            return false;
+        auto const it = context.backgrounds->find(image.source.url);
+        if (it == context.backgrounds->end() || !it->second)
+            return false;
+        picture = it->second.get();
+        per_px = (picture->natural.density > 0 ? picture->natural.density : 1.0f) * (image.source.resolution > 0 ? image.source.resolution : 1.0f);
+    }
+    if (picture->width() <= 0 || picture->height() <= 0)
+        return false;
+    // The slices, in the picture's pixels; the widths they are drawn at.
+    std::array<int, 4> cut {};
+    std::array<float, 4> wide {};
+    for (std::size_t i = 0; i < 4; ++i) {
+        bool const across = i % 2 == 1;
+        int const side = across ? picture->width() : picture->height();
+        Measure const& slice = image.slice[i];
+        float const at = slice.kind == Measure::Kind::Number ? slice.number * per_px : resolve_length(slice.length, static_cast<float>(side));
+        cut[i] = static_cast<int>(std::clamp(at + 0.5f, 0.0f, static_cast<float>(side)));
+        Measure const& width = image.width[i];
+        wide[i] = width.kind == Measure::Kind::Number ? width.number * border[i]
+            : width.kind == Measure::Kind::Auto       ? static_cast<float>(cut[i]) / per_px * device
+                                                      : resolve_length(width.length, across ? area.width : area.height);
+        wide[i] = std::max(0.0f, wide[i]);
+    }
+    // Sides that would overlap are all made smaller together.
+    float shrink = 1;
+    if (wide[1] + wide[3] > 0)
+        shrink = std::min(shrink, area.width / (wide[1] + wide[3]));
+    if (wide[0] + wide[2] > 0)
+        shrink = std::min(shrink, area.height / (wide[0] + wide[2]));
+    for (float& side : wide)
+        side *= shrink;
+    // One of the nine: its place in the picture, and on the page.
+    auto const piece = [&](int sx, int sy, int sw, int sh, Rect const& to, float tile_w, float tile_h, Repeat along_x, Repeat along_y) {
+        if (sw <= 0 || sh <= 0 || to.is_empty())
+            return;
+        Bitmap part(sw, sh, Color::rgba(0, 0, 0, 0));
+        part.blit(*picture, -sx, -sy);
+        // Where the tiles start along an axis, how long one is and how far
+        // apart two stand.
+        struct Run {
+            float start;
+            float size;
+            float step;
+            int count;
+        };
+        auto const run = [](Repeat way, float origin, float room, float tile) -> Run {
+            if (way == Repeat::Stretch || !(tile > 0))
+                return { origin, room, room, 1 };
+            if (way == Repeat::Round) {
+                float const count = std::max(1.0f, std::floor(room / tile + 0.5f));
+                return { origin, room / count, room / count, static_cast<int>(count) };
+            }
+            if (way == Repeat::Space) {
+                float const count = std::floor(room / tile + 0.001f);
+                if (count < 1)
+                    return { origin, tile, tile, 0 };
+                float const gap = (room - count * tile) / (count + 1);
+                return { origin + gap, tile, tile + gap, static_cast<int>(count) };
+            }
+            // Tiled out from one centered.
+            float const before = std::ceil((room - tile) / 2 / tile);
+            return { origin + (room - tile) / 2 - before * tile, tile, tile, static_cast<int>(2 * before) + 1 };
+        };
+        Run const x = run(along_x, static_cast<float>(to.x), static_cast<float>(to.width), tile_w);
+        Run const y = run(along_y, static_cast<float>(to.y), static_cast<float>(to.height), tile_h);
+        if (static_cast<long long>(x.count) * y.count > 100000)
+            return;
+        std::optional<Rect> const saved = context.target.clip();
+        context.target.set_clip(saved ? intersect(to, *saved) : to);
+        for (int row = 0; row < y.count; ++row) {
+            for (int column = 0; column < x.count; ++column)
+                context.target.draw_scaled(part, snap(x.start + static_cast<float>(column) * x.step, y.start + static_cast<float>(row) * y.step, x.size, y.size));
+        }
+        context.target.set_clip(saved);
+    };
+    int const x0 = whole.x;
+    int const x3 = whole.right();
+    int const y0 = whole.y;
+    int const y3 = whole.bottom();
+    int const x1 = round_px(area.x + wide[3]);
+    int const x2 = std::max(x1, round_px(area.x + area.width - wide[1]));
+    int const y1 = round_px(area.y + wide[0]);
+    int const y2 = std::max(y1, round_px(area.y + area.height - wide[2]));
+    int const mid_w = picture->width() - cut[3] - cut[1];
+    int const mid_h = picture->height() - cut[0] - cut[2];
+    int const right_x = picture->width() - cut[1];
+    int const bottom_y = picture->height() - cut[2];
+    auto const scale = [&](std::size_t i) { return cut[i] > 0 ? wide[i] / static_cast<float>(cut[i]) : 0.0f; };
+    Repeat const still = Repeat::Stretch;
+    piece(0, 0, cut[3], cut[0], Rect { x0, y0, x1 - x0, y1 - y0 }, 0, 0, still, still);
+    piece(right_x, 0, cut[1], cut[0], Rect { x2, y0, x3 - x2, y1 - y0 }, 0, 0, still, still);
+    piece(0, bottom_y, cut[3], cut[2], Rect { x0, y2, x1 - x0, y3 - y2 }, 0, 0, still, still);
+    piece(right_x, bottom_y, cut[1], cut[2], Rect { x2, y2, x3 - x2, y3 - y2 }, 0, 0, still, still);
+    float const across = static_cast<float>(std::max(0, mid_w));
+    float const down = static_cast<float>(std::max(0, mid_h));
+    piece(cut[3], 0, mid_w, cut[0], Rect { x1, y0, x2 - x1, y1 - y0 }, across * scale(0), 0, image.repeat_x, still);
+    piece(cut[3], bottom_y, mid_w, cut[2], Rect { x1, y2, x2 - x1, y3 - y2 }, across * scale(2), 0, image.repeat_x, still);
+    piece(0, cut[0], cut[3], mid_h, Rect { x0, y1, x1 - x0, y2 - y1 }, 0, down * scale(3), still, image.repeat_y);
+    piece(right_x, cut[0], cut[1], mid_h, Rect { x2, y1, x3 - x2, y2 - y1 }, 0, down * scale(1), still, image.repeat_y);
+    if (image.fill) {
+        // The middle is scaled as the sides beside it: the top's (or the
+        // bottom's) across, the left's (or the right's) down.
+        float const by_x = scale(0) > 0 ? scale(0) : scale(2) > 0 ? scale(2) : device / per_px;
+        float const by_y = scale(3) > 0 ? scale(3) : scale(1) > 0 ? scale(1) : device / per_px;
+        piece(cut[3], cut[0], mid_w, mid_h, Rect { x1, y1, x2 - x1, y2 - y1 }, across * by_x, down * by_y, image.repeat_x, image.repeat_y);
+    }
+    return true;
+}
+
+// The color of a box's background, over the last layer's clip box.
+void paint_background_color(Context& context, Fragment const& fragment)
+{
+    ComputedStyle const& style = *fragment.style;
+    if (style.background_color.a == 0)
+        return;
+    css::BackgroundBox clip = css::BackgroundBox::BorderBox;
+    if (style.background_clips && !style.background_clips->empty())
+        clip = style.background_clips->back();
+    if (style.rounded() && !rounded_box(context, fragment).is_rectangular()) {
+        context.target.fill_rounded(rounded_area(context, fragment, clip), style.background_color);
+        return;
+    }
+    Area const area = box_of(context, fragment, clip);
+    context.target.fill_rect(snap(area.x, area.y, area.width, area.height), style.background_color);
+}
+
+// A background whose layers are mixed with one another, or cut to the text
+// in the box: the color and then each layer, last first, drawn apart, cut,
+// and laid by its mode on a picture of the background alone, for it blends
+// with nothing behind the box (compositing-1 §3.4).
+void paint_background_apart(Context& context, Fragment const& fragment)
+{
+    ComputedStyle const& style = *fragment.style;
+    Area const box = box_of(context, fragment, css::BackgroundBox::BorderBox);
+    Rect area = intersect(snap(box.x, box.y, box.width, box.height), Rect { 0, 0, context.target.width(), context.target.height() });
+    if (std::optional<Rect> const held = context.target.clip())
+        area = intersect(area, *held);
+    if (area.is_empty())
+        return;
+    Color const clear = Color::rgba(0, 0, 0, 0);
+    auto const apart = [&](Bitmap& onto) {
+        Context inside { onto, context.dx - static_cast<float>(area.x), context.dy - static_cast<float>(area.y), context.backgrounds,
+            context.canvas_owner, context.scrolls };
+        inside.device_scale = context.device_scale;
+        inside.elisions = context.elisions;
+        return inside;
+    };
+    std::optional<Bitmap> ink;
+    if (style.background_clips_text()) {
+        ink.emplace(area.width, area.height, clear);
+        Context inside = apart(*ink);
+        inside.ink_alone = Color::rgb(0, 0, 0);
+        inside.line_holder = context.line_holder;
+        paint_text_ink(inside, fragment);
+    }
+    auto const cut = [&](Bitmap& layer) {
+        std::vector<std::uint8_t>& pixels = layer.writable_pixels();
+        std::vector<std::uint8_t> const& held = ink->pixels();
+        for (std::size_t i = 3; i < pixels.size(); i += 4)
+            pixels[i] = static_cast<std::uint8_t>((static_cast<unsigned>(pixels[i]) * held[i] + 127u) / 255u);
+    };
+    auto const clip_of = [&](std::size_t n) {
+        return style.background_clips && !style.background_clips->empty() ? (*style.background_clips)[n % style.background_clips->size()]
+                                                                          : css::BackgroundBox::BorderBox;
+    };
+    Bitmap whole(area.width, area.height, clear);
+    {
+        Context inside = apart(whole);
+        paint_background_color(inside, fragment);
+        if (style.background_clips && !style.background_clips->empty() && style.background_clips->back() == css::BackgroundBox::Text)
+            cut(whole);
+    }
+    std::size_t const layers = style.background_images ? style.background_images->size() : 0;
+    for (std::size_t n = layers; n-- > 0;) {
+        if ((*style.background_images)[n].none())
+            continue;
+        Bitmap layer(area.width, area.height, clear);
+        Context inside = apart(layer);
+        paint_background_layers(inside, fragment, nullptr, nullptr, n);
+        if (clip_of(n) == css::BackgroundBox::Text)
+            cut(layer);
+        css::BlendMode const mode = style.background_blends && !style.background_blends->empty()
+            ? (*style.background_blends)[n % style.background_blends->size()]
+            : css::BlendMode::Normal;
+        draw_blended(whole, layer, 0, 0, mode);
+    }
+    context.target.draw(whole, area.x, area.y);
+}
+
+bool paints_background_apart(ComputedStyle const& style)
+{
+    return style.background_clips_text()
+        || (style.background_blends && style.background_images
+            && std::any_of(style.background_blends->begin(), style.background_blends->end(),
+                [](css::BlendMode mode) { return mode != css::BlendMode::Normal; }));
+}
+
 void paint_background_and_borders(Context& context, Fragment const& fragment,
     bool skip_it)
 {
@@ -1134,23 +1500,17 @@ void paint_background_and_borders(Context& context, Fragment const& fragment,
     bool const round = !shape.is_rectangular();
     if (casts_shadow(style, false))
         paint_outer_shadows(context, fragment, rounded_box(context, fragment));
-    if (!skip_background && style.background_color.a != 0) {
-        // The color fills the last layer's clip box.
-        css::BackgroundBox clip = css::BackgroundBox::BorderBox;
-        if (style.background_clips && !style.background_clips->empty())
-            clip = style.background_clips->back();
-        if (round) {
-            context.target.fill_rounded(rounded_area(context, fragment, clip), style.background_color);
-        } else {
-            Area const area = box_of(context, fragment, clip);
-            context.target.fill_rect(
-                snap(area.x, area.y, area.width, area.height), style.background_color);
-        }
+    if (!skip_background && paints_background_apart(style)) {
+        paint_background_apart(context, fragment);
+    } else if (!skip_background) {
+        paint_background_color(context, fragment);
+        if (style.background_images && !style.background_images->empty())
+            paint_background_layers(context, fragment);
     }
-    if (!skip_background && style.background_images && !style.background_images->empty())
-        paint_background_layers(context, fragment);
     if (casts_shadow(style, true))
         paint_inset_shadows(context, fragment);
+    if (style.border_image && paint_border_image(context, fragment))
+        return;
 
     if (round) {
         paint_rounded_borders(context, fragment, shape);
@@ -1527,6 +1887,10 @@ void paint_vertical_run(Context& context, TextRun const& run)
     };
     // The shadows, as a horizontal run's: the run drawn apart in each,
     // blurred, and laid down in its color, the first on top.
+    if (context.ink_alone) {
+        draw(context.target, baseline_x, start, *context.ink_alone, *context.ink_alone);
+        return;
+    }
     if (style.text_shadow && !run.text.empty()) {
         float const pad = style.font_size / 3;
         Rect const ink = snap(baseline_x - style.font_size * 1.25f, run.x + context.dy - pad, style.font_size * 2.5f, run.width + 2 * pad);
@@ -1552,7 +1916,43 @@ void paint_vertical_run(Context& context, TextRun const& run)
             paint_through_mask(context, mask, area, shade);
         }
     }
-    draw(context.target, baseline_x, start, style.color, std::nullopt);
+    draw(context.target, baseline_x, start, style.text_ink(), std::nullopt);
+}
+
+// The outline of one glyph (-webkit-text-stroke), `width` px across, from the
+// font's own contours; a face that keeps none (bitmaps) has none to draw.
+void stroke_glyph(Bitmap& onto, text::PlacedGlyph const& glyph, float x, float baseline, float size, float width, Color ink)
+{
+    text::TrueTypeFont const* const font = glyph.face->truetype_font();
+    if (!font || font->units_per_em() <= 0)
+        return;
+    std::optional<text::GlyphOutline> const outline = font->outline(static_cast<std::uint16_t>(glyph.glyph));
+    if (!outline)
+        return;
+    svg::Path const path = svg::glyph_path(*outline, static_cast<double>(size) / font->units_per_em())
+                               .transformed(svg::Matrix { 1, 0, 0, -1, x, baseline });
+    if (path.empty())
+        return;
+    svg::StrokeStyle pen;
+    pen.width = width;
+    std::vector<svg::Polygon> const polygons = svg::stroke(svg::flatten(path), pen);
+    std::optional<svg::Box> const box = svg::bounds_of(polygons);
+    if (!box)
+        return;
+    int const left = std::max(0, static_cast<int>(std::floor(box->left)) - 1);
+    int const top = std::max(0, static_cast<int>(std::floor(box->top)) - 1);
+    int const right = std::min(onto.width(), static_cast<int>(std::ceil(box->right)) + 1);
+    int const bottom = std::min(onto.height(), static_cast<int>(std::ceil(box->bottom)) + 1);
+    if (right <= left || bottom <= top)
+        return;
+    svg::Mask const mask = svg::rasterize(polygons, svg::FillRule::NonZero, left, top, right, bottom);
+    for (int row = 0; row < mask.height; ++row) {
+        for (int column = 0; column < mask.width; ++column) {
+            Color shade = ink;
+            shade.a = static_cast<std::uint8_t>((static_cast<int>(ink.a) * mask.at(mask.left + column, mask.top + row) + 127) / 255);
+            onto.blend_pixel(mask.left + column, mask.top + row, shade);
+        }
+    }
 }
 
 void paint_whole_run(Context& context, TextRun const& run)
@@ -1580,7 +1980,7 @@ void paint_whole_run(Context& context, TextRun const& run)
     // opacity; given no color of its own, it is the field's at a little over
     // half strength, so that it reads as a hint on a light field and on a
     // dark one.
-    Color color = style.color;
+    Color color = style.text_ink();
     if (run.placeholder) {
         if (style.placeholder && style.placeholder->color != style.color)
             color = style.placeholder->color;
@@ -1593,6 +1993,8 @@ void paint_whole_run(Context& context, TextRun const& run)
     // glyphs, then the decoration line. Measures it when `onto` is null.
     // Returns the run's width.
     auto const draw = [&](Bitmap* onto, float left, float line, Color ink, std::optional<Color> decoration_ink) {
+        // Drawn in one color, as a shadow is, the outline is of it too.
+        Color const outline_ink = decoration_ink.value_or(style.text_stroke_ink());
         float width = 0;
         for (text::PlacedGlyph const& glyph : shaped->glyphs)
             width += glyph.advance + glyph.word_space;
@@ -1630,12 +2032,25 @@ void paint_whole_run(Context& context, TextRun const& run)
             x += glyph.advance;
             x += glyph.word_space;
         }
+        // The outline goes over the fill, half of it to either side of the
+        // glyph's edge (paint-order: normal).
+        if (style.text_stroke_width > 0 && outline_ink.a != 0) {
+            x = left;
+            for (text::PlacedGlyph const& glyph : shaped->glyphs) {
+                stroke_glyph(*onto, glyph, x + glyph.x_offset, line + glyph.y_offset, style.font_size * glyph.scale, style.text_stroke_width, outline_ink);
+                x += glyph.advance + glyph.word_space;
+            }
+        }
         decorate(true);
         return width;
     };
     // css-text-decor-4 §7: the shadows under the text, the first on top, each
     // the run and its decoration drawn apart, blurred, and laid down in the
     // shadow's color.
+    if (context.ink_alone) {
+        draw(&context.target, start_x, baseline, *context.ink_alone, *context.ink_alone);
+        return;
+    }
     if (style.text_shadow && !run.text.empty()) {
         float const width = draw(nullptr, start_x, baseline, color, std::nullopt);
         // The run's ink: an em and a quarter above the baseline, half an em
@@ -1685,6 +2100,32 @@ void paint_run(Context& context, TextRun const& run)
         }
     }
     paint_whole_run(context, run);
+}
+
+// The text in a box and in the boxes inside it that paint with it, wherever
+// they flow: the ink a background is cut to.
+void paint_text_ink(Context& context, Fragment const& box)
+{
+    // An inline box's words are held with the line's.
+    if (context.line_holder && context.line_holder != &box && box.element && box.style && box.style->display == css::Display::Inline) {
+        auto const within = [&](dom::Node const* node) {
+            while (node && node != box.element)
+                node = dom::flat_parent(*node);
+            return node != nullptr;
+        };
+        for (TextRun const& run : context.line_holder->runs) {
+            if (run.style && !run.style->hidden() && within(run.element))
+                paint_run(context, run);
+        }
+    }
+    for (TextRun const& run : box.runs) {
+        if (run.style && !run.style->hidden())
+            paint_run(context, run);
+    }
+    for (Fragment const& child : box.children) {
+        if (!child.positioned && !child.stacking_context)
+            paint_text_ink(context, child);
+    }
 }
 
 // Whether text-overflow has taken a box off its line.
@@ -2130,7 +2571,28 @@ void paint_column_rules(Context& context, Fragment const& fragment)
 void paint_box_background(Context& context, Fragment const& fragment, bool skip_background)
 {
     // A table's row, row group or column: a background under the cells.
-    if (fragment.background && !skip_background && fragment.background->a != 0
+    if (fragment.background_style && !skip_background && !fragment.background_style->hidden()) {
+        // With pictures: the whole of the style's background, over a box of
+        // these sides and no border.
+        ComputedStyle plain = *fragment.background_style;
+        for (css::BorderSide* const side : { &plain.border_top, &plain.border_right, &plain.border_bottom, &plain.border_left })
+            side->width = 0;
+        Fragment area;
+        area.element = fragment.element;
+        area.style = &plain;
+        area.x = fragment.x;
+        area.y = fragment.y;
+        area.width = fragment.width;
+        area.height = fragment.height;
+        if (paints_background_apart(plain)) {
+            if (plain.background_clips_text())
+                area.children = fragment.children;
+            paint_background_apart(context, area);
+        } else {
+            paint_background_color(context, area);
+            paint_background_layers(context, area);
+        }
+    } else if (fragment.background && !skip_background && fragment.background->a != 0
         && (!fragment.style || !fragment.style->hidden()))
         context.target.fill_rect(
             snap(fragment.x + context.dx, fragment.y + context.dy, fragment.width, fragment.height),
@@ -2694,6 +3156,9 @@ void paint_floats(Context& context, Fragment const& box)
 // words are over the inline box drawn under them.
 void paint_inline_content(Context& context, Fragment const& box)
 {
+    Fragment const* const outer_holder = context.line_holder;
+    if (!box.runs.empty() || !inline_level(box))
+        context.line_holder = &box;
     for (Fragment const& child : box.children) {
         if (child.floating || paints_as_layer(child) || elided(context, child))
             continue;
@@ -2706,6 +3171,7 @@ void paint_inline_content(Context& context, Fragment const& box)
             paint_flow(context, child, false);
         }
     }
+    context.line_holder = outer_holder;
     for (TextRun const& run : box.runs) {
         if (!run.style->hidden())
             paint_run(context, run);
@@ -3474,7 +3940,8 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
     ComputedStyle const& style = *root.style;
     if (style.backdrop_filter)
         filter_backdrop(context, root);
-    if (!style.filter && !style.clip_path && !style.masked()) {
+    bool const isolates = context.blends && holds_blend(root);
+    if (!style.filter && !style.clip_path && !style.masked() && style.mix_blend == css::BlendMode::Normal && !isolates) {
         // Only the backdrop was filtered: the box itself paints as ever.
         if (alpha >= 1) {
             paint_opaque_context(context, root, is_canvas_background_owner);
@@ -3510,11 +3977,14 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
         inside.origin_x = context.origin_x + area.x;
         inside.origin_y = context.origin_y + area.y;
         inside.elisions = context.elisions;
+        inside.blends = context.blends;
         paint_opaque_context(inside, root, is_canvas_background_owner);
         return group;
     };
     EffectLayer layer;
-    {
+    if (context.blends) {
+        layer = layer_of(paint_over(Color::rgba(0, 0, 0, 0), true));
+    } else {
         Bitmap const over_black = paint_over(Color::rgb(0, 0, 0), true);
         Bitmap const over_white = paint_over(Color::rgb(255, 255, 255), false);
         layer = layer_from(over_black, over_white);
@@ -3539,7 +4009,7 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
                 value *= alpha;
         }
     }
-    context.target.draw(bitmap_of(layer), area.x, area.y);
+    draw_blended(context.target, bitmap_of(layer), area.x, area.y, style.mix_blend);
 }
 
 // A box with a transform that does more than move it (css-transforms-1
@@ -3619,11 +4089,14 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
             context.scrolls };
         inside.device_scale = context.device_scale;
         inside.elisions = context.elisions;
+        inside.blends = context.blends;
         paint_stacking_context(inside, root, is_canvas_background_owner, true);
         return group;
     };
     EffectLayer layer;
-    {
+    if (context.blends) {
+        layer = layer_of(paint_over(Color::rgba(0, 0, 0, 0)));
+    } else {
         Bitmap const over_black = paint_over(Color::rgb(0, 0, 0));
         Bitmap const over_white = paint_over(Color::rgb(255, 255, 255));
         layer = layer_from(over_black, over_white);
@@ -3641,7 +4114,7 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
         };
         Color color = Color::rgb(channel(r), channel(g), channel(b));
         color.a = static_cast<std::uint8_t>(std::clamp(alpha * 255.0f + 0.5f, 0.0f, 255.0f));
-        context.target.blend_pixel(px, py, color);
+        blend_by(context.target, px, py, color, root.style ? root.style->mix_blend : css::BlendMode::Normal);
     };
     // Stretched or squeezed along the page's own axes, and no more: each
     // pixel of the page covers a rectangle of the picture, and takes the
@@ -3804,7 +4277,7 @@ void paint_stacking_context(Context& context, Fragment const& root, bool is_canv
         paint_transformed(context, root, is_canvas_background_owner);
         return;
     }
-    if (root.style && root.style->paints_through_effects()) {
+    if (root.style && (root.style->paints_through_effects() || (context.blends && &root != context.page_root && holds_blend(root)))) {
         paint_through_effects(context, root, is_canvas_background_owner, alpha);
         return;
     }
@@ -3834,6 +4307,7 @@ void paint_stacking_context(Context& context, Fragment const& root, bool is_canv
     inside.origin_x = context.origin_x + area.x;
     inside.origin_y = context.origin_y + area.y;
     inside.elisions = context.elisions;
+    inside.blends = context.blends;
     if (std::optional<Rect> const held = context.target.clip()) {
         group.set_clip(Rect { held->x - area.x, held->y - area.y, held->width, held->height });
     }
@@ -4148,6 +4622,12 @@ std::optional<ScrollbarGeometry> horizontal_scrollbar(
     return horizontal_bar(box, offset);
 }
 
+namespace {
+void paint_page_over(Bitmap& target, layout::LayoutResult const& page, float offset_x, float offset_y,
+    layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls, std::vector<PaintedPicture>* pictures,
+    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes);
+}
+
 void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x, float offset_y,
     layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls, std::vector<PaintedPicture>* pictures,
     std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes)
@@ -4156,6 +4636,28 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
     target.fill_rect(Rect { 0, 0, target.width(), target.height() }, alone ? Color::rgba(0, 0, 0, 0) : page.canvas_background);
     if (!page.root.style)
         return;
+    // A page that gives the canvas no color is a group on nothing, laid over
+    // the white at the end (compositing-1 §3.2.1): its boxes do not blend
+    // with that white. A video shown apart needs its opening in the target.
+    if (!alone && !page.canvas_background_given && target.width() > 0 && target.height() > 0 && (!shown_apart || shown_apart->empty())
+        && page.canvas_background.a == 255 && any_blend(page.root)) {
+        Bitmap group(target.width(), target.height(), Color::rgba(0, 0, 0, 0));
+        group.set_clip(target.clip());
+        paint_page_over(group, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes);
+        target.draw(group, 0, 0);
+        return;
+    }
+    paint_page_over(target, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes);
+}
+
+namespace {
+
+// The page laid over what the target holds.
+void paint_page_over(Bitmap& target, layout::LayoutResult const& page, float offset_x, float offset_y,
+    layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls, std::vector<PaintedPicture>* pictures,
+    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes)
+{
+    bool const alone = fixed_boxes == FixedBoxes::Only;
     // The html fragment's own background became the canvas, so it skips
     // itself. A promoted opaque body background repaints the same color over
     // its own box, which is invisible; translucent body backgrounds are the
@@ -4166,6 +4668,7 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
     context.elisions = &elisions;
     context.fixed_boxes = fixed_boxes;
     context.page_root = &page.root;
+    context.blends = any_blend(page.root);
     std::unordered_set<Fragment const*> sticky;
     if (fixed_boxes != FixedBoxes::All) {
         for (Fragment const* box : sticky_apart_boxes(page))
@@ -4181,6 +4684,8 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
         paint_background_layers(context, page.root, &whole, owner->style);
     }
     paint_stacking_context(context, page.root, true);
+}
+
 }
 
 namespace {
@@ -4268,6 +4773,13 @@ struct Signer {
             for (css::Shadow const& shadow : *shadows)
                 reach = std::max(reach, std::fabs(shadow.x) + std::fabs(shadow.y) + 2 * shadow.blur + std::fabs(shadow.spread) + 2);
         }
+        if (style.border_image) {
+            float widest = 0;
+            for (float const width : { style.border_top.width, style.border_right.width, style.border_bottom.width, style.border_left.width })
+                widest = std::max(widest, width);
+            for (css::BorderImage::Measure const& out : style.border_image->outset)
+                reach = std::max(reach, (out.kind == css::BorderImage::Measure::Kind::Number ? out.number * widest : out.length.value) + 2);
+        }
         for (css::FilterList const* filters : { style.filter.get(), style.backdrop_filter.get() }) {
             if (filters == nullptr)
                 continue;
@@ -4336,18 +4848,18 @@ struct Signer {
     // masked to it) and not from its part in a band alone.
     static bool paints_from_whole(Fragment const& box, css::PlaneTransform const* through)
     {
-        if (through != nullptr || box.transform || box.image || box.control || box.media_controls || box.slice || !box.column_rules.empty()
+        if (through != nullptr || box.transform || box.background_style || box.image || box.control || box.media_controls || box.slice || !box.column_rules.empty()
             || box.elision || layout::is_scroll_container(box))
             return true;
         css::ComputedStyle const* const style = box.style;
         if (style == nullptr)
             return false;
-        if ((style->background_images && !style->background_images->empty()) || style->clip_path || style->masked() || style->filter
+        if ((style->background_images && !style->background_images->empty()) || style->border_image || style->clip_path || style->masked() || style->filter
             || style->backdrop_filter)
             return true;
         for (css::CornerRadius const* corner : { &style->border_top_left_radius, &style->border_top_right_radius,
                  &style->border_bottom_right_radius, &style->border_bottom_left_radius }) {
-            if (corner->x.percent != 0 || corner->y.percent != 0)
+            if (corner->x.has_percent() || corner->y.has_percent())
                 return true;
         }
         return false;
@@ -4374,6 +4886,8 @@ struct Signer {
         h = mix(h, (box.transform ? 1u : 0u) | (box.back_hidden ? 2u : 0u) | (box.positioned ? 4u : 0u) | (box.stacking_context ? 8u : 0u));
         h = mix(h, static_cast<std::uint64_t>(static_cast<std::int64_t>(box.z_index)));
         h = mix(h, bits(box.scroll_range_x) << 32 | bits(box.scroll_range_y));
+        if (box.background_style)
+            h = mix(h, pointer(box.background_style));
         if (box.background)
             h = mix(h, static_cast<std::uint64_t>(box.background->r) << 24 | static_cast<std::uint64_t>(box.background->g) << 16
                     | static_cast<std::uint64_t>(box.background->b) << 8 | box.background->a);
@@ -4540,6 +5054,9 @@ FixedApart fixed_apart(layout::LayoutResult const& page)
         if (column.second <= column.first)
             continue;
         if (layer.box->fixed || sticky.contains(layer.box)) {
+            // One that blends with the page under it is painted with it.
+            if (layer.box->style && layer.box->style->mix_blend != css::BlendMode::Normal)
+                return FixedApart::Tangled;
             columns.push_back(column);
             continue;
         }

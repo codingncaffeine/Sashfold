@@ -48,13 +48,17 @@ double lerp(double a, double b, double p) { return a + (b - a) * p; }
 
 TransformLength lerp(TransformLength const& a, TransformLength const& b, double p)
 {
-    return TransformLength { lerp(a.px, b.px, p), lerp(a.percent, b.percent, p) };
+    // Two different expressions have nothing between them: one, then the other.
+    return TransformLength { lerp(a.px, b.px, p), lerp(a.percent, b.percent, p), p < 0.5 ? a.expression : b.expression };
 }
 
 std::string number(double value) { return serialize_css_number(value); }
 
 std::string length(TransformLength const& value)
 {
+    if (value.expression != 0)
+        return expression_text(value.expression, [](float v) { return number(static_cast<double>(v)) + "px"; },
+            [](float v) { return number(static_cast<double>(v)); });
     if (value.percent == 0)
         return number(value.px) + "px";
     if (value.px == 0)
@@ -455,7 +459,10 @@ TransformFunction mix_of(std::vector<TransformFunction> from, std::vector<Transf
     return out;
 }
 
-bool has_percent(TransformFunction const& f) { return f.x.percent != 0 || f.y.percent != 0; }
+bool has_percent(TransformFunction const& f)
+{
+    return f.x.percent != 0 || f.y.percent != 0 || f.x.expression != 0 || f.y.expression != 0;
+}
 
 TransformFunction interpolate_pair(TransformFunction const& a, TransformFunction const& b, double p)
 {
@@ -1009,7 +1016,7 @@ std::string serialize(TransformList const& list)
 std::string serialize(TranslateValue const& value)
 {
     std::string out = length(value.x);
-    if (value.y.px != 0 || value.y.percent != 0 || value.z != 0)
+    if (value.y.px != 0 || value.y.percent != 0 || value.y.expression != 0 || value.z != 0)
         out += " " + length(value.y);
     if (value.z != 0)
         out += " " + number(value.z) + "px";

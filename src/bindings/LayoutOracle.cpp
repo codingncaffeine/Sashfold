@@ -218,6 +218,7 @@ float length_px(css::LengthPercent const& length, float base)
     case css::LengthPercent::Kind::Px: return length.value;
     case css::LengthPercent::Kind::Percent: return base * length.value / 100.0f;
     case css::LengthPercent::Kind::Calc: return length.value + base * length.percent / 100.0f;
+    case css::LengthPercent::Kind::Math: return css::resolve_expression(length.expression, base);
     default: return 0;
     }
 }

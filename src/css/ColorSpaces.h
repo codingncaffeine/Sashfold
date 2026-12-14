@@ -9,9 +9,11 @@
 #include "core/Bitmap.h"
 #include "css/Parser.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace sashfold::css {
@@ -35,6 +37,20 @@ Color to_display_color(ColorF color);
 // Nullopt for a function that is none of them or a value it does not take.
 std::optional<ColorF> parse_color_function(FunctionValue const& function,
     std::function<std::optional<ColorF>(ComponentValue const&)> const& nested);
+
+// A color in the terms a color function writes colors in, for the keywords
+// of its relative form (css-color-5 §4.1): `l`, `c` and `h` of an oklch().
+// `space` is the space color() names. Nullopt for a function that has no
+// relative form.
+struct ColorChannels {
+    std::array<std::string_view, 3> names;
+    std::array<double, 3> values {};
+};
+std::optional<ColorChannels> channels_of(std::string_view function, std::string_view space, ColorF const& color);
+
+// The same functions with their channels written out of another color's and
+// worked to numbers, rgb() and hsl() too: nothing is held to sRGB.
+std::optional<ColorF> parse_relative_color(std::string_view function, std::vector<ComponentValue const*> const& items);
 
 // Whether parse_color_function answers for this name.
 bool is_color_space_function(std::string_view name);

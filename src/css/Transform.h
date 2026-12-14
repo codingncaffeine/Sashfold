@@ -8,6 +8,8 @@
 // out of the page, and what is drawn is what that does to the box's own
 // plane (PlaneTransform), every box flattened into the one around it.
 
+#include "css/LengthMath.h"
+
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -72,12 +74,18 @@ struct PlaneTransform {
     PlaneTransform about(double x, double y) const;
 };
 
-// A length that may hold a percentage of the box: px + percent / 100 * size.
+// A length that may hold a percentage of the box: px + percent / 100 * size,
+// and what an expression of the box's size comes to (LengthMath.h).
 struct TransformLength {
     double px = 0;
     double percent = 0;
+    std::uint32_t expression = 0;
     bool operator==(TransformLength const&) const = default;
-    double resolve(double size) const { return px + percent * size / 100.0; }
+    double resolve(double size) const
+    {
+        double const plain = px + percent * size / 100.0;
+        return expression == 0 ? plain : plain + static_cast<double>(resolve_expression(expression, static_cast<float>(size)));
+    }
 };
 
 struct TransformList;

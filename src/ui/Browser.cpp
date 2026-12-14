@@ -11740,6 +11740,7 @@ struct Browser::Impl {
         case css::LengthPercent::Kind::Px: return length.value;
         case css::LengthPercent::Kind::Percent: return length.value / 100 * basis;
         case css::LengthPercent::Kind::Calc: return length.value + length.percent / 100 * basis;
+        case css::LengthPercent::Kind::Math: return css::resolve_expression(length.expression, basis);
         default: return 0;
         }
     }
@@ -13299,6 +13300,8 @@ struct Browser::Impl {
         case css::LengthPercent::Kind::Calc:
             return "calc(" + number_text(length.percent) + "% "
                 + (length.value < 0 ? "- " + number_text(-length.value) : "+ " + number_text(length.value)) + "px)";
+        case css::LengthPercent::Kind::Math:
+            return css::expression_text(length.expression, [](float v) { return number_text(v) + "px"; }, [](float v) { return number_text(v); });
         case css::LengthPercent::Kind::MinContent: return "min-content";
         case css::LengthPercent::Kind::MaxContent: return "max-content";
         case css::LengthPercent::Kind::FitContent: return "fit-content";

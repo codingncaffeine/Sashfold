@@ -175,6 +175,7 @@ add_library(sashfold_core STATIC
   src/css/FontFeatures.cpp
   src/css/Grid.cpp
   src/css/Interpolation.cpp
+  src/css/LengthMath.cpp
   src/css/Transform.cpp
   src/css/Parser.cpp
   src/css/PropertyAliases.cpp

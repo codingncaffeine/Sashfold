@@ -117,6 +117,13 @@ enum class Composite : std::uint8_t {
 std::optional<Composite> composite_by_name(std::string_view name);
 std::string_view composite_name(Composite);
 
+// `over` laid on `under` by the operator (Compositing and Blending §5, §10),
+// both straight colors with alpha: one pixel of a box with a blend mode.
+Color composite_colors(Composite op, Color over, Color under);
+
+// atan2 in radians, the same to the bit on every system.
+double portable_atan2(double y, double x);
+
 struct ColorStop {
     double offset = 0;
     Color color;

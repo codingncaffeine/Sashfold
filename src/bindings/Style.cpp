@@ -351,6 +351,9 @@ std::string length_text(css::LengthPercent const& length)
     case css::LengthPercent::Kind::Auto: return "auto";
     case css::LengthPercent::Kind::Px: return px(length.value);
     case css::LengthPercent::Kind::Percent: return js::number_to_utf8(static_cast<double>(length.percent == 0 ? length.value : length.percent)) + "%";
+    case css::LengthPercent::Kind::Math:
+        return css::expression_text(length.expression, [](float v) { return px(v); },
+            [](float v) { return js::number_to_utf8(static_cast<double>(v)); });
     case css::LengthPercent::Kind::Calc: return "calc(" + js::number_to_utf8(static_cast<double>(length.percent)) + "% + " + px(length.value) + ")";
     case css::LengthPercent::Kind::MinContent: return "min-content";
     case css::LengthPercent::Kind::MaxContent: return "max-content";
@@ -390,10 +393,24 @@ std::string image_text(css::BackgroundImage const& image)
                 parts.push_back(js::number_to_utf8(static_cast<double>(gradient.angle)) + "deg");
             break;
         }
+    } else if (gradient.kind == G::Kind::Conic) {
+        out += "conic-gradient(";
+        std::string head;
+        if (gradient.angle != 0)
+            head = "from " + js::number_to_utf8(static_cast<double>(gradient.angle)) + "deg";
+        bool const centered = gradient.center_x.kind == css::LengthPercent::Kind::Percent && gradient.center_x.value == 50
+            && gradient.center_y.kind == css::LengthPercent::Kind::Percent && gradient.center_y.value == 50;
+        if (!centered)
+            head += (head.empty() ? "at " : " at ") + length_text(gradient.center_x) + " " + length_text(gradient.center_y);
+        if (!head.empty())
+            parts.push_back(head);
     } else {
         out += "radial-gradient(";
         std::string shape;
-        if (gradient.shape == G::Shape::Circle)
+        // A size written out says which shape it is.
+        if (gradient.radius_x)
+            shape = length_text(*gradient.radius_x) + (gradient.radius_y ? " " + length_text(*gradient.radius_y) : "");
+        else if (gradient.shape == G::Shape::Circle)
             shape = "circle";
         switch (gradient.extent) {
         case G::Extent::FarthestCorner: break;
@@ -408,8 +425,12 @@ std::string image_text(css::BackgroundImage const& image)
         if (!shape.empty())
             parts.push_back(shape);
     }
-    for (css::GradientStop const& stop : gradient.stops)
-        parts.push_back(color_text(stop.color) + (stop.position ? " " + length_text(*stop.position) : ""));
+    for (css::GradientStop const& stop : gradient.stops) {
+        if (stop.hint)
+            parts.push_back(length_text(*stop.position));
+        else
+            parts.push_back(color_text(stop.color) + (stop.position ? " " + length_text(*stop.position) : ""));
+    }
     for (std::size_t i = 0; i < parts.size(); ++i)
         out += (i ? ", " : "") + parts[i];
     return out + ")";
@@ -454,6 +475,7 @@ std::string box_text(css::BackgroundBox box)
     case css::BackgroundBox::BorderBox: return "border-box";
     case css::BackgroundBox::PaddingBox: return "padding-box";
     case css::BackgroundBox::ContentBox: return "content-box";
+    case css::BackgroundBox::Text: return "text";
     }
     return "border-box";
 }
@@ -2053,6 +2075,65 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     }
     if (name == "text-overflow")
         return style.text_overflow_ellipsis ? "ellipsis" : "clip";
+    if (name == "text-wrap-mode")
+        return style.white_space == css::WhiteSpace::NoWrap || style.white_space == css::WhiteSpace::Pre ? "nowrap" : "wrap";
+    if (name == "text-wrap-style" || name == "text-wrap") {
+        static constexpr std::string_view words[] = { "auto", "balance", "pretty", "stable" };
+        std::string const how(words[static_cast<std::size_t>(style.text_wrap_style)]);
+        if (name == "text-wrap-style")
+            return how;
+        bool const wrap = style.white_space != css::WhiteSpace::NoWrap && style.white_space != css::WhiteSpace::Pre;
+        if (how == "auto")
+            return wrap ? "wrap" : "nowrap";
+        return wrap ? how : "nowrap " + how;
+    }
+    if (name == "border-image" || name.starts_with("border-image-")) {
+        css::BorderImage const initial;
+        css::BorderImage const& image = style.border_image ? *style.border_image : initial;
+        // The four sides in as few values as say them.
+        auto const sides = [](std::array<css::BorderImage::Measure, 4> const& four) {
+            std::array<std::string, 4> text;
+            for (std::size_t i = 0; i < 4; ++i) {
+                using Kind = css::BorderImage::Measure::Kind;
+                text[i] = four[i].kind == Kind::Auto ? "auto"
+                    : four[i].kind == Kind::Number   ? js::number_to_utf8(static_cast<double>(four[i].number))
+                                                     : length_text(four[i].length);
+            }
+            std::size_t count = 4;
+            if (text[3] == text[1])
+                count = text[2] != text[0] ? 3 : text[1] != text[0] ? 2 : 1;
+            std::string out = text[0];
+            for (std::size_t i = 1; i < count; ++i)
+                out += " " + text[i];
+            return out;
+        };
+        static constexpr std::string_view ways[] = { "stretch", "repeat", "round", "space" };
+        std::string const slice = sides(image.slice) + (image.fill ? " fill" : "");
+        std::string repeat(ways[static_cast<std::size_t>(image.repeat_x)]);
+        if (image.repeat_y != image.repeat_x)
+            repeat += " " + std::string(ways[static_cast<std::size_t>(image.repeat_y)]);
+        if (name == "border-image-source")
+            return image_text(image.source);
+        if (name == "border-image-slice")
+            return slice;
+        if (name == "border-image-width")
+            return sides(image.width);
+        if (name == "border-image-outset")
+            return sides(image.outset);
+        if (name == "border-image-repeat")
+            return repeat;
+        return image_text(image.source) + " " + slice + " / " + sides(image.width) + " / " + sides(image.outset) + " " + repeat;
+    }
+    if (name == "mix-blend-mode")
+        return std::string(css::blend_mode_keywords[static_cast<std::size_t>(style.mix_blend)]);
+    if (name == "-webkit-text-fill-color")
+        return color_text(style.text_ink());
+    if (name == "-webkit-text-stroke-color")
+        return color_text(style.text_stroke_ink());
+    if (name == "-webkit-text-stroke-width")
+        return length_text(css::LengthPercent::px(style.text_stroke_width));
+    if (name == "-webkit-text-stroke")
+        return length_text(css::LengthPercent::px(style.text_stroke_width)) + " " + color_text(style.text_stroke_ink());
     if (name == "isolation")
         return style.isolate ? "isolate" : "auto";
     if (name == "perspective")
@@ -2153,6 +2234,9 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             return layers_text(layers, of(style.background_origins), css::BackgroundBox::PaddingBox, box_text);
         if (name == "background-clip")
             return layers_text(layers, of(style.background_clips), css::BackgroundBox::BorderBox, box_text);
+        if (name == "background-blend-mode")
+            return layers_text(layers, of(style.background_blends), css::BlendMode::Normal,
+                [](css::BlendMode mode) { return std::string(css::blend_mode_keywords[static_cast<std::size_t>(mode)]); });
     }
     if (name.starts_with("mask-") || name.starts_with("-webkit-mask-")) {
         bool const webkit = name.starts_with("-webkit-");
@@ -2268,11 +2352,12 @@ constexpr std::string_view computed_longhands[] = {
     "align-content", "align-items", "align-self", "animation-composition", "animation-delay", "animation-direction",
     "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
     "animation-play-state", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio",
-    "backdrop-filter", "backface-visibility", "background-clip", "background-color", "background-image",
+    "backdrop-filter", "backface-visibility", "background-blend-mode", "background-clip", "background-color", "background-image",
     "background-origin", "background-position", "background-repeat", "background-size", "block-size",
     "border-block-end-color", "border-block-end-style", "border-block-end-width", "border-block-start-color",
     "border-block-start-style", "border-block-start-width", "border-bottom-color", "border-bottom-left-radius",
     "border-bottom-right-radius", "border-bottom-style", "border-bottom-width", "border-collapse",
+    "border-image-outset", "border-image-repeat", "border-image-slice", "border-image-source", "border-image-width",
     "border-inline-end-color", "border-inline-end-style", "border-inline-end-width", "border-inline-start-color",
     "border-inline-start-style", "border-inline-start-width", "border-left-color", "border-left-style",
     "border-left-width", "border-right-color", "border-right-style", "border-right-width", "border-spacing",
@@ -2296,7 +2381,7 @@ constexpr std::string_view computed_longhands[] = {
     "margin-block-start", "margin-bottom", "margin-inline-end", "margin-inline-start", "margin-left", "margin-right",
     "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position",
     "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-width", "min-block-size",
-    "min-height", "min-inline-size", "min-width", "object-fit", "object-position", "opacity", "order",
+    "min-height", "min-inline-size", "min-width", "mix-blend-mode", "object-fit", "object-position", "opacity", "order",
     "orphans", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap", "overflow-x", "overflow-y",
     "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
     "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events",
@@ -2305,10 +2390,11 @@ constexpr std::string_view computed_longhands[] = {
     "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-decoration-color",
     "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness",
     "text-indent", "text-justify", "text-orientation", "text-overflow", "text-shadow", "text-transform",
-    "text-underline-offset", "text-underline-position", "top", "transform", "transform-box", "transform-origin",
+    "text-underline-offset", "text-underline-position", "text-wrap-mode", "text-wrap-style", "top", "transform", "transform-box", "transform-origin",
     "transform-style", "transition-behavior", "transition-delay", "transition-duration", "transition-property",
     "transition-timing-function", "translate", "unicode-bidi", "user-select", "vertical-align", "visibility",
-    "white-space", "widows", "width", "will-change", "word-break", "word-spacing", "writing-mode", "z-index" };
+    "white-space", "widows", "width", "will-change", "word-break", "word-spacing", "writing-mode", "z-index", "-webkit-text-fill-color", "-webkit-text-stroke-color",
+    "-webkit-text-stroke-width" };
 
 // Whether getComputedStyle's second argument leaves a style to answer
 // (CSSOM §9.1): one that does not start with a colon is ignored, so the

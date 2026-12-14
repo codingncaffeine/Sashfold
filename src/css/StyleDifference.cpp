@@ -63,6 +63,7 @@ bool same(GeneratedBox const& a, GeneratedBox const& b);
 bool same(GridTrackList const& a, GridTrackList const& b);
 bool same(GridAreas const& a, GridAreas const& b);
 bool same(Gradient const& a, Gradient const& b);
+bool same(BorderImage const& a, BorderImage const& b);
 bool same(Content const& a, Content const& b);
 bool same(CustomProperties const& a, CustomProperties const& b);
 bool same(AnimationLists const& a, AnimationLists const& b) { return a == b; }
@@ -74,7 +75,7 @@ bool same(std::pair<A, B> const& a, std::pair<A, B> const& b);
 
 bool same(LengthPercent const& a, LengthPercent const& b)
 {
-    return a.kind == b.kind && same(a.value, b.value) && same(a.percent, b.percent);
+    return a.kind == b.kind && same(a.value, b.value) && same(a.percent, b.percent) && a.expression == b.expression;
 }
 
 bool same(FlowTolerance const& a, FlowTolerance const& b) { return a.kind == b.kind && same(a.length, b.length); }
@@ -187,20 +188,33 @@ bool same(GridAreas const& a, GridAreas const& b)
 
 bool same(GradientStop const& a, GradientStop const& b)
 {
-    return a.color == b.color && a.wide == b.wide && same(a.position, b.position);
+    return a.color == b.color && a.hint == b.hint && a.wide == b.wide && same(a.position, b.position);
 }
 
 bool same(Gradient const& a, Gradient const& b)
 {
     return a.kind == b.kind && a.repeating == b.repeating && same(a.angle, b.angle) && a.corner == b.corner
-        && a.shape == b.shape && a.extent == b.extent && same(a.center_x, b.center_x)
+        && a.shape == b.shape && a.extent == b.extent && same(a.radius_x, b.radius_x) && same(a.radius_y, b.radius_y)
+        && a.interpolation_space == b.interpolation_space && a.hue_interpolation == b.hue_interpolation && same(a.center_x, b.center_x)
         && same(a.center_y, b.center_y) && same(a.stops, b.stops);
 }
 
 template<typename T>
 bool same(std::shared_ptr<T const> const& a, std::shared_ptr<T const> const& b);
 
-bool same(BackgroundImage const& a, BackgroundImage const& b) { return a.url == b.url && same(a.gradient, b.gradient); }
+bool same(BackgroundImage const& a, BackgroundImage const& b) { return a.url == b.url && same(a.resolution, b.resolution) && same(a.gradient, b.gradient); }
+bool same(BorderImage const& a, BorderImage const& b)
+{
+    auto const sides = [](std::array<BorderImage::Measure, 4> const& x, std::array<BorderImage::Measure, 4> const& y) {
+        for (std::size_t i = 0; i < 4; ++i) {
+            if (x[i].kind != y[i].kind || !same(x[i].number, y[i].number) || !same(x[i].length, y[i].length))
+                return false;
+        }
+        return true;
+    };
+    return same(a.source, b.source) && sides(a.slice, b.slice) && a.fill == b.fill && sides(a.width, b.width) && sides(a.outset, b.outset)
+        && a.repeat_x == b.repeat_x && a.repeat_y == b.repeat_y;
+}
 bool same(BackgroundRepeatPair const& a, BackgroundRepeatPair const& b) { return a.x == b.x && a.y == b.y; }
 bool same(BackgroundPosition const& a, BackgroundPosition const& b) { return same(a.x, b.x) && same(a.y, b.y); }
 
@@ -392,6 +406,7 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("inert", a.inert, b.inert);
     field("transforms", a.transforms, b.transforms);
     field("isolate", a.isolate, b.isolate);
+    field("mix_blend", a.mix_blend, b.mix_blend);
     field("perspective", a.perspective, b.perspective);
     field("contain", static_cast<int>(a.contain), static_cast<int>(b.contain));
     field("container_type", static_cast<int>(a.container_type), static_cast<int>(b.container_type));
@@ -469,6 +484,8 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("background_sizes", a.background_sizes, b.background_sizes);
     field("background_origins", a.background_origins, b.background_origins);
     field("background_clips", a.background_clips, b.background_clips);
+    field("background_blends", a.background_blends, b.background_blends);
+    field("border_image", a.border_image, b.border_image);
     field("font_size", a.font_size, b.font_size);
     field("font_weight", a.font_weight, b.font_weight);
     field("font_stretch", a.font_stretch, b.font_stretch);
@@ -484,6 +501,10 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("text_align_last", a.text_align_last, b.text_align_last);
     field("text_justify", a.text_justify, b.text_justify);
     field("white_space", a.white_space, b.white_space);
+    field("text_wrap_style", a.text_wrap_style, b.text_wrap_style);
+    field("text_fill_color", a.text_fill_color, b.text_fill_color);
+    field("text_stroke_color", a.text_stroke_color, b.text_stroke_color);
+    field("text_stroke_width", a.text_stroke_width, b.text_stroke_width);
     field("word_break", a.word_break, b.word_break);
     field("hyphens", a.hyphens, b.hyphens);
     field("hyphenate_character", a.hyphenate_character, b.hyphenate_character);
