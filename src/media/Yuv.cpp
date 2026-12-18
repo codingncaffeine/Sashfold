@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 
 namespace sashfold::media {
@@ -147,19 +148,27 @@ namespace {
     }
 }
 
+// An 8-bit 4:2:0 picture's two planes, whoever holds them.
+struct Planes {
+    std::uint8_t const* luma;
+    std::uint8_t const* chroma;
+    int width;
+    int chroma_width;
+};
+
 // Rows first to end of the picture.
-[[gnu::always_inline]] inline void convert(Nv12Picture const& picture, Coefficients const& k, std::uint8_t* rgba, int first, int end)
+[[gnu::always_inline]] inline void convert(Planes const& picture, Coefficients const& k, std::uint8_t* rgba, int first, int end)
 {
     auto const width = static_cast<std::size_t>(picture.width);
-    std::size_t const chroma_row = static_cast<std::size_t>(picture.chroma_width()) * 2;
+    std::size_t const chroma_row = static_cast<std::size_t>(picture.chroma_width) * 2;
     for (auto y = static_cast<std::size_t>(first); y < static_cast<std::size_t>(end); ++y)
-        convert_row(picture.luma.data() + y * width, picture.chroma.data() + (y / 2) * chroma_row, rgba + y * width * 4, width, k);
+        convert_row(picture.luma + y * width, picture.chroma + (y / 2) * chroma_row, rgba + y * width * 4, width, k);
 }
 
 #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
 // The same loop with AVX2's eight-wide 32-bit multiplies, where the
 // processor has them.
-__attribute__((target("avx2"))) void convert_avx2(Nv12Picture const& picture, Coefficients const& k, std::uint8_t* rgba, int first, int end)
+__attribute__((target("avx2"))) void convert_avx2(Planes const& picture, Coefficients const& k, std::uint8_t* rgba, int first, int end)
 {
     convert(picture, k, rgba, first, end);
 }
@@ -175,9 +184,20 @@ bool has_avx2()
 }
 #endif
 
-void convert_baseline(Nv12Picture const& picture, Coefficients const& k, std::uint8_t* rgba, int first, int end)
+void convert_baseline(Planes const& picture, Coefficients const& k, std::uint8_t* rgba, int first, int end)
 {
     convert(picture, k, rgba, first, end);
+}
+
+void convert_planes(Planes const& picture, Coefficients const& k, std::uint8_t* rgba, int first, int end)
+{
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+    if (has_avx2()) {
+        convert_avx2(picture, k, rgba, first, end);
+        return;
+    }
+#endif
+    convert_baseline(picture, k, rgba, first, end);
 }
 
 // The 8x8 ordered dither's thresholds (the recursive index matrix
@@ -255,13 +275,7 @@ void convert_rows(Nv12Picture const& picture, Coefficients const& k, std::uint8_
         convert_planar_rows(picture, k, rgba, first, end);
         return;
     }
-#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
-    if (has_avx2()) {
-        convert_avx2(picture, k, rgba, first, end);
-        return;
-    }
-#endif
-    convert_baseline(picture, k, rgba, first, end);
+    convert_planes(Planes { picture.luma.data(), picture.chroma.data(), picture.width, picture.chroma_width() }, k, rgba, first, end);
 }
 
 bool fits(Nv12Picture const& picture, std::span<std::uint8_t> rgba)
@@ -289,6 +303,43 @@ void nv12_to_rgba(Nv12Picture const& picture, YuvColour colour, std::span<std::u
 {
     if (fits(picture, rgba))
         convert_rows(picture, coefficients(colour), rgba.data(), 0, picture.height);
+}
+
+std::shared_ptr<gpu::YuvPicture const> decoded_picture(Nv12Picture&& picture, YuvColour colour)
+{
+    if (picture.planar || picture.width <= 0 || picture.height <= 0)
+        return nullptr;
+    std::size_t const chroma_row = static_cast<std::size_t>(picture.chroma_width()) * 2;
+    if (picture.luma.size() < static_cast<std::size_t>(picture.width) * static_cast<std::size_t>(picture.height)
+        || picture.chroma.size() < chroma_row * static_cast<std::size_t>(picture.chroma_height()))
+        return nullptr;
+    auto kept = std::make_shared<gpu::YuvPicture>();
+    kept->width = picture.width;
+    kept->height = picture.height;
+    kept->chroma_width = picture.chroma_width();
+    kept->chroma_height = picture.chroma_height();
+    kept->luma = std::move(picture.luma);
+    kept->chroma = std::move(picture.chroma);
+
+    // The same numbers as the fixed-point conversion's, for samples and
+    // colors counted from 0 to 1.
+    Coefficients const k = coefficients(colour);
+    auto const real = [](int fixed) { return static_cast<float>(fixed) / 65536.0f; };
+    float const luma = real(k.y_scale);
+    float const luma_from = -luma * static_cast<float>(k.y_offset) / 255.0f;
+    float const half = 128.0f / 255.0f;
+    float const cr_r = real(k.cr_r), cb_g = real(k.cb_g), cr_g = real(k.cr_g), cb_b = real(k.cb_b);
+    float const rows[3][4] = {
+        { luma, 0, cr_r, luma_from - cr_r * half },
+        { luma, -cb_g, -cr_g, luma_from + (cb_g + cr_g) * half },
+        { luma, cb_b, 0, luma_from - cb_b * half },
+    };
+    std::memcpy(kept->to_rgb, rows, sizeof rows);
+    kept->convert = [k](gpu::YuvPicture const& from, std::span<std::uint8_t> rgba) {
+        if (rgba.size() >= static_cast<std::size_t>(from.width) * static_cast<std::size_t>(from.height) * 4u)
+            convert_planes(Planes { from.luma.data(), from.chroma.data(), from.width, from.chroma_width }, k, rgba.data(), 0, from.height);
+    };
+    return kept;
 }
 
 // What the caller and the helpers share: the picture of the moment, cut

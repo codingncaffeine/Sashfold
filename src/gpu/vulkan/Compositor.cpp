@@ -146,16 +146,35 @@ bool Compositor::start(std::string& error)
     };
     if (!shader(quad_vertex_shader(), m_vertex) || !shader(picture_fragment_shader(), m_picture) || !shader(fill_fragment_shader(), m_fill))
         return fail("a shader was refused");
-    m_copy_pipeline = make_pipeline(m_vertex, m_picture, false);
-    m_blend_pipeline = make_pipeline(m_vertex, m_picture, true);
-    m_fill_pipeline = make_pipeline(m_vertex, m_fill, true);
+    m_copy_pipeline = make_pipeline(m_vertex, m_picture, m_layout, false);
+    m_blend_pipeline = make_pipeline(m_vertex, m_picture, m_layout, true);
+    m_fill_pipeline = make_pipeline(m_vertex, m_fill, m_layout, true);
     if (!m_copy_pipeline || !m_blend_pipeline || !m_fill_pipeline)
+        return fail("a pipeline was refused");
+
+    // A decoded video frame: luma and the color differences, each read
+    // between its pixels.
+    VkDescriptorSetLayoutBinding const planes[2] = {
+        { 0, descriptor_combined_image_sampler, 1, shader_stage_fragment, nullptr },
+        { 1, descriptor_combined_image_sampler, 1, shader_stage_fragment, nullptr },
+    };
+    VkDescriptorSetLayoutCreateInfo const yuv_set_layout { st::descriptor_set_layout_create_info, nullptr, 0, 2, planes };
+    if (VkResult const r = m_vk.create_descriptor_set_layout(device, &yuv_set_layout, nullptr, &m_yuv_set_layout); r != success)
+        return fail("no descriptor set layout", r);
+    VkPushConstantRange const yuv_constants { shader_stage_vertex | shader_stage_fragment, 0, sizeof(YuvConstants) };
+    VkPipelineLayoutCreateInfo const yuv_layout { st::pipeline_layout_create_info, nullptr, 0, 1, &m_yuv_set_layout, 1, &yuv_constants };
+    if (VkResult const r = m_vk.create_pipeline_layout(device, &yuv_layout, nullptr, &m_yuv_layout); r != success)
+        return fail("no pipeline layout", r);
+    if (!shader(yuv_fragment_shader(), m_yuv))
+        return fail("a shader was refused");
+    m_yuv_pipeline = make_pipeline(m_vertex, m_yuv, m_yuv_layout, false);
+    if (!m_yuv_pipeline)
         return fail("a pipeline was refused");
     static_cast<void>(error);
     return true;
 }
 
-VkPipeline Compositor::make_pipeline(VkShaderModule vertex, VkShaderModule fragment, bool blend)
+VkPipeline Compositor::make_pipeline(VkShaderModule vertex, VkShaderModule fragment, VkPipelineLayout layout, bool blend)
 {
     VkPipelineShaderStageCreateInfo const stages[2] = {
         { st::pipeline_shader_stage_create_info, nullptr, 0, shader_stage_vertex, vertex, "main", nullptr },
@@ -176,7 +195,7 @@ VkPipeline Compositor::make_pipeline(VkShaderModule vertex, VkShaderModule fragm
     std::int32_t const dynamic_states[2] = { dynamic_viewport, dynamic_scissor };
     VkPipelineDynamicStateCreateInfo const dynamic { st::pipeline_dynamic_state_create_info, nullptr, 0, 2, dynamic_states };
     VkGraphicsPipelineCreateInfo const info { st::graphics_pipeline_create_info, nullptr, 0, 2, stages, &input, &assembly, nullptr, &viewport,
-        &raster, &samples, nullptr, &blending, &dynamic, m_layout, m_pass, 0, 0, -1 };
+        &raster, &samples, nullptr, &blending, &dynamic, layout, m_pass, 0, 0, -1 };
     VkPipeline pipeline = 0;
     if (m_vk.create_graphics_pipelines(m_device->device(), 0, 1, &info, nullptr, &pipeline) != success)
         return 0;
@@ -195,18 +214,22 @@ Compositor::~Compositor()
     release_buffer(m_readback);
     for (VkDescriptorPool const pool : m_pools)
         m_vk.destroy_descriptor_pool(device, pool, nullptr);
-    for (VkPipeline const pipeline : { m_copy_pipeline, m_blend_pipeline, m_fill_pipeline }) {
+    for (VkPipeline const pipeline : { m_copy_pipeline, m_blend_pipeline, m_fill_pipeline, m_yuv_pipeline }) {
         if (pipeline)
             m_vk.destroy_pipeline(device, pipeline, nullptr);
     }
-    for (VkShaderModule const module : { m_vertex, m_picture, m_fill }) {
+    for (VkShaderModule const module : { m_vertex, m_picture, m_fill, m_yuv }) {
         if (module)
             m_vk.destroy_shader_module(device, module, nullptr);
     }
-    if (m_layout)
-        m_vk.destroy_pipeline_layout(device, m_layout, nullptr);
-    if (m_set_layout)
-        m_vk.destroy_descriptor_set_layout(device, m_set_layout, nullptr);
+    for (VkPipelineLayout const layout : { m_layout, m_yuv_layout }) {
+        if (layout)
+            m_vk.destroy_pipeline_layout(device, layout, nullptr);
+    }
+    for (VkDescriptorSetLayout const layout : { m_set_layout, m_yuv_set_layout }) {
+        if (layout)
+            m_vk.destroy_descriptor_set_layout(device, layout, nullptr);
+    }
     if (m_sampler)
         m_vk.destroy_sampler(device, m_sampler, nullptr);
     if (m_smooth_sampler)
@@ -261,37 +284,98 @@ void Compositor::release_buffer(Buffer& buffer)
 
 // --- Textures -------------------------------------------------------------
 
-bool Compositor::make_texture(Texture& texture, int width, int height)
+namespace {
+
+std::uint64_t bytes_of(int width, int height, int chroma_width, int chroma_height, bool yuv)
+{
+    std::uint64_t const picture = static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
+    return yuv ? picture + static_cast<std::uint64_t>(chroma_width) * static_cast<std::uint64_t>(chroma_height) * 2u : picture * 4u;
+}
+
+}
+
+// A picture of the device's to be read by a shader, with its memory and a
+// view of it.
+bool Compositor::make_image(VkFormat format, int width, int height, VkImage& image, VkDeviceMemory& memory, VkImageView& view)
 {
     VkDevice const device = m_device->device();
-    VkImageCreateInfo const info { st::image_create_info, nullptr, 0, image_type_2d, texture_format,
+    VkImageCreateInfo const info { st::image_create_info, nullptr, 0, image_type_2d, format,
         { static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1 }, 1, 1, sample_count_1, tiling_optimal,
         image_usage_sampled | image_usage_transfer_dst, sharing_exclusive, 0, nullptr, layout_undefined };
-    if (VkResult const r = m_vk.create_image(device, &info, nullptr, &texture.image); r != success)
+    if (VkResult const r = m_vk.create_image(device, &info, nullptr, &image); r != success)
         return fail("no texture", r);
     VkMemoryRequirements needs {};
-    m_vk.get_image_memory_requirements(device, texture.image, &needs);
+    m_vk.get_image_memory_requirements(device, image, &needs);
     std::optional<std::uint32_t> type = m_device->memory_type(needs.memoryTypeBits, memory_device_local);
     if (!type)
         type = m_device->memory_type(needs.memoryTypeBits, 0);
     if (!type)
         return fail("no memory for a texture");
     VkMemoryAllocateInfo const allocation { st::memory_allocate_info, nullptr, needs.size, *type };
-    if (VkResult const r = m_vk.allocate_memory(device, &allocation, nullptr, &texture.memory); r != success)
+    if (VkResult const r = m_vk.allocate_memory(device, &allocation, nullptr, &memory); r != success)
         return fail("no memory for a texture", r);
-    if (VkResult const r = m_vk.bind_image_memory(device, texture.image, texture.memory, 0); r != success)
+    if (VkResult const r = m_vk.bind_image_memory(device, image, memory, 0); r != success)
         return fail("a texture's memory would not bind", r);
-    VkImageViewCreateInfo const view { st::image_view_create_info, nullptr, 0, texture.image, view_type_2d, texture_format, { 0, 0, 0, 0 },
-        whole_color };
-    if (VkResult const r = m_vk.create_image_view(device, &view, nullptr, &texture.view); r != success)
+    VkImageViewCreateInfo const viewed { st::image_view_create_info, nullptr, 0, image, view_type_2d, format, { 0, 0, 0, 0 }, whole_color };
+    if (VkResult const r = m_vk.create_image_view(device, &viewed, nullptr, &view); r != success)
         return fail("no view of a texture", r);
+    return true;
+}
 
+bool Compositor::make_texture(Texture& texture, int width, int height)
+{
+    if (take_spare(texture, false, width, height, 0, 0))
+        return true;
+    if (!make_image(texture_format, width, height, texture.image, texture.memory, texture.view))
+        return false;
     texture.width = width;
     texture.height = height;
     texture.empty = true;
     ++m_counts.textures;
-    m_counts.texture_bytes += static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4u;
+    m_counts.texture_bytes += bytes_of(width, height, 0, 0, false);
     return make_set(texture, m_sampler, texture.pool, texture.set);
+}
+
+bool Compositor::make_yuv_texture(Texture& texture, YuvPicture const& picture)
+{
+    if (take_spare(texture, true, picture.width, picture.height, picture.chroma_width, picture.chroma_height))
+        return true;
+    texture.yuv = true;
+    if (!make_image(format_r8_unorm, picture.width, picture.height, texture.image, texture.memory, texture.view)
+        || !make_image(format_r8g8_unorm, picture.chroma_width, picture.chroma_height, texture.chroma_image, texture.chroma_memory,
+            texture.chroma_view))
+        return false;
+    texture.width = picture.width;
+    texture.height = picture.height;
+    texture.chroma_width = picture.chroma_width;
+    texture.chroma_height = picture.chroma_height;
+    texture.empty = true;
+    ++m_counts.textures;
+    m_counts.texture_bytes += bytes_of(texture.width, texture.height, texture.chroma_width, texture.chroma_height, true);
+    return make_set(texture, m_smooth_sampler, texture.pool, texture.set);
+}
+
+// A texture of the same shape whose picture is gone, taken over in place of
+// making one: a video shows a new picture of one size many times a second,
+// and each would otherwise be a new picture of the device's and its memory.
+bool Compositor::take_spare(Texture& into, bool yuv, int width, int height, int chroma_width, int chroma_height)
+{
+    for (auto it = m_textures.begin(); it != m_textures.end(); ++it) {
+        Texture& spare = it->second;
+        if (&spare == &into || !spare.image || spare.used == m_counts.frames || !spare.owner.expired())
+            continue;
+        if (spare.yuv != yuv || spare.width != width || spare.height != height || spare.chroma_width != chroma_width
+            || spare.chroma_height != chroma_height)
+            continue;
+        into = spare;
+        into.owner.reset();
+        into.version = 0;
+        into.used = 0;
+        into.empty = true; // what it holds is another picture's
+        m_textures.erase(it);
+        return true;
+    }
+    return false;
 }
 
 // A descriptor set that reads the texture through the sampler, from the last
@@ -299,10 +383,12 @@ bool Compositor::make_texture(Texture& texture, int width, int height)
 bool Compositor::make_set(Texture const& texture, VkSampler sampler, VkDescriptorPool& pool, VkDescriptorSet& set)
 {
     VkDevice const device = m_device->device();
+    VkDescriptorSetLayout const layout = texture.yuv ? m_yuv_set_layout : m_set_layout;
     set = 0;
     for (int attempt = 0; attempt < 2 && !set; ++attempt) {
         if (attempt == 1 || m_pools.empty()) {
-            VkDescriptorPoolSize const size { descriptor_combined_image_sampler, sets_per_pool };
+            // Room for every set to be a video frame's, which reads two.
+            VkDescriptorPoolSize const size { descriptor_combined_image_sampler, sets_per_pool * 2 };
             VkDescriptorPoolCreateInfo const info { st::descriptor_pool_create_info, nullptr, descriptor_pool_free_descriptor_set,
                 sets_per_pool, 1, &size };
             VkDescriptorPool made = 0;
@@ -310,7 +396,7 @@ bool Compositor::make_set(Texture const& texture, VkSampler sampler, VkDescripto
                 return fail("no descriptor pool", r);
             m_pools.push_back(made);
         }
-        VkDescriptorSetAllocateInfo const allocation { st::descriptor_set_allocate_info, nullptr, m_pools.back(), 1, &m_set_layout };
+        VkDescriptorSetAllocateInfo const allocation { st::descriptor_set_allocate_info, nullptr, m_pools.back(), 1, &layout };
         if (m_vk.allocate_descriptor_sets(device, &allocation, &set) == success)
             pool = m_pools.back();
         else
@@ -318,10 +404,15 @@ bool Compositor::make_set(Texture const& texture, VkSampler sampler, VkDescripto
     }
     if (!set)
         return fail("no descriptor set");
-    VkDescriptorImageInfo const image { sampler, texture.view, layout_shader_read_only };
-    VkWriteDescriptorSet const write { st::write_descriptor_set, nullptr, set, 0, 0, 1, descriptor_combined_image_sampler, &image,
-        nullptr, nullptr };
-    m_vk.update_descriptor_sets(device, 1, &write, 0, nullptr);
+    VkDescriptorImageInfo const images[2] = {
+        { sampler, texture.view, layout_shader_read_only },
+        { sampler, texture.chroma_view, layout_shader_read_only },
+    };
+    VkWriteDescriptorSet const writes[2] = {
+        { st::write_descriptor_set, nullptr, set, 0, 0, 1, descriptor_combined_image_sampler, &images[0], nullptr, nullptr },
+        { st::write_descriptor_set, nullptr, set, 1, 0, 1, descriptor_combined_image_sampler, &images[1], nullptr, nullptr },
+    };
+    m_vk.update_descriptor_sets(device, texture.yuv ? 2 : 1, writes, 0, nullptr);
     return true;
 }
 
@@ -332,15 +423,21 @@ void Compositor::release_texture(Texture& texture)
         m_vk.free_descriptor_sets(device, texture.pool, 1, &texture.set);
     if (texture.smooth_set)
         m_vk.free_descriptor_sets(device, texture.smooth_pool, 1, &texture.smooth_set);
-    if (texture.view)
-        m_vk.destroy_image_view(device, texture.view, nullptr);
-    if (texture.image)
-        m_vk.destroy_image(device, texture.image, nullptr);
-    if (texture.memory)
-        m_vk.free_memory(device, texture.memory, nullptr);
+    for (VkImageView const view : { texture.view, texture.chroma_view }) {
+        if (view)
+            m_vk.destroy_image_view(device, view, nullptr);
+    }
+    for (VkImage const image : { texture.image, texture.chroma_image }) {
+        if (image)
+            m_vk.destroy_image(device, image, nullptr);
+    }
+    for (VkDeviceMemory const memory : { texture.memory, texture.chroma_memory }) {
+        if (memory)
+            m_vk.free_memory(device, memory, nullptr);
+    }
     if (texture.width > 0 && m_counts.textures > 0) {
         --m_counts.textures;
-        m_counts.texture_bytes -= static_cast<std::uint64_t>(texture.width) * static_cast<std::uint64_t>(texture.height) * 4u;
+        m_counts.texture_bytes -= bytes_of(texture.width, texture.height, texture.chroma_width, texture.chroma_height, texture.yuv);
     }
     texture = Texture {};
 }
@@ -349,22 +446,25 @@ void Compositor::release_texture(Texture& texture)
 // picture; `send_all` when none of what it holds can be kept.
 Compositor::Texture* Compositor::texture_for(Layer const& layer, bool& send_all)
 {
-    Bitmap const& picture = *layer.picture;
-    Texture& texture = m_textures[layer.picture.get()];
+    std::shared_ptr<void const> const owner = layer.yuv ? std::shared_ptr<void const>(layer.yuv) : std::shared_ptr<void const>(layer.picture);
+    bool const yuv = layer.yuv != nullptr;
+    int const width = yuv ? layer.yuv->width : layer.picture->width();
+    int const height = yuv ? layer.yuv->height : layer.picture->height();
+    Texture& texture = m_textures[owner.get()];
     // The same address is another picture when it has another owner or
     // another size: a picture that died and one made where it was.
-    bool const same = texture.image && texture.width == picture.width() && texture.height == picture.height()
-        && !texture.owner.owner_before(layer.picture) && !layer.picture.owner_before(texture.owner);
+    bool const same = texture.image && texture.yuv == yuv && texture.width == width && texture.height == height
+        && !texture.owner.owner_before(owner) && !owner.owner_before(texture.owner);
     if (!same) {
         release_texture(texture);
-        if (!make_texture(texture, picture.width(), picture.height())) {
+        if (!(yuv ? make_yuv_texture(texture, *layer.yuv) : make_texture(texture, width, height))) {
             release_texture(texture);
-            m_textures.erase(layer.picture.get());
+            m_textures.erase(owner.get());
             return nullptr;
         }
-        texture.owner = layer.picture;
+        texture.owner = owner;
     }
-    send_all = texture.empty || (texture.version != layer.version && layer.changed.is_empty());
+    send_all = texture.empty || (!yuv && texture.version != layer.version && layer.changed.is_empty());
     return &texture;
 }
 
@@ -640,23 +740,55 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         Texture* texture;
         Rect scissor;
     };
+    // Bytes to send: `part` of a picture of the device's, from rows `pitch`
+    // bytes apart on the processor, each pixel `pixel_bytes` long.
     struct Sent {
-        Texture* texture;
-        Bitmap const* picture;
+        VkImage image;
+        bool first; // nothing was sent to it before
+        std::uint8_t const* bytes;
+        std::size_t pitch;
+        std::size_t pixel_bytes;
         Rect part;
         std::uint64_t offset;
     };
     std::vector<Drawn> drawn;
     std::vector<Sent> sent;
     std::uint64_t staged = 0;
+    auto const stage = [&](VkImage image, bool first, std::uint8_t const* bytes, std::size_t pitch, std::size_t pixel_bytes, Rect const& part) {
+        sent.push_back(Sent { image, first, bytes, pitch, pixel_bytes, part, staged });
+        staged += static_cast<std::uint64_t>(part.width) * static_cast<std::uint64_t>(part.height) * pixel_bytes;
+        staged = (staged + 3) & ~std::uint64_t { 3 }; // each copy starts at a multiple of four bytes
+    };
     for (Layer const& layer : plan.layers) {
         Rect scissor = overlap(layer.clip, frame);
-        if (layer.picture)
+        if (layer.yuv)
+            scissor = overlap(scissor, layer.dest);
+        else if (layer.picture)
             scissor = overlap(scissor, layer.dest.is_empty() ? Rect { layer.x, layer.y, layer.picture->width(), layer.picture->height() } : layer.dest);
         if (scissor.is_empty())
             continue;
         Texture* texture = nullptr;
-        if (layer.picture) {
+        if (layer.yuv) {
+            YuvPicture const& picture = *layer.yuv;
+            if (picture.width <= 0 || picture.height <= 0 || picture.chroma_width <= 0 || picture.chroma_height <= 0
+                || picture.luma.size() < static_cast<std::size_t>(picture.width) * static_cast<std::size_t>(picture.height)
+                || picture.chroma.size() < static_cast<std::size_t>(picture.chroma_width) * static_cast<std::size_t>(picture.chroma_height) * 2u)
+                continue; // not a picture
+            if (static_cast<std::uint32_t>(std::max(picture.width, picture.height)) > m_device->largest_picture())
+                return fail("a picture is larger than the GPU takes");
+            bool send_all = false;
+            texture = texture_for(layer, send_all);
+            if (!texture)
+                return false;
+            bool const seen = texture->used == m_counts.frames;
+            texture->used = m_counts.frames;
+            if (!seen && send_all) {
+                stage(texture->image, true, picture.luma.data(), static_cast<std::size_t>(picture.width), 1, Rect { 0, 0, picture.width, picture.height });
+                stage(texture->chroma_image, true, picture.chroma.data(), static_cast<std::size_t>(picture.chroma_width) * 2u, 2,
+                    Rect { 0, 0, picture.chroma_width, picture.chroma_height });
+                texture->empty = false;
+            }
+        } else if (layer.picture) {
             if (static_cast<std::uint32_t>(std::max(layer.picture->width(), layer.picture->height())) > m_device->largest_picture())
                 return fail("a picture is larger than the GPU takes");
             bool send_all = false;
@@ -672,8 +804,9 @@ bool Compositor::render(FramePlan const& plan, Target& target)
                 Rect const whole { 0, 0, texture->width, texture->height };
                 Rect const part = send_all ? whole : overlap(layer.changed, whole);
                 if (!part.is_empty()) {
-                    sent.push_back(Sent { texture, layer.picture.get(), part, staged });
-                    staged += static_cast<std::uint64_t>(part.width) * static_cast<std::uint64_t>(part.height) * 4u;
+                    stage(texture->image, texture->empty, layer.picture->pixels().data(), static_cast<std::size_t>(layer.picture->width()) * 4u, 4,
+                        part);
+                    texture->empty = false;
                 }
                 texture->version = layer.version;
             }
@@ -689,20 +822,16 @@ bool Compositor::render(FramePlan const& plan, Target& target)
 
     for (Sent const& one : sent) {
         std::uint8_t* const to = static_cast<std::uint8_t*>(m_staging.mapped) + one.offset;
-        std::uint8_t const* const pixels = one.picture->pixels().data();
-        std::size_t const row_bytes = static_cast<std::size_t>(one.part.width) * 4u;
+        std::size_t const row_bytes = static_cast<std::size_t>(one.part.width) * one.pixel_bytes;
         for (int row = 0; row < one.part.height; ++row) {
-            std::size_t const from = (static_cast<std::size_t>(one.part.y + row) * static_cast<std::size_t>(one.picture->width())
-                                         + static_cast<std::size_t>(one.part.x))
-                * 4u;
-            std::memcpy(to + static_cast<std::size_t>(row) * row_bytes, pixels + from, row_bytes);
+            std::size_t const from = static_cast<std::size_t>(one.part.y + row) * one.pitch + static_cast<std::size_t>(one.part.x) * one.pixel_bytes;
+            std::memcpy(to + static_cast<std::size_t>(row) * row_bytes, one.bytes + from, row_bytes);
         }
-        barrier(m_vk, m_commands, one.texture->image, one.texture->empty ? layout_undefined : layout_shader_read_only, layout_transfer_dst);
+        barrier(m_vk, m_commands, one.image, one.first ? layout_undefined : layout_shader_read_only, layout_transfer_dst);
         VkBufferImageCopy const region { one.offset, 0, 0, { aspect_color, 0, 0, 1 }, { one.part.x, one.part.y, 0 },
             { static_cast<std::uint32_t>(one.part.width), static_cast<std::uint32_t>(one.part.height), 1 } };
-        m_vk.cmd_copy_buffer_to_image(m_commands, m_staging.buffer, one.texture->image, layout_transfer_dst, 1, &region);
-        barrier(m_vk, m_commands, one.texture->image, layout_transfer_dst, layout_shader_read_only);
-        one.texture->empty = false;
+        m_vk.cmd_copy_buffer_to_image(m_commands, m_staging.buffer, one.image, layout_transfer_dst, 1, &region);
+        barrier(m_vk, m_commands, one.image, layout_transfer_dst, layout_shader_read_only);
         ++m_counts.uploads;
         m_counts.uploaded_bytes += static_cast<std::uint64_t>(row_bytes) * static_cast<std::uint64_t>(one.part.height);
     }
@@ -726,7 +855,11 @@ bool Compositor::render(FramePlan const& plan, Target& target)
     for (Drawn const& one : drawn) {
         Layer const& layer = *one.layer;
         bool const scaled = one.texture && !layer.dest.is_empty();
-        VkPipeline const pipeline = !one.texture ? m_fill_pipeline : layer.blend && !scaled ? m_blend_pipeline : m_copy_pipeline;
+        bool const yuv = one.texture && one.texture->yuv;
+        VkPipeline const pipeline = yuv ? m_yuv_pipeline
+            : !one.texture ? m_fill_pipeline
+            : layer.blend && !scaled ? m_blend_pipeline
+            : m_copy_pipeline;
         if (pipeline != bound) {
             m_vk.cmd_bind_pipeline(m_commands, bind_point_graphics, pipeline);
             bound = pipeline;
@@ -742,6 +875,19 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         constants.dest[3] = static_cast<float>(box.bottom()) * to_clip_y - 1;
         constants.source[2] = 1;
         constants.source[3] = 1;
+        if (yuv) {
+            // The color differences are sited with the left one of the two
+            // luma pixels they cover, and midway between the two rows: half
+            // a luma pixel to the right of where their own picture has them.
+            YuvConstants whole {};
+            whole.quad = constants;
+            whole.quad.color[0] = 0.5f / static_cast<float>(one.texture->width);
+            std::memcpy(whole.to_rgb, layer.yuv->to_rgb, sizeof whole.to_rgb);
+            m_vk.cmd_bind_descriptor_sets(m_commands, bind_point_graphics, m_yuv_layout, 0, 1, &one.texture->set, 0, nullptr);
+            m_vk.cmd_push_constants(m_commands, m_yuv_layout, shader_stage_vertex | shader_stage_fragment, 0, sizeof whole, &whole);
+            m_vk.cmd_draw(m_commands, 4, 1, 0, 0);
+            continue;
+        }
         if (one.texture) {
             constants.color[0] = constants.color[1] = constants.color[2] = constants.color[3] = 1;
             m_vk.cmd_bind_descriptor_sets(m_commands, bind_point_graphics, m_layout, 0, 1, scaled ? &one.texture->smooth_set : &one.texture->set,

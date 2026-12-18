@@ -51,6 +51,9 @@ struct PicturePatch {
     std::shared_ptr<Bitmap const> bitmap;
     std::shared_ptr<Bitmap const> frame = nullptr;
     Rect drawn = {};
+    // The frame as it was decoded, in place of `frame`, where the pipeline
+    // could keep it so: the window's compositor makes its colors.
+    std::shared_ptr<gpu::YuvPicture const> decoded = nullptr;
 };
 using PicturePatches = std::vector<PicturePatch>;
 
@@ -113,6 +116,7 @@ private:
         std::uint64_t serial = ~std::uint64_t { 0 };
         std::shared_ptr<Bitmap> patch;
         std::shared_ptr<Bitmap const> frame; // where the patches are left to the window
+        std::shared_ptr<gpu::YuvPicture const> decoded; // or the frame as it was decoded
         bool said = false;
     };
 

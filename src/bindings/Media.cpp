@@ -1724,8 +1724,8 @@ void present_video(Realm::Internals& in, MediaStateObject& state)
         // thread is doing; here the element only keeps count — and its
         // bitmap the picture's size, which is what the layout wants of it.
         if (std::shared_ptr<media::ShownPicture const> const shown = state.video->show(); shown && shown->serial != state.shown_serial) {
-            int const width = shown->bitmap.width();
-            int const height = shown->bitmap.height();
+            int const width = shown->width;
+            int const height = shown->height;
             if (!state.picture || state.picture->width() != width || state.picture->height() != height) {
                 state.picture = std::make_shared<Bitmap>(width, height, Color::rgb(0, 0, 0));
                 state.picture_shape++;
@@ -3992,8 +3992,8 @@ std::shared_ptr<Bitmap const> media_current_picture(Realm::Internals& in, dom::E
     // only now that something reads it.
     if (state.picture_stale && state.video) {
         std::shared_ptr<media::ShownPicture const> const shown = state.video->shown();
-        if (shown && shown->bitmap.width() == state.picture->width() && shown->bitmap.height() == state.picture->height()) {
-            state.picture->writable_pixels() = shown->bitmap.pixels();
+        if (shown && shown->width == state.picture->width() && shown->height == state.picture->height()) {
+            state.picture->writable_pixels() = shown->rgba().pixels();
             state.picture_stale = false;
         }
     }

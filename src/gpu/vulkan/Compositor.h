@@ -84,6 +84,14 @@ private:
         vk::VkImage image = 0;
         vk::VkDeviceMemory memory = 0;
         vk::VkImageView view = 0;
+        // A video frame as it was decoded has two pictures: luma above, and
+        // the color differences here, at their own size.
+        vk::VkImage chroma_image = 0;
+        vk::VkDeviceMemory chroma_memory = 0;
+        vk::VkImageView chroma_view = 0;
+        int chroma_width = 0;
+        int chroma_height = 0;
+        bool yuv = false;
         vk::VkDescriptorPool pool = 0;
         vk::VkDescriptorSet set = 0;
         // The same picture read between its pixels, for a layer that is
@@ -92,7 +100,7 @@ private:
         vk::VkDescriptorSet smooth_set = 0;
         int width = 0;
         int height = 0;
-        std::weak_ptr<Bitmap const> owner;
+        std::weak_ptr<void const> owner; // the picture or the decoded frame
         std::uint64_t version = 0;
         std::uint64_t used = 0; // the frame it was last drawn in
         bool empty = true; // nothing sent yet
@@ -107,11 +115,14 @@ private:
     explicit Compositor(std::unique_ptr<Device> device);
     bool start(std::string& error);
     bool fail(char const* what, vk::VkResult result = vk::success);
-    vk::VkPipeline make_pipeline(vk::VkShaderModule vertex, vk::VkShaderModule fragment, bool blend);
+    vk::VkPipeline make_pipeline(vk::VkShaderModule vertex, vk::VkShaderModule fragment, vk::VkPipelineLayout layout, bool blend);
     bool ensure_buffer(Buffer& buffer, std::uint64_t size, vk::VkFlags usage);
     void release_buffer(Buffer& buffer);
     Texture* texture_for(Layer const& layer, bool& send_all);
+    bool make_image(vk::VkFormat format, int width, int height, vk::VkImage& image, vk::VkDeviceMemory& memory, vk::VkImageView& view);
     bool make_texture(Texture& texture, int width, int height);
+    bool make_yuv_texture(Texture& texture, YuvPicture const& picture);
+    bool take_spare(Texture& into, bool yuv, int width, int height, int chroma_width, int chroma_height);
     bool make_set(Texture const& texture, vk::VkSampler sampler, vk::VkDescriptorPool& pool, vk::VkDescriptorSet& set);
     void release_texture(Texture& texture);
     bool finish_target(Target& target);
@@ -135,8 +146,14 @@ private:
     vk::VkPipeline m_copy_pipeline = 0;
     vk::VkPipeline m_blend_pipeline = 0;
     vk::VkPipeline m_fill_pipeline = 0;
+    // A decoded video frame's own: two pictures read, and the rows that make
+    // its colors after the quad's constants.
+    vk::VkDescriptorSetLayout m_yuv_set_layout = 0;
+    vk::VkPipelineLayout m_yuv_layout = 0;
+    vk::VkShaderModule m_yuv = 0;
+    vk::VkPipeline m_yuv_pipeline = 0;
     std::vector<vk::VkDescriptorPool> m_pools;
-    std::unordered_map<Bitmap const*, Texture> m_textures;
+    std::unordered_map<void const*, Texture> m_textures;
     std::vector<std::unique_ptr<Target>> m_targets;
     Buffer m_staging;
     Buffer m_readback;

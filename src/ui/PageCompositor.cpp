@@ -64,8 +64,10 @@ void put_patches(Bitmap& target, PicturePatches const& patches, int x, int y, Bi
             continue;
         target.set_clip(place);
         target.fill_rect(place, Color::rgb(0, 0, 0));
-        if (patch.frame)
-            target.draw_scaled_opaque(*patch.frame, Rect { x + patch.drawn.x, y + patch.drawn.y, patch.drawn.width, patch.drawn.height });
+        if (patch.frame || patch.decoded) {
+            target.draw_scaled_opaque(patch.decoded ? patch.decoded->rgba() : *patch.frame,
+                Rect { x + patch.drawn.x, y + patch.drawn.y, patch.drawn.width, patch.drawn.height });
+        }
         if (page)
             target.draw(*page, x, y);
         target.set_clip(clip);
@@ -126,7 +128,7 @@ std::shared_ptr<Bitmap> PageCompositor::buffer(int width, int height)
 std::shared_ptr<Bitmap> PageCompositor::compose(Bitmap const& page, VideoLayer const& layer, media::ShownPicture const* shown)
 {
     std::shared_ptr<Bitmap> patch = buffer(layer.rect.width, layer.rect.height);
-    compose_patch(*patch, page, layer.rect, layer.drawn, shown != nullptr ? &shown->bitmap : nullptr);
+    compose_patch(*patch, page, layer.rect, layer.drawn, shown != nullptr ? &shown->rgba() : nullptr);
     return patch;
 }
 
@@ -173,6 +175,9 @@ void PageCompositor::run()
             for (VideoLayer& layer : taken->layers) {
                 if (!layer.video || layer.rect.is_empty())
                     continue;
+                // A window that puts the frames in their places itself makes
+                // their colors too: they come as they were decoded.
+                layer.video->keep_decoded(m_frames_apart);
                 layer.video->set_waker([signal = m_signal] {
                     {
                         std::lock_guard const lock(signal->mutex);
@@ -187,7 +192,7 @@ void PageCompositor::run()
                     if (was.layer.video == layer.video)
                         serial = was.serial;
                 }
-                next.push_back(Shown { std::move(layer), serial, nullptr, nullptr, false });
+                next.push_back(Shown { std::move(layer), serial, nullptr, nullptr, nullptr, false });
             }
             if (tracing() && next.size() != layers.size()) {
                 std::string line = "media: " + trace_stamp() + "layers: the page's picture has " + std::to_string(next.size()) + " video(s) on it";
@@ -220,7 +225,8 @@ void PageCompositor::run()
             auto const started = steady::now();
             if (m_frames_apart) {
                 // The frame as it is, held with the picture it is part of.
-                shown.frame = picture ? std::shared_ptr<Bitmap const>(picture, &picture->bitmap) : nullptr;
+                shown.decoded = picture ? picture->decoded : nullptr;
+                shown.frame = picture && !picture->decoded ? std::shared_ptr<Bitmap const>(picture, &picture->bitmap) : nullptr;
                 shown.said = true;
             } else {
                 shown.patch = compose(*page, shown.layer, picture.get());
@@ -234,7 +240,7 @@ void PageCompositor::run()
             auto patches = std::make_shared<PicturePatches>();
             patches->reserve(layers.size());
             for (Shown const& shown : layers)
-                patches->push_back({ shown.layer.rect, shown.patch, shown.frame, shown.layer.drawn });
+                patches->push_back({ shown.layer.rect, shown.patch, shown.frame, shown.layer.drawn, shown.decoded });
             m_publish(page, std::move(patches), page_is_new, whole);
             std::lock_guard const lock(m_counts_mutex);
             ++m_counts.published;

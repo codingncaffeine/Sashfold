@@ -11,6 +11,7 @@
 // (gpu/vulkan/Compositor.h) is held to.
 
 #include "core/Bitmap.h"
+#include "gpu/YuvPicture.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -39,6 +40,10 @@ struct Layer {
     // frame — and scaled into it, each pixel from the four of the picture
     // around its center; `x`, `y` and `blend` are then not read.
     Rect dest;
+    // A video's frame as it was decoded, in place of `picture`: scaled into
+    // `dest`, its colors made on the way. It is never painted on again, so
+    // `version` and `changed` say nothing of it.
+    std::shared_ptr<YuvPicture const> yuv;
     // Laid over what is under it by its alpha, or copied as it is.
     bool blend = false;
     Color color;

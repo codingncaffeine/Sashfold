@@ -247,6 +247,73 @@ void test_gpu()
         held(scaled, 6, "scaled layers");
     }
 
+    // A video's frame as it was decoded: luma and the color differences
+    // sent as they are and made into colors by the shader, where the
+    // software compositor converts the frame first. The picture is smooth,
+    // so that reading the color differences between their places (the
+    // GPU) and at their places (the processor) part by a level or two; a
+    // wrong row of the matrix, the two differences taken for each other or
+    // a plane read at the wrong pitch parts them by tens.
+    {
+        auto frame_of = [](int frame_width, int frame_height, bool studio_range) {
+            auto yuv = std::make_shared<gpu::YuvPicture>();
+            yuv->width = frame_width;
+            yuv->height = frame_height;
+            yuv->chroma_width = (frame_width + 1) / 2;
+            yuv->chroma_height = (frame_height + 1) / 2;
+            yuv->luma.resize(static_cast<std::size_t>(frame_width) * static_cast<std::size_t>(frame_height));
+            yuv->chroma.resize(static_cast<std::size_t>(yuv->chroma_width) * static_cast<std::size_t>(yuv->chroma_height) * 2u);
+            for (int y = 0; y < frame_height; ++y)
+                for (int x = 0; x < frame_width; ++x)
+                    yuv->luma[static_cast<std::size_t>(y) * static_cast<std::size_t>(frame_width) + static_cast<std::size_t>(x)]
+                        = static_cast<std::uint8_t>(40 + (x * 160) / frame_width + (y * 20) / frame_height);
+            for (int y = 0; y < yuv->chroma_height; ++y)
+                for (int x = 0; x < yuv->chroma_width; ++x) {
+                    std::size_t const at = (static_cast<std::size_t>(y) * static_cast<std::size_t>(yuv->chroma_width) + static_cast<std::size_t>(x)) * 2u;
+                    yuv->chroma[at] = static_cast<std::uint8_t>(90 + (x * 70) / yuv->chroma_width);
+                    yuv->chroma[at + 1] = static_cast<std::uint8_t>(170 - (y * 50) / yuv->chroma_height);
+                }
+            // BT.709: the studio range's numbers, or the full range's.
+            float const luma = studio_range ? 255.0f / 219.0f : 1.0f;
+            float const chroma = studio_range ? 255.0f / 224.0f : 1.0f;
+            float const from = studio_range ? -luma * 16.0f / 255.0f : 0.0f;
+            float const half = 128.0f / 255.0f;
+            float const cr_r = 1.5748f * chroma, cb_g = 0.1873f * chroma, cr_g = 0.4681f * chroma, cb_b = 1.8556f * chroma;
+            float const rows[3][4] = {
+                { luma, 0, cr_r, from - cr_r * half },
+                { luma, -cb_g, -cr_g, from + (cb_g + cr_g) * half },
+                { luma, cb_b, 0, from - cb_b * half },
+            };
+            std::memcpy(yuv->to_rgb, rows, sizeof rows);
+            return yuv;
+        };
+        gpu::FramePlan decoded;
+        decoded.width = width;
+        decoded.height = height;
+        decoded.background = Color::rgb(9, 9, 9);
+        gpu::Layer larger;
+        larger.yuv = frame_of(128, 72, true);
+        larger.dest = Rect { 10, 20, 256, 144 };
+        larger.clip = Rect { 30, 30, 220, 120 };
+        decoded.layers.push_back(std::move(larger));
+        gpu::Layer same_size;
+        same_size.yuv = frame_of(97, 55, false); // odd both ways: the last color difference covers one pixel
+        same_size.dest = Rect { 215, 140, 97, 55 };
+        same_size.clip = Rect { 0, 0, width, height };
+        decoded.layers.push_back(std::move(same_size));
+        decoded.layers.push_back(picture_layer(fixed, 0, 0, Rect { 0, 0, width, height }, true));
+        std::uint64_t const sent_before = compositor->counts().uploaded_bytes;
+        held(decoded, 4, "decoded video frames");
+        // Each frame went as its planes: a byte and a half for a pixel.
+        CHECK_EQ(compositor->counts().uploaded_bytes - sent_before, std::uint64_t { 128 * 72 + 64 * 36 * 2 + 97 * 55 + 49 * 28 * 2 });
+        // The next frames of the same videos take the textures over.
+        std::size_t const textures = compositor->counts().textures;
+        decoded.layers[0].yuv = frame_of(128, 72, true);
+        decoded.layers[1].yuv = frame_of(97, 55, false);
+        held(decoded, 4, "the videos' next frames");
+        CHECK_EQ(compositor->counts().textures, textures);
+    }
+
     // A scroll: the same pictures at other places. Once every band has
     // been seen, nothing is sent.
     for (int scroll : { 100, 233 })

@@ -113,6 +113,8 @@ constexpr std::int32_t device_type_cpu = 4;
 
 constexpr VkFlags queue_graphics = 0x1;
 
+constexpr VkFormat format_r8_unorm = 9;
+constexpr VkFormat format_r8g8_unorm = 16;
 constexpr VkFormat format_r8g8b8a8_unorm = 37;
 constexpr VkFormat format_b8g8r8a8_unorm = 44;
 

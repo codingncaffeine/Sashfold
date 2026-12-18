@@ -16,6 +16,7 @@
 // This is the path until the compositor (plan 7.5.4) does the same in a
 // shader on the GPU, with the picture where the decoder left it.
 
+#include "gpu/YuvPicture.h"
 #include "media/Vp9Accelerator.h"
 
 #include <cstdint>
@@ -52,6 +53,12 @@ YuvColour h264_colour(bool present, int matrix_coefficients, bool full_range, in
 // Converts the picture into `rgba`, which holds width * height * 4 bytes,
 // rows packed, alpha opaque.
 void nv12_to_rgba(Nv12Picture const& picture, YuvColour colour, std::span<std::uint8_t> rgba);
+
+// The picture kept as it was decoded, for a compositor that makes its colors
+// on the GPU (gpu/YuvPicture.h): the planes are taken from `picture`, not
+// copied, and the picture's own rgba() converts as nv12_to_rgba does. None
+// for a picture that is not 8 bits 4:2:0, which is converted here as ever.
+std::shared_ptr<gpu::YuvPicture const> decoded_picture(Nv12Picture&& picture, YuvColour colour);
 
 // The same, a large picture's rows split among threads kept for it: a 4K
 // picture is about 4 ms on one core, a quarter of a 60 Hz frame. The

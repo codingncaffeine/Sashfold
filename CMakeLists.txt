@@ -361,6 +361,7 @@ add_library(sashfold_core STATIC
   src/ui/PageAccessibility.cpp
   src/ui/PageCompositor.cpp
   src/gpu/FramePlan.cpp
+  src/gpu/YuvPicture.cpp
   src/gpu/Spirv.cpp
   src/gpu/Shaders.cpp
   src/ui/PageImages.cpp

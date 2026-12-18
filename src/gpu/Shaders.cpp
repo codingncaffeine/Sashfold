@@ -100,6 +100,56 @@ std::vector<std::uint32_t> picture_fragment_shader()
     return m.words();
 }
 
+// out = vec4(dot(row0, s), dot(row1, s), dot(row2, s), 1) where s is
+// (luma at the coordinate, the two color differences at the coordinate
+// moved by color.xy, 1): the block is the quad's with the three rows after
+// it.
+std::vector<std::uint32_t> yuv_fragment_shader()
+{
+    Module m;
+    Id const float_type = m.type_float();
+    Id const vec2 = m.type_vector(float_type, 2);
+    Id const vec4 = m.type_vector(float_type, 4);
+    Id const block = m.type_struct({ vec4, vec4, vec4, vec4, vec4, vec4 });
+    m.decorate(block, Decoration::Block);
+    for (std::uint32_t member = 0; member < 6; ++member)
+        m.decorate_member(block, member, Decoration::Offset, { member * 16 });
+    Id const constants = m.variable(StorageClass::PushConstant, block);
+    Id const member_pointer = m.type_pointer(StorageClass::PushConstant, vec4);
+    auto const member = [&](std::int32_t index) {
+        return m.load(vec4, m.emit(Op::AccessChain, member_pointer, { constants, m.constant_int(index) }));
+    };
+    Id const coordinate = m.variable(StorageClass::Input, vec2);
+    m.decorate(coordinate, Decoration::Location, { 0 });
+    Id const out = m.variable(StorageClass::Output, vec4);
+    m.decorate(out, Decoration::Location, { 0 });
+    Id const sampled = m.type_sampled_image(m.type_image_2d());
+    Id const luma = m.variable(StorageClass::UniformConstant, sampled);
+    m.decorate(luma, Decoration::DescriptorSet, { 0 });
+    m.decorate(luma, Decoration::Binding, { 0 });
+    Id const chroma = m.variable(StorageClass::UniformConstant, sampled);
+    m.decorate(chroma, Decoration::DescriptorSet, { 0 });
+    m.decorate(chroma, Decoration::Binding, { 1 });
+
+    Id const main = m.begin_function(m.type_void());
+    Id const at = m.load(vec2, coordinate);
+    Id const moved = member(2);
+    Id const chroma_at = m.emit(Op::FAdd, vec2, { at, m.emit(Op::VectorShuffle, vec2, { moved, moved, 0, 1 }) });
+    Id const y = m.emit(Op::ImageSampleImplicitLod, vec4, { m.load(sampled, luma), at });
+    Id const c = m.emit(Op::ImageSampleImplicitLod, vec4, { m.load(sampled, chroma), chroma_at });
+    Id const sample = m.emit(Op::CompositeConstruct, vec4,
+        { m.emit(Op::CompositeExtract, float_type, { y, 0 }), m.emit(Op::CompositeExtract, float_type, { c, 0 }),
+            m.emit(Op::CompositeExtract, float_type, { c, 1 }), m.constant_float(1) });
+    Id const red = m.emit(Op::Dot, float_type, { member(3), sample });
+    Id const green = m.emit(Op::Dot, float_type, { member(4), sample });
+    Id const blue = m.emit(Op::Dot, float_type, { member(5), sample });
+    m.store(out, m.emit(Op::CompositeConstruct, vec4, { red, green, blue, m.constant_float(1) }));
+    m.end_function();
+    m.entry_point(ExecutionModel::Fragment, main, "main", { coordinate, out });
+    m.origin_upper_left(main);
+    return m.words();
+}
+
 std::vector<std::uint32_t> fill_fragment_shader()
 {
     Module m;

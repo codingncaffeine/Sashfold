@@ -291,6 +291,7 @@ struct Shown {
     Color beside; // the page, beside the video
     bool done = false;
     bool scaled_layer = false; // the plan held the video's frame as a layer to scale
+    bool decoded_layer = false; // and held it as it was decoded, its colors left to the compositor
 };
 
 Shown watch_a_video(bool layers, bool frame_as_layers = false)
@@ -343,7 +344,10 @@ Shown watch_a_video(bool layers, bool frame_as_layers = false)
             }
             if (frame_as_layers) {
                 for (gpu::Layer const& layer : browser.frame_plan().layers)
-                    shown.scaled_layer = shown.scaled_layer || (layer.picture && !layer.dest.is_empty());
+                {
+                    shown.scaled_layer = shown.scaled_layer || ((layer.picture || layer.yuv) && !layer.dest.is_empty());
+                    shown.decoded_layer = shown.decoded_layer || (layer.yuv && !layer.dest.is_empty());
+                }
             }
         }
         std::unique_lock<std::mutex> lock(loop.mutex);
@@ -392,6 +396,7 @@ void test_a_video_plays_on_while_its_page_is_busy()
     std::cout << "the same with the frame as layers: " << as_layers.pictures << " pictures, the longest wait " << as_layers.longest_wait_ms << " ms\n";
     CHECK(as_layers.done);
     CHECK(as_layers.scaled_layer);
+    CHECK(as_layers.decoded_layer);
     CHECK(!apart.scaled_layer);
     CHECK(as_layers.pictures >= 10);
     CHECK(as_layers.longest_wait_ms < video_busy_ms / 2);

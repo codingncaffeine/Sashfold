@@ -17984,9 +17984,10 @@ struct Browser::Impl {
                     black.clip = place;
                     black.color = Color::rgb(0, 0, 0);
                     plan.layers.push_back(black);
-                    if (patch.frame) {
+                    if (patch.frame || patch.decoded) {
                         gpu::Layer video;
                         video.picture = patch.frame;
+                        video.yuv = patch.decoded;
                         video.dest = Rect { c.content.x + patch.drawn.x, c.content.y + patch.drawn.y, patch.drawn.width, patch.drawn.height };
                         video.clip = place;
                         plan.layers.push_back(std::move(video));

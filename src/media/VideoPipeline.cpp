@@ -225,10 +225,17 @@ std::shared_ptr<ShownPicture const> VideoPipeline::show()
             m_taken_ns = chosen->time_ns;
             // The picture shown until now gives its buffer back, unless
             // someone is still showing it.
-            if (m_shown && m_shown.use_count() == 1 && m_spare.size() <= ready_limit)
+            if (m_shown && !m_shown->decoded && m_shown.use_count() == 1 && m_spare.size() <= ready_limit)
                 m_spare.push_back(std::move(m_shown->bitmap.writable_pixels()));
-            m_shown = std::make_shared<ShownPicture>(
-                ShownPicture { chosen->time_ns, ++m_counts.shown, Bitmap(chosen->width, chosen->height, std::move(chosen->rgba)) });
+            m_shown = std::make_shared<ShownPicture>();
+            m_shown->time_ns = chosen->time_ns;
+            m_shown->serial = ++m_counts.shown;
+            m_shown->width = chosen->width;
+            m_shown->height = chosen->height;
+            if (chosen->decoded)
+                m_shown->decoded = std::move(chosen->decoded);
+            else
+                m_shown->bitmap = Bitmap(chosen->width, chosen->height, std::move(chosen->rgba));
             note_shown_locked();
             took = true;
         }
@@ -237,6 +244,12 @@ std::shared_ptr<ShownPicture const> VideoPipeline::show()
     if (took)
         m_wake.notify_all(); // room to make more
     return current;
+}
+
+void VideoPipeline::keep_decoded(bool keep)
+{
+    std::lock_guard const lock(m_mutex);
+    m_keep_decoded = keep;
 }
 
 std::shared_ptr<ShownPicture const> VideoPipeline::shown() const
@@ -389,7 +402,8 @@ void VideoPipeline::run()
             }
         }
         std::vector<std::uint8_t> buffer;
-        if (!m_spare.empty()) {
+        bool const keep = m_keep_decoded;
+        if (!keep && !m_spare.empty()) {
             buffer = std::move(m_spare.back());
             m_spare.pop_back();
         }
@@ -415,9 +429,15 @@ void VideoPipeline::run()
             made->time_ns = coded.time_ns;
             made->width = result.shown->width;
             made->height = result.shown->height;
-            made->rgba = std::move(buffer);
-            made->rgba.resize(static_cast<std::size_t>(result.shown->width) * static_cast<std::size_t>(result.shown->height) * 4);
-            m_converter.convert(*result.shown, result.colour, made->rgba);
+            // Kept as it was decoded where whoever shows it makes the colors
+            // (a picture that is not 8 bits 4:2:0 is converted all the same).
+            if (keep)
+                made->decoded = decoded_picture(std::move(*result.shown), result.colour);
+            if (!made->decoded) {
+                made->rgba = std::move(buffer);
+                made->rgba.resize(static_cast<std::size_t>(made->width) * static_cast<std::size_t>(made->height) * 4);
+                m_converter.convert(*result.shown, result.colour, made->rgba);
+            }
             counts.made++;
         }
 

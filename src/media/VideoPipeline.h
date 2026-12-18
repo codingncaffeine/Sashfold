@@ -42,6 +42,9 @@ struct VideoPicture {
     int width = 0;
     int height = 0;
     std::vector<std::uint8_t> rgba; // width * height * 4
+    // The picture as it was decoded, in place of `rgba`, where the
+    // pipeline keeps pictures so (keep_decoded).
+    std::shared_ptr<gpu::YuvPicture const> decoded;
 };
 
 // A picture as it is shown by a pipeline that follows a clock: held by
@@ -49,7 +52,16 @@ struct VideoPicture {
 struct ShownPicture {
     std::int64_t time_ns = 0;
     std::uint64_t serial = 0; // one more with every picture shown
-    Bitmap bitmap;
+    int width = 0;
+    int height = 0;
+    // One of the two: the picture converted for the painter, or as it was
+    // decoded (a pipeline that keeps pictures so, for a picture that can
+    // be).
+    Bitmap bitmap { 0, 0 };
+    std::shared_ptr<gpu::YuvPicture const> decoded;
+    // The painter's picture either way; a decoded one is converted at the
+    // first call.
+    Bitmap const& rgba() const { return decoded ? decoded->rgba() : bitmap; }
 };
 
 class VideoPipeline {
@@ -98,6 +110,11 @@ public:
     // `ahead_ns` before they are due by the clock, and shown by it.
     void follow(std::shared_ptr<PlaybackClock const> clock, std::int64_t ahead_ns);
     bool follows() const;
+    // Whoever shows the pictures makes their colors itself (a compositor on
+    // the GPU): from here on a picture is handed over as it was decoded
+    // (ShownPicture::decoded) and not converted on this side. From any
+    // thread; pictures already made stay as they are.
+    void keep_decoded(bool keep);
     // The clock was set again (playback began, stopped, or moved).
     void clock_changed();
     // The picture due by the clock: the newest made whose time has come,
@@ -179,6 +196,7 @@ private:
     std::size_t m_made_since_flush = 0;
     bool m_busy = false; // the thread is decoding a frame it took
     bool m_stop = false;
+    bool m_keep_decoded = false;
     Counts m_counts;
 
     std::thread m_thread; // last: it starts once everything above is ready
