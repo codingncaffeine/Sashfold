@@ -33,6 +33,9 @@ sashfold_test(test_page_threads)
 # compositor on the GPU held to the software one where the machine has a
 # Vulkan device (SASHFOLD_REQUIRE_GPU=1 makes having none a failure).
 sashfold_test(test_gpu_compositor)
+# The display list played on the GPU, held to the software player (the same
+# rule for a machine with no Vulkan device).
+sashfold_test(test_gpu_raster)
 sashfold_test(test_svg)
 # The generated bindings must be what the IDL generates: regenerate with
 # the bindings-regen target when this fails.

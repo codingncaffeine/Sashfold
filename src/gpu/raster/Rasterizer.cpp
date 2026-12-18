@@ -310,7 +310,11 @@ struct Rasterizer::State {
         std::unordered_map<std::uint32_t, ClipUse> clip_uses;
     };
     std::vector<Surface> surfaces;
+    // What the pass that is open was last told, so it is not told again.
     VkPipeline bound = 0;
+    VkDescriptorSet bound_sets[2] = { 0, 0 };
+    Rect bound_scissor;
+    bool scissored = false;
     bool recording = false;
     Options options;
 
@@ -723,6 +727,8 @@ struct Rasterizer::State {
         surface.begun = true;
         surface.open = true;
         bound = 0;
+        bound_sets[0] = bound_sets[1] = 0;
+        scissored = false;
     }
 
     // A rectangle of the surface, in its own pixels, drawn through a clip:
@@ -735,9 +741,15 @@ struct Rasterizer::State {
             f.cmd_bind_pipeline(draws, bind_point_graphics, pipeline);
             bound = pipeline;
         }
-        VkRect2D const scissor { { clip.scissor.x, clip.scissor.y },
-            { static_cast<std::uint32_t>(clip.scissor.width), static_cast<std::uint32_t>(clip.scissor.height) } };
-        f.cmd_set_scissor(draws, 0, 1, &scissor);
+        // A run of glyphs is hundreds of rectangles through one clip from
+        // one page of the atlas: what does not change is not set again.
+        if (!scissored || !(clip.scissor == bound_scissor)) {
+            VkRect2D const scissor { { clip.scissor.x, clip.scissor.y },
+                { static_cast<std::uint32_t>(clip.scissor.width), static_cast<std::uint32_t>(clip.scissor.height) } };
+            f.cmd_set_scissor(draws, 0, 1, &scissor);
+            bound_scissor = clip.scissor;
+            scissored = true;
+        }
         Constants constants {};
         float const to_clip_x = 2.0f / static_cast<float>(surface.width);
         float const to_clip_y = 2.0f / static_cast<float>(surface.height);
@@ -749,7 +761,11 @@ struct Rasterizer::State {
         std::memcpy(constants.color, color, sizeof constants.color);
         std::memcpy(constants.clip, clip.clip, sizeof constants.clip);
         VkDescriptorSet const sets[2] = { picture ? picture->set : white.set, clip.set ? clip.set : white.set };
-        f.cmd_bind_descriptor_sets(draws, bind_point_graphics, layout, 0, 2, sets, 0, nullptr);
+        if (sets[0] != bound_sets[0] || sets[1] != bound_sets[1]) {
+            f.cmd_bind_descriptor_sets(draws, bind_point_graphics, layout, 0, 2, sets, 0, nullptr);
+            bound_sets[0] = sets[0];
+            bound_sets[1] = sets[1];
+        }
         f.cmd_push_constants(draws, layout, shader_stage_vertex | shader_stage_fragment, 0, sizeof constants, &constants);
         f.cmd_draw(draws, 4, 1, 0, 0);
     }
