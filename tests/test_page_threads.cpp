@@ -97,6 +97,32 @@ struct Pages final : ui::Loader {
                 + std::to_string(video_busy_ms)
                 + "; while (Date.now() < until) { } document.title = 'done'; }, 120); }, 100);"
                   "}, { once: true });</script>";
+        } else if (path.find("lines") != std::string::npos) {
+            // The same box with its rows as lines of its own: each a block
+            // set in a line, one line to a row.
+            html = "<title>list</title><body style='margin:0;background:rgb(0,0,160)'>"
+                   "<div id=box style='width:300px;height:200px;overflow:auto;background:rgb(240,240,240);font-size:0;line-height:0'>";
+            for (int row = 0; row < 40; ++row)
+                html += "<span style='display:inline-block;vertical-align:top;width:280px;height:50px;font-size:16px;line-height:50px;background:rgb("
+                    + std::to_string(40 + row * 5) + "," + std::to_string(250 - row * 6) + ",120)'>row " + std::to_string(row) + "</span><br>";
+            html += "</div><p style='margin:0;height:40px;background:rgb(0,90,0)'>under</p><script>"
+                    "setTimeout(function () { document.title = 'ready';"
+                    "  setTimeout(function () { var until = Date.now() + "
+                + std::to_string(video_busy_ms)
+                + "; while (Date.now() < until) { } document.title = 'done'; }, 400); }, 200);</script>";
+        } else if (path.find("list") != std::string::npos) {
+            // A box that scrolls, a color to every row in it, on a page that
+            // says when it is ready and four tenths of a second later spins.
+            html = "<title>list</title><body style='margin:0;background:rgb(0,0,160)'>"
+                   "<div id=box style='width:300px;height:200px;overflow:auto;background:rgb(240,240,240)'>";
+            for (int row = 0; row < 40; ++row)
+                html += "<p style='margin:0;height:50px;background:rgb(" + std::to_string(40 + row * 5) + "," + std::to_string(250 - row * 6) + ",120)'>row "
+                    + std::to_string(row) + "</p>";
+            html += "</div><p style='margin:0;height:40px;background:rgb(0,90,0)'>under</p><script>"
+                    "setTimeout(function () { document.title = 'ready';"
+                    "  setTimeout(function () { var until = Date.now() + "
+                + std::to_string(video_busy_ms)
+                + "; while (Date.now() < until) { } document.title = 'done'; }, 400); }, 200);</script>";
         } else if (path.find("busy") != std::string::npos) {
             // (A moment after it is shown, so that it is seen waiting first.)
             html = "<title>busy</title><script>setTimeout(function () { var until = Date.now() + " + std::to_string(busy_ms)
@@ -527,6 +553,131 @@ void test_an_animated_box_moves_on_while_its_page_is_busy()
     CHECK((painted.under == Color::rgb(0, 90, 0)));
 }
 
+// What a reader sees of a box that scrolls when the wheel turns over it
+// while its page is busy.
+struct Scrolled {
+    double moved_after_ms = -1; // from the wheel to the box's contents moving in the frame
+    double done_after_ms = -1; // from the wheel to the page saying it is done
+    Color before; // the contents under the pointer, before the wheel
+    Color after; // and once everything has come to rest
+    Color beside; // the page beside the box
+    Color under; // and below it
+    bool done = false;
+    int layers_through_the_box = 0; // layers of the plan cut to the box's scrollport
+    // Bands of the page around the box painted, and kept as they were, from
+    // the wheel to rest.
+    std::uint64_t page_bands_painted = 0;
+    std::uint64_t page_bands_kept = 0;
+};
+
+Scrolled wheel_a_box_while_its_page_is_busy(bool frame_as_layers, char const* page_named = "list")
+{
+    Pages pages;
+    Loop loop;
+    ui::Browser browser(pages, ui::Theme {}, 800, 600);
+    browser.set_layered(frame_as_layers);
+    browser.set_page_threads(loop.waker());
+    browser.set_pages_in_engines(true);
+    browser.open(url_of(std::string("https://list.test/") + page_named));
+    Scrolled scrolled;
+    if (!loop.until(browser, [&] { return browser.page_title() == "ready"; }))
+        return scrolled;
+    Rect const page = browser.chrome_layout().content;
+    auto const shown = [&](int x, int y) {
+        if (browser.needs_paint())
+            static_cast<void>(browser.frame());
+        return browser.frame().pixel(page.x + x, page.y + y);
+    };
+    // The page spins from four tenths of a second after it said ready: the
+    // wheel turns half a second after, in the middle of the box.
+    steady::time_point const ready = steady::now();
+    loop.until(browser, [&] { return ms_since(ready) >= 500; }, 2000);
+    scrolled.before = shown(100, 100);
+    ui::Profile const at_the_wheel = browser.profile();
+    browser.wheel(page.x + 100, page.y + 100, -3);
+    steady::time_point const wheeled = steady::now();
+    while (ms_since(wheeled) < 10000) {
+        if (browser.load_ready())
+            browser.tick();
+        browser.run_scripts();
+        if (scrolled.moved_after_ms < 0 && !(shown(100, 100) == scrolled.before))
+            scrolled.moved_after_ms = ms_since(wheeled);
+        if (scrolled.done_after_ms < 0 && browser.page_title() == "done") {
+            scrolled.done_after_ms = ms_since(wheeled);
+            scrolled.done = true;
+        }
+        // To rest: a while after the page is done.
+        if (scrolled.done && ms_since(wheeled) > scrolled.done_after_ms + 400)
+            break;
+        std::unique_lock<std::mutex> lock(loop.mutex);
+        loop.woken.wait_for(lock, std::chrono::milliseconds(2), [&loop] { return loop.wake; });
+        loop.wake = false;
+    }
+    scrolled.after = shown(100, 100);
+    scrolled.beside = shown(500, 100);
+    scrolled.under = shown(100, 220);
+    if (frame_as_layers) {
+        Rect const port { page.x, page.y, 300, 200 };
+        for (gpu::Layer const& layer : browser.frame_plan().layers)
+            scrolled.layers_through_the_box += layer.picture && layer.clip == port;
+    }
+    scrolled.page_bands_painted = browser.profile().view_band_paints - at_the_wheel.view_band_paints;
+    scrolled.page_bands_kept = browser.profile().view_band_reuses - at_the_wheel.view_band_reuses;
+    return scrolled;
+}
+
+// A box that scrolls goes on scrolling while its page is busy: in a window
+// that draws layers what is inside the box is layers of its own, and a wheel
+// over it moves them at once, the page hearing of it when its thread is
+// free. The control is the same page in a window that draws one picture:
+// there the wheel shows nothing until the page has done spinning. Both come
+// to rest on the same picture, with nothing of the page around the box
+// disturbed.
+void test_a_box_scrolls_on_while_its_page_is_busy()
+{
+    Scrolled const apart = wheel_a_box_while_its_page_is_busy(true);
+    Scrolled const painted = wheel_a_box_while_its_page_is_busy(false);
+    std::cout << "a wheel over a box that scrolls while its page is busy: moved after " << apart.moved_after_ms << " ms as layers (the page done after "
+              << apart.done_after_ms << " ms), after " << painted.moved_after_ms << " ms painted by its page (done after " << painted.done_after_ms
+              << " ms); " << apart.layers_through_the_box << " layers through the box\n";
+    CHECK(apart.done);
+    CHECK(painted.done);
+    CHECK(apart.layers_through_the_box >= 2);
+    // The wheel turned with some four tenths of a second of spinning left.
+    CHECK(apart.done_after_ms >= 250);
+    CHECK(apart.moved_after_ms >= 0);
+    CHECK(apart.moved_after_ms < 100);
+    CHECK(painted.moved_after_ms >= painted.done_after_ms - 50);
+    // The same picture in the end, and another than before the wheel.
+    CHECK(!(apart.after == apart.before));
+    CHECK((apart.after == painted.after));
+    CHECK((apart.before == painted.before));
+    CHECK((apart.beside == Color::rgb(0, 0, 160)));
+    CHECK((apart.under == Color::rgb(0, 90, 0)));
+    CHECK((painted.beside == Color::rgb(0, 0, 160)));
+    // The page's own bands, the box in them, are not painted again for the
+    // wheel: nothing in them moved.
+    CHECK(apart.page_bands_painted == 0);
+    CHECK(apart.page_bands_kept >= 1);
+
+    // And a box whose rows are lines of its own, which move with them.
+    Scrolled const lines = wheel_a_box_while_its_page_is_busy(true, "lines");
+    Scrolled const lines_painted = wheel_a_box_while_its_page_is_busy(false, "lines");
+    std::cout << "the same over a box of lines: moved after " << lines.moved_after_ms << " ms as layers, " << lines.layers_through_the_box
+              << " layers through the box; bands of the page painted again " << lines.page_bands_painted << ", kept " << lines.page_bands_kept
+              << " (a box of blocks: " << apart.page_bands_painted << ", " << apart.page_bands_kept << ")\n";
+    CHECK(lines.done);
+    CHECK(lines_painted.done);
+    CHECK(lines.layers_through_the_box >= 2);
+    CHECK(lines.moved_after_ms >= 0);
+    CHECK(lines.moved_after_ms < 100);
+    CHECK(!(lines.after == lines.before));
+    CHECK((lines.after == lines_painted.after));
+    CHECK((lines.before == lines_painted.before));
+    CHECK(lines.page_bands_painted == 0);
+    CHECK(lines.page_bands_kept >= 1);
+}
+
 } // namespace
 
 // The frame a window that draws layers shows is the frame one that draws a
@@ -659,6 +810,7 @@ int main()
     test_what_the_reader_does_reaches_the_page();
     test_a_video_plays_on_while_its_page_is_busy();
     test_an_animated_box_moves_on_while_its_page_is_busy();
+    test_a_box_scrolls_on_while_its_page_is_busy();
     test_layers_show_what_the_frame_shows();
     return sashfold::test::report("page_threads");
 }

@@ -989,6 +989,45 @@ struct Browser::Impl {
         std::optional<Rect> clip;
     };
 
+    // A box of the page that scrolls, with what is inside it shown apart so
+    // that the window can move it under a wheel before the page has heard:
+    // its scrollport and what else clips its contents (page px), where the
+    // contents' left edge lies, how far it is scrolled and can be, and the
+    // contents in bands, each by the row of them it starts at. `key` is the
+    // page's name for the box, which the window only compares.
+    struct ShownScroller {
+        void const* key = nullptr;
+        Rect port;
+        std::optional<Rect> clip;
+        int content_x = 0;
+        int offset_y = 0;
+        int max_y = 0;
+        // Sideways, which the window does not do itself: how far the page
+        // has it, and how far it goes.
+        int offset_x = 0;
+        int max_x = 0;
+        std::vector<std::pair<int, std::shared_ptr<Bitmap const>>> bands;
+        // Its bar, drawn over the contents: the track (empty: it shows
+        // none), and the thumb as a picture, where it stands now, with the
+        // box not scrolled at all, and with it scrolled all the way.
+        Rect track;
+        std::shared_ptr<Bitmap const> thumb;
+        Rect thumb_now;
+        int thumb_first_y = 0;
+        int thumb_last_y = 0;
+        // And the bar across its foot, where the page has it.
+        Rect track_across;
+        std::shared_ptr<Bitmap const> thumb_across;
+        Rect thumb_across_at;
+        // Where the thumb is with the box scrolled to `at`.
+        int thumb_y(int at) const
+        {
+            if (at == offset_y || max_y <= 0)
+                return thumb_now.y;
+            return thumb_first_y + static_cast<int>(std::lround(static_cast<double>(thumb_last_y - thumb_first_y) * at / max_y));
+        }
+    };
+
     // What the window scrolls on its own while the page's thread is busy
     // (async scrolling, as every engine does it): the page painted taller
     // than its part of the window, without its fixed boxes, and those boxes
@@ -1019,6 +1058,10 @@ struct Browser::Impl {
         // painted at.
         std::vector<ShownPlane> planes;
         double frame_ms = 0;
+        // The boxes that scroll whose contents are left out of the bands
+        // too, shown over them (and under the planes) where each is
+        // scrolled to.
+        std::vector<ShownScroller> scrollers;
         // Painted so: the bands, the planes, `over`, `fixed` and `thumb`
         // together are all of the page's picture.
         bool in_parts = false;
@@ -1213,6 +1256,79 @@ struct Browser::Impl {
     std::vector<ShownPlane> painted_planes; // as the last painting had them, for its ScrollPicture
     // The window: the time it last showed the planes of the page in front at.
     std::optional<double> planes_shown_at;
+    // The page's boxes that scroll with their contents shown apart
+    // (refresh_scrollers), by element: whether each can be, asked again when
+    // `probe_key` moves, and its contents' bands as painted.
+    struct KeptScroller {
+        dom::Element const* element = nullptr;
+        bool apart = false;
+        // What the answer was asked for: the box's shape, the page's state,
+        // and what the page painted around the box (its bands there, as
+        // paint_banded last signed them: `around_now`), with when.
+        std::uint64_t probe_shape = 0;
+        std::uint64_t probe_state = 0;
+        std::uint64_t around_now = 0;
+        std::uint64_t around_probed = 0;
+        double probed_at_ms = -1e18;
+        std::optional<Rect> clip; // what its contents are painted through besides its scrollport, page px
+        std::map<int, TallBand> bands; // by the band of its contents
+        int width = 0; // the width the bands were painted at
+        std::shared_ptr<Bitmap const> thumb; // its bar's thumb, at the size it has
+        std::shared_ptr<Bitmap const> thumb_across; // and that of the bar across its foot
+    };
+    // A scrolling box's bar, for the window to draw: what ShownScroller
+    // holds of it, from where the painter would draw it.
+    static void say_bar(ShownScroller& shown, KeptScroller& kept, layout::Fragment const& box)
+    {
+        auto const across = static_cast<float>(shown.offset_x);
+        layout::ScrollOffset const now { across, static_cast<float>(shown.offset_y) };
+        // The bar across the foot, which stands where the page has it.
+        if (std::optional<paint::ScrollbarGeometry> const foot = paint::horizontal_scrollbar(box, now); foot && !foot->thumb.is_empty()) {
+            if (!kept.thumb_across || kept.thumb_across->width() != foot->thumb.width || kept.thumb_across->height() != foot->thumb.height)
+                kept.thumb_across = paint::bar_thumb_picture(foot->thumb.width, foot->thumb.height);
+            shown.track_across = foot->track;
+            shown.thumb_across = kept.thumb_across;
+            shown.thumb_across_at = foot->thumb;
+        }
+        std::optional<paint::ScrollbarGeometry> const bar = paint::vertical_scrollbar(box, now);
+        std::optional<paint::ScrollbarGeometry> const first = paint::vertical_scrollbar(box, layout::ScrollOffset { across, 0 });
+        std::optional<paint::ScrollbarGeometry> const last = paint::vertical_scrollbar(box, layout::ScrollOffset { across, static_cast<float>(shown.max_y) });
+        if (!bar || !first || !last || bar->thumb.is_empty())
+            return;
+        if (!kept.thumb || kept.thumb->width() != bar->thumb.width || kept.thumb->height() != bar->thumb.height)
+            kept.thumb = paint::bar_thumb_picture(bar->thumb.width, bar->thumb.height);
+        shown.track = bar->track;
+        shown.thumb = kept.thumb;
+        shown.thumb_now = bar->thumb;
+        shown.thumb_first_y = first->thumb.y;
+        shown.thumb_last_y = last->thumb.y;
+    }
+    // And drawn into a picture of the page, the page's corner at (x, y) of
+    // it, with the box scrolled to `at`: down the side as the painter draws
+    // the two, then across the foot.
+    static void draw_bar(Bitmap& onto, ShownScroller const& shown, int x, int y, int at)
+    {
+        if (!shown.track.is_empty() && shown.thumb) {
+            onto.fill_rect(Rect { shown.track.x + x, shown.track.y + y, shown.track.width, shown.track.height }, paint::bar_track_color());
+            onto.draw(*shown.thumb, shown.thumb_now.x + x, shown.thumb_y(at) + y);
+        }
+        if (!shown.track_across.is_empty() && shown.thumb_across) {
+            onto.fill_rect(Rect { shown.track_across.x + x, shown.track_across.y + y, shown.track_across.width, shown.track_across.height },
+                paint::bar_track_color());
+            onto.draw(*shown.thumb_across, shown.thumb_across_at.x + x, shown.thumb_across_at.y + y);
+        }
+    }
+    std::vector<KeptScroller> kept_scrollers;
+    std::uint64_t scrollers_fold = 0; // which boxes' contents are apart, folded into tall_epoch
+    std::vector<ShownScroller> painted_scrollers; // as the last painting had them
+    // The window: the wheel steps it sent that it took for a box of the
+    // page in front, by number, with the box and how far each moves it.
+    struct InnerWheel {
+        std::uint64_t step = 0;
+        void const* key = nullptr;
+        int delta = 0;
+    };
+    std::deque<InnerWheel> inner_wheels_sent;
     // The fixed boxes painted apart (and the sticky ones with them), for
     // the epoch and the signature of what is painted apart they were
     // painted at.
@@ -2083,6 +2199,7 @@ struct Browser::Impl {
                 shown_scroll = engine->scroll_picture;
                 scroll_current = shown_scroll != nullptr;
                 wheels_sent.clear();
+                inner_wheels_sent.clear();
                 engine->pictures_taken = engine->pictures;
                 engine->whole_pictures_taken = engine->whole_pictures;
                 return;
@@ -2105,6 +2222,8 @@ struct Browser::Impl {
                 // The steps the page has taken are in its picture.
                 while (shown_scroll && !wheels_sent.empty() && wheels_sent.front().first <= shown_scroll->wheels_applied)
                     wheels_sent.pop_front();
+                while (shown_scroll && !inner_wheels_sent.empty() && inner_wheels_sent.front().step <= shown_scroll->wheels_applied)
+                    inner_wheels_sent.pop_front();
                 content_dirty = true;
             }
             return;
@@ -4130,7 +4249,17 @@ struct Browser::Impl {
             return false;
         at = want;
         settle_scrolls(tab);
-        dirty.mark();
+        // A box whose contents are shown apart has moved nothing that is
+        // painted but those contents, which are kept as they are and only
+        // placed elsewhere: the bands' own numbers tell what little of the
+        // page changed with it. Any other box's contents are in the page's
+        // bands, wherever they reach.
+        bool const contents_apart = std::any_of(kept_scrollers.begin(), kept_scrollers.end(),
+            [&](KeptScroller const& one) { return one.apart && one.element == box.element; });
+        if (contents_apart)
+            dirty.covered();
+        else
+            dirty.mark();
         if (tab.realm)
             tab.realm->scrolled(box.element);
         return true;
@@ -5345,8 +5474,63 @@ struct Browser::Impl {
     // A wheel step sent to the page in front, numbered, and shown at once
     // by moving the page's last picture (scrolled_to), not when the page's
     // thread gets to it.
-    std::uint64_t note_wheel(int delta)
+    // Where the wheel steps sent take a box of the page in front that the
+    // window scrolls itself: where the page had it, moved by the steps the
+    // page has not taken, each within how far the box goes — as the page
+    // will apply them.
+    int inner_scrolled_to(ShownScroller const& scroller) const
     {
+        int at = scroller.offset_y;
+        if (!shown_scroll)
+            return at;
+        for (InnerWheel const& wheel : inner_wheels_sent) {
+            if (wheel.key == scroller.key && wheel.step > shown_scroll->wheels_applied)
+                at = std::clamp(at + wheel.delta, 0, scroller.max_y);
+        }
+        return at;
+    }
+
+    // The box of the page in front that a wheel at this point of the page's
+    // part of the window moves, when the window scrolls it itself and it
+    // has room left that way: as the page chooses (the box under the point
+    // that can take the push; else the page).
+    // `pages_own`: the box under the point has no room left down the page
+    // but has across it, and the page will move it that way — a step that
+    // is neither this window's to show nor the page's own to scroll by.
+    ShownScroller const* inner_scroller_at(int px, int py, int delta, bool& pages_own) const
+    {
+        pages_own = false;
+        if (!shown_scroll || delta == 0)
+            return nullptr;
+        int const page_y = py + wheel_target().value_or(shown_scroll->scroll_y);
+        for (ShownScroller const& scroller : shown_scroll->scrollers) {
+            if (!scroller.clip.value_or(scroller.port).contains(px, page_y))
+                continue;
+            int const at = inner_scrolled_to(scroller);
+            if (std::clamp(at + delta, 0, scroller.max_y) != at)
+                return &scroller;
+            pages_own = (delta > 0 && scroller.offset_x < scroller.max_x) || (delta < 0 && scroller.offset_x > 0);
+            return nullptr;
+        }
+        return nullptr;
+    }
+
+    std::uint64_t note_wheel(int delta, int px = -1, int py = -1)
+    {
+        // Over a box the window scrolls itself, the step is the box's: its
+        // contents move at once, and the page is where it was.
+        bool pages_own = false;
+        ShownScroller const* const inner = px >= 0 ? inner_scroller_at(px, py, delta, pages_own) : nullptr;
+        if (pages_own)
+            delta = 0;
+        if (inner != nullptr) {
+            std::uint64_t const step = ++wheels_numbered;
+            if (inner_wheels_sent.size() >= 4096)
+                inner_wheels_sent.pop_front();
+            inner_wheels_sent.push_back({ step, inner->key, delta });
+            content_dirty = true;
+            return step;
+        }
         double const now = script_now();
         std::optional<double> const shown_at = smooth.running ? std::optional<double>(glide_at(now)) : std::nullopt;
         std::optional<int> const before = wheel_target();
@@ -16713,7 +16897,11 @@ struct Browser::Impl {
         dom::Element const* const root = tab.layout.root.element;
         std::function<void(layout::Fragment const&)> walk = [&](layout::Fragment const& box) {
             bool const listened = box.element && listening.contains(box.element);
-            bool const scrolls = box.element && box.element != root && box.element->parent() != root
+            // (A box whose contents the window moves itself is the window's
+            // to scroll: ScrollPicture::scrollers.)
+            bool const windows_own = box.element && std::any_of(kept_scrollers.begin(), kept_scrollers.end(),
+                [&](KeptScroller const& one) { return one.apart && one.element == box.element; });
+            bool const scrolls = box.element && box.element != root && box.element->parent() != root && !windows_own
                 && layout::is_scroll_container(box) && reader_can_scroll(box) && (box.scroll_range_y > 0 || box.scroll_range_x > 0);
             if (listened || scrolls) {
                 out.push_back(Rect { static_cast<int>(std::floor(box.x)), static_cast<int>(std::floor(box.y)),
@@ -17896,6 +18084,7 @@ struct Browser::Impl {
         std::uint64_t folded = dirty.generation * 0x9E3779B97F4A7C15ull ^ tab.paint_epoch * 0xBF58476D1CE4E5B9ull;
         folded ^= tab.backgrounds.size() * 0x94D049BB133111EBull;
         folded ^= planes_fold; // a box that comes to be shown apart, or no longer is, is in the bands or out of them
+        folded ^= scrollers_fold;
         for (auto const& [url, picture] : tab.backgrounds)
             folded ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(picture.get())) * 0x100000001B3ull;
         return folded;
@@ -18210,8 +18399,219 @@ struct Browser::Impl {
         return apart_now;
     }
 
+    // --- Boxes whose scrolling the window does ---------------------------
+    //
+    // What is inside a box that scrolls is not painted into the page's
+    // bands either. It is painted in bands of its own, as the page is, and
+    // handed to the window with the box's scrollport: a wheel over the box
+    // moves its contents in the window at once, and the page hears of it
+    // when its thread gets there. The box's own background, borders and
+    // bars stay in the page's bands.
+    struct ActiveScroller {
+        KeptScroller* kept = nullptr;
+        layout::Fragment const* box = nullptr;
+        Rect port;
+        int origin_x = 0; // where its contents begin on the page, scrolled as they are now
+        int origin_y = 0;
+        int offset_x = 0;
+        int offset_y = 0;
+        int max_x = 0;
+        int max_y = 0;
+        int rows = 0; // of its contents
+        int columns = 0;
+    };
+
+    // The boxes whose contents are shown apart at this painting: those that
+    // scroll down the page alone, whose contents move as one with them
+    // (paint::can_scroll_apart), and for which the page's bands with the
+    // contents laid over them are the picture the page paints — asked by
+    // painting the scrollport both ways (a level or two apart at the rims
+    // of letters is how the two round, and is let pass).
+    std::vector<ActiveScroller> refresh_scrollers(Tab const& tab, std::vector<ActivePlane> const& planes, double now_ms)
+    {
+        struct Candidate {
+            ActiveScroller found;
+            KeptScroller kept;
+        };
+        std::vector<Candidate> candidates;
+        if (planes_wanted() && tab.layout.root.style != nullptr && !tab.layout.vertical) {
+            dom::Element const* const root = tab.layout.root.element;
+            auto const holds = [](dom::Element const* outer, dom::Element const* inner) {
+                for (dom::Node const* node = inner; node != nullptr; node = dom::flat_parent(*node)) {
+                    if (node == outer)
+                        return true;
+                }
+                return false;
+            };
+            std::function<void(layout::Fragment const&)> walk = [&](layout::Fragment const& box) {
+                if (candidates.size() >= 8)
+                    return;
+                bool const scrolls = box.element != nullptr && box.element != root && box.element->parent() != root && layout::is_scroll_container(box)
+                    && reader_can_scroll(box) && (box.scroll_range_y > 0 || box.scroll_range_x > 0);
+                if (!scrolls) {
+                    for (layout::Fragment const& child : box.children)
+                        walk(child);
+                    return;
+                }
+                // What is inside a box that scrolls goes with it, another
+                // box that scrolls included: nothing in it is looked at.
+                layout::ScrollOffset const at = layout::scroll_of(box, &tab.scrolls);
+                Rect const port = paint::scrollport_of(box);
+                int const offset = static_cast<int>(std::lround(at.y));
+                int const most = static_cast<int>(std::lround(box.scroll_range_y));
+                int const across = static_cast<int>(std::lround(at.x));
+                int const most_across = std::max(0, static_cast<int>(std::lround(box.scroll_range_x)));
+                bool const down_alone = std::abs(at.y - static_cast<float>(offset)) < 0.01f && std::abs(at.x - static_cast<float>(across)) < 0.01f
+                    && most > 0 && !port.is_empty() && port.height + most <= 32768 && port.width + most_across <= 8192;
+                bool with_a_plane = false;
+                for (ActivePlane const& plane : planes)
+                    with_a_plane = with_a_plane || holds(box.element, plane.kept->element) || holds(plane.kept->element, box.element);
+                if (!down_alone || with_a_plane || !paint::can_scroll_apart(box)) {
+                    static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+                    if (traced)
+                        std::cerr << "scroller: " + trace_stamp() + "not a candidate: "
+                                + (!down_alone ? "it does not scroll down the page, by whole pixels, within what is kept of a box" : with_a_plane ? "a box an animation moves is with it" : "its contents do not move as one with it")
+                                + "\n";
+                    return;
+                }
+                ActiveScroller found;
+                found.box = &box;
+                found.port = port;
+                found.origin_x = port.x - across;
+                found.origin_y = port.y - offset;
+                found.offset_x = across;
+                found.offset_y = offset;
+                found.max_x = most_across;
+                found.max_y = most;
+                found.rows = port.height + most;
+                found.columns = port.width + most_across;
+                candidates.push_back({ found, {} });
+            };
+            walk(tab.layout.root);
+        }
+
+        // Whether each can be. The answer for a box that is apart stands
+        // while the page's bands around it do (what is inside it is not in
+        // them, and how far it is scrolled changes nothing of how the two
+        // ways compare); for one that is not, it is asked again when the
+        // page has changed, a second at the soonest.
+        std::uint64_t page_state = fold(fold(0x5C2011u, tab.paint_epoch), tab.paint_clock - tab.plane_stamps);
+        page_state = fold(fold(fold(page_state, tab.page_mutations - tab.page_style_mutations), dirty.generation),
+            static_cast<double>(tab.layout.page_height));
+        page_state = fold(page_state, planes_fold);
+        std::unordered_set<layout::Fragment const*> plane_boxes;
+        for (ActivePlane const& plane : planes)
+            plane_boxes.insert(plane.box);
+        for (Candidate& candidate : candidates) {
+            ActiveScroller const& found = candidate.found;
+            KeptScroller& kept = candidate.kept;
+            if (auto const was = std::find_if(kept_scrollers.begin(), kept_scrollers.end(),
+                    [&](KeptScroller const& one) { return one.element == found.box->element; });
+                was != kept_scrollers.end())
+                kept = std::move(*was);
+            kept.element = found.box->element;
+            Rect const port = found.port;
+            std::uint64_t const shape = fold(fold(fold(0x5A9Eu, Rect { port.x, 0, port.width, port.height }), kept.element),
+                static_cast<std::uint64_t>(found.rows) << 32 | static_cast<std::uint32_t>(found.columns));
+            bool const again = kept.probe_shape != shape
+                || (kept.apart ? kept.around_now != kept.around_probed : kept.probe_state != page_state && now_ms - kept.probed_at_ms >= 1000);
+            if (!again)
+                continue;
+            {
+                static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+                if (traced)
+                    std::cerr << "scroller: " + trace_stamp() + "asked, as "
+                            + (kept.probe_shape != shape ? "its shape is new" : kept.apart ? "the page around it was painted anew" : "the page has changed")
+                            + "\n";
+            }
+            kept.probe_shape = shape;
+            kept.probe_state = page_state;
+            kept.around_probed = kept.around_now;
+            kept.probed_at_ms = now_ms;
+            kept.apart = false;
+            kept.clip.reset();
+            if (static_cast<long long>(port.width) * port.height > 4LL * 1024 * 1024)
+                continue;
+            Stopwatch const probing(profile.scroll_paint_ms);
+            ++profile.plane_probes;
+            paint::ApartBoxes const as_ever { planes.empty() ? nullptr : &plane_boxes, nullptr, nullptr, nullptr, nullptr, nullptr };
+            Bitmap whole(port.width, port.height, theme.content_background);
+            paint::paint_page(whole, tab.layout, -static_cast<float>(port.x), -static_cast<float>(port.y), &tab.backgrounds, &tab.scrolls, nullptr,
+                &tab.shown_apart, paint::FixedBoxes::Without, &as_ever);
+            std::unordered_set<layout::Fragment const*> const alone { found.box };
+            std::vector<paint::ApartBoxes::Reached> reached;
+            paint::ApartBoxes const without { planes.empty() ? nullptr : &plane_boxes, &reached, nullptr, nullptr, nullptr, &alone };
+            Bitmap parts(port.width, port.height, theme.content_background);
+            paint::paint_page(parts, tab.layout, -static_cast<float>(port.x), -static_cast<float>(port.y), &tab.backgrounds, &tab.scrolls, nullptr,
+                &tab.shown_apart, paint::FixedBoxes::Without, &without);
+            auto const came = std::find_if(reached.begin(), reached.end(), [&](paint::ApartBoxes::Reached const& one) { return one.box == found.box; });
+            std::shared_ptr<Bitmap> const contents = paint::paint_scroller_contents(tab.layout, *found.box, port, &tab.backgrounds, &tab.scrolls);
+            static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+            if (came == reached.end() || came->rounded || !contents) {
+                if (traced)
+                    std::cerr << "scroller: " + trace_stamp() + "not apart: "
+                            + (came == reached.end() ? "the painter did not come to its contents" : came->rounded ? "a rounded clip holds it" : "its contents could not be painted")
+                            + "\n";
+                continue;
+            }
+            parts.set_clip(came->clip);
+            parts.draw(*contents, 0, 0);
+            {
+                ShownScroller bar;
+                bar.offset_y = found.offset_y;
+                bar.max_y = found.max_y;
+                bar.offset_x = found.offset_x;
+                bar.max_x = found.max_x;
+                say_bar(bar, kept, *found.box);
+                draw_bar(parts, bar, -port.x, -port.y, found.offset_y);
+            }
+            parts.set_clip(std::nullopt);
+            int furthest = 0;
+            std::vector<std::uint8_t> const& a = whole.pixels();
+            std::vector<std::uint8_t> const& b = parts.pixels();
+            for (std::size_t i = 0; i < a.size() && furthest <= 2; ++i)
+                furthest = std::max(furthest, std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])));
+            if (traced) {
+                std::string where;
+                for (std::size_t i = 0; i < a.size() && furthest > 2; ++i) {
+                    if (std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])) > 2) {
+                        std::size_t const pixel = i / 4;
+                        where = ", first at " + std::to_string(pixel % static_cast<std::size_t>(port.width)) + ","
+                            + std::to_string(pixel / static_cast<std::size_t>(port.width)) + " (" + std::to_string(a[i]) + " painted, " + std::to_string(b[i])
+                            + " laid over)";
+                        break;
+                    }
+                }
+                std::cerr << "scroller: " + trace_stamp() + (furthest > 2 ? "not apart: its contents laid over the page are not the page painted" : "apart") + ", "
+                        + std::to_string(port.width) + "x" + std::to_string(port.height) + " at " + std::to_string(port.x) + "," + std::to_string(port.y) + where + "\n";
+            }
+            if (furthest > 2)
+                continue;
+            kept.apart = true;
+            if (came->clip)
+                kept.clip = Rect { came->clip->x + port.x, came->clip->y + port.y, came->clip->width, came->clip->height };
+        }
+
+        std::vector<KeptScroller> next;
+        next.reserve(candidates.size());
+        for (Candidate& candidate : candidates)
+            next.push_back(std::move(candidate.kept));
+        kept_scrollers = std::move(next);
+        std::vector<ActiveScroller> apart_now;
+        std::uint64_t folded = 0;
+        for (std::size_t i = 0; i < candidates.size(); ++i) {
+            if (!kept_scrollers[i].apart)
+                continue;
+            candidates[i].found.kept = &kept_scrollers[i];
+            apart_now.push_back(candidates[i].found);
+            folded = fold(folded + 1, kept_scrollers[i].element);
+        }
+        scrollers_fold = folded;
+        return apart_now;
+    }
+
     void paint_banded(Tab const& tab, Bitmap& content, int band_width, int view_height, int reach, double now_ms,
-        std::vector<ActivePlane> const& planes)
+        std::vector<ActivePlane> const& planes, std::vector<ActiveScroller> const& scrollers)
     {
         auto const band_of = [](int row) { return row >= 0 ? row / tall_band_rows : -((-row + tall_band_rows - 1) / tall_band_rows); };
         std::uint64_t const epoch = tall_epoch(tab);
@@ -18242,12 +18642,32 @@ struct Browser::Impl {
             apart_boxes.insert(one.box);
             plane_seeds.emplace(one.box, kept.seed);
         }
-        paint::ApartBoxes const planes_apart { &apart_boxes, nullptr, nullptr, nullptr, nullptr };
-        paint::ApartBoxes const* const left_out = planes.empty() ? nullptr : &planes_apart;
+        // And the boxes whose contents are shown apart: the contents in
+        // bands of their own, counted from where they begin, and the box's
+        // own number in the page's bands marked with how far it is
+        // scrolled (its bars are painted there).
+        std::unordered_set<layout::Fragment const*> apart_scrollers;
+        std::unordered_map<layout::Fragment const*, paint::ScrollerBands> scroller_asks;
+        for (ActiveScroller const& one : scrollers) {
+            auto const stamped = tab.paint_stamps.find(one.kept->element);
+            paint::ScrollerBands asked;
+            asked.seed = fold(fold(0x5EEDu, stamped == tab.paint_stamps.end() ? 0 : stamped->second), one.box->style);
+            // (Nothing the page's bands hold of the box moves with its
+            // scrolling: its bars are the window's to draw.)
+            asked.mark = 0;
+            asked.origin_x = static_cast<float>(one.origin_x);
+            asked.origin_y = static_cast<float>(one.origin_y);
+            asked.first_band = 0;
+            asked.band_count = (one.rows + tall_band_rows - 1) / tall_band_rows;
+            apart_scrollers.insert(one.box);
+            scroller_asks.emplace(one.box, asked);
+        }
+        paint::ApartBoxes const planes_apart { &apart_boxes, nullptr, nullptr, nullptr, nullptr, &apart_scrollers };
+        paint::ApartBoxes const* const left_out = planes.empty() && scrollers.empty() ? nullptr : &planes_apart;
         paint::BandSignatures const signed_now = [&] {
             Stopwatch const signing(profile.band_sign_ms);
             return paint::band_signatures(tab.layout, tall_band_rows, first, last - first + 1, tab.paint_stamps, sticky_apart, caret_shown(),
-                static_cast<float>(tab.scroll_y), planes.empty() ? nullptr : &plane_seeds);
+                static_cast<float>(tab.scroll_y), planes.empty() ? nullptr : &plane_seeds, scrollers.empty() ? nullptr : &scroller_asks);
         }();
         tall_apart_signature = signed_now.apart;
         auto const signature_of = [&](int index) { return signed_now.bands[static_cast<std::size_t>(index - first)]; };
@@ -18386,6 +18806,89 @@ struct Browser::Impl {
                 ++runs;
             }
         }
+        // The boxes that scroll with their contents apart: the contents'
+        // bands near the scrollport, each painted when what it shows
+        // changed — scrolling the box changes none — then laid into the
+        // page's own picture where the box is scrolled to, and said for
+        // the window.
+        painted_scrollers.clear();
+        for (ActiveScroller const& one : scrollers) {
+            KeptScroller& kept = *one.kept;
+            auto const signs = signed_now.scrollers.find(one.box);
+            if (signs == signed_now.scrollers.end())
+                continue;
+            if (kept.width != one.columns) {
+                kept.bands.clear();
+                kept.width = one.columns;
+            }
+            // What the page painted around the box, for whether it can
+            // still be shown apart (refresh_scrollers): the page's bands the
+            // scrollport lies in, when all of them were signed.
+            {
+                int const band_first = band_of(one.port.y);
+                int const band_last = band_of(one.port.bottom() - 1);
+                if (band_first >= first && band_last <= last) {
+                    std::uint64_t around = 0xA20DDu;
+                    for (int index = band_first; index <= band_last; ++index)
+                        around = fold(around, signature_of(index));
+                    kept.around_now = around;
+                }
+            }
+            int const total = static_cast<int>(signs->second.size());
+            // What the window may come to show while the page is busy: the
+            // contents some way to either side of what is in sight. What is
+            // in sight is painted now; the rest nearest first, so many at a
+            // painting, and what is left at the paintings after.
+            int const ahead = std::clamp(4 * one.port.height, 1024, 4096);
+            int const near_first = std::max(0, one.offset_y - ahead) / tall_band_rows;
+            int const near_last = std::min(total - 1, (one.offset_y + one.port.height + ahead - 1) / tall_band_rows);
+            int const seen_first = one.offset_y / tall_band_rows;
+            int const seen_last = std::min(total - 1, (one.offset_y + one.port.height - 1) / tall_band_rows);
+            // A band that no longer shows the contents is let go wherever it
+            // is; those far from the scrollport when there are many.
+            std::erase_if(kept.bands, [&](auto const& entry) {
+                return entry.first >= total || entry.second.epoch != epoch
+                    || entry.second.signature != signs->second[static_cast<std::size_t>(entry.first)] || entry.first < near_first - 16
+                    || entry.first > near_last + 16;
+            });
+            std::vector<int> wanted;
+            for (int index = near_first; index <= near_last; ++index) {
+                if (!kept.bands.contains(index))
+                    wanted.push_back(index);
+            }
+            auto const away = [&](int index) { return index < seen_first ? seen_first - index : index > seen_last ? index - seen_last : 0; };
+            std::stable_sort(wanted.begin(), wanted.end(), [&](int a, int b) { return away(a) < away(b); });
+            int beyond_sight = 0;
+            for (int const index : wanted) {
+                if (away(index) > 0 && ++beyond_sight > 12)
+                    break;
+                Rect const area { one.origin_x, one.origin_y + index * tall_band_rows, one.columns, tall_band_rows };
+                if (std::shared_ptr<Bitmap> picture = paint::paint_scroller_contents(tab.layout, *one.box, area, &tab.backgrounds, &tab.scrolls)) {
+                    kept.bands[index] = TallBand { std::move(picture), epoch, signs->second[static_cast<std::size_t>(index)], now_ms };
+                    ++profile.plane_paints;
+                }
+            }
+            Rect const through = kept.clip.value_or(one.port);
+            std::optional<Rect> const held = content.clip();
+            content.set_clip(Rect { through.x, through.y - tab.scroll_y, through.width, through.height });
+            ShownScroller shown;
+            shown.key = kept.element;
+            shown.port = one.port;
+            shown.clip = kept.clip;
+            shown.content_x = one.origin_x;
+            shown.offset_y = one.offset_y;
+            shown.max_y = one.max_y;
+            shown.offset_x = one.offset_x;
+            shown.max_x = one.max_x;
+            for (auto const& [index, band] : kept.bands) {
+                content.draw(*band.bitmap, one.origin_x, one.origin_y + index * tall_band_rows - tab.scroll_y);
+                shown.bands.emplace_back(index * tall_band_rows, band.bitmap);
+            }
+            say_bar(shown, kept, *one.box);
+            draw_bar(content, shown, 0, -tab.scroll_y, one.offset_y);
+            content.set_clip(held);
+            painted_scrollers.push_back(std::move(shown));
+        }
         // The boxes shown apart: each one's picture, painted when what it
         // shows changed — its motion changes nothing of it — then drawn
         // into the page's own picture where the page's frame has it, and
@@ -18463,6 +18966,69 @@ struct Browser::Impl {
                 int const y = c.content.y + top - at;
                 if (y < c.content.bottom() && y + band->height() > c.content.y)
                     add(band, c.content.x, y, false);
+            }
+            // What is inside the boxes that scroll, each where the box is
+            // scrolled to — or where the wheel has taken it, while the
+            // page has not heard — through the box's scrollport.
+            for (ShownScroller const& scroller : shown_scroll->scrollers) {
+                int const inner = inner_scrolled_to(scroller);
+                Rect const through = scroller.clip.value_or(scroller.port);
+                int const x0 = std::max(c.content.x + through.x, c.content.x);
+                int const y0 = std::max(c.content.y + through.y - at, c.content.y);
+                Rect const clip { x0, y0, std::min(c.content.x + through.right(), c.content.right()) - x0,
+                    std::min(c.content.y + through.bottom() - at, c.content.bottom()) - y0 };
+                if (clip.is_empty())
+                    continue;
+                for (auto const& [top, band] : scroller.bands) {
+                    int const y = c.content.y + scroller.port.y - inner + top - at;
+                    if (y >= clip.bottom() || y + band->height() <= clip.y)
+                        continue;
+                    gpu::Layer layer;
+                    layer.picture = band;
+                    layer.x = c.content.x + scroller.content_x;
+                    layer.y = y;
+                    layer.clip = clip;
+                    layer.blend = true;
+                    plan.layers.push_back(std::move(layer));
+                }
+                // Its bar over them: the track, and the thumb where the box
+                // is scrolled to.
+                if (!scroller.track.is_empty() && scroller.thumb) {
+                    Rect const track { c.content.x + scroller.track.x, c.content.y + scroller.track.y - at, scroller.track.width, scroller.track.height };
+                    int const tx0 = std::max(track.x, clip.x);
+                    int const ty0 = std::max(track.y, clip.y);
+                    gpu::Layer laid;
+                    laid.clip = Rect { tx0, ty0, std::min(track.right(), clip.right()) - tx0, std::min(track.bottom(), clip.bottom()) - ty0 };
+                    laid.color = paint::bar_track_color();
+                    if (!laid.clip.is_empty())
+                        plan.layers.push_back(laid);
+                    gpu::Layer thumb;
+                    thumb.picture = scroller.thumb;
+                    thumb.x = c.content.x + scroller.thumb_now.x;
+                    thumb.y = c.content.y + scroller.thumb_y(inner) - at;
+                    thumb.clip = clip;
+                    thumb.blend = true;
+                    plan.layers.push_back(std::move(thumb));
+                }
+                // And the bar across its foot, where the page has it.
+                if (!scroller.track_across.is_empty() && scroller.thumb_across) {
+                    Rect const track { c.content.x + scroller.track_across.x, c.content.y + scroller.track_across.y - at,
+                        scroller.track_across.width, scroller.track_across.height };
+                    int const tx0 = std::max(track.x, clip.x);
+                    int const ty0 = std::max(track.y, clip.y);
+                    gpu::Layer laid;
+                    laid.clip = Rect { tx0, ty0, std::min(track.right(), clip.right()) - tx0, std::min(track.bottom(), clip.bottom()) - ty0 };
+                    laid.color = paint::bar_track_color();
+                    if (!laid.clip.is_empty())
+                        plan.layers.push_back(laid);
+                    gpu::Layer thumb;
+                    thumb.picture = scroller.thumb_across;
+                    thumb.x = c.content.x + scroller.thumb_across_at.x;
+                    thumb.y = c.content.y + scroller.thumb_across_at.y - at;
+                    thumb.clip = clip;
+                    thumb.blend = true;
+                    plan.layers.push_back(std::move(thumb));
+                }
             }
             // The boxes an animation moves, over the bands in the order they
             // paint, each where its motion has it now.
@@ -18628,17 +19194,21 @@ struct Browser::Impl {
                 // window draws layers and has no video's place to keep open
                 // (a page with one is shown as one picture).
                 std::vector<ActivePlane> planes;
+                std::vector<ActiveScroller> scrollers;
                 bool const with_videos = !tab->videos_seen.empty() || !tab->video_pipelines.empty() || !tab->shown_apart.empty();
                 if (in_layers && !with_videos) {
                     planes = refresh_planes(*tab);
                     css::DocumentAnimations const* const animations = css::DocumentAnimations::find(*tab->document);
                     planes_frame_ms = animations && animations->now && animations->clock_origin ? *animations->clock_origin + *animations->now : now_ms;
-                } else if (!kept_planes.empty() || planes_fold != 0) {
+                    scrollers = refresh_scrollers(*tab, planes, now_ms);
+                } else if (!kept_planes.empty() || planes_fold != 0 || !kept_scrollers.empty() || scrollers_fold != 0) {
                     kept_planes.clear();
                     planes_fold = 0;
+                    kept_scrollers.clear();
+                    scrollers_fold = 0;
                     const_cast<Tab&>(*tab).plane_elements.clear();
                 }
-                paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms, planes);
+                paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms, planes, scrollers);
             } else {
                 paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y),
                     &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart);
@@ -18871,6 +19441,7 @@ struct Browser::Impl {
                 scrolled->in_parts = in_layers;
                 scrolled->planes = painted_planes;
                 scrolled->frame_ms = planes_frame_ms;
+                scrolled->scrollers = painted_scrollers;
                 if (over) {
                     // Cut to what was painted: a caret in a field is a few
                     // pixels of the view, and they are all that is kept.
@@ -19645,7 +20216,7 @@ void Browser::wheel(int x, int y, int notches)
     if (m_impl->pages_in_engines) {
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
-            std::uint64_t const step = m_impl->note_wheel(m_impl->may_scroll_ahead(px, py) ? -notches * m_impl->theme.scroll_step : 0);
+            std::uint64_t const step = m_impl->note_wheel(m_impl->may_scroll_ahead(px, py) ? -notches * m_impl->theme.scroll_step : 0, px, py);
             m_impl->ask_front([px, py, notches, step](Browser& page) {
                 page.wheel(px, py, notches);
                 page.m_impl->wheels_applied = step;
@@ -19667,7 +20238,7 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy)
     if (m_impl->pages_in_engines) {
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
-            std::uint64_t const step = m_impl->note_wheel(m_impl->may_scroll_ahead(px, py) ? dy : 0);
+            std::uint64_t const step = m_impl->note_wheel(m_impl->may_scroll_ahead(px, py) ? dy : 0, px, py);
             m_impl->ask_front([px, py, dx, dy, step](Browser& page) {
                 page.scroll_pixels(px, py, dx, dy);
                 page.m_impl->wheels_applied = step;

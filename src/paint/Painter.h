@@ -83,7 +83,32 @@ struct ApartBoxes {
     // that paints after the box paints where it looked.
     layout::Fragment const* watched = nullptr;
     std::optional<Bitmap>* under = nullptr;
+    // Boxes that scroll whose contents the host shows apart, so that the
+    // window can move them itself: all that is inside such a box is left
+    // out, and its bars with it (the host draws them over the contents,
+    // where it has scrolled them to: bar_track_color, bar_thumb_picture);
+    // its own background and borders are painted as ever.
+    std::unordered_set<layout::Fragment const*> const* scrollers = nullptr;
 };
+
+// A scroll bar as the painter draws one, for a host that draws it itself: the
+// color laid over its track, and its thumb as a picture of that size.
+Color bar_track_color();
+std::shared_ptr<Bitmap> bar_thumb_picture(int width, int height);
+
+// The scrollport of a box that scrolls, on the page: its padding box.
+Rect scrollport_of(layout::Fragment const& box);
+// Whether what is inside a box that scrolls can be shown apart at all: it
+// moves as one with the box's scrolling — nothing in it is placed against a
+// box outside it, stays put on the screen, or sticks.
+bool can_scroll_apart(layout::Fragment const& box);
+// What is inside a box that scrolls, painted alone on transparency: the part
+// of it in `area`, in page coordinates, where the box's scrolling has it
+// now. The box is taken for a group of its own, as a compositor takes one,
+// and its own clip is not applied. Null for an area that is empty or too
+// large to hold.
+std::shared_ptr<Bitmap> paint_scroller_contents(layout::LayoutResult const& page, layout::Fragment const& box, Rect area,
+    layout::BackgroundImages const* backgrounds = nullptr, layout::ScrollOffsets const* scrolls = nullptr);
 
 void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x = 0,
     float offset_y = 0, layout::BackgroundImages const* backgrounds = nullptr,
@@ -137,15 +162,33 @@ std::vector<layout::Fragment const*> sticky_apart_boxes(layout::LayoutResult con
 // bands' numbers, and each gets a number of its own for what it paints —
 // measured from the box's own corner, and blind to its transform and
 // opacity, so that an animation moving it changes no number at all.
+//
+// `scrollers` are the boxes whose contents are shown apart
+// (ApartBoxes::scrollers): what is inside one goes into bands of its own,
+// of the same number of rows, counted from `origin_y` — where its contents
+// begin on the page as its scrolling has them now — so that scrolling the
+// box changes none of them. `seed` starts each of its bands; `mark` goes
+// into the box's own number among the page's bands (the host gives its
+// scroll offset there, since the box's bars are painted with the page).
+struct ScrollerBands {
+    std::uint64_t seed = 0;
+    std::uint64_t mark = 0;
+    float origin_x = 0;
+    float origin_y = 0;
+    int first_band = 0;
+    int band_count = 0;
+};
 struct BandSignatures {
     std::vector<std::uint64_t> bands;
     std::uint64_t apart = 0;
     std::unordered_map<layout::Fragment const*, std::uint64_t> planes;
+    std::unordered_map<layout::Fragment const*, std::vector<std::uint64_t>> scrollers;
 };
 BandSignatures band_signatures(layout::LayoutResult const& page, int band_rows, int first_band, int band_count,
     std::unordered_map<dom::Element const*, std::uint64_t> const& stamps,
     std::unordered_set<layout::Fragment const*> const& sticky_apart, bool carets_shown, float scroll_y = 0,
-    std::unordered_map<layout::Fragment const*, std::uint64_t> const* planes = nullptr);
+    std::unordered_map<layout::Fragment const*, std::uint64_t> const* planes = nullptr,
+    std::unordered_map<layout::Fragment const*, ScrollerBands> const* scrollers = nullptr);
 
 // The room a scrollbar takes inside a scrollport, in CSS px — one number
 // for both axes, as a desktop engine's default is.
