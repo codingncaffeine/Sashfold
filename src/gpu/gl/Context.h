@@ -377,6 +377,16 @@ struct Picture {
     bool as_is = false;
 };
 
+// The part of a picture a WebGL 2 call names by a size: so wide and so
+// high, and for a 3D level `depth` such images one under another, from
+// where the pixel store's skips say in the picture as UNPACK_FLIP_Y_WEBGL
+// leaves it.
+struct PictureCut {
+    int width = 0;
+    int height = 0;
+    int depth = 1;
+};
+
 // The extensions a context can have; each is off until getExtension.
 enum class Extension : std::uint8_t {
     AngleInstancedArrays,
@@ -575,15 +585,19 @@ public:
     Param get_tex_parameter(GLenum target, GLenum name);
     void tex_image_2d(GLenum target, int level, GLenum internal_format, int width, int height, int border, GLenum format, GLenum type,
         Bytes data);
-    void tex_image_2d(GLenum target, int level, GLenum internal_format, GLenum format, GLenum type, Picture const& picture);
+    void tex_image_2d(GLenum target, int level, GLenum internal_format, GLenum format, GLenum type, Picture const& picture,
+        PictureCut const* cut = nullptr);
     void tex_sub_image_2d(GLenum target, int level, int x, int y, int width, int height, GLenum format, GLenum type, Bytes data);
-    void tex_sub_image_2d(GLenum target, int level, int x, int y, GLenum format, GLenum type, Picture const& picture);
+    void tex_sub_image_2d(GLenum target, int level, int x, int y, GLenum format, GLenum type, Picture const& picture,
+        PictureCut const* cut = nullptr);
     void tex_image_3d(GLenum target, int level, GLenum internal_format, int width, int height, int depth, int border, GLenum format, GLenum type,
         Bytes data);
-    void tex_image_3d(GLenum target, int level, GLenum internal_format, int depth, GLenum format, GLenum type, Picture const& picture);
+    void tex_image_3d(GLenum target, int level, GLenum internal_format, GLenum format, GLenum type, Picture const& picture,
+        PictureCut const& cut);
     void tex_sub_image_3d(GLenum target, int level, int x, int y, int z, int width, int height, int depth, GLenum format, GLenum type,
         Bytes data);
-    void tex_sub_image_3d(GLenum target, int level, int x, int y, int z, GLenum format, GLenum type, Picture const& picture);
+    void tex_sub_image_3d(GLenum target, int level, int x, int y, int z, GLenum format, GLenum type, Picture const& picture,
+        PictureCut const& cut);
     // With a buffer bound to PIXEL_UNPACK_BUFFER, the pixels are in it at
     // `offset`: the page's `data` above must then be none, and these read it.
     void tex_image_from_buffer(bool sub, bool three, GLenum target, int level, GLenum internal_format, int x, int y, int z, int width, int height,
@@ -794,7 +808,7 @@ private:
         int border, GLenum format, GLenum type, std::uint8_t const* data, std::size_t size, bool given, PixelStore const& store,
         Conversion conversion, char const* function);
     void tex_picture(bool three, bool sub, GLenum target, int level, GLenum internal_format, int x, int y, int z, GLenum format, GLenum type,
-        Picture const& picture, char const* function);
+        Picture const& picture, PictureCut const* cut, char const* function);
     ImageShape texture_shape(Texture const& texture, TextureLevel const& first, int levels) const;
     // The texture's picture made to hold every level that agrees with its
     // base; false when the device has no memory for it.

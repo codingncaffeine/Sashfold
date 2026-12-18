@@ -108,19 +108,18 @@ Native tex_image_3d(Call& c, bool sub)
             c.error(GL_INVALID_OPERATION, "a buffer is bound to PIXEL_UNPACK_BUFFER");
             return ok();
         }
-        if (width != picture.width || height != picture.height) {
-            // The call's size is the picture's here; anything else is cut
-            // by the pixel store's skips, which a 3D picture has no rows for.
-            if (width < 0 || height < 0 || width > picture.width || height > picture.height) {
-                c.error(width < 0 || height < 0 ? GL_INVALID_VALUE : GL_INVALID_OPERATION, "the size is not within the picture");
-                return ok();
-            }
+        if (border != 0) {
+            c.error(GL_INVALID_VALUE, "a border");
+            return ok();
         }
+        // The call's size names the part of the picture that goes in, and
+        // how many images of it, one under another.
         Picture const whole { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
+        gl::PictureCut const cut { width, height, depth };
         if (sub)
-            c.gl.tex_sub_image_3d(target, level, x, y, z, format, type, whole);
+            c.gl.tex_sub_image_3d(target, level, x, y, z, format, type, whole, cut);
         else
-            c.gl.tex_image_3d(target, level, internal_format, depth, format, type, whole);
+            c.gl.tex_image_3d(target, level, internal_format, format, type, whole, cut);
         return ok();
     }
     if (c.args.size() > data_at + 1 && !sub_view(c, view, data_at + 1, 99))

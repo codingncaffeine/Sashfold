@@ -259,26 +259,6 @@ Native vertex_attrib_list(Call& c)
     return ok();
 }
 
-// A picture cut to a rectangle from its top left corner, as WebGL 2's
-// calls that say a size cut their source.
-TexturePicture cropped(TexturePicture const& from, int skip_x, int skip_y, int width, int height)
-{
-    TexturePicture out = from;
-    auto pixels = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 0);
-    for (int y = 0; y < height && y + skip_y < from.height; ++y) {
-        int const copied = std::min(width, from.width - skip_x);
-        if (copied <= 0)
-            break;
-        std::memcpy(pixels->data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4,
-            from.pixels->data() + (static_cast<std::size_t>(y + skip_y) * static_cast<std::size_t>(from.width) + static_cast<std::size_t>(skip_x)) * 4,
-            static_cast<std::size_t>(copied) * 4);
-    }
-    out.width = width;
-    out.height = height;
-    out.pixels = std::move(pixels);
-    return out;
-}
-
 // texImage2D and texSubImage2D, in every way they are called.
 Native tex_image_2d(Call& c, bool sub)
 {
@@ -350,22 +330,16 @@ Native tex_image_2d(Call& c, bool sub)
             c.error(GL_INVALID_OPERATION, "a buffer is bound to PIXEL_UNPACK_BUFFER");
             return ok();
         }
-        PixelStore const& store = c.gl.pixel_store();
-        if (width < 0 || height < 0 || border != 0) {
-            c.error(GL_INVALID_VALUE, "a negative size, or a border");
+        if (border != 0) {
+            c.error(GL_INVALID_VALUE, "a border");
             return ok();
         }
-        if (store.unpack_skip_pixels + width > picture.width || store.unpack_skip_rows + height > picture.height) {
-            c.error(GL_INVALID_OPERATION, "the rectangle reaches outside the picture");
-            return ok();
-        }
-        if (width != picture.width || height != picture.height || store.unpack_skip_pixels != 0 || store.unpack_skip_rows != 0)
-            picture = cropped(picture, store.unpack_skip_pixels, store.unpack_skip_rows, width, height);
-        Picture const cut { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
+        Picture const whole { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
+        gl::PictureCut const cut { width, height, 1 };
         if (sub)
-            c.gl.tex_sub_image_2d(target, level, x, y, format, type, cut);
+            c.gl.tex_sub_image_2d(target, level, x, y, format, type, whole, &cut);
         else
-            c.gl.tex_image_2d(target, level, internal_format, format, type, cut);
+            c.gl.tex_image_2d(target, level, internal_format, format, type, whole, &cut);
         return ok();
     }
     if (count == 10 && !sub_view(c, view, 9, 99))

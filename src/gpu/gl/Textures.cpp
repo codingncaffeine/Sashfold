@@ -1038,7 +1038,7 @@ void Context::tex_image_from_buffer(bool sub, bool three, GLenum target, int lev
 }
 
 void Context::tex_picture(bool three, bool sub, GLenum target, int level, GLenum internal_format, int x, int y, int z, GLenum format, GLenum type,
-    Picture const& picture, char const* function)
+    Picture const& picture, PictureCut const* cut, char const* function)
 {
     if (m_unpack_buffer)
         return error(GL_INVALID_OPERATION, std::string(function) + ": a buffer is bound to PIXEL_UNPACK_BUFFER");
@@ -1049,6 +1049,29 @@ void Context::tex_picture(bool three, bool sub, GLenum target, int level, GLenum
     Texture& texture = *where.texture;
     if (level < 0 || level >= Texture::max_levels)
         return refuse(GL_INVALID_VALUE, "no such level");
+    // What of the picture goes in: all of it, or the part a size names.
+    // Rows are counted in the picture as the flip leaves it, so that a
+    // texel row is always the row of that number.
+    bool const flip = !picture.as_is && m_store.unpack_flip_y;
+    int width = picture.width;
+    int height = picture.height;
+    int depth = 1;
+    std::int64_t skip_x = 0;
+    std::int64_t first_row = 0;
+    std::int64_t image_rows = picture.height;
+    if (cut) {
+        if (cut->width < 0 || cut->height < 0 || cut->depth < 0)
+            return refuse(GL_INVALID_VALUE, "a negative size");
+        width = cut->width;
+        height = cut->height;
+        depth = three ? cut->depth : 1;
+        skip_x = m_store.unpack_skip_pixels;
+        image_rows = three && m_store.unpack_image_height > 0 ? m_store.unpack_image_height : height;
+        first_row = m_store.unpack_skip_rows + (three ? static_cast<std::int64_t>(m_store.unpack_skip_images) * image_rows : 0);
+        if (skip_x + width > picture.width
+            || (depth > 0 && first_row + static_cast<std::int64_t>(depth - 1) * image_rows + height > picture.height))
+            return refuse(GL_INVALID_OPERATION, "the size reaches outside the picture");
+    }
     FormatInfo const* info = nullptr;
     TextureLevel& existing = texture.levels[static_cast<std::size_t>(where.face)][static_cast<std::size_t>(level)];
     if (!sub) {
@@ -1057,7 +1080,7 @@ void Context::tex_picture(bool three, bool sub, GLenum target, int level, GLenum
         info = texture_format(internal_format, format, type, function);
         if (!info)
             return;
-        if (!check_level_size(target, level, picture.width, picture.height, 1, function))
+        if (!check_level_size(target, level, width, height, depth, function))
             return;
     } else {
         if (!is_pixel_format(format))
@@ -1069,8 +1092,8 @@ void Context::tex_picture(bool three, bool sub, GLenum target, int level, GLenum
         info = existing.format;
         if (x < 0 || y < 0 || z < 0)
             return refuse(GL_INVALID_VALUE, "a negative offset");
-        if (static_cast<std::int64_t>(x) + picture.width > existing.width || static_cast<std::int64_t>(y) + picture.height > existing.height
-            || z + 1 > existing.depth)
+        if (static_cast<std::int64_t>(x) + width > existing.width || static_cast<std::int64_t>(y) + height > existing.height
+            || static_cast<std::int64_t>(z) + depth > existing.depth)
             return refuse(GL_INVALID_VALUE, "the picture reaches outside the level");
         bool const matches = info->type != 0 ? (format == info->format && type == info->type) : info->accepts(format, type);
         if (!matches)
@@ -1082,54 +1105,71 @@ void Context::tex_picture(bool three, bool sub, GLenum target, int level, GLenum
         return refuse(GL_INVALID_OPERATION, "the format and type are not the level's");
     Conversion conversion;
     if (!picture.as_is) {
-        conversion.flip_y = m_store.unpack_flip_y;
         conversion.premultiply = m_store.unpack_premultiply_alpha && !picture.premultiplied;
         conversion.unpremultiply = !m_store.unpack_premultiply_alpha && picture.premultiplied;
     }
     TextureLevel shape;
     shape.format = info;
     shape.kept = kept_format(*info);
-    std::size_t const bytes = level_bytes(shape, picture.width, picture.height, 1);
+    std::size_t const bytes = level_bytes(shape, width, height, depth);
     if (!charge(bytes))
         return;
     std::vector<std::uint8_t> texels(bytes);
     ClientLayout layout;
     layout.pixel = 4;
-    layout.row_stride = static_cast<std::size_t>(picture.width) * 4;
-    layout.image_stride = layout.row_stride * static_cast<std::size_t>(picture.height);
+    layout.row_stride = static_cast<std::size_t>(width) * 4;
+    layout.image_stride = layout.row_stride * static_cast<std::size_t>(height);
+    std::uint8_t const* source = picture.pixels;
+    std::vector<std::uint8_t> arranged;
+    if (cut) {
+        // The rows the cut names, each image's after the last's, in the
+        // order the texels have them.
+        arranged.resize(layout.image_stride * static_cast<std::size_t>(depth));
+        for (int image = 0; image < depth; ++image) {
+            for (int row = 0; row < height; ++row) {
+                std::int64_t const counted = first_row + image * image_rows + row;
+                std::int64_t const from = flip ? picture.height - 1 - counted : counted;
+                std::memcpy(arranged.data() + layout.image_stride * static_cast<std::size_t>(image) + layout.row_stride * static_cast<std::size_t>(row),
+                    picture.pixels + (static_cast<std::size_t>(from) * static_cast<std::size_t>(picture.width) + static_cast<std::size_t>(skip_x)) * 4,
+                    layout.row_stride);
+            }
+        }
+        source = arranged.data();
+    } else {
+        conversion.flip_y = flip;
+    }
     // The picture's bytes are colors from 0 to 255; an integer format
     // takes them as those numbers.
     GLenum const source_format = info->is_integer() ? GL_RGBA_INTEGER : GL_RGBA;
     if (bytes != 0)
-        unpack_pixels(*info, shape.kept, source_format, GL_UNSIGNED_BYTE, picture.pixels, layout, picture.width, picture.height, 1, conversion,
-            texels.data());
+        unpack_pixels(*info, shape.kept, source_format, GL_UNSIGNED_BYTE, source, layout, width, height, depth, conversion, texels.data());
     if (!sub)
-        define_level(texture, where.face, level, *info, picture.width, picture.height, 1, std::move(texels));
+        define_level(texture, where.face, level, *info, width, height, depth, std::move(texels));
     else
-        write_level(texture, where.face, level, x, y, z, picture.width, picture.height, 1, texels);
+        write_level(texture, where.face, level, x, y, z, width, height, depth, texels);
 }
 
-void Context::tex_image_2d(GLenum target, int level, GLenum internal_format, GLenum format, GLenum type, Picture const& picture)
+void Context::tex_image_2d(GLenum target, int level, GLenum internal_format, GLenum format, GLenum type, Picture const& picture,
+    PictureCut const* cut)
 {
-    tex_picture(false, false, target, level, internal_format, 0, 0, 0, format, type, picture, "texImage2D");
+    tex_picture(false, false, target, level, internal_format, 0, 0, 0, format, type, picture, cut, "texImage2D");
 }
 
-void Context::tex_sub_image_2d(GLenum target, int level, int x, int y, GLenum format, GLenum type, Picture const& picture)
+void Context::tex_sub_image_2d(GLenum target, int level, int x, int y, GLenum format, GLenum type, Picture const& picture, PictureCut const* cut)
 {
-    tex_picture(false, true, target, level, 0, x, y, 0, format, type, picture, "texSubImage2D");
+    tex_picture(false, true, target, level, 0, x, y, 0, format, type, picture, cut, "texSubImage2D");
 }
 
-void Context::tex_image_3d(GLenum target, int level, GLenum internal_format, int depth, GLenum format, GLenum type, Picture const& picture)
+void Context::tex_image_3d(GLenum target, int level, GLenum internal_format, GLenum format, GLenum type, Picture const& picture,
+    PictureCut const& cut)
 {
-    // A picture is one image: a 3D level made from it is one layer deep.
-    if (depth != 1)
-        return error(GL_INVALID_OPERATION, "texImage3D: a picture makes a level one image deep");
-    tex_picture(true, false, target, level, internal_format, 0, 0, 0, format, type, picture, "texImage3D");
+    tex_picture(true, false, target, level, internal_format, 0, 0, 0, format, type, picture, &cut, "texImage3D");
 }
 
-void Context::tex_sub_image_3d(GLenum target, int level, int x, int y, int z, GLenum format, GLenum type, Picture const& picture)
+void Context::tex_sub_image_3d(GLenum target, int level, int x, int y, int z, GLenum format, GLenum type, Picture const& picture,
+    PictureCut const& cut)
 {
-    tex_picture(true, true, target, level, 0, x, y, z, format, type, picture, "texSubImage3D");
+    tex_picture(true, true, target, level, 0, x, y, z, format, type, picture, &cut, "texSubImage3D");
 }
 
 // --- Storage, compressed levels, mipmaps and copies -----------------------------------
