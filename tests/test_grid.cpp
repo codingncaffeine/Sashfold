@@ -590,6 +590,51 @@ int main()
         }
     }
 
+    // --- the container's own text takes its alignment (css-grid-2 §4) ----------------
+    {
+        Page const page = lay_out(page_with(R"(<div id="m" style="display:grid; width:300px; height:100px; place-items:center">mid</div>
+<div id="e" style="display:grid; width:300px; height:100px; place-items:end">end</div>
+<div id="a" style="display:grid; width:300px; height:100px; justify-items:center">top</div>
+<div id="d" style="display:grid; width:300px; height:100px; align-items:center">low</div>
+<div id="p" style="display:grid; width:300px; height:100px">own</div>
+<div id="w" style="display:grid; width:60px; height:100px; place-items:center">aa bb cc dd</div>)"));
+        layout::Fragment const* m = find_box(page.result.root, "m");
+        layout::Fragment const* e = find_box(page.result.root, "e");
+        layout::Fragment const* a = find_box(page.result.root, "a");
+        layout::Fragment const* d = find_box(page.result.root, "d");
+        layout::Fragment const* p = find_box(page.result.root, "p");
+        layout::Fragment const* w = find_box(page.result.root, "w");
+        layout::TextRun const* mid = find_run(page.result.root, U"mid");
+        layout::TextRun const* end = find_run(page.result.root, U"end");
+        layout::TextRun const* top = find_run(page.result.root, U"top");
+        layout::TextRun const* low = find_run(page.result.root, U"low");
+        layout::TextRun const* own = find_run(page.result.root, U"own");
+        layout::TextRun const* first = find_run(page.result.root, U"aa");
+        layout::TextRun const* last = find_run(page.result.root, U"dd");
+        if (CHECK(m && e && a && d && p && w && mid && end && top && low && own && first && last)) {
+            // Three glyphs of 10 px in 300: the middle is 135 in; a line of
+            // 20 px in 100: from 40 down.
+            auto const line_top = [](layout::Fragment const& box, layout::TextRun const& run) { return run.baseline_y - box.y; };
+            CHECK(near(mid->x - m->x, 135));
+            CHECK(line_top(*m, *mid) > 40 && line_top(*m, *mid) < 60);
+            CHECK(near(end->x - e->x, 270));
+            CHECK(line_top(*e, *end) > 80 && line_top(*e, *end) <= 100);
+            CHECK(near(top->x - a->x, 135));
+            CHECK(line_top(*a, *top) < 20);
+            CHECK(near(low->x - d->x, 0));
+            CHECK(line_top(*d, *low) > 40 && line_top(*d, *low) < 60);
+            // With no alignment written the text fills its area from the start.
+            CHECK(near(own->x - p->x, 0));
+            CHECK(line_top(*p, *own) < 20);
+            // Words that wrap are as wide as the area and no wider: two
+            // lines of two words, the pair in the middle down the area.
+            CHECK(near(first->x - w->x, 0));
+            CHECK(near(last->x - w->x, 30));
+            CHECK(line_top(*w, *first) > 30 && line_top(*w, *first) < 50);
+            CHECK(near(last->baseline_y - first->baseline_y, 20));
+        }
+    }
+
     // --- Implicit tracks from grid-auto-rows, and a column flow --------------------
     {
         Page const page = lay_out(page_with(R"(<div id="g" style="display:grid; width:200px; grid-template-columns: 100px 100px; grid-auto-rows: 30px 60px"><div id="a">a</div><div id="b">b</div><div id="c">c</div><div id="d">d</div><div id="e">e</div></div>

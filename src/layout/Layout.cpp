@@ -10797,8 +10797,26 @@ struct Layouter {
         std::optional<float> settled_content = std::nullopt) const
     {
         if (!item.element) {
+            // A run of text is an item of its own (css-grid-2 §4), aligned
+            // as the container's justify-items says: across its area unless
+            // that names a side or the middle, where it is as wide as its
+            // words and no wider than the area lets them be.
+            bool const rtl = container.direction == css::Direction::Rtl;
+            SelfPlace place = self_place(container.justify_items_keyword, container.justify_items, false, rtl, rtl);
             item.content_width = area_width;
             item.x_offset = 0;
+            if (place == SelfPlace::Normal || place == SelfPlace::Stretch)
+                return;
+            if (place == SelfPlace::Baseline)
+                place = rtl ? SelfPlace::High : SelfPlace::Low;
+            if (place == SelfPlace::LastBaseline)
+                place = rtl ? SelfPlace::Low : SelfPlace::High;
+            Intrinsic const intrinsic = inline_intrinsic(item.inline_items);
+            item.content_width = settled_content.value_or(std::min(intrinsic.max, std::max(intrinsic.min, area_width)));
+            if (place == SelfPlace::Center)
+                item.x_offset = (area_width - item.content_width) / 2;
+            else if (place == SelfPlace::High)
+                item.x_offset = area_width - item.content_width;
             return;
         }
         ComputedStyle const& s = *item.style;
@@ -10968,6 +10986,23 @@ struct Layouter {
             box.width = item.content_width;
             box.height = layout_lines(item.inline_items, *item.style, x, area_y, item.content_width, box,
                 scratch_floats, list_depth);
+            // Down its area as the container's align-items says: the
+            // middle or the far end, when that is what it names (a run of
+            // text has no size of its own to stretch).
+            css::AlignItems const align = stacking ? css::AlignItems::Normal : container.align_items;
+            float const down = align == css::AlignItems::Center ? (area_height - box.height) / 2
+                : align == css::AlignItems::FlexEnd             ? area_height - box.height
+                                                                : 0.0f;
+            if (down != 0) {
+                FloatContext floats_again;
+                Box placed;
+                placed.x = x;
+                placed.y = area_y + down;
+                placed.width = item.content_width;
+                placed.height = layout_lines(item.inline_items, *item.style, x, area_y + down, item.content_width, placed,
+                    floats_again, list_depth);
+                box = std::move(placed);
+            }
             parent.children.push_back(std::move(box));
             return;
         }
