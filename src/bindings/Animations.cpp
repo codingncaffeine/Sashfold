@@ -155,6 +155,7 @@ css::DocumentAnimations& animations_of(Realm::Internals& in, dom::Document& docu
         // there has been none: what a timeline reads between frames.
         double const frame = std::isfinite(in.agent.last_rendering_update) ? in.agent.last_rendering_update : in.now();
         animations.now = frame - in.time_origin;
+        animations.clock_origin = in.time_origin;
         Realm::Internals* const owner = &in;
         animations.queue_microtask = [owner](std::function<void()> run) {
             js::NativeFunction* const job = owner->interpreter.new_native("", 0,
@@ -1427,6 +1428,7 @@ bool run_rendering_update(Realm::Internals& page, double now)
                 }
                 return false;
             };
+            animations->clock_origin = owner->time_origin;
             if (animations->update(now - owner->time_origin, skipped)) {
                 ++owner->mutations;
                 ++owner->style_mutations;

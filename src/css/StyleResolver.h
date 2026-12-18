@@ -156,6 +156,8 @@ private:
     friend StyleMap resolve_styles(dom::Document const& document, StyleSet const& set);
     friend std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
         StyleMap const& styles, std::string_view pseudo);
+    friend std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, StyleSet const& set, StyleMap const& styles,
+        std::span<double const> times);
     friend struct Restyler;
     std::unique_ptr<RuleSet> m_rules;
 };
@@ -275,6 +277,17 @@ StyleMap resolve_styles(dom::Document const& document);
 // element.
 std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
     StyleMap const& styles, std::string_view pseudo);
+
+// What an element's animations and transitions make of its style at other
+// times: for each of `times` (its document's frame time, in ms as its
+// timelines read it), the cascade over the element's rules with what its
+// animations come to then. It reads only: no animation is started, moved or
+// ended, and the document's own frame time is as it was afterwards. What a
+// host reads to show a box that an animation moves without asking the page
+// again at every frame. Empty when the element has no style in `styles`, no
+// parent element, or its document no animations.
+std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, StyleSet const& set, StyleMap const& styles,
+    std::span<double const> times);
 
 // The style an anonymous box takes under `parent`: the inherited
 // properties from it, every other at its initial value. Layout makes the

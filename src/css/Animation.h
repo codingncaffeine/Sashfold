@@ -399,6 +399,10 @@ public:
     // document is not shown (a document made by script): its timelines
     // are inactive.
     std::optional<double> now;
+    // Where the document's time origin lies on the host's clock, in ms:
+    // `now` plus this is the host's time of the frame. Set by whoever moves
+    // `now`; unset for a document no host shows.
+    std::optional<double> clock_origin;
     std::uint64_t next_sequence = 1;
 
     // The host's hooks: run a microtask; an effect's output may have
