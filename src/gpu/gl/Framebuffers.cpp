@@ -309,6 +309,8 @@ void Context::framebuffer_renderbuffer(GLenum target, GLenum attachment, GLenum 
         return error(GL_INVALID_ENUM, "framebufferRenderbuffer: not an attachment point");
     if (!usable(renderbuffer.get(), true, "framebufferRenderbuffer"))
         return;
+    if (renderbuffer && !renderbuffer->bound_once)
+        return error(GL_INVALID_OPERATION, "framebufferRenderbuffer: the renderbuffer has never been bound");
     Attachment made;
     made.renderbuffer = std::move(renderbuffer);
     if (webgl2() && attachment == GL_DEPTH_STENCIL_ATTACHMENT) {
@@ -338,7 +340,7 @@ void Context::framebuffer_texture_2d(GLenum target, GLenum attachment, GLenum te
         return;
     if (texture) {
         if (texture->target != (face ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D))
-            return error(GL_INVALID_OPERATION, "framebufferTexture2D: the texture is not of that target");
+            return error(GL_INVALID_OPERATION, "framebufferTexture2D: the texture is not of that target, or was never bound");
         int const largest = face ? m_limits.max_cube_size : m_limits.max_texture_size;
         if (level < 0 || (webgl2() ? (largest >> level) == 0 || level >= Texture::max_levels : level != 0))
             return error(GL_INVALID_VALUE, "framebufferTexture2D: no such level");
@@ -458,6 +460,14 @@ GLenum Context::status_of(Framebuffer const& framebuffer)
         int samples = 0;
         if (!attachment_info(attachment, format, width, height, samples))
             return false;
+        // A cube map is attached whole or not at all: its six faces alike.
+        if (attachment.texture && attachment.texture->target == GL_TEXTURE_CUBE_MAP) {
+            for (std::size_t face = 0; face < 6; ++face) {
+                TextureLevel const& one = attachment.texture->levels[face][static_cast<std::size_t>(attachment.level)];
+                if (!one.defined || one.format != format || one.width != width || one.height != height || one.width != one.height)
+                    return false;
+            }
+        }
         VkFormat const kept = format->is_compressed() ? format->vk : kept_format(*format);
         // 0 a color point, 1 depth, 2 stencil, 3 depth and stencil.
         switch (point) {
@@ -1164,8 +1174,9 @@ bool Context::feedback_loop(Texture const& texture) const
     Framebuffer const* const framebuffer = m_draw_framebuffer.get();
     if (!framebuffer)
         return false;
+    // Whatever drawBuffers says: an attached texture is one a draw may write.
     for (std::size_t i = 0; i < framebuffer->color.size(); ++i) {
-        if (framebuffer->color[i].texture.get() == &texture && framebuffer->draw_buffers[i] != GL_NONE)
+        if (framebuffer->color[i].texture.get() == &texture)
             return true;
     }
     return framebuffer->depth.texture.get() == &texture || framebuffer->stencil.texture.get() == &texture
@@ -1233,7 +1244,7 @@ bool readable_as(FormatInfo const& from, GLenum format, GLenum type, bool webgl2
     case Numeric::UInt:
         return format == GL_RGBA_INTEGER && (type == GL_UNSIGNED_INT || (type == GL_UNSIGNED_INT_2_10_10_10_REV && from.internal == GL_RGB10_A2UI));
     case Numeric::Float:
-        return format == GL_RGBA && (type == GL_FLOAT || (webgl2 && type == GL_HALF_FLOAT)) && float_reads;
+        return format == GL_RGBA && (type == GL_FLOAT || type == (webgl2 ? GL_HALF_FLOAT : GL_HALF_FLOAT_OES)) && float_reads;
     default:
         break;
     }
@@ -1254,6 +1265,12 @@ void Context::read_pixels(int x, int y, int width, int height, GLenum format, GL
     auto const refuse = [&](GLenum code, char const* why) { error(code, std::string("readPixels: ") + why); };
     if (m_pack_buffer)
         return refuse(GL_INVALID_OPERATION, "a buffer is bound to PIXEL_PACK_BUFFER");
+    // A framebuffer that is not complete is said before anything else of
+    // the call is looked at.
+    if (m_read_framebuffer && status_of(*m_read_framebuffer) != GL_FRAMEBUFFER_COMPLETE)
+        return refuse(GL_INVALID_FRAMEBUFFER_OPERATION, "the framebuffer is not complete");
+    bool const float_extensions = enabled(Extension::OesTextureFloat) || enabled(Extension::OesTextureHalfFloat)
+        || enabled(Extension::WebglColorBufferFloat) || enabled(Extension::ExtColorBufferHalfFloat);
     bool const known_format = format == GL_ALPHA || format == GL_RGB || format == GL_RGBA
         || (webgl2() && (format == GL_RED || format == GL_RG || format == GL_RED_INTEGER || format == GL_RG_INTEGER || format == GL_RGB_INTEGER
                             || format == GL_RGBA_INTEGER));
@@ -1261,8 +1278,7 @@ void Context::read_pixels(int x, int y, int width, int height, GLenum format, GL
         return refuse(GL_INVALID_ENUM, "not a format pixels are read as");
     if (!is_pixel_type(type) || type == GL_UNSIGNED_INT_24_8 || type == GL_FLOAT_32_UNSIGNED_INT_24_8_REV
         || (!webgl2() && type != GL_UNSIGNED_BYTE && type != GL_UNSIGNED_SHORT_5_6_5 && type != GL_UNSIGNED_SHORT_4_4_4_4
-            && type != GL_UNSIGNED_SHORT_5_5_5_1 && !(type == GL_FLOAT && enabled(Extension::OesTextureFloat))
-            && !(type == GL_HALF_FLOAT_OES && enabled(Extension::OesTextureHalfFloat))))
+            && type != GL_UNSIGNED_SHORT_5_5_5_1 && !((type == GL_FLOAT || type == GL_HALF_FLOAT_OES) && float_extensions)))
         return refuse(GL_INVALID_ENUM, "not a type pixels are read as");
     TargetImage source;
     int source_width = 0;
@@ -1626,6 +1642,8 @@ Param Context::get_framebuffer_attachment_parameter(GLenum target, GLenum attach
     if (name == GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING && encoding)
         return Param::of_uint(format && format->srgb ? GL_SRGB : GL_LINEAR);
     if (name == GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE && component) {
+        if (attachment == GL_DEPTH_STENCIL_ATTACHMENT)
+            return refuse(GL_INVALID_OPERATION, "the combined attachment has no one component type");
         if (!format)
             return Param::of_uint(GL_NONE);
         if (stencil_point && !depth_point)

@@ -1080,9 +1080,11 @@ void Context::tex_picture(bool three, bool sub, GLenum target, int level, GLenum
     if (info->is_integer() && format != GL_RGBA_INTEGER && format != GL_RGB_INTEGER && format != GL_RG_INTEGER && format != GL_RED_INTEGER)
         return refuse(GL_INVALID_OPERATION, "the format and type are not the level's");
     Conversion conversion;
-    conversion.flip_y = m_store.unpack_flip_y;
-    conversion.premultiply = m_store.unpack_premultiply_alpha && !picture.premultiplied;
-    conversion.unpremultiply = !m_store.unpack_premultiply_alpha && picture.premultiplied;
+    if (!picture.as_is) {
+        conversion.flip_y = m_store.unpack_flip_y;
+        conversion.premultiply = m_store.unpack_premultiply_alpha && !picture.premultiplied;
+        conversion.unpremultiply = !m_store.unpack_premultiply_alpha && picture.premultiplied;
+    }
     TextureLevel shape;
     shape.format = info;
     shape.kept = kept_format(*info);
@@ -1214,9 +1216,11 @@ void Context::compressed_tex_image(bool three, GLenum target, int level, GLenum 
         return;
     if (border != 0)
         return refuse(GL_INVALID_VALUE, "the border is not 0");
+    // The first level's sizes are multiples of a block's four, and a
+    // higher level's are what such a first level comes down to.
     bool const s3tc = info->vk >= format_bc1_rgb_unorm && info->vk <= format_bc3_srgb;
-    if (s3tc && level == 0 && ((width & 3) != 0 || (height & 3) != 0))
-        return refuse(GL_INVALID_OPERATION, "the first level's sizes are multiples of four");
+    if (s3tc && (((static_cast<std::int64_t>(width) << level) & 3) != 0 || ((static_cast<std::int64_t>(height) << level) & 3) != 0))
+        return refuse(GL_INVALID_OPERATION, "the sizes are not those of a level under a first level made of whole blocks");
     TextureLevel shape;
     shape.format = info;
     shape.kept = info->vk;

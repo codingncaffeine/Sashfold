@@ -723,7 +723,7 @@ void Context::prepare(GpuImage& image)
     image.fresh = false;
     end_pass();
     DrawingFunctions const& f = m_gpu->vk();
-    VkImageSubresourceRange const all { image.shape.aspect, 0, image.shape.levels, 0, image.shape.layers };
+    VkImageSubresourceRange const all { image.shape.aspect, 0, image.shape.levels, 0, remaining_array_layers };
     VkImageMemoryBarrier const move { st::image_memory_barrier, nullptr, 0, access_memory_read | access_memory_write, layout_undefined,
         layout_general, queue_family_ignored, queue_family_ignored, image.image, all };
     f.cmd_pipeline_barrier(commands(), stage_top_of_pipe, stage_all_commands, 0, 0, nullptr, 0, nullptr, 1, &move);
@@ -736,8 +736,10 @@ void Context::clear_image(GpuImage& image, std::uint32_t level, std::uint32_t le
     DrawingFunctions const& f = m_gpu->vk();
     VkImageSubresourceRange const range { image.shape.aspect, level, levels, layer, layers };
     if (image.shape.aspect != aspect_color) {
-        VkClearDepthStencilValue const zero { 0, 0 };
-        f.cmd_clear_depth_stencil_image(commands(), image.image, layout_general, &zero, 1, &range);
+        // A depth buffer's nothing is the farthest depth, as WebGL has a
+        // new one; a stencil's is zero.
+        VkClearDepthStencilValue const cleared { 1, 0 };
+        f.cmd_clear_depth_stencil_image(commands(), image.image, layout_general, &cleared, 1, &range);
     } else if (texel_bytes(image.shape.format) != 0) {
         VkClearValue zero {};
         f.cmd_clear_color_image(commands(), image.image, layout_general, &zero, 1, &range);

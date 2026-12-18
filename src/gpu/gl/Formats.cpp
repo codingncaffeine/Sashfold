@@ -1071,8 +1071,20 @@ void unpack_pixels(FormatInfo const& info, VkFormat kept, GLenum format, GLenum 
     bool const with_stencil = info.stencil_bits != 0 && info.depth_bits != 0;
     std::uint8_t* stencil = out + out_row * h * static_cast<std::size_t>(depth);
     bool const alpha_work = (conversion.premultiply || conversion.unpremultiply) && !info.is_integer() && !info.is_depth_stencil();
+    // A format of fewer bits than the texel it is kept in (RGB565, RGBA4,
+    // RGB5_A1) holds only what those bits can: each channel is brought to
+    // them, as a device that kept the format itself would.
+    bool narrow = false;
+    if (info.numeric == Numeric::UNorm && !info.is_depth_stencil() && shape.texel == Texel::U8) {
+        for (std::uint8_t const bits : info.bits)
+            narrow = narrow || (bits != 0 && bits < 8);
+    }
+    // A format without alpha kept with it has an alpha of one, whatever
+    // the pixels handed in carry there.
+    bool const drops_alpha = info.swizzle == Swizzle::None && info.channels < 4 && shape.channels == 4 && client_channels(format) == 4;
     // The same bytes on both sides: a row is copied as it is.
-    bool same = !alpha_work && !info.is_depth_stencil() && layout.pixel == shape.bytes && info.swizzle == Swizzle::None;
+    bool same = !alpha_work && !narrow && !drops_alpha && !info.is_depth_stencil() && layout.pixel == shape.bytes
+        && info.swizzle == Swizzle::None;
     if (same) {
         switch (type) {
         case GL_UNSIGNED_BYTE:
@@ -1119,9 +1131,9 @@ void unpack_pixels(FormatInfo const& info, VkFormat kept, GLenum format, GLenum 
         && ((type == GL_UNSIGNED_BYTE && shape.texel == Texel::U8) || (type == GL_FLOAT && shape.texel == Texel::F32)
             || ((type == GL_HALF_FLOAT_OES || type == GL_HALF_FLOAT) && shape.texel == Texel::F16)))
         same = true;
-    bool const rgb_bytes = !same && type == GL_UNSIGNED_BYTE && shape.texel == Texel::U8 && shape.channels == 4 && client_channels(format) == 3
-        && info.numeric == Numeric::UNorm;
-    bool const rgba_bytes_alpha = alpha_work && type == GL_UNSIGNED_BYTE && shape.texel == Texel::U8 && shape.channels == 4
+    bool const rgb_bytes = !same && !narrow && type == GL_UNSIGNED_BYTE && shape.texel == Texel::U8 && shape.channels == 4
+        && client_channels(format) == 3 && info.numeric == Numeric::UNorm && format != GL_LUMINANCE_ALPHA;
+    bool const rgba_bytes_alpha = alpha_work && !narrow && type == GL_UNSIGNED_BYTE && shape.texel == Texel::U8 && shape.channels == 4
         && client_channels(format) == 4 && info.numeric == Numeric::UNorm && info.channels == 4;
     for (int z = 0; z < depth; ++z) {
         for (int y = 0; y < height; ++y) {
@@ -1193,6 +1205,15 @@ void unpack_pixels(FormatInfo const& info, VkFormat kept, GLenum format, GLenum 
                 // A format without alpha, kept as one with it: alpha is one.
                 if (info.swizzle == Swizzle::None && info.channels < 4)
                     v[3] = 1;
+                if (narrow) {
+                    for (int channel = 0; channel < 4; ++channel) {
+                        std::uint8_t const bits = info.bits[channel];
+                        if (bits == 0 || bits >= 8)
+                            continue;
+                        double const most = static_cast<double>((1u << bits) - 1);
+                        v[channel] = unorm(v[channel], most) / most;
+                    }
+                }
                 write_texel(shape, info.numeric, v, to + x * shape.bytes);
             }
         }

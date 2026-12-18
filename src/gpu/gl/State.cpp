@@ -170,10 +170,10 @@ void Context::depth_mask(bool flag)
 
 void Context::depth_range(float near_plane, float far_plane)
 {
-    near_plane = clamp01(near_plane);
-    far_plane = clamp01(far_plane);
     if (near_plane > far_plane)
         return error(GL_INVALID_OPERATION, "depthRange: the near plane is beyond the far one");
+    near_plane = clamp01(near_plane);
+    far_plane = clamp01(far_plane);
     m_state.depth_range[0] = near_plane;
     m_state.depth_range[1] = far_plane;
     ++m_dynamic_stamp;
@@ -528,6 +528,12 @@ Param Context::get_parameter(GLenum name)
         TargetImage source;
         int width = 0;
         int height = 0;
+        // Asked of a framebuffer that is not complete, it is this error
+        // rather than the one a read would be.
+        if (m_read_framebuffer && status_of(*m_read_framebuffer) != GL_FRAMEBUFFER_COMPLETE) {
+            error(GL_INVALID_OPERATION, "getParameter: the framebuffer is not complete");
+            return Param::null();
+        }
         if (!read_source(source, width, height, "getParameter"))
             return Param::null();
         bool const type = name == GL_IMPLEMENTATION_COLOR_READ_TYPE;

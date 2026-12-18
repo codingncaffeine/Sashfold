@@ -56,8 +56,25 @@ void Context::delete_shader(std::shared_ptr<Shader> const& shader)
 
 void Context::delete_program(std::shared_ptr<Program> const& program)
 {
-    if (program && program->context == m_id)
-        program->deleted = true;
+    if (!program || program->context != m_id || program->deleted)
+        return;
+    program->deleted = true;
+    // One in use lives until it is not; any other lets its shaders go now.
+    if (m_program != program)
+        release_program(*program);
+}
+
+void Context::release_program(Program& program)
+{
+    for (std::shared_ptr<Shader>* slot : { &program.vertex, &program.fragment }) {
+        if (*slot) {
+            --(*slot)->attachments;
+            slot->reset();
+        }
+    }
+    program.linked = false;
+    if (program.pipelines)
+        keep_other(std::exchange(program.pipelines, nullptr));
 }
 
 glsl::Options Context::compiler_options() const
@@ -81,8 +98,8 @@ glsl::Options Context::compiler_options() const
 
 void Context::shader_source(Shader& shader, std::string source)
 {
-    if (!glsl::source_characters_allowed(source))
-        return error(GL_INVALID_VALUE, "shaderSource: the source has a character the shading language does not");
+    // Any text is taken: a character the language has no use for is the
+    // compiler's to refuse.
     shader.source = std::move(source);
 }
 
@@ -303,7 +320,10 @@ void Context::use_program(std::shared_ptr<Program> program)
         return error(GL_INVALID_OPERATION, "useProgram: the program has not linked");
     if (m_feedback && m_feedback->active && !m_feedback->paused)
         return error(GL_INVALID_OPERATION, "useProgram: transform feedback is active");
-    m_program = std::move(program);
+    std::shared_ptr<Program> const before = std::exchange(m_program, std::move(program));
+    // A deleted program that was only kept by being in use goes now.
+    if (before && before != m_program && before->deleted)
+        release_program(*before);
 }
 
 Param Context::get_program_parameter(Program& program, GLenum name)

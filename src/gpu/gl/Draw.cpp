@@ -289,14 +289,21 @@ void Context::draw(DrawCall const& call, char const* function)
         if (!array.elements)
             return refuse(GL_INVALID_OPERATION, "no buffer is bound to ELEMENT_ARRAY_BUFFER");
     }
-    if (s.stencil_front.reference != s.stencil_back.reference || s.stencil_front.value_mask != s.stencil_back.value_mask
-        || s.stencil_front.write_mask != s.stencil_back.write_mask)
-        return refuse(GL_INVALID_OPERATION, "the front and back stencil masks and references differ");
     Target target;
     if (!resolve_target(false, target, function))
         return;
-    if (!m_program || !m_program->pipelines)
-        return refuse(GL_INVALID_OPERATION, "no program is in use");
+    // WebGL has one stencil reference and one pair of masks for both
+    // faces: where the stencil test would run, values that differ in the
+    // bits the buffer has are refused.
+    if (s.stencil_test && target.has_stencil) {
+        auto const held = [](int reference) { return std::clamp(reference, 0, 255); };
+        if (held(s.stencil_front.reference) != held(s.stencil_back.reference)
+            || ((s.stencil_front.value_mask ^ s.stencil_back.value_mask) & 0xffu) != 0
+            || ((s.stencil_front.write_mask ^ s.stencil_back.write_mask) & 0xffu) != 0)
+            return refuse(GL_INVALID_OPERATION, "the front and back stencil masks and references differ");
+    }
+    if (!m_program || !m_program->pipelines || !m_program->linked)
+        return refuse(GL_INVALID_OPERATION, "no program that linked is in use");
     Program& program = *m_program;
     glsl::Program const& info = program.info;
     bool const feeding = webgl2() && m_feedback->active && !m_feedback->paused;
@@ -315,7 +322,7 @@ void Context::draw(DrawCall const& call, char const* function)
     IndexRange range;
     std::uint64_t last_vertex = 0;
     bool any_vertex = call.count > 0;
-    if (call.indexed) {
+    if (call.indexed && call.count > 0) {
         if (!index_range(*array.elements, call.type, static_cast<std::uint64_t>(call.offset), static_cast<std::uint32_t>(call.count), range))
             return refuse(GL_INVALID_OPERATION, "the indices reach past the end of the element array buffer");
         last_vertex = range.greatest;
@@ -357,8 +364,7 @@ void Context::draw(DrawCall const& call, char const* function)
                 return refuse(GL_INVALID_OPERATION, "the vertices reach past the end of a vertex buffer");
         }
     }
-    if (!webgl2() && !any_per_vertex)
-        return refuse(GL_INVALID_OPERATION, "no attribute the program reads advances with each vertex");
+    static_cast<void>(any_per_vertex);
 
     // The textures the program's samplers read.
     struct Sampled {
@@ -390,10 +396,12 @@ void Context::draw(DrawCall const& call, char const* function)
             one.binding = static_cast<std::uint32_t>(binding);
             bool usable_texture = false;
             if (texture) {
-                if (feedback_loop(*texture))
-                    return refuse(GL_INVALID_OPERATION, "a texture is read while it is attached to the framebuffer drawn into");
                 SamplerState const& sampling = bound.sampler ? bound.sampler->state : texture->sampling;
                 usable_texture = complete(*texture, sampling);
+                // A texture that is not complete is never read: black
+                // stands for it, and there is no loop.
+                if (usable_texture && feedback_loop(*texture))
+                    return refuse(GL_INVALID_OPERATION, "a texture is read while it is attached to the framebuffer drawn into");
                 if (usable_texture) {
                     int const base_level = texture->immutable ? std::min(texture->base_level, texture->immutable_levels - 1) : texture->base_level;
                     FormatInfo const& format = *texture->levels[0][static_cast<std::size_t>(base_level)].format;
@@ -464,21 +472,34 @@ void Context::draw(DrawCall const& call, char const* function)
             sampled.push_back(std::move(one));
         }
     }
-    if (webgl2()) {
-        // What the fragment stage writes is of each buffer's kind of number.
-        for (std::size_t i = 0; i < target.color.size(); ++i) {
-            if (!target.color[i].image || !target.draws[i])
+    // What the fragment stage writes: every buffer drawn into has an
+    // output (gl_FragColor is every buffer's), of the buffer's kind of
+    // number; and 32-bit floats are not blended.
+    bool const several = webgl2() || enabled(Extension::WebglDrawBuffers);
+    bool const any_mask = s.color_mask[0] || s.color_mask[1] || s.color_mask[2] || s.color_mask[3];
+    bool const everywhere = std::any_of(info.outputs.begin(), info.outputs.end(), [](glsl::Output const& output) { return output.name == "gl_FragColor"; });
+    for (std::size_t i = 0; i < target.color.size(); ++i) {
+        if (!target.color[i].image || !target.draws[i] || s.rasterizer_discard)
+            continue;
+        if (s.blend && target.color[i].format->is_float() && target.color[i].format->bits[0] == 32)
+            return refuse(GL_INVALID_OPERATION, "a 32-bit float buffer is not blended");
+        bool written = everywhere || (!several && i == 0);
+        for (glsl::Output const& output : info.outputs) {
+            if (static_cast<int>(i) < output.location || static_cast<int>(i) >= output.location + std::max(1, output.size))
                 continue;
-            for (glsl::Output const& output : info.outputs) {
-                if (static_cast<int>(i) < output.location || static_cast<int>(i) >= output.location + std::max(1, output.size))
-                    continue;
-                int const writes = type_shape(output.type).base;
-                Numeric const numeric = target.color[i].format->numeric;
-                int const holds = numeric == Numeric::Int ? 1 : numeric == Numeric::UInt ? 2 : 0;
-                if (writes != holds)
-                    return refuse(GL_INVALID_OPERATION, "the fragment shader's output is not of the color buffer's type");
-            }
+            written = true;
+            if (!webgl2())
+                continue;
+            int const writes = type_shape(output.type).base;
+            Numeric const numeric = target.color[i].format->numeric;
+            int const holds = numeric == Numeric::Int ? 1 : numeric == Numeric::UInt ? 2 : 0;
+            if (writes != holds)
+                return refuse(GL_INVALID_OPERATION, "the fragment shader's output is not of the color buffer's type");
         }
+        if (!written && any_mask)
+            return refuse(GL_INVALID_OPERATION, "a buffer drawn into has no output of the fragment shader's");
+    }
+    if (webgl2()) {
         for (std::size_t i = 0; i < info.blocks.size(); ++i) {
             IndexedBuffer const& point = m_uniform_buffers[static_cast<std::size_t>(program.block_bindings[i])];
             if (!point.buffer)
@@ -810,9 +831,16 @@ void Context::draw(DrawCall const& call, char const* function)
         pipelines.kept = m_epoch;
         keep_other(program.pipelines);
     }
+    // A pipeline that discards before rasterizing has no fragment stage,
+    // and so none of the state set for one: going between the two kinds,
+    // what is set while drawing is set again.
+    bool const discarding = key.rasterizer_discard != 0;
     if (m_in_pass.pipeline != pipeline) {
         f.cmd_bind_pipeline(cmd, bind_point_graphics, pipeline);
         m_in_pass.pipeline = pipeline;
+        if (m_in_pass.discarding != discarding)
+            m_in_pass.dynamic = false;
+        m_in_pass.discarding = discarding;
     }
     if (!m_in_pass.dynamic || m_in_pass.dynamic_stamp != m_dynamic_stamp) {
         m_in_pass.dynamic = true;
@@ -835,13 +863,15 @@ void Context::draw(DrawCall const& call, char const* function)
         f.cmd_set_scissor(cmd, 0, 1, &cut);
         f.cmd_set_line_width(cmd, m_gpu->features().wide_lines ? std::clamp(s.line_width, m_limits.line_width[0], m_limits.line_width[1]) : 1.0f);
         f.cmd_set_depth_bias(cmd, s.polygon_offset_units, 0, s.polygon_offset_factor);
-        f.cmd_set_blend_constants(cmd, s.blend_color);
-        f.cmd_set_stencil_compare_mask(cmd, stencil_face_front, s.stencil_front.value_mask & 0xffu);
-        f.cmd_set_stencil_compare_mask(cmd, stencil_face_back, s.stencil_back.value_mask & 0xffu);
-        f.cmd_set_stencil_write_mask(cmd, stencil_face_front, s.stencil_front.write_mask & 0xffu);
-        f.cmd_set_stencil_write_mask(cmd, stencil_face_back, s.stencil_back.write_mask & 0xffu);
-        f.cmd_set_stencil_reference(cmd, stencil_face_front, static_cast<std::uint32_t>(std::clamp(s.stencil_front.reference, 0, 255)));
-        f.cmd_set_stencil_reference(cmd, stencil_face_back, static_cast<std::uint32_t>(std::clamp(s.stencil_back.reference, 0, 255)));
+        if (!discarding) {
+            f.cmd_set_blend_constants(cmd, s.blend_color);
+            f.cmd_set_stencil_compare_mask(cmd, stencil_face_front, s.stencil_front.value_mask & 0xffu);
+            f.cmd_set_stencil_compare_mask(cmd, stencil_face_back, s.stencil_back.value_mask & 0xffu);
+            f.cmd_set_stencil_write_mask(cmd, stencil_face_front, s.stencil_front.write_mask & 0xffu);
+            f.cmd_set_stencil_write_mask(cmd, stencil_face_back, s.stencil_back.write_mask & 0xffu);
+            f.cmd_set_stencil_reference(cmd, stencil_face_front, static_cast<std::uint32_t>(std::clamp(s.stencil_front.reference, 0, 255)));
+            f.cmd_set_stencil_reference(cmd, stencil_face_back, static_cast<std::uint32_t>(std::clamp(s.stencil_back.reference, 0, 255)));
+        }
     }
 
     auto const new_set = [&](VkDescriptorSetLayout layout) -> VkDescriptorSet {
@@ -1036,9 +1066,13 @@ VkPipeline Context::make_pipeline(ProgramPipelines& pipelines, PipelineKey const
         attachments.data(), { 0, 0, 0, 0 } };
     std::int32_t const dynamic_states[8] = { dynamic_viewport, dynamic_scissor, dynamic_line_width, dynamic_depth_bias, dynamic_blend_constants,
         dynamic_stencil_compare_mask, dynamic_stencil_write_mask, dynamic_stencil_reference };
-    VkPipelineDynamicStateCreateInfo const dynamic { st::pipeline_dynamic_state_create_info, nullptr, 0, 8, dynamic_states };
-    VkGraphicsPipelineCreateInfo const create { st::graphics_pipeline_create_info, nullptr, 0, 2, stages, &input, &assembly, nullptr, &viewport,
-        &raster, &multisample, &depth_stencil, &blending, &dynamic, pipelines.layout, key.pass, 0, 0, -1 };
+    // Discarding before rasterizing, there is no fragment stage and none
+    // of what belongs to one.
+    bool const discarding = key.rasterizer_discard != 0;
+    VkPipelineDynamicStateCreateInfo const dynamic { st::pipeline_dynamic_state_create_info, nullptr, 0, discarding ? 4u : 8u, dynamic_states };
+    VkGraphicsPipelineCreateInfo const create { st::graphics_pipeline_create_info, nullptr, 0, discarding ? 1u : 2u, stages, &input, &assembly,
+        nullptr, &viewport, &raster, discarding ? nullptr : &multisample, discarding ? nullptr : &depth_stencil, discarding ? nullptr : &blending,
+        &dynamic, pipelines.layout, key.pass, 0, 0, -1 };
     VkPipeline pipeline = 0;
     if (VkResult const r = m_gpu->vk().create_graphics_pipelines(m_gpu->device(), 0, 1, &create, nullptr, &pipeline); r != success) {
         m_gpu->note(r);

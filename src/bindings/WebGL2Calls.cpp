@@ -116,7 +116,7 @@ Native tex_image_3d(Call& c, bool sub)
                 return ok();
             }
         }
-        Picture const whole { picture.width, picture.height, picture.pixels->data(), picture.premultiplied };
+        Picture const whole { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
         if (sub)
             c.gl.tex_sub_image_3d(target, level, x, y, z, format, type, whole);
         else

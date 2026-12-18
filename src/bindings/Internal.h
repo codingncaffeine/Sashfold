@@ -2007,6 +2007,9 @@ struct TexturePicture {
     int height = 0;
     std::shared_ptr<std::vector<std::uint8_t> const> pixels;
     bool premultiplied = false;
+    // The pixels go in as they are (an ImageBitmap's): the pixel store's
+    // flip and its say on alpha do not apply.
+    bool as_is = false;
     bool origin_clean = true;
     bool usable = false;
 };

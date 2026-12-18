@@ -221,6 +221,9 @@ public:
     {
     }
     std::shared_ptr<Surface const> surface; // null once closed
+    // Its colors not multiplied by alpha, for one made with
+    // premultiplyAlpha "none": what a texture made of it is given.
+    std::shared_ptr<Bitmap const> straight;
     int width = 0;
     int height = 0;
     bool origin_clean = true;
@@ -2354,10 +2357,12 @@ js::Value new_image_bitmap(Realm::Internals& in, std::shared_ptr<Surface const> 
 
 // createImageBitmap's crop and resize (HTML section8.10, "cropped to the source
 // rectangle with formatting").
-std::optional<Surface> cropped(Realm::Internals& in, Surface const& source, Args args, std::size_t options_at, bool& ok)
+std::optional<Surface> cropped(Realm::Internals& in, Surface const& source, Args args, std::size_t options_at, bool& ok,
+    Bitmap const* straight_source = nullptr, std::shared_ptr<Bitmap const>* straight_out = nullptr)
 {
     js::Interpreter& interp = in.interpreter;
     ok = false;
+    bool keep_straight = false;
     int sx = 0, sy = 0, sw = source.width, sh = source.height;
     if (args.size() >= 5) {
         int v[4];
@@ -2419,6 +2424,21 @@ std::optional<Surface> cropped(Realm::Internals& in, Surface const& source, Args
                 return std::nullopt;
             flip = *text == "flipY";
         }
+        // premultiplyAlpha: "none" keeps the colors as the source has
+        // them, for what takes the bitmap's pixels as they are (a texture).
+        std::optional<js::Value> const premultiply = interp.get(*options.as_object(), interp.key("premultiplyAlpha"));
+        if (!premultiply)
+            return std::nullopt;
+        if (!premultiply->is_undefined()) {
+            std::optional<std::string> const text = in.to_utf8(*premultiply);
+            if (!text)
+                return std::nullopt;
+            if (*text != "none" && *text != "premultiply" && *text != "default") {
+                interp.throw_type_error("The provided value '" + *text + "' is not a valid enum value of type PremultiplyAlpha.");
+                return std::nullopt;
+            }
+            keep_straight = *text == "none";
+        }
         std::optional<js::Value> const quality = interp.get(*options.as_object(), interp.key("resizeQuality"));
         if (!quality)
             return std::nullopt;
@@ -2451,6 +2471,31 @@ std::optional<Surface> cropped(Realm::Internals& in, Surface const& source, Args
         for (int y = 0; y < out.height / 2; ++y) {
             for (int x = 0; x < out.width * 4; ++x)
                 std::swap(out.pixels[out.offset(0, y) + static_cast<std::size_t>(x)], out.pixels[out.offset(0, out.height - 1 - y) + static_cast<std::size_t>(x)]);
+        }
+    }
+    if (keep_straight && straight_out) {
+        if (straight_source && !resize_w && !resize_h && straight_source->width() == source.width && straight_source->height() == source.height) {
+            // The same rectangle of the colors as they were, turned over
+            // the same way; what lies outside the source is transparent.
+            auto straight = std::make_shared<Bitmap>(sw, sh, Color { 0, 0, 0, 0 });
+            std::vector<std::uint8_t> const& from = straight_source->pixels();
+            std::vector<std::uint8_t>& to = straight->writable_pixels();
+            for (int y = 0; y < sh; ++y) {
+                int const source_y = sy + y;
+                int const dest_y = flip ? sh - 1 - y : y;
+                if (source_y < 0 || source_y >= source.height)
+                    continue;
+                for (int x = 0; x < sw; ++x) {
+                    int const source_x = sx + x;
+                    if (source_x < 0 || source_x >= source.width)
+                        continue;
+                    std::copy_n(from.begin() + (static_cast<std::ptrdiff_t>(source_y) * source.width + source_x) * 4, 4,
+                        to.begin() + (static_cast<std::ptrdiff_t>(dest_y) * sw + x) * 4);
+                }
+            }
+            *straight_out = std::move(straight);
+        } else {
+            *straight_out = std::make_shared<Bitmap const>(out.to_bitmap());
         }
     }
     ok = true;
@@ -2490,6 +2535,7 @@ void install_image_bitmap(Realm::Internals& in)
         std::size_t const options_at = args.size() >= 5 ? 5 : 1;
         js::Value const source = args[0];
         std::shared_ptr<Surface const> picture;
+        std::shared_ptr<Bitmap const> straight_source;
         bool clean = true;
         auto const reject = [&](std::string_view name, std::string_view message) -> Native {
             return rejected_promise(interp, dom_exception_value(internals, name, message));
@@ -2499,6 +2545,7 @@ void install_image_bitmap(Realm::Internals& in)
             if (!decoded)
                 return reject("InvalidStateError", "The source image could not be decoded.");
             picture = std::make_shared<Surface const>(Surface::from_bitmap(*decoded));
+            straight_source = std::make_shared<Bitmap const>(std::move(*decoded));
         } else if (auto* image = object_as<ImageDataObject>(source)) {
             std::size_t length = 0;
             std::uint8_t const* data = image_data_bytes(*image, length);
@@ -2507,6 +2554,7 @@ void install_image_bitmap(Realm::Internals& in)
             Bitmap straight(image->width, image->height, Color { 0, 0, 0, 0 });
             std::copy_n(data, std::min(length, straight.writable_pixels().size()), straight.writable_pixels().begin());
             picture = std::make_shared<Surface const>(Surface::from_bitmap(straight));
+            straight_source = std::make_shared<Bitmap const>(std::move(straight));
         } else {
             SourcePicture found;
             if (!source_picture(internals, source, found, "createImageBitmap"))
@@ -2514,17 +2562,22 @@ void install_image_bitmap(Realm::Internals& in)
             if (!found.usable || !found.surface)
                 return reject("InvalidStateError", "The source image is not decoded yet.");
             picture = found.surface;
+            straight_source = found.straight;
+            if (auto* given = object_as<ImageBitmapObject>(source); given && given->straight)
+                straight_source = given->straight;
             clean = found.origin_clean;
         }
         if (picture->width == 0 || picture->height == 0)
             return internals.throw_dom_exception("InvalidStateError", "The source image has no pixels.");
         bool ok = false;
-        std::optional<Surface> result = cropped(internals, *picture, args, options_at, ok);
+        std::shared_ptr<Bitmap const> straight_result;
+        std::optional<Surface> result = cropped(internals, *picture, args, options_at, ok, straight_source.get(), &straight_result);
         if (!result)
             return std::nullopt;
         js::Interpreter::Roots const roots(interp);
         js::Value const made = new_image_bitmap(internals, std::make_shared<Surface const>(std::move(*result)), clean);
         interp.root(made);
+        static_cast<ImageBitmapObject*>(made.as_object())->straight = std::move(straight_result);
         return resolved_promise(interp, made);
     });
 }
@@ -2723,6 +2776,13 @@ Native texture_picture(Realm::Internals& in, js::Value const& source, TexturePic
     if (!found.usable || !found.surface)
         return js::Value::undefined();
     out.usable = true;
+    if (auto* bitmap = object_as<ImageBitmapObject>(source)) {
+        // An ImageBitmap's pixels are a texture's as they stand: which way
+        // up and whether multiplied by alpha were settled when it was made.
+        out.as_is = true;
+        if (bitmap->straight)
+            found.straight = bitmap->straight;
+    }
     if (found.straight) {
         out.width = found.straight->width();
         out.height = found.straight->height();

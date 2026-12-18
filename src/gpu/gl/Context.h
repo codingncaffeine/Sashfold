@@ -367,6 +367,9 @@ struct Picture {
     int height = 0;
     std::uint8_t const* pixels = nullptr;
     bool premultiplied = false;
+    // Taken as it is (an ImageBitmap): neither flipped nor changed in
+    // alpha, whatever the pixel store says.
+    bool as_is = false;
 };
 
 // The extensions a context can have; each is off until getExtension.
@@ -850,6 +853,7 @@ private:
     // --- Programs (Programs.cpp) ---
     bool location_ok(Program* program, std::uint64_t serial, int location, char const* function, bool& silent);
     void build_program(Program& program);
+    void release_program(Program& program);
 
     // --- Drawing (Draw.cpp) ---
     struct DrawCall {
@@ -919,6 +923,7 @@ private:
     PassTarget* m_pass = nullptr;
     struct InPass {
         vk::VkPipeline pipeline = 0;
+        bool discarding = false; // the pipeline bound discards before rasterizing
         bool dynamic = false; // the dynamic state was set since the pass began
         std::uint64_t dynamic_stamp = 0;
     } m_in_pass;

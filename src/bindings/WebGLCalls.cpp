@@ -18,7 +18,8 @@ bool pixel_view_matches(std::uint32_t type, View const& view, bool webgl2)
         return false;
     switch (type) {
     case GL_UNSIGNED_BYTE:
-        return view.type == js::ElementType::Uint8 || (webgl2 && view.type == js::ElementType::Uint8Clamped);
+        static_cast<void>(webgl2);
+        return view.type == js::ElementType::Uint8 || view.type == js::ElementType::Uint8Clamped;
     case GL_BYTE:
         return view.type == js::ElementType::Int8;
     case GL_UNSIGNED_SHORT:
@@ -117,6 +118,28 @@ Native create(Call& c, std::shared_ptr<gl::Object> made)
 bool is_live(Call& c, gl::Object const* object)
 {
     return !c.failed && object && object->context == c.gl.id() && !object->deleted;
+}
+
+// A name handed to the GL state — an attribute's, a uniform's — is of the
+// shading language's characters and no longer than WebGL allows; false
+// with INVALID_VALUE set for any other.
+bool name_ok(Call& c, std::string const& name)
+{
+    if (c.failed)
+        return false;
+    if (name.size() > (c.self.version == 2 ? 1024u : 256u)) {
+        c.error(GL_INVALID_VALUE, "the name is too long");
+        return false;
+    }
+    for (char const one : name) {
+        auto const u = static_cast<unsigned char>(one);
+        bool const printing = u >= 32 && u <= 126 && one != '"' && one != '$' && one != '`' && one != '@' && one != '\\' && one != '\'';
+        if (!printing && !(u >= 9 && u <= 13)) {
+            c.error(GL_INVALID_VALUE, "the name has a character the shading language does not");
+            return false;
+        }
+    }
+    return true;
 }
 
 // uniform[1234][fi] and uniform[1234]ui: the numbers themselves.
@@ -280,7 +303,7 @@ Native tex_image_2d(Call& c, bool sub)
         TexturePicture picture;
         if (!source_picture_of(c, c.arg(sub ? 6 : 5), picture))
             return c.failed ? Native(std::nullopt) : ok();
-        Picture const pixels { picture.width, picture.height, picture.pixels->data(), picture.premultiplied };
+        Picture const pixels { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
         if (sub)
             c.gl.tex_sub_image_2d(target, level, x, y, format, type, pixels);
         else
@@ -338,7 +361,7 @@ Native tex_image_2d(Call& c, bool sub)
         }
         if (width != picture.width || height != picture.height || store.unpack_skip_pixels != 0 || store.unpack_skip_rows != 0)
             picture = cropped(picture, store.unpack_skip_pixels, store.unpack_skip_rows, width, height);
-        Picture const cut { picture.width, picture.height, picture.pixels->data(), picture.premultiplied };
+        Picture const cut { picture.width, picture.height, picture.pixels->data(), picture.premultiplied, picture.as_is };
         if (sub)
             c.gl.tex_sub_image_2d(target, level, x, y, format, type, cut);
         else
@@ -424,10 +447,10 @@ Native buffer_data(Call& c)
         c.gl.buffer_data(target, -1, nullptr, usage);
         return ok();
     }
-    if (data.is_object()) {
+    // An object that is no buffer of bytes is a size, as WebIDL picks the
+    // overload: whatever number it converts to.
+    if (data.is_object() && view_of(data).found) {
         View view = view_of(data);
-        if (!view.found)
-            return c.type_error("parameter 2 is not a size, an ArrayBuffer or an ArrayBufferView.");
         if (c.self.version == 2 && c.args.size() > 3) {
             if (!view.is_array && dynamic_cast<js::DataViewObject*>(data.as_object()) == nullptr)
                 return c.type_error("parameter 2 is not of type 'ArrayBufferView'.");
@@ -452,6 +475,10 @@ Native buffer_sub_data(Call& c)
     js::Value const data = c.arg(2);
     if (c.failed)
         return std::nullopt;
+    if (data.is_null() || data.is_undefined()) {
+        c.error(GL_INVALID_VALUE, "no data");
+        return ok();
+    }
     View view = view_of(data);
     if (!view.found)
         return c.type_error("parameter 3 is not an ArrayBuffer or an ArrayBufferView.");
@@ -571,7 +598,7 @@ void install_webgl1_calls(Realm::Internals& in, js::Object& p, bool webgl2)
         auto const program = c.object<Program>(0, Kind::Program, false);
         std::uint32_t const index = c.u(1);
         std::string const name = c.text(2);
-        if (valid(c, program))
+        if (valid(c, program) && name_ok(c, name))
             c.gl.bind_attrib_location(*program, index, name);
         return ok(););
     CALL("bindBuffer", 2, Lost::Undefined,
@@ -735,7 +762,7 @@ void install_webgl1_calls(Realm::Internals& in, js::Object& p, bool webgl2)
     CALL("getAttribLocation", 2, Lost::MinusOne,
         auto const program = c.object<Program>(0, Kind::Program, false);
         std::string const name = c.text(1);
-        if (!valid(c, program))
+        if (!valid(c, program) || !name_ok(c, name))
             return js::Value::number(-1);
         return js::Value::number(c.gl.get_attrib_location(*program, name)););
     CALL("getBufferParameter", 2, Lost::Null,
@@ -820,7 +847,7 @@ void install_webgl1_calls(Realm::Internals& in, js::Object& p, bool webgl2)
     CALL("getUniformLocation", 2, Lost::Null,
         auto const program = c.object<Program>(0, Kind::Program, false);
         std::string const name = c.text(1);
-        if (!valid(c, program))
+        if (!valid(c, program) || !name_ok(c, name))
             return js::Value::null();
         int const location = c.gl.get_uniform_location(*program, name);
         if (location < 0)
@@ -841,15 +868,18 @@ void install_webgl1_calls(Realm::Internals& in, js::Object& p, bool webgl2)
     CALL("isFramebuffer", 1, Lost::False,
         auto const object = c.object<Framebuffer>(0, Kind::Framebuffer, true);
         return js::Value::boolean(is_live(c, object.get()) && object->bound_once););
+    // A deleted program still in use, and a deleted shader still attached,
+    // are objects until they are let go.
     CALL("isProgram", 1, Lost::False,
         auto const object = c.object<Program>(0, Kind::Program, true);
-        return js::Value::boolean(is_live(c, object.get())););
+        return js::Value::boolean(is_live(c, object.get())
+            || (!c.failed && object && object->context == c.gl.id() && c.gl.current_program() == object)););
     CALL("isRenderbuffer", 1, Lost::False,
         auto const object = c.object<Renderbuffer>(0, Kind::Renderbuffer, true);
         return js::Value::boolean(is_live(c, object.get()) && object->bound_once););
     CALL("isShader", 1, Lost::False,
         auto const object = c.object<Shader>(0, Kind::Shader, true);
-        return js::Value::boolean(is_live(c, object.get())););
+        return js::Value::boolean(is_live(c, object.get()) || (!c.failed && object && object->context == c.gl.id() && object->attachments > 0)););
     CALL("isTexture", 1, Lost::False,
         auto const object = c.object<Texture>(0, Kind::Texture, true);
         return js::Value::boolean(is_live(c, object.get()) && object->target != 0););
