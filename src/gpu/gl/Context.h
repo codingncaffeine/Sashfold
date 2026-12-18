@@ -485,6 +485,9 @@ public:
     bool read_drawing_buffer(std::uint8_t* rgba, bool premultiply);
     // The picture was shown: unless preserveDrawingBuffer, it is cleared.
     void presented();
+    // Whether the page has drawn since the picture was last shown: a
+    // buffer only cleared by being shown is no new picture.
+    bool drawn_since_presented() const { return m_drawn_since_presented; }
     // The page's loop came round: queries and syncs made before may answer.
     void new_turn() { ++m_turn; }
 

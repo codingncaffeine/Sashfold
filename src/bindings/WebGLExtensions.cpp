@@ -23,6 +23,9 @@ void ext_method(Realm::Internals& in, js::Object& object, char const* name, int 
             ContextObject& self = *extension->context;
             Realm::Internals& internals = internals_of(interp);
             if (self.is_lost()) {
+                // A lost context still makes objects, which belong to none.
+                if (lost == Lost::Null && std::string_view(name) == "createVertexArrayOES")
+                    return wrap(internals, self, Kind::VertexArray, std::make_shared<gl::VertexArray>());
                 if (lost == Lost::Null)
                     return js::Value::null();
                 if (lost == Lost::False)
@@ -227,7 +230,9 @@ void fill(Realm::Internals& in, js::Object& o, Extension extension)
                         self.context->error(GL_INVALID_OPERATION, "restoreContext: the context is not lost");
                     return js::Value::undefined();
                 }
-                if (!self.lost_by_extension || !self.restorable || self.restore_pending) {
+                if (self.restore_pending)
+                    return js::Value::undefined();
+                if (!self.lost_by_extension || !self.restorable) {
                     self.errors.push_back(GL_INVALID_OPERATION);
                     return js::Value::undefined();
                 }

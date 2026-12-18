@@ -847,11 +847,9 @@ void Context::presented()
     clearing.depth = true;
     clearing.stencil = true;
     clearing.masked = false;
-    // What is shown stays shown: the cleared buffer is not a new picture
-    // until the page draws into it.
-    std::uint64_t const changed = m_changed;
+    // The pixels changed, so whoever reads them reads the cleared ones;
+    // but nothing was drawn, so there is no new picture to show.
     clear_attachments(target, nullptr, clearing);
-    m_changed = changed;
     if (m_multisample)
         m_resolve_stale = true;
     m_drawn_since_presented = false;
@@ -1254,6 +1252,8 @@ bool readable_as(FormatInfo const& from, GLenum format, GLenum type, bool webgl2
 void Context::read_pixels(int x, int y, int width, int height, GLenum format, GLenum type, std::uint8_t* out, std::size_t out_size)
 {
     auto const refuse = [&](GLenum code, char const* why) { error(code, std::string("readPixels: ") + why); };
+    if (m_pack_buffer)
+        return refuse(GL_INVALID_OPERATION, "a buffer is bound to PIXEL_PACK_BUFFER");
     bool const known_format = format == GL_ALPHA || format == GL_RGB || format == GL_RGBA
         || (webgl2() && (format == GL_RED || format == GL_RG || format == GL_RED_INTEGER || format == GL_RG_INTEGER || format == GL_RGB_INTEGER
                             || format == GL_RGBA_INTEGER));

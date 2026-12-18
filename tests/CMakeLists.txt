@@ -938,3 +938,22 @@ sashfold_test(test_webgl)
 # back, the canvas's picture, textures of the page's pictures, extensions,
 # and a context lost and restored.
 sashfold_test(test_webgl_page)
+
+# The Khronos WebGL conformance suite (github.com/KhronosGroup/WebGL), scored
+# by assertion against a baseline that only grows. The checkout is not in
+# the tree: point SASHFOLD_WEBGL_SUITE at one (the default is webgl-conformance/
+# at the repository root). The suite is long, so it runs as shards, each
+# its own test.
+add_executable(webgl_conformance webgl_conformance.cpp)
+target_link_libraries(webgl_conformance PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+set(SASHFOLD_WEBGL_SUITE "${CMAKE_SOURCE_DIR}/webgl-conformance" CACHE PATH "A checkout of the Khronos WebGL conformance suite")
+if(EXISTS ${SASHFOLD_WEBGL_SUITE}/sdk/tests/conformance/00_test_list.txt)
+  foreach(shard RANGE 0 5)
+    add_test(NAME webgl_conformance_1_${shard}
+      COMMAND webgl_conformance ${SASHFOLD_WEBGL_SUITE} ${CMAKE_CURRENT_SOURCE_DIR}/webgl/passing.txt
+        --suite conformance --shard ${shard}/6)
+    set_tests_properties(webgl_conformance_1_${shard} PROPERTIES TIMEOUT 900 PROCESSORS 4)
+  endforeach()
+endif()
+# What WebGL 2 adds, driven the same way as test_webgl.
+sashfold_test(test_webgl2)

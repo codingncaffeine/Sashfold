@@ -1981,14 +1981,19 @@ void install_webgl(Realm::Internals&);
 Native webgl_context_for(Realm::Internals&, dom::Element& canvas, js::Object*& context, std::string_view id, js::Value const& options);
 bool is_webgl_context_id(std::string_view id);
 // What a canvas's WebGL context has drawn, for the canvas's own picture:
-// its size; whether it has changed since it was last brought over; and the
-// bringing over, into a picture of that size, colors premultiplied and the
-// top row first (false when there is nothing to bring: the context is
-// lost). webgl_shown says the host has been shown the picture: the drawing
-// buffer is cleared then, unless the context preserves it.
+// its size (none while the context is lost); whether its pixels have
+// changed since they were last brought over; whether the context keeps its
+// colors multiplied by alpha; and the bringing over, into a picture of
+// that size with the top row first, the colors multiplied or not as asked
+// (false when there is nothing to bring: the context is lost).
+// webgl_drawn says the page drew since the host was last shown the
+// picture, and webgl_shown that the host has been shown it now: the
+// drawing buffer is cleared then, unless the context preserves it.
 std::pair<int, int> webgl_buffer_size(js::Object& context);
 bool webgl_changed(js::Object& context);
-bool webgl_present(Realm::Internals&, js::Object& context, std::uint8_t* premultiplied_rgba);
+bool webgl_premultiplied(js::Object& context);
+bool webgl_present(Realm::Internals&, js::Object& context, std::uint8_t* rgba, bool premultiply);
+bool webgl_drawn(js::Object& context);
 void webgl_shown(Realm::Internals&, js::Object& context);
 void webgl_canvas_resized(Realm::Internals&, js::Object& context, int width, int height);
 // A CanvasImageSource's pixels as a texture takes them (Canvas.cpp): eight

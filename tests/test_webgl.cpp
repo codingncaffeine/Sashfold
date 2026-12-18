@@ -759,16 +759,19 @@ void test_presenting()
     gl.clear_color(1, 0, 0, 0);
     gl.clear(GL_COLOR_BUFFER_BIT);
     CHECK_EQ(pixel(gl, 0, 0), (Rgba { 255, 0, 0, 255 }));
-    std::uint64_t const changed = gl.drawing_buffer().changed;
+    CHECK(gl.drawn_since_presented());
     std::vector<std::uint8_t> shown(4 * 4 * 4);
     CHECK(gl.read_drawing_buffer(shown.data(), true));
     CHECK_EQ(int { shown[0] }, 255);
     CHECK_EQ(int { shown[3] }, 255);
+    std::uint64_t const changed = gl.changes();
     gl.presented();
+    // Cleared for whoever reads it, with nothing new to show.
     CHECK_EQ(pixel(gl, 0, 0), (Rgba { 0, 0, 0, 255 }));
-    CHECK_EQ(gl.drawing_buffer().changed, changed);
+    CHECK(gl.changes() != changed);
+    CHECK(!gl.drawn_since_presented());
     gl.clear(GL_COLOR_BUFFER_BIT);
-    CHECK(gl.drawing_buffer().changed != changed);
+    CHECK(gl.drawn_since_presented());
     // A canvas made another size has a new buffer, cleared.
     gl.resize(8, 2);
     CHECK_EQ(gl.drawing_buffer_width(), 8);

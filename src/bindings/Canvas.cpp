@@ -73,6 +73,9 @@ public:
     // The canvas's WebGL context, when that is the kind it has: what it
     // draws is brought into the bitmap when something reads the bitmap.
     js::Object* webgl = nullptr;
+    // The same picture with its colors straight, for a WebGL context that
+    // keeps them so.
+    std::shared_ptr<Bitmap> webgl_straight;
     bool origin_clean = true;
     // Made by a context whose alpha setting is false: every pixel stays
     // opaque (HTML section4.12.5.1.1), transparent black reading as opaque black.
@@ -433,21 +436,28 @@ void touched(Realm::Internals& in, CanvasStateObject& state)
 
 // A canvas with a WebGL context: what the context has drawn since the
 // bitmap last had it is read into the bitmap. False when nothing changed.
-void bring_webgl(Realm::Internals& in, CanvasStateObject& state, bool shown)
+void bring_webgl(Realm::Internals& in, CanvasStateObject& state)
 {
-    if (!state.webgl)
+    if (!state.webgl || !webgl_changed(*state.webgl))
         return;
-    if (webgl_changed(*state.webgl)) {
-        std::pair<int, int> const size = webgl_buffer_size(*state.webgl);
-        if (!state.surface || state.surface->width != size.first || state.surface->height != size.second)
-            state.surface = std::make_shared<Surface>(size.first, size.second);
-        if (!state.surface->pixels.empty() && webgl_present(in, *state.webgl, state.surface->pixels.data()))
-            ++state.painted;
+    std::pair<int, int> const size = webgl_buffer_size(*state.webgl);
+    if (size.first <= 0 || size.second <= 0)
+        return;
+    if (!state.surface || state.surface->width != size.first || state.surface->height != size.second)
+        state.surface = std::make_shared<Surface>(size.first, size.second);
+    if (webgl_premultiplied(*state.webgl)) {
+        state.webgl_straight.reset();
+        webgl_present(in, *state.webgl, state.surface->pixels.data(), true);
+        return;
     }
-    // Shown to the host: the context's drawing buffer is cleared for the
-    // next frame, unless it keeps it.
-    if (shown)
-        webgl_shown(in, *state.webgl);
+    // A context whose colors are not multiplied by alpha: kept as they
+    // are for what encodes or uploads the canvas, and multiplied for what
+    // paints it, so that neither loses what the other needs.
+    auto straight = std::make_shared<Bitmap>(size.first, size.second, Color { 0, 0, 0, 0 });
+    if (!webgl_present(in, *state.webgl, straight->writable_pixels().data(), false))
+        return;
+    *state.surface = Surface::from_bitmap(*straight);
+    state.webgl_straight = std::move(straight);
 }
 
 void reset_context(ContextObject& context)
@@ -640,11 +650,13 @@ Native source_picture(Realm::Internals& in, js::Value const& value, SourcePictur
         }
         if (element.is_html("canvas")) {
             CanvasStateObject& state = state_of(in, element);
-            bring_webgl(in, state, false);
+            bring_webgl(in, state);
             Surface const& surface = surface_of(state);
             if (surface.width == 0 || surface.height == 0)
                 return in.throw_dom_exception("InvalidStateError", "The canvas has no pixels.");
             out.surface = std::make_shared<Surface const>(surface);
+            if (state.webgl && state.webgl_straight)
+                out.straight = std::make_shared<Bitmap const>(*state.webgl_straight);
             out.origin_clean = state.origin_clean;
             out.usable = true;
             return js::Value::undefined();
@@ -2597,13 +2609,13 @@ Native to_data_url(Realm::Internals& in, dom::Element& element, Args)
     CanvasStateObject& state = state_of(in, element);
     if (!state.origin_clean)
         return in.throw_dom_exception("SecurityError", "Tainted canvases may not be exported.");
-    bring_webgl(in, state, false);
+    bring_webgl(in, state);
     Surface const& surface = surface_of(state);
     if (surface.width == 0 || surface.height == 0)
         return in.string("data:,");
     // PNG whatever was asked: the engine encodes no other type, which the
     // specification allows.
-    std::vector<std::uint8_t> const png = encode_canvas(surface);
+    std::vector<std::uint8_t> const png = state.webgl && state.webgl_straight ? encode_png(*state.webgl_straight) : encode_canvas(surface);
     return in.string("data:image/png;base64," + base64_encode(png));
 }
 
@@ -2617,11 +2629,11 @@ Native to_blob(Realm::Internals& in, dom::Element& element, Args args)
     CanvasStateObject& state = state_of(in, element);
     if (!state.origin_clean)
         return in.throw_dom_exception("SecurityError", "Tainted canvases may not be exported.");
-    bring_webgl(in, state, false);
+    bring_webgl(in, state);
     Surface const& surface = surface_of(state);
     std::optional<std::vector<std::uint8_t>> png;
     if (surface.width > 0 && surface.height > 0)
-        png = encode_canvas(surface);
+        png = state.webgl && state.webgl_straight ? encode_png(*state.webgl_straight) : encode_canvas(surface);
     auto callback = std::make_shared<js::Persistent>(interp.heap(), args[0]);
     in.post_task([&in, callback, png = std::move(png)]() mutable {
         Realm::Internals::Entry const entry(in);
@@ -2668,7 +2680,11 @@ void canvas_size_changed(Realm::Internals& in, dom::Element& element)
         // it; the bitmap follows when it is next read.
         std::pair<int, int> const size = canvas_size(element);
         webgl_canvas_resized(in, *state->webgl, size.first, size.second);
-        std::pair<int, int> const made = webgl_buffer_size(*state->webgl);
+        std::pair<int, int> made = webgl_buffer_size(*state->webgl);
+        // A lost context has no buffer: the bitmap is the canvas's size.
+        if (made.first <= 0 || made.second <= 0)
+            made = { std::min(size.first, 4096), std::min(size.second, 4096) };
+        state->webgl_straight.reset();
         state->surface = std::make_shared<Surface>(made.first, made.second);
         touched(in, *state);
         return;
@@ -2753,10 +2769,14 @@ std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
         if (!element || &element->root() != in.document || !state.surface)
             continue;
         // What a WebGL context drew since the canvas was last shown is
-        // taken now, and its drawing buffer cleared as one shown is.
-        bring_webgl(in, state, true);
+        // taken now, and its drawing buffer cleared as one shown is. A
+        // buffer that was only cleared so is no new picture: the host
+        // keeps the one it has.
+        bool const drawn = state.webgl && webgl_drawn(*state.webgl);
+        if (drawn)
+            bring_webgl(in, state);
         Surface const& surface = *state.surface;
-        if (state.presented_at != state.painted) {
+        if (state.presented_at != state.painted || drawn) {
             state.presented_at = state.painted;
             if (surface.width == 0 || surface.height == 0) {
                 state.presented.reset();
@@ -2768,6 +2788,8 @@ std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
                 ++state.shape;
             }
         }
+        if (drawn)
+            webgl_shown(in, *state.webgl);
         if (state.presented)
             frames.push_back({ element, state.presented, state.shape, state.frames });
     }

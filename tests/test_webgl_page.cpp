@@ -360,7 +360,8 @@ void test_extensions_and_loss()
     CHECK_EQ(page->string("events.join()"), "");
     CHECK_EQ(page->number("gl.getError()"), 37442.0);
     CHECK_EQ(page->number("gl.getError()"), 0.0);
-    CHECK(page->boolean("gl.createBuffer() === null && gl.getParameter(gl.VERSION) === null && gl.isBuffer(before) === false"));
+    // A lost context still hands out objects; they are no context's.
+    CHECK(page->boolean("gl.createBuffer() instanceof WebGLBuffer && gl.getParameter(gl.VERSION) === null && gl.isBuffer(before) === false"));
     CHECK_EQ(page->number("gl.checkFramebufferStatus(gl.FRAMEBUFFER)"), 36061.0);
     page->turn();
     CHECK_EQ(page->string("events.join()"), "lost:true");

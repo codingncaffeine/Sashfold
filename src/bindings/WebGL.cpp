@@ -509,7 +509,11 @@ void restore_context(Realm::Internals& in, ContextObject& self)
         context->lost = false;
         context->lost_by_extension = false;
         context->lost_error_pending = false;
+        // The extensions are asked for again, each a new object; the one
+        // that restored the context is the one the page holds.
+        js::Object* const restorer = context->extensions[static_cast<std::size_t>(gl::Extension::WebglLoseContext)];
         context->extensions = {};
+        context->extensions[static_cast<std::size_t>(gl::Extension::WebglLoseContext)] = restorer;
         context->errors.clear();
         context->presented_change = 0;
         live_contexts().push_back(context);
@@ -570,8 +574,46 @@ Native call_member(js::Interpreter& interp, js::Value const& this_value, Args ar
     Realm::Internals& internals = internals_of(interp);
     if (self->is_lost()) {
         switch (record->lost) {
-        case Lost::Null:
+        case Lost::Null: {
+            // A lost context still makes objects: ones that belong to no
+            // context, which every call refuses.
+            std::string_view const name = record->name;
+            std::shared_ptr<gl::Object> made;
+            Kind kind = Kind::Buffer;
+            if (name == "createBuffer") {
+                made = std::make_shared<gl::Buffer>();
+            } else if (name == "createFramebuffer") {
+                made = std::make_shared<gl::Framebuffer>();
+                kind = Kind::Framebuffer;
+            } else if (name == "createProgram") {
+                made = std::make_shared<gl::Program>();
+                kind = Kind::Program;
+            } else if (name == "createRenderbuffer") {
+                made = std::make_shared<gl::Renderbuffer>();
+                kind = Kind::Renderbuffer;
+            } else if (name == "createShader") {
+                made = std::make_shared<gl::Shader>();
+                kind = Kind::Shader;
+            } else if (name == "createTexture") {
+                made = std::make_shared<gl::Texture>();
+                kind = Kind::Texture;
+            } else if (name == "createVertexArray") {
+                made = std::make_shared<gl::VertexArray>();
+                kind = Kind::VertexArray;
+            } else if (name == "createQuery") {
+                made = std::make_shared<gl::Query>();
+                kind = Kind::Query;
+            } else if (name == "createSampler") {
+                made = std::make_shared<gl::Sampler>();
+                kind = Kind::Sampler;
+            } else if (name == "createTransformFeedback") {
+                made = std::make_shared<gl::TransformFeedback>();
+                kind = Kind::TransformFeedback;
+            }
+            if (made)
+                return wrap(internals, *self, kind, std::move(made));
             return js::Value::null();
+        }
         case Lost::False:
             return js::Value::boolean(false);
         case Lost::MinusOne:
@@ -915,12 +957,24 @@ bool webgl_changed(js::Object& context)
     return self && self->context && self->context->changes() != self->presented_change;
 }
 
-bool webgl_present(Realm::Internals& in, js::Object& context, std::uint8_t* premultiplied_rgba)
+bool webgl_premultiplied(js::Object& context)
+{
+    auto* const self = object_as<ContextObject>(js::Value::object(&context));
+    return !self || !self->context || self->context->attributes().premultiplied_alpha || !self->context->attributes().alpha;
+}
+
+bool webgl_drawn(js::Object& context)
+{
+    auto* const self = object_as<ContextObject>(js::Value::object(&context));
+    return self && self->context && self->context->drawn_since_presented();
+}
+
+bool webgl_present(Realm::Internals& in, js::Object& context, std::uint8_t* rgba, bool premultiply)
 {
     auto* const self = object_as<ContextObject>(js::Value::object(&context));
     if (!self || !self->context)
         return false;
-    bool const read = self->context->read_drawing_buffer(premultiplied_rgba, true);
+    bool const read = self->context->read_drawing_buffer(rgba, premultiply);
     self->presented_change = self->context->changes();
     after_call(in, *self);
     return read;
