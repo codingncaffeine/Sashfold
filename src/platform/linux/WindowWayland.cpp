@@ -37,6 +37,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/mman.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 namespace sashfold::platform {
