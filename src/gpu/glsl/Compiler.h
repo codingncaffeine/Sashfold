@@ -119,6 +119,11 @@ struct Compiled {
 
 Compiled compile(Stage stage, std::string_view source, Options const& options);
 
+// Whether a source is written in the characters WebGL takes: what
+// shaderSource answers INVALID_VALUE to when it is not. Comments may hold
+// anything. (compile reports the same characters as errors.)
+bool source_characters_allowed(std::string_view source);
+
 struct Attribute {
     std::string name;
     GlType type = 0;
