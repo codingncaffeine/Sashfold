@@ -57,6 +57,19 @@ constexpr AssignOp assign_ops[] = {
     { Punct::CaretEqual, Operator::BitXor },
 };
 
+// Whether working the expression out assigns to something or calls a
+// function that might.
+bool changes_something(Expr const* expr)
+{
+    if (expr->kind == ExprKind::Assign || expr->kind == ExprKind::Call)
+        return true;
+    if (expr->kind == ExprKind::Unary && (expr->op == Operator::PreIncrement || expr->op == Operator::PreDecrement || expr->op == Operator::PostIncrement || expr->op == Operator::PostDecrement))
+        return true;
+    if (expr->kind == ExprKind::Builtin && expr->builtin->out_parameter != 0xff)
+        return true;
+    return std::any_of(expr->args.begin(), expr->args.end(), [](Expr const* arg) { return changes_something(arg); });
+}
+
 bool needs_300(Operator op)
 {
     return op == Operator::Modulo || op == Operator::ShiftLeft || op == Operator::ShiftRight || op == Operator::BitAnd
@@ -306,7 +319,15 @@ Expr* Parser::parse_postfix()
                     error(line, "length() is an array's, in GLSL ES 3.00");
                     return bad(line);
                 }
-                expr = constant_int(expr->type.array, line);
+                // The array is still worked out when working it out does
+                // something: its length is then no constant expression.
+                Expr* length = constant_int(expr->type.array, line);
+                if (changes_something(expr)) {
+                    Expr* both = new_expr(ExprKind::Comma, length->type, line);
+                    both->args = { expr, length };
+                    length = finish(both);
+                }
+                expr = length;
             } else {
                 expr = make_field(expr, name);
             }

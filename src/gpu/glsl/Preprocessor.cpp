@@ -731,9 +731,9 @@ void Preprocessor::do_line(std::vector<Token> const& rest, int line)
             error(line, "#line takes a line number and may take a source number");
         return;
     }
-    // The line after the directive is `number` in 3.00 and one more in 1.00.
-    int const next = number + (m_out.version == 100 ? 1 : 0);
-    m_line_delta = next - (line + 1);
+    // The line after the directive is `number`: what the conformance
+    // suites hold both versions of the language to.
+    m_line_delta = number - (line + 1);
     if (has_file)
         m_file = file;
 }
