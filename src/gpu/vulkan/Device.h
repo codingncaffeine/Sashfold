@@ -1,0 +1,89 @@
+#pragma once
+
+// The GPU as the compositor reaches it on Linux: the Vulkan loader opened
+// at run time, a device chosen — the one the desktop itself draws with
+// where that is known, else a discrete GPU before an integrated one, and a
+// CPU implementation only when asked for (a test) — and one queue that
+// draws. What is made on the device is the compositor's
+// (gpu/vulkan/Compositor.h).
+
+#include "gpu/vulkan/Vulkan.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace sashfold::gpu::vulkan {
+
+struct DeviceWish {
+    // A CPU implementation of Vulkan will do.
+    bool software_too = false;
+    // The device node the display server draws with (a dev_t), when it
+    // says: the Vulkan device that is the same one is taken before any
+    // other, so a frame is never carried between two GPUs.
+    std::optional<std::uint64_t> display_device;
+    // Its pictures are handed to the display server as dmabufs: a device
+    // that cannot export them is no use.
+    bool exports = false;
+};
+
+class Device {
+public:
+    // Null with `error` saying why: no loader, no driver, no device that
+    // will do.
+    static std::unique_ptr<Device> open(DeviceWish const& wish, std::string& error);
+    ~Device();
+    Device(Device const&) = delete;
+    Device& operator=(Device const&) = delete;
+
+    vk::Functions const& vk() const { return m_vk; }
+    vk::VkDevice device() const { return m_device; }
+    vk::VkPhysicalDevice physical() const { return m_physical; }
+    vk::VkQueue queue() const { return m_queue; }
+    std::uint32_t queue_family() const { return m_queue_family; }
+    std::string const& name() const { return m_name; }
+    bool is_software() const { return m_software; }
+    // Pictures can be exported as dmabufs, with their layouts named by
+    // DRM format modifiers.
+    bool exports() const { return m_exports; }
+    // Ownership of an exported picture can be handed to who reads it
+    // (VK_EXT_queue_family_foreign).
+    bool hands_over() const { return m_hands_over; }
+    std::uint32_t largest_picture() const { return m_largest_picture; }
+    // A kind of memory among `bits` with all of `wanted`.
+    std::optional<std::uint32_t> memory_type(std::uint32_t bits, vk::VkFlags wanted) const;
+
+private:
+    Device() = default;
+    template<typename F>
+    bool instance_function(char const* name, F& into)
+    {
+        into = reinterpret_cast<F>(m_vk.get_instance_proc_addr(m_instance, name));
+        return into != nullptr;
+    }
+    template<typename F>
+    bool device_function(char const* name, F& into)
+    {
+        into = reinterpret_cast<F>(m_vk.get_device_proc_addr(m_device, name));
+        return into != nullptr;
+    }
+    bool load(std::string& error);
+    bool choose(DeviceWish const& wish, std::string& error);
+    bool create(std::string& error);
+
+    vk::Functions m_vk;
+    vk::VkInstance m_instance = nullptr;
+    vk::VkPhysicalDevice m_physical = nullptr;
+    vk::VkDevice m_device = nullptr;
+    vk::VkQueue m_queue = nullptr;
+    std::uint32_t m_queue_family = 0;
+    vk::VkPhysicalDeviceMemoryProperties m_memory {};
+    std::string m_name;
+    bool m_software = false;
+    bool m_exports = false;
+    bool m_hands_over = false;
+    std::uint32_t m_largest_picture = 0;
+};
+
+}

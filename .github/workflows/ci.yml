@@ -22,10 +22,15 @@ jobs:
           path: ${{ github.workspace }}/../.ccache
           key: ccache-${{ github.job }}-${{ github.sha }}
           restore-keys: ccache-${{ github.job }}-
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      # Mesa's Vulkan on the processor: the device the compositor's test
+      # draws with here, where the runner has no GPU.
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache libvulkan1 mesa-vulkan-drivers
       - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
+      # The compositor on the GPU held to the software one, with having no
+      # Vulkan device a failure and not a part left out.
+      - run: SASHFOLD_REQUIRE_GPU=1 ./build/tests/test_gpu_compositor
       # The script-facing tests once more with freed memory poisoned and
       # kept back (tools/poison-preload.cpp): their pages collect at every
       # allocation, and a value swept while something still names it dies

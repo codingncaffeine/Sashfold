@@ -29,6 +29,10 @@ sashfold_test(test_profile)
 # Each tab's page on a thread of its own: the shell that keeps the chrome is
 # held by no page, by a wall-clock band.
 sashfold_test(test_page_threads)
+# A frame as layers: the software compositor, the shaders, and the
+# compositor on the GPU held to the software one where the machine has a
+# Vulkan device (SASHFOLD_REQUIRE_GPU=1 makes having none a failure).
+sashfold_test(test_gpu_compositor)
 sashfold_test(test_svg)
 # The generated bindings must be what the IDL generates: regenerate with
 # the bindings-regen target when this fails.

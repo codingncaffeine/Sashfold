@@ -1,0 +1,786 @@
+#include "gpu/vulkan/Compositor.h"
+
+#include "gpu/Shaders.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+
+namespace sashfold::gpu::vulkan {
+
+using namespace vk;
+
+namespace {
+
+// Every target and what is drawn into it: blue, green, red, alpha in
+// memory, as the display server's XRGB8888 has them. Textures are the
+// bitmaps' own bytes: red, green, blue, alpha.
+constexpr VkFormat target_format = format_b8g8r8a8_unorm;
+constexpr VkFormat texture_format = format_r8g8b8a8_unorm;
+constexpr std::uint32_t sets_per_pool = 256;
+// How long the GPU is given for a frame before it is taken to be stuck.
+constexpr std::uint64_t frame_patience_ns = 2'000'000'000;
+
+VkImageSubresourceRange const whole_color { aspect_color, 0, 1, 0, 1 };
+
+// What reads or writes a picture in a layout, and the stage that does.
+struct LayoutUse {
+    VkFlags access;
+    VkFlags stage;
+};
+
+LayoutUse use_of(std::int32_t layout, bool is_source)
+{
+    switch (layout) {
+    case layout_color_attachment:
+        return { access_color_attachment_write, stage_color_attachment_output };
+    case layout_transfer_src:
+        return { access_transfer_read, stage_transfer };
+    case layout_transfer_dst:
+        return { access_transfer_write, stage_transfer };
+    case layout_shader_read_only:
+        return { access_shader_read, stage_fragment_shader };
+    default: // undefined, or general: nothing of this device's touches it
+        return { 0, is_source ? stage_top_of_pipe : stage_bottom_of_pipe };
+    }
+}
+
+void barrier(Functions const& f, VkCommandBuffer commands, VkImage image, std::int32_t from, std::int32_t to,
+    std::uint32_t from_family = queue_family_ignored, std::uint32_t to_family = queue_family_ignored)
+{
+    LayoutUse const before = use_of(from, true);
+    LayoutUse const after = use_of(to, false);
+    VkImageMemoryBarrier const change { st::image_memory_barrier, nullptr, before.access, after.access, from, to, from_family, to_family,
+        image, whole_color };
+    f.cmd_pipeline_barrier(commands, before.stage, after.stage, 0, 0, nullptr, 0, nullptr, 1, &change);
+}
+
+}
+
+struct Compositor::Target {
+    VkImage image = 0;
+    VkDeviceMemory memory = 0;
+    VkImageView view = 0;
+    VkFramebuffer framebuffer = 0;
+    int width = 0;
+    int height = 0;
+    bool exported = false;
+    std::int32_t layout = layout_undefined;
+    bool with_display = false; // handed over to who shows it
+};
+
+Compositor::Compositor(std::unique_ptr<Device> device)
+    : m_device(std::move(device))
+    , m_vk(m_device->vk())
+{
+}
+
+std::unique_ptr<Compositor> Compositor::create(std::unique_ptr<Device> device, std::string& error)
+{
+    std::unique_ptr<Compositor> compositor(new Compositor(std::move(device)));
+    if (!compositor->start(error)) {
+        if (error.empty())
+            error = compositor->m_error;
+        return nullptr;
+    }
+    return compositor;
+}
+
+bool Compositor::fail(char const* what, VkResult result)
+{
+    m_error = what;
+    if (result != success)
+        m_error += " (Vulkan result " + std::to_string(result) + ")";
+    if (result == error_device_lost)
+        m_lost = true;
+    return false;
+}
+
+bool Compositor::start(std::string& error)
+{
+    VkDevice const device = m_device->device();
+    VkCommandPoolCreateInfo const pool { st::command_pool_create_info, nullptr, command_pool_reset_command_buffer, m_device->queue_family() };
+    if (VkResult const r = m_vk.create_command_pool(device, &pool, nullptr, &m_pool); r != success)
+        return fail("no command pool", r);
+    VkCommandBufferAllocateInfo const commands { st::command_buffer_allocate_info, nullptr, m_pool, command_buffer_level_primary, 1 };
+    if (VkResult const r = m_vk.allocate_command_buffers(device, &commands, &m_commands); r != success)
+        return fail("no command buffer", r);
+    VkFenceCreateInfo const fence { st::fence_create_info, nullptr, 0 };
+    if (VkResult const r = m_vk.create_fence(device, &fence, nullptr, &m_fence); r != success)
+        return fail("no fence", r);
+
+    // One color attachment, cleared at the start and kept at the end; the
+    // layouts around the pass are moved by hand (move_target).
+    VkAttachmentDescription const attachment { 0, target_format, sample_count_1, load_op_clear, store_op_store, load_op_dont_care,
+        store_op_dont_care, layout_color_attachment, layout_color_attachment };
+    VkAttachmentReference const color { 0, layout_color_attachment };
+    VkSubpassDescription const subpass { 0, bind_point_graphics, 0, nullptr, 1, &color, nullptr, nullptr, 0, nullptr };
+    VkRenderPassCreateInfo const pass { st::render_pass_create_info, nullptr, 0, 1, &attachment, 1, &subpass, 0, nullptr };
+    if (VkResult const r = m_vk.create_render_pass(device, &pass, nullptr, &m_pass); r != success)
+        return fail("no render pass", r);
+
+    // A layer is drawn at one pixel of its picture to one of the frame:
+    // the nearest one is the one.
+    VkSamplerCreateInfo const sampler { st::sampler_create_info, nullptr, 0, filter_nearest, filter_nearest, mipmap_nearest,
+        address_clamp_to_edge, address_clamp_to_edge, address_clamp_to_edge, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
+    if (VkResult const r = m_vk.create_sampler(device, &sampler, nullptr, &m_sampler); r != success)
+        return fail("no sampler", r);
+    VkDescriptorSetLayoutBinding const binding { 0, descriptor_combined_image_sampler, 1, shader_stage_fragment, nullptr };
+    VkDescriptorSetLayoutCreateInfo const set_layout { st::descriptor_set_layout_create_info, nullptr, 0, 1, &binding };
+    if (VkResult const r = m_vk.create_descriptor_set_layout(device, &set_layout, nullptr, &m_set_layout); r != success)
+        return fail("no descriptor set layout", r);
+    VkPushConstantRange const constants { shader_stage_vertex | shader_stage_fragment, 0, sizeof(QuadConstants) };
+    VkPipelineLayoutCreateInfo const layout { st::pipeline_layout_create_info, nullptr, 0, 1, &m_set_layout, 1, &constants };
+    if (VkResult const r = m_vk.create_pipeline_layout(device, &layout, nullptr, &m_layout); r != success)
+        return fail("no pipeline layout", r);
+
+    auto const shader = [&](std::vector<std::uint32_t> const& words, VkShaderModule& into) {
+        VkShaderModuleCreateInfo const info { st::shader_module_create_info, nullptr, 0, words.size() * sizeof(std::uint32_t), words.data() };
+        return m_vk.create_shader_module(device, &info, nullptr, &into) == success;
+    };
+    if (!shader(quad_vertex_shader(), m_vertex) || !shader(picture_fragment_shader(), m_picture) || !shader(fill_fragment_shader(), m_fill))
+        return fail("a shader was refused");
+    m_copy_pipeline = make_pipeline(m_vertex, m_picture, false);
+    m_blend_pipeline = make_pipeline(m_vertex, m_picture, true);
+    m_fill_pipeline = make_pipeline(m_vertex, m_fill, true);
+    if (!m_copy_pipeline || !m_blend_pipeline || !m_fill_pipeline)
+        return fail("a pipeline was refused");
+    static_cast<void>(error);
+    return true;
+}
+
+VkPipeline Compositor::make_pipeline(VkShaderModule vertex, VkShaderModule fragment, bool blend)
+{
+    VkPipelineShaderStageCreateInfo const stages[2] = {
+        { st::pipeline_shader_stage_create_info, nullptr, 0, shader_stage_vertex, vertex, "main", nullptr },
+        { st::pipeline_shader_stage_create_info, nullptr, 0, shader_stage_fragment, fragment, "main", nullptr },
+    };
+    VkPipelineVertexInputStateCreateInfo const input { st::pipeline_vertex_input_state_create_info, nullptr, 0, 0, nullptr, 0, nullptr };
+    VkPipelineInputAssemblyStateCreateInfo const assembly { st::pipeline_input_assembly_state_create_info, nullptr, 0, topology_triangle_strip, 0 };
+    VkPipelineViewportStateCreateInfo const viewport { st::pipeline_viewport_state_create_info, nullptr, 0, 1, nullptr, 1, nullptr };
+    VkPipelineRasterizationStateCreateInfo const raster { st::pipeline_rasterization_state_create_info, nullptr, 0, 0, 0, polygon_fill,
+        cull_none, front_face_counter_clockwise, 0, 0, 0, 0, 1 };
+    VkPipelineMultisampleStateCreateInfo const samples { st::pipeline_multisample_state_create_info, nullptr, 0, sample_count_1, 0, 0,
+        nullptr, 0, 0 };
+    // Laid over by the layer's alpha; the frame under it stays opaque.
+    VkPipelineColorBlendAttachmentState const attachment { blend ? 1u : 0u, blend_src_alpha, blend_one_minus_src_alpha, blend_op_add,
+        blend_one, blend_one_minus_src_alpha, blend_op_add, color_write_all };
+    VkPipelineColorBlendStateCreateInfo const blending { st::pipeline_color_blend_state_create_info, nullptr, 0, 0, 0, 1, &attachment,
+        { 0, 0, 0, 0 } };
+    std::int32_t const dynamic_states[2] = { dynamic_viewport, dynamic_scissor };
+    VkPipelineDynamicStateCreateInfo const dynamic { st::pipeline_dynamic_state_create_info, nullptr, 0, 2, dynamic_states };
+    VkGraphicsPipelineCreateInfo const info { st::graphics_pipeline_create_info, nullptr, 0, 2, stages, &input, &assembly, nullptr, &viewport,
+        &raster, &samples, nullptr, &blending, &dynamic, m_layout, m_pass, 0, 0, -1 };
+    VkPipeline pipeline = 0;
+    if (m_vk.create_graphics_pipelines(m_device->device(), 0, 1, &info, nullptr, &pipeline) != success)
+        return 0;
+    return pipeline;
+}
+
+Compositor::~Compositor()
+{
+    VkDevice const device = m_device->device();
+    m_vk.device_wait_idle(device);
+    for (auto& [bitmap, texture] : m_textures)
+        release_texture(texture);
+    while (!m_targets.empty())
+        destroy_target(m_targets.back().get());
+    release_buffer(m_staging);
+    release_buffer(m_readback);
+    for (VkDescriptorPool const pool : m_pools)
+        m_vk.destroy_descriptor_pool(device, pool, nullptr);
+    for (VkPipeline const pipeline : { m_copy_pipeline, m_blend_pipeline, m_fill_pipeline }) {
+        if (pipeline)
+            m_vk.destroy_pipeline(device, pipeline, nullptr);
+    }
+    for (VkShaderModule const module : { m_vertex, m_picture, m_fill }) {
+        if (module)
+            m_vk.destroy_shader_module(device, module, nullptr);
+    }
+    if (m_layout)
+        m_vk.destroy_pipeline_layout(device, m_layout, nullptr);
+    if (m_set_layout)
+        m_vk.destroy_descriptor_set_layout(device, m_set_layout, nullptr);
+    if (m_sampler)
+        m_vk.destroy_sampler(device, m_sampler, nullptr);
+    if (m_pass)
+        m_vk.destroy_render_pass(device, m_pass, nullptr);
+    if (m_fence)
+        m_vk.destroy_fence(device, m_fence, nullptr);
+    if (m_pool)
+        m_vk.destroy_command_pool(device, m_pool, nullptr);
+}
+
+// --- Buffers the processor writes or reads -------------------------------
+
+bool Compositor::ensure_buffer(Buffer& buffer, std::uint64_t size, VkFlags usage)
+{
+    if (buffer.size >= size)
+        return true;
+    release_buffer(buffer);
+    VkDevice const device = m_device->device();
+    // Grown in steps of a megabyte, so a window dragged larger does not
+    // make a new one at every size.
+    std::uint64_t const rounded = (size + 0xfffff) & ~std::uint64_t { 0xfffff };
+    VkBufferCreateInfo const info { st::buffer_create_info, nullptr, 0, rounded, usage, sharing_exclusive, 0, nullptr };
+    if (VkResult const r = m_vk.create_buffer(device, &info, nullptr, &buffer.buffer); r != success)
+        return fail("no buffer", r);
+    VkMemoryRequirements needs {};
+    m_vk.get_buffer_memory_requirements(device, buffer.buffer, &needs);
+    std::optional<std::uint32_t> const type = m_device->memory_type(needs.memoryTypeBits, memory_host_visible | memory_host_coherent);
+    if (!type)
+        return fail("no memory the processor can reach");
+    VkMemoryAllocateInfo const allocation { st::memory_allocate_info, nullptr, needs.size, *type };
+    if (VkResult const r = m_vk.allocate_memory(device, &allocation, nullptr, &buffer.memory); r != success)
+        return fail("no memory for a buffer", r);
+    if (VkResult const r = m_vk.bind_buffer_memory(device, buffer.buffer, buffer.memory, 0); r != success)
+        return fail("a buffer's memory would not bind", r);
+    if (VkResult const r = m_vk.map_memory(device, buffer.memory, 0, rounded, 0, &buffer.mapped); r != success)
+        return fail("a buffer would not map", r);
+    buffer.size = rounded;
+    return true;
+}
+
+void Compositor::release_buffer(Buffer& buffer)
+{
+    VkDevice const device = m_device->device();
+    if (buffer.buffer)
+        m_vk.destroy_buffer(device, buffer.buffer, nullptr);
+    if (buffer.memory)
+        m_vk.free_memory(device, buffer.memory, nullptr); // unmaps it
+    buffer = Buffer {};
+}
+
+// --- Textures -------------------------------------------------------------
+
+bool Compositor::make_texture(Texture& texture, int width, int height)
+{
+    VkDevice const device = m_device->device();
+    VkImageCreateInfo const info { st::image_create_info, nullptr, 0, image_type_2d, texture_format,
+        { static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1 }, 1, 1, sample_count_1, tiling_optimal,
+        image_usage_sampled | image_usage_transfer_dst, sharing_exclusive, 0, nullptr, layout_undefined };
+    if (VkResult const r = m_vk.create_image(device, &info, nullptr, &texture.image); r != success)
+        return fail("no texture", r);
+    VkMemoryRequirements needs {};
+    m_vk.get_image_memory_requirements(device, texture.image, &needs);
+    std::optional<std::uint32_t> type = m_device->memory_type(needs.memoryTypeBits, memory_device_local);
+    if (!type)
+        type = m_device->memory_type(needs.memoryTypeBits, 0);
+    if (!type)
+        return fail("no memory for a texture");
+    VkMemoryAllocateInfo const allocation { st::memory_allocate_info, nullptr, needs.size, *type };
+    if (VkResult const r = m_vk.allocate_memory(device, &allocation, nullptr, &texture.memory); r != success)
+        return fail("no memory for a texture", r);
+    if (VkResult const r = m_vk.bind_image_memory(device, texture.image, texture.memory, 0); r != success)
+        return fail("a texture's memory would not bind", r);
+    VkImageViewCreateInfo const view { st::image_view_create_info, nullptr, 0, texture.image, view_type_2d, texture_format, { 0, 0, 0, 0 },
+        whole_color };
+    if (VkResult const r = m_vk.create_image_view(device, &view, nullptr, &texture.view); r != success)
+        return fail("no view of a texture", r);
+
+    // Its descriptor set, from the last pool or a new one.
+    for (int attempt = 0; attempt < 2 && !texture.set; ++attempt) {
+        if (attempt == 1 || m_pools.empty()) {
+            VkDescriptorPoolSize const size { descriptor_combined_image_sampler, sets_per_pool };
+            VkDescriptorPoolCreateInfo const pool { st::descriptor_pool_create_info, nullptr, descriptor_pool_free_descriptor_set,
+                sets_per_pool, 1, &size };
+            VkDescriptorPool made = 0;
+            if (VkResult const r = m_vk.create_descriptor_pool(device, &pool, nullptr, &made); r != success)
+                return fail("no descriptor pool", r);
+            m_pools.push_back(made);
+        }
+        VkDescriptorSetAllocateInfo const set { st::descriptor_set_allocate_info, nullptr, m_pools.back(), 1, &m_set_layout };
+        if (m_vk.allocate_descriptor_sets(device, &set, &texture.set) == success)
+            texture.pool = m_pools.back();
+        else
+            texture.set = 0;
+    }
+    if (!texture.set)
+        return fail("no descriptor set");
+    VkDescriptorImageInfo const image { m_sampler, texture.view, layout_shader_read_only };
+    VkWriteDescriptorSet const write { st::write_descriptor_set, nullptr, texture.set, 0, 0, 1, descriptor_combined_image_sampler, &image,
+        nullptr, nullptr };
+    m_vk.update_descriptor_sets(device, 1, &write, 0, nullptr);
+    texture.width = width;
+    texture.height = height;
+    texture.empty = true;
+    ++m_counts.textures;
+    m_counts.texture_bytes += static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4u;
+    return true;
+}
+
+void Compositor::release_texture(Texture& texture)
+{
+    VkDevice const device = m_device->device();
+    if (texture.set)
+        m_vk.free_descriptor_sets(device, texture.pool, 1, &texture.set);
+    if (texture.view)
+        m_vk.destroy_image_view(device, texture.view, nullptr);
+    if (texture.image)
+        m_vk.destroy_image(device, texture.image, nullptr);
+    if (texture.memory)
+        m_vk.free_memory(device, texture.memory, nullptr);
+    if (texture.width > 0 && m_counts.textures > 0) {
+        --m_counts.textures;
+        m_counts.texture_bytes -= static_cast<std::uint64_t>(texture.width) * static_cast<std::uint64_t>(texture.height) * 4u;
+    }
+    texture = Texture {};
+}
+
+// The texture of a layer's picture, made if this is the first sight of the
+// picture; `send_all` when none of what it holds can be kept.
+Compositor::Texture* Compositor::texture_for(Layer const& layer, bool& send_all)
+{
+    Bitmap const& picture = *layer.picture;
+    Texture& texture = m_textures[layer.picture.get()];
+    // The same address is another picture when it has another owner or
+    // another size: a picture that died and one made where it was.
+    bool const same = texture.image && texture.width == picture.width() && texture.height == picture.height()
+        && !texture.owner.owner_before(layer.picture) && !layer.picture.owner_before(texture.owner);
+    if (!same) {
+        release_texture(texture);
+        if (!make_texture(texture, picture.width(), picture.height())) {
+            release_texture(texture);
+            m_textures.erase(layer.picture.get());
+            return nullptr;
+        }
+        texture.owner = layer.picture;
+    }
+    send_all = texture.empty || (texture.version != layer.version && layer.changed.is_empty());
+    return &texture;
+}
+
+// Textures of pictures that are gone and were not drawn this frame.
+void Compositor::forget_unused()
+{
+    for (auto it = m_textures.begin(); it != m_textures.end();) {
+        if (it->second.used != m_counts.frames && it->second.owner.expired()) {
+            release_texture(it->second);
+            it = m_textures.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+// --- Targets ----------------------------------------------------------------
+
+bool Compositor::finish_target(Target& target)
+{
+    VkDevice const device = m_device->device();
+    VkImageViewCreateInfo const view { st::image_view_create_info, nullptr, 0, target.image, view_type_2d, target_format, { 0, 0, 0, 0 },
+        whole_color };
+    if (VkResult const r = m_vk.create_image_view(device, &view, nullptr, &target.view); r != success)
+        return fail("no view of a target", r);
+    VkFramebufferCreateInfo const framebuffer { st::framebuffer_create_info, nullptr, 0, m_pass, 1, &target.view,
+        static_cast<std::uint32_t>(target.width), static_cast<std::uint32_t>(target.height), 1 };
+    if (VkResult const r = m_vk.create_framebuffer(device, &framebuffer, nullptr, &target.framebuffer); r != success)
+        return fail("no framebuffer", r);
+    return true;
+}
+
+Compositor::Target* Compositor::make_target(int width, int height)
+{
+    if (width <= 0 || height <= 0 || static_cast<std::uint32_t>(std::max(width, height)) > m_device->largest_picture()) {
+        fail("a target of that size cannot be made");
+        return nullptr;
+    }
+    VkDevice const device = m_device->device();
+    auto target = std::make_unique<Target>();
+    target->width = width;
+    target->height = height;
+    Target* const made = target.get();
+    m_targets.push_back(std::move(target));
+    VkImageCreateInfo const info { st::image_create_info, nullptr, 0, image_type_2d, target_format,
+        { static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1 }, 1, 1, sample_count_1, tiling_optimal,
+        image_usage_color_attachment | image_usage_transfer_src, sharing_exclusive, 0, nullptr, layout_undefined };
+    bool ok = false;
+    if (VkResult const r = m_vk.create_image(device, &info, nullptr, &made->image); r != success) {
+        fail("no target", r);
+    } else {
+        VkMemoryRequirements needs {};
+        m_vk.get_image_memory_requirements(device, made->image, &needs);
+        std::optional<std::uint32_t> type = m_device->memory_type(needs.memoryTypeBits, memory_device_local);
+        if (!type)
+            type = m_device->memory_type(needs.memoryTypeBits, 0);
+        VkMemoryAllocateInfo const allocation { st::memory_allocate_info, nullptr, needs.size, type.value_or(0) };
+        if (!type)
+            fail("no memory for a target");
+        else if (VkResult const r2 = m_vk.allocate_memory(device, &allocation, nullptr, &made->memory); r2 != success)
+            fail("no memory for a target", r2);
+        else if (VkResult const r3 = m_vk.bind_image_memory(device, made->image, made->memory, 0); r3 != success)
+            fail("a target's memory would not bind", r3);
+        else
+            ok = finish_target(*made);
+    }
+    if (!ok) {
+        destroy_target(made);
+        return nullptr;
+    }
+    return made;
+}
+
+std::vector<std::uint64_t> Compositor::exportable_modifiers() const
+{
+    std::vector<std::uint64_t> modifiers;
+    if (!m_device->exports())
+        return modifiers;
+    VkDrmFormatModifierPropertiesListEXT list { st::drm_format_modifier_properties_list, nullptr, 0, nullptr };
+    VkFormatProperties2 properties { st::format_properties_2, &list, {} };
+    m_vk.get_physical_device_format_properties2(m_device->physical(), target_format, &properties);
+    std::vector<VkDrmFormatModifierPropertiesEXT> each(list.drmFormatModifierCount);
+    list.pDrmFormatModifierProperties = each.data();
+    m_vk.get_physical_device_format_properties2(m_device->physical(), target_format, &properties);
+    each.resize(list.drmFormatModifierCount);
+    for (VkDrmFormatModifierPropertiesEXT const& one : each) {
+        if (!(one.drmFormatModifierTilingFeatures & format_feature_color_attachment))
+            continue;
+        // Drawn into, read back, and its memory exportable as a dmabuf.
+        VkPhysicalDeviceImageDrmFormatModifierInfoEXT const modifier { st::physical_device_image_drm_format_modifier_info, nullptr,
+            one.drmFormatModifier, sharing_exclusive, 0, nullptr };
+        VkPhysicalDeviceExternalImageFormatInfo const external { st::physical_device_external_image_format_info, &modifier,
+            external_memory_dma_buf };
+        VkPhysicalDeviceImageFormatInfo2 const asked { st::physical_device_image_format_info_2, &external, target_format, image_type_2d,
+            tiling_drm_format_modifier, image_usage_color_attachment | image_usage_transfer_src, 0 };
+        VkExternalImageFormatProperties exported { st::external_image_format_properties, nullptr, {} };
+        VkImageFormatProperties2 answer { st::image_format_properties_2, &exported, {} };
+        if (m_vk.get_physical_device_image_format_properties2(m_device->physical(), &asked, &answer) != success)
+            continue;
+        if (!(exported.externalMemoryProperties.externalMemoryFeatures & external_memory_feature_exportable))
+            continue;
+        modifiers.push_back(one.drmFormatModifier);
+    }
+    return modifiers;
+}
+
+Compositor::Target* Compositor::make_exported_target(int width, int height, std::span<std::uint64_t const> modifiers, Exported& exported)
+{
+    if (!m_device->exports()) {
+        fail("this device exports nothing");
+        return nullptr;
+    }
+    if (width <= 0 || height <= 0 || static_cast<std::uint32_t>(std::max(width, height)) > m_device->largest_picture()) {
+        fail("a target of that size cannot be made");
+        return nullptr;
+    }
+    // What both sides can do.
+    std::vector<std::uint64_t> usable;
+    for (std::uint64_t const ours : exportable_modifiers()) {
+        if (std::find(modifiers.begin(), modifiers.end(), ours) != modifiers.end())
+            usable.push_back(ours);
+    }
+    if (usable.empty()) {
+        fail("the display server takes no layout this device can export");
+        return nullptr;
+    }
+    VkDevice const device = m_device->device();
+    auto target = std::make_unique<Target>();
+    target->width = width;
+    target->height = height;
+    target->exported = true;
+    Target* const made = target.get();
+    m_targets.push_back(std::move(target));
+
+    VkImageDrmFormatModifierListCreateInfoEXT const among { st::image_drm_format_modifier_list_create_info, nullptr,
+        static_cast<std::uint32_t>(usable.size()), usable.data() };
+    VkExternalMemoryImageCreateInfo const external { st::external_memory_image_create_info, &among, external_memory_dma_buf };
+    VkImageCreateInfo const info { st::image_create_info, &external, 0, image_type_2d, target_format,
+        { static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1 }, 1, 1, sample_count_1, tiling_drm_format_modifier,
+        image_usage_color_attachment | image_usage_transfer_src, sharing_exclusive, 0, nullptr, layout_undefined };
+    auto const give_up = [&](char const* what, VkResult result = success) {
+        fail(what, result);
+        destroy_target(made);
+        return nullptr;
+    };
+    if (VkResult const r = m_vk.create_image(device, &info, nullptr, &made->image); r != success)
+        return give_up("no exported target", r);
+    VkMemoryRequirements needs {};
+    m_vk.get_image_memory_requirements(device, made->image, &needs);
+    std::optional<std::uint32_t> type = m_device->memory_type(needs.memoryTypeBits, memory_device_local);
+    if (!type)
+        type = m_device->memory_type(needs.memoryTypeBits, 0);
+    if (!type)
+        return give_up("no memory for an exported target");
+    // Memory of its own: what some drivers demand of a picture they export.
+    VkMemoryDedicatedAllocateInfo const dedicated { st::memory_dedicated_allocate_info, nullptr, made->image, 0 };
+    VkExportMemoryAllocateInfo const exporting { st::export_memory_allocate_info, &dedicated, external_memory_dma_buf };
+    VkMemoryAllocateInfo const allocation { st::memory_allocate_info, &exporting, needs.size, *type };
+    if (VkResult const r = m_vk.allocate_memory(device, &allocation, nullptr, &made->memory); r != success)
+        return give_up("no memory for an exported target", r);
+    if (VkResult const r = m_vk.bind_image_memory(device, made->image, made->memory, 0); r != success)
+        return give_up("an exported target's memory would not bind", r);
+
+    // Which layout the driver took, and where its planes are.
+    VkImageDrmFormatModifierPropertiesEXT taken { st::image_drm_format_modifier_properties, nullptr, 0 };
+    if (VkResult const r = m_vk.get_image_drm_format_modifier_properties(device, made->image, &taken); r != success)
+        return give_up("the target's layout is not known", r);
+    std::uint32_t planes = 1;
+    {
+        VkDrmFormatModifierPropertiesListEXT list { st::drm_format_modifier_properties_list, nullptr, 0, nullptr };
+        VkFormatProperties2 properties { st::format_properties_2, &list, {} };
+        m_vk.get_physical_device_format_properties2(m_device->physical(), target_format, &properties);
+        std::vector<VkDrmFormatModifierPropertiesEXT> each(list.drmFormatModifierCount);
+        list.pDrmFormatModifierProperties = each.data();
+        m_vk.get_physical_device_format_properties2(m_device->physical(), target_format, &properties);
+        each.resize(list.drmFormatModifierCount);
+        for (VkDrmFormatModifierPropertiesEXT const& one : each) {
+            if (one.drmFormatModifier == taken.drmFormatModifier)
+                planes = std::clamp<std::uint32_t>(one.drmFormatModifierPlaneCount, 1, 4);
+        }
+    }
+    exported = Exported {};
+    exported.modifier = taken.drmFormatModifier;
+    for (std::uint32_t plane = 0; plane < planes; ++plane) {
+        VkImageSubresource const which { aspect_memory_plane_0 << plane, 0, 0 };
+        VkSubresourceLayout where {};
+        m_vk.get_image_subresource_layout(device, made->image, &which, &where);
+        exported.planes.push_back(Plane { static_cast<std::uint32_t>(where.offset), static_cast<std::uint32_t>(where.rowPitch) });
+    }
+    VkMemoryGetFdInfoKHR const get { st::memory_get_fd_info, nullptr, made->memory, external_memory_dma_buf };
+    if (VkResult const r = m_vk.get_memory_fd(device, &get, &exported.descriptor); r != success)
+        return give_up("the target's memory would not export", r);
+    if (!finish_target(*made)) {
+        destroy_target(made);
+        return nullptr;
+    }
+    return made;
+}
+
+void Compositor::destroy_target(Target* target)
+{
+    auto const found = std::find_if(m_targets.begin(), m_targets.end(), [target](auto const& one) { return one.get() == target; });
+    if (found == m_targets.end())
+        return;
+    VkDevice const device = m_device->device();
+    m_vk.device_wait_idle(device);
+    if (target->framebuffer)
+        m_vk.destroy_framebuffer(device, target->framebuffer, nullptr);
+    if (target->view)
+        m_vk.destroy_image_view(device, target->view, nullptr);
+    if (target->image)
+        m_vk.destroy_image(device, target->image, nullptr);
+    if (target->memory)
+        m_vk.free_memory(device, target->memory, nullptr);
+    m_targets.erase(found);
+}
+
+// A target into another layout, taken back from who shows it or handed to
+// them. What it held is kept only between layouts that are both known.
+void Compositor::move_target(Target& target, std::int32_t layout, bool to_display)
+{
+    bool const hands = m_device->hands_over();
+    std::uint32_t from_family = queue_family_ignored;
+    std::uint32_t to_family = queue_family_ignored;
+    if (hands && target.with_display && !to_display) {
+        from_family = queue_family_foreign;
+        to_family = m_device->queue_family();
+    } else if (hands && !target.with_display && to_display) {
+        from_family = m_device->queue_family();
+        to_family = queue_family_foreign;
+    }
+    barrier(m_vk, m_commands, target.image, target.layout, layout, from_family, to_family);
+    target.layout = layout;
+    target.with_display = to_display;
+}
+
+bool Compositor::submit_and_wait()
+{
+    VkDevice const device = m_device->device();
+    if (VkResult const r = m_vk.end_command_buffer(m_commands); r != success)
+        return fail("the frame's commands were refused", r);
+    VkSubmitInfo const submit { st::submit_info, nullptr, 0, nullptr, nullptr, 1, &m_commands, 0, nullptr };
+    if (VkResult const r = m_vk.queue_submit(m_device->queue(), 1, &submit, m_fence); r != success)
+        return fail("the frame was not taken", r);
+    VkResult const waited = m_vk.wait_for_fences(device, 1, &m_fence, 1, frame_patience_ns);
+    if (waited != success) {
+        m_lost = true; // a GPU that does not answer is not waited for again
+        return fail("the GPU did not finish the frame", waited);
+    }
+    m_vk.reset_fences(device, 1, &m_fence);
+    return true;
+}
+
+bool Compositor::render(FramePlan const& plan, Target& target)
+{
+    auto const started = std::chrono::steady_clock::now();
+    if (m_lost)
+        return false;
+    if (plan.width != target.width || plan.height != target.height)
+        return fail("the plan is not the target's size");
+    ++m_counts.frames;
+
+    Rect const frame { 0, 0, plan.width, plan.height };
+    auto const overlap = [](Rect const& a, Rect const& b) {
+        int const x0 = std::max(a.x, b.x);
+        int const y0 = std::max(a.y, b.y);
+        return Rect { x0, y0, std::min(a.right(), b.right()) - x0, std::min(a.bottom(), b.bottom()) - y0 };
+    };
+
+    // What is drawn, and what of it has to be sent first.
+    struct Drawn {
+        Layer const* layer;
+        Texture* texture;
+        Rect scissor;
+    };
+    struct Sent {
+        Texture* texture;
+        Bitmap const* picture;
+        Rect part;
+        std::uint64_t offset;
+    };
+    std::vector<Drawn> drawn;
+    std::vector<Sent> sent;
+    std::uint64_t staged = 0;
+    for (Layer const& layer : plan.layers) {
+        Rect scissor = overlap(layer.clip, frame);
+        if (layer.picture)
+            scissor = overlap(scissor, Rect { layer.x, layer.y, layer.picture->width(), layer.picture->height() });
+        if (scissor.is_empty())
+            continue;
+        Texture* texture = nullptr;
+        if (layer.picture) {
+            if (static_cast<std::uint32_t>(std::max(layer.picture->width(), layer.picture->height())) > m_device->largest_picture())
+                return fail("a picture is larger than the GPU takes");
+            bool send_all = false;
+            texture = texture_for(layer, send_all);
+            if (!texture)
+                return false;
+            // Drawn twice in a frame, a picture is sent once.
+            bool const seen = texture->used == m_counts.frames;
+            texture->used = m_counts.frames;
+            if (!seen && (send_all || texture->version != layer.version)) {
+                Rect const whole { 0, 0, texture->width, texture->height };
+                Rect const part = send_all ? whole : overlap(layer.changed, whole);
+                if (!part.is_empty()) {
+                    sent.push_back(Sent { texture, layer.picture.get(), part, staged });
+                    staged += static_cast<std::uint64_t>(part.width) * static_cast<std::uint64_t>(part.height) * 4u;
+                }
+                texture->version = layer.version;
+            }
+        }
+        drawn.push_back(Drawn { &layer, texture, scissor });
+    }
+
+    if (staged > 0 && !ensure_buffer(m_staging, staged, buffer_usage_transfer_src))
+        return false;
+    VkCommandBufferBeginInfo const begin { st::command_buffer_begin_info, nullptr, command_buffer_one_time_submit, nullptr };
+    if (VkResult const r = m_vk.begin_command_buffer(m_commands, &begin); r != success)
+        return fail("no frame could be begun", r);
+
+    for (Sent const& one : sent) {
+        std::uint8_t* const to = static_cast<std::uint8_t*>(m_staging.mapped) + one.offset;
+        std::uint8_t const* const pixels = one.picture->pixels().data();
+        std::size_t const row_bytes = static_cast<std::size_t>(one.part.width) * 4u;
+        for (int row = 0; row < one.part.height; ++row) {
+            std::size_t const from = (static_cast<std::size_t>(one.part.y + row) * static_cast<std::size_t>(one.picture->width())
+                                         + static_cast<std::size_t>(one.part.x))
+                * 4u;
+            std::memcpy(to + static_cast<std::size_t>(row) * row_bytes, pixels + from, row_bytes);
+        }
+        barrier(m_vk, m_commands, one.texture->image, one.texture->empty ? layout_undefined : layout_shader_read_only, layout_transfer_dst);
+        VkBufferImageCopy const region { one.offset, 0, 0, { aspect_color, 0, 0, 1 }, { one.part.x, one.part.y, 0 },
+            { static_cast<std::uint32_t>(one.part.width), static_cast<std::uint32_t>(one.part.height), 1 } };
+        m_vk.cmd_copy_buffer_to_image(m_commands, m_staging.buffer, one.texture->image, layout_transfer_dst, 1, &region);
+        barrier(m_vk, m_commands, one.texture->image, layout_transfer_dst, layout_shader_read_only);
+        one.texture->empty = false;
+        ++m_counts.uploads;
+        m_counts.uploaded_bytes += static_cast<std::uint64_t>(row_bytes) * static_cast<std::uint64_t>(one.part.height);
+    }
+
+    // The whole target is drawn again: what it held is not kept.
+    target.layout = layout_undefined;
+    move_target(target, layout_color_attachment, false);
+    VkClearValue clear {};
+    clear.color[0] = static_cast<float>(plan.background.r) / 255.0f;
+    clear.color[1] = static_cast<float>(plan.background.g) / 255.0f;
+    clear.color[2] = static_cast<float>(plan.background.b) / 255.0f;
+    clear.color[3] = 1;
+    VkRenderPassBeginInfo const pass { st::render_pass_begin_info, nullptr, m_pass, target.framebuffer,
+        { { 0, 0 }, { static_cast<std::uint32_t>(target.width), static_cast<std::uint32_t>(target.height) } }, 1, &clear };
+    m_vk.cmd_begin_render_pass(m_commands, &pass, subpass_contents_inline);
+    VkViewport const viewport { 0, 0, static_cast<float>(target.width), static_cast<float>(target.height), 0, 1 };
+    m_vk.cmd_set_viewport(m_commands, 0, 1, &viewport);
+    float const to_clip_x = 2.0f / static_cast<float>(plan.width);
+    float const to_clip_y = 2.0f / static_cast<float>(plan.height);
+    VkPipeline bound = 0;
+    for (Drawn const& one : drawn) {
+        Layer const& layer = *one.layer;
+        VkPipeline const pipeline = !one.texture ? m_fill_pipeline : layer.blend ? m_blend_pipeline : m_copy_pipeline;
+        if (pipeline != bound) {
+            m_vk.cmd_bind_pipeline(m_commands, bind_point_graphics, pipeline);
+            bound = pipeline;
+        }
+        VkRect2D const scissor { { one.scissor.x, one.scissor.y },
+            { static_cast<std::uint32_t>(one.scissor.width), static_cast<std::uint32_t>(one.scissor.height) } };
+        m_vk.cmd_set_scissor(m_commands, 0, 1, &scissor);
+        Rect const box = one.texture ? Rect { layer.x, layer.y, one.texture->width, one.texture->height } : one.scissor;
+        QuadConstants constants {};
+        constants.dest[0] = static_cast<float>(box.x) * to_clip_x - 1;
+        constants.dest[1] = static_cast<float>(box.y) * to_clip_y - 1;
+        constants.dest[2] = static_cast<float>(box.right()) * to_clip_x - 1;
+        constants.dest[3] = static_cast<float>(box.bottom()) * to_clip_y - 1;
+        constants.source[2] = 1;
+        constants.source[3] = 1;
+        if (one.texture) {
+            constants.color[0] = constants.color[1] = constants.color[2] = constants.color[3] = 1;
+            m_vk.cmd_bind_descriptor_sets(m_commands, bind_point_graphics, m_layout, 0, 1, &one.texture->set, 0, nullptr);
+        } else {
+            constants.color[0] = static_cast<float>(layer.color.r) / 255.0f;
+            constants.color[1] = static_cast<float>(layer.color.g) / 255.0f;
+            constants.color[2] = static_cast<float>(layer.color.b) / 255.0f;
+            constants.color[3] = static_cast<float>(layer.color.a) / 255.0f;
+        }
+        m_vk.cmd_push_constants(m_commands, m_layout, shader_stage_vertex | shader_stage_fragment, 0, sizeof constants, &constants);
+        m_vk.cmd_draw(m_commands, 4, 1, 0, 0);
+    }
+    m_vk.cmd_end_render_pass(m_commands);
+    // An exported target goes to who shows it; another stays to be read.
+    if (target.exported)
+        move_target(target, layout_general, true);
+    else
+        move_target(target, layout_transfer_src, false);
+    bool const done = submit_and_wait();
+    forget_unused();
+    double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    m_counts.last_render_ms = ms;
+    m_counts.render_ms += ms;
+    return done;
+}
+
+bool Compositor::read_back(Target& target, Bitmap& into)
+{
+    if (m_lost)
+        return false;
+    if (target.layout == layout_undefined)
+        return fail("nothing was drawn into the target");
+    std::uint64_t const bytes = static_cast<std::uint64_t>(target.width) * static_cast<std::uint64_t>(target.height) * 4u;
+    if (!ensure_buffer(m_readback, bytes, buffer_usage_transfer_dst))
+        return false;
+    VkCommandBufferBeginInfo const begin { st::command_buffer_begin_info, nullptr, command_buffer_one_time_submit, nullptr };
+    if (VkResult const r = m_vk.begin_command_buffer(m_commands, &begin); r != success)
+        return fail("no read could be begun", r);
+    std::int32_t const was_layout = target.layout;
+    bool const was_with_display = target.with_display;
+    if (was_layout != layout_transfer_src || was_with_display)
+        move_target(target, layout_transfer_src, false);
+    VkBufferImageCopy const region { 0, 0, 0, { aspect_color, 0, 0, 1 }, { 0, 0, 0 },
+        { static_cast<std::uint32_t>(target.width), static_cast<std::uint32_t>(target.height), 1 } };
+    m_vk.cmd_copy_image_to_buffer(m_commands, target.image, layout_transfer_src, m_readback.buffer, 1, &region);
+    if (was_layout != layout_transfer_src || was_with_display)
+        move_target(target, was_layout, was_with_display);
+    if (!submit_and_wait())
+        return false;
+    if (into.width() != target.width || into.height() != target.height)
+        into = Bitmap(target.width, target.height);
+    std::uint8_t const* from = static_cast<std::uint8_t const*>(m_readback.mapped);
+    std::uint8_t* to = into.writable_pixels().data();
+    for (std::uint64_t i = 0; i < bytes; i += 4) {
+        to[i + 0] = from[i + 2];
+        to[i + 1] = from[i + 1];
+        to[i + 2] = from[i + 0];
+        to[i + 3] = from[i + 3];
+    }
+    return true;
+}
+
+}

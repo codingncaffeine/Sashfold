@@ -1,0 +1,330 @@
+#include "Test.h"
+
+#include "gpu/FramePlan.h"
+#include "gpu/Shaders.h"
+
+#ifdef __linux__
+#include "gpu/vulkan/Compositor.h"
+#include <unistd.h>
+#endif
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+// A frame as a list of layers: the software compositor's bytes, the
+// shaders as well-formed SPIR-V, and the compositor on the GPU held to the
+// software one — every pixel of every frame, a scroll that sends the GPU
+// no picture, a picture painted on again in place sending only its changed
+// part, a dead picture's texture let go, and a target exported as a dmabuf.
+//
+// The GPU half runs on whatever Vulkan device the machine has, a CPU
+// implementation included; with none it says so and is not run, unless
+// SASHFOLD_REQUIRE_GPU=1 makes that a failure (CI installs one).
+
+using namespace sashfold;
+
+namespace {
+
+// A picture with something different in every pixel, translucent when
+// asked: what a misplaced or flipped copy cannot reproduce.
+std::shared_ptr<Bitmap> pattern(int width, int height, unsigned seed, bool translucent)
+{
+    auto picture = std::make_shared<Bitmap>(width, height, Color::rgba(0, 0, 0, 0));
+    std::vector<std::uint8_t>& pixels = picture->writable_pixels();
+    unsigned state = seed * 2654435761u + 12345u;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            state = state * 1664525u + 1013904223u;
+            std::size_t const at = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
+            pixels[at + 0] = static_cast<std::uint8_t>((state >> 8) ^ static_cast<unsigned>(x));
+            pixels[at + 1] = static_cast<std::uint8_t>((state >> 16) ^ static_cast<unsigned>(y));
+            pixels[at + 2] = static_cast<std::uint8_t>(state >> 24);
+            pixels[at + 3] = translucent ? static_cast<std::uint8_t>((x * 7 + y * 13) & 0xff) : 255;
+        }
+    }
+    return picture;
+}
+
+gpu::Layer picture_layer(std::shared_ptr<Bitmap const> picture, int x, int y, Rect clip, bool blend)
+{
+    gpu::Layer layer;
+    layer.picture = std::move(picture);
+    layer.x = x;
+    layer.y = y;
+    layer.clip = clip;
+    layer.blend = blend;
+    return layer;
+}
+
+void test_software_compose()
+{
+    auto const back = pattern(40, 30, 1, false);
+    gpu::FramePlan plan;
+    plan.width = 64;
+    plan.height = 48;
+    plan.background = Color::rgb(10, 20, 30);
+    plan.layers.push_back(picture_layer(back, 8, 4, Rect { 0, 0, 64, 48 }, false));
+    gpu::Layer fill;
+    fill.clip = Rect { 50, 40, 10, 5 };
+    fill.color = Color::rgb(200, 100, 50);
+    plan.layers.push_back(fill);
+    Bitmap frame(1, 1);
+    gpu::compose(plan, frame);
+    CHECK_EQ(frame.width(), 64);
+    CHECK_EQ(frame.height(), 48);
+    CHECK(frame.pixel(0, 0) == Color::rgb(10, 20, 30));
+    CHECK(frame.pixel(8, 4) == back->pixel(0, 0));
+    CHECK(frame.pixel(47, 33) == back->pixel(39, 29));
+    CHECK(frame.pixel(48, 33) == Color::rgb(10, 20, 30));
+    CHECK(frame.pixel(55, 42) == Color::rgb(200, 100, 50));
+    // A clip keeps a layer to its part of the frame.
+    plan.layers[0].clip = Rect { 10, 10, 5, 5 };
+    gpu::compose(plan, frame);
+    CHECK(frame.pixel(8, 4) == Color::rgb(10, 20, 30));
+    CHECK(frame.pixel(10, 10) == back->pixel(2, 6));
+    CHECK(frame.pixel(15, 10) == Color::rgb(10, 20, 30));
+}
+
+// A module's words: the magic number, and instructions whose lengths lead
+// from the header exactly to the end, with ids under the bound the header
+// names.
+void check_module(std::vector<std::uint32_t> const& words, char const* name)
+{
+    CHECK(words.size() > 5);
+    if (words.size() <= 5)
+        return;
+    CHECK_EQ(words[0], 0x07230203u);
+    std::size_t at = 5;
+    bool entry = false;
+    while (at < words.size()) {
+        std::uint32_t const length = words[at] >> 16;
+        std::uint32_t const op = words[at] & 0xffff;
+        if (length == 0 || at + length > words.size()) {
+            test::fail(std::string(name) + ": an instruction runs past the module", __FILE__, __LINE__);
+            return;
+        }
+        entry = entry || op == 15;
+        at += length;
+    }
+    CHECK_EQ(at, words.size());
+    CHECK(entry);
+}
+
+void test_shaders()
+{
+    check_module(gpu::quad_vertex_shader(), "vertex");
+    check_module(gpu::picture_fragment_shader(), "picture");
+    check_module(gpu::fill_fragment_shader(), "fill");
+}
+
+#ifdef __linux__
+
+// How far the GPU's frame is from the software one: the greatest difference
+// of any channel of any pixel, alpha left out (a frame is opaque).
+int greatest_difference(Bitmap const& a, Bitmap const& b)
+{
+    if (a.width() != b.width() || a.height() != b.height())
+        return 256;
+    int greatest = 0;
+    std::vector<std::uint8_t> const& p = a.pixels();
+    std::vector<std::uint8_t> const& q = b.pixels();
+    for (std::size_t i = 0; i < p.size(); i += 4) {
+        for (std::size_t c = 0; c < 3; ++c)
+            greatest = std::max(greatest, std::abs(static_cast<int>(p[i + c]) - static_cast<int>(q[i + c])));
+    }
+    return greatest;
+}
+
+void test_gpu()
+{
+    char const* const required = std::getenv("SASHFOLD_REQUIRE_GPU");
+    std::string error;
+    gpu::vulkan::DeviceWish wish;
+    wish.software_too = true;
+    std::unique_ptr<gpu::vulkan::Device> device = gpu::vulkan::Device::open(wish, error);
+    if (!device) {
+        std::cout << "no Vulkan device (" << error << "): the compositor on the GPU is not run\n";
+        if (required && std::strcmp(required, "1") == 0)
+            test::fail("SASHFOLD_REQUIRE_GPU=1 and no Vulkan device: " + error, __FILE__, __LINE__);
+        return;
+    }
+    std::cout << "the compositor on " << device->name() << (device->is_software() ? " (a CPU implementation)" : "") << "\n";
+    std::unique_ptr<gpu::vulkan::Compositor> compositor = gpu::vulkan::Compositor::create(std::move(device), error);
+    CHECK(compositor != nullptr);
+    if (!compositor) {
+        std::cerr << error << "\n";
+        return;
+    }
+    int const width = 320;
+    int const height = 200;
+    gpu::vulkan::Compositor::Target* const target = compositor->make_target(width, height);
+    CHECK(target != nullptr);
+    if (!target) {
+        std::cerr << compositor->error() << "\n";
+        return;
+    }
+    auto const held = [&](gpu::FramePlan const& plan, int tolerance, char const* what) {
+        Bitmap software(1, 1);
+        gpu::compose(plan, software);
+        Bitmap from_gpu(1, 1);
+        bool const drawn = compositor->render(plan, *target) && compositor->read_back(*target, from_gpu);
+        if (!drawn) {
+            test::fail(std::string(what) + ": " + compositor->error(), __FILE__, __LINE__);
+            return;
+        }
+        int const apart = greatest_difference(software, from_gpu);
+        ++test::g_checks;
+        if (apart > tolerance)
+            test::fail(std::string(what) + ": the GPU's frame is " + std::to_string(apart) + " from the software one, over " + std::to_string(tolerance),
+                __FILE__, __LINE__);
+    };
+
+    // A page in bands under a fixed layer and the shell's own frame, as the
+    // window's plan has them.
+    std::vector<std::shared_ptr<Bitmap>> bands;
+    for (unsigned i = 0; i < 6; ++i)
+        bands.push_back(pattern(width, 64, 10 + i, false));
+    auto const fixed = pattern(width, 150, 30, true);
+    auto const chrome = pattern(width, height, 40, true);
+    Rect const content { 0, 50, width, 150 };
+    auto const plan_at = [&](int scroll) {
+        gpu::FramePlan plan;
+        plan.width = width;
+        plan.height = height;
+        plan.background = Color::rgb(32, 48, 64);
+        for (std::size_t i = 0; i < bands.size(); ++i)
+            plan.layers.push_back(picture_layer(bands[i], 0, content.y + static_cast<int>(i) * 64 - scroll, content, false));
+        plan.layers.push_back(picture_layer(fixed, 0, content.y, content, true));
+        gpu::Layer fill;
+        fill.clip = Rect { 300, 60, 12, 80 };
+        fill.color = Color::rgba(255, 0, 0, 128);
+        plan.layers.push_back(fill);
+        plan.layers.push_back(picture_layer(chrome, 0, 0, Rect { 0, 0, width, height }, true));
+        return plan;
+    };
+
+    // Copies are the picture's own bytes. A layer laid over another is
+    // rounded once by each compositor, so the two may part by one for each
+    // layer laid over a pixel: three here.
+    held(plan_at(0), 3, "the first frame");
+    {
+        gpu::FramePlan opaque;
+        opaque.width = width;
+        opaque.height = height;
+        opaque.background = Color::rgb(1, 2, 3);
+        opaque.layers.push_back(picture_layer(bands[0], 13, 7, Rect { 20, 10, 200, 40 }, false));
+        opaque.layers.push_back(picture_layer(bands[1], -40, 90, Rect { 0, 0, width, height }, false));
+        held(opaque, 0, "copied layers");
+        opaque.layers.push_back(picture_layer(fixed, 5, 20, Rect { 0, 0, width, height }, true));
+        held(opaque, 1, "one layer laid over copies");
+    }
+
+    // A scroll: the same pictures at other places. Once every band has
+    // been seen, nothing is sent.
+    for (int scroll : { 100, 233 })
+        held(plan_at(scroll), 3, "a frame scrolled to bands not seen before");
+    std::uint64_t const sent_before = compositor->counts().uploads;
+    std::uint64_t const bytes_before = compositor->counts().uploaded_bytes;
+    for (int scroll : { 17, 64, 130, 233, 200, 3 })
+        held(plan_at(scroll), 3, "a scrolled frame");
+    CHECK_EQ(compositor->counts().uploads, sent_before);
+    CHECK_EQ(compositor->counts().uploaded_bytes, bytes_before);
+
+    // A picture painted on again in place says which part changed: that
+    // part alone is sent, and the frame shows it.
+    {
+        std::vector<std::uint8_t>& pixels = chrome->writable_pixels();
+        Rect const changed { 40, 10, 100, 20 };
+        for (int y = changed.y; y < changed.bottom(); ++y) {
+            for (int x = changed.x; x < changed.right(); ++x) {
+                std::size_t const at = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
+                pixels[at + 0] = 250;
+                pixels[at + 1] = static_cast<std::uint8_t>(x);
+                pixels[at + 2] = static_cast<std::uint8_t>(y);
+                pixels[at + 3] = 255;
+            }
+        }
+        gpu::FramePlan plan = plan_at(3);
+        plan.layers.back().version = 1;
+        plan.layers.back().changed = changed;
+        held(plan, 3, "a picture changed in part");
+        CHECK_EQ(compositor->counts().uploads, sent_before + 1);
+        CHECK_EQ(compositor->counts().uploaded_bytes, bytes_before + 100u * 20u * 4u);
+        // The same version again sends nothing; another with no part named
+        // sends the picture whole.
+        held(plan, 3, "the same version again");
+        CHECK_EQ(compositor->counts().uploads, sent_before + 1);
+        plan.layers.back().version = 2;
+        plan.layers.back().changed = Rect {};
+        held(plan, 3, "a picture changed whole");
+        CHECK_EQ(compositor->counts().uploaded_bytes,
+            bytes_before + 100u * 20u * 4u + static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4u);
+    }
+
+    // A picture that is gone and not drawn takes its texture with it; one
+    // that lives keeps it, drawn or not.
+    {
+        std::size_t const textures = compositor->counts().textures;
+        gpu::FramePlan plan = plan_at(0);
+        plan.layers.erase(plan.layers.begin()); // band 0 not drawn, still alive
+        held(plan, 3, "a frame without the first band");
+        CHECK_EQ(compositor->counts().textures, textures);
+        bands[0].reset();
+        held(plan, 3, "the same after the band died");
+        CHECK_EQ(compositor->counts().textures, textures - 1);
+        bands[0] = pattern(width, 64, 99, false);
+    }
+
+    // A target whose memory is a dmabuf, where the device exports them:
+    // drawn into and read back like the other.
+    if (compositor->device().exports()) {
+        std::vector<std::uint64_t> const modifiers = compositor->exportable_modifiers();
+        std::cout << "  exports dmabufs in " << modifiers.size() << " layouts\n";
+        CHECK(!modifiers.empty());
+        gpu::vulkan::Compositor::Exported exported;
+        gpu::vulkan::Compositor::Target* const shown = compositor->make_exported_target(width, height, modifiers, exported);
+        CHECK(shown != nullptr);
+        if (shown) {
+            CHECK(exported.descriptor >= 0);
+            CHECK(!exported.planes.empty());
+            CHECK(exported.planes.empty() || exported.planes[0].stride >= static_cast<std::uint32_t>(width) * 4u);
+            gpu::FramePlan const plan = plan_at(40);
+            Bitmap software(1, 1);
+            gpu::compose(plan, software);
+            Bitmap from_gpu(1, 1);
+            // Twice: the second frame takes the target back from who shows it.
+            bool const drawn = compositor->render(plan, *shown) && compositor->render(plan, *shown) && compositor->read_back(*shown, from_gpu);
+            CHECK(drawn);
+            if (drawn)
+                CHECK(greatest_difference(software, from_gpu) <= 3);
+            else
+                std::cerr << compositor->error() << "\n";
+            if (exported.descriptor >= 0)
+                close(exported.descriptor);
+            compositor->destroy_target(shown);
+        } else {
+            std::cerr << compositor->error() << "\n";
+        }
+    } else {
+        std::cout << "  this device exports no dmabufs: that target is not run\n";
+    }
+    compositor->destroy_target(target);
+}
+
+#endif
+
+}
+
+int main()
+{
+    test_software_compose();
+    test_shaders();
+#ifdef __linux__
+    test_gpu();
+#endif
+    return test::report("gpu_compositor");
+}
