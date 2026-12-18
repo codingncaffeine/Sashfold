@@ -40,6 +40,33 @@
 //   declared without a value starts at zero, an output never written is
 //   zero, and an index that is not a constant is held inside what it
 //   indexes.
+//
+//   What follows from the above and from Vulkan, for whoever draws:
+//
+//   A bool in a block is four bytes, zero for false and anything else for
+//   true; a bvec is so many of them, laid out as a vector of integers is.
+//   A structure's samplers are not in the default block: the structure is
+//   laid out as if they were not declared, and each has a binding.
+//   gl_FragColor is written to draw buffer 0 alone where there is only
+//   one — a WebGL 1 context without WEBGL_draw_buffers — and to every draw
+//   buffer up to Limits::max_draw_buffers otherwise, as GL has it; the
+//   fragment module then declares an output at each of those locations.
+//   A flat varying takes its value from a triangle's first vertex in
+//   Vulkan and from its last in GL: the pipeline asks for the last
+//   (VK_EXT_provoking_vertex) or draws each primitive from its last
+//   vertex round. The modules do nothing about it.
+//   gl_PointSize is written whatever is drawn; sizes other than 1 need the
+//   device's largePoints.
+//   An integer attribute's module input is a signed or unsigned integer
+//   (Attribute::type says which), and the vertex input's format must be
+//   one: Vulkan does not convert.
+//   texelFetch never reads outside its texture: the level and the
+//   coordinate are held inside it, which costs the modules that use it the
+//   ImageQuery capability, as textureSize does.
+//   A vertex stage recorded by transform feedback declares the
+//   TransformFeedback capability and execution mode; an array's element
+//   and gl_Position are recorded through outputs of their own, past the
+//   last location a varying has.
 
 #include <cstdint>
 #include <memory>

@@ -42,7 +42,7 @@ Words100 const& reserved_300()
         "output", "hvec2", "hvec3", "hvec4", "dvec2", "dvec3", "dvec4", "fvec2", "fvec3", "fvec4", "sampler3DRect", "filter",
         "image1D", "image2D", "image3D", "imageCube", "iimage1D", "iimage2D", "iimage3D", "iimageCube", "uimage1D", "uimage2D",
         "uimage3D", "uimageCube", "image1DArray", "image2DArray", "iimage1DArray", "iimage2DArray", "uimage1DArray",
-        "uimage2DArray", "imageBuffer", "iimageBuffer", "uimageBuffer", "sampler1D", "sampler1DShadow", "sampler1DArray",
+        "uimage2DArray", "image1DShadow", "image2DShadow", "image1DArrayShadow", "image2DArrayShadow", "imageBuffer", "iimageBuffer", "uimageBuffer", "sampler1D", "sampler1DShadow", "sampler1DArray",
         "sampler1DArrayShadow", "isampler1D", "isampler1DArray", "usampler1D", "usampler1DArray", "sampler2DRect",
         "sampler2DRectShadow", "isampler2DRect", "usampler2DRect", "samplerBuffer", "isamplerBuffer", "usamplerBuffer",
         "sampler2DMS", "isampler2DMS", "usampler2DMS", "sampler2DMSArray", "isampler2DMSArray", "usampler2DMSArray", "sizeof",
@@ -75,6 +75,33 @@ constexpr SamplerName sampler_names[] = {
     { "usampler2DArray", SamplerKind::UInt2DArray, false },
 };
 
+// What WebGL lets a GLSL ES 1.00 global be set from when it is not a
+// constant expression: constants, uniforms, other globals and the built-in
+// functions that are not texture reads, none of them assigned to.
+bool allowed_in_global(Expr const* expr)
+{
+    switch (expr->kind) {
+    case ExprKind::Variable:
+        if (expr->variable->storage != Storage::Constant && expr->variable->storage != Storage::Global && expr->variable->storage != Storage::Uniform)
+            return false;
+        break;
+    case ExprKind::Assign:
+    case ExprKind::Call:
+        return false;
+    case ExprKind::Unary:
+        if (expr->op == Operator::PreIncrement || expr->op == Operator::PreDecrement || expr->op == Operator::PostIncrement || expr->op == Operator::PostDecrement)
+            return false;
+        break;
+    case ExprKind::Builtin:
+        if (expr->builtin->op == BuiltinOp::Texture || expr->builtin->op == BuiltinOp::TexelFetch || expr->builtin->op == BuiltinOp::TextureSize)
+            return false;
+        break;
+    default:
+        break;
+    }
+    return std::all_of(expr->args.begin(), expr->args.end(), [](Expr const* arg) { return allowed_in_global(arg); });
+}
+
 bool precision_word(std::string_view word, Precision& precision)
 {
     if (word == "lowp")
@@ -100,7 +127,6 @@ Parser::Parser(ShaderData& shader, Preprocessed const& source, Log& log)
     m_shader.m_version = m_version;
     m_shader.invariant_all = source.invariant_all;
     m_webgl1 = shader.options.language == Language::WebGL1;
-    m_longest_name = m_webgl1 ? 256 : 1024;
     m_scopes.emplace_back();
     Defaults defaults;
     if (shader.m_stage == Stage::Vertex) {
@@ -335,8 +361,10 @@ bool Parser::check_name(Token const& token, char const* what)
         message = "begins with gl_, which only the language's own names do";
     else if (name.starts_with("webgl_") || name.starts_with("_webgl_"))
         message = "begins with a prefix WebGL keeps for itself";
-    else if (name.find("__") != std::string_view::npos)
-        message = "has two underscores in a row, which the language keeps for itself";
+    // Two underscores in a row are the language's to use later; WebGL takes
+    // such a name all the same.
+    if (message.empty() && name.find("__") != std::string_view::npos)
+        m_log.warning(token.line, std::string(what) + " '" + std::string(name) + "' has two underscores in a row, which the language keeps for itself");
     if (message.empty())
         return true;
     error(token.line, std::string(what) + " '" + std::string(name) + "' " + message);
@@ -437,6 +465,7 @@ Variable* Parser::builtin_variable(std::string_view name, int line)
     Variable* variable = new_variable(name, type, Storage::Builtin, line);
     variable->builtin = which;
     variable->read_only = read_only;
+    variable->invariant = m_shader.invariant_all && (which == BuiltinVariable::Position || which == BuiltinVariable::PointSize);
     m_shader.builtins.push_back(variable);
     return variable;
 }
@@ -477,12 +506,6 @@ Expr* Parser::builtin_constant(std::string_view name, int line)
 
 void Parser::run()
 {
-    for (Token const& token : m_tokens) {
-        if (token.kind == TokenKind::Identifier && token.text.size() > m_longest_name) {
-            error(token.line, "a name is longer than " + std::to_string(m_longest_name) + " characters");
-            break;
-        }
-    }
     while (!at_end() && !m_fatal) {
         std::size_t const before = m_at;
         parse_external();
@@ -1312,15 +1335,25 @@ void Parser::parse_function(Type const& result, Token const& name, Qualifiers co
         recover();
         return;
     }
-    if (m_version >= 300 && !find_builtins(name.text).empty()) {
-        bool taken = false;
-        for (BuiltinFunction const& builtin : find_builtins(name.text))
-            taken = taken || (builtin.versions & 2);
+    // GLSL ES 3.00 keeps a built-in function's name to itself; 1.00 lets a
+    // shader add forms to one but not replace a form it has.
+    for (BuiltinFunction const& builtin : find_builtins(name.text)) {
+        bool taken = m_version >= 300 && (builtin.versions & 2);
+        if (m_version < 300 && (builtin.versions & 1) && builtin.parameter_count == parameters.size()) {
+            taken = true;
+            for (std::size_t i = 0; i < parameters.size(); ++i)
+                taken = taken && builtin.parameters[i].same(parameters[i]->type);
+        }
         if (taken) {
-            error(line, "'" + std::string(name.text) + "' is a built-in function's name");
+            error(line, "'" + std::string(name.text) + "' is a built-in function");
             recover();
             return;
         }
+    }
+    if (m_version < 300 && result.is_struct() && result.structure->has_array) {
+        error(line, "a function gives back no array in GLSL ES 1.00, in a structure or out of one");
+        recover();
+        return;
     }
     Function* function = nullptr;
     for (Function* other : symbol.functions) {
@@ -1334,7 +1367,7 @@ void Parser::parse_function(Type const& result, Token const& name, Qualifiers co
         function = other;
         bool agree = other->result.same(result);
         for (std::size_t i = 0; i < parameters.size(); ++i)
-            agree = agree && other->parameters[i]->direction == parameters[i]->direction;
+            agree = agree && other->parameters[i]->direction == parameters[i]->direction && other->parameters[i]->read_only == parameters[i]->read_only;
         if (!agree) {
             error(line, "'" + std::string(name.text) + "' is declared again with another result or other parameter qualifiers");
             recover();
@@ -1356,8 +1389,12 @@ void Parser::parse_function(Type const& result, Token const& name, Qualifiers co
         symbol.functions.push_back(function);
         m_shader.functions.push_back(function);
     }
-    if (accept(Punct::Semicolon))
+    if (accept(Punct::Semicolon)) {
+        if (function->prototyped && m_version < 300)
+            error(line, "'" + std::string(name.text) + "' is declared twice, which GLSL ES 1.00 does not take");
+        function->prototyped = true;
         return;
+    }
     if (!at(Punct::LeftBrace)) {
         error(peek().line, "expected ';' or the function's body");
         recover();
@@ -1463,10 +1500,14 @@ void Parser::parse_declarators(Qualifiers const& qualifiers, Type const& type, b
     bool const vertex = m_shader.m_stage == Stage::Vertex;
     if (at(Punct::Semicolon)) {
         next();
-        if (!defined_structure && qualifiers.any() && !type.is_struct())
+        if (type.array < 0)
+            error(qualifiers.line, "an array's size is missing");
+        else if (!defined_structure && qualifiers.any() && !type.is_struct())
             error(qualifiers.line, "a declaration names what it declares");
         return;
     }
+    // `float, a;` is a declaration: the first of its names is left out.
+    accept(Punct::Comma);
     Storage storage = local ? Storage::Local : Storage::Global;
     bool read_only = false;
     switch (qualifiers.storage) {
@@ -1547,7 +1588,10 @@ void Parser::parse_declarators(Qualifiers const& qualifiers, Type const& type, b
         }
         Variable* variable = new_variable(name.text, declared, storage, name.line);
         variable->read_only = read_only;
-        variable->invariant = qualifiers.invariant || (m_shader.invariant_all && storage == Storage::VaryingOut);
+        // #pragma STDGL invariant(all): every output, and in GLSL ES 1.00
+        // the fragment shader's inputs with them, since the two must agree.
+        variable->invariant = qualifiers.invariant
+            || (m_shader.invariant_all && (storage == Storage::VaryingOut || (storage == Storage::VaryingIn && m_version < 300)));
         variable->flat = qualifiers.flat;
         variable->centroid = qualifiers.centroid;
         variable->location = qualifiers.location;
@@ -1589,6 +1633,9 @@ void Parser::parse_declarators(Qualifiers const& qualifiers, Type const& type, b
                 // set from a uniform or another global; 3.00 is held to it.
                 if (m_version >= 300) {
                     error(name.line, "'" + variable->name + "' is set to what is not a constant expression");
+                    good = false;
+                } else if (!allowed_in_global(initializer)) {
+                    error(name.line, "'" + variable->name + "' is set from more than constants, uniforms and other globals");
                     good = false;
                 } else {
                     m_log.warning(name.line, "'" + variable->name + "' is set to what is not a constant expression");

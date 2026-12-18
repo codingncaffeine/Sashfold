@@ -1,8 +1,10 @@
 #include "gpu/glsl/Parser.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 
 namespace sashfold::gpu::glsl {
@@ -56,6 +58,19 @@ constexpr AssignOp assign_ops[] = {
     { Punct::PipeEqual, Operator::BitOr },
     { Punct::CaretEqual, Operator::BitXor },
 };
+
+// Whether working the expression out assigns to something or calls a
+// function that might.
+bool changes_something(Expr const* expr)
+{
+    if (expr->kind == ExprKind::Assign || expr->kind == ExprKind::Call)
+        return true;
+    if (expr->kind == ExprKind::Unary && (expr->op == Operator::PreIncrement || expr->op == Operator::PreDecrement || expr->op == Operator::PostIncrement || expr->op == Operator::PostDecrement))
+        return true;
+    if (expr->kind == ExprKind::Builtin && expr->builtin->out_parameter != 0xff)
+        return true;
+    return std::any_of(expr->args.begin(), expr->args.end(), [](Expr const* arg) { return changes_something(arg); });
+}
 
 bool needs_300(Operator op)
 {
@@ -306,7 +321,15 @@ Expr* Parser::parse_postfix()
                     error(line, "length() is an array's, in GLSL ES 3.00");
                     return bad(line);
                 }
-                expr = constant_int(expr->type.array, line);
+                // The array is still worked out when working it out does
+                // something: its length is then no constant expression.
+                Expr* length = constant_int(expr->type.array, line);
+                if (changes_something(expr)) {
+                    Expr* both = new_expr(ExprKind::Comma, length->type, line);
+                    both->args = { expr, length };
+                    length = finish(both);
+                }
+                expr = length;
             } else {
                 expr = make_field(expr, name);
             }
@@ -350,15 +373,34 @@ Expr* Parser::parse_number(Token const& token)
             return bad(line);
         }
         text.remove_suffix(1);
+        if (text.find_first_of(".eE") == std::string_view::npos) {
+            error(line, "a number that ends in f has a decimal point or an exponent");
+            return bad(line);
+        }
     }
     double value = 0;
+    bool whole = false;
+    bool out_of_range = false;
+#if defined(__cpp_lib_to_chars)
     auto const result = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (result.ptr != text.data() + text.size() || result.ec == std::errc::invalid_argument) {
+    whole = result.ptr == text.data() + text.size() && result.ec != std::errc::invalid_argument;
+    out_of_range = result.ec == std::errc::result_out_of_range;
+#else
+    // A libc++ that prints doubles but does not parse them: strtod, which
+    // rounds as well, under the "C" locale the engine never leaves.
+    std::string const copy(text);
+    errno = 0;
+    char* end = nullptr;
+    value = std::strtod(copy.c_str(), &end);
+    whole = end == copy.c_str() + copy.size() && !copy.empty();
+    out_of_range = errno == ERANGE && (value == 0 || std::isinf(value));
+#endif
+    if (!whole) {
         error(line, "'" + std::string(token.text) + "' is not a number the language has");
         return bad(line);
     }
     float narrowed = 0;
-    if (result.ec == std::errc::result_out_of_range) {
+    if (out_of_range) {
         // Too large is infinity, too small is zero.
         std::size_t const exponent = text.find_first_of("eE");
         bool const small = exponent != std::string_view::npos && exponent + 1 < text.size() && text[exponent + 1] == '-';
@@ -774,6 +816,10 @@ Expr* Parser::make_index(Expr* base, Expr* index, int line)
             error(line, "a sampler array and a block array are indexed by constants only");
             return bad(line);
         }
+        if (base->kind == ExprKind::Variable && base->variable->storage == Storage::FragmentOut) {
+            error(line, "an array of fragment outputs is indexed by constants only");
+            return bad(line);
+        }
     }
     Expr* expr = new_expr(ExprKind::Index, result, line);
     expr->args = { base, index };
@@ -859,9 +905,10 @@ Expr* Parser::make_construct(Type const& wanted, std::vector<Expr*> args, int li
     }
     Expr* expr = new_expr(ExprKind::Construct, type, line);
     bool all_constant = std::all_of(args.begin(), args.end(), [](Expr const* arg) { return arg->value != nullptr; });
+    // Asked once the arguments are the expression's own.
     auto const joined = [&]() -> Value {
         Words words;
-        for (Expr const* arg : args) {
+        for (Expr const* arg : expr->args) {
             if (words.size() + arg->value->size() > largest_constant)
                 return nullptr;
             words.insert(words.end(), arg->value->begin(), arg->value->end());
@@ -931,8 +978,8 @@ Expr* Parser::make_construct(Type const& wanted, std::vector<Expr*> args, int li
     } else if (single && args[0]->type.is_scalar()) {
         // One scalar fills a vector, or a matrix's diagonal.
     } else if (type.is_matrix() && matrix_argument) {
-        if (m_version < 300 || !single) {
-            error(line, m_version < 300 ? "a matrix is not constructed from a matrix in GLSL ES 1.00" : "a matrix is constructed from one matrix alone");
+        if (!single) {
+            error(line, "a matrix is constructed from one matrix alone");
             return bad(line);
         }
     } else if (given < type.components()) {

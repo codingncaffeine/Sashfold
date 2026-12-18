@@ -448,9 +448,10 @@ bool Linker::outputs()
         output.size = variable->type.is_array() ? variable->type.array : 1;
         m_program.outputs.push_back(std::move(output));
     }
-    // With WebGL 1's draw buffers extension on, gl_FragColor is written to
-    // every draw buffer.
-    if (options.language == Language::WebGL1 && options.extensions.draw_buffers)
+    // Where there is more than one draw buffer — a WebGL 2 context, or a
+    // WebGL 1 context with its draw buffers extension on — gl_FragColor is
+    // written to every one of them.
+    if (options.language == Language::WebGL2 || options.extensions.draw_buffers)
         m_fragment_plan.frag_color_buffers = std::max(1, options.limits.max_draw_buffers);
     for (Variable const* variable : m_fragment.globals) {
         if (variable->storage != Storage::FragmentOut)

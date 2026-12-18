@@ -109,9 +109,8 @@ struct Frame {
 
 class Preprocessor {
 public:
-    Preprocessor(std::string_view source, Stage stage, Options const& options, Log& log, Preprocessed& out)
+    Preprocessor(std::string_view source, Options const& options, Log& log, Preprocessed& out)
         : m_source(source)
-        , m_stage(stage)
         , m_options(options)
         , m_log(log)
         , m_out(out)
@@ -159,7 +158,6 @@ private:
     std::int32_t evaluate_unary(Evaluation& e, bool skip, int depth);
 
     std::string_view m_source;
-    Stage m_stage;
     Options const& m_options;
     Log& m_log;
     Preprocessed& m_out;
@@ -228,6 +226,8 @@ void Preprocessor::scan()
     std::size_t next_join = 0;
     int line = 1;
     bool space = false;
+    bool too_long = false;
+    std::size_t const longest_name = m_options.language == Language::WebGL1 ? 256 : 1024;
     std::size_t i = 0;
     auto const add = [&](TokenKind kind, std::size_t from, std::size_t to, Punct punct = Punct::LeftParen) {
         Token token;
@@ -296,6 +296,11 @@ void Preprocessor::scan()
             std::size_t const from = i;
             while (i < text.size() && (is_letter(text[i]) || is_digit(text[i])))
                 ++i;
+            // WebGL holds every name, a macro's too, to a length.
+            if (i - from > longest_name && !too_long) {
+                error(line, "a name is longer than " + std::to_string(longest_name) + " characters");
+                too_long = true;
+            }
             add(TokenKind::Identifier, from, i);
             continue;
         }
@@ -341,9 +346,8 @@ void Preprocessor::scan()
         }
         if (matched)
             continue;
-        error(line, "a character that the language has no use for");
-        if (m_log.full())
-            m_fatal = true;
+        // A fault only where the parser meets it: a macro never used and a
+        // group never read may hold anything.
         add(TokenKind::Stray, i, i + 1);
         ++i;
     }
@@ -715,22 +719,21 @@ void Preprocessor::do_line(std::vector<Token> const& rest, int line)
     std::vector<Token> expanded;
     Input input { &rest, 0, rest.size(), false };
     expand(input, expanded, 0);
-    std::uint32_t number = 0;
-    std::uint32_t file = 0;
-    bool is_unsigned = false;
-    bool good = (expanded.size() == 1 || expanded.size() == 2) && expanded[0].kind == TokenKind::Number
-        && parse_integer(expanded[0].text, number, is_unsigned) && number <= 0x7fffffffu;
-    if (good && expanded.size() == 2)
-        good = expanded[1].kind == TokenKind::Number && parse_integer(expanded[1].text, file, is_unsigned) && file <= 0x7fffffffu;
-    if (!good) {
-        error(line, "#line takes a line number and may take a source number");
+    // One expression for the line and, after it, one for the source.
+    Evaluation e { expanded, 0, line, expanded.empty() };
+    std::int32_t const number = e.failed ? 0 : evaluate(e, 0, false, 0);
+    bool const has_file = !e.failed && e.at < expanded.size();
+    std::int32_t const file = has_file ? evaluate(e, 0, false, 0) : 0;
+    if (e.failed || e.at != expanded.size() || number < 0 || file < 0) {
+        if (!e.failed || expanded.empty())
+            error(line, "#line takes a line number and may take a source number");
         return;
     }
-    // The line after the directive is `number` in 3.00 and one more in 1.00.
-    int const next = static_cast<int>(number) + (m_out.version == 100 ? 1 : 0);
-    m_line_delta = next - (line + 1);
-    if (expanded.size() == 2)
-        m_file = static_cast<int>(file);
+    // The line after the directive is `number`: what the conformance
+    // suites hold both versions of the language to.
+    m_line_delta = number - (line + 1);
+    if (has_file)
+        m_file = file;
 }
 
 bool Preprocessor::condition(std::vector<Token> const& rest, int line)
@@ -1206,9 +1209,9 @@ void Preprocessor::expand(Input& input, std::vector<Token>& out, int depth)
 
 }
 
-bool preprocess(std::string_view source, Stage stage, Options const& options, Log& log, Preprocessed& out)
+bool preprocess(std::string_view source, Options const& options, Log& log, Preprocessed& out)
 {
-    Preprocessor preprocessor(source, stage, options, log, out);
+    Preprocessor preprocessor(source, options, log, out);
     return preprocessor.run();
 }
 

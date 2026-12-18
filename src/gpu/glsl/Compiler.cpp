@@ -13,7 +13,9 @@ Compiled compile(Stage stage, std::string_view source, Options const& options)
     shader->options = options;
     Log log;
     Preprocessed preprocessed;
-    if (preprocess(source, stage, options, log, preprocessed) && log.errors() == 0) {
+    if (!source_characters_allowed(source))
+        log.error(0, "the source has a character WebGL takes only in comments");
+    if (log.errors() == 0 && preprocess(source, options, log, preprocessed) && log.errors() == 0) {
         Parser parser(*shader, preprocessed, log);
         parser.run();
         if (log.errors() == 0)

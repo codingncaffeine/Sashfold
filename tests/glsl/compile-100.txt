@@ -1,0 +1,78 @@
+GLSL ES 1.00 shader pairs that tools/glsl-exec.sh does not draw, because
+the OpenGL ES it compares with has no word for what they are about: WebGL's
+own extensions to the language and what WebGL lets pass that GLSL ES does
+not. tools/glsl-validate.sh links them like the others and hands their
+modules to spirv-val.
+
+### texture-lod-extension
+--- fragment
+#extension GL_EXT_shader_texture_lod : enable
+varying vec2 v_uv;
+uniform sampler2D u_picture;
+uniform samplerCube u_sky;
+void main() {
+    vec4 a = texture2DLodEXT(u_picture, v_uv, 1.0);
+    vec4 b = texture2DProjLodEXT(u_picture, vec3(v_uv, 2.0), 2.0);
+    vec4 c = texture2DProjLodEXT(u_picture, vec4(v_uv, 0.0, 0.5), 0.0);
+    vec4 d = textureCubeLodEXT(u_sky, vec3(v_uv - 0.5, 0.3), 1.0);
+    vec4 e = texture2DGradEXT(u_picture, v_uv, vec2(0.3, 0.0), vec2(0.0, 0.3));
+    vec4 f = texture2DProjGradEXT(u_picture, vec3(v_uv, 1.0), vec2(0.02, 0.0), vec2(0.0, 0.02));
+    vec4 g = texture2DProjGradEXT(u_picture, vec4(v_uv, 0.0, 1.0), vec2(0.02, 0.0), vec2(0.0, 0.02));
+    vec4 h = textureCubeGradEXT(u_sky, vec3(0.4, v_uv - 0.5), vec3(0.3), vec3(0.2));
+    gl_FragColor = (a + b + c + d + e + f + g + h) / 8.0;
+}
+
+### texture-grad-extension-in-vertex
+--- vertex
+#extension GL_EXT_shader_texture_lod : require
+attribute vec2 a_position;
+uniform sampler2D u_picture;
+uniform samplerCube u_sky;
+varying vec4 v_color;
+void main() {
+    v_color = texture2DGradEXT(u_picture, a_position, vec2(0.1), vec2(0.1)) + textureCubeGradEXT(u_sky, vec3(a_position, 1.0), vec3(0.1), vec3(0.1));
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+
+### global-set-from-uniforms
+--- fragment
+varying vec2 v_uv;
+uniform float u_gain;
+uniform vec3 u_tint;
+float lifted = u_gain * 0.5;
+vec3 tinted = u_tint * lifted + sin(u_gain);
+float later = lifted + tinted.x;
+void main() { gl_FragColor = vec4(tinted * v_uv.x, later); }
+
+### names-with-two-underscores
+--- fragment
+varying vec2 v_uv;
+#define scale__factor 0.5
+float half__way(float value__in) { return value__in * scale__factor; }
+void main() { float re__sult = half__way(v_uv.x); gl_FragColor = vec4(re__sult); }
+
+### a-member-named-length
+--- fragment
+varying vec2 v_uv;
+struct Bone { vec3 tip; float length; };
+uniform Bone u_bone;
+void main() { gl_FragColor = vec4(u_bone.tip * u_bone.length, length(v_uv)); }
+
+### frag-data-all-buffers
+--- fragment
+#extension GL_EXT_draw_buffers : require
+varying vec2 v_uv;
+void main() {
+    for (int i = 0; i < gl_MaxDrawBuffers; i++) gl_FragData[i] = vec4(v_uv, float(i), 1.0);
+}
+
+### frag-depth-and-derivatives
+--- fragment
+#extension GL_EXT_frag_depth : require
+#extension GL_OES_standard_derivatives : require
+#extension all : warn
+varying vec2 v_uv;
+void main() {
+    gl_FragColor = vec4(fwidth(v_uv), dFdx(v_uv.x), dFdy(v_uv.y));
+    gl_FragDepthEXT = gl_FragCoord.z * 0.5;
+}

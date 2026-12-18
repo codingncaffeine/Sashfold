@@ -33,6 +33,10 @@ sashfold_test(test_page_threads)
 # compositor on the GPU held to the software one where the machine has a
 # Vulkan device (SASHFOLD_REQUIRE_GPU=1 makes having none a failure).
 sashfold_test(test_gpu_compositor)
+# The shading language compiler, with no GPU: what compiles, what links,
+# where a program's uniforms are, and garbage answered in bounded time.
+# tools/glsl-validate.sh hands the modules it writes to spirv-val.
+sashfold_test(test_glsl)
 sashfold_test(test_svg)
 # The generated bindings must be what the IDL generates: regenerate with
 # the bindings-regen target when this fails.

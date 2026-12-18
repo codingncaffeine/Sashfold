@@ -104,7 +104,7 @@ struct Preprocessed {
 
 // The source is the caller's and must outlive `out`. False when reading on
 // is pointless; faults are in the log either way.
-bool preprocess(std::string_view source, Stage stage, Options const& options, Log& log, Preprocessed& out);
+bool preprocess(std::string_view source, Options const& options, Log& log, Preprocessed& out);
 
 // A number as an integer constant has it: decimal, octal (a leading 0) or
 // hexadecimal. `is_unsigned` when it ends in u or U. False when it is not
