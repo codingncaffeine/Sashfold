@@ -548,6 +548,16 @@ private:
         text::FontManager::instance().set_page_fonts(fonts);
         auto canvas = std::make_shared<Bitmap>(viewport_width, viewport_height, page.canvas_background);
         paint::paint_page(*canvas, page, 0, 0, &backgrounds);
+        // SASHFOLD_WPT_HASHES=<file>: a line for every picture rendered, its
+        // page and a hash of its bytes, so that two builds of the painter can
+        // be held to the same pixels over the whole suite.
+        if (char const* const hashes = std::getenv("SASHFOLD_WPT_HASHES")) {
+            std::uint64_t hash = 14695981039346656037ull;
+            for (std::uint8_t const byte : canvas->pixels())
+                hash = (hash ^ byte) * 1099511628211ull;
+            std::ofstream out(hashes, std::ios::app);
+            out << rel << '\t' << std::hex << hash << '\n';
+        }
         rendered->bitmap = std::move(canvas);
         return rendered;
     }
