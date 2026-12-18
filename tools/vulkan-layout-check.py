@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Holds the Vulkan structures declared in src/gpu/vulkan/Vulkan.h against
-the Khronos headers of the machine it runs on: the size of each and the
-offset of every member, and the value of every constant, as compile-time
-assertions.
+"""Holds the Vulkan structures declared in src/gpu/vulkan/Vulkan.h and
+src/gpu/vulkan/VulkanDrawing.h against the Khronos headers of the machine it
+runs on: the size of each and the offset of every member, and the value of
+every constant, as compile-time assertions.
 
     python3 tools/vulkan-layout-check.py [c++ compiler]
 
@@ -16,6 +16,9 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 header = (root / "src/gpu/vulkan/Vulkan.h").read_text()
+# What the GL state adds: its constants each name the Khronos one they stand
+# for in a comment at the end of the line.
+drawing = (root / "src/gpu/vulkan/VulkanDrawing.h").read_text()
 
 # Members that stand for a run of the real structure's members.
 stand_ins = {"limitsAndSparseProperties", "color", "depthStencil"}
@@ -23,7 +26,7 @@ stand_ins = {"limitsAndSparseProperties", "color", "depthStencil"}
 checks = []
 structures = 0
 members = 0
-for match in re.finditer(r"^(struct|union) (Vk\w+) \{\n(.*?)^\};", header, re.S | re.M):
+for match in re.finditer(r"^(struct|union) (Vk\w+) \{\n(.*?)^\};", header + drawing, re.S | re.M):
     name, body = match.group(2), match.group(3)
     structures += 1
     checks.append(f"static_assert(sizeof(ours::{name}) == sizeof(::{name}), \"{name}: size\");")
@@ -103,10 +106,24 @@ for ours, theirs in named.items():
     constants += 1
     checks.append(f"static_assert(static_cast<long long>(ours::{ours}) == static_cast<long long>({theirs}), \"{ours}\");")
 
+scope = "ours::"
+for line in drawing.splitlines():
+    if line.startswith("namespace st {"):
+        scope = "ours::st::"
+    elif line.startswith("}"):
+        scope = "ours::"
+    match = re.match(r"constexpr [\w:]+ (\w+) = [^;]+; // (VK_\w+)$", line)
+    if match:
+        constants += 1
+        checks.append(f"static_assert(static_cast<long long>({scope}{match.group(1)}) == static_cast<long long>({match.group(2)}), \"{match.group(1)}\");")
+    elif line.startswith("constexpr "):
+        print("a constant in VulkanDrawing.h names no Khronos one: " + line)
+        sys.exit(1)
+
 source = "\n".join([
     "#include <vulkan/vulkan.h>",
     "#include <cstddef>",
-    '#include "gpu/vulkan/Vulkan.h"',
+    '#include "gpu/vulkan/VulkanDrawing.h"',
     "namespace ours = sashfold::gpu::vk;",
     *checks,
     "int main() { return 0; }",
