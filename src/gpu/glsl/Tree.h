@@ -387,6 +387,8 @@ struct Function {
     std::vector<Function*> calls;
     // main reaches it.
     bool reached = false;
+    // Declared without a body somewhere.
+    bool prototyped = false;
 };
 
 // One stage's source, read and checked.

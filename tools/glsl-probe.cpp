@@ -6,7 +6,11 @@
 //   glsl-probe compile <vert|frag> <file> [options]
 //       Prints the log; exits 0 when the shader compiled.
 //   glsl-probe batch [options]
-//       Reads "<v|f> <path>" lines; prints "<path>\t<1|0>\t<first log line>".
+//       Reads "<v|f> <path>" lines (V or F: as a WebGL 2 context's);
+//       prints "<path>\t<1|0>\t<first log line>".
+//   glsl-probe batch-link <out folder> [options]
+//       Reads the same lines; links each shader that compiles with a
+//       partner made for it and writes the two modules into the folder.
 //   glsl-probe link <vertex file> <fragment file> <out prefix> [options]
 //       Writes <prefix>.vert.spv and <prefix>.frag.spv and prints the
 //       program's reflection; exits 0 when the program linked.
@@ -15,6 +19,7 @@
 // --no-extensions (the default has every WebGL 1 extension enabled).
 
 #include "gpu/glsl/Compiler.h"
+#include "gpu/glsl/Tree.h"
 
 #include <cstdio>
 #include <fstream>
@@ -57,6 +62,42 @@ Options options_for(std::string const& source, Settings const& settings)
         options.extensions.shader_texture_lod = true;
     }
     return options;
+}
+
+// The other stage for a shader to be linked with: a vertex shader that
+// declares what the fragment shader reads, or a fragment shader that writes
+// one color.
+std::string partner_for(Shader const& shader, bool& possible)
+{
+    ShaderData const& data = static_cast<ShaderData const&>(shader);
+    bool const es3 = data.version() >= 300;
+    std::string source = es3 ? "#version 300 es\n" : "";
+    if (data.stage() == Stage::Vertex) {
+        source += "precision mediump float;\n";
+        source += es3 ? "out vec4 color;\nvoid main() { color = vec4(1.0); }\n" : "void main() { gl_FragColor = vec4(1.0); }\n";
+        return source;
+    }
+    for (Variable const* variable : data.globals) {
+        if (variable->storage != Storage::VaryingIn)
+            continue;
+        if (variable->type.is_struct()) {
+            possible = false;
+            continue;
+        }
+        if (variable->invariant)
+            source += "invariant ";
+        if (variable->flat)
+            source += "flat ";
+        if (variable->centroid)
+            source += "centroid ";
+        source += es3 ? "out " : "varying ";
+        source += type_name(variable->type.element()) + " " + variable->name;
+        if (variable->type.is_array())
+            source += "[" + std::to_string(variable->type.array) + "]";
+        source += ";\n";
+    }
+    source += "void main() { gl_Position = vec4(0.0); }\n";
+    return source;
 }
 
 bool write_words(std::string const& path, std::vector<std::uint32_t> const& words)
@@ -104,11 +145,58 @@ int main(int argc, char** argv)
                 std::printf("%s\t-\tunreadable\n", path.c_str());
                 continue;
             }
-            Compiled const compiled = compile(line[0] == 'v' ? Stage::Vertex : Stage::Fragment, source, options_for(source, settings));
+            // A capital letter: for a WebGL 2 context whatever the version.
+            Settings for_line = settings;
+            if (line[0] == 'V' || line[0] == 'F')
+                for_line.forced = 2;
+            Compiled const compiled = compile(line[0] == 'v' || line[0] == 'V' ? Stage::Vertex : Stage::Fragment, source, options_for(source, for_line));
             std::string first = compiled.log.substr(0, compiled.log.find('\n'));
             std::printf("%s\t%d\t%s\n", path.c_str(), compiled.ok() ? 1 : 0, first.c_str());
             std::fflush(stdout);
         }
+        return 0;
+    }
+    if (args.size() == 2 && args[0] == "batch-link") {
+        // Every shader that compiles is linked with a partner made for it
+        // and its two modules are written out, for spirv-val to judge.
+        std::string line;
+        int linked = 0;
+        int failed = 0;
+        int skipped = 0;
+        while (std::getline(std::cin, line)) {
+            if (line.size() < 3)
+                continue;
+            std::string const path = line.substr(2);
+            std::string source;
+            if (!read_file(path, source))
+                continue;
+            Settings for_line = settings;
+            if (line[0] == 'V' || line[0] == 'F')
+                for_line.forced = 2;
+            bool const is_vertex = line[0] == 'v' || line[0] == 'V';
+            Options const options = options_for(source, for_line);
+            Compiled const compiled = compile(is_vertex ? Stage::Vertex : Stage::Fragment, source, options);
+            if (!compiled.ok())
+                continue;
+            bool possible = true;
+            std::string const partner_source = partner_for(*compiled.shader, possible);
+            Compiled const partner = compile(is_vertex ? Stage::Fragment : Stage::Vertex, partner_source, options);
+            if (!possible || !partner.ok()) {
+                ++skipped;
+                continue;
+            }
+            Program const program = is_vertex ? link(*compiled.shader, *partner.shader, LinkOptions {}) : link(*partner.shader, *compiled.shader, LinkOptions {});
+            std::string const name = path.substr(path.find_last_of('/') + 1);
+            if (!program.ok) {
+                ++failed;
+                std::printf("%s\tLINK\t%s", name.c_str(), program.log.c_str());
+                continue;
+            }
+            ++linked;
+            write_words(args[1] + "/" + name + ".vert.spv", program.vertex);
+            write_words(args[1] + "/" + name + ".frag.spv", program.fragment);
+        }
+        std::printf("%d linked, %d did not link, %d had no partner\n", linked, failed, skipped);
         return 0;
     }
     if (args.size() == 4 && args[0] == "link") {

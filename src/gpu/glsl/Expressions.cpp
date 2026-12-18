@@ -350,6 +350,10 @@ Expr* Parser::parse_number(Token const& token)
             return bad(line);
         }
         text.remove_suffix(1);
+        if (text.find_first_of(".eE") == std::string_view::npos) {
+            error(line, "a number that ends in f has a decimal point or an exponent");
+            return bad(line);
+        }
     }
     double value = 0;
     auto const result = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -859,9 +863,10 @@ Expr* Parser::make_construct(Type const& wanted, std::vector<Expr*> args, int li
     }
     Expr* expr = new_expr(ExprKind::Construct, type, line);
     bool all_constant = std::all_of(args.begin(), args.end(), [](Expr const* arg) { return arg->value != nullptr; });
+    // Asked once the arguments are the expression's own.
     auto const joined = [&]() -> Value {
         Words words;
-        for (Expr const* arg : args) {
+        for (Expr const* arg : expr->args) {
             if (words.size() + arg->value->size() > largest_constant)
                 return nullptr;
             words.insert(words.end(), arg->value->begin(), arg->value->end());
@@ -931,8 +936,8 @@ Expr* Parser::make_construct(Type const& wanted, std::vector<Expr*> args, int li
     } else if (single && args[0]->type.is_scalar()) {
         // One scalar fills a vector, or a matrix's diagonal.
     } else if (type.is_matrix() && matrix_argument) {
-        if (m_version < 300 || !single) {
-            error(line, m_version < 300 ? "a matrix is not constructed from a matrix in GLSL ES 1.00" : "a matrix is constructed from one matrix alone");
+        if (!single) {
+            error(line, "a matrix is constructed from one matrix alone");
             return bad(line);
         }
     } else if (given < type.components()) {
