@@ -71,6 +71,14 @@ public:
     // the replacement box; control characters and space draw nothing.
     void draw_glyph(Bitmap& target, char32_t code_point, float x, float baseline_y, float size,
         Color color, bool bold, bool italic) const;
+    // A baseline that draw_glyph puts on the rows it puts `baseline_y` on,
+    // and that stays on them when moved by whole pixels (Face.h).
+    static float settled_baseline(float baseline_y, float size);
+    // The coverage draw_glyph blends for a code point at a size, and how
+    // far above the baseline its rows are counted from (Face::Coverage):
+    // nothing for what draws nothing.
+    void coverage(char32_t code_point, float size, bool bold, bool italic, int& left, int& top, int& width, int& height,
+        std::uint8_t const*& alpha, float& rise) const;
 
     // Whether draw_glyph would draw the code point itself (or, for blanks,
     // deliberately nothing) rather than the box.

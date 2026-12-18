@@ -51,6 +51,7 @@ div { box-sizing: border-box }
 <div class="card" style="background: repeating-conic-gradient(from 20deg, #000 0 10%, #fc0 0 20%)"></div>
 <div class="card" style="background: #fff; box-shadow: 4px 6px 9px 2px rgba(0,0,0,.5), inset -3px -3px 6px #06c; border-radius: 10px">shadows</div>
 <div class="card" style="font-size: 24px; color: #314; text-decoration: underline wavy #c0c; text-shadow: 2px 3px 2px #0a0, -3px -2px 0 rgba(200,0,0,.6)">Decorated <s>struck</s> <span style="text-decoration: overline dotted">dotted</span> <span style="text-decoration: underline dashed; -webkit-text-stroke: 1px #06c">dashes</span></div>
+<div class="card" style="font-size: 2em; text-decoration: underline blue; width: 380px">This text is <sup style="text-decoration: underline green">raised</sup> <sub style="font-size: 13px">and lowered</sub>.</div>
 <div class="card" style="opacity: .6; background: #c40"><div style="background: #04c; width: 120px; height: 40px; margin-left: 100px">opacity</div></div>
 <div class="card" style="transform: rotate(8deg) scale(.9); background: #7b3; border: 2px solid #000">turned</div>
 <div class="card" style="transform: scale(1.4, .7); transform-origin: 0 0; background: #b37">stretched</div>
@@ -231,6 +232,57 @@ int main()
             CHECK_EQ(wrong_inside, 0);
             CHECK_EQ(wrong_outside, 0);
         }
+    }
+
+    // --- An item played alone, into a picture of its own ------------------------
+    {
+        // What a player that draws most items itself asks of this one for
+        // the rest: each item of the page's own plane, a group with all it
+        // holds, drawn into a picture just large enough for what shows of
+        // it. The picture holds, byte for byte, what the item draws in its
+        // place on a picture of nothing.
+        Page const page = lay_out(everything, static_cast<float>(width));
+        int const height = static_cast<int>(page.result.page_height + 0.5f);
+        paint::DisplayList const list = paint::record_page(width, height, std::nullopt, page.result);
+        Color const nothing = Color::rgba(0, 0, 0, 0);
+        int items = 0;
+        int unlike = 0;
+        for (std::size_t at = 0; at < list.items.size();) {
+            paint::DisplayList::Item const& item = list.items[at];
+            std::size_t const next = paint::DisplayList::is_group(item.kind) ? list.groups[item.data].end + 1 : at + 1;
+            int const left = std::max(item.bounds.x, 0);
+            int const top = std::max(item.bounds.y, 0);
+            int const right = std::min(item.bounds.right(), width);
+            int const bottom = std::min(item.bounds.bottom(), height);
+            // An item that reads what is under it is not one to draw alone.
+            bool const reads = item.kind == paint::DisplayList::Kind::BackdropFilter || item.kind == paint::DisplayList::Kind::Opacity;
+            if (right > left && bottom > top && !reads) {
+                Bitmap in_place(width, height, nothing);
+                paint::play_item(list, at, in_place, 0, 0);
+                Bitmap alone(right - left, bottom - top, nothing);
+                paint::play_item(list, at, alone, left, top);
+                bool same = true;
+                bool cut = false;
+                for (int y = 0; y < height; ++y) {
+                    for (int x = 0; x < width; ++x) {
+                        bool const inside = x >= left && x < right && y >= top && y < bottom;
+                        if (inside)
+                            same = same && alone.pixel(x - left, y - top) == in_place.pixel(x, y);
+                        else
+                            cut = cut || !(in_place.pixel(x, y) == nothing);
+                    }
+                }
+                ++items;
+                if (!same || cut) {
+                    ++unlike;
+                    std::cerr << "  item " << at << " of kind " << static_cast<int>(item.kind) << (cut ? " draws past its bounds" : " is not the same drawn alone")
+                              << "\n";
+                }
+            }
+            at = next;
+        }
+        CHECK(items > 100);
+        CHECK_EQ(unlike, 0);
     }
 
     // --- The clip a picture is painted through ----------------------------------

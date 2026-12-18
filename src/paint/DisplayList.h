@@ -417,4 +417,15 @@ void play(DisplayList const& list, Bitmap& target);
 // itself (reads_around) is played whole, cut to the part.
 void play(DisplayList const& list, Bitmap& target, Rect part);
 
+// Draws one item of the list — a group with all it holds — into a picture
+// whose corner stands at (left, top) of the plane the item was recorded on,
+// through the item's own clip, or through none (the player then clips what
+// it draws from the picture itself). It is how a player that draws most
+// items itself gets the pixels of one it does not. Every shape is worked
+// out where it was recorded and only written at its place in the picture,
+// so the picture holds the bytes the item draws in place on a picture of
+// nothing. (A group at an opacity and a backdrop filter read what they are
+// drawn over: the picture must hold that already.)
+void play_item(DisplayList const& list, std::size_t index, Bitmap& target, int left, int top, bool through_clip = true);
+
 }

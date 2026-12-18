@@ -518,9 +518,15 @@ std::pair<float, float> sin_cos_degrees(float degrees)
 // Paints a gradient over one tile of the image, clipped to `clip`: a
 // linear gradient along its line through the tile's center, a radial one
 // out from its center to the extent named.
-void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& tile, Rect const& clip)
+//
+// The target's corner stands at (left, top) of the plane the tile is given
+// in: every color is worked out where the tile lies, and written at its
+// place in the target, so a part of a picture painted alone has the colors
+// the whole has.
+void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& tile, Rect const& clip, int left = 0, int top = 0)
 {
-    Rect const bounds = intersect(snap(tile.x, tile.y, tile.width, tile.height), clip);
+    Rect const bounds = intersect(intersect(snap(tile.x, tile.y, tile.width, tile.height), clip),
+        Rect { left, top, target.width(), target.height() });
     if (bounds.width <= 0 || bounds.height <= 0 || tile.width <= 0 || tile.height <= 0)
         return;
     float const w = tile.width;
@@ -558,7 +564,7 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
                 float const rx = static_cast<float>(px) + 0.5f - cx;
                 float const ry = static_cast<float>(py) + 0.5f - cy;
                 float const t = length > 0 ? (rx * dir_x + ry * dir_y) / length + 0.5f : 0.0f;
-                target.blend_pixel(px, py, gradient_color(stops, t, gradient.repeating));
+                target.blend_pixel(px - left, py - top, gradient_color(stops, t, gradient.repeating));
             }
         }
         return;
@@ -577,7 +583,7 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
                 double const ry = static_cast<double>(py) + 0.5 - static_cast<double>(cy);
                 double t = canvas::portable_atan2(rx, -ry) / turn - start;
                 t -= std::floor(t);
-                target.blend_pixel(px, py, gradient_color(stops, static_cast<float>(t), gradient.repeating));
+                target.blend_pixel(px - left, py - top, gradient_color(stops, static_cast<float>(t), gradient.repeating));
             }
         }
         return;
@@ -625,7 +631,7 @@ void paint_gradient(Bitmap& target, css::Gradient const& gradient, Area const& t
             float const dx = (static_cast<float>(px) + 0.5f - cx) / rx;
             float const dy = (static_cast<float>(py) + 0.5f - cy) / ry;
             float const t = std::sqrt(dx * dx + dy * dy);
-            target.blend_pixel(px, py, gradient_color(stops, t, gradient.repeating));
+            target.blend_pixel(px - left, py - top, gradient_color(stops, t, gradient.repeating));
         }
     }
 }
@@ -793,7 +799,7 @@ void paint_image_layer(Context& context, css::BackgroundImage const& image, std:
 }
 
 // The tiles of an image layer, drawn.
-void play_tiles(Bitmap& target, DisplayList::Tiles const& layer)
+void play_tiles(Bitmap& target, DisplayList::Tiles const& layer, int left = 0, int top = 0)
 {
     float const w = layer.width;
     float const h = layer.height;
@@ -801,10 +807,12 @@ void play_tiles(Bitmap& target, DisplayList::Tiles const& layer)
     for (float ty = layer.start_y; ty < layer.end_y && tiles < 100000; ty += layer.step_y) {
         for (float tx = layer.start_x; tx < layer.end_x && tiles < 100000; tx += layer.step_x) {
             ++tiles;
-            if (layer.picture)
-                target.draw_scaled(*layer.picture, snap(tx, ty, w, h));
-            else
-                paint_gradient(target, *layer.gradient, Area { tx, ty, w, h }, layer.clip);
+            if (layer.picture) {
+                Rect const tile = snap(tx, ty, w, h);
+                target.draw_scaled(*layer.picture, Rect { tile.x - left, tile.y - top, tile.width, tile.height });
+            } else {
+                paint_gradient(target, *layer.gradient, Area { tx, ty, w, h }, layer.clip, left, top);
+            }
         }
     }
 }
@@ -1231,7 +1239,7 @@ void paint_outer_shadows(Context& context, Fragment const& fragment, RoundedRect
 
 // An outer shadow, drawn: its shape's coverage over the area, blurred, kept
 // off the border box, and laid down in its color.
-void play_outer_shadow(Bitmap& target, DisplayList::Shadow const& shadow, Color color)
+void play_outer_shadow(Bitmap& target, DisplayList::Shadow const& shadow, Color color, int left = 0, int top = 0)
 {
     RoundedRect const& shape = shadow.shape;
     RoundedRect const& border_box = shadow.box;
@@ -1247,7 +1255,7 @@ void play_outer_shadow(Bitmap& target, DisplayList::Shadow const& shadow, Color 
             a *= 1.0f - static_cast<float>(border_box.coverage(x, y)) / 255.0f;
         }
     }
-    paint_through_mask(target, mask, area, color);
+    paint_through_mask(target, mask, Rect { area.x - left, area.y - top, area.width, area.height }, color);
 }
 
 // The inset shadows, over the background and under the border: the padding
@@ -1275,7 +1283,7 @@ void paint_inset_shadows(Context& context, Fragment const& fragment)
 
 // An inset shadow, drawn: the padding box shaded but for the hole, the
 // hole's edge blurred.
-void play_inset_shadow(Bitmap& target, DisplayList::Shadow const& shadow, Color color)
+void play_inset_shadow(Bitmap& target, DisplayList::Shadow const& shadow, Color color, int left = 0, int top = 0)
 {
     RoundedRect const& hole = shadow.shape;
     RoundedRect const& padding = shadow.box;
@@ -1291,7 +1299,7 @@ void play_inset_shadow(Bitmap& target, DisplayList::Shadow const& shadow, Color 
             a = (1.0f - a) * static_cast<float>(padding.coverage(area.x + x, area.y + y)) / 255.0f;
         }
     }
-    paint_through_mask(target, mask, area, color);
+    paint_through_mask(target, mask, Rect { area.x - left, area.y - top, area.width, area.height }, color);
 }
 
 bool casts_shadow(ComputedStyle const& style, bool inset)
@@ -1446,7 +1454,7 @@ bool paint_border_image(Context& context, Fragment const& fragment)
 
 // A border image, drawn: each of its pieces cut from the picture and laid
 // through its place, stretched or tiled.
-void play_border_image(Bitmap& target, DisplayList::BorderImage const& image)
+void play_border_image(Bitmap& target, DisplayList::BorderImage const& image, int left = 0, int top = 0)
 {
     Bitmap const* picture = image.picture.get();
     std::optional<Bitmap> drawn;
@@ -1461,12 +1469,14 @@ void play_border_image(Bitmap& target, DisplayList::BorderImage const& image)
         part.blit(*picture, -piece.x, -piece.y);
         DisplayList::BorderImage::Run const& x = piece.across;
         DisplayList::BorderImage::Run const& y = piece.down;
-        Rect const& to = piece.to;
+        Rect const to { piece.to.x - left, piece.to.y - top, piece.to.width, piece.to.height };
         std::optional<Rect> const saved = target.clip();
         target.set_clip(saved ? intersect(to, *saved) : to);
         for (int row = 0; row < y.count; ++row) {
-            for (int column = 0; column < x.count; ++column)
-                target.draw_scaled(part, snap(x.start + static_cast<float>(column) * x.step, y.start + static_cast<float>(row) * y.step, x.size, y.size));
+            for (int column = 0; column < x.count; ++column) {
+                Rect const tile = snap(x.start + static_cast<float>(column) * x.step, y.start + static_cast<float>(row) * y.step, x.size, y.size);
+                target.draw_scaled(part, Rect { tile.x - left, tile.y - top, tile.width, tile.height });
+            }
         }
         target.set_clip(saved);
     }
@@ -1897,8 +1907,12 @@ void draw_decoration_band(Bitmap& onto, DecorationBand const& band, float from, 
 // starting at `from`: the glyphs, then the decoration line. The glyphs are
 // as shaped along the line, each turned with the line: its offset along the
 // line goes with the advance, its offset across it with the ascenders.
+// (`moved_x`, `moved_y`, here and in a horizontal run: how far the target's
+// corner stands from the plane the run was recorded on. The run is worked
+// out where it was recorded, so that a dash or a wave keeps its step with
+// the page, and only what is drawn is moved.)
 void draw_vertical_run(Bitmap& onto, DisplayList::GlyphRun const& run, DisplayList::Decorations const& lines, float line, float from,
-    Color ink, std::optional<Color> decoration_ink)
+    Color ink, std::optional<Color> decoration_ink, float moved_x = 0, float moved_y = 0)
 {
     DisplayList::GlyphRun::Style const& style = run.style;
     bool const clockwise = run.clockwise;
@@ -1913,7 +1927,7 @@ void draw_vertical_run(Bitmap& onto, DisplayList::GlyphRun const& run, DisplayLi
             length += glyph.advance + glyph.word_space;
         float const top_along = clockwise ? from : from - length;
         auto const place = [&](float along, float across) {
-            return svg::Point { clockwise ? line - across : line + across, along };
+            return svg::Point { (clockwise ? line - across : line + across) - moved_x, along - moved_y };
         };
         auto const decorate = [&](bool through) {
             for (DecorationBand const& band : through ? lines.through : lines.under)
@@ -1928,7 +1942,7 @@ void draw_vertical_run(Bitmap& onto, DisplayList::GlyphRun const& run, DisplayLi
             float const along = clockwise ? y + glyph.x_offset : y - glyph.x_offset;
             float const across = clockwise ? line - glyph.y_offset : line + glyph.y_offset;
             bool const designed = glyph.face->designs_every_style();
-            glyph.face->draw_glyph_turned(onto, glyph.glyph, across, along, glyph_size,
+            glyph.face->draw_glyph_turned(onto, glyph.glyph, across - moved_x, along - moved_y, glyph_size,
                 ink, style.drawn_bold(designed), style.drawn_slant(designed), clockwise);
             float step = glyph.advance;
             step += glyph.word_space;
@@ -2046,7 +2060,7 @@ void stroke_glyph(Bitmap& onto, text::PlacedGlyph const& glyph, float x, float b
 // then the decoration line. Measures it when `onto` is null. Returns the
 // run's width.
 float draw_run(Bitmap* onto, DisplayList::GlyphRun const& run, DisplayList::Decorations const& lines, float left, float line, Color ink,
-    std::optional<Color> decoration_ink)
+    std::optional<Color> decoration_ink, float moved_x = 0, float moved_y = 0)
 {
     DisplayList::GlyphRun::Style const& style = run.style;
     std::shared_ptr<text::ShapedText const> const& shaped = run.shaped;
@@ -2061,7 +2075,7 @@ float draw_run(Bitmap* onto, DisplayList::GlyphRun const& run, DisplayList::Deco
         // The decorations (css-text-decor-4 §2): underlines and overlines
         // under the glyphs, leaving out where the ink crosses them unless
         // skip-ink is none, and line-throughs over them.
-        auto const place = [&](float along, float across) { return svg::Point { along, line + across }; };
+        auto const place = [&](float along, float across) { return svg::Point { along - moved_x, line + across - moved_y }; };
         auto const decorate = [&](bool through) {
             for (DecorationBand const& band : through ? lines.through : lines.under) {
                 std::vector<std::pair<float, float>> gaps;
@@ -2082,8 +2096,13 @@ float draw_run(Bitmap* onto, DisplayList::GlyphRun const& run, DisplayList::Deco
             // extra room in it at a cluster's end), and a word's worth
             // after a word separator.
             bool const designed = glyph.face->designs_every_style();
+            // Drawn away from where it was recorded, a glyph is put on the
+            // rows its face puts it on there.
+            float const pen_y = moved_x != 0 || moved_y != 0
+                ? glyph.face->settled_baseline(line + glyph.y_offset, style.font_size * glyph.scale) - moved_y
+                : line + glyph.y_offset;
             if (onto)
-                glyph.face->draw_glyph(*onto, glyph.glyph, x + glyph.x_offset, line + glyph.y_offset, style.font_size * glyph.scale,
+                glyph.face->draw_glyph(*onto, glyph.glyph, x + glyph.x_offset - moved_x, pen_y, style.font_size * glyph.scale,
                     ink, style.drawn_bold(designed), style.drawn_slant(designed));
             x += glyph.advance;
             x += glyph.word_space;
@@ -2093,7 +2112,7 @@ float draw_run(Bitmap* onto, DisplayList::GlyphRun const& run, DisplayList::Deco
         if (style.text_stroke_width > 0 && outline_ink.a != 0) {
             x = left;
             for (text::PlacedGlyph const& glyph : shaped->glyphs) {
-                stroke_glyph(*onto, glyph, x + glyph.x_offset, line + glyph.y_offset, style.font_size * glyph.scale, style.text_stroke_width, outline_ink);
+                stroke_glyph(*onto, glyph, x + glyph.x_offset - moved_x, line + glyph.y_offset - moved_y, style.font_size * glyph.scale, style.text_stroke_width, outline_ink);
                 x += glyph.advance + glyph.word_space;
             }
         }
@@ -2104,11 +2123,10 @@ float draw_run(Bitmap* onto, DisplayList::GlyphRun const& run, DisplayList::Deco
 
 // A run's shadow, drawn: the run and its decorations apart over the area in
 // one ink, blurred, and laid down in the shadow's color.
-void play_text_shadow(Bitmap& target, DisplayList const& list, DisplayList::Text const& text, Color shade)
+void play_text_shadow(Bitmap& target, DisplayList const& list, DisplayList::Text const& text, Color shade, Rect const& area)
 {
     DisplayList::GlyphRun const& run = list.runs[text.run];
     DisplayList::TextShadow const& shadow = list.text_shadows[text.shadow - 1];
-    Rect const& area = shadow.area;
     Bitmap apart(area.width, area.height, Color::rgba(0, 0, 0, 0));
     Color const opaque = Color::rgb(0, 0, 0);
     if (run.vertical)
@@ -3043,7 +3061,7 @@ void paint_media_controls(Context& context, Fragment const& fragment)
 }
 
 // Polygons filled with a color, drawn, as far as `limit` reaches.
-void play_shapes(Bitmap& target, DisplayList::Shapes const& shapes, Color color)
+void play_shapes(Bitmap& target, DisplayList::Shapes const& shapes, Color color, int left = 0, int top = 0)
 {
     Rect const& limit = shapes.limit;
     auto faded = [](Color c, float share) { return Color::rgba(c.r, c.g, c.b, static_cast<std::uint8_t>(std::lround(c.a * std::clamp(share, 0.0f, 1.0f)))); };
@@ -3052,7 +3070,7 @@ void play_shapes(Bitmap& target, DisplayList::Shapes const& shapes, Color color)
         for (int x = 0; x < mask.width; ++x) {
             std::uint8_t const covered = mask.alpha[static_cast<std::size_t>(y * mask.width + x)];
             if (covered != 0)
-                target.blend_pixel(mask.left + x, mask.top + y, faded(color, covered / 255.0f));
+                target.blend_pixel(mask.left + x - left, mask.top + y - top, faded(color, covered / 255.0f));
         }
     }
 }
@@ -4096,13 +4114,13 @@ void filter_backdrop(Context& context, Fragment const& root)
 }
 
 // A backdrop filter, drawn.
-void play_backdrop_filter(Bitmap& target, DisplayList::Backdrop const& backdrop)
+void play_backdrop_filter(Bitmap& target, DisplayList::Backdrop const& backdrop, int left = 0, int top = 0)
 {
     RoundedRect const& shape = backdrop.shape;
     Rect const& area = backdrop.area;
     Rect const& read = backdrop.read;
     Bitmap behind(read.width, read.height);
-    behind.blit(target, -read.x, -read.y);
+    behind.blit(target, -(read.x - left), -(read.y - top));
     EffectLayer layer = layer_of(behind);
     apply_filters(layer, *backdrop.filters, backdrop.current);
     Bitmap const filtered = bitmap_of(layer);
@@ -4113,7 +4131,7 @@ void play_backdrop_filter(Bitmap& target, DisplayList::Backdrop const& backdrop)
                 continue;
             Color color = filtered.pixel(x - read.x, y - read.y);
             color.a = static_cast<std::uint8_t>(static_cast<int>(color.a) * covered / 255);
-            target.blend_pixel(x, y, color);
+            target.blend_pixel(x - left, y - top, color);
         }
     }
 }
@@ -4208,7 +4226,9 @@ EffectLayer group_layer(DisplayList const& list, std::size_t opened_by)
 
 // A group through its effects, drawn: the picture filtered, cut, masked,
 // faded, and laid over the target by its blend mode.
-void play_effects(Bitmap& target, DisplayList const& list, std::size_t opened_by)
+// (`left`, `top`, here and in the groups below: where the target's corner
+// stands in the plane the group was recorded on, for play_item.)
+void play_effects(Bitmap& target, DisplayList const& list, std::size_t opened_by, int left = 0, int top = 0)
 {
     DisplayList::Group const& group = list.groups[list.items[opened_by].data];
     Rect const& area = group.area;
@@ -4231,7 +4251,7 @@ void play_effects(Bitmap& target, DisplayList const& list, std::size_t opened_by
                 value *= alpha;
         }
     }
-    draw_blended(target, bitmap_of(layer), area.x, area.y, group.blend);
+    draw_blended(target, bitmap_of(layer), area.x - left, area.y - top, group.blend);
 }
 
 // A box with a transform that does more than move it (css-transforms-1
@@ -4326,7 +4346,7 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
 
 // A group through its transform, drawn: each pixel of the target it reaches
 // takes the group's picture at the place the pixel came from.
-void play_transform(Bitmap& target, DisplayList const& list, std::size_t opened_by)
+void play_transform(Bitmap& target, DisplayList const& list, std::size_t opened_by, int left = 0, int top = 0)
 {
     DisplayList::Group const& group = list.groups[list.items[opened_by].data];
     Rect const& area = group.area;
@@ -4347,7 +4367,7 @@ void play_transform(Bitmap& target, DisplayList const& list, std::size_t opened_
         };
         Color color = Color::rgb(channel(r), channel(g), channel(b));
         color.a = static_cast<std::uint8_t>(std::clamp(alpha * 255.0f + 0.5f, 0.0f, 255.0f));
-        blend_by(target, px, py, color, group.blend);
+        blend_by(target, px - left, py - top, color, group.blend);
     };
     // Stretched or squeezed along the page's own axes, and no more: each
     // pixel of the page covers a rectangle of the picture, and takes the
@@ -4564,7 +4584,20 @@ struct Plane {
     std::optional<std::uint32_t> clip;
     // Set when only a part is played: every clip is narrowed to it.
     std::optional<Rect> part = std::nullopt;
+    // The target's corner stands at (left, top) of the plane the items were
+    // recorded on: one item drawn into a picture of its own (play_item).
+    int left = 0;
+    int top = 0;
+    // The items are drawn through no clip at all.
+    bool unclipped = false;
 };
+
+Rect moved(Rect rect, int left, int top)
+{
+    rect.x -= left;
+    rect.y -= top;
+    return rect;
+}
 
 void use_clip(DisplayList const& list, Plane& plane, std::uint32_t clip)
 {
@@ -4573,14 +4606,16 @@ void use_clip(DisplayList const& list, Plane& plane, std::uint32_t clip)
     DisplayList::Clip const& wanted = list.clips[clip];
     std::uint32_t const rounds_now = plane.clip ? list.clips[*plane.clip].rounds : ~std::uint32_t { 0 };
     plane.clip = clip;
+    std::optional<Rect> const rect = wanted.rect ? std::optional<Rect>(moved(*wanted.rect, plane.left, plane.top)) : std::nullopt;
     if (plane.part)
-        plane.target.set_clip(wanted.rect ? intersect(*wanted.rect, *plane.part) : *plane.part);
+        plane.target.set_clip(rect ? intersect(*rect, *plane.part) : *plane.part);
     else
-        plane.target.set_clip(wanted.rect);
+        plane.target.set_clip(rect);
     if (wanted.rounds == rounds_now)
         return;
     plane.target.truncate_round_clips(plane.rounds_under);
-    // Outermost first, as they were pushed.
+    // Outermost first, as they were pushed; where they were recorded, which
+    // a target that stands elsewhere knows of (Bitmap::set_origin).
     std::vector<std::uint32_t> chain;
     for (std::uint32_t at = wanted.rounds; at != 0; at = list.round_clips[at - 1].under)
         chain.push_back(at);
@@ -4590,10 +4625,10 @@ void use_clip(DisplayList const& list, Plane& plane, std::uint32_t clip)
 
 // A group at an opacity, drawn: painted onto a copy of what it stands on,
 // which is then moved back over the target by the group's alpha.
-void play_opacity(Bitmap& target, DisplayList const& list, std::size_t opened_by)
+void play_opacity(Bitmap& target, DisplayList const& list, std::size_t opened_by, int left = 0, int top = 0)
 {
     DisplayList::Group const& recorded = list.groups[list.items[opened_by].data];
-    Rect const& area = recorded.area;
+    Rect const area = moved(recorded.area, left, top);
     Bitmap group(area.width, area.height);
     group.blit(target, -area.x, -area.y);
     play_onto(list, opened_by + 1, recorded.end, group);
@@ -4603,7 +4638,7 @@ void play_opacity(Bitmap& target, DisplayList const& list, std::size_t opened_by
 // A background put together apart, drawn: the color and each layer on a
 // plane of its own, cut to the ink where it says so, the layers laid on by
 // their modes, and the whole over the target.
-void play_apart(Bitmap& target, DisplayList const& list, std::size_t opened_by)
+void play_apart(Bitmap& target, DisplayList const& list, std::size_t opened_by, int left = 0, int top = 0)
 {
     DisplayList::Group const& recorded = list.groups[list.items[opened_by].data];
     Rect const& area = recorded.area;
@@ -4640,16 +4675,116 @@ void play_apart(Bitmap& target, DisplayList const& list, std::size_t opened_by)
             at = play_one(list, at, plane);
         }
     }
-    target.draw(whole, area.x, area.y);
+    target.draw(whole, area.x - left, area.y - top);
 }
 
 // A group painted on nothing and laid over the target.
-void play_isolated(Bitmap& target, DisplayList const& list, std::size_t opened_by)
+void play_isolated(Bitmap& target, DisplayList const& list, std::size_t opened_by, int left = 0, int top = 0)
 {
     DisplayList::Group const& recorded = list.groups[list.items[opened_by].data];
     Bitmap group(recorded.area.width, recorded.area.height, Color::rgba(0, 0, 0, 0));
     play_onto(list, opened_by + 1, recorded.end, group);
-    target.draw(group, recorded.area.x, recorded.area.y);
+    target.draw(group, recorded.area.x - left, recorded.area.y - top);
+}
+
+// One item drawn on a plane whose corner is not the recorded plane's: the
+// item's own geometry moved, and a group put back where it then lies.
+std::size_t play_moved(DisplayList const& list, std::size_t at, Plane& plane)
+{
+    using Kind = DisplayList::Kind;
+    DisplayList::Item const& item = list.items[at];
+    Bitmap& target = plane.target;
+    int const left = plane.left;
+    int const top = plane.top;
+    auto const fleft = static_cast<float>(left);
+    auto const ftop = static_cast<float>(top);
+    switch (item.kind) {
+    case Kind::FillRect:
+        target.fill_rect(moved(item.bounds, left, top), item.color);
+        break;
+    // A shape with a curve is given where it was recorded: the target
+    // knows where its own corner stands there (Bitmap::set_origin).
+    case Kind::FillRounded:
+        target.fill_rounded(list.rounded[item.data], item.color);
+        break;
+    case Kind::FillRoundRect:
+        target.fill_round_rect(moved(item.bounds, left, top), static_cast<int>(item.data), item.color);
+        break;
+    case Kind::Punch:
+        target.punch(moved(item.bounds, left, top));
+        break;
+    case Kind::Ring:
+        play_ring(target, list.rounded[item.data], list.rounded[item.data + 1], item.color);
+        break;
+    case Kind::BorderRing: {
+        DisplayList::BorderRing const& ring = list.border_rings[item.data];
+        paint_border_ring(target, ring.outer, { &ring.sides[0], &ring.sides[1], &ring.sides[2], &ring.sides[3] });
+        break;
+    }
+    case Kind::Tiles:
+        play_tiles(target, list.tiles[item.data], left, top);
+        break;
+    case Kind::BorderImage:
+        play_border_image(target, list.border_images[item.data], left, top);
+        break;
+    case Kind::OuterShadow:
+        play_outer_shadow(target, list.shadows[item.data], item.color, left, top);
+        break;
+    case Kind::InsetShadow:
+        play_inset_shadow(target, list.shadows[item.data], item.color, left, top);
+        break;
+    case Kind::Text: {
+        DisplayList::Text const& text = list.texts[item.data];
+        DisplayList::GlyphRun const& run = list.runs[text.run];
+        std::optional<Color> const decoration_ink = text.one_ink ? std::optional<Color>(item.color) : std::nullopt;
+        if (run.vertical)
+            draw_vertical_run(target, run, lines_of(list, run), text.line, text.left, item.color, decoration_ink, fleft, ftop);
+        else
+            draw_run(&target, run, lines_of(list, run), text.left, text.line, item.color, decoration_ink, fleft, ftop);
+        break;
+    }
+    case Kind::TextShadow: {
+        // The run's place is given from the area's corner: the area moves.
+        DisplayList::Text const& text = list.texts[item.data];
+        DisplayList::TextShadow const& shadow = list.text_shadows[text.shadow - 1];
+        play_text_shadow(target, list, text, item.color, moved(shadow.area, left, top));
+        break;
+    }
+    case Kind::Picture: {
+        DisplayList::Picture const& picture = list.pictures[item.data];
+        play_picture(target, picture.bitmap, moved(item.bounds, left, top), picture.video);
+        break;
+    }
+    case Kind::Shapes:
+        play_shapes(target, list.shapes[item.data], item.color, left, top);
+        break;
+    case Kind::BackdropFilter:
+        play_backdrop_filter(target, list.backdrops[item.data], left, top);
+        break;
+    case Kind::Opacity:
+        play_opacity(target, list, at, left, top);
+        return list.groups[item.data].end + 1;
+    case Kind::Effects:
+        play_effects(target, list, at, left, top);
+        return list.groups[item.data].end + 1;
+    case Kind::Transform:
+        play_transform(target, list, at, left, top);
+        return list.groups[item.data].end + 1;
+    case Kind::Isolated:
+        play_isolated(target, list, at, left, top);
+        return list.groups[item.data].end + 1;
+    case Kind::Apart:
+        play_apart(target, list, at, left, top);
+        return list.groups[item.data].end + 1;
+    case Kind::Ink:
+    case Kind::ApartLayer:
+    case Kind::MaskLayer:
+        return list.groups[item.data].end + 1;
+    case Kind::CutToInk:
+    case Kind::End:
+        break;
+    }
+    return at + 1;
 }
 
 // One item drawn, a group with all it holds; where the next one is.
@@ -4658,7 +4793,10 @@ std::size_t play_one(DisplayList const& list, std::size_t at, Plane& plane)
     using Kind = DisplayList::Kind;
     DisplayList::Item const& item = list.items[at];
     Bitmap& target = plane.target;
-    use_clip(list, plane, item.clip);
+    if (!plane.unclipped)
+        use_clip(list, plane, item.clip);
+    if (plane.left != 0 || plane.top != 0)
+        return play_moved(list, at, plane);
     switch (item.kind) {
     case Kind::FillRect:
         target.fill_rect(item.bounds, item.color);
@@ -4702,9 +4840,11 @@ std::size_t play_one(DisplayList const& list, std::size_t at, Plane& plane)
             draw_run(&target, run, lines_of(list, run), text.left, text.line, item.color, decoration_ink);
         break;
     }
-    case Kind::TextShadow:
-        play_text_shadow(target, list, list.texts[item.data], item.color);
+    case Kind::TextShadow: {
+        DisplayList::Text const& text = list.texts[item.data];
+        play_text_shadow(target, list, text, item.color, list.text_shadows[text.shadow - 1].area);
         break;
+    }
     case Kind::Picture: {
         DisplayList::Picture const& picture = list.pictures[item.data];
         play_picture(target, picture.bitmap, item.bounds, picture.video);
@@ -5177,6 +5317,17 @@ void play(DisplayList const& list, Bitmap& target)
     std::optional<Rect> const clip = target.clip();
     Plane plane { target, target.round_clip_depth(), std::nullopt };
     play_range(list, 0, list.items.size(), plane);
+    target.truncate_round_clips(plane.rounds_under);
+    target.set_clip(clip);
+}
+
+void play_item(DisplayList const& list, std::size_t index, Bitmap& target, int left, int top, bool through_clip)
+{
+    std::optional<Rect> const clip = target.clip();
+    Plane plane { target, target.round_clip_depth(), std::nullopt, std::nullopt, left, top, !through_clip };
+    target.set_origin(left, top);
+    play_one(list, index, plane);
+    target.set_origin(0, 0);
     target.truncate_round_clips(plane.rounds_under);
     target.set_clip(clip);
 }

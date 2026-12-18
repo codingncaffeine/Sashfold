@@ -68,6 +68,44 @@ public:
     // the face was not designed with is synthesized.
     virtual void draw_glyph(Bitmap& target, std::uint32_t glyph, float x, float baseline_y,
         float size, Color color, bool bold, bool italic) const = 0;
+    // A baseline that draws a glyph on the rows `baseline_y` does, and
+    // still on those rows, moved with it, when it is moved by whole pixels:
+    // what a glyph drawn into a picture of its own, away from its place on
+    // the page, is drawn at. A face that rounds its pen alone needs no
+    // other than the baseline itself; one that rounds it with a measure of
+    // its own gives one that the measure cannot tip the other way.
+    virtual float settled_baseline(float baseline_y, float size) const
+    {
+        static_cast<void>(size);
+        return baseline_y;
+    }
+
+    // What draw_glyph blends for a glyph that is plain coverage in the one
+    // ink it is given: `width` by `height` values, row after row, kept by
+    // the face for as long as the face lives, laid with their corner at
+    //   (floor(x + 0.5) + left, floor(baseline_y - rise + 0.5) + top),
+    // each pixel the ink at alpha * coverage / 255. No size: the glyph
+    // draws nothing. Not `plain` for a glyph that is drawn another way (in
+    // colors of its own, or from a picture), which only draw_glyph draws.
+    // It is how a player that keeps glyphs in an atlas draws the pixels the
+    // software player does.
+    struct Coverage {
+        bool plain = false;
+        int left = 0;
+        int top = 0;
+        int width = 0;
+        int height = 0;
+        std::uint8_t const* alpha = nullptr;
+        float rise = 0;
+    };
+    virtual Coverage coverage(std::uint32_t glyph, float size, bool bold, bool italic) const
+    {
+        static_cast<void>(glyph);
+        static_cast<void>(size);
+        static_cast<void>(bold);
+        static_cast<void>(italic);
+        return {};
+    }
 
     // The same glyph turned a quarter circle for a vertical line, its pen
     // at (baseline_x, y). Clockwise — the way every vertical writing mode

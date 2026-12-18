@@ -45,6 +45,20 @@ public:
         SashfoldMono::instance().draw_glyph(target, static_cast<char32_t>(glyph), x, baseline_y,
             size, color, bold, italic);
     }
+
+    float settled_baseline(float baseline_y, float size) const override
+    {
+        return SashfoldMono::settled_baseline(baseline_y, size);
+    }
+
+    Coverage coverage(std::uint32_t glyph, float size, bool bold, bool italic) const override
+    {
+        Coverage out;
+        out.plain = true;
+        SashfoldMono::instance().coverage(static_cast<char32_t>(glyph), size, bold, italic, out.left, out.top, out.width, out.height,
+            out.alpha, out.rise);
+        return out;
+    }
 };
 
 struct MaskKey {
@@ -149,6 +163,37 @@ public:
             return;
         GlyphMask const& mask = mask_for(id, size_q, bold && !m_font.is_bold(), italic && !m_font.is_italic());
         blend_mask(target, mask, x, baseline_y, color);
+    }
+
+    // The mask draw_glyph blends, by the tests it makes on its way there.
+    Coverage coverage(std::uint32_t glyph, float size, bool bold, bool italic) const override
+    {
+        Coverage out;
+        constexpr float limit = 1.0e7f;
+        out.plain = true;
+        if (!(size > 0.0f && size < limit))
+            return out;
+        int const size_q = static_cast<int>(size * 4.0f + 0.5f);
+        if (glyph == 0 || glyph > 0xFFFF || size_q <= 0)
+            return out;
+        auto const id = static_cast<std::uint16_t>(glyph);
+        if ((m_font.has_color_layers() && !m_font.color_layers(id).empty())
+            || (m_font.has_bitmap_glyphs() && [&] {
+                   Picture const* const picture = picture_for(id, size);
+                   return picture && picture->width > 0 && picture->height > 0;
+               }())) {
+            out.plain = false;
+            return out;
+        }
+        GlyphMask const& mask = mask_for(id, size_q, bold && !m_font.is_bold(), italic && !m_font.is_italic());
+        if (mask.empty())
+            return out;
+        out.left = mask.left;
+        out.top = mask.top;
+        out.width = mask.width;
+        out.height = mask.height;
+        out.alpha = mask.alpha.data();
+        return out;
     }
 
 private:
