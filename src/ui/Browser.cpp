@@ -944,6 +944,7 @@ struct Browser::Impl {
         // the scroll bar's thumb, which is then not in `fixed`, with its
         // place in the view.
         std::shared_ptr<Bitmap const> over;
+        Rect over_rect; // the part of the view `over` is a picture of
         std::shared_ptr<Bitmap const> thumb;
         Rect thumb_rect;
         // Painted so: the bands, `over`, `fixed` and `thumb` together are
@@ -17958,7 +17959,7 @@ struct Browser::Impl {
                     add(band, c.content.x, y, false);
             }
             if (shown_scroll->over)
-                add(shown_scroll->over, c.content.x, c.content.y + shown_scroll->scroll_y - at, true);
+                add(shown_scroll->over, c.content.x + shown_scroll->over_rect.x, c.content.y + shown_scroll->over_rect.y + shown_scroll->scroll_y - at, true);
             if (shown_scroll->fixed)
                 add(shown_scroll->fixed, c.content.x, c.content.y, true);
             if (shown_scroll->thumb)
@@ -18323,8 +18324,46 @@ struct Browser::Impl {
                     scrolled->bands.emplace_back(index * tall_band_rows, band.bitmap);
                 scrolled->fixed = std::move(fixed);
                 scrolled->in_parts = in_layers;
-                if (over)
-                    scrolled->over = std::make_shared<Bitmap const>(std::move(*over));
+                if (over) {
+                    // Cut to what was painted: a caret in a field is a few
+                    // pixels of the view, and they are all that is kept.
+                    std::vector<std::uint8_t> const& pixels = over->pixels();
+                    int const w = over->width();
+                    int const h = over->height();
+                    int x_first = w, x_last = -1, y_first = h, y_last = -1;
+                    for (int y = 0; y < h; ++y) {
+                        std::uint8_t const* const row = pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4u;
+                        int first = -1, last = -1;
+                        for (int x = 0; x < w; ++x) {
+                            if (row[static_cast<std::size_t>(x) * 4u + 3] != 0) {
+                                if (first < 0)
+                                    first = x;
+                                last = x;
+                            }
+                        }
+                        if (first < 0)
+                            continue;
+                        x_first = std::min(x_first, first);
+                        x_last = std::max(x_last, last);
+                        y_first = std::min(y_first, y);
+                        y_last = y;
+                    }
+                    if (x_last >= x_first) {
+                        Rect const painted { x_first, y_first, x_last - x_first + 1, y_last - y_first + 1 };
+                        if (painted.width == w && painted.height == h) {
+                            scrolled->over = std::make_shared<Bitmap const>(std::move(*over));
+                        } else {
+                            std::vector<std::uint8_t> cut(static_cast<std::size_t>(painted.width) * static_cast<std::size_t>(painted.height) * 4u);
+                            for (int y = 0; y < painted.height; ++y) {
+                                std::size_t const from = (static_cast<std::size_t>(painted.y + y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(painted.x)) * 4u;
+                                std::memcpy(cut.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(painted.width) * 4u, pixels.data() + from,
+                                    static_cast<std::size_t>(painted.width) * 4u);
+                            }
+                            scrolled->over = std::make_shared<Bitmap const>(painted.width, painted.height, std::move(cut));
+                        }
+                        scrolled->over_rect = painted;
+                    }
+                }
                 if (thumb_apart) {
                     scrolled->thumb = thumb_picture;
                     scrolled->thumb_rect = *thumb_rect;

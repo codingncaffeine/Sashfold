@@ -487,6 +487,39 @@ void test_layers_show_what_the_frame_shows()
     CHECK(bands >= 2);
     CHECK_EQ(views, 0);
     std::cout << "a scrolled page as layers: " << bands << " bands in the plan, the frame " << last_apart << " from the picture's\n";
+
+    // A selection is painted over the page, into a layer of its own that
+    // lies over the bands: everything selected, the two frames agree again
+    // at rest, the frame is another than before, and the plan has one more
+    // layer laid over the page.
+    auto const laid_over = [&] {
+        int count = 0;
+        for (gpu::Layer const& layer : layered.frame_plan().layers)
+            count += layer.picture && layer.clip == page && layer.blend;
+        return count;
+    };
+    int const over_before = laid_over();
+    Bitmap const unselected = flat_shown;
+    flat.key_down(chord(U'A'));
+    layered.key_down(chord(U'A'));
+    changed = steady::now();
+    bool const selected_at_rest = loop.until(layered, [&] {
+        turn(flat);
+        Bitmap const& shown = flat.frame();
+        gpu::compose(layered.frame_plan(), composed);
+        if (shown.pixels() == unselected.pixels() || shown.pixels() != flat_shown.pixels() || composed.pixels() != layers_shown.pixels()) {
+            flat_shown = shown;
+            layers_shown = composed;
+            changed = steady::now();
+            return false;
+        }
+        return ms_since(changed) > 400;
+    });
+    CHECK(selected_at_rest);
+    int const selected_apart = apart(flat_shown, layers_shown);
+    CHECK(selected_apart <= 3);
+    CHECK_EQ(laid_over(), over_before + 1);
+    std::cout << "the same with everything selected: the frame " << selected_apart << " from the picture's\n";
 }
 
 int main()
