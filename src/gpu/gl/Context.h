@@ -397,6 +397,7 @@ enum class Extension : std::uint8_t {
     WebglColorBufferFloat,
     ExtColorBufferFloat,
     ExtColorBufferHalfFloat,
+    ExtFloatBlend,
     WebglCompressedTextureS3tc,
     WebglCompressedTextureS3tcSrgb,
     WebglCompressedTextureEtc,

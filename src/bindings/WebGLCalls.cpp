@@ -566,11 +566,18 @@ Native active_info(Call& c, bool attribute)
         name = program->info.attributes[index].name;
         size = program->info.attributes[index].size;
         type = program->info.attributes[index].type;
-    } else {
-        if (index >= program->info.uniforms.size()) {
+    } else if (index >= program->info.uniforms.size()) {
+        // A program that reads gl_DepthRange has its three members after
+        // its own uniforms, as GL counts built-in uniforms among the active.
+        static constexpr char const* depth_range[3] = { "gl_DepthRange.near", "gl_DepthRange.far", "gl_DepthRange.diff" };
+        std::size_t const past = index - program->info.uniforms.size();
+        if (!program->info.reads_builtins || past >= 3) {
             c.error(GL_INVALID_VALUE, "no such uniform");
             return js::Value::null();
         }
+        name = depth_range[past];
+        type = GL_FLOAT;
+    } else {
         name = program->info.uniforms[index].name;
         size = program->info.uniforms[index].size;
         type = program->info.uniforms[index].type;

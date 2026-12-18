@@ -584,8 +584,14 @@ PictureObject& fetched_picture(Realm::Internals& in, dom::Element& image, net::U
         if (std::optional<Bitmap> decoded = decode_picture(*bytes)) {
             kept->surface = std::make_shared<Surface const>(Surface::from_bitmap(*decoded));
             kept->straight = std::make_shared<Bitmap const>(std::move(*decoded));
+        } else if (svg::looks_like_svg(*bytes)) {
+            // A vector picture, drawn at the size it declares.
+            if (std::optional<Bitmap> drawn = svg::decode_svg(*bytes)) {
+                kept->surface = std::make_shared<Surface const>(Surface::from_bitmap(*drawn));
+                kept->straight = std::make_shared<Bitmap const>(std::move(*drawn));
+            }
         } else
-            kept->broken = !svg::looks_like_svg(*bytes);
+            kept->broken = true;
     }
     kept->origin_clean = clean && (cors || same_origin_url(in, url));
     return *kept;

@@ -487,7 +487,7 @@ void Context::draw(DrawCall const& call, char const* function)
     for (std::size_t i = 0; i < target.color.size(); ++i) {
         if (!target.color[i].image || !target.draws[i] || s.rasterizer_discard)
             continue;
-        if (s.blend && target.color[i].format->is_float() && target.color[i].format->bits[0] == 32)
+        if (s.blend && !enabled(Extension::ExtFloatBlend) && target.color[i].format->is_float() && target.color[i].format->bits[0] == 32)
             return refuse(GL_INVALID_OPERATION, "a 32-bit float buffer is not blended");
         bool written = everywhere || (!several && i == 0);
         for (glsl::Output const& output : info.outputs) {

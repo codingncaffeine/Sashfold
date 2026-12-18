@@ -158,6 +158,8 @@ std::string_view extension_name(Extension extension)
         return "EXT_color_buffer_float";
     case Extension::ExtColorBufferHalfFloat:
         return "EXT_color_buffer_half_float";
+    case Extension::ExtFloatBlend:
+        return "EXT_float_blend";
     case Extension::WebglCompressedTextureS3tc:
         return "WEBGL_compressed_texture_s3tc";
     case Extension::WebglCompressedTextureS3tcSrgb:
@@ -492,6 +494,8 @@ bool Context::supports(Extension extension) const
             && can(format_b10g11r11_ufloat, drawn);
     case Extension::ExtColorBufferHalfFloat:
         return can(format_r16g16b16a16_sfloat, drawn);
+    case Extension::ExtFloatBlend:
+        return can(format_r32g32b32a32_sfloat, drawn | format_feature_color_attachment_blend);
     case Extension::WebglCompressedTextureS3tc:
     case Extension::WebglCompressedTextureS3tcSrgb:
         return features.compression_bc;
@@ -520,6 +524,10 @@ void Context::enable(Extension extension)
         m_extensions[static_cast<std::size_t>(Extension::OesTextureHalfFloat)] = true;
     if (extension == Extension::ExtColorBufferFloat)
         m_extensions[static_cast<std::size_t>(Extension::ExtColorBufferHalfFloat)] = true;
+    // Pages written before blending 32-bit floats was an extension of its
+    // own expect it of the float color buffers: it comes with them.
+    if ((extension == Extension::WebglColorBufferFloat || extension == Extension::ExtColorBufferFloat) && supports(Extension::ExtFloatBlend))
+        m_extensions[static_cast<std::size_t>(Extension::ExtFloatBlend)] = true;
 }
 
 // --- Recording ------------------------------------------------------------------------

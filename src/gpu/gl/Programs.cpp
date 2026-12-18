@@ -351,7 +351,8 @@ Param Context::get_program_parameter(Program& program, GLenum name)
     case GL_ACTIVE_ATTRIBUTES:
         return Param::of_int(program.linked ? static_cast<std::int64_t>(program.info.attributes.size()) : 0);
     case GL_ACTIVE_UNIFORMS:
-        return Param::of_int(program.linked ? static_cast<std::int64_t>(program.info.uniforms.size()) : 0);
+        // gl_DepthRange's three members count where the program reads it.
+        return Param::of_int(program.linked ? static_cast<std::int64_t>(program.info.uniforms.size()) + (program.info.reads_builtins ? 3 : 0) : 0);
     default:
         break;
     }
