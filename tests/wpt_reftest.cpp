@@ -1,3 +1,4 @@
+#include "GpuCompare.h"
 #include "bindings/LayoutOracle.h"
 #include "bindings/Realm.h"
 #include "core/Bitmap.h"
@@ -558,6 +559,10 @@ private:
             std::ofstream out(hashes, std::ios::app);
             out << rel << '\t' << std::hex << hash << '\n';
         }
+        // SASHFOLD_GPU_COMPARE=<file>: the page played on the GPU too, and
+        // held to this picture (GpuCompare.h).
+        if (test::GpuCompare* const gpu = test::GpuCompare::instance())
+            gpu->compare(rel, page, &backgrounds, *canvas);
         rendered->bitmap = std::move(canvas);
         return rendered;
     }

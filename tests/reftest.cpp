@@ -1,3 +1,4 @@
+#include "GpuCompare.h"
 #include "bindings/Realm.h"
 #include "core/Bitmap.h"
 #include "core/Png.h"
@@ -85,6 +86,10 @@ std::vector<std::uint8_t> render_page_bytes(std::filesystem::path const& path, i
     int const height = std::max(1, static_cast<int>(page.page_height + 0.5f));
     Bitmap canvas(width, height, page.canvas_background);
     paint::paint_page(canvas, page);
+    // SASHFOLD_GPU_COMPARE=<file>: the page played on the GPU too, and held
+    // to this picture (GpuCompare.h).
+    if (test::GpuCompare* const gpu = test::GpuCompare::instance())
+        gpu->compare(path.filename().string(), page, nullptr, canvas);
     return encode_png(canvas);
 }
 
