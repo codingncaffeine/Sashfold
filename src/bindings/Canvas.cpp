@@ -2737,6 +2737,9 @@ void canvas_size_changed(Realm::Internals& in, dom::Element& element)
         // A lost context has no buffer: the bitmap is the canvas's size.
         if (made.first <= 0 || made.second <= 0)
             made = { std::min(size.first, 4096), std::min(size.second, 4096) };
+        // Set to the size it had, the buffer was kept, and so is its picture.
+        if (state->surface && state->surface->width == made.first && state->surface->height == made.second && !webgl_changed(*state->webgl))
+            return;
         state->webgl_straight.reset();
         state->surface = std::make_shared<Surface>(made.first, made.second);
         touched(in, *state);

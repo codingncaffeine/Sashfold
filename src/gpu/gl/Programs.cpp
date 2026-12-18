@@ -110,6 +110,16 @@ void Context::compile_shader(Shader& shader)
     shader.compiled = compiled.ok();
     shader.shader = std::move(compiled.shader);
     shader.log = std::move(compiled.log);
+    // An #extension line naming GL_EXT_draw_buffers (or all) with any
+    // behavior but "disable".
+    shader.asks_draw_buffers = false;
+    std::string_view const source = shader.source;
+    for (std::size_t at = source.find("#extension"); at != std::string_view::npos; at = source.find("#extension", at + 1)) {
+        std::string_view const line = source.substr(at, source.find('\n', at) - at);
+        if ((line.find("GL_EXT_draw_buffers") != std::string_view::npos || line.find(" all") != std::string_view::npos)
+            && line.find("disable") == std::string_view::npos)
+            shader.asks_draw_buffers = true;
+    }
 }
 
 Param Context::get_shader_parameter(Shader& shader, GLenum name)
@@ -222,6 +232,7 @@ void Context::link_program(Program& program)
     if (!linked.ok)
         return;
     program.info = std::move(linked);
+    program.broadcasts = program.fragment->asks_draw_buffers;
     program.linked_feedback_varyings = program.feedback_varyings;
     program.linked_feedback_mode = program.feedback_mode;
     build_program(program);

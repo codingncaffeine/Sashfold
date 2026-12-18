@@ -742,6 +742,12 @@ void Context::clear_image(GpuImage& image, std::uint32_t level, std::uint32_t le
         f.cmd_clear_depth_stencil_image(commands(), image.image, layout_general, &cleared, 1, &range);
     } else if (texel_bytes(image.shape.format) != 0) {
         VkClearValue zero {};
+        if (image.shape.clear_alpha == 1) {
+            zero.color[3] = 1;
+        } else if (image.shape.clear_alpha == 2) {
+            std::uint32_t const one = 1;
+            std::memcpy(&zero.color[3], &one, sizeof one);
+        }
         f.cmd_clear_color_image(commands(), image.image, layout_general, &zero, 1, &range);
     } else {
         // A compressed picture cannot be cleared: blocks of zeros are

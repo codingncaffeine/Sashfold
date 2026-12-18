@@ -475,10 +475,6 @@ Native buffer_sub_data(Call& c)
     js::Value const data = c.arg(2);
     if (c.failed)
         return std::nullopt;
-    if (data.is_null() || data.is_undefined()) {
-        c.error(GL_INVALID_VALUE, "no data");
-        return ok();
-    }
     View view = view_of(data);
     if (!view.found)
         return c.type_error("parameter 3 is not an ArrayBuffer or an ArrayBufferView.");

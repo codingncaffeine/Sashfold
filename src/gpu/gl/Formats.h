@@ -63,6 +63,16 @@ struct FormatInfo {
     bool accepts(GLenum format_given, GLenum type_given) const;
 };
 
+// The alpha an empty picture of a format has, as ImageShape::clear_alpha
+// has it: one for a color format without alpha, which may be kept as one
+// with it.
+inline std::uint8_t empty_alpha(FormatInfo const& info)
+{
+    if (info.is_depth_stencil() || info.is_compressed() || info.swizzle != Swizzle::None || info.bits[3] != 0)
+        return 0;
+    return info.is_integer() ? 2 : 1;
+}
+
 // A sized internal format (RGBA8, DEPTH24_STENCIL8, ...), or null.
 FormatInfo const* sized_format(GLenum internal);
 // An unsized format with its type (RGBA with UNSIGNED_BYTE, LUMINANCE with

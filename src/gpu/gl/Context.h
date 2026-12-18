@@ -196,6 +196,9 @@ struct Shader : Object {
     bool compiled = false; // compileShader was called and succeeded
     std::string log;
     std::shared_ptr<glsl::Shader const> shader;
+    // The source compiled asked for GL_EXT_draw_buffers: only then is its
+    // gl_FragColor every draw buffer's.
+    bool asks_draw_buffers = false;
     // How many programs it is attached to: deleted, it lives while any is.
     int attachments = 0;
 };
@@ -221,6 +224,8 @@ struct Program : Object {
     std::uint64_t link_serial = 0;
     // What the last successful link gave.
     glsl::Program info;
+    // Its gl_FragColor is written to every draw buffer.
+    bool broadcasts = false;
     std::vector<std::string> linked_feedback_varyings;
     GLenum linked_feedback_mode = GL_INTERLEAVED_ATTRIBS;
     std::vector<UniformSlot> locations; // a location is an index into this
@@ -938,6 +943,9 @@ private:
     std::map<std::vector<std::uint32_t>, vk::VkPipeline> m_fill_pipelines;
 
     // The drawing buffer.
+    // The size the canvas asked for, which the buffer's may be under.
+    int m_asked_width = -1;
+    int m_asked_height = -1;
     int m_buffer_width = 0;
     int m_buffer_height = 0;
     std::shared_ptr<GpuImage> m_color; // what is read and shown

@@ -138,6 +138,9 @@ struct ImageShape {
     vk::VkFlags usage = 0;
     vk::VkFlags flags = 0;
     vk::VkFlags aspect = vk::aspect_color;
+    // What its nothing has for alpha: 0 none, 1 one, 2 the integer one. A
+    // format without alpha kept as one with it is opaque where it is empty.
+    std::uint8_t clear_alpha = 0;
 };
 
 // What a view shows of a picture.

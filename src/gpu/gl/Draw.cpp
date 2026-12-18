@@ -322,7 +322,9 @@ void Context::draw(DrawCall const& call, char const* function)
     IndexRange range;
     std::uint64_t last_vertex = 0;
     bool any_vertex = call.count > 0;
-    if (call.indexed && call.count > 0) {
+    // A draw of no instances reads nothing and is held to nothing.
+    bool const reads = call.instances > 0;
+    if (call.indexed && call.count > 0 && reads) {
         if (!index_range(*array.elements, call.type, static_cast<std::uint64_t>(call.offset), static_cast<std::uint32_t>(call.count), range))
             return refuse(GL_INVALID_OPERATION, "the indices reach past the end of the element array buffer");
         last_vertex = range.greatest;
@@ -353,7 +355,7 @@ void Context::draw(DrawCall const& call, char const* function)
         std::uint64_t needed = 0;
         if (attribute.divisor == 0) {
             any_per_vertex = true;
-            needed = any_vertex ? last_vertex + 1 : 0;
+            needed = any_vertex && reads ? last_vertex + 1 : 0;
         } else if (call.instances > 0) {
             needed = static_cast<std::uint64_t>(call.instances - 1) / attribute.divisor + 1;
         }
@@ -364,7 +366,10 @@ void Context::draw(DrawCall const& call, char const* function)
                 return refuse(GL_INVALID_OPERATION, "the vertices reach past the end of a vertex buffer");
         }
     }
-    static_cast<void>(any_per_vertex);
+    // ANGLE_instanced_arrays: some attribute the program reads advances
+    // with each vertex.
+    if (!webgl2() && !any_per_vertex && reads)
+        return refuse(GL_INVALID_OPERATION, "no attribute the program reads advances with each vertex");
 
     // The textures the program's samplers read.
     struct Sampled {
@@ -477,7 +482,8 @@ void Context::draw(DrawCall const& call, char const* function)
     // number; and 32-bit floats are not blended.
     bool const several = webgl2() || enabled(Extension::WebglDrawBuffers);
     bool const any_mask = s.color_mask[0] || s.color_mask[1] || s.color_mask[2] || s.color_mask[3];
-    bool const everywhere = std::any_of(info.outputs.begin(), info.outputs.end(), [](glsl::Output const& output) { return output.name == "gl_FragColor"; });
+    bool const everywhere = program.broadcasts
+        && std::any_of(info.outputs.begin(), info.outputs.end(), [](glsl::Output const& output) { return output.name == "gl_FragColor"; });
     for (std::size_t i = 0; i < target.color.size(); ++i) {
         if (!target.color[i].image || !target.draws[i] || s.rasterizer_discard)
             continue;

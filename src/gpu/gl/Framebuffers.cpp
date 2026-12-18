@@ -133,6 +133,7 @@ void Context::renderbuffer_storage(GLenum target, int samples, GLenum internal_f
         return;
     ImageShape shape;
     shape.format = renderbuffer.kept;
+    shape.clear_alpha = empty_alpha(*renderbuffer.format);
     shape.width = static_cast<std::uint32_t>(width);
     shape.height = static_cast<std::uint32_t>(height);
     shape.samples = sample_bits(renderbuffer.samples);
@@ -508,6 +509,17 @@ GLenum Context::status_of(Framebuffer const& framebuffer)
         return GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
     if (!any)
         return GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT;
+    // One image is at one color point only.
+    for (std::size_t i = 0; i < framebuffer.color.size(); ++i) {
+        Attachment const& a = framebuffer.color[i];
+        if (a.empty())
+            continue;
+        for (std::size_t j = i + 1; j < framebuffer.color.size(); ++j) {
+            Attachment const& b = framebuffer.color[j];
+            if (a.renderbuffer == b.renderbuffer && a.texture == b.texture && a.level == b.level && a.face == b.face && a.layer == b.layer)
+                return GL_FRAMEBUFFER_UNSUPPORTED;
+        }
+    }
     if (!webgl2()) {
         if (sizes_differ)
             return GL_FRAMEBUFFER_INCOMPLETE_DIMENSIONS;
@@ -760,6 +772,8 @@ bool Context::make_drawing_buffer(int width, int height)
     m_color.reset();
     m_multisample.reset();
     m_depth_stencil.reset();
+    m_asked_width = width;
+    m_asked_height = height;
     m_buffer_width = std::clamp(width, 1, m_limits.max_renderbuffer_size);
     m_buffer_height = std::clamp(height, 1, m_limits.max_renderbuffer_size);
     // A canvas too large for the context's memory gets a smaller buffer,
@@ -812,6 +826,9 @@ bool Context::make_drawing_buffer(int width, int height)
 
 void Context::resize(int width, int height)
 {
+    // Set to the size it has, the buffer and what is in it stay.
+    if (m_color && width == m_asked_width && height == m_asked_height)
+        return;
     submit();
     if (!make_drawing_buffer(width, height)) {
         fail("no memory for the drawing buffer");

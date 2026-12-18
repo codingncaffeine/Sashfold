@@ -494,6 +494,7 @@ ImageShape Context::texture_shape(Texture const& texture, TextureLevel const& fi
 {
     ImageShape shape;
     shape.format = first.kept;
+    shape.clear_alpha = empty_alpha(*first.format);
     shape.width = static_cast<std::uint32_t>(first.width);
     shape.height = static_cast<std::uint32_t>(first.height);
     shape.levels = static_cast<std::uint32_t>(levels);
@@ -1367,6 +1368,12 @@ void Context::copy_tex_image_2d(GLenum target, int level, GLenum internal_format
     if (!read_source(source, source_width, source_height, function))
         return;
     FormatInfo const& from = *source.format;
+    // An unsized format copied from floats is of the floats' type.
+    if (info->type == GL_UNSIGNED_BYTE && from.is_float() && !webgl2()) {
+        info = unsized_format(internal_format, from.bits[0] == 32 ? GL_FLOAT : GL_HALF_FLOAT_OES);
+        if (!info)
+            return refuse(GL_INVALID_OPERATION, "the framebuffer's floats have no such format");
+    }
     // The copy keeps a subset of what the source has.
     bool const needs_alpha = info->bits[3] != 0;
     bool const needs_color = info->bits[0] != 0;
