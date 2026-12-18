@@ -68,9 +68,9 @@ def html_shaders(path):
 CASE_VALUE = re.compile(r'(input|output|uniform)\s+(\w+)\s+(\w+)\s*=')
 
 
-def deqp_cases(path):
-    """The shaders of a dEQP .test file, its templates filled in near enough
-    for a compiler to judge them: inputs as uniforms, outputs as globals."""
+def parse_cases(path):
+    """The cases of a dEQP .test file: (name, version, expectation, values,
+    sources), the sources by 'vertex', 'fragment' or 'both'."""
     with open(path, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().split('\n')
     found = []
@@ -118,9 +118,29 @@ def deqp_cases(path):
                         i += 1
                     sources[parts[0]] = ('\n'.join(body) + '\n').replace('\\\\', '\\')
                 i += 1
-            case_name = '.'.join(names)
+            found.append(('.'.join(names), version, expect, values, sources))
             names.pop()
-            es3 = version.startswith('300')
+        i += 1
+    return found
+
+
+def fill_template(source, fill):
+    def filled(match):
+        value = fill.get(match.group(1), '')
+        return value.replace('\n', ' ') if match.group(2) == ':single-line' else value
+
+    text = re.sub(r'\$\{(\w+)(:[\w-]+)?\}', filled, source)
+    # The suite's sources are indented by the file's own nesting.
+    return '\n'.join(line.lstrip('\t') for line in text.split('\n'))
+
+
+def deqp_cases(path):
+    """The shaders of a dEQP .test file, its templates filled in near enough
+    for a compiler to judge them: inputs as uniforms, outputs as globals."""
+    found = []
+    for case_name, version, expect, values, sources in parse_cases(path):
+        es3 = version.startswith('300')
+        if sources:
             for stage in ('vert', 'frag'):
                 source = sources.get('both') or sources.get('vertex' if stage == 'vert' else 'fragment')
                 if source is None:
@@ -142,25 +162,86 @@ def deqp_cases(path):
                     'DECLARATIONS': declarations, 'VERTEX_DECLARATIONS': declarations, 'FRAGMENT_DECLARATIONS': declarations,
                     'SETUP': '', 'VERTEX_SETUP': '', 'FRAGMENT_SETUP': '',
                     'OUTPUT': target + ' = vec4(1.0);', 'VERTEX_OUTPUT': target + ' = vec4(1.0);', 'FRAGMENT_OUTPUT': target + ' = vec4(1.0);',
-                    'POSITION_FRAG_COLOR': target,
+                    'POSITION_FRAG_COLOR': target, 'FRAG_COLOR': target,
                 }
-                text = re.sub(r'\$\{(\w+)\}', lambda match: fill.get(match.group(1), ''), source)
-                # The suite's sources are indented by the file's own nesting.
-                text = '\n'.join(line.lstrip('\t') for line in text.split('\n'))
+
+                text = fill_template(source, fill)
                 want = {'pass': 'pass', 'build_successful': 'pass', 'compile_fail': 'fail', 'compile_link_both_fail': 'fail'}.get(expect, '')
                 found.append((stage, text, case_name, want, expect))
-        i += 1
     return found
+
+
+def shown(type_name, name):
+    """An expression that makes a color of an output, whatever its type."""
+    size = int(type_name[-1]) if type_name[-1].isdigit() else 1
+    pad = lambda inner, n: 'vec4(%s%s)' % (inner, ', 0.5' * (4 - n))
+    if type_name.startswith('mat'):
+        columns = int(type_name[3])
+        rows = int(type_name[-1])
+        weights = ', '.join(['0.31', '0.17', '0.23', '0.41'][:columns])
+        return pad('fract((%s * vec%d(%s)) * 0.37 + 0.05)' % (name, columns, weights), rows)
+    if type_name in ('bool', 'bvec2', 'bvec3', 'bvec4'):
+        inner = 'float(%s)' % name if size == 1 else 'vec%d(%s)' % (size, name)
+        return pad('%s * 0.75 + 0.125' % inner, size)
+    if type_name in ('float', 'vec2', 'vec3', 'vec4'):
+        return pad('fract(%s * 0.37 + 0.05)' % name, size)
+    inner = 'float(%s)' % name if size == 1 else 'vec%d(%s)' % (size, name)
+    return pad('fract(%s * 0.137 + 0.05)' % inner, size)
+
+
+def deqp_bundles(suite, folder):
+    """The dEQP cases that are one source for both stages and are meant to
+    run, as bundles tools/glsl-exec.cpp draws: each case once with its work
+    in the fragment shader and once with it in the vertex shader, its inputs
+    as uniforms and its outputs shown as a color. What the suite itself
+    expects of the outputs is not used: OpenGL ES is the judge."""
+    for version, top in (('100', 'deqp/data/gles2/shaders'), ('300', 'deqp/data/gles3/shaders')):
+        es3 = version == '300'
+        out = []
+        for name in sorted(os.listdir(os.path.join(suite, top))):
+            if not name.endswith('.test'):
+                continue
+            for case_name, case_version, expect, values, sources in parse_cases(os.path.join(suite, top, name)):
+                source = sources.get('both')
+                outputs = [(t, n) for kind, t, n in values if kind == 'output']
+                if source is None or expect != 'pass' or not outputs or '${OUTPUT}' not in source:
+                    continue
+                # The bundle gives the version line and the default
+                # precisions; every float is as precise as ours are.
+                source = re.sub(r'#version (300 es|100)[ \t]*\n', '', source)
+                source = re.sub(r'\b(mediump|lowp)\b', 'highp', source)
+                declarations = ''.join('uniform %s %s;\n' % (t, n) for kind, t, n in values if kind == 'input')
+                declarations += ''.join('%s %s;\n' % (t, n) for t, n in outputs)
+                color = ' + '.join(shown(t, n) for t, n in outputs)
+                color = 'fract((%s) * %s)' % (color, '1.0' if len(outputs) == 1 else '0.61')
+                stem = name[:-5] + '.' + case_name
+                for stage in ('fragment', 'vertex'):
+                    if stage == 'fragment':
+                        extra = 'out vec4 o_color;\n' if es3 else ''
+                        output = ('o_color' if es3 else 'gl_FragColor') + ' = ' + color + ';'
+                    else:
+                        extra = ('in vec2 a_position;\nout vec4 v_color;\n' if es3 else 'attribute vec2 a_position;\nvarying vec4 v_color;\n')
+                        output = 'v_color = ' + color + '; gl_Position = vec4(a_position, 0.0, 1.0);'
+                    fill = {'DECLARATIONS': extra + declarations, 'SETUP': '', 'OUTPUT': output}
+                    out.append('### %s.%s\n--- %s\n%s\n' % (stem, stage, stage, fill_template(source, fill)))
+        with open(os.path.join(folder, 'exec-deqp-%s.txt' % version), 'w', encoding='utf-8') as handle:
+            handle.write(''.join(out))
+        print('%d pairs written to exec-deqp-%s.txt' % (len(out), version))
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--cts', required=True)
-    parser.add_argument('--work', required=True)
-    parser.add_argument('--probe', required=True)
+    parser.add_argument('--work')
+    parser.add_argument('--probe')
     parser.add_argument('--extra')
+    parser.add_argument('--deqp-bundles', help='write the dEQP cases as bundles for glsl-exec into this folder, and do nothing else')
     parser.add_argument('--jobs', type=int, default=6)
     args = parser.parse_args()
+    if args.deqp_bundles:
+        os.makedirs(args.deqp_bundles, exist_ok=True)
+        deqp_bundles(args.cts, args.deqp_bundles)
+        return
 
     shader_dir = os.path.join(args.work, 'shaders')
     os.makedirs(shader_dir, exist_ok=True)

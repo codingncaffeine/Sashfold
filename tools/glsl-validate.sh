@@ -9,9 +9,10 @@
 #
 # With the suite it also holds the compiler's accept/reject verdicts
 # against glslangValidator's (tools/glsl-corpus.py; <work>/corpus/report.tsv
-# has every shader's two verdicts). A developer's check: nothing in the
-# build runs it. It needs g++, spirv-val and, for the suite, python3 and
-# glslangValidator.
+# has every shader's two verdicts), and feeds the compiler the suite's
+# shaders garbled, built with the address and undefined-behavior
+# sanitizers. A developer's check: nothing in the build runs it. It needs
+# g++, spirv-val and, for the suite, python3 and glslangValidator.
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=${1:-$root/build/glsl-validate}
@@ -56,6 +57,24 @@ if [ -n "$suite" ]; then
     python3 "$root/tools/glsl-corpus.py" --cts "$suite" --work "$work/corpus" --probe "$work/glsl-probe" --extra "$work/pairs" --jobs "$jobs"
     tail -n +2 "$work/corpus/report.tsv" | awk -F'\t' '{ stage = ($2 ~ /\.vert$/) ? "v" : "f"; if ($3 ~ /^(conformance2\/|deqp\/data\/gles3)/) stage = toupper(stage); print stage " " $2 }' > "$work/corpus/feed.txt"
     "$work/glsl-probe" batch-link "$work/modules/suite" < "$work/corpus/feed.txt" | tail -1
+
+    # The same shaders garbled, through a build with the address and
+    # undefined-behavior sanitizers: nothing may crash or hang, and what
+    # still links is validated with the rest.
+    mkdir -p "$work/obj-san" "$work/modules/garbled"
+    for source in "$root/src/gpu/Spirv.cpp" "$root"/src/gpu/glsl/*.cpp "$root/tools/glsl-probe.cpp"; do
+        object="$work/obj-san/$(basename "$source" .cpp).o"
+        if [ ! -f "$object" ] || [ "$source" -nt "$object" ] || [ -n "$(find "$root/src/gpu" "$root/tools/glsl-bundle.h" -name '*.h' -newer "$object" | head -1)" ]; then
+            echo "$source"
+        fi
+    done | xargs -r -P "$jobs" -I{} sh -c "g++ $flags -g -fsanitize=address,undefined -fno-omit-frame-pointer -c {} -o $work/obj-san/\$(basename {} .cpp).o"
+    g++ -fsanitize=address,undefined "$work"/obj-san/*.o -o "$work/glsl-probe-san"
+    "$work/glsl-probe-san" fuzz "${GLSL_FUZZ_ROUNDS:-16}" "$work/modules/garbled" < "$work/corpus/feed.txt" 2> "$work/sanitizers.log"
+    if [ -s "$work/sanitizers.log" ]; then
+        echo "the sanitizers had something to say:"
+        head -20 "$work/sanitizers.log"
+        exit 1
+    fi
 fi
 
 find "$work/modules" -name '*.spv' | xargs -r -P "$jobs" -I{} sh -c 'spirv-val --target-env vulkan1.0 {} > {}.log 2>&1 || echo {}' > "$work/invalid.txt"

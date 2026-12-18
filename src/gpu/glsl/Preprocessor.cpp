@@ -1138,6 +1138,9 @@ void Preprocessor::expand(Input& input, std::vector<Token>& out, int depth)
             error(token.line, "a macro's arguments are never closed");
             break;
         }
+        // What replaces the call is on the line the call ends on: what
+        // __LINE__ in a macro's own text gives.
+        int const end_line = part.line;
         if (macro.parameters.empty() && arguments.size() == 1 && arguments[0].empty())
             arguments.clear();
         if (arguments.size() != macro.parameters.size()) {
@@ -1164,7 +1167,7 @@ void Preprocessor::expand(Input& input, std::vector<Token>& out, int depth)
             }
             if (which == macro.parameters.size()) {
                 frame.tokens.push_back(from);
-                frame.tokens.back().line = token.line;
+                frame.tokens.back().line = end_line;
                 continue;
             }
             bool const beside_paste = (i > 0 && macro.body[i - 1].is(Punct::HashHash)) || (i + 1 < macro.body.size() && macro.body[i + 1].is(Punct::HashHash));
@@ -1183,13 +1186,13 @@ void Preprocessor::expand(Input& input, std::vector<Token>& out, int depth)
                 // Nothing to join: an empty name stands in and joins as nothing.
                 Token empty;
                 empty.kind = TokenKind::Identifier;
-                empty.line = token.line;
+                empty.line = end_line;
                 frame.tokens.push_back(empty);
                 continue;
             }
             for (Token const& given : *source) {
                 frame.tokens.push_back(given);
-                frame.tokens.back().line = token.line;
+                frame.tokens.back().line = end_line;
             }
         }
         if (m_fatal)

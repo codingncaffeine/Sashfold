@@ -328,6 +328,11 @@ void test_constant_folding()
     CHECK_EQ(folded("pair.a + int(pair.b.y) + other.a", false, "struct Pair { int a; vec2 b; };\nconst Pair pair = Pair(2, vec2(1.0, 3.0));\nconst Pair other = pair;"), 7);
     CHECK_EQ(folded("ADD(TWO, 3) * TWO", false, "#define TWO 2\n#define ADD(a, b) ((a) + (b))"), 10);
     CHECK_EQ(folded("__LINE__"), 4);
+    // The line after #line is the line it names; a macro's own __LINE__ is
+    // the line its call ends on, an argument's the line it is written on.
+    CHECK_EQ(folded("__LINE__ - 230 + __FILE__", false, "#line 234 10"), 14);
+    CHECK_EQ(folded("__LINE__", false, "#line (2 + 3) * 4"), 20);
+    CHECK_EQ(folded("lines.x + lines.y * 3 + lines.z * 5 + lines.w * 7", false, "#define BBB __LINE__, /*\n*/ __LINE__\n#define AAA(a,b) BBB, a, b\nconst ivec4 lines = ivec4(AAA(__LINE__,\n__LINE__\n));"), 111);
     CHECK_EQ(folded("__VERSION__ / 10 + __FILE__ + GL_ES"), 11);
 
     // GLSL ES 3.00's own.
@@ -541,6 +546,8 @@ void test_language()
     CHECK(fails_at(Stage::Fragment, "#version 300 es\nprecision mediump float;\nuniform B { float x; };\nuniform B { float y; };\nout vec4 c;\nvoid main() { }\n", 4));
     CHECK(fails_at(Stage::Fragment, "#version 300 es\nprecision mediump float;\nuniform B { float x; } b[2];\nuniform int i;\nout vec4 c;\nvoid main() {\n  c = vec4(b[i].x);\n}\n", 7));
     CHECK(fails_at(Stage::Fragment, "#version 300 es\nprecision mediump float;\nlayout(location = 0) uniform float u;\nout vec4 c;\nvoid main() { }\n", 3));
+    CHECK(fails_at(Stage::Fragment, "#version 300 es\nprecision mediump float;\nuniform B { float x; } b;\nout vec4 c;\nvoid main() {\n  c = vec4(b == b);\n}\n", 6));
+    CHECK(fails_at(Stage::Fragment, "#version 300 es\nprecision mediump float;\nuniform B { float x; } b[2];\nout vec4 c;\nvoid main() {\n  c = vec4(b[1] == b[0]);\n}\n", 6));
     CHECK(fails_at(Stage::Fragment, "#version 300 es\nprecision mediump float;\nuniform int i;\nout vec4 c[2];\nvoid main() {\n  c[i] = vec4(1.0);\n}\n", 6));
     CHECK(fails_at(Stage::Fragment, "#version 300 es\nprecision mediump float;\nout vec4 c;\nvoid main() {\n  float a[2];\n  float b = (a, 1.0);\n}\n", 6));
     CHECK(fails_at(Stage::Fragment, "#version 300 es\nprecision mediump float;\nout vec4 c;\nvoid main() {\n  float a[2];\n  float b[2] = true ? a : a;\n}\n", 6));

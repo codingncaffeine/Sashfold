@@ -11,6 +11,10 @@
 //   glsl-probe batch-link <out folder> [options]
 //       Reads the same lines; links each shader that compiles with a
 //       partner made for it and writes the two modules into the folder.
+//   glsl-probe fuzz <rounds> [out folder] [options]
+//       Reads the same lines; garbles each shader so many times and
+//       compiles and links what comes of it, writing the modules of what
+//       links into the folder. For a build with sanitizers.
 //   glsl-probe export <out folder> <bundle>...
 //       Writes the shader pairs of tests/glsl's bundles as .vert and .frag
 //       files.
@@ -25,7 +29,9 @@
 #include "gpu/glsl/Compiler.h"
 #include "gpu/glsl/Tree.h"
 
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -201,6 +207,119 @@ int main(int argc, char** argv)
             write_words(args[1] + "/" + name + ".frag.spv", program.fragment);
         }
         std::printf("%d linked, %d did not link, %d had no partner\n", linked, failed, skipped);
+        return 0;
+    }
+    if ((args.size() == 2 || args.size() == 3) && args[0] == "fuzz") {
+        // Every shader of the list cut short, scribbled on and spliced
+        // with its neighbor, so many times each; what still compiles is
+        // linked. Nothing may crash or hang: run it under the sanitizers.
+        int const rounds = std::atoi(args[1].c_str());
+        std::uint32_t state = 0x2545f491u;
+        auto const random = [&]() {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            return state;
+        };
+        char const* const scraps[] = { "(", ")", "{", "}", "[", "]", ";", ",", ".", "=", "+", "#", "\n", "\\\n", "/*", "//", "?", ":", "1e999", "0x", "struct", "for",
+            "while", "switch", "case", "uniform", "in", "out", "void", "float", "[9999999]", "++", "<<", "#define A A A\n", "#if", "#else\n", "#endif\n", "layout(", "const",
+            "return", "\x80", "$", "sampler2D", "mat4", "inout", "discard", "gl_Position", "gl_FragColor", "%", "~", "u", "f", "e", "0", "-", "*", "/", "!", "&&", "||" };
+        std::string line;
+        std::string previous;
+        long tried = 0;
+        long compiled_count = 0;
+        long linked = 0;
+        double slowest = 0;
+        std::string slowest_path;
+        auto const started = std::chrono::steady_clock::now();
+        while (std::getline(std::cin, line)) {
+            if (line.size() < 3)
+                continue;
+            std::string const path = line.substr(2);
+            std::string source;
+            if (!read_file(path, source) || source.empty())
+                continue;
+            Settings for_line = settings;
+            if (line[0] == 'V' || line[0] == 'F')
+                for_line.forced = 2;
+            bool const is_vertex = line[0] == 'v' || line[0] == 'V';
+            for (int round = 0; round < rounds; ++round) {
+                std::string changed = source;
+                switch (round % 4) {
+                case 0:
+                    changed.resize(random() % changed.size());
+                    break;
+                case 3:
+                    // Gentler: digits and operators become other digits
+                    // and operators, so that most of these still compile
+                    // and the code generator sees them.
+                    for (int edit = 0; edit < 40; ++edit) {
+                        char& c = changed[random() % changed.size()];
+                        if (c >= '0' && c <= '9')
+                            c = static_cast<char>('0' + random() % 10);
+                        else if (c == '+' || c == '-' || c == '*' || c == '/')
+                            c = "+-*/"[random() % 4];
+                        else if (c == '<' || c == '>')
+                            c = "<>"[random() % 2];
+                        else if (c == 'x' || c == 'y' || c == 'z' || c == 'w')
+                            c = "xyzw"[random() % 4];
+                    }
+                    break;
+                case 1:
+                    for (int edit = 0, edits = 1 + static_cast<int>(random() % 5); edit < edits && !changed.empty(); ++edit) {
+                        std::size_t const where = random() % changed.size();
+                        switch (random() % 5) {
+                        case 0:
+                            changed.erase(where, 1 + random() % 6);
+                            break;
+                        case 1:
+                            changed.insert(where, changed.substr(where, 1 + random() % 12));
+                            break;
+                        case 2:
+                            changed[where] = static_cast<char>(32 + random() % 95);
+                            break;
+                        case 3:
+                            changed.insert(where, scraps[random() % (sizeof scraps / sizeof scraps[0])]);
+                            break;
+                        default:
+                            std::swap(changed[where], changed[random() % changed.size()]);
+                            break;
+                        }
+                    }
+                    break;
+                default:
+                    if (!previous.empty())
+                        changed = changed.substr(0, random() % changed.size()) + previous.substr(random() % previous.size());
+                    break;
+                }
+                auto const before = std::chrono::steady_clock::now();
+                Options const options = options_for(changed, for_line);
+                Compiled const compiled = compile(is_vertex ? Stage::Vertex : Stage::Fragment, changed, options);
+                ++tried;
+                if (compiled.ok()) {
+                    ++compiled_count;
+                    bool possible = true;
+                    Compiled const partner = compile(is_vertex ? Stage::Fragment : Stage::Vertex, partner_for(*compiled.shader, possible), options);
+                    if (possible && partner.ok()) {
+                        Program const program = is_vertex ? link(*compiled.shader, *partner.shader, LinkOptions {}) : link(*partner.shader, *compiled.shader, LinkOptions {});
+                        linked += program.ok ? 1 : 0;
+                        if (program.ok && args.size() == 3) {
+                            write_words(args[2] + "/garbled-" + std::to_string(linked) + ".vert.spv", program.vertex);
+                            write_words(args[2] + "/garbled-" + std::to_string(linked) + ".frag.spv", program.fragment);
+                        }
+                    }
+                }
+                double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+                if (took > slowest) {
+                    slowest = took;
+                    slowest_path = path;
+                }
+            }
+            previous = source;
+        }
+        double const total = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        std::printf("%ld garbled shaders in %.1f s: %ld still compiled, %ld of those linked; the slowest took %.3f s (%s)\n", tried, total, compiled_count, linked, slowest,
+            slowest_path.c_str());
         return 0;
     }
     if (args.size() >= 3 && args[0] == "export") {

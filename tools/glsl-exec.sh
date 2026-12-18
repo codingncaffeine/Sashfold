@@ -3,7 +3,12 @@
 # tests/glsl/exec-*.txt: each pair drawn by the engine's compiler through
 # Vulkan and by a real OpenGL ES, and the pictures compared.
 #
-#   tools/glsl-exec.sh [work folder] [glsl-exec options]
+#   tools/glsl-exec.sh [work folder] [WebGL/sdk/tests] [glsl-exec options]
+#
+# Given the Khronos WebGL conformance suite, the dEQP shader cases in it
+# that are meant to run are drawn and compared as well (tools/glsl-corpus.py
+# writes them as bundles: each once with its work in the fragment shader
+# and once with it in the vertex shader).
 #
 # Everything runs on the CPU and off the desktop: Vulkan on lavapipe with
 # the validation layer on, OpenGL ES on llvmpipe through a surfaceless EGL
@@ -15,6 +20,11 @@ set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=${1:-$root/build/glsl-exec}
 [ $# -gt 0 ] && shift
+suite=
+if [ -d "$1" ]; then
+    suite=$1
+    shift
+fi
 mkdir -p "$work/obj" "$work/dump"
 jobs=${GLSL_EXEC_JOBS:-$(( $(nproc --all) / 4 ))}
 [ "$jobs" -lt 1 ] && jobs=1
@@ -46,4 +56,17 @@ export EGL_PLATFORM=surfaceless
 export LP_NUM_THREADS=$jobs
 
 bundles=$(ls "$root"/tests/glsl/exec-*.txt)
-"$work/glsl-exec" --dump "$work/dump" "$@" $bundles
+status=0
+"$work/glsl-exec" --dump "$work/dump" "$@" $bundles || status=1
+if [ -n "$suite" ]; then
+    python3 "$root/tools/glsl-corpus.py" --cts "$suite" --deqp-bundles "$work/deqp"
+    for bundle in "$work"/deqp/exec-deqp-*.txt; do
+        # A case the reference itself refuses is no comparison: those are
+        # listed, and only a picture that differs fails the run.
+        "$work/glsl-exec" --dump "$work/dump" "$@" "$bundle" > "$bundle.log" 2>&1 || true
+        tail -1 "$bundle.log"
+        grep -c '^FAIL.*channels differ' "$bundle.log" > /dev/null && { grep '^FAIL.*channels differ' "$bundle.log"; status=1; }
+        echo "$(grep -A1 '^FAIL' "$bundle.log" | grep -c 'OpenGL ES') of those that do not match are refused by OpenGL ES itself"
+    done
+fi
+exit $status

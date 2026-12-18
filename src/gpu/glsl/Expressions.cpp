@@ -341,6 +341,14 @@ Expr* Parser::parse_postfix()
             break;
         }
     }
+    // A uniform block's instance is no value: only its members are.
+    if (!is_bad(expr)) {
+        Expr const* instance = expr->kind == ExprKind::Index ? expr->args[0] : expr;
+        if (instance->kind == ExprKind::Variable && instance->variable->block && instance->variable->block->variable == instance->variable) {
+            error(expr->line, "a uniform block is read through its members");
+            return bad(expr->line);
+        }
+    }
     return expr;
 }
 
