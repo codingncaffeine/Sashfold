@@ -85,6 +85,7 @@ enum class Decoration : std::uint32_t {
 
 enum class BuiltIn : std::uint32_t {
     Position = 0,
+    FragCoord = 15,
     VertexIndex = 42,
 };
 
