@@ -5,6 +5,7 @@
 
 #include "core/Bitmap.h"
 #include "layout/Layout.h"
+#include "paint/DisplayList.h"
 
 #include <functional>
 
@@ -60,6 +61,17 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
     float offset_y = 0, layout::BackgroundImages const* backgrounds = nullptr,
     layout::ScrollOffsets const* scrolls = nullptr, std::vector<PaintedPicture>* pictures = nullptr,
     std::vector<Bitmap const*> const* shown_apart = nullptr, FixedBoxes fixed_boxes = FixedBoxes::All);
+
+// The same painting as a list (DisplayList.h), for a picture of `width` by
+// `height` painted through `clip`: paint_page is this and then `play`. The
+// list is recorded on the page's thread, from the layout as it stands, and
+// holds nothing of it afterwards: it may be played on any thread, by any
+// player, when the layout is gone. A band of a page is recorded as a band
+// is painted — the band's size, and an offset of minus where it starts.
+DisplayList record_page(int width, int height, std::optional<Rect> clip, layout::LayoutResult const& page, float offset_x = 0,
+    float offset_y = 0, layout::BackgroundImages const* backgrounds = nullptr, layout::ScrollOffsets const* scrolls = nullptr,
+    std::vector<PaintedPicture>* pictures = nullptr, std::vector<Bitmap const*> const* shown_apart = nullptr,
+    FixedBoxes fixed_boxes = FixedBoxes::All);
 
 // Whether the page has fixed boxes of that kind, and whether they can be
 // painted apart: only when nothing else paints over any of them (a

@@ -270,6 +270,7 @@ add_library(sashfold_core STATIC
   src/net/tls/X509.cpp
   src/paint/Blur.cpp
   src/paint/Canvas2D.cpp
+  src/paint/DisplayList.cpp
   src/paint/Effects.cpp
   src/paint/Icc.cpp
   src/paint/Painter.cpp
