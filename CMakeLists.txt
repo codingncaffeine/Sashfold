@@ -512,6 +512,26 @@ if(SASHFOLD_VM_COUNTS)
 endif()
 target_link_libraries(sashfold_core PRIVATE sashfold_warnings)
 
+# WebGL: the GL state a page's context is (drawn through Vulkan, on a
+# device of its own that is opened when a page first asks for a context),
+# and the interfaces a script sees.
+target_sources(sashfold_core PRIVATE
+  src/gpu/gl/Buffers.cpp
+  src/gpu/gl/Context.cpp
+  src/gpu/gl/Draw.cpp
+  src/gpu/gl/Formats.cpp
+  src/gpu/gl/Framebuffers.cpp
+  src/gpu/gl/Gpu.cpp
+  src/gpu/gl/Programs.cpp
+  src/gpu/gl/Queries.cpp
+  src/gpu/gl/State.cpp
+  src/gpu/gl/Textures.cpp)
+# Until the shading language compiler is in the tree, something answers
+# for it.
+if(NOT EXISTS ${CMAKE_SOURCE_DIR}/src/gpu/glsl/Compiler.cpp)
+  target_sources(sashfold_core PRIVATE src/gpu/gl/NoCompiler.cpp)
+endif()
+
 add_executable(sashfold src/main.cpp)
 target_link_libraries(sashfold PRIVATE sashfold_core sashfold_warnings)
 if(SASHFOLD_DEV_BIN)
