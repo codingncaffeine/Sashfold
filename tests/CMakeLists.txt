@@ -929,3 +929,8 @@ foreach(tier jit interp)
   set_tests_properties(wasm_jit_${tier} wasm_jit_interrupt_${tier} PROPERTIES TIMEOUT 300
     ENVIRONMENT "SASHFOLD_WASM_TIER=${tier};SASHFOLD_WASM_JIT_STRICT=1")
 endforeach()
+
+# WebGL: the GL state driven with no script, its pictures read back from
+# whatever Vulkan device the machine has and held to values worked out by
+# hand (SASHFOLD_REQUIRE_GPU=1 makes having no device a failure).
+sashfold_test(test_webgl)

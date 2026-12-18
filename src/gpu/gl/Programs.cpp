@@ -17,48 +17,6 @@ using namespace vk;
 
 namespace {
 
-// Whether a shader's source keeps to the characters GLSL ES allows.
-// Comments may hold anything; outside them WebGL refuses what the language
-// has no use for.
-bool source_allowed(std::string_view source, bool webgl2)
-{
-    enum class In { Code, Line, Block } in = In::Code;
-    for (std::size_t i = 0; i < source.size(); ++i) {
-        auto const c = static_cast<unsigned char>(source[i]);
-        if (in == In::Line) {
-            if (c == '\n' || c == '\r')
-                in = In::Code;
-            continue;
-        }
-        if (in == In::Block) {
-            if (c == '*' && i + 1 < source.size() && source[i + 1] == '/') {
-                in = In::Code;
-                ++i;
-            }
-            continue;
-        }
-        if (c == '/' && i + 1 < source.size() && source[i + 1] == '/') {
-            in = In::Line;
-            ++i;
-            continue;
-        }
-        if (c == '/' && i + 1 < source.size() && source[i + 1] == '*') {
-            in = In::Block;
-            ++i;
-            continue;
-        }
-        if (c >= 9 && c <= 13)
-            continue;
-        if (c < 32 || c > 126)
-            return false;
-        if (c == '"' || c == '$' || c == '`' || c == '@' || c == '\'')
-            return false;
-        if (c == '\\' && !webgl2)
-            return false;
-    }
-    return true;
-}
-
 bool reserved_name(std::string_view name)
 {
     return name.starts_with("gl_") || name.starts_with("webgl_") || name.starts_with("_webgl_");
@@ -123,7 +81,7 @@ glsl::Options Context::compiler_options() const
 
 void Context::shader_source(Shader& shader, std::string source)
 {
-    if (!source_allowed(source, webgl2()))
+    if (!glsl::source_characters_allowed(source))
         return error(GL_INVALID_VALUE, "shaderSource: the source has a character the shading language does not");
     shader.source = std::move(source);
 }

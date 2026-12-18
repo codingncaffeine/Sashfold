@@ -915,6 +915,7 @@ private:
     std::map<GLenum, std::shared_ptr<GpuImage>> m_fallbacks;
     vk::VkShaderModule m_quad_vertex = 0;
     vk::VkShaderModule m_fill_fragment = 0;
+    vk::VkShaderModule m_empty_fragment = 0;
     vk::VkPipelineLayout m_fill_layout = 0;
     std::map<std::vector<std::uint32_t>, vk::VkPipeline> m_fill_pipelines;
 

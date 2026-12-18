@@ -1,6 +1,7 @@
 #include "gpu/gl/Context.h"
 
 #include "gpu/Shaders.h"
+#include "gpu/Spirv.h"
 #include "gpu/gl/Internal.h"
 
 #include <algorithm>
@@ -281,8 +282,15 @@ bool Context::start(int width, int height, std::string& error)
     };
     VkPushConstantRange const constants { shader_stage_vertex | shader_stage_fragment, 0, sizeof(QuadConstants) };
     VkPipelineLayoutCreateInfo const layout { st::pipeline_layout_create_info, nullptr, 0, 0, nullptr, 1, &constants };
+    // A stencil clear under a mask writes no color: its fragment stage
+    // has nothing in it.
+    spirv::Module nothing;
+    spirv::Id const main = nothing.begin_function(nothing.type_void());
+    nothing.end_function();
+    nothing.entry_point(spirv::ExecutionModel::Fragment, main, "main", std::initializer_list<spirv::Id> {});
+    nothing.origin_upper_left(main);
     if (!module(quad_vertex_shader(), m_quad_vertex) || !module(fill_fragment_shader(), m_fill_fragment)
-        || f.create_pipeline_layout(device, &layout, nullptr, &m_fill_layout) != success) {
+        || !module(nothing.words(), m_empty_fragment) || f.create_pipeline_layout(device, &layout, nullptr, &m_fill_layout) != success) {
         error = "the clearing shaders were refused";
         return false;
     }
@@ -345,6 +353,8 @@ Context::~Context()
         f.destroy_shader_module(device, m_quad_vertex, nullptr);
     if (m_fill_fragment)
         f.destroy_shader_module(device, m_fill_fragment, nullptr);
+    if (m_empty_fragment)
+        f.destroy_shader_module(device, m_empty_fragment, nullptr);
     // Framebuffers the context's objects still hold are made of render
     // passes that go now: they are let go first.
     if (m_draw_framebuffer)

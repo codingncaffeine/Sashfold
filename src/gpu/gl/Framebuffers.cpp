@@ -847,7 +847,11 @@ void Context::presented()
     clearing.depth = true;
     clearing.stencil = true;
     clearing.masked = false;
+    // What is shown stays shown: the cleared buffer is not a new picture
+    // until the page draws into it.
+    std::uint64_t const changed = m_changed;
     clear_attachments(target, nullptr, clearing);
+    m_changed = changed;
     if (m_multisample)
         m_resolve_stale = true;
     m_drawn_since_presented = false;
@@ -864,7 +868,7 @@ VkPipeline Context::fill_pipeline(VkRenderPass pass, bool color, std::uint32_t c
         return found->second;
     VkPipelineShaderStageCreateInfo const stages[2] = {
         { st::pipeline_shader_stage_create_info, nullptr, 0, shader_stage_vertex, m_quad_vertex, "main", nullptr },
-        { st::pipeline_shader_stage_create_info, nullptr, 0, shader_stage_fragment, m_fill_fragment, "main", nullptr },
+        { st::pipeline_shader_stage_create_info, nullptr, 0, shader_stage_fragment, color ? m_fill_fragment : m_empty_fragment, "main", nullptr },
     };
     VkPipelineVertexInputStateCreateInfo const input { st::pipeline_vertex_input_state_create_info, nullptr, 0, 0, nullptr, 0, nullptr };
     VkPipelineInputAssemblyStateCreateInfo const assembly { st::pipeline_input_assembly_state_create_info, nullptr, 0, topology_triangle_strip, 0 };
