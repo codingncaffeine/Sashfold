@@ -594,6 +594,16 @@ void test_a_video_shown_apart_looks_the_same()
         patches.push_back({ place.rect, patch });
     }
     ui::put_patches(composed, patches, 0, 0);
+    // Left to the window's compositor, and put together in its place where
+    // there is none: the same picture, byte for byte.
+    {
+        Bitmap in_place = open;
+        ui::PicturePatches left;
+        for (paint::PaintedPicture const& place : places)
+            left.push_back({ place.rect, nullptr, std::shared_ptr<Bitmap const>(std::shared_ptr<void>(), place.bitmap), place.drawn });
+        ui::put_patches(in_place, left, 0, 0, &open);
+        CHECK(in_place.pixels() == composed.pixels());
+    }
     int worst = 0;
     std::size_t differing = 0;
     std::size_t not_opaque = 0;

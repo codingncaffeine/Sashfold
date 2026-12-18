@@ -17,6 +17,8 @@ void compose(FramePlan const& plan, Bitmap& frame)
         frame.set_clip(layer.clip);
         if (!layer.picture)
             frame.fill_rect(layer.clip, layer.color);
+        else if (!layer.dest.is_empty())
+            frame.draw_scaled_opaque(*layer.picture, layer.dest);
         else if (layer.blend)
             frame.draw(*layer.picture, layer.x, layer.y);
         else

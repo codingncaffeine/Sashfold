@@ -223,6 +223,30 @@ void test_gpu()
         held(opaque, 1, "one layer laid over copies");
     }
 
+    // A video's frame scaled into its place, larger and smaller, through a
+    // clip: both compositors take each pixel from the four around its
+    // center, the software one with weights in 256ths and the GPU with its
+    // own steps between pixels, which parts them by a few levels where the
+    // picture is noise from pixel to pixel, as this one is.
+    {
+        auto const video = pattern(96, 54, 77, false);
+        gpu::FramePlan scaled;
+        scaled.width = width;
+        scaled.height = height;
+        scaled.background = Color::rgb(9, 9, 9);
+        gpu::Layer larger;
+        larger.picture = video;
+        larger.dest = Rect { 10, 20, 240, 135 };
+        larger.clip = Rect { 30, 30, 200, 100 };
+        scaled.layers.push_back(larger);
+        gpu::Layer smaller = larger;
+        smaller.dest = Rect { 250, 120, 64, 36 };
+        smaller.clip = Rect { 0, 0, width, height };
+        scaled.layers.push_back(smaller);
+        scaled.layers.push_back(picture_layer(fixed, 0, 0, Rect { 0, 0, width, height }, true));
+        held(scaled, 6, "scaled layers");
+    }
+
     // A scroll: the same pictures at other places. Once every band has
     // been seen, nothing is sent.
     for (int scroll : { 100, 233 })

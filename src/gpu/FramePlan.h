@@ -35,6 +35,10 @@ struct Layer {
     int x = 0;
     int y = 0;
     Rect clip;
+    // When this is not empty the picture is taken as opaque — a video's
+    // frame — and scaled into it, each pixel from the four of the picture
+    // around its center; `x`, `y` and `blend` are then not read.
+    Rect dest;
     // Laid over what is under it by its alpha, or copied as it is.
     bool blend = false;
     Color color;

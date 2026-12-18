@@ -40,9 +40,17 @@ struct VideoLayer {
 
 // A part of a page's picture made apart from it: a video's frame, scaled
 // into its place, under what the page painted over it. Opaque.
+//
+// Where the window puts its frame together from layers, the patch is not
+// made here at all: `bitmap` is none, and the patch names the video's frame
+// as it was decoded (`frame`, none before the first) and the rectangle it is
+// scaled into (`drawn`), for the window's compositor to scale it there
+// under the page's picture, which is open at `rect`.
 struct PicturePatch {
     Rect rect;
     std::shared_ptr<Bitmap const> bitmap;
+    std::shared_ptr<Bitmap const> frame = nullptr;
+    Rect drawn = {};
 };
 using PicturePatches = std::vector<PicturePatch>;
 
@@ -53,7 +61,10 @@ using PicturePatches = std::vector<PicturePatch>;
 void compose_patch(Bitmap& patch, Bitmap const& page, Rect const& rect, Rect const& drawn, Bitmap const* frame);
 // The patches put on a page's picture that was put at (x, y) of `target`:
 // what a reader is shown.
-void put_patches(Bitmap& target, PicturePatches const& patches, int x, int y);
+// A patch that was left to the window's compositor is put together here in
+// its place, with `page` — the page's picture the patches go on — laid over
+// the frame.
+void put_patches(Bitmap& target, PicturePatches const& patches, int x, int y, Bitmap const* page = nullptr);
 
 class PageCompositor {
 public:
@@ -64,7 +75,9 @@ public:
     using Publish = std::function<void(std::shared_ptr<Bitmap const> page, std::shared_ptr<PicturePatches const> patches,
         bool page_is_new, bool whole)>;
 
-    explicit PageCompositor(Publish publish);
+    // `frames_apart`: the patches are left to the window's compositor
+    // (PicturePatch::frame) and none is made here.
+    explicit PageCompositor(Publish publish, bool frames_apart = false);
     ~PageCompositor();
     PageCompositor(PageCompositor const&) = delete;
     PageCompositor& operator=(PageCompositor const&) = delete;
@@ -99,6 +112,8 @@ private:
         VideoLayer layer;
         std::uint64_t serial = ~std::uint64_t { 0 };
         std::shared_ptr<Bitmap> patch;
+        std::shared_ptr<Bitmap const> frame; // where the patches are left to the window
+        bool said = false;
     };
 
     void run();
@@ -106,6 +121,7 @@ private:
     std::shared_ptr<Bitmap> buffer(int width, int height);
 
     Publish m_publish;
+    bool m_frames_apart = false;
     std::shared_ptr<Signal> m_signal = std::make_shared<Signal>();
     std::optional<Submitted> m_submitted; // under the signal's mutex
     std::vector<std::shared_ptr<Bitmap>> m_buffers; // the thread's alone

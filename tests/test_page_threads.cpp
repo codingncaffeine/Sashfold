@@ -290,9 +290,10 @@ struct Shown {
     double took_ms = 0;
     Color beside; // the page, beside the video
     bool done = false;
+    bool scaled_layer = false; // the plan held the video's frame as a layer to scale
 };
 
-Shown watch_a_video(bool layers)
+Shown watch_a_video(bool layers, bool frame_as_layers = false)
 {
     Pages pages;
     {
@@ -307,6 +308,9 @@ Shown watch_a_video(bool layers)
     // that one picture is seen to give way to the next.
     browser.set_video_opener([](std::string const&, std::span<std::uint8_t const>, std::string&) { return std::make_shared<media::VideoPipeline>(std::make_unique<test::TestAccelerator>(true)); });
     browser.set_video_layers(layers);
+    // The frame put together from the shell's plan, where the video is a
+    // layer the compositor scales into its place.
+    browser.set_layered(frame_as_layers);
     browser.set_page_threads(loop.waker());
     browser.set_pages_in_engines(true);
     browser.open(url_of("https://video.test/video"));
@@ -336,6 +340,10 @@ Shown watch_a_video(bool layers)
                 }
                 last = at;
                 last_at = steady::now();
+            }
+            if (frame_as_layers) {
+                for (gpu::Layer const& layer : browser.frame_plan().layers)
+                    shown.scaled_layer = shown.scaled_layer || (layer.picture && !layer.dest.is_empty());
             }
         }
         std::unique_lock<std::mutex> lock(loop.mutex);
@@ -377,6 +385,17 @@ void test_a_video_plays_on_while_its_page_is_busy()
     CHECK(painted.pictures <= 8);
     CHECK(painted.longest_wait_ms >= video_busy_ms - 50);
     CHECK((painted.beside == Color::rgb(0, 0, 160)));
+
+    // The same in a window that draws layers: the video's frames reach the
+    // frame as layers of their own, as many of them and as steadily.
+    Shown const as_layers = watch_a_video(true, true);
+    std::cout << "the same with the frame as layers: " << as_layers.pictures << " pictures, the longest wait " << as_layers.longest_wait_ms << " ms\n";
+    CHECK(as_layers.done);
+    CHECK(as_layers.scaled_layer);
+    CHECK(!apart.scaled_layer);
+    CHECK(as_layers.pictures >= 10);
+    CHECK(as_layers.longest_wait_ms < video_busy_ms / 2);
+    CHECK((as_layers.beside == Color::rgb(0, 0, 160)));
 }
 
 } // namespace

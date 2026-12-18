@@ -86,6 +86,10 @@ private:
         vk::VkImageView view = 0;
         vk::VkDescriptorPool pool = 0;
         vk::VkDescriptorSet set = 0;
+        // The same picture read between its pixels, for a layer that is
+        // scaled: made the first time one is.
+        vk::VkDescriptorPool smooth_pool = 0;
+        vk::VkDescriptorSet smooth_set = 0;
         int width = 0;
         int height = 0;
         std::weak_ptr<Bitmap const> owner;
@@ -108,6 +112,7 @@ private:
     void release_buffer(Buffer& buffer);
     Texture* texture_for(Layer const& layer, bool& send_all);
     bool make_texture(Texture& texture, int width, int height);
+    bool make_set(Texture const& texture, vk::VkSampler sampler, vk::VkDescriptorPool& pool, vk::VkDescriptorSet& set);
     void release_texture(Texture& texture);
     bool finish_target(Target& target);
     void move_target(Target& target, std::int32_t layout, bool to_display);
@@ -121,6 +126,7 @@ private:
     vk::VkFence m_fence = 0;
     vk::VkRenderPass m_pass = 0;
     vk::VkSampler m_sampler = 0;
+    vk::VkSampler m_smooth_sampler = 0;
     vk::VkDescriptorSetLayout m_set_layout = 0;
     vk::VkPipelineLayout m_layout = 0;
     vk::VkShaderModule m_vertex = 0;

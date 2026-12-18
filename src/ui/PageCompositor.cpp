@@ -43,16 +43,38 @@ void compose_patch(Bitmap& patch, Bitmap const& page, Rect const& rect, Rect con
     patch.draw(page, -rect.x, -rect.y);
 }
 
-void put_patches(Bitmap& target, PicturePatches const& patches, int x, int y)
+void put_patches(Bitmap& target, PicturePatches const& patches, int x, int y, Bitmap const* page)
 {
     for (PicturePatch const& patch : patches) {
-        if (patch.bitmap)
+        if (patch.bitmap) {
             target.blit(*patch.bitmap, x + patch.rect.x, y + patch.rect.y);
+            continue;
+        }
+        // Left to the window's compositor, and there is none: the same
+        // patch, made in place — black, the frame scaled into its
+        // rectangle, the page's picture over it.
+        std::optional<Rect> const clip = target.clip();
+        Rect place { x + patch.rect.x, y + patch.rect.y, patch.rect.width, patch.rect.height };
+        if (clip) {
+            int const x0 = std::max(place.x, clip->x);
+            int const y0 = std::max(place.y, clip->y);
+            place = Rect { x0, y0, std::min(place.right(), clip->right()) - x0, std::min(place.bottom(), clip->bottom()) - y0 };
+        }
+        if (place.is_empty())
+            continue;
+        target.set_clip(place);
+        target.fill_rect(place, Color::rgb(0, 0, 0));
+        if (patch.frame)
+            target.draw_scaled_opaque(*patch.frame, Rect { x + patch.drawn.x, y + patch.drawn.y, patch.drawn.width, patch.drawn.height });
+        if (page)
+            target.draw(*page, x, y);
+        target.set_clip(clip);
     }
 }
 
-PageCompositor::PageCompositor(Publish publish)
+PageCompositor::PageCompositor(Publish publish, bool frames_apart)
     : m_publish(std::move(publish))
+    , m_frames_apart(frames_apart)
     , m_thread([this] { run(); })
 {
 }
@@ -165,7 +187,7 @@ void PageCompositor::run()
                     if (was.layer.video == layer.video)
                         serial = was.serial;
                 }
-                next.push_back(Shown { std::move(layer), serial, nullptr });
+                next.push_back(Shown { std::move(layer), serial, nullptr, nullptr, false });
             }
             if (tracing() && next.size() != layers.size()) {
                 std::string line = "media: " + trace_stamp() + "layers: the page's picture has " + std::to_string(next.size()) + " video(s) on it";
@@ -191,12 +213,18 @@ void PageCompositor::run()
         for (Shown& shown : layers) {
             std::shared_ptr<media::ShownPicture const> const picture = shown.layer.video->show();
             std::uint64_t const serial = picture ? picture->serial : 0;
-            if (!page_is_new && shown.patch && serial == shown.serial)
+            if (!page_is_new && (shown.patch || shown.said) && serial == shown.serial)
                 continue;
             if (serial != shown.serial && picture)
                 new_frame = true;
             auto const started = steady::now();
-            shown.patch = compose(*page, shown.layer, picture.get());
+            if (m_frames_apart) {
+                // The frame as it is, held with the picture it is part of.
+                shown.frame = picture ? std::shared_ptr<Bitmap const>(picture, &picture->bitmap) : nullptr;
+                shown.said = true;
+            } else {
+                shown.patch = compose(*page, shown.layer, picture.get());
+            }
             shown.serial = serial;
             compose_ms += std::chrono::duration<double, std::milli>(steady::now() - started).count();
             ++composed;
@@ -206,7 +234,7 @@ void PageCompositor::run()
             auto patches = std::make_shared<PicturePatches>();
             patches->reserve(layers.size());
             for (Shown const& shown : layers)
-                patches->push_back({ shown.layer.rect, shown.patch });
+                patches->push_back({ shown.layer.rect, shown.patch, shown.frame, shown.layer.drawn });
             m_publish(page, std::move(patches), page_is_new, whole);
             std::lock_guard const lock(m_counts_mutex);
             ++m_counts.published;

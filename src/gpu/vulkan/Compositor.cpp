@@ -125,6 +125,12 @@ bool Compositor::start(std::string& error)
         address_clamp_to_edge, address_clamp_to_edge, address_clamp_to_edge, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
     if (VkResult const r = m_vk.create_sampler(device, &sampler, nullptr, &m_sampler); r != success)
         return fail("no sampler", r);
+    // A layer that is scaled reads between the pixels, to the edge and no
+    // further.
+    VkSamplerCreateInfo const smooth { st::sampler_create_info, nullptr, 0, filter_linear, filter_linear, mipmap_nearest,
+        address_clamp_to_edge, address_clamp_to_edge, address_clamp_to_edge, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
+    if (VkResult const r = m_vk.create_sampler(device, &smooth, nullptr, &m_smooth_sampler); r != success)
+        return fail("no sampler", r);
     VkDescriptorSetLayoutBinding const binding { 0, descriptor_combined_image_sampler, 1, shader_stage_fragment, nullptr };
     VkDescriptorSetLayoutCreateInfo const set_layout { st::descriptor_set_layout_create_info, nullptr, 0, 1, &binding };
     if (VkResult const r = m_vk.create_descriptor_set_layout(device, &set_layout, nullptr, &m_set_layout); r != success)
@@ -203,6 +209,8 @@ Compositor::~Compositor()
         m_vk.destroy_descriptor_set_layout(device, m_set_layout, nullptr);
     if (m_sampler)
         m_vk.destroy_sampler(device, m_sampler, nullptr);
+    if (m_smooth_sampler)
+        m_vk.destroy_sampler(device, m_smooth_sampler, nullptr);
     if (m_pass)
         m_vk.destroy_render_pass(device, m_pass, nullptr);
     if (m_fence)
@@ -278,34 +286,42 @@ bool Compositor::make_texture(Texture& texture, int width, int height)
     if (VkResult const r = m_vk.create_image_view(device, &view, nullptr, &texture.view); r != success)
         return fail("no view of a texture", r);
 
-    // Its descriptor set, from the last pool or a new one.
-    for (int attempt = 0; attempt < 2 && !texture.set; ++attempt) {
-        if (attempt == 1 || m_pools.empty()) {
-            VkDescriptorPoolSize const size { descriptor_combined_image_sampler, sets_per_pool };
-            VkDescriptorPoolCreateInfo const pool { st::descriptor_pool_create_info, nullptr, descriptor_pool_free_descriptor_set,
-                sets_per_pool, 1, &size };
-            VkDescriptorPool made = 0;
-            if (VkResult const r = m_vk.create_descriptor_pool(device, &pool, nullptr, &made); r != success)
-                return fail("no descriptor pool", r);
-            m_pools.push_back(made);
-        }
-        VkDescriptorSetAllocateInfo const set { st::descriptor_set_allocate_info, nullptr, m_pools.back(), 1, &m_set_layout };
-        if (m_vk.allocate_descriptor_sets(device, &set, &texture.set) == success)
-            texture.pool = m_pools.back();
-        else
-            texture.set = 0;
-    }
-    if (!texture.set)
-        return fail("no descriptor set");
-    VkDescriptorImageInfo const image { m_sampler, texture.view, layout_shader_read_only };
-    VkWriteDescriptorSet const write { st::write_descriptor_set, nullptr, texture.set, 0, 0, 1, descriptor_combined_image_sampler, &image,
-        nullptr, nullptr };
-    m_vk.update_descriptor_sets(device, 1, &write, 0, nullptr);
     texture.width = width;
     texture.height = height;
     texture.empty = true;
     ++m_counts.textures;
     m_counts.texture_bytes += static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4u;
+    return make_set(texture, m_sampler, texture.pool, texture.set);
+}
+
+// A descriptor set that reads the texture through the sampler, from the last
+// pool or a new one.
+bool Compositor::make_set(Texture const& texture, VkSampler sampler, VkDescriptorPool& pool, VkDescriptorSet& set)
+{
+    VkDevice const device = m_device->device();
+    set = 0;
+    for (int attempt = 0; attempt < 2 && !set; ++attempt) {
+        if (attempt == 1 || m_pools.empty()) {
+            VkDescriptorPoolSize const size { descriptor_combined_image_sampler, sets_per_pool };
+            VkDescriptorPoolCreateInfo const info { st::descriptor_pool_create_info, nullptr, descriptor_pool_free_descriptor_set,
+                sets_per_pool, 1, &size };
+            VkDescriptorPool made = 0;
+            if (VkResult const r = m_vk.create_descriptor_pool(device, &info, nullptr, &made); r != success)
+                return fail("no descriptor pool", r);
+            m_pools.push_back(made);
+        }
+        VkDescriptorSetAllocateInfo const allocation { st::descriptor_set_allocate_info, nullptr, m_pools.back(), 1, &m_set_layout };
+        if (m_vk.allocate_descriptor_sets(device, &allocation, &set) == success)
+            pool = m_pools.back();
+        else
+            set = 0;
+    }
+    if (!set)
+        return fail("no descriptor set");
+    VkDescriptorImageInfo const image { sampler, texture.view, layout_shader_read_only };
+    VkWriteDescriptorSet const write { st::write_descriptor_set, nullptr, set, 0, 0, 1, descriptor_combined_image_sampler, &image,
+        nullptr, nullptr };
+    m_vk.update_descriptor_sets(device, 1, &write, 0, nullptr);
     return true;
 }
 
@@ -314,6 +330,8 @@ void Compositor::release_texture(Texture& texture)
     VkDevice const device = m_device->device();
     if (texture.set)
         m_vk.free_descriptor_sets(device, texture.pool, 1, &texture.set);
+    if (texture.smooth_set)
+        m_vk.free_descriptor_sets(device, texture.smooth_pool, 1, &texture.smooth_set);
     if (texture.view)
         m_vk.destroy_image_view(device, texture.view, nullptr);
     if (texture.image)
@@ -634,7 +652,7 @@ bool Compositor::render(FramePlan const& plan, Target& target)
     for (Layer const& layer : plan.layers) {
         Rect scissor = overlap(layer.clip, frame);
         if (layer.picture)
-            scissor = overlap(scissor, Rect { layer.x, layer.y, layer.picture->width(), layer.picture->height() });
+            scissor = overlap(scissor, layer.dest.is_empty() ? Rect { layer.x, layer.y, layer.picture->width(), layer.picture->height() } : layer.dest);
         if (scissor.is_empty())
             continue;
         Texture* texture = nullptr;
@@ -648,6 +666,8 @@ bool Compositor::render(FramePlan const& plan, Target& target)
             // Drawn twice in a frame, a picture is sent once.
             bool const seen = texture->used == m_counts.frames;
             texture->used = m_counts.frames;
+            if (!layer.dest.is_empty() && !texture->smooth_set && !make_set(*texture, m_smooth_sampler, texture->smooth_pool, texture->smooth_set))
+                return false;
             if (!seen && (send_all || texture->version != layer.version)) {
                 Rect const whole { 0, 0, texture->width, texture->height };
                 Rect const part = send_all ? whole : overlap(layer.changed, whole);
@@ -705,7 +725,8 @@ bool Compositor::render(FramePlan const& plan, Target& target)
     VkPipeline bound = 0;
     for (Drawn const& one : drawn) {
         Layer const& layer = *one.layer;
-        VkPipeline const pipeline = !one.texture ? m_fill_pipeline : layer.blend ? m_blend_pipeline : m_copy_pipeline;
+        bool const scaled = one.texture && !layer.dest.is_empty();
+        VkPipeline const pipeline = !one.texture ? m_fill_pipeline : layer.blend && !scaled ? m_blend_pipeline : m_copy_pipeline;
         if (pipeline != bound) {
             m_vk.cmd_bind_pipeline(m_commands, bind_point_graphics, pipeline);
             bound = pipeline;
@@ -713,7 +734,7 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         VkRect2D const scissor { { one.scissor.x, one.scissor.y },
             { static_cast<std::uint32_t>(one.scissor.width), static_cast<std::uint32_t>(one.scissor.height) } };
         m_vk.cmd_set_scissor(m_commands, 0, 1, &scissor);
-        Rect const box = one.texture ? Rect { layer.x, layer.y, one.texture->width, one.texture->height } : one.scissor;
+        Rect const box = scaled ? layer.dest : one.texture ? Rect { layer.x, layer.y, one.texture->width, one.texture->height } : one.scissor;
         QuadConstants constants {};
         constants.dest[0] = static_cast<float>(box.x) * to_clip_x - 1;
         constants.dest[1] = static_cast<float>(box.y) * to_clip_y - 1;
@@ -723,7 +744,8 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         constants.source[3] = 1;
         if (one.texture) {
             constants.color[0] = constants.color[1] = constants.color[2] = constants.color[3] = 1;
-            m_vk.cmd_bind_descriptor_sets(m_commands, bind_point_graphics, m_layout, 0, 1, &one.texture->set, 0, nullptr);
+            m_vk.cmd_bind_descriptor_sets(m_commands, bind_point_graphics, m_layout, 0, 1, scaled ? &one.texture->smooth_set : &one.texture->set,
+                0, nullptr);
         } else {
             constants.color[0] = static_cast<float>(layer.color.r) / 255.0f;
             constants.color[1] = static_cast<float>(layer.color.g) / 255.0f;

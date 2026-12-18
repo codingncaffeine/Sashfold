@@ -2397,7 +2397,10 @@ struct Browser::Impl {
                             }
                             if (engine->wake_shell)
                                 engine->wake_shell();
-                        });
+                        },
+                        // Where the shell draws layers, a video's frame is
+                        // scaled into its place by the window's compositor.
+                        self->page().in_layers);
                 }
                 composing = !layers.empty();
                 compositor->submit(std::move(picture), std::move(layers), whole);
@@ -17961,7 +17964,35 @@ struct Browser::Impl {
             if (shown_scroll->thumb)
                 add(shown_scroll->thumb, c.content.x + shown_scroll->thumb_rect.x, c.content.y + shown_scroll->thumb_rect.y, true);
         } else if (shown_picture) {
-            add(shown_picture, c.content.x, c.content.y, false);
+            // A video left to the compositor goes under the page's picture,
+            // which is open where the video shows: black, then the frame
+            // scaled into its rectangle, both kept to the video's place.
+            bool beneath = false;
+            if (shown_patches) {
+                for (PicturePatch const& patch : *shown_patches) {
+                    if (patch.bitmap)
+                        continue;
+                    int const x0 = std::max(c.content.x + patch.rect.x, c.content.x);
+                    int const y0 = std::max(c.content.y + patch.rect.y, c.content.y);
+                    Rect const place { x0, y0, std::min(c.content.x + patch.rect.right(), c.content.right()) - x0,
+                        std::min(c.content.y + patch.rect.bottom(), c.content.bottom()) - y0 };
+                    if (place.is_empty())
+                        continue;
+                    beneath = true;
+                    gpu::Layer black;
+                    black.clip = place;
+                    black.color = Color::rgb(0, 0, 0);
+                    plan.layers.push_back(black);
+                    if (patch.frame) {
+                        gpu::Layer video;
+                        video.picture = patch.frame;
+                        video.dest = Rect { c.content.x + patch.drawn.x, c.content.y + patch.drawn.y, patch.drawn.width, patch.drawn.height };
+                        video.clip = place;
+                        plan.layers.push_back(std::move(video));
+                    }
+                }
+            }
+            add(shown_picture, c.content.x, c.content.y, beneath);
             if (shown_patches) {
                 for (PicturePatch const& patch : *shown_patches) {
                     if (patch.bitmap)
@@ -18031,7 +18062,7 @@ struct Browser::Impl {
                 frame.set_clip(c.content);
                 frame.blit(*shown_picture, c.content.x, c.content.y);
                 if (shown_patches)
-                    put_patches(frame, *shown_patches, c.content.x, c.content.y);
+                    put_patches(frame, *shown_patches, c.content.x, c.content.y, shown_picture.get());
                 frame.set_clip(std::nullopt);
             }
         } else if (tab && tab->document && !c.content.is_empty()) {
