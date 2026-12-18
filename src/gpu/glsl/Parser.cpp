@@ -42,7 +42,7 @@ Words100 const& reserved_300()
         "output", "hvec2", "hvec3", "hvec4", "dvec2", "dvec3", "dvec4", "fvec2", "fvec3", "fvec4", "sampler3DRect", "filter",
         "image1D", "image2D", "image3D", "imageCube", "iimage1D", "iimage2D", "iimage3D", "iimageCube", "uimage1D", "uimage2D",
         "uimage3D", "uimageCube", "image1DArray", "image2DArray", "iimage1DArray", "iimage2DArray", "uimage1DArray",
-        "uimage2DArray", "imageBuffer", "iimageBuffer", "uimageBuffer", "sampler1D", "sampler1DShadow", "sampler1DArray",
+        "uimage2DArray", "image1DShadow", "image2DShadow", "image1DArrayShadow", "image2DArrayShadow", "imageBuffer", "iimageBuffer", "uimageBuffer", "sampler1D", "sampler1DShadow", "sampler1DArray",
         "sampler1DArrayShadow", "isampler1D", "isampler1DArray", "usampler1D", "usampler1DArray", "sampler2DRect",
         "sampler2DRectShadow", "isampler2DRect", "usampler2DRect", "samplerBuffer", "isamplerBuffer", "usamplerBuffer",
         "sampler2DMS", "isampler2DMS", "usampler2DMS", "sampler2DMSArray", "isampler2DMSArray", "usampler2DMSArray", "sizeof",
@@ -127,7 +127,6 @@ Parser::Parser(ShaderData& shader, Preprocessed const& source, Log& log)
     m_shader.m_version = m_version;
     m_shader.invariant_all = source.invariant_all;
     m_webgl1 = shader.options.language == Language::WebGL1;
-    m_longest_name = m_webgl1 ? 256 : 1024;
     m_scopes.emplace_back();
     Defaults defaults;
     if (shader.m_stage == Stage::Vertex) {
@@ -466,6 +465,7 @@ Variable* Parser::builtin_variable(std::string_view name, int line)
     Variable* variable = new_variable(name, type, Storage::Builtin, line);
     variable->builtin = which;
     variable->read_only = read_only;
+    variable->invariant = m_shader.invariant_all && (which == BuiltinVariable::Position || which == BuiltinVariable::PointSize);
     m_shader.builtins.push_back(variable);
     return variable;
 }
@@ -1588,7 +1588,10 @@ void Parser::parse_declarators(Qualifiers const& qualifiers, Type const& type, b
         }
         Variable* variable = new_variable(name.text, declared, storage, name.line);
         variable->read_only = read_only;
-        variable->invariant = qualifiers.invariant || (m_shader.invariant_all && storage == Storage::VaryingOut);
+        // #pragma STDGL invariant(all): every output, and in GLSL ES 1.00
+        // the fragment shader's inputs with them, since the two must agree.
+        variable->invariant = qualifiers.invariant
+            || (m_shader.invariant_all && (storage == Storage::VaryingOut || (storage == Storage::VaryingIn && m_version < 300)));
         variable->flat = qualifiers.flat;
         variable->centroid = qualifiers.centroid;
         variable->location = qualifiers.location;

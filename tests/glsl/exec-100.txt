@@ -1127,6 +1127,23 @@ void main() {
 }
 --- expect-green
 
+### globals-set-from-uniforms
+--- fragment
+varying vec2 v_uv;
+uniform float u_gain;
+uniform vec3 u_tint;
+float lifted = u_gain * 0.5;
+vec3 tinted = u_tint * lifted;
+float later = lifted + tinted.x;
+float plain = 0.25;
+void main() {
+    // WebGL lets a global be set from uniforms and the globals before it,
+    // in the order they are declared.
+    bool good = lifted == u_gain * 0.5 && tinted == u_tint * (u_gain * 0.5) && later == lifted + tinted.x && plain == 0.25;
+    gl_FragColor = good ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+}
+--- expect-green
+
 ### index-clamping
 --- vertex
 attribute vec2 a_position;

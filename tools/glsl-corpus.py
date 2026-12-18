@@ -132,7 +132,10 @@ def deqp_cases(path):
                     precision = '' if type_name.startswith(('bool', 'bvec')) else 'highp ' if stage == 'vert' else 'mediump '
                     if kind == 'output':
                         declarations += precision + type_name + ' ' + name + ';\n'
-                    elif kind == 'input':
+                    elif kind == 'input' or ('both' not in sources and '.' not in name):
+                        # A case written as one source for both stages
+                        # declares its own uniforms; one with a source for
+                        # each has them declared for it.
                         declarations += 'uniform ' + precision + type_name + ' ' + name + ';\n'
                 target = 'gl_Position' if stage == 'vert' else ('dEQP_FragColor' if es3 else 'gl_FragColor')
                 fill = {

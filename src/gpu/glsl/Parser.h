@@ -190,7 +190,6 @@ private:
     bool m_fatal = false;
     bool m_webgl1 = false;
     int m_version = 100;
-    std::size_t m_longest_name = 256;
 
     std::vector<std::unordered_map<std::string, Symbol>> m_scopes;
     std::vector<Defaults> m_defaults;
@@ -205,7 +204,6 @@ private:
     bool m_frag_color_written = false;
     bool m_frag_data_written = false;
     Structure* m_depth_range = nullptr;
-    int m_anonymous = 0;
 };
 
 }

@@ -1,8 +1,10 @@
 #include "gpu/glsl/Parser.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 
 namespace sashfold::gpu::glsl {
@@ -377,13 +379,28 @@ Expr* Parser::parse_number(Token const& token)
         }
     }
     double value = 0;
+    bool whole = false;
+    bool out_of_range = false;
+#if defined(__cpp_lib_to_chars)
     auto const result = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (result.ptr != text.data() + text.size() || result.ec == std::errc::invalid_argument) {
+    whole = result.ptr == text.data() + text.size() && result.ec != std::errc::invalid_argument;
+    out_of_range = result.ec == std::errc::result_out_of_range;
+#else
+    // A libc++ that prints doubles but does not parse them: strtod, which
+    // rounds as well, under the "C" locale the engine never leaves.
+    std::string const copy(text);
+    errno = 0;
+    char* end = nullptr;
+    value = std::strtod(copy.c_str(), &end);
+    whole = end == copy.c_str() + copy.size() && !copy.empty();
+    out_of_range = errno == ERANGE && (value == 0 || std::isinf(value));
+#endif
+    if (!whole) {
         error(line, "'" + std::string(token.text) + "' is not a number the language has");
         return bad(line);
     }
     float narrowed = 0;
-    if (result.ec == std::errc::result_out_of_range) {
+    if (out_of_range) {
         // Too large is infinity, too small is zero.
         std::size_t const exponent = text.find_first_of("eE");
         bool const small = exponent != std::string_view::npos && exponent + 1 < text.size() && text[exponent + 1] == '-';

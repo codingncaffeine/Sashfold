@@ -450,9 +450,11 @@ private:
     int m_warnings = 0;
 };
 
-// The limits a hostile source is held to.
-constexpr std::size_t largest_source = 4u << 20;
-constexpr std::size_t most_tokens = 2u << 20;
+// The limits a hostile source is held to. What is kept of a source is
+// about a hundred times its size at the worst, which is what the first of
+// them answers for.
+constexpr std::size_t largest_source = 1u << 20;
+constexpr std::size_t most_tokens = 1u << 20;
 constexpr int deepest_nesting = 200;
 constexpr int deepest_expression = 256;
 // The scalars a variable that is not a uniform may hold.

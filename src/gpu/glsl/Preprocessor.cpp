@@ -109,9 +109,8 @@ struct Frame {
 
 class Preprocessor {
 public:
-    Preprocessor(std::string_view source, Stage stage, Options const& options, Log& log, Preprocessed& out)
+    Preprocessor(std::string_view source, Options const& options, Log& log, Preprocessed& out)
         : m_source(source)
-        , m_stage(stage)
         , m_options(options)
         , m_log(log)
         , m_out(out)
@@ -159,7 +158,6 @@ private:
     std::int32_t evaluate_unary(Evaluation& e, bool skip, int depth);
 
     std::string_view m_source;
-    Stage m_stage;
     Options const& m_options;
     Log& m_log;
     Preprocessed& m_out;
@@ -1211,9 +1209,9 @@ void Preprocessor::expand(Input& input, std::vector<Token>& out, int depth)
 
 }
 
-bool preprocess(std::string_view source, Stage stage, Options const& options, Log& log, Preprocessed& out)
+bool preprocess(std::string_view source, Options const& options, Log& log, Preprocessed& out)
 {
-    Preprocessor preprocessor(source, stage, options, log, out);
+    Preprocessor preprocessor(source, options, log, out);
     return preprocessor.run();
 }
 
