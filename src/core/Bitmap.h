@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -223,6 +224,16 @@ public:
     // rows are written straight into the store; only the pixels a rounded
     // clip's curve crosses go through the blend.
     void draw_scaled_opaque(Bitmap const& source, Rect dest);
+
+    // Draws the source as a plane turned, scaled or seen in perspective:
+    // `to_target` takes a point of the source, in its own pixels, to where
+    // it lands here (three rows of three, the third dividing the first
+    // two). Each pixel here is read from the four source pixels around the
+    // point it comes from, premultiplied, with nothing but transparency
+    // past the source's edges — so the plane's edges are smooth — and laid
+    // over what is here at `opacity`. What would land behind the viewer is
+    // not drawn.
+    void draw_transformed(Bitmap const& source, std::array<double, 9> const& to_target, float opacity);
 
     // A clip rectangle every write honors (pixels outside it stay as they
     // are); none by default. The painter narrows it for a box that clips

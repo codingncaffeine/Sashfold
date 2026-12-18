@@ -171,11 +171,27 @@ bool Compositor::start(std::string& error)
     m_yuv_pipeline = make_pipeline(m_vertex, m_yuv, m_yuv_layout, false);
     if (!m_yuv_pipeline)
         return fail("a pipeline was refused");
+
+    // A picture drawn as a plane: read at its nearest pixel, transparent
+    // past its edges (the shader mixes the four around a point itself).
+    VkSamplerCreateInfo const edged { st::sampler_create_info, nullptr, 0, filter_nearest, filter_nearest, mipmap_nearest,
+        address_clamp_to_border, address_clamp_to_border, address_clamp_to_border, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
+    if (VkResult const r = m_vk.create_sampler(device, &edged, nullptr, &m_edged_sampler); r != success)
+        return fail("no sampler", r);
+    VkPushConstantRange const plane_constants { shader_stage_vertex | shader_stage_fragment, 0, sizeof(PlaneConstants) };
+    VkPipelineLayoutCreateInfo const plane_layout { st::pipeline_layout_create_info, nullptr, 0, 1, &m_set_layout, 1, &plane_constants };
+    if (VkResult const r = m_vk.create_pipeline_layout(device, &plane_layout, nullptr, &m_plane_layout); r != success)
+        return fail("no pipeline layout", r);
+    if (!shader(plane_vertex_shader(), m_plane_vertex) || !shader(plane_fragment_shader(), m_plane))
+        return fail("a shader was refused");
+    m_plane_pipeline = make_pipeline(m_plane_vertex, m_plane, m_plane_layout, true, true);
+    if (!m_plane_pipeline)
+        return fail("a pipeline was refused");
     static_cast<void>(error);
     return true;
 }
 
-VkPipeline Compositor::make_pipeline(VkShaderModule vertex, VkShaderModule fragment, VkPipelineLayout layout, bool blend)
+VkPipeline Compositor::make_pipeline(VkShaderModule vertex, VkShaderModule fragment, VkPipelineLayout layout, bool blend, bool premultiplied)
 {
     VkPipelineShaderStageCreateInfo const stages[2] = {
         { st::pipeline_shader_stage_create_info, nullptr, 0, shader_stage_vertex, vertex, "main", nullptr },
@@ -188,9 +204,10 @@ VkPipeline Compositor::make_pipeline(VkShaderModule vertex, VkShaderModule fragm
         cull_none, front_face_counter_clockwise, 0, 0, 0, 0, 1 };
     VkPipelineMultisampleStateCreateInfo const samples { st::pipeline_multisample_state_create_info, nullptr, 0, sample_count_1, 0, 0,
         nullptr, 0, 0 };
-    // Laid over by the layer's alpha; the frame under it stays opaque.
-    VkPipelineColorBlendAttachmentState const attachment { blend ? 1u : 0u, blend_src_alpha, blend_one_minus_src_alpha, blend_op_add,
-        blend_one, blend_one_minus_src_alpha, blend_op_add, color_write_all };
+    // Laid over by the layer's alpha (which a premultiplied color has in
+    // it already); the frame under it stays opaque.
+    VkPipelineColorBlendAttachmentState const attachment { blend ? 1u : 0u, premultiplied ? blend_one : blend_src_alpha,
+        blend_one_minus_src_alpha, blend_op_add, blend_one, blend_one_minus_src_alpha, blend_op_add, color_write_all };
     VkPipelineColorBlendStateCreateInfo const blending { st::pipeline_color_blend_state_create_info, nullptr, 0, 0, 0, 1, &attachment,
         { 0, 0, 0, 0 } };
     std::int32_t const dynamic_states[2] = { dynamic_viewport, dynamic_scissor };
@@ -226,15 +243,17 @@ Compositor::~Compositor()
     release_buffer(m_readback);
     for (VkDescriptorPool const pool : m_pools)
         m_vk.destroy_descriptor_pool(device, pool, nullptr);
-    for (VkPipeline const pipeline : { m_copy_pipeline, m_blend_pipeline, m_fill_pipeline, m_yuv_pipeline }) {
+    for (VkPipeline const pipeline : { m_copy_pipeline, m_blend_pipeline, m_fill_pipeline, m_yuv_pipeline, m_plane_pipeline }) {
         if (pipeline)
             m_vk.destroy_pipeline(device, pipeline, nullptr);
     }
-    for (VkShaderModule const module : { m_vertex, m_picture, m_fill, m_yuv }) {
+    for (VkShaderModule const module : { m_vertex, m_picture, m_fill, m_yuv, m_plane_vertex, m_plane }) {
         if (module)
             m_vk.destroy_shader_module(device, module, nullptr);
     }
-    for (VkPipelineLayout const layout : { m_layout, m_yuv_layout }) {
+    if (m_edged_sampler)
+        m_vk.destroy_sampler(device, m_edged_sampler, nullptr);
+    for (VkPipelineLayout const layout : { m_layout, m_yuv_layout, m_plane_layout }) {
         if (layout)
             m_vk.destroy_pipeline_layout(device, layout, nullptr);
     }
@@ -485,6 +504,8 @@ void Compositor::release_texture(Texture& texture)
         m_vk.free_descriptor_sets(device, texture.pool, 1, &texture.set);
     if (texture.smooth_set)
         m_vk.free_descriptor_sets(device, texture.smooth_pool, 1, &texture.smooth_set);
+    if (texture.edged_set)
+        m_vk.free_descriptor_sets(device, texture.edged_pool, 1, &texture.edged_set);
     for (VkImageView const view : { texture.view, texture.chroma_view }) {
         if (view)
             m_vk.destroy_image_view(device, view, nullptr);
@@ -845,7 +866,7 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         Rect scissor = overlap(layer.clip, frame);
         if (layer.yuv)
             scissor = overlap(scissor, layer.dest);
-        else if (layer.picture)
+        else if (layer.picture && !layer.transform)
             scissor = overlap(scissor, layer.dest.is_empty() ? Rect { layer.x, layer.y, layer.picture->width(), layer.picture->height() } : layer.dest);
         if (scissor.is_empty())
             continue;
@@ -900,8 +921,13 @@ bool Compositor::render(FramePlan const& plan, Target& target)
             // Drawn twice in a frame, a picture is sent once.
             bool const seen = texture->used == m_counts.frames;
             texture->used = m_counts.frames;
-            if (!layer.dest.is_empty() && !texture->smooth_set && !make_set(*texture, m_smooth_sampler, texture->smooth_pool, texture->smooth_set))
+            if (layer.transform) {
+                if (!texture->edged_set && !make_set(*texture, m_edged_sampler, texture->edged_pool, texture->edged_set))
+                    return false;
+            } else if (!layer.dest.is_empty() && !texture->smooth_set
+                && !make_set(*texture, m_smooth_sampler, texture->smooth_pool, texture->smooth_set)) {
                 return false;
+            }
             if (!seen && (send_all || texture->version != layer.version)) {
                 Rect const whole { 0, 0, texture->width, texture->height };
                 Rect const part = send_all ? whole : overlap(layer.changed, whole);
@@ -963,9 +989,11 @@ bool Compositor::render(FramePlan const& plan, Target& target)
     VkPipeline bound = 0;
     for (Drawn const& one : drawn) {
         Layer const& layer = *one.layer;
-        bool const scaled = one.texture && !layer.dest.is_empty();
+        bool const plane = one.texture && !one.texture->yuv && layer.transform.has_value();
+        bool const scaled = one.texture && !plane && !layer.dest.is_empty();
         bool const yuv = one.texture && one.texture->yuv;
         VkPipeline const pipeline = yuv ? m_yuv_pipeline
+            : plane ? m_plane_pipeline
             : !one.texture ? m_fill_pipeline
             : layer.blend && !scaled ? m_blend_pipeline
             : m_copy_pipeline;
@@ -976,6 +1004,29 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         VkRect2D const scissor { { one.scissor.x, one.scissor.y },
             { static_cast<std::uint32_t>(one.scissor.width), static_cast<std::uint32_t>(one.scissor.height) } };
         m_vk.cmd_set_scissor(m_commands, 0, 1, &scissor);
+        if (plane) {
+            // The picture half a pixel past its edges each way, where the
+            // shader reads transparency in: the plane's edges come out
+            // smooth however it is turned.
+            std::array<double, 9> const& h = *layer.transform;
+            PlaneConstants constants {};
+            for (std::size_t row = 0; row < 3; ++row)
+                for (std::size_t column = 0; column < 3; ++column)
+                    constants.rows[row][column] = static_cast<float>(h[row * 3 + column]);
+            constants.source[0] = -0.5f;
+            constants.source[1] = -0.5f;
+            constants.source[2] = static_cast<float>(one.texture->width) + 0.5f;
+            constants.source[3] = static_cast<float>(one.texture->height) + 0.5f;
+            constants.scale[0] = to_clip_x;
+            constants.scale[1] = to_clip_y;
+            constants.scale[2] = 1.0f / static_cast<float>(one.texture->width);
+            constants.scale[3] = 1.0f / static_cast<float>(one.texture->height);
+            constants.show[0] = std::clamp(layer.opacity, 0.0f, 1.0f);
+            m_vk.cmd_bind_descriptor_sets(m_commands, bind_point_graphics, m_plane_layout, 0, 1, &one.texture->edged_set, 0, nullptr);
+            m_vk.cmd_push_constants(m_commands, m_plane_layout, shader_stage_vertex | shader_stage_fragment, 0, sizeof constants, &constants);
+            m_vk.cmd_draw(m_commands, 4, 1, 0, 0);
+            continue;
+        }
         Rect const box = scaled ? layer.dest : one.texture ? Rect { layer.x, layer.y, one.texture->width, one.texture->height } : one.scissor;
         QuadConstants constants {};
         constants.dest[0] = static_cast<float>(box.x) * to_clip_x - 1;

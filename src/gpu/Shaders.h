@@ -32,7 +32,28 @@ struct YuvConstants {
 };
 static_assert(sizeof(YuvConstants) == 112);
 
+// A picture drawn as a plane (Layer::transform): the three rows that take a
+// point of the picture, in its pixels, to the frame's pixels and the
+// divisor; the corners of what is drawn of it, half a pixel past its edges;
+// the frame's scale to clip space (2 / width, 2 / height) with one pixel of
+// the picture as a part of it (1 / width, 1 / height); and how much of it
+// shows, first of `show`.
+struct PlaneConstants {
+    float rows[3][4];
+    float source[4];
+    float scale[4];
+    float show[4];
+};
+static_assert(sizeof(PlaneConstants) == 96);
+
 std::vector<std::uint32_t> quad_vertex_shader();
+// The plane's four corners where the rows put them, and each fragment the
+// point of the picture it shows, in the picture's pixels.
+std::vector<std::uint32_t> plane_vertex_shader();
+// The picture read between its four pixels around that point, each
+// premultiplied (the sampler reads the nearest, and nothing but
+// transparency past the edges); the color comes out premultiplied.
+std::vector<std::uint32_t> plane_fragment_shader();
 // A frame's luma (binding 0) and color differences (binding 1) as RGB.
 std::vector<std::uint32_t> yuv_fragment_shader();
 // The picture's pixel times the color.

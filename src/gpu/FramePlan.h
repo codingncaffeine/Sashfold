@@ -13,10 +13,12 @@
 #include "core/Bitmap.h"
 #include "gpu/YuvPicture.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace sashfold::gpu {
@@ -44,6 +46,16 @@ struct Layer {
     // `dest`, its colors made on the way. It is never painted on again, so
     // `version` and `changed` say nothing of it.
     std::shared_ptr<YuvPicture const> yuv;
+    // The picture as a plane that is moved, turned, scaled or seen in
+    // perspective, in place of `x` and `y`: where a point of it, in its own
+    // pixels, lands in the frame (three rows of three, the third dividing
+    // the first two). It is read between its pixels with smooth edges and
+    // laid over what is under it; `dest` and `blend` are then not read.
+    // This is how a box whose transform an animation moves is shown without
+    // its page painting it again.
+    std::optional<std::array<double, 9>> transform;
+    // How much of the layer shows (1: all of it); read with `transform`.
+    float opacity = 1;
     // Laid over what is under it by its alpha, or copied as it is.
     bool blend = false;
     Color color;

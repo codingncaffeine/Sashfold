@@ -95,6 +95,8 @@ enum class ExecutionModel : std::uint32_t {
 
 // The extended instructions of GLSL.std.450 used here.
 enum class Glsl : std::uint32_t {
+    Floor = 8,
+    Fract = 10,
     FClamp = 43,
     FMix = 46,
 };

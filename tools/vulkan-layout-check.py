@@ -91,6 +91,7 @@ named = {
     "blend_op_add": "VK_BLEND_OP_ADD", "dynamic_viewport": "VK_DYNAMIC_STATE_VIEWPORT", "dynamic_scissor": "VK_DYNAMIC_STATE_SCISSOR",
     "filter_nearest": "VK_FILTER_NEAREST", "filter_linear": "VK_FILTER_LINEAR", "mipmap_nearest": "VK_SAMPLER_MIPMAP_MODE_NEAREST",
     "address_clamp_to_edge": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE",
+    "address_clamp_to_border": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER",
     "descriptor_combined_image_sampler": "VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER",
     "descriptor_pool_free_descriptor_set": "VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT",
     "external_memory_dma_buf": "VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT",

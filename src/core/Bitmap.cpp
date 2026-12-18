@@ -689,4 +689,123 @@ void Bitmap::draw_scaled_opaque(Bitmap const& source, Rect dest)
     }
 }
 
+void Bitmap::draw_transformed(Bitmap const& source, std::array<double, 9> const& h, float opacity)
+{
+    int const source_width = source.width();
+    int const source_height = source.height();
+    if (source_width <= 0 || source_height <= 0 || !(opacity > 0))
+        return;
+    // Back from a pixel here to the point of the source it shows: the
+    // inverse, to within a factor that the division takes out.
+    double const det = h[0] * (h[4] * h[8] - h[5] * h[7]) - h[1] * (h[3] * h[8] - h[5] * h[6]) + h[2] * (h[3] * h[7] - h[4] * h[6]);
+    if (!(std::abs(det) > 1e-12))
+        return; // flattened to a line or a point
+    std::array<double, 9> const back {
+        (h[4] * h[8] - h[5] * h[7]) / det, (h[2] * h[7] - h[1] * h[8]) / det, (h[1] * h[5] - h[2] * h[4]) / det,
+        (h[5] * h[6] - h[3] * h[8]) / det, (h[0] * h[8] - h[2] * h[6]) / det, (h[2] * h[3] - h[0] * h[5]) / det,
+        (h[3] * h[7] - h[4] * h[6]) / det, (h[1] * h[6] - h[0] * h[7]) / det, (h[0] * h[4] - h[1] * h[3]) / det,
+    };
+    // Where the source lands, half a pixel of its smooth edge included: the
+    // box around its corners, or everything when one is behind the viewer.
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = m_width;
+    int y1 = m_height;
+    {
+        double left = 1e18, top = 1e18, right = -1e18, bottom = -1e18;
+        bool all_in_front = true;
+        for (int corner = 0; corner < 4; ++corner) {
+            double const sx = (corner & 1) ? source_width + 0.5 : -0.5;
+            double const sy = (corner & 2) ? source_height + 0.5 : -0.5;
+            double const w = h[6] * sx + h[7] * sy + h[8];
+            if (!(w > 1e-9)) {
+                all_in_front = false;
+                break;
+            }
+            double const tx = (h[0] * sx + h[1] * sy + h[2]) / w;
+            double const ty = (h[3] * sx + h[4] * sy + h[5]) / w;
+            left = std::min(left, tx);
+            top = std::min(top, ty);
+            right = std::max(right, tx);
+            bottom = std::max(bottom, ty);
+        }
+        if (all_in_front) {
+            x0 = std::max(x0, static_cast<int>(std::floor(std::clamp(left, -1e9, 1e9))));
+            y0 = std::max(y0, static_cast<int>(std::floor(std::clamp(top, -1e9, 1e9))));
+            x1 = std::min(x1, static_cast<int>(std::ceil(std::clamp(right, -1e9, 1e9))));
+            y1 = std::min(y1, static_cast<int>(std::ceil(std::clamp(bottom, -1e9, 1e9))));
+        }
+    }
+    if (m_clip) {
+        x0 = std::max(x0, m_clip->x);
+        y0 = std::max(y0, m_clip->y);
+        x1 = std::min(x1, m_clip->right());
+        y1 = std::min(y1, m_clip->bottom());
+    }
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    std::uint8_t const* const pixels = source.m_pixels.data();
+    // A source pixel premultiplied, transparent past the edges.
+    auto const tap = [&](int sx, int sy, float weight, float* sum) {
+        if (weight <= 0 || sx < 0 || sy < 0 || sx >= source_width || sy >= source_height)
+            return;
+        std::uint8_t const* const at = pixels + (static_cast<std::size_t>(sy) * static_cast<std::size_t>(source_width) + static_cast<std::size_t>(sx)) * 4u;
+        float const alpha = static_cast<float>(at[3]) * (weight / 255.0f);
+        sum[0] += static_cast<float>(at[0]) * alpha;
+        sum[1] += static_cast<float>(at[1]) * alpha;
+        sum[2] += static_cast<float>(at[2]) * alpha;
+        sum[3] += alpha;
+    };
+    for (int y = y0; y < y1; ++y) {
+        double const py = y + 0.5;
+        for (int x = x0; x < x1; ++x) {
+            double const px = x + 0.5;
+            double const bw = back[6] * px + back[7] * py + back[8];
+            if (std::abs(bw) < 1e-12)
+                continue;
+            double const sx = (back[0] * px + back[1] * py + back[2]) / bw;
+            double const sy = (back[3] * px + back[4] * py + back[5]) / bw;
+            if (!(sx > -1.0 && sy > -1.0 && sx < source_width + 1.0 && sy < source_height + 1.0))
+                continue;
+            // In front of the viewer, as the way there sees it.
+            if (!(h[6] * sx + h[7] * sy + h[8] > 0))
+                continue;
+            double const u = sx - 0.5;
+            double const v = sy - 0.5;
+            int const left = static_cast<int>(std::floor(u));
+            int const top = static_cast<int>(std::floor(v));
+            auto const fx = static_cast<float>(u - left);
+            auto const fy = static_cast<float>(v - top);
+            float sum[4] = { 0, 0, 0, 0 };
+            tap(left, top, (1 - fx) * (1 - fy), sum);
+            tap(left + 1, top, fx * (1 - fy), sum);
+            tap(left, top + 1, (1 - fx) * fy, sum);
+            tap(left + 1, top + 1, fx * fy, sum);
+            float const alpha = sum[3] * opacity;
+            if (!(alpha > 0))
+                continue;
+            if (!m_round_clips.empty()) {
+                auto const channel = [&](float premultiplied) {
+                    return static_cast<std::uint8_t>(std::clamp(std::lround(premultiplied / sum[3]), 0L, 255L));
+                };
+                blend_pixel(x, y, Color::rgba(channel(sum[0]), channel(sum[1]), channel(sum[2]),
+                                      static_cast<std::uint8_t>(std::clamp(std::lround(alpha * 255.0f), 0L, 255L))));
+                continue;
+            }
+            // Over what is here: the colors premultiplied on both sides,
+            // divided out once at the end.
+            std::uint8_t* const to = m_pixels.data() + offset_of(x, y);
+            float const under = static_cast<float>(to[3]) / 255.0f * (1 - alpha);
+            float const out_alpha = alpha + under;
+            if (!(out_alpha > 0))
+                continue;
+            for (std::size_t c = 0; c < 3; ++c) {
+                float const mixed = (sum[c] * opacity + static_cast<float>(to[c]) * under) / out_alpha;
+                to[c] = static_cast<std::uint8_t>(std::clamp(std::lround(mixed), 0L, 255L));
+            }
+            to[3] = static_cast<std::uint8_t>(std::clamp(std::lround(out_alpha * 255.0f), 0L, 255L));
+        }
+    }
+}
+
 }
