@@ -938,6 +938,17 @@ struct Browser::Impl {
         // page paints the next one.
         std::vector<std::pair<int, std::shared_ptr<Bitmap const>>> bands;
         std::shared_ptr<Bitmap const> fixed;
+        // Where the shell draws the page's pictures as layers (in_layers):
+        // what was painted over the page at `scroll_y` and moves with it —
+        // the selection, the carets, the find bar's matches — or none; and
+        // the scroll bar's thumb, which is then not in `fixed`, with its
+        // place in the view.
+        std::shared_ptr<Bitmap const> over;
+        std::shared_ptr<Bitmap const> thumb;
+        Rect thumb_rect;
+        // Painted so: the bands, `over`, `fixed` and `thumb` together are
+        // all of the page's picture.
+        bool in_parts = false;
         int origin_y = 0;
         int scroll_y = 0;
         int max_scroll = 0;
@@ -1031,6 +1042,7 @@ struct Browser::Impl {
         bool notifications_available = false;
         bindings::WorkerThreads* worker_threads = nullptr;
         bool video_layers = true;
+        bool in_layers = false;
         std::function<std::shared_ptr<media::VideoPipeline>(std::string const& codec_id, std::span<std::uint8_t const> codec_private, std::string& error)> video_opener;
         std::vector<Browser::Container> containers;
         std::vector<Browser::ThemePreset> theme_presets;
@@ -1728,6 +1740,48 @@ struct Browser::Impl {
     std::atomic<std::size_t> new_tabs_opened { 0 };
 
     Bitmap frame;
+    // The frame as layers (Browser::frame_plan): whether it is asked for;
+    // the plan last made; `frame` as a layer — a pointer to it that owns
+    // nothing, its version, and what of it was painted since the plan
+    // before; and the plan put together in software for frame().
+    bool layered = false;
+    gpu::FramePlan plan;
+    std::shared_ptr<Bitmap const> frame_layer;
+    std::uint64_t frame_version = 1;
+    Rect frame_changed;
+    bool frame_changed_whole = true;
+    gpu::KeepingCompositor plan_compositor;
+    Bitmap plan_frame { 1, 1 };
+    bool making_plan = false;
+    // An engine's page: the shell it is a tab of draws the page's pictures
+    // as layers, so what this page paints over its bands is kept apart
+    // from them (ScrollPicture::over, ::thumb).
+    bool in_layers = false;
+    std::shared_ptr<Bitmap const> thumb_picture;
+    Color thumb_picture_color;
+    // The shell: whether the picture to scroll was said with the page's
+    // picture as it is shown, and so shows what that shows.
+    bool scroll_current = false;
+    // Whether the shell's frame has the page's place open, the page's
+    // pictures being layers under it.
+    bool page_in_layers() const { return layered && pages_in_engines && !engine_self; }
+    void note_frame_painted(std::optional<Rect> part)
+    {
+        ++frame_version;
+        if (!part || frame_changed_whole) {
+            frame_changed_whole = true;
+            return;
+        }
+        if (frame_changed.is_empty()) {
+            frame_changed = *part;
+            return;
+        }
+        int const x0 = std::min(frame_changed.x, part->x);
+        int const y0 = std::min(frame_changed.y, part->y);
+        int const x1 = std::max(frame_changed.right(), part->right());
+        int const y1 = std::max(frame_changed.bottom(), part->bottom());
+        frame_changed = Rect { x0, y0, x1 - x0, y1 - y0 };
+    }
     // Whether the page is to be painted again, and the content generation:
     // every `dirty = true` moves it on, as something the page shows may
     // have changed; scrolled() asks for a paint without moving it, for a
@@ -1921,6 +1975,7 @@ struct Browser::Impl {
                 shown_picture = engine->picture;
                 shown_patches = engine->patches;
                 shown_scroll = engine->scroll_picture;
+                scroll_current = shown_scroll != nullptr;
                 wheels_sent.clear();
                 engine->pictures_taken = engine->pictures;
                 engine->whole_pictures_taken = engine->whole_pictures;
@@ -1934,9 +1989,13 @@ struct Browser::Impl {
                 engine->whole_pictures_taken = engine->whole_pictures;
                 shown_picture = engine->picture;
                 shown_patches = engine->patches;
+                // A picture said without another to scroll (a video's new
+                // frame painted alone) is ahead of the one there is.
+                scroll_current = false;
             }
             if (shown_scroll != engine->scroll_picture) {
                 shown_scroll = engine->scroll_picture;
+                scroll_current = shown_scroll != nullptr;
                 // The steps the page has taken are in its picture.
                 while (shown_scroll && !wheels_sent.empty() && wheels_sent.front().first <= shown_scroll->wheels_applied)
                     wheels_sent.pop_front();
@@ -2161,6 +2220,7 @@ struct Browser::Impl {
             page.notifications_available = setup->notifications_available;
             page.worker_threads = setup->worker_threads;
             page.video_layers = setup->video_layers;
+            page.in_layers = setup->in_layers;
             page.video_opener = setup->video_opener;
             page.containers = setup->containers;
             page.theme_presets = setup->theme_presets;
@@ -17233,6 +17293,7 @@ struct Browser::Impl {
                 -static_cast<float>(tab->scroll_y + picture.rect.y), &tab->backgrounds, &tab->scrolls, nullptr, &tab->shown_apart);
             frame.blit(part, c.content.x + picture.rect.x, c.content.y + picture.rect.y);
         }
+        note_frame_painted(std::nullopt);
     }
 
     void paint()
@@ -17252,6 +17313,14 @@ struct Browser::Impl {
         // nothing of the shell's lies over the page: the picture goes into
         // the frame, and the header above it is left as it is.
         bool const page_alone = pages_in_engines && content_dirty && !dirty && !header_dirty && menus.empty() && !palette_open && !sheet_over_page;
+        // The page's pictures are layers under the shell's frame: a new one,
+        // or the same ones moved by a scroll, is another plan and nothing
+        // painted here, whatever of the shell's lies over the page.
+        if (page_in_layers() && content_dirty && !dirty && !header_dirty) {
+            content_dirty = false;
+            content_whole = false;
+            return;
+        }
         // A picture that moves starts its clock when it is first shown.
         for (ThemeLayers* const surface : { &frame_pictures, &toolbar_pictures, &tab_background_pictures }) {
             for (ThemeLayers::Layer& layer : surface->layers) {
@@ -17280,9 +17349,12 @@ struct Browser::Impl {
             paint_header(c, tab, url);
         if (header_only) {
             header_dirty = false;
+            // What a header painted alone can reach: down to the page.
+            note_frame_painted(Rect { 0, 0, width, std::max(c.content.y, c.bookmarks_bar.is_empty() ? c.toolbar.bottom() : c.bookmarks_bar.bottom()) });
             return;
         }
         paint_below(c, tab);
+        note_frame_painted(std::nullopt);
     }
 
     // The tab strip, the toolbar with the bookmarks bar, and the find bar.
@@ -17847,6 +17919,82 @@ struct Browser::Impl {
         }
     }
 
+    // The page in front as layers, where paint_below would have drawn it
+    // into the frame: the same pictures in the same order.
+    void add_page_layers(ChromeLayout const& c, Tab const* const tab)
+    {
+        if (c.content.is_empty())
+            return;
+        auto const add = [&](std::shared_ptr<Bitmap const> picture, int x, int y, bool blend) {
+            gpu::Layer layer;
+            layer.picture = std::move(picture);
+            layer.x = x;
+            layer.y = y;
+            layer.clip = c.content;
+            layer.blend = blend;
+            plan.layers.push_back(std::move(layer));
+        };
+        gpu::Layer under;
+        under.clip = c.content;
+        under.color = theme.content_background;
+        plan.layers.push_back(under);
+        if (!tab || !tab->engine)
+            return;
+        std::optional<int> const moved_to = scrolled_to();
+        bool const no_patches = !shown_patches || shown_patches->empty();
+        if (moved_to || (shown_scroll && shown_scroll->in_parts && !shown_scroll->bands.empty() && scroll_current && no_patches)) {
+            // The page's bands where the page stands — or, while its
+            // thread has not caught up with the wheel, where the wheel has
+            // taken it — under what it painted over them, its fixed boxes
+            // and the scroll bar's thumb: the bands the GPU already holds
+            // are sent nothing.
+            int const at = moved_to.value_or(shown_scroll->scroll_y);
+            for (auto const& [top, band] : shown_scroll->bands) {
+                int const y = c.content.y + top - at;
+                if (y < c.content.bottom() && y + band->height() > c.content.y)
+                    add(band, c.content.x, y, false);
+            }
+            if (shown_scroll->over)
+                add(shown_scroll->over, c.content.x, c.content.y + shown_scroll->scroll_y - at, true);
+            if (shown_scroll->fixed)
+                add(shown_scroll->fixed, c.content.x, c.content.y, true);
+            if (shown_scroll->thumb)
+                add(shown_scroll->thumb, c.content.x + shown_scroll->thumb_rect.x, c.content.y + shown_scroll->thumb_rect.y, true);
+        } else if (shown_picture) {
+            add(shown_picture, c.content.x, c.content.y, false);
+            if (shown_patches) {
+                for (PicturePatch const& patch : *shown_patches) {
+                    if (patch.bitmap)
+                        add(patch.bitmap, c.content.x + patch.rect.x, c.content.y + patch.rect.y, false);
+                }
+            }
+        }
+    }
+
+    // The frame, already painted, as a plan.
+    void make_plan()
+    {
+        plan.width = frame.width();
+        plan.height = frame.height();
+        plan.background = theme.chrome_background;
+        plan.layers.clear();
+        if (!frame_layer || frame_layer.get() != &frame)
+            frame_layer = std::shared_ptr<Bitmap const>(std::shared_ptr<void>(), &frame);
+        bool const open = page_in_layers();
+        if (open)
+            add_page_layers(layout_chrome(), active_tab());
+        gpu::Layer shell;
+        shell.picture = frame_layer;
+        shell.clip = Rect { 0, 0, frame.width(), frame.height() };
+        shell.blend = open;
+        shell.version = frame_version;
+        if (!frame_changed_whole)
+            shell.changed = frame_changed;
+        plan.layers.push_back(std::move(shell));
+        frame_changed_whole = false;
+        frame_changed = Rect {};
+    }
+
     void paint_below(ChromeLayout const& c, Tab const* const tab)
     {
         Theme const& t = theme;
@@ -17854,9 +18002,15 @@ struct Browser::Impl {
         // Content. (A page's picture that covers its part of the window
         // needs nothing painted under it.)
         Bitmap const* const picture = pages_in_engines && tab && tab->engine ? shown_picture.get() : nullptr;
-        if (!picture || picture->width() < c.content.width || picture->height() < c.content.height)
+        if (page_in_layers()) {
+            // The page's place is left open: its pictures are layers under
+            // this frame (add_page_layers), and what the shell lays over
+            // the page below is laid over nothing.
+            frame.punch(c.content);
+        } else if (!picture || picture->width() < c.content.width || picture->height() < c.content.height)
             frame.fill_rect(c.content, t.content_background);
-        if (pages_in_engines) {
+        if (page_in_layers()) {
+        } else if (pages_in_engines) {
             // The page as its engine last painted it, into the page's part
             // of the window and no further.
             std::optional<int> const moved_to = tab && tab->engine ? scrolled_to() : std::nullopt;
@@ -17870,6 +18024,8 @@ struct Browser::Impl {
                     frame.blit(*band, c.content.x, c.content.y + top - *moved_to);
                 if (shown_scroll->fixed)
                     frame.draw(*shown_scroll->fixed, c.content.x, c.content.y);
+                if (shown_scroll->thumb)
+                    frame.draw(*shown_scroll->thumb, c.content.x + shown_scroll->thumb_rect.x, c.content.y + shown_scroll->thumb_rect.y);
                 frame.set_clip(std::nullopt);
             } else if (tab && tab->engine && shown_picture && !c.content.is_empty()) {
                 frame.set_clip(c.content);
@@ -17910,12 +18066,24 @@ struct Browser::Impl {
                 paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y),
                     &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart);
             }
+            // What is painted over the page from here on — the find bar's
+            // matches, the selection, carets, hints — goes into a picture
+            // of its own where the shell draws layers, made at the first
+            // thing painted, so the bands under it are shown as they are.
+            std::optional<Bitmap> over;
+            auto const top = [&]() -> Bitmap& {
+                if (!in_layers || !scrolls_apart)
+                    return content;
+                if (!over)
+                    over.emplace(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
+                return *over;
+            };
             // The find bar's matches, the current one stronger; then the
             // selection over them, all as translucent bands.
             if (find_open) {
                 for (std::size_t m = 0; m < tab->matches.size(); ++m) {
                     Match const& match = tab->matches[m];
-                    paint_bands(content, *tab, match.start, match.end,
+                    paint_bands(top(), *tab, match.start, match.end,
                         m == tab->current_match ? t.find_current : t.find_highlight);
                 }
             }
@@ -17923,7 +18091,7 @@ struct Browser::Impl {
                 pull_selection(*front);
             if (tab->selection && !tab->selection_frame) { // a frame's is in the frame's picture
                 auto const [start, end] = ordered(*tab->selection);
-                paint_bands(content, *tab, start, end, t.selection, true);
+                paint_bands(top(), *tab, start, end, t.selection, true);
             }
             // The caret in an editing host with the focus.
             if (Tab* const front = active_tab(); front == tab) {
@@ -17941,7 +18109,7 @@ struct Browser::Impl {
                             std::optional<TextPosition> const from = text_position_of(*surface->runs, *wrong.node, wrong.from);
                             std::optional<TextPosition> const to = text_position_of(*surface->runs, *wrong.node, wrong.to);
                             if (from && to)
-                                paint_waves(content, *surface->runs, *from, *to, ox, -oy, scale);
+                                paint_waves(top(), *surface->runs, *from, *to, ox, -oy, scale);
                         }
                     }
                     // The composing text, underlined as every system draws it.
@@ -17950,13 +18118,13 @@ struct Browser::Impl {
                         std::optional<TextPosition> const to = text_position_of(*surface->runs, *span->node, span->end);
                         std::optional<CaretBox> const box = caret_box(*surface, *span->node, span->end);
                         if (from && to)
-                            paint_underlines(content, *surface->runs, *from, *to, box ? box->color : Color::rgb(0, 0, 0), ox, -oy,
+                            paint_underlines(top(), *surface->runs, *from, *to, box ? box->color : Color::rgb(0, 0, 0), ox, -oy,
                                 std::max(1, static_cast<int>(std::lround(scale))));
                     }
                     if (points && surface && points->anchor == points->focus && points->anchor_offset == points->focus_offset && caret_shown()) {
                         if (std::optional<CaretBox> const box = caret_box(*surface, *points->focus, points->focus_offset)) {
                             int const caret_width = std::max(1, static_cast<int>(std::lround(scale)));
-                            content.fill_rect(Rect { static_cast<int>(std::lround(box->x + ox)), static_cast<int>(std::lround(box->top + oy)), caret_width,
+                            top().fill_rect(Rect { static_cast<int>(std::lround(box->x + ox)), static_cast<int>(std::lround(box->top + oy)), caret_width,
                                                   std::max(1, static_cast<int>(std::lround(box->height))) },
                                 box->color);
                         }
@@ -17970,7 +18138,7 @@ struct Browser::Impl {
                 if (drag_op->drop_field) {
                     if (std::optional<Rect> const drop_caret = const_cast<Impl*>(this)->field_caret_rect(const_cast<Tab&>(*tab), *drag_op->drop_field, drag_op->drop_index)) {
                         int const caret_width = std::max(2, static_cast<int>(std::lround(2 * scale)));
-                        content.fill_rect(Rect { drop_caret->x - chrome.content.x, drop_caret->y - chrome.content.y, caret_width, drop_caret->height },
+                        top().fill_rect(Rect { drop_caret->x - chrome.content.x, drop_caret->y - chrome.content.y, caret_width, drop_caret->height },
                             Color::rgb(0x1a, 0x1a, 0x1a));
                     }
                 }
@@ -17981,7 +18149,7 @@ struct Browser::Impl {
                     if (std::optional<EditingSurface> const surface = surface_of(const_cast<Tab&>(*tab), container)) {
                         if (std::optional<CaretBox> const box = caret_box(*surface, *drag_op->drop_point->first, drag_op->drop_point->second)) {
                             int const caret_width = std::max(2, static_cast<int>(std::lround(2 * scale)));
-                            content.fill_rect(Rect { static_cast<int>(std::lround(surface->x + box->x)),
+                            top().fill_rect(Rect { static_cast<int>(std::lround(surface->x + box->x)),
                                                   static_cast<int>(std::lround(surface->y + box->top)) - tab->scroll_y, caret_width,
                                                   std::max(1, static_cast<int>(std::lround(box->height))) },
                                 box->color);
@@ -17998,8 +18166,8 @@ struct Browser::Impl {
                     int const label_height = static_cast<int>(size + 0.5f) + 8;
                     int const offset = static_cast<int>(std::lround(14 * scale));
                     Rect const box { mouse_x - chrome.content.x + offset, mouse_y - chrome.content.y + offset, label_width, label_height };
-                    content.fill_round_rect(box, 4, Color::rgba(0x20, 0x22, 0x26, 0xc8));
-                    draw_text(content, label, static_cast<float>(box.x + 6), centered_baseline(box, size), size, Color::rgb(0xf2, 0xf2, 0xf2), true);
+                    top().fill_round_rect(box, 4, Color::rgba(0x20, 0x22, 0x26, 0xc8));
+                    draw_text(top(), label, static_cast<float>(box.x + 6), centered_baseline(box, size), size, Color::rgb(0xf2, 0xf2, 0xf2), true);
                 }
             }
             if (hints_active) {
@@ -18014,8 +18182,8 @@ struct Browser::Impl {
                     Rect const box { static_cast<int>(hint.x + 0.5f),
                         static_cast<int>(hint.y - static_cast<float>(tab->scroll_y) + 0.5f) - 2,
                         label_width, label_height };
-                    content.fill_round_rect(box, 3, t.hint_background);
-                    draw_text(content, label, static_cast<float>(box.x + 3), centered_baseline(box, size),
+                    top().fill_round_rect(box, 3, t.hint_background);
+                    draw_text(top(), label, static_cast<float>(box.x + 3), centered_baseline(box, size),
                         size, t.hint_text, true);
                 }
             }
@@ -18023,7 +18191,7 @@ struct Browser::Impl {
                 // The inspected element's box, or the runs of an inline one.
                 if (dom::Element const* const element = element_of(tab->inspected)) {
                     if (layout::Fragment const* const box = fragment_for(tab->layout.root, element)) {
-                        content.fill_rect(Rect { static_cast<int>(box->x + 0.5f),
+                        top().fill_rect(Rect { static_cast<int>(box->x + 0.5f),
                                               static_cast<int>(box->y - static_cast<float>(tab->scroll_y) + 0.5f),
                                               static_cast<int>(box->width + 0.5f),
                                               static_cast<int>(box->height + 0.5f) },
@@ -18039,7 +18207,7 @@ struct Browser::Impl {
                                 }
                             }
                             if (inside)
-                                paint_bands(content, *tab, TextPosition { i, 0 },
+                                paint_bands(top(), *tab, TextPosition { i, 0 },
                                     TextPosition { i, run.text.size() }, t.selection);
                         }
                     }
@@ -18068,7 +18236,8 @@ struct Browser::Impl {
                 // The fixed boxes and the scroll bar's thumb stay where they
                 // are while the page moves under them. The fixed boxes are
                 // painted again only when the page's content changed.
-                std::shared_ptr<Bitmap> fixed;
+                std::shared_ptr<Bitmap const> fixed;
+                bool const thumb_apart = in_layers && thumb_rect;
                 if (fixed_kind == paint::FixedApart::Apart || thumb_rect) {
                     Stopwatch const painting_apart(profile.scroll_paint_ms);
                     if (fixed_kind == paint::FixedApart::Apart
@@ -18078,23 +18247,57 @@ struct Browser::Impl {
                         auto painted = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
                         paint::paint_page(*painted, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds,
                             &tab->scrolls, nullptr, &tab->shown_apart, paint::FixedBoxes::Only);
-                        fixed_boxes = std::move(painted);
+                        // Painted the same as before, the picture there is
+                        // is kept: whoever holds what it made of it — a
+                        // texture — keeps that too.
+                        if (!fixed_boxes || fixed_boxes->width() != painted->width() || fixed_boxes->height() != painted->height()
+                            || fixed_boxes->pixels() != painted->pixels())
+                            fixed_boxes = std::move(painted);
                         fixed_boxes_generation = tall_epoch(*tab);
                         fixed_boxes_signature = tall_apart_signature;
                     }
-                    if (fixed_kind == paint::FixedApart::Apart)
-                        fixed = std::make_shared<Bitmap>(*fixed_boxes);
-                    else
-                        fixed = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
-                    if (thumb_rect)
-                        fixed->fill_round_rect(*thumb_rect, 2, thumb_paint);
+                    if (thumb_apart) {
+                        // The fixed boxes as they were painted, for as long
+                        // as they stand; the thumb is a picture of its own.
+                        if (fixed_kind == paint::FixedApart::Apart)
+                            fixed = fixed_boxes;
+                        if (!thumb_picture || thumb_picture->width() != thumb_rect->width || thumb_picture->height() != thumb_rect->height
+                            || !(thumb_picture_color == thumb_paint)) {
+                            auto drawn = std::make_shared<Bitmap>(thumb_rect->width, thumb_rect->height, Color::rgba(0, 0, 0, 0));
+                            drawn->fill_round_rect(Rect { 0, 0, thumb_rect->width, thumb_rect->height }, 2, thumb_paint);
+                            thumb_picture = std::move(drawn);
+                            thumb_picture_color = thumb_paint;
+                        }
+                    } else {
+                        std::shared_ptr<Bitmap> with_thumb;
+                        if (fixed_kind == paint::FixedApart::Apart)
+                            with_thumb = std::make_shared<Bitmap>(*fixed_boxes);
+                        else
+                            with_thumb = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
+                        if (thumb_rect)
+                            with_thumb->fill_round_rect(*thumb_rect, 2, thumb_paint);
+                        fixed = std::move(with_thumb);
+                    }
                 }
+                // Into the page's own picture in the order the layers lie:
+                // what was painted over the page, its fixed boxes, the thumb.
+                if (over)
+                    content.draw(*over, 0, 0);
                 if (fixed)
                     content.draw(*fixed, 0, 0);
+                if (thumb_apart)
+                    content.draw(*thumb_picture, thumb_rect->x, thumb_rect->y);
                 auto scrolled = std::make_shared<ScrollPicture>();
                 for (auto const& [index, band] : tall_bands)
                     scrolled->bands.emplace_back(index * tall_band_rows, band.bitmap);
                 scrolled->fixed = std::move(fixed);
+                scrolled->in_parts = in_layers;
+                if (over)
+                    scrolled->over = std::make_shared<Bitmap const>(std::move(*over));
+                if (thumb_apart) {
+                    scrolled->thumb = thumb_picture;
+                    scrolled->thumb_rect = *thumb_rect;
+                }
                 scrolled->origin_y = scrolled->bands.empty() ? tab->scroll_y : scrolled->bands.front().first;
                 scrolled->scroll_y = tab->scroll_y;
                 scrolled->max_scroll = reach;
@@ -18401,6 +18604,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->notifications_available = notifications_available;
         setup->worker_threads = worker_threads;
         setup->video_layers = video_layers;
+        setup->in_layers = layered;
         setup->video_opener = video_opener;
         setup->containers = containers;
         setup->theme_presets = theme_presets;
@@ -19329,6 +19533,7 @@ Bitmap const& Browser::frame()
     if (m_impl->frame.width() != m_impl->width || m_impl->frame.height() != m_impl->height) {
         m_impl->frame = Bitmap(m_impl->width, m_impl->height, m_impl->theme.chrome_background);
         m_impl->dirty.mark();
+        m_impl->note_frame_painted(std::nullopt);
     }
     if (m_impl->pages_in_engines)
         m_impl->take_picture(); // the page in front paints itself, in its engine
@@ -19338,7 +19543,34 @@ Bitmap const& Browser::frame()
         m_impl->paint();
     if (m_impl->video_dirty)
         m_impl->paint_videos();
+    if (m_impl->layered && !m_impl->making_plan) {
+        // The plan, put together as a compositor that keeps its pictures
+        // would: what a window that draws layers shows.
+        m_impl->make_plan();
+        m_impl->plan_compositor.render(m_impl->plan, m_impl->plan_frame);
+        return m_impl->plan_frame;
+    }
     return m_impl->frame;
+}
+
+void Browser::set_layered(bool layered)
+{
+    if (m_impl->engine_self || m_impl->layered == layered)
+        return;
+    m_impl->layered = layered;
+    m_impl->dirty.mark();
+    m_impl->note_frame_painted(std::nullopt);
+}
+
+bool Browser::layered() const { return m_impl->layered; }
+
+gpu::FramePlan const& Browser::frame_plan()
+{
+    m_impl->making_plan = true;
+    static_cast<void>(frame());
+    m_impl->making_plan = false;
+    m_impl->make_plan();
+    return m_impl->plan;
 }
 
 bool Browser::needs_paint() const

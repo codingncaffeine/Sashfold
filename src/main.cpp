@@ -2132,13 +2132,48 @@ net::Blocklists load_blocklists(std::string const& path)
     return lists;
 }
 
+// The processor time the calling thread has used since it began, in
+// milliseconds: for --timings, what the window's own thread cost. Zero
+// where the system has no clock for it.
+double thread_cpu_ms()
+{
+#if defined(__linux__) || defined(__APPLE__)
+    timespec used {};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used) == 0)
+        return static_cast<double>(used.tv_sec) * 1000.0 + static_cast<double>(used.tv_nsec) / 1e6;
+#endif
+    return 0;
+}
+
+// What drew the window's frames from layers, for --timings: null when the
+// window presented pictures.
+std::string layers_json(std::optional<platform::Window::LayersAccount> const& account)
+{
+    if (!account)
+        return "null";
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(1) << "{ \"device\": " << json_string(account->device) << ", \"frames\": " << account->frames
+        << ", \"uploads\": " << account->uploads << ", \"uploaded_bytes\": " << account->uploaded_bytes << ", \"texture_bytes\": "
+        << account->texture_bytes << ", \"render_ms\": " << account->render_ms << " }";
+    return out.str();
+}
+
+// SASHFOLD_LAYERS=1 with SASHFOLD_ENGINES said: a script's one run has its
+// frame from the shell's plan of layers.
+bool layered_asked()
+{
+    char const* const asked = std::getenv("SASHFOLD_LAYERS");
+    return asked && *asked && *asked != '0';
+}
+
 int run_script_mode(std::string const& script, bool update_goldens, int width, int height,
     std::string const& theme_path, std::string const& blocklists_path, std::string const& downloads)
 {
-    auto const run = [&](bool in_engines, bool update) {
+    auto const run = [&](bool in_engines, bool update, bool layered = false) {
         ui::ShellLoader loader;
         loader.set_blocklists(load_blocklists(blocklists_path));
         ui::Browser browser(loader, load_theme(theme_path), width, height);
+        browser.set_layered(layered);
         browser.set_pages_in_engines(in_engines);
         report_theme_pictures(browser);
         platform::use_process_clipboard(true); // a script never touches the real clipboard
@@ -2154,13 +2189,18 @@ int run_script_mode(std::string const& script, bool update_goldens, int width, i
         return ui::run_script(browser, script, update, std::cout).ok();
     };
     if (engines != Engines::Unsaid)
-        return run(engines == Engines::On, update_goldens) ? 0 : 1;
+        return run(engines == Engines::On, update_goldens, layered_asked()) ? 0 : 1;
     // Whole first, which is what writes a golden that is being blessed; then
     // with the pages in engines, which must match what the first left.
     if (!run(false, update_goldens))
         return 1;
     std::cout << "again, each tab's page in an engine of its own:\n";
-    return run(true, false) ? 0 : 1;
+    if (!run(true, false))
+        return 1;
+    // And as a window that draws layers has it: the frame put together from
+    // the shell's plan by a compositor that keeps its pictures.
+    std::cout << "again, the frame as layers:\n";
+    return run(true, false, true) ? 0 : 1;
 }
 
 // A headless run of the window — under a compositor with no screen — ends
@@ -2247,6 +2287,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         // to compare the two.
         if (char const* const asked = std::getenv("SASHFOLD_VIDEO_LAYERS"); asked && *asked == '0')
             browser.set_video_layers(false);
+        // Said before the pages' engines are made: each then paints what
+        // lies over its page apart from the page's bands.
+        browser.set_layered(window->presents_layers());
         browser.set_page_threads([waker] { waker->wake(); });
         browser.set_pages_in_engines(true);
     }
@@ -2503,6 +2546,43 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                 next_capture_ms += frame_every_ms;
         }
     };
+    // A window that draws layers on the GPU is handed the frame as the
+    // shell's plan of them and not as a picture; a frame that is kept is
+    // then read back from the GPU — what the reader was shown. A GPU that
+    // will not draw leaves the window presenting pictures as before.
+    bool presented_layers = false;
+    Bitmap read_back(1, 1);
+    auto const capture_shown = [&](std::string const& name) {
+        if (presented_layers) {
+            if (window->read_presented(read_back))
+                capture(read_back, name);
+        } else if (last_presented != nullptr) {
+            capture(*last_presented, name);
+        }
+    };
+    auto const show = [&] {
+        if (window->presents_layers()) {
+            gpu::FramePlan const& plan = browser.frame_plan();
+            auto const t = clock::now();
+            if (window->present_layers(plan)) {
+                present_ms.push_back(wall_ms(clock::now() - t).count());
+                presented_layers = true;
+                double const at = wall_ms(t - started).count();
+                if (!frames_dir.empty() && at >= next_capture_ms) {
+                    char name[32];
+                    std::snprintf(name, sizeof name, "frame-%06.0f.png", at);
+                    capture_shown(name);
+                    while (next_capture_ms <= at)
+                        next_capture_ms += frame_every_ms;
+                }
+                return;
+            }
+        }
+        if (browser.layered())
+            browser.set_layered(false);
+        presented_layers = false;
+        present(browser.frame());
+    };
     // Written by a thread of its own, which the end of this function waits
     // for: nothing of the profile is written by the window's thread.
     ProfileWriter writer;
@@ -2630,8 +2710,8 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     bool running = true;
     while (running) {
         if (exit_after_ms > 0 && wall_ms(clock::now() - started).count() >= exit_after_ms) {
-            if (!frames_dir.empty() && last_presented != nullptr)
-                capture(*last_presented, "frame-last.png");
+            if (!frames_dir.empty())
+                capture_shown("frame-last.png");
             break;
         }
         // One turn of the loop, clocked: what it took in, what it cost, and
@@ -2801,8 +2881,8 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             } else if (step.command == "gaps" && !frames_dir.empty()) {
                 // `<ms> gaps <file>`: the census so far, into the frames folder.
                 write_gaps((std::filesystem::path(frames_dir) / step.argument).string(), window_gaps);
-            } else if (step.command == "frame" && !frames_dir.empty() && last_presented != nullptr) {
-                capture(*last_presented, step.argument);
+            } else if (step.command == "frame" && !frames_dir.empty()) {
+                capture_shown(step.argument);
             } else {
                 std::cerr << " \xe2\x80\x94 not a step this knows";
             }
@@ -2852,7 +2932,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         // nothing to do here but what the reader asks.
         bool const loaded = browser.load_ready();
         if (loaded) {
-            present(browser.frame()); // the "Loading" frame, before a fetch that is made here
+            show(); // the "Loading" frame, before a fetch that is made here
             browser.tick();
         }
         auto const load_done = clock::now();
@@ -2861,7 +2941,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         auto const scripts_done = clock::now();
         std::size_t const presents_before = present_ms.size();
         if (browser.needs_paint())
-            present(browser.frame());
+            show();
         auto const frame_done = clock::now();
         {
             // The turn's account. A turn the reader could feel — a quarter of
@@ -3055,9 +3135,11 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             << "  \"loaded_ms\": " << loaded_ms << ",\n"
             << "  \"ran_ms\": " << wall_ms(clock::now() - started).count() << ",\n"
             << "  \"presents\": " << present_ms.size() << ",\n"
+            << "  \"window_thread_cpu_ms\": " << thread_cpu_ms() << ",\n"
             << "  \"present_ms\": { \"median\": " << (sorted.empty() ? 0.0 : sorted[sorted.size() / 2])
             << ", \"max\": " << (sorted.empty() ? 0.0 : sorted.back()) << " },\n"
             << "  \"shell\": " << profile_json(profile_since(browser.profile(), base_profile)) << ",\n"
+            << "  \"layers\": " << layers_json(window->layers_account()) << ",\n"
             << "  \"engine\": " << engine_json(browser.engine_account()) << ",\n"
             << "  \"network\": " << census_json(loader.census()) << ",\n"
             << "  \"revocation\": { \"fetches\": " << net::revocation_stats().fetches << ", \"ms\": "

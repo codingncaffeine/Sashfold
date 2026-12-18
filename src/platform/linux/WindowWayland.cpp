@@ -12,6 +12,7 @@
 // device carries the clipboard. Opcodes and enum values are read off the
 // protocol XML files, named here exactly as the protocol names them.
 
+#include "gpu/vulkan/Compositor.h"
 #include "platform/linux/Wayland.h"
 #include "platform/linux/WindowWayland.h"
 #include "platform/linux/Xkb.h"
@@ -85,6 +86,26 @@ namespace wl_surface {
 }
 namespace wl_output {
     constexpr std::uint16_t event_scale = 3; // since 2
+}
+// linux-dmabuf-v1: buffers whose memory is the GPU's own, named by a file
+// descriptor, and from version 4 what the compositor says of the formats
+// and layouts it takes and the device it draws with.
+namespace zwp_linux_dmabuf_v1 {
+    constexpr std::uint16_t create_params = 1;
+    constexpr std::uint16_t get_default_feedback = 2; // since 4
+    constexpr std::uint16_t event_modifier = 1; // since 3, not sent from 4
+}
+namespace zwp_linux_buffer_params_v1 {
+    constexpr std::uint16_t destroy = 0;
+    constexpr std::uint16_t add = 1;
+    constexpr std::uint16_t create_immed = 3; // since 2
+}
+namespace zwp_linux_dmabuf_feedback_v1 {
+    constexpr std::uint16_t destroy = 0;
+    constexpr std::uint16_t event_done = 0;
+    constexpr std::uint16_t event_format_table = 1;
+    constexpr std::uint16_t event_main_device = 2;
+    constexpr std::uint16_t event_tranche_formats = 5;
 }
 namespace wp_viewporter {
     constexpr std::uint16_t get_viewport = 1;
@@ -473,6 +494,10 @@ public:
     void wait(int timeout_ms) override;
     void wake() override { m_connection->wake(); }
     void present(Bitmap const& frame) override;
+    bool presents_layers() const override { return m_gpu != nullptr; }
+    bool present_layers(gpu::FramePlan const& plan) override;
+    bool read_presented(Bitmap& into) override;
+    std::optional<LayersAccount> layers_account() const override;
     void set_title(std::string const& title) override;
     void set_cursor(Cursor cursor) override;
     void set_text_input(std::optional<Rect> const& caret) override;
@@ -635,6 +660,29 @@ private:
 
     FrameBuffer m_frames[2];
     bool m_frame_callback_pending = false;
+
+    // Frames drawn by the GPU from layers and handed to the compositor as
+    // dmabufs: the compositor on the GPU, the layouts the display server
+    // takes for the frame's format, and the buffers a frame is drawn into
+    // in turn — one more than the two a display server holds at a time.
+    struct LayersFrame {
+        gpu::vulkan::Compositor::Target* target = nullptr;
+        std::uint32_t buffer = 0;
+        int width = 0;
+        int height = 0;
+        bool busy = false;
+    };
+    void setup_layers();
+    void wait_for_frame_callback();
+    void commit_buffer(std::uint32_t buffer, int width, int height);
+    bool ensure_layers_frame(LayersFrame& frame, int width, int height);
+    void release_layers_frame(LayersFrame& frame);
+    void stop_layers(std::string const& why);
+    std::uint32_t m_dmabuf = 0;
+    std::vector<std::uint64_t> m_dmabuf_modifiers;
+    std::unique_ptr<gpu::vulkan::Compositor> m_gpu;
+    LayersFrame m_layers_frames[3];
+    LayersFrame* m_layers_shown = nullptr;
     SharedMemory m_icon_memory;
     std::vector<std::uint32_t> m_icon_buffers;
     std::vector<int> m_icon_sizes;
@@ -720,6 +768,9 @@ WaylandWindow::~WaylandWindow()
         g_window = nullptr;
     for (FrameBuffer& frame : m_frames)
         release_frame_buffer(frame);
+    for (LayersFrame& frame : m_layers_frames)
+        release_layers_frame(frame);
+    m_gpu.reset();
     m_icon_memory.release();
     if (!m_connection->failed()) {
         if (m_text_input) {
@@ -1060,6 +1111,7 @@ bool WaylandWindow::setup(std::string const& title, Bitmap const* icon, std::str
         error = "the compositor never configured the window";
         return false;
     }
+    setup_layers();
     return true;
 }
 
@@ -2406,12 +2458,7 @@ void WaylandWindow::present(Bitmap const& frame)
     if (m_closed || frame.width() <= 0 || frame.height() <= 0)
         return;
     debug("present %d x %d", frame.width(), frame.height());
-    // One frame per display refresh: the callback of the last commit says
-    // the compositor has shown it. A window nobody can see gets no
-    // callbacks, so a short cap keeps the shell responsive there too.
-    auto const deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
-    while (m_frame_callback_pending && !m_closed && std::chrono::steady_clock::now() < deadline)
-        pump(5);
+    wait_for_frame_callback();
     FrameBuffer* chosen = nullptr;
     for (auto attempt = 0; attempt < 20 && !chosen && !m_closed; ++attempt) {
         for (FrameBuffer& candidate : m_frames) {
@@ -2435,12 +2482,32 @@ void WaylandWindow::present(Bitmap const& frame)
         out[i + 2] = rgba[i + 0];
         out[i + 3] = 0xff;
     }
+    commit_buffer(chosen->buffer, frame.width(), frame.height());
+    chosen->busy = true;
+    if (!m_connection->flush())
+        fail();
+}
+
+// One frame per display refresh: the callback of the last commit says the
+// compositor has shown it. A window nobody can see gets no callbacks, so a
+// short cap keeps the shell responsive there too.
+void WaylandWindow::wait_for_frame_callback()
+{
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
+    while (m_frame_callback_pending && !m_closed && std::chrono::steady_clock::now() < deadline)
+        pump(5);
+}
+
+// The buffer attached as the surface's next picture, all of it new, with a
+// callback asked for when it has been shown.
+void WaylandWindow::commit_buffer(std::uint32_t buffer, int width, int height)
+{
     Request attach(m_surface, wl_surface::attach);
-    attach.object(chosen->buffer).int_(0).int_(0);
+    attach.object(buffer).int_(0).int_(0);
     send(attach);
     if (m_compositor_version >= 4) {
         Request damage(m_surface, wl_surface::damage_buffer);
-        damage.int_(0).int_(0).int_(frame.width()).int_(frame.height());
+        damage.int_(0).int_(0).int_(width).int_(height);
         send(damage);
     } else {
         // Surface coordinates: the whole surface, whatever the buffer's size.
@@ -2459,9 +2526,254 @@ void WaylandWindow::present(Bitmap const& frame)
     });
     Request commit(m_surface, wl_surface::commit);
     send(commit);
+}
+
+// --- Frames drawn by the GPU from layers ------------------------------------
+
+// What the display server takes: from version 4 of the protocol it says so
+// in a table it hands over with the device it draws with; before that, in
+// an event for each format and layout.
+void WaylandWindow::setup_layers()
+{
+    char const* const asked = std::getenv("SASHFOLD_GPU");
+    std::string const mode = asked ? asked : "";
+    if (mode == "0" || mode == "off")
+        return;
+    constexpr std::uint32_t format = gpu::vulkan::drm_format_xrgb8888;
+    std::optional<std::uint64_t> display_device;
+    auto const found = m_globals.find("zwp_linux_dmabuf_v1");
+    if (found == m_globals.end() || found->second.version < 3) {
+        debug("no linux-dmabuf of version 3 or later: frames stay in shared memory");
+        return;
+    }
+    m_dmabuf = bind("zwp_linux_dmabuf_v1", 4);
+    if (found->second.version >= 4) {
+        struct Feedback {
+            std::vector<std::pair<std::uint32_t, std::uint64_t>> table;
+            std::vector<std::uint64_t> modifiers;
+            std::optional<std::uint64_t> device;
+            bool done = false;
+        };
+        auto const feedback = std::make_shared<Feedback>();
+        std::uint32_t const object = m_connection->allocate_id();
+        Request get(m_dmabuf, zwp_linux_dmabuf_v1::get_default_feedback);
+        get.new_id(object);
+        send(get);
+        m_connection->listen(object, [feedback](std::uint16_t opcode, Message& message) {
+            if (opcode == zwp_linux_dmabuf_feedback_v1::event_format_table) {
+                // Entries of sixteen bytes: the format, four unused, the
+                // layout's modifier.
+                int const fd = message.fd();
+                std::uint32_t const size = message.uint();
+                if (fd < 0)
+                    return;
+                void* const map = size >= 16 ? mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+                if (map != MAP_FAILED) {
+                    feedback->table.clear();
+                    for (std::uint32_t at = 0; at + 16 <= size; at += 16) {
+                        std::uint32_t entry_format = 0;
+                        std::uint64_t modifier = 0;
+                        std::memcpy(&entry_format, static_cast<std::uint8_t const*>(map) + at, 4);
+                        std::memcpy(&modifier, static_cast<std::uint8_t const*>(map) + at + 8, 8);
+                        feedback->table.emplace_back(entry_format, modifier);
+                    }
+                    munmap(map, size);
+                }
+                close(fd);
+            } else if (opcode == zwp_linux_dmabuf_feedback_v1::event_main_device) {
+                std::span<std::uint8_t const> const bytes = message.array();
+                if (bytes.size() == sizeof(dev_t)) {
+                    dev_t device = 0;
+                    std::memcpy(&device, bytes.data(), sizeof device);
+                    feedback->device = static_cast<std::uint64_t>(device);
+                }
+            } else if (opcode == zwp_linux_dmabuf_feedback_v1::event_tranche_formats) {
+                std::span<std::uint8_t const> const bytes = message.array();
+                for (std::size_t at = 0; at + 2 <= bytes.size(); at += 2) {
+                    std::uint16_t index = 0;
+                    std::memcpy(&index, bytes.data() + at, 2);
+                    if (index < feedback->table.size() && feedback->table[index].first == format)
+                        feedback->modifiers.push_back(feedback->table[index].second);
+                }
+            } else if (opcode == zwp_linux_dmabuf_feedback_v1::event_done) {
+                feedback->done = true;
+            }
+        }, { zwp_linux_dmabuf_feedback_v1::event_format_table });
+        for (int tries = 0; tries < 4 && !feedback->done && !m_connection->failed(); ++tries)
+            m_connection->roundtrip();
+        Request destroy(object, zwp_linux_dmabuf_feedback_v1::destroy);
+        send(destroy);
+        m_connection->forget(object);
+        m_dmabuf_modifiers = feedback->modifiers;
+        display_device = feedback->device;
+    } else {
+        auto const modifiers = std::make_shared<std::vector<std::uint64_t>>();
+        m_connection->listen(m_dmabuf, [modifiers](std::uint16_t opcode, Message& message) {
+            if (opcode != zwp_linux_dmabuf_v1::event_modifier)
+                return;
+            std::uint32_t const entry_format = message.uint();
+            std::uint64_t const high = message.uint();
+            std::uint64_t const low = message.uint();
+            if (entry_format == format)
+                modifiers->push_back((high << 32) | low);
+        });
+        m_connection->roundtrip();
+        m_dmabuf_modifiers = *modifiers;
+    }
+    std::sort(m_dmabuf_modifiers.begin(), m_dmabuf_modifiers.end());
+    m_dmabuf_modifiers.erase(std::unique(m_dmabuf_modifiers.begin(), m_dmabuf_modifiers.end()), m_dmabuf_modifiers.end());
+    if (m_dmabuf_modifiers.empty()) {
+        debug("the display server names no layout for the frame's format: frames stay in shared memory");
+        return;
+    }
+    gpu::vulkan::DeviceWish wish;
+    wish.exports = true;
+    wish.display_device = display_device;
+    wish.software_too = mode == "software";
+    std::string error;
+    std::unique_ptr<gpu::vulkan::Device> device = gpu::vulkan::Device::open(wish, error);
+    std::unique_ptr<gpu::vulkan::Compositor> compositor = device ? gpu::vulkan::Compositor::create(std::move(device), error) : nullptr;
+    if (compositor) {
+        std::vector<std::uint64_t> const ours = compositor->exportable_modifiers();
+        bool const shared = std::any_of(ours.begin(), ours.end(),
+            [this](std::uint64_t one) { return std::binary_search(m_dmabuf_modifiers.begin(), m_dmabuf_modifiers.end(), one); });
+        if (!shared) {
+            error = compositor->device().name() + " and the display server share no layout";
+            compositor.reset();
+        }
+    }
+    if (!compositor) {
+        debug("no compositor on the GPU (%s): frames stay in shared memory", error.c_str());
+        return;
+    }
+    debug("frames are drawn by %s", compositor->device().name().c_str());
+    m_gpu = std::move(compositor);
+}
+
+bool WaylandWindow::ensure_layers_frame(LayersFrame& frame, int width, int height)
+{
+    if (frame.target && frame.width == width && frame.height == height)
+        return true;
+    release_layers_frame(frame);
+    gpu::vulkan::Compositor::Exported exported;
+    frame.target = m_gpu->make_exported_target(width, height, m_dmabuf_modifiers, exported);
+    if (!frame.target)
+        return false;
+    std::uint32_t const params = m_connection->allocate_id();
+    Request create_params(m_dmabuf, zwp_linux_dmabuf_v1::create_params);
+    create_params.new_id(params);
+    send(create_params);
+    for (std::size_t plane = 0; plane < exported.planes.size(); ++plane) {
+        Request add(params, zwp_linux_buffer_params_v1::add);
+        add.fd(exported.descriptor)
+            .uint(static_cast<std::uint32_t>(plane))
+            .uint(exported.planes[plane].offset)
+            .uint(exported.planes[plane].stride)
+            .uint(static_cast<std::uint32_t>(exported.modifier >> 32))
+            .uint(static_cast<std::uint32_t>(exported.modifier & 0xffffffffu));
+        send(add);
+    }
+    frame.buffer = m_connection->allocate_id();
+    Request create(params, zwp_linux_buffer_params_v1::create_immed);
+    create.new_id(frame.buffer).int_(width).int_(height).uint(gpu::vulkan::drm_format_xrgb8888).uint(0);
+    send(create);
+    Request destroy(params, zwp_linux_buffer_params_v1::destroy);
+    send(destroy);
+    m_connection->forget(params);
+    LayersFrame* const slot = &frame;
+    m_connection->listen(frame.buffer, [slot](std::uint16_t opcode, Message&) {
+        if (opcode == wl_buffer::event_release)
+            slot->busy = false;
+    });
+    // The descriptor travels with the requests: ours is closed once they
+    // have left.
+    bool const sent = m_connection->flush();
+    close(exported.descriptor);
+    frame.width = width;
+    frame.height = height;
+    frame.busy = false;
+    return sent;
+}
+
+void WaylandWindow::release_layers_frame(LayersFrame& frame)
+{
+    if (m_layers_shown == &frame)
+        m_layers_shown = nullptr;
+    if (frame.buffer) {
+        if (!m_connection->failed()) {
+            Request destroy(frame.buffer, wl_buffer::destroy);
+            send(destroy);
+        }
+        m_connection->forget(frame.buffer);
+    }
+    if (frame.target && m_gpu)
+        m_gpu->destroy_target(frame.target);
+    frame = LayersFrame {};
+}
+
+// The GPU would not: the window presents pictures from shared memory from
+// here on, as it did before it had a GPU.
+void WaylandWindow::stop_layers(std::string const& why)
+{
+    std::fprintf(stderr, "sashfold: the GPU stopped drawing the window (%s); it is drawn in software from here on\n", why.c_str());
+    for (LayersFrame& frame : m_layers_frames)
+        release_layers_frame(frame);
+    m_gpu.reset();
+}
+
+bool WaylandWindow::present_layers(gpu::FramePlan const& plan)
+{
+    if (!m_gpu)
+        return false;
+    if (m_closed || plan.width <= 0 || plan.height <= 0)
+        return true;
+    debug("present %d x %d from %zu layers", plan.width, plan.height, plan.layers.size());
+    wait_for_frame_callback();
+    LayersFrame* chosen = nullptr;
+    for (auto attempt = 0; attempt < 20 && !chosen && !m_closed; ++attempt) {
+        for (LayersFrame& candidate : m_layers_frames) {
+            if (!candidate.busy) {
+                chosen = &candidate;
+                break;
+            }
+        }
+        if (!chosen)
+            pump(5); // all attached: the compositor releases one soon
+    }
+    if (!chosen) {
+        // A compositor that stopped releasing: the one not shown last.
+        chosen = m_layers_shown == &m_layers_frames[0] ? &m_layers_frames[1] : &m_layers_frames[0];
+    }
+    if (!ensure_layers_frame(*chosen, plan.width, plan.height) || !m_gpu->render(plan, *chosen->target)) {
+        stop_layers(m_gpu->error());
+        return false;
+    }
+    commit_buffer(chosen->buffer, plan.width, plan.height);
     chosen->busy = true;
+    m_layers_shown = chosen;
     if (!m_connection->flush())
         fail();
+    return true;
+}
+
+bool WaylandWindow::read_presented(Bitmap& into)
+{
+    return m_gpu && m_layers_shown && m_layers_shown->target && m_gpu->read_back(*m_layers_shown->target, into);
+}
+
+std::optional<Window::LayersAccount> WaylandWindow::layers_account() const
+{
+    if (!m_gpu)
+        return std::nullopt;
+    gpu::vulkan::Compositor::Counts const& counts = m_gpu->counts();
+    LayersAccount account;
+    account.device = m_gpu->device().name();
+    account.frames = counts.frames;
+    account.uploads = counts.uploads;
+    account.uploaded_bytes = counts.uploaded_bytes;
+    account.texture_bytes = counts.texture_bytes;
+    account.render_ms = counts.render_ms;
+    return account;
 }
 
 void WaylandWindow::set_title(std::string const& title)

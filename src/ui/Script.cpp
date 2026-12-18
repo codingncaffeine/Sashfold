@@ -19,6 +19,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -924,7 +925,23 @@ struct Runner {
             std::optional<std::vector<std::uint8_t>> const expected = read_file(golden);
             if (!expected)
                 return fail("assert-golden: missing " + golden.string() + " (run with --update-goldens)");
-            if (*expected != actual) {
+            // A frame put together from layers is the golden to within the
+            // rounding of what is laid over the page: one for each of the
+            // few layers that can lie over a pixel.
+            bool matches = *expected == actual;
+            if (!matches && browser.layered()) {
+                std::optional<Bitmap> const wanted = decode_png(*expected);
+                std::optional<Bitmap> const got = decode_png(actual);
+                if (wanted && got && wanted->width() == got->width() && wanted->height() == got->height()) {
+                    int apart = 0;
+                    std::vector<std::uint8_t> const& a = wanted->pixels();
+                    std::vector<std::uint8_t> const& b = got->pixels();
+                    for (std::size_t i = 0; i < a.size(); ++i)
+                        apart = std::max(apart, std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])));
+                    matches = apart <= 3;
+                }
+            }
+            if (!matches) {
                 std::filesystem::path const actual_path
                     = std::filesystem::path("shell-actual") / golden.filename();
                 write_file(actual_path, actual);

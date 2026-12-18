@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -88,6 +89,14 @@ struct Pages final : ui::Loader {
             // (A moment after it is shown, so that it is seen waiting first.)
             html = "<title>busy</title><script>setTimeout(function () { var until = Date.now() + " + std::to_string(busy_ms)
                 + "; while (Date.now() < until) { } document.title = 'done'; }, 150);</script>";
+        } else if (path.find("tall") != std::string::npos) {
+            // Taller than any window, a color to every row, under a
+            // translucent bar that stays where it is.
+            html = "<title>tall</title><body style='margin:0'>"
+                   "<div style='position:fixed;top:0;left:0;right:0;height:40px;background:rgba(20,40,90,.7)'>bar</div>";
+            for (int row = 0; row < 60; ++row)
+                html += "<p style='margin:0;height:90px;background:rgb(" + std::to_string(40 + row * 3) + "," + std::to_string(250 - row * 4) + ",120)'>row "
+                    + std::to_string(row) + "</p>";
         } else if (path.find("click") != std::string::npos) {
             html = "<title>waiting</title><body style='margin:0'>"
                    "<div style='width:400px;height:300px' onclick=\"document.title = 'clicked'\">press</div>";
@@ -372,6 +381,95 @@ void test_a_video_plays_on_while_its_page_is_busy()
 
 } // namespace
 
+// The frame a window that draws layers shows is the frame one that draws a
+// picture shows: the same page scrolled by the same wheel in two shells, one
+// of them handing out its frame as layers, until the two frames agree — to
+// within the rounding of the bar laid over the page — on a page that has
+// moved. The layered shell's plan then holds the page's bands themselves,
+// and no picture of the whole view.
+void test_layers_show_what_the_frame_shows()
+{
+    Pages pages;
+    Loop loop;
+    Loop other_loop;
+    ui::Browser flat(pages, ui::Theme {}, 800, 600);
+    flat.set_page_threads(other_loop.waker());
+    flat.set_pages_in_engines(true);
+    ui::Browser layered(pages, ui::Theme {}, 800, 600);
+    layered.set_layered(true);
+    layered.set_page_threads(loop.waker());
+    layered.set_pages_in_engines(true);
+    CHECK(layered.layered());
+    flat.open(url_of("https://tall.test/tall"));
+    layered.open(url_of("https://tall.test/tall"));
+    auto const turn = [](ui::Browser& browser) {
+        if (browser.load_ready())
+            browser.tick();
+        browser.run_scripts();
+    };
+    auto const apart = [](Bitmap const& a, Bitmap const& b) {
+        if (a.width() != b.width() || a.height() != b.height())
+            return 256;
+        int greatest = 0;
+        for (std::size_t i = 0; i < a.pixels().size(); ++i)
+            greatest = std::max(greatest, std::abs(static_cast<int>(a.pixels()[i]) - static_cast<int>(b.pixels()[i])));
+        return greatest;
+    };
+    Rect const page = layered.chrome_layout().content;
+    // The layered shell's frame, put together here from the one plan that
+    // is then looked at: the frame and the plan are the same moment's.
+    Bitmap composed(1, 1);
+    auto const agree = [&] {
+        turn(flat);
+        if (flat.page_title() != "tall" || layered.page_title() != "tall")
+            return false;
+        gpu::compose(layered.frame_plan(), composed);
+        return apart(flat.frame(), composed) <= 3;
+    };
+    CHECK(loop.until(layered, agree));
+    Color const before = flat.frame().pixel(page.x + 200, page.y + 300);
+    for (int notch = 0; notch < 6; ++notch) {
+        flat.wheel(page.x + 200, page.y + 300, -3);
+        layered.wheel(page.x + 200, page.y + 300, -3);
+    }
+    // Both frames are let come to rest — a wheel's glide and the page's
+    // catching up are over when neither has changed for a while — and then
+    // compared once: two pages still moving can agree by chance.
+    Bitmap flat_shown(1, 1);
+    Bitmap layers_shown(1, 1);
+    steady::time_point changed = steady::now();
+    bool const at_rest = loop.until(layered, [&] {
+        turn(flat);
+        Bitmap const& shown = flat.frame();
+        gpu::compose(layered.frame_plan(), composed);
+        bool const scrolled = !(shown.pixel(page.x + 200, page.y + 300) == before);
+        if (!scrolled || shown.pixels() != flat_shown.pixels() || composed.pixels() != layers_shown.pixels()) {
+            flat_shown = shown;
+            layers_shown = composed;
+            changed = steady::now();
+            return false;
+        }
+        return ms_since(changed) > 400;
+    });
+    CHECK(at_rest);
+    int const last_apart = apart(flat_shown, layers_shown);
+    CHECK(last_apart <= 3);
+    // At rest the plan is the page's bands, and no picture of the whole view.
+    int bands = 0;
+    int views = 0;
+    for (gpu::Layer const& layer : layered.frame_plan().layers) {
+        if (!layer.picture || layer.clip != page || layer.blend || layer.picture->width() != page.width)
+            continue;
+        if (layer.picture->height() == page.height)
+            ++views;
+        else
+            ++bands;
+    }
+    CHECK(bands >= 2);
+    CHECK_EQ(views, 0);
+    std::cout << "a scrolled page as layers: " << bands << " bands in the plan, the frame " << last_apart << " from the picture's\n";
+}
+
 int main()
 {
     test_a_whole_shell_is_held_by_a_busy_page();
@@ -379,5 +477,6 @@ int main()
     test_two_pages_run_at_the_same_time();
     test_what_the_reader_does_reaches_the_page();
     test_a_video_plays_on_while_its_page_is_busy();
+    test_layers_show_what_the_frame_shows();
     return sashfold::test::report("page_threads");
 }

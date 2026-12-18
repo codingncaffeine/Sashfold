@@ -12,6 +12,7 @@
 // integration of fetch arrives with the multi-process split.
 
 #include "core/Bitmap.h"
+#include "gpu/FramePlan.h"
 #include "net/Csp.h"
 #include "net/FetchPool.h"
 #include "net/Filters.h"
@@ -877,6 +878,17 @@ public:
 
     // --- Output -------------------------------------------------------------
     Bitmap const& frame(); // paints when something changed
+    // The frame as layers for a compositor (gpu/FramePlan.h) and not as one
+    // picture: the shell's own drawing with the page's place left open, and
+    // under it the page's pictures as its engine painted them, each where
+    // it shows now — so a page that scrolls, or paints, costs the shell no
+    // painting. Asked for by a window that draws layers (set_layered, once,
+    // before the first frame); frame() then gives the plan put together in
+    // software, which is the same picture to within the rounding of what
+    // is laid over the page. Every plan asked for is taken to be shown.
+    void set_layered(bool layered);
+    bool layered() const;
+    gpu::FramePlan const& frame_plan();
     bool needs_paint() const;
     Profile const& profile() const; // what the shell has done so far, counted and timed
     // What the shown page's scripts have cost since the page was made, in

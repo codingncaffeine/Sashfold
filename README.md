@@ -22,6 +22,7 @@ No telemetry, no sponsored tiles, no default-search auction, no account, no clou
 - The complete WHATWG HTML parser ([Parsing](https://github.com/codingncaffeine/Sashfold/wiki/Parsing)).
 - CSS — the cascade, flexbox, grid, tables, `@font-face` ([Styling](https://github.com/codingncaffeine/Sashfold/wiki/Styling), [Layout](https://github.com/codingncaffeine/Sashfold/wiki/Layout)).
 - Its own text rasterizer and image decoders ([Painting and text](https://github.com/codingncaffeine/Sashfold/wiki/Painting-and-text)).
+- On Linux the window is put together by the GPU from layers, through Vulkan with shaders Sashfold's own code writes, so a scroll repaints nothing; a machine with no usable GPU is drawn in software as before.
 - A JavaScript engine with the DOM, events, timers, modules and promises, and a WebAssembly engine beside it ([Scripting](https://github.com/codingncaffeine/Sashfold/wiki/Scripting)).
 - A shell — tabs, history, containers, themes, devtools, reader mode ([The shell](https://github.com/codingncaffeine/Sashfold/wiki/The-shell)).
 

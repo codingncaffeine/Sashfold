@@ -7,8 +7,10 @@
 // the shell itself never sees an OS type.
 
 #include "core/Bitmap.h"
+#include "gpu/FramePlan.h"
 #include "platform/Input.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -150,6 +152,35 @@ public:
     // Shows the frame. It normally matches the client size for a 1:1 blit;
     // between a resize and the next paint it is scaled.
     virtual void present(Bitmap const& frame) = 0;
+    // Whether the window draws a frame from its layers itself, on the GPU
+    // (gpu/FramePlan.h): asked before each frame, as a GPU that fails
+    // leaves the window presenting pictures as before.
+    virtual bool presents_layers() const { return false; }
+    // Shows the plan, which is the client's size. False when the GPU would
+    // not draw it: nothing was shown, and the window presents no layers
+    // from then on.
+    virtual bool present_layers(gpu::FramePlan const& plan)
+    {
+        static_cast<void>(plan);
+        return false;
+    }
+    // The frame last shown from layers, read back from the GPU: what the
+    // reader was shown, for a run that keeps its frames.
+    virtual bool read_presented(Bitmap& into)
+    {
+        static_cast<void>(into);
+        return false;
+    }
+    // What draws the layers and what it has done; nothing where none does.
+    struct LayersAccount {
+        std::string device;
+        std::uint64_t frames = 0;
+        std::uint64_t uploads = 0; // pictures, or parts of one, sent to the GPU
+        std::uint64_t uploaded_bytes = 0;
+        std::uint64_t texture_bytes = 0; // held on the GPU now
+        double render_ms = 0; // the window's thread's time in the compositor
+    };
+    virtual std::optional<LayersAccount> layers_account() const { return std::nullopt; }
     virtual void set_title(std::string const& title) = 0;
     virtual void set_cursor(Cursor cursor) = 0;
     // The client size, in device pixels: what a frame is presented at.
