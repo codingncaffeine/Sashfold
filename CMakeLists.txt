@@ -516,6 +516,10 @@ target_link_libraries(sashfold_core PRIVATE sashfold_warnings)
 # device of its own that is opened when a page first asks for a context),
 # and the interfaces a script sees.
 target_sources(sashfold_core PRIVATE
+  src/bindings/WebGL.cpp
+  src/bindings/WebGL2Calls.cpp
+  src/bindings/WebGLCalls.cpp
+  src/bindings/WebGLExtensions.cpp
   src/gpu/gl/Buffers.cpp
   src/gpu/gl/Context.cpp
   src/gpu/gl/Draw.cpp

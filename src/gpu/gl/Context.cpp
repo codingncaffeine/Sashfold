@@ -434,6 +434,20 @@ bool Context::usable(Object const* object, bool nullable, char const* what)
         return false;
     }
     if (object->deleted) {
+        // A program still in use and a shader still attached live on until
+        // they are let go; once gone, their names are no objects at all.
+        if (auto const* program = dynamic_cast<Program const*>(object)) {
+            if (m_program.get() == program)
+                return true;
+            error(GL_INVALID_VALUE, std::string(what) + ": the program was deleted");
+            return false;
+        }
+        if (auto const* shader = dynamic_cast<Shader const*>(object)) {
+            if (shader->attachments > 0)
+                return true;
+            error(GL_INVALID_VALUE, std::string(what) + ": the shader was deleted");
+            return false;
+        }
         error(GL_INVALID_OPERATION, std::string(what) + ": the object was deleted");
         return false;
     }

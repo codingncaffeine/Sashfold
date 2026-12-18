@@ -196,7 +196,8 @@ struct Shader : Object {
     bool compiled = false; // compileShader was called and succeeded
     std::string log;
     std::shared_ptr<glsl::Shader const> shader;
-    // The source as it was translated, for WEBGL_debug_shaders (not offered).
+    // How many programs it is attached to: deleted, it lives while any is.
+    int attachments = 0;
 };
 
 struct ProgramPipelines;
@@ -235,7 +236,13 @@ struct Program : Object {
     std::shared_ptr<ProgramPipelines> pipelines;
     std::uint64_t block_version = 1; // moves when a uniform is set
     std::uint64_t sampler_version = 1; // moves when a sampler uniform is set
-    int users = 0; // contexts' current-program bindings holding it
+    ~Program() override
+    {
+        if (vertex)
+            --vertex->attachments;
+        if (fragment)
+            --fragment->attachments;
+    }
 };
 
 struct VertexAttribute {
@@ -457,6 +464,9 @@ public:
     void error(GLenum code, std::string message);
     // What was said of errors since the last call, for the console.
     std::vector<std::string> take_messages();
+    bool has_messages() const { return !m_messages.empty(); }
+    // A count that moves whenever the drawing buffer's pixels may have changed.
+    std::uint64_t changes() const { return m_changed; }
 
     // --- Extensions ---
     bool supports(Extension extension) const;

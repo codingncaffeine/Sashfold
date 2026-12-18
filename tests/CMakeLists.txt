@@ -934,3 +934,7 @@ endforeach()
 # whatever Vulkan device the machine has and held to values worked out by
 # hand (SASHFOLD_REQUIRE_GPU=1 makes having no device a failure).
 sashfold_test(test_webgl)
+# WebGL as a page's script has it: contexts, the interfaces, drawing read
+# back, the canvas's picture, textures of the page's pictures, extensions,
+# and a context lost and restored.
+sashfold_test(test_webgl_page)

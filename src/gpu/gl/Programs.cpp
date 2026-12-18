@@ -143,6 +143,7 @@ void Context::attach_shader(Program& program, std::shared_ptr<Shader> shader)
     std::shared_ptr<Shader>& slot = shader->type == GL_VERTEX_SHADER ? program.vertex : program.fragment;
     if (slot)
         return error(GL_INVALID_OPERATION, "attachShader: the program has a shader of that type");
+    ++shader->attachments;
     slot = std::move(shader);
 }
 
@@ -151,6 +152,7 @@ void Context::detach_shader(Program& program, Shader& shader)
     std::shared_ptr<Shader>& slot = shader.type == GL_VERTEX_SHADER ? program.vertex : program.fragment;
     if (slot.get() != &shader)
         return error(GL_INVALID_OPERATION, "detachShader: the shader is not attached to the program");
+    --shader.attachments;
     slot.reset();
 }
 
