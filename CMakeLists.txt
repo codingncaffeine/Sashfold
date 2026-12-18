@@ -362,6 +362,17 @@ add_library(sashfold_core STATIC
   src/ui/PageCompositor.cpp
   src/gpu/FramePlan.cpp
   src/gpu/Spirv.cpp
+  src/gpu/glsl/Builtins.cpp
+  src/gpu/glsl/Checker.cpp
+  src/gpu/glsl/Compiler.cpp
+  src/gpu/glsl/Expressions.cpp
+  src/gpu/glsl/Generator.cpp
+  src/gpu/glsl/GeneratorExpressions.cpp
+  src/gpu/glsl/Layout.cpp
+  src/gpu/glsl/Linker.cpp
+  src/gpu/glsl/Parser.cpp
+  src/gpu/glsl/Preprocessor.cpp
+  src/gpu/glsl/Tree.cpp
   src/gpu/Shaders.cpp
   src/ui/PageImages.cpp
   src/ui/PdfViewer.cpp

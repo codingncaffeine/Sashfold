@@ -11,6 +11,9 @@
 //   glsl-probe batch-link <out folder> [options]
 //       Reads the same lines; links each shader that compiles with a
 //       partner made for it and writes the two modules into the folder.
+//   glsl-probe export <out folder> <bundle>...
+//       Writes the shader pairs of tests/glsl's bundles as .vert and .frag
+//       files.
 //   glsl-probe link <vertex file> <fragment file> <out prefix> [options]
 //       Writes <prefix>.vert.spv and <prefix>.frag.spv and prints the
 //       program's reflection; exits 0 when the program linked.
@@ -18,6 +21,7 @@
 // Options: --webgl1, --webgl2 (the default is by the source's #version),
 // --no-extensions (the default has every WebGL 1 extension enabled).
 
+#include "glsl-bundle.h"
 #include "gpu/glsl/Compiler.h"
 #include "gpu/glsl/Tree.h"
 
@@ -197,6 +201,22 @@ int main(int argc, char** argv)
             write_words(args[1] + "/" + name + ".frag.spv", program.fragment);
         }
         std::printf("%d linked, %d did not link, %d had no partner\n", linked, failed, skipped);
+        return 0;
+    }
+    if (args.size() >= 3 && args[0] == "export") {
+        // The pairs of tests/glsl's bundles as files: <bundle>.<pair>.vert
+        // and .frag.
+        std::size_t written = 0;
+        for (std::size_t i = 2; i < args.size(); ++i) {
+            std::string stem = args[i].substr(args[i].find_last_of('/') + 1);
+            stem = stem.substr(0, stem.find_last_of('.'));
+            for (glsl_bundle::Pair const& pair : glsl_bundle::read_bundle(args[i])) {
+                std::ofstream(args[1] + "/" + stem + "." + pair.name + ".vert") << pair.vertex;
+                std::ofstream(args[1] + "/" + stem + "." + pair.name + ".frag") << pair.fragment;
+                ++written;
+            }
+        }
+        std::printf("%zu pairs written\n", written);
         return 0;
     }
     if (args.size() == 4 && args[0] == "link") {

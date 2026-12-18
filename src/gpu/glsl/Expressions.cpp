@@ -799,6 +799,10 @@ Expr* Parser::make_index(Expr* base, Expr* index, int line)
             error(line, "a sampler array and a block array are indexed by constants only");
             return bad(line);
         }
+        if (base->kind == ExprKind::Variable && base->variable->storage == Storage::FragmentOut) {
+            error(line, "an array of fragment outputs is indexed by constants only");
+            return bad(line);
+        }
     }
     Expr* expr = new_expr(ExprKind::Index, result, line);
     expr->args = { base, index };
