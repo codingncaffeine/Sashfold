@@ -42,7 +42,7 @@ for match in re.finditer(r"^(struct|union) (Vk\w+) \{\n(.*?)^\};", header, re.S 
             f"static_assert(offsetof(ours::{name}, {field}) == offsetof(::{name}, {field}), \"{name}.{field}: offset\");")
 
 # The structure types, by their names; the other constants, by this table.
-suffixes = {"memory_get_fd_info": "_KHR", "drm_format_modifier_properties_list": "_EXT",
+suffixes = {"memory_get_fd_info": "_KHR", "import_memory_fd_info": "_KHR", "drm_format_modifier_properties_list": "_EXT",
             "physical_device_image_drm_format_modifier_info": "_EXT", "image_drm_format_modifier_list_create_info": "_EXT",
             "image_drm_format_modifier_properties": "_EXT", "physical_device_drm_properties": "_EXT"}
 constants = 0
@@ -53,10 +53,12 @@ for match in re.finditer(r"^constexpr VkStructureType (\w+) = ", header, re.M):
 named = {
     "success": "VK_SUCCESS", "timeout": "VK_TIMEOUT", "incomplete": "VK_INCOMPLETE", "error_device_lost": "VK_ERROR_DEVICE_LOST",
     "api_version_1_1": "VK_API_VERSION_1_1", "queue_family_ignored": "VK_QUEUE_FAMILY_IGNORED",
-    "queue_family_foreign": "VK_QUEUE_FAMILY_FOREIGN_EXT",
+    "queue_family_foreign": "VK_QUEUE_FAMILY_FOREIGN_EXT", "queue_family_external": "VK_QUEUE_FAMILY_EXTERNAL",
+    "external_memory_opaque_fd": "VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT",
     "device_type_integrated_gpu": "VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU", "device_type_discrete_gpu": "VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU",
     "device_type_virtual_gpu": "VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU", "device_type_cpu": "VK_PHYSICAL_DEVICE_TYPE_CPU",
     "queue_graphics": "VK_QUEUE_GRAPHICS_BIT", "format_r8g8b8a8_unorm": "VK_FORMAT_R8G8B8A8_UNORM",
+    "format_r8_unorm": "VK_FORMAT_R8_UNORM", "format_r8g8_unorm": "VK_FORMAT_R8G8_UNORM",
     "format_b8g8r8a8_unorm": "VK_FORMAT_B8G8R8A8_UNORM", "image_type_2d": "VK_IMAGE_TYPE_2D", "view_type_2d": "VK_IMAGE_VIEW_TYPE_2D",
     "tiling_optimal": "VK_IMAGE_TILING_OPTIMAL", "tiling_drm_format_modifier": "VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT",
     "sample_count_1": "VK_SAMPLE_COUNT_1_BIT", "sharing_exclusive": "VK_SHARING_MODE_EXCLUSIVE",

@@ -310,8 +310,9 @@ std::shared_ptr<gpu::YuvPicture const> decoded_picture(Nv12Picture&& picture, Yu
     if (picture.planar || picture.width <= 0 || picture.height <= 0)
         return nullptr;
     std::size_t const chroma_row = static_cast<std::size_t>(picture.chroma_width()) * 2;
-    if (picture.luma.size() < static_cast<std::size_t>(picture.width) * static_cast<std::size_t>(picture.height)
-        || picture.chroma.size() < chroma_row * static_cast<std::size_t>(picture.chroma_height()))
+    if (!picture.on_gpu
+        && (picture.luma.size() < static_cast<std::size_t>(picture.width) * static_cast<std::size_t>(picture.height)
+            || picture.chroma.size() < chroma_row * static_cast<std::size_t>(picture.chroma_height())))
         return nullptr;
     auto kept = std::make_shared<gpu::YuvPicture>();
     kept->width = picture.width;
@@ -320,6 +321,12 @@ std::shared_ptr<gpu::YuvPicture const> decoded_picture(Nv12Picture&& picture, Yu
     kept->chroma_height = picture.chroma_height();
     kept->luma = std::move(picture.luma);
     kept->chroma = std::move(picture.chroma);
+    // Left on the GPU: the planes there, with what brings them here.
+    kept->on_gpu = std::move(picture.on_gpu);
+    kept->lease = std::move(picture.lease);
+    kept->crop_x = picture.crop_x;
+    kept->crop_y = picture.crop_y;
+    kept->fetch = std::move(picture.fetch);
 
     // The same numbers as the fixed-point conversion's, for samples and
     // colors counted from 0 to 1.

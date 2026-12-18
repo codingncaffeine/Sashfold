@@ -415,6 +415,9 @@ void VideoPipeline::run()
         // does not fit it is a frame that cannot be decoded.
         bool const clear = !coded.encryption || decrypt_sample(*coded.encryption, coded.key, coded.data);
         FrameDecoder::Result result;
+        // A picture kept as it was decoded may stay on the GPU that
+        // decoded it; one that is to be converted here may not.
+        m_decoder->share_pictures(keep);
         if (clear)
             result = m_decoder->decode(coded.data, wanted);
         else

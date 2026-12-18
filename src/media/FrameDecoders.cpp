@@ -28,6 +28,7 @@ public:
     }
 
     std::string const& device() const override { return m_accelerator->device(); }
+    void share_pictures(bool share) override { m_accelerator->share_pictures(share); }
 
     Result decode(std::span<std::uint8_t const> block, bool wanted) override
     {
@@ -227,6 +228,11 @@ public:
     }
 
     void reset() override { m_decoder->reset(); }
+    void share_pictures(bool share) override
+    {
+        m_share = share;
+        m_decoder->share_pictures(share);
+    }
 
 private:
     // The software decoder, fed the units since the key frame (their
@@ -235,6 +241,7 @@ private:
     {
         m_software = true;
         m_decoder = std::make_unique<H264Decoder>(open_software_h264());
+        m_decoder->share_pictures(m_share);
         m_configured = m_decoder->set_configuration(m_avcc);
         std::optional<Nv12Picture> last;
         for (std::vector<std::uint8_t> const& unit : m_since_key)
@@ -250,6 +257,7 @@ private:
     bool m_software;
     std::unique_ptr<H264Decoder> m_decoder;
     bool m_configured = false;
+    bool m_share = false;
     std::uint64_t m_decoded = 0;
     std::uint64_t m_failed = 0;
     YuvColour m_colour;

@@ -68,12 +68,18 @@ public:
     std::string const& error() const { return m_error; }
     bool lost() const { return m_lost; }
 
+    // From here on this compositor takes video frames left on its GPU by
+    // their decoder (gpu::set_shared_picture_taker): the window's does,
+    // while it lives. False where the device cannot.
+    bool take_shared_pictures();
+
     struct Counts {
         std::uint64_t frames = 0;
         std::uint64_t uploads = 0; // pictures, or parts of one, sent to the GPU
         std::uint64_t uploaded_bytes = 0;
         std::size_t textures = 0; // pictures the GPU holds now
         std::uint64_t texture_bytes = 0;
+        std::uint64_t shared_frames = 0; // video frames drawn from where their decoder left them, nothing sent
         double render_ms = 0; // the processor's time over every frame, with the wait for the GPU
         double last_render_ms = 0;
     };
@@ -92,6 +98,10 @@ private:
         int chroma_width = 0;
         int chroma_height = 0;
         bool yuv = false;
+        // The two are another device's, left on the GPU by a decoder and
+        // taken over here: nothing is sent to them, and each frame that
+        // draws them takes them from that device and gives them back.
+        bool shared = false;
         vk::VkDescriptorPool pool = 0;
         vk::VkDescriptorSet set = 0;
         // The same picture read between its pixels, for a layer that is
@@ -123,6 +133,8 @@ private:
     bool make_texture(Texture& texture, int width, int height);
     bool make_yuv_texture(Texture& texture, YuvPicture const& picture);
     bool take_spare(Texture& into, bool yuv, int width, int height, int chroma_width, int chroma_height);
+    bool take_over(SharedPlanes::Plane const& plane, vk::VkFormat format, vk::VkImage& image, vk::VkDeviceMemory& memory, vk::VkImageView& view);
+    bool make_shared_texture(Texture& texture, SharedPlanes const& planes);
     bool make_set(Texture const& texture, vk::VkSampler sampler, vk::VkDescriptorPool& pool, vk::VkDescriptorSet& set);
     void release_texture(Texture& texture);
     bool finish_target(Target& target);
@@ -159,6 +171,8 @@ private:
     Buffer m_readback;
     std::string m_error;
     bool m_lost = false;
+    bool m_takes_shared = false;
+    bool m_refuses_shared = false; // taking planes over failed once: not tried again
     Counts m_counts;
 };
 

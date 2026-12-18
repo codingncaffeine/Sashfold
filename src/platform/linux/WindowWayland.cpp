@@ -2649,6 +2649,12 @@ void WaylandWindow::setup_layers()
     }
     debug("frames are drawn by %s", compositor->device().name().c_str());
     m_gpu = std::move(compositor);
+    // A video decoded by the same GPU stays on it: its frames are taken
+    // where the decoder left them (SASHFOLD_VIDEO_SHARED=0: by way of the
+    // processor, as from any other decoder).
+    char const* const shared = std::getenv("SASHFOLD_VIDEO_SHARED");
+    if (!(shared && shared[0] == '0') && m_gpu->take_shared_pictures())
+        debug("video frames decoded by the same GPU are taken where they are");
 }
 
 bool WaylandWindow::ensure_layers_frame(LayersFrame& frame, int width, int height)
@@ -2773,6 +2779,7 @@ std::optional<Window::LayersAccount> WaylandWindow::layers_account() const
     account.uploads = counts.uploads;
     account.uploaded_bytes = counts.uploaded_bytes;
     account.texture_bytes = counts.texture_bytes;
+    account.shared_frames = counts.shared_frames;
     account.render_ms = counts.render_ms;
     return account;
 }

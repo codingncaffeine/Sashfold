@@ -3,11 +3,45 @@
 #include <algorithm>
 #include <cstring>
 #include <dlfcn.h>
+#include <mutex>
 
 namespace sashfold::media::vulkan {
 
+// A pair of planes that pictures are left in for a compositor to take over.
+struct Device::SharedEntry {
+    VkImage luma = 0;
+    VkImage chroma = 0;
+    VkDeviceMemory luma_memory = 0;
+    VkDeviceMemory chroma_memory = 0;
+    // The planes' descriptors, and what the taker knows the pair by.
+    std::shared_ptr<gpu::SharedPlanes> planes;
+    VkExtent2D extent {};
+    bool lent = false; // a picture in it is still held by someone
+    bool retired = false; // of a session that is gone: let go when it comes back
+};
+
+struct Device::SharedPool {
+    std::mutex mutex;
+    Device* device = nullptr; // none once the device is gone
+    std::vector<std::unique_ptr<SharedEntry>> entries;
+};
+
+// How many pairs a device lends at once: the pictures a pipeline has made
+// ahead and the one being shown. Beyond that a picture is read back.
+constexpr std::size_t shared_entries_limit = 12;
+
 Device::~Device()
 {
+    if (m_device && m_shared) {
+        // Whoever still holds a lent picture keeps its memory, which the
+        // taker's device has its own hold on; the pictures here go.
+        std::lock_guard const lock(m_shared->mutex);
+        m_vk.device_wait_idle(m_device);
+        for (std::unique_ptr<SharedEntry> const& entry : m_shared->entries)
+            destroy_entry(*entry);
+        m_shared->entries.clear();
+        m_shared->device = nullptr;
+    }
     if (m_device) {
         m_vk.device_wait_idle(m_device);
         release_session();
@@ -34,7 +68,11 @@ bool Device::open(Codec const& codec, std::string& error)
     if (!load(error))
         return false;
     std::optional<Candidate> const chosen = choose(error);
-    return chosen && create_device(*chosen, error);
+    if (!chosen || !create_device(*chosen, error))
+        return false;
+    m_shared = std::make_shared<SharedPool>();
+    m_shared->device = this;
+    return true;
 }
 
 bool Device::load(std::string& error)
@@ -230,8 +268,32 @@ bool Device::create_device(Candidate const& chosen, std::string& error)
     }
     VkPhysicalDeviceSynchronization2Features synchronization { st_physical_device_synchronization_2_features, m_codec.features ? codec_features.data() : nullptr, 1 };
     VkPhysicalDeviceFeatures2 const features { st_physical_device_features_2, &synchronization, {} };
+    // Pictures can be left on the GPU where the device hands memory over
+    // by descriptor and says which GPU it is.
+    std::vector<char const*> extensions = m_extensions;
+    {
+        std::uint32_t count = 0;
+        m_vk.enumerate_device_extension_properties(m_physical, nullptr, &count, nullptr);
+        std::vector<VkExtensionProperties> present(count);
+        bool const listed = m_vk.enumerate_device_extension_properties(m_physical, nullptr, &count, present.data()) == vk_success;
+        bool const hands_over = listed
+            && std::any_of(present.begin(), present.begin() + std::min<std::size_t>(count, present.size()),
+                [](VkExtensionProperties const& extension) { return std::strcmp(extension.extensionName, "VK_KHR_external_memory_fd") == 0; });
+        if (hands_over && instance_function("vkGetPhysicalDeviceProperties2", m_vk.get_physical_device_properties2)) {
+            VkPhysicalDeviceIDProperties identity {};
+            identity.sType = st_physical_device_id_properties;
+            VkPhysicalDeviceProperties2 properties {};
+            properties.sType = st_physical_device_properties_2;
+            properties.pNext = &identity;
+            m_vk.get_physical_device_properties2(m_physical, &properties);
+            std::memcpy(m_identity.device.data(), identity.deviceUUID, 16);
+            std::memcpy(m_identity.driver.data(), identity.driverUUID, 16);
+            extensions.push_back("VK_KHR_external_memory_fd");
+            m_can_share = true;
+        }
+    }
     VkDeviceCreateInfo const info { st_device_create_info, &features, 0, m_copy_family == m_decode_family ? 1u : 2u, queues.data(), 0, nullptr,
-        static_cast<std::uint32_t>(m_extensions.size()), m_extensions.data(), nullptr };
+        static_cast<std::uint32_t>(extensions.size()), extensions.data(), nullptr };
     if (m_vk.create_device(m_physical, &info, nullptr, &m_device) != vk_success) {
         m_device = nullptr;
         error = chosen.name + " would not open for decoding";
@@ -272,6 +334,7 @@ bool Device::create_device(Candidate const& chosen, std::string& error)
         error = chosen.name + " is missing a video entry point";
         return false;
     }
+    m_can_share = m_can_share && device_function("vkGetMemoryFdKHR", m_vk.get_memory_fd) && device_function("vkCmdCopyImage", m_vk.cmd_copy_image);
     m_vk.get_device_queue(m_device, m_decode_family, 0, &m_decode_queue);
     m_vk.get_device_queue(m_device, m_copy_family, 0, &m_copy_queue);
     m_vk.get_physical_device_memory_properties(m_physical, &m_memory);
@@ -363,6 +426,18 @@ void Device::release_buffer(HostBuffer& buffer)
 
 void Device::release_session()
 {
+    if (m_shared) {
+        // The planes pictures were left in are the old session's size:
+        // those not lent go now, the others as they come back.
+        std::lock_guard const lock(m_shared->mutex);
+        for (std::unique_ptr<SharedEntry> const& entry : m_shared->entries) {
+            if (entry->lent)
+                entry->retired = true;
+            else
+                destroy_entry(*entry);
+        }
+        std::erase_if(m_shared->entries, [](std::unique_ptr<SharedEntry> const& entry) { return !entry->lent; });
+    }
     for (Picture& picture : m_pictures) {
         if (picture.view)
             m_vk.destroy_image_view(m_device, picture.view, nullptr);
@@ -526,6 +601,7 @@ bool Device::decode(VkVideoDecodeInfoKHR const& info, int target, std::span<VkVi
 {
     if (m_lost || target < 0 || static_cast<std::size_t>(target) >= m_pictures.size())
         return false;
+    std::lock_guard const lock(m_shared->mutex);
     VkCommandBufferBeginInfo const begin { st_command_buffer_begin_info, nullptr, command_buffer_one_time_submit, nullptr };
     if (m_vk.begin_command_buffer(m_decode_commands, &begin) != vk_success)
         return false;
@@ -560,6 +636,15 @@ std::optional<Nv12Picture> Device::read(int index)
     Picture const& picture = m_pictures[static_cast<std::size_t>(index)];
     if (m_lost || picture.width <= 0 || picture.height <= 0)
         return std::nullopt;
+    std::lock_guard const lock(m_shared->mutex);
+    // Left on the GPU where a compositor on this one takes pictures so;
+    // read back when that cannot be done this time.
+    if (m_share && m_can_share && gpu::shared_picture_taker() == m_identity) {
+        if (std::optional<Nv12Picture> shared = share(picture))
+            return shared;
+        if (m_lost)
+            return std::nullopt;
+    }
     // The whole image, a plane at a time — a queue that only copies may
     // copy only whole blocks of it — cropped to the frame below.
     std::uint64_t const luma_size = std::uint64_t { m_extent.width } * m_extent.height;
@@ -608,6 +693,227 @@ std::optional<Nv12Picture> Device::read(int index)
     for (std::size_t y = 0; y < static_cast<std::size_t>(out.chroma_height()); ++y)
         std::memcpy(out.chroma.data() + y * chroma_row, m_readback.mapped + chroma_offset + (y + crop_y / 2) * chroma_pitch + (crop_x / 2) * 2, chroma_row);
     return out;
+}
+
+// --- Pictures left on the GPU -------------------------------------------
+//
+// A decoded picture is a reference for the frames after it, in a layout
+// only the decoder reads, so it cannot itself be handed to a compositor.
+// Its two planes are copied — on the GPU, which is a fraction of the time
+// of bringing them to the processor and sending them back — into a pair of
+// ordinary pictures, one byte a pixel and two, whose memory another device
+// of the same GPU can take over by descriptor. A pair is lent for as long
+// as its picture is held, then written again.
+
+// A picture a shader can read, whose memory is exported; what the taker
+// must say to make the same picture over it goes into `plane`.
+bool Device::make_plane(std::int32_t format, std::uint32_t width, std::uint32_t height, VkImage& image, VkDeviceMemory& memory,
+    gpu::SharedPlanes::Plane& plane)
+{
+    VkExternalMemoryImageCreateInfo const external { st_external_memory_image_create_info, nullptr, external_memory_opaque_fd };
+    VkImageCreateInfo const info { st_image_create_info, &external, 0, image_type_2d, format, { width, height, 1 }, 1, 1, sample_count_1,
+        tiling_optimal, image_usage_sampled | image_usage_transfer_src | image_usage_transfer_dst, sharing_exclusive, 0, nullptr, layout_undefined };
+    if (m_vk.create_image(m_device, &info, nullptr, &image) != vk_success) {
+        image = 0;
+        return false;
+    }
+    VkMemoryRequirements requirements {};
+    m_vk.get_image_memory_requirements(m_device, image, &requirements);
+    std::optional<std::uint32_t> const type = memory_type(requirements.memoryTypeBits, 0, memory_device_local);
+    if (!type)
+        return false;
+    // Memory of the picture's own, as drivers ask of memory they export.
+    VkMemoryDedicatedAllocateInfo const dedicated { st_memory_dedicated_allocate_info, nullptr, image, 0 };
+    VkExportMemoryAllocateInfo const exported { st_export_memory_allocate_info, &dedicated, external_memory_opaque_fd };
+    VkMemoryAllocateInfo const allocation { st_memory_allocate_info, &exported, requirements.size, *type };
+    if (m_vk.allocate_memory(m_device, &allocation, nullptr, &memory) != vk_success) {
+        memory = 0;
+        return false;
+    }
+    if (m_vk.bind_image_memory(m_device, image, memory, 0) != vk_success)
+        return false;
+    VkMemoryGetFdInfoKHR const get { st_memory_get_fd_info, nullptr, memory, external_memory_opaque_fd };
+    int descriptor = -1;
+    if (m_vk.get_memory_fd(m_device, &get, &descriptor) != vk_success || descriptor < 0)
+        return false;
+    plane.descriptor = descriptor;
+    plane.allocation_size = requirements.size;
+    plane.memory_type = *type;
+    plane.width = static_cast<int>(width);
+    plane.height = static_cast<int>(height);
+    return true;
+}
+
+void Device::destroy_entry(SharedEntry& entry)
+{
+    for (VkImage const image : { entry.luma, entry.chroma }) {
+        if (image)
+            m_vk.destroy_image(m_device, image, nullptr);
+    }
+    for (VkDeviceMemory const memory : { entry.luma_memory, entry.chroma_memory }) {
+        if (memory)
+            m_vk.free_memory(m_device, memory, nullptr);
+    }
+    entry.luma = entry.chroma = 0;
+    entry.luma_memory = entry.chroma_memory = 0;
+    entry.planes.reset(); // closes the descriptors; a taker's own hold on the memory stays
+}
+
+// A pair nobody holds, of the session's size; a new one while there is
+// room. None when all are lent or the device will not make one.
+Device::SharedEntry* Device::free_entry()
+{
+    for (std::unique_ptr<SharedEntry> const& entry : m_shared->entries) {
+        if (!entry->lent && !entry->retired && entry->extent.width == m_extent.width && entry->extent.height == m_extent.height)
+            return entry.get();
+    }
+    if (m_shared->entries.size() >= shared_entries_limit)
+        return nullptr;
+    auto entry = std::make_unique<SharedEntry>();
+    entry->extent = m_extent;
+    entry->planes = std::make_shared<gpu::SharedPlanes>();
+    entry->planes->device = m_identity;
+    if (!make_plane(format_r8, m_extent.width, m_extent.height, entry->luma, entry->luma_memory, entry->planes->luma)
+        || !make_plane(format_r8g8, m_extent.width / 2, m_extent.height / 2, entry->chroma, entry->chroma_memory, entry->planes->chroma)) {
+        destroy_entry(*entry);
+        m_can_share = false; // not asked of this device again
+        return nullptr;
+    }
+    m_shared->entries.push_back(std::move(entry));
+    return m_shared->entries.back().get();
+}
+
+std::optional<Nv12Picture> Device::share(Picture const& picture)
+{
+    if (picture.crop_x < 0 || picture.crop_y < 0 || static_cast<std::uint32_t>(picture.crop_x + picture.width) > m_extent.width
+        || static_cast<std::uint32_t>(picture.crop_y + picture.height) > m_extent.height)
+        return std::nullopt;
+    SharedEntry* const entry = free_entry();
+    if (!entry)
+        return std::nullopt;
+
+    VkCommandBufferBeginInfo const begin { st_command_buffer_begin_info, nullptr, command_buffer_one_time_submit, nullptr };
+    if (m_vk.begin_command_buffer(m_copy_commands, &begin) != vk_success)
+        return std::nullopt;
+    // The decoded picture to be copied from; the pair taken back from
+    // whoever read it last, what it held given up.
+    VkMemoryBarrier2 const decoded { st_memory_barrier_2, nullptr, stage_all_commands, access_memory_write, stage_copy, access_transfer_read };
+    std::array<VkImageMemoryBarrier2, 3> before {
+        image_barrier(picture.image, stage_all_commands, 0, stage_copy, access_transfer_read, layout_decode_dpb, layout_transfer_src),
+        image_barrier(entry->luma, stage_all_commands, 0, stage_copy, access_transfer_write, layout_undefined, layout_transfer_dst),
+        image_barrier(entry->chroma, stage_all_commands, 0, stage_copy, access_transfer_write, layout_undefined, layout_transfer_dst),
+    };
+    VkDependencyInfo const first { st_dependency_info, nullptr, 0, 1, &decoded, 0, nullptr, 3, before.data() };
+    m_vk.cmd_pipeline_barrier2(m_copy_commands, &first);
+    VkImageCopy const luma { { aspect_plane_0, 0, 0, 1 }, { 0, 0, 0 }, { aspect_color, 0, 0, 1 }, { 0, 0, 0 }, { m_extent.width, m_extent.height, 1 } };
+    VkImageCopy const chroma { { aspect_plane_1, 0, 0, 1 }, { 0, 0, 0 }, { aspect_color, 0, 0, 1 }, { 0, 0, 0 },
+        { m_extent.width / 2, m_extent.height / 2, 1 } };
+    m_vk.cmd_copy_image(m_copy_commands, picture.image, layout_transfer_src, entry->luma, layout_transfer_dst, 1, &luma);
+    m_vk.cmd_copy_image(m_copy_commands, picture.image, layout_transfer_src, entry->chroma, layout_transfer_dst, 1, &chroma);
+    // The picture back to a reference; the pair, to be read by a shader,
+    // given over to whoever takes it outside this device.
+    std::array<VkImageMemoryBarrier2, 3> after {
+        image_barrier(picture.image, stage_copy, 0, stage_all_commands, 0, layout_transfer_src, layout_decode_dpb),
+        image_barrier(entry->luma, stage_copy, access_transfer_write, stage_all_commands, 0, layout_transfer_dst, layout_shader_read_only),
+        image_barrier(entry->chroma, stage_copy, access_transfer_write, stage_all_commands, 0, layout_transfer_dst, layout_shader_read_only),
+    };
+    for (std::size_t i = 1; i < 3; ++i) {
+        after[i].srcQueueFamilyIndex = m_copy_family;
+        after[i].dstQueueFamilyIndex = queue_family_external;
+    }
+    VkDependencyInfo const last { st_dependency_info, nullptr, 0, 0, nullptr, 0, nullptr, 3, after.data() };
+    m_vk.cmd_pipeline_barrier2(m_copy_commands, &last);
+    if (m_vk.end_command_buffer(m_copy_commands) != vk_success || !submit_and_wait(m_copy_queue, m_copy_commands))
+        return std::nullopt;
+
+    entry->lent = true;
+    Nv12Picture out;
+    out.width = picture.width;
+    out.height = picture.height;
+    out.on_gpu = entry->planes;
+    out.crop_x = picture.crop_x;
+    out.crop_y = picture.crop_y;
+    // The pair comes back when the last holder lets the picture go — while
+    // the device lives; after it there is nothing to come back to.
+    out.lease = std::shared_ptr<void>(entry, [pool = std::weak_ptr<SharedPool>(m_shared)](void* lent) {
+        std::shared_ptr<SharedPool> const held = pool.lock();
+        if (!held)
+            return;
+        std::lock_guard const lock(held->mutex);
+        if (!held->device)
+            return;
+        SharedEntry* const back = static_cast<SharedEntry*>(lent);
+        back->lent = false;
+        if (back->retired) {
+            held->device->destroy_entry(*back);
+            std::erase_if(held->entries, [back](std::unique_ptr<SharedEntry> const& one) { return one.get() == back; });
+        }
+    });
+    out.fetch = [pool = std::weak_ptr<SharedPool>(m_shared), entry](gpu::YuvPicture const& wanted, std::vector<std::uint8_t>& luma_bytes,
+                    std::vector<std::uint8_t>& chroma_bytes) {
+        std::shared_ptr<SharedPool> const held = pool.lock();
+        if (!held)
+            return false;
+        std::lock_guard const lock(held->mutex);
+        return held->device != nullptr && held->device->fetch(*entry, wanted, luma_bytes, chroma_bytes);
+    };
+    return out;
+}
+
+// A lent picture's planes brought to the processor after all: for a canvas
+// that draws the video, say. With the pool's mutex held.
+bool Device::fetch(SharedEntry const& entry, gpu::YuvPicture const& picture, std::vector<std::uint8_t>& luma, std::vector<std::uint8_t>& chroma)
+{
+    if (m_lost || !entry.luma || !entry.chroma || picture.width <= 0 || picture.height <= 0 || picture.crop_x < 0 || picture.crop_y < 0
+        || static_cast<std::uint32_t>(picture.crop_x + picture.width) > entry.extent.width
+        || static_cast<std::uint32_t>(picture.crop_y + picture.height) > entry.extent.height)
+        return false;
+    std::uint64_t const luma_size = std::uint64_t { entry.extent.width } * entry.extent.height;
+    std::uint64_t const chroma_offset = align_up(luma_size, 4);
+    std::uint64_t const chroma_size = std::uint64_t { entry.extent.width / 2 } * 2 * (entry.extent.height / 2);
+    if (!ensure_buffer(m_readback, chroma_offset + chroma_size, buffer_usage_transfer_dst, nullptr, memory_host_cached))
+        return false;
+    VkCommandBufferBeginInfo const begin { st_command_buffer_begin_info, nullptr, command_buffer_one_time_submit, nullptr };
+    if (m_vk.begin_command_buffer(m_copy_commands, &begin) != vk_success)
+        return false;
+    std::array<VkImageMemoryBarrier2, 2> const before {
+        image_barrier(entry.luma, stage_all_commands, 0, stage_copy, access_transfer_read, layout_shader_read_only, layout_transfer_src),
+        image_barrier(entry.chroma, stage_all_commands, 0, stage_copy, access_transfer_read, layout_shader_read_only, layout_transfer_src),
+    };
+    VkDependencyInfo const first { st_dependency_info, nullptr, 0, 0, nullptr, 0, nullptr, 2, before.data() };
+    m_vk.cmd_pipeline_barrier2(m_copy_commands, &first);
+    VkBufferImageCopy const luma_region { 0, 0, 0, { aspect_color, 0, 0, 1 }, { 0, 0, 0 }, { entry.extent.width, entry.extent.height, 1 } };
+    VkBufferImageCopy const chroma_region { chroma_offset, 0, 0, { aspect_color, 0, 0, 1 }, { 0, 0, 0 },
+        { entry.extent.width / 2, entry.extent.height / 2, 1 } };
+    m_vk.cmd_copy_image_to_buffer(m_copy_commands, entry.luma, layout_transfer_src, m_readback.buffer, 1, &luma_region);
+    m_vk.cmd_copy_image_to_buffer(m_copy_commands, entry.chroma, layout_transfer_src, m_readback.buffer, 1, &chroma_region);
+    VkMemoryBarrier2 const copied { st_memory_barrier_2, nullptr, stage_copy, access_transfer_write, stage_host, access_host_read };
+    std::array<VkImageMemoryBarrier2, 2> const after {
+        image_barrier(entry.luma, stage_copy, 0, stage_all_commands, 0, layout_transfer_src, layout_shader_read_only),
+        image_barrier(entry.chroma, stage_copy, 0, stage_all_commands, 0, layout_transfer_src, layout_shader_read_only),
+    };
+    VkDependencyInfo const last { st_dependency_info, nullptr, 0, 1, &copied, 0, nullptr, 2, after.data() };
+    m_vk.cmd_pipeline_barrier2(m_copy_commands, &last);
+    if (m_vk.end_command_buffer(m_copy_commands) != vk_success || !submit_and_wait(m_copy_queue, m_copy_commands))
+        return false;
+
+    auto const width = static_cast<std::size_t>(picture.width);
+    auto const height = static_cast<std::size_t>(picture.height);
+    auto const pitch = static_cast<std::size_t>(entry.extent.width);
+    auto const crop_x = static_cast<std::size_t>(picture.crop_x);
+    auto const crop_y = static_cast<std::size_t>(picture.crop_y);
+    luma.resize(width * height);
+    for (std::size_t y = 0; y < height; ++y)
+        std::memcpy(luma.data() + y * width, m_readback.mapped + (y + crop_y) * pitch + crop_x, width);
+    std::size_t const chroma_row = static_cast<std::size_t>(picture.chroma_width) * 2;
+    std::size_t const chroma_pitch = static_cast<std::size_t>(entry.extent.width / 2) * 2;
+    auto const chroma_height = static_cast<std::size_t>(picture.chroma_height);
+    if ((crop_x / 2) * 2 + chroma_row > chroma_pitch || crop_y / 2 + chroma_height > entry.extent.height / 2)
+        return false;
+    chroma.resize(chroma_row * chroma_height);
+    for (std::size_t y = 0; y < chroma_height; ++y)
+        std::memcpy(chroma.data() + y * chroma_row, m_readback.mapped + chroma_offset + (y + crop_y / 2) * chroma_pitch + (crop_x / 2) * 2, chroma_row);
+    return true;
 }
 
 }

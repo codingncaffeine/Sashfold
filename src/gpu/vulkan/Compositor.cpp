@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <unistd.h>
 
 namespace sashfold::gpu::vulkan {
 
@@ -202,8 +203,19 @@ VkPipeline Compositor::make_pipeline(VkShaderModule vertex, VkShaderModule fragm
     return pipeline;
 }
 
+bool Compositor::take_shared_pictures()
+{
+    if (!m_device->identity())
+        return false;
+    set_shared_picture_taker(m_device->identity());
+    m_takes_shared = true;
+    return true;
+}
+
 Compositor::~Compositor()
 {
+    if (m_takes_shared && shared_picture_taker() == m_device->identity())
+        set_shared_picture_taker(std::nullopt);
     VkDevice const device = m_device->device();
     m_vk.device_wait_idle(device);
     for (auto& [bitmap, texture] : m_textures)
@@ -355,6 +367,56 @@ bool Compositor::make_yuv_texture(Texture& texture, YuvPicture const& picture)
     return make_set(texture, m_smooth_sampler, texture.pool, texture.set);
 }
 
+// A picture another device of this GPU made and exported, made again here
+// over the same memory: the same format, size and uses, as sharing memory
+// this way requires.
+bool Compositor::take_over(SharedPlanes::Plane const& plane, VkFormat format, VkImage& image, VkDeviceMemory& memory, VkImageView& view)
+{
+    VkDevice const device = m_device->device();
+    if (plane.descriptor < 0 || plane.width <= 0 || plane.height <= 0)
+        return fail("a shared picture has no memory");
+    VkExternalMemoryImageCreateInfo const external { st::external_memory_image_create_info, nullptr, external_memory_opaque_fd };
+    VkImageCreateInfo const info { st::image_create_info, &external, 0, image_type_2d, format,
+        { static_cast<std::uint32_t>(plane.width), static_cast<std::uint32_t>(plane.height), 1 }, 1, 1, sample_count_1, tiling_optimal,
+        image_usage_sampled | image_usage_transfer_src | image_usage_transfer_dst, sharing_exclusive, 0, nullptr, layout_undefined };
+    if (VkResult const r = m_vk.create_image(device, &info, nullptr, &image); r != success)
+        return fail("no picture over shared memory", r);
+    // The allocation takes the descriptor for its own when it succeeds:
+    // a copy of the one the planes keep.
+    int const descriptor = ::dup(plane.descriptor);
+    if (descriptor < 0)
+        return fail("a shared picture's descriptor could not be copied");
+    VkMemoryDedicatedAllocateInfo const dedicated { st::memory_dedicated_allocate_info, nullptr, image, 0 };
+    VkImportMemoryFdInfoKHR const imported { st::import_memory_fd_info, &dedicated, external_memory_opaque_fd, descriptor };
+    VkMemoryAllocateInfo const allocation { st::memory_allocate_info, &imported, plane.allocation_size, plane.memory_type };
+    if (VkResult const r = m_vk.allocate_memory(device, &allocation, nullptr, &memory); r != success) {
+        ::close(descriptor);
+        return fail("shared memory was not taken over", r);
+    }
+    if (VkResult const r = m_vk.bind_image_memory(device, image, memory, 0); r != success)
+        return fail("shared memory would not bind", r);
+    VkImageViewCreateInfo const viewed { st::image_view_create_info, nullptr, 0, image, view_type_2d, format, { 0, 0, 0, 0 }, whole_color };
+    if (VkResult const r = m_vk.create_image_view(device, &viewed, nullptr, &view); r != success)
+        return fail("no view of a shared picture", r);
+    return true;
+}
+
+bool Compositor::make_shared_texture(Texture& texture, SharedPlanes const& planes)
+{
+    texture.yuv = true;
+    texture.shared = true;
+    if (!take_over(planes.luma, format_r8_unorm, texture.image, texture.memory, texture.view)
+        || !take_over(planes.chroma, format_r8g8_unorm, texture.chroma_image, texture.chroma_memory, texture.chroma_view))
+        return false;
+    texture.width = planes.luma.width;
+    texture.height = planes.luma.height;
+    texture.chroma_width = planes.chroma.width;
+    texture.chroma_height = planes.chroma.height;
+    texture.empty = false;
+    ++m_counts.textures;
+    return make_set(texture, m_smooth_sampler, texture.pool, texture.set);
+}
+
 // A texture of the same shape whose picture is gone, taken over in place of
 // making one: a video shows a new picture of one size many times a second,
 // and each would otherwise be a new picture of the device's and its memory.
@@ -362,7 +424,7 @@ bool Compositor::take_spare(Texture& into, bool yuv, int width, int height, int 
 {
     for (auto it = m_textures.begin(); it != m_textures.end(); ++it) {
         Texture& spare = it->second;
-        if (&spare == &into || !spare.image || spare.used == m_counts.frames || !spare.owner.expired())
+        if (&spare == &into || !spare.image || spare.shared || spare.used == m_counts.frames || !spare.owner.expired())
             continue;
         if (spare.yuv != yuv || spare.width != width || spare.height != height || spare.chroma_width != chroma_width
             || spare.chroma_height != chroma_height)
@@ -437,7 +499,8 @@ void Compositor::release_texture(Texture& texture)
     }
     if (texture.width > 0 && m_counts.textures > 0) {
         --m_counts.textures;
-        m_counts.texture_bytes -= bytes_of(texture.width, texture.height, texture.chroma_width, texture.chroma_height, texture.yuv);
+        if (!texture.shared)
+            m_counts.texture_bytes -= bytes_of(texture.width, texture.height, texture.chroma_width, texture.chroma_height, texture.yuv);
     }
     texture = Texture {};
 }
@@ -446,6 +509,24 @@ void Compositor::release_texture(Texture& texture)
 // picture; `send_all` when none of what it holds can be kept.
 Compositor::Texture* Compositor::texture_for(Layer const& layer, bool& send_all)
 {
+    // A frame left on this GPU by its decoder is known by the planes it is
+    // in, which the decoder lends again and again: taken over once.
+    if (!m_refuses_shared && layer.yuv && layer.yuv->on_gpu && m_device->identity() && layer.yuv->on_gpu->device == *m_device->identity()) {
+        std::shared_ptr<void const> const planes = layer.yuv->on_gpu;
+        Texture& texture = m_textures[planes.get()];
+        bool const same = texture.image && texture.shared && !texture.owner.owner_before(planes) && !planes.owner_before(texture.owner);
+        if (!same) {
+            release_texture(texture);
+            if (!make_shared_texture(texture, *layer.yuv->on_gpu)) {
+                release_texture(texture);
+                m_textures.erase(planes.get());
+                return nullptr;
+            }
+            texture.owner = planes;
+        }
+        send_all = false;
+        return &texture;
+    }
     std::shared_ptr<void const> const owner = layer.yuv ? std::shared_ptr<void const>(layer.yuv) : std::shared_ptr<void const>(layer.picture);
     bool const yuv = layer.yuv != nullptr;
     int const width = yuv ? layer.yuv->width : layer.picture->width();
@@ -753,6 +834,7 @@ bool Compositor::render(FramePlan const& plan, Target& target)
     };
     std::vector<Drawn> drawn;
     std::vector<Sent> sent;
+    std::vector<Texture*> shared; // another device's, taken for the frame
     std::uint64_t staged = 0;
     auto const stage = [&](VkImage image, bool first, std::uint8_t const* bytes, std::size_t pitch, std::size_t pixel_bytes, Rect const& part) {
         sent.push_back(Sent { image, first, bytes, pitch, pixel_bytes, part, staged });
@@ -770,13 +852,33 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         Texture* texture = nullptr;
         if (layer.yuv) {
             YuvPicture const& picture = *layer.yuv;
-            if (picture.width <= 0 || picture.height <= 0 || picture.chroma_width <= 0 || picture.chroma_height <= 0
-                || picture.luma.size() < static_cast<std::size_t>(picture.width) * static_cast<std::size_t>(picture.height)
-                || picture.chroma.size() < static_cast<std::size_t>(picture.chroma_width) * static_cast<std::size_t>(picture.chroma_height) * 2u)
+            if (picture.width <= 0 || picture.height <= 0 || picture.chroma_width <= 0 || picture.chroma_height <= 0)
                 continue; // not a picture
+            bool send_all = false;
+            if (!m_refuses_shared && picture.on_gpu && m_device->identity() && picture.on_gpu->device == *m_device->identity()) {
+                texture = texture_for(layer, send_all);
+                if (!texture) {
+                    // The planes could not be taken over: frames come by
+                    // way of the processor from here on, this one too.
+                    m_refuses_shared = true;
+                    if (m_takes_shared && shared_picture_taker() == m_device->identity())
+                        set_shared_picture_taker(std::nullopt);
+                    m_error.clear();
+                }
+            }
+            if (texture) {
+                if (texture->used != m_counts.frames) {
+                    shared.push_back(texture);
+                    ++m_counts.shared_frames;
+                }
+                texture->used = m_counts.frames;
+                drawn.push_back(Drawn { &layer, texture, scissor });
+                continue;
+            }
+            if (!picture.have_planes())
+                continue; // nothing to show of it
             if (static_cast<std::uint32_t>(std::max(picture.width, picture.height)) > m_device->largest_picture())
                 return fail("a picture is larger than the GPU takes");
-            bool send_all = false;
             texture = texture_for(layer, send_all);
             if (!texture)
                 return false;
@@ -836,6 +938,13 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         m_counts.uploaded_bytes += static_cast<std::uint64_t>(row_bytes) * static_cast<std::uint64_t>(one.part.height);
     }
 
+    // Pictures a decoder left on the GPU are its device's: taken from it
+    // for the frame, as they are, and given back after.
+    for (Texture* const one : shared) {
+        for (VkImage const image : { one->image, one->chroma_image })
+            barrier(m_vk, m_commands, image, layout_shader_read_only, layout_shader_read_only, queue_family_external, m_device->queue_family());
+    }
+
     // The whole target is drawn again: what it held is not kept.
     target.layout = layout_undefined;
     move_target(target, layout_color_attachment, false);
@@ -879,9 +988,28 @@ bool Compositor::render(FramePlan const& plan, Target& target)
             // The color differences are sited with the left one of the two
             // luma pixels they cover, and midway between the two rows: half
             // a luma pixel to the right of where their own picture has them.
+            // The picture may be a part of what the planes hold (a decoder's
+            // planes are as large as it codes, the picture cropped from
+            // them): read from that part, and never past it.
             YuvConstants whole {};
             whole.quad = constants;
-            whole.quad.color[0] = 0.5f / static_cast<float>(one.texture->width);
+            float const across = static_cast<float>(one.texture->width);
+            float const down = static_cast<float>(one.texture->height);
+            float const left = one.texture->shared ? static_cast<float>(layer.yuv->crop_x) : 0.0f;
+            float const top = one.texture->shared ? static_cast<float>(layer.yuv->crop_y) : 0.0f;
+            float const right = left + static_cast<float>(layer.yuv->width);
+            float const bottom = top + static_cast<float>(layer.yuv->height);
+            whole.quad.source[0] = left / across;
+            whole.quad.source[1] = top / down;
+            whole.quad.source[2] = right / across;
+            whole.quad.source[3] = bottom / down;
+            whole.within[0] = (left + 0.5f) / across;
+            whole.within[1] = (top + 0.5f) / down;
+            whole.within[2] = (right - 0.5f) / across;
+            whole.within[3] = (bottom - 0.5f) / down;
+            whole.quad.color[0] = 0.5f / across;
+            whole.quad.color[1] = 0.5f / across;
+            whole.quad.color[2] = 0.5f / down;
             std::memcpy(whole.to_rgb, layer.yuv->to_rgb, sizeof whole.to_rgb);
             m_vk.cmd_bind_descriptor_sets(m_commands, bind_point_graphics, m_yuv_layout, 0, 1, &one.texture->set, 0, nullptr);
             m_vk.cmd_push_constants(m_commands, m_yuv_layout, shader_stage_vertex | shader_stage_fragment, 0, sizeof whole, &whole);
@@ -902,6 +1030,10 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         m_vk.cmd_draw(m_commands, 4, 1, 0, 0);
     }
     m_vk.cmd_end_render_pass(m_commands);
+    for (Texture* const one : shared) {
+        for (VkImage const image : { one->image, one->chroma_image })
+            barrier(m_vk, m_commands, image, layout_shader_read_only, layout_shader_read_only, m_device->queue_family(), queue_family_external);
+    }
     // An exported target goes to who shows it; another stays to be read.
     if (target.exported)
         move_target(target, layout_general, true);

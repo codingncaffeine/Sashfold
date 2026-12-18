@@ -3,13 +3,70 @@
 #include <algorithm>
 #include <cmath>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace sashfold::gpu {
+
+SharedPlanes::~SharedPlanes()
+{
+#if !defined(_WIN32)
+    for (Plane const* plane : { &luma, &chroma }) {
+        if (plane->descriptor >= 0)
+            ::close(plane->descriptor);
+    }
+#endif
+}
+
+namespace {
+
+std::mutex g_taker_mutex;
+std::optional<DeviceIdentity> g_taker;
+
+}
+
+void set_shared_picture_taker(std::optional<DeviceIdentity> const& taker)
+{
+    std::lock_guard const lock(g_taker_mutex);
+    g_taker = taker;
+}
+
+std::optional<DeviceIdentity> shared_picture_taker()
+{
+    std::lock_guard const lock(g_taker_mutex);
+    return g_taker;
+}
+
+bool YuvPicture::have_planes() const
+{
+    std::call_once(m_fetch_once, [this] {
+        if (!luma.empty() || !fetch)
+            return;
+        // The planes are this picture's own, filled in late: nobody reads
+        // them before this returns.
+        YuvPicture& self = const_cast<YuvPicture&>(*this);
+        std::vector<std::uint8_t> fetched_luma;
+        std::vector<std::uint8_t> fetched_chroma;
+        if (fetch(*this, fetched_luma, fetched_chroma)) {
+            self.luma = std::move(fetched_luma);
+            self.chroma = std::move(fetched_chroma);
+        }
+    });
+    return width > 0 && height > 0 && chroma_width > 0 && chroma_height > 0
+        && luma.size() >= static_cast<std::size_t>(width) * static_cast<std::size_t>(height)
+        && chroma.size() >= static_cast<std::size_t>(chroma_width) * static_cast<std::size_t>(chroma_height) * 2u;
+}
 
 Bitmap const& YuvPicture::rgba() const
 {
     std::call_once(m_once, [this] {
         std::vector<std::uint8_t> pixels(static_cast<std::size_t>(std::max(width, 0)) * static_cast<std::size_t>(std::max(height, 0)) * 4u);
-        if (convert) {
+        if (!have_planes()) {
+            // Nothing to convert: black, as a video before its first picture.
+            for (std::size_t i = 3; i < pixels.size(); i += 4)
+                pixels[i] = 255;
+        } else if (convert) {
             convert(*this, pixels);
         } else {
             // No converter of the maker's: the matrix, each pixel with the

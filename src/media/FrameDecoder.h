@@ -37,6 +37,10 @@ public:
     // would be replaced before being shown: decoded for what follows, not
     // read back.
     virtual Result decode(std::span<std::uint8_t const> block, bool wanted) = 0;
+    // Whoever shows the pictures can take them where they were decoded:
+    // from here on a picture shown may come left on the GPU
+    // (Nv12Picture::on_gpu).
+    virtual void share_pictures(bool) { }
     // Forgets the stream: the next block begins at a key frame.
     virtual void reset() = 0;
 };

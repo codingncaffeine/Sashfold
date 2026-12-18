@@ -190,6 +190,18 @@ bool Device::choose(DeviceWish const& wish, std::string& error)
     m_hands_over = best->hands_over;
     m_largest_picture = best->largest_picture;
     m_vk.get_physical_device_memory_properties(m_physical, &m_memory);
+    // A device that hands memory over by descriptor can take another
+    // device's the same way, when both are the same GPU: which one this is.
+    if (m_exports) {
+        VkPhysicalDeviceIDProperties id {};
+        id.sType = st::physical_device_id_properties;
+        VkPhysicalDeviceProperties2 with_id { st::physical_device_properties_2, &id, {} };
+        m_vk.get_physical_device_properties2(m_physical, &with_id);
+        DeviceIdentity identity;
+        std::memcpy(identity.device.data(), id.deviceUUID, 16);
+        std::memcpy(identity.driver.data(), id.driverUUID, 16);
+        m_identity = identity;
+    }
     return true;
 }
 

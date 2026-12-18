@@ -14,9 +14,11 @@
 // back as NV12 for the painter, until the compositor (plan 7.5.4) takes the
 // surface as a texture where it is.
 
+#include "gpu/YuvPicture.h"
 #include "media/Vp9.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -50,6 +52,15 @@ struct Nv12Picture {
         std::vector<std::uint16_t> cr;
     };
     std::optional<Planar> planar;
+    // A picture left on the GPU that decoded it (a decoder asked to share
+    // its pictures, with a compositor on the same GPU to take them): the
+    // two planes there, `luma` and `chroma` empty, and what
+    // gpu::YuvPicture carries of it on.
+    std::shared_ptr<gpu::SharedPlanes const> on_gpu;
+    std::shared_ptr<void> lease; // held for as long as the planes may be read
+    int crop_x = 0;
+    int crop_y = 0;
+    std::function<bool(gpu::YuvPicture const&, std::vector<std::uint8_t>&, std::vector<std::uint8_t>&)> fetch;
 };
 
 // The ways to the hardware, for a caller that wants one in particular.
@@ -80,6 +91,10 @@ public:
     // The frame decoded last, and a reference slot's frame, read back.
     virtual std::optional<Nv12Picture> read_last() = 0;
     virtual std::optional<Nv12Picture> read_slot(int slot) = 0;
+    // Whoever takes the pictures can take them where they are: from here
+    // on a picture read may come left on the GPU (Nv12Picture::on_gpu)
+    // when a compositor on the same GPU is there to take it.
+    virtual void share_pictures(bool) { }
     // Forgets the references, as at a new stream.
     virtual void reset() = 0;
 };

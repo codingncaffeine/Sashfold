@@ -8,9 +8,17 @@
 #include <unistd.h>
 #endif
 
+#include "media/FrameDecoder.h"
+#include "media/WebM.h"
+#include "media/Yuv.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -406,6 +414,127 @@ void test_gpu()
     compositor->destroy_target(target);
 }
 
+// A video decoded by the GPU the compositor draws with never comes to the
+// processor: the decoder leaves each picture's planes on the GPU and the
+// compositor takes them over. Held to the same stream decoded by the same
+// hardware and read back, drawn by the same compositor: the two frames may
+// differ by a rounding, no more. Run where the machine has a GPU that both
+// decodes VP9 through Vulkan and draws; said and passed over elsewhere.
+void test_shared_video_frames()
+{
+    std::string error;
+    gpu::vulkan::DeviceWish wish;
+    wish.exports = true;
+    std::unique_ptr<gpu::vulkan::Device> device = gpu::vulkan::Device::open(wish, error);
+    if (!device || device->is_software() || !device->identity()) {
+        std::cout << "no GPU that takes shared pictures (" << (device ? "it cannot say which GPU it is" : error) << "): shared video frames are not run\n";
+        return;
+    }
+    std::unique_ptr<gpu::vulkan::Compositor> compositor = gpu::vulkan::Compositor::create(std::move(device), error);
+    CHECK(compositor != nullptr);
+    if (!compositor)
+        return;
+    std::unique_ptr<media::FrameDecoder> shares = media::open_frame_decoder("V_VP9", {}, error);
+    std::unique_ptr<media::FrameDecoder> reads = media::open_frame_decoder("V_VP9", {}, error);
+    if (!shares || !reads || shares->device().find("Vulkan Video") == std::string::npos) {
+        std::cout << "no VP9 decoder on Vulkan Video (" << (shares ? shares->device() : error) << "): shared video frames are not run\n";
+        return;
+    }
+    CHECK(compositor->take_shared_pictures());
+    shares->share_pictures(true);
+
+    auto const fixture = std::filesystem::path(__FILE__).parent_path() / "fixtures" / "media" / "vp9-144p.webm";
+    std::ifstream in(fixture, std::ios::binary);
+    std::vector<std::uint8_t> const stream { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    media::WebmParser parser;
+    CHECK(parser.append(stream));
+    std::vector<media::WebmFrame> const blocks = parser.take_frames();
+    CHECK(!blocks.empty());
+
+    int const width = 320;
+    int const height = 200;
+    gpu::vulkan::Compositor::Target* const target = compositor->make_target(width, height);
+    CHECK(target != nullptr);
+    if (!target)
+        return;
+    auto const drawn = [&](std::shared_ptr<gpu::YuvPicture const> const& frame, Bitmap& into) {
+        gpu::FramePlan plan;
+        plan.width = width;
+        plan.height = height;
+        plan.background = Color::rgb(9, 9, 9);
+        gpu::Layer layer;
+        layer.yuv = frame;
+        layer.dest = Rect { 8, 4, 300, 180 };
+        layer.clip = Rect { 0, 0, width, height };
+        plan.layers.push_back(std::move(layer));
+        return compositor->render(plan, *target) && compositor->read_back(*target, into);
+    };
+
+    std::size_t compared = 0;
+    std::size_t left_on_gpu = 0;
+    int apart = 0;
+    bool planes_same = true;
+    std::shared_ptr<gpu::YuvPicture const> kept;
+    Bitmap kept_frame(1, 1);
+    std::uint64_t const sent_before = compositor->counts().uploaded_bytes;
+    std::uint64_t sent_for_read_back = 0;
+    for (media::WebmFrame const& block : blocks) {
+        media::FrameDecoder::Result shared = shares->decode(block.data, true);
+        media::FrameDecoder::Result read = reads->decode(block.data, true);
+        CHECK(shared.ok && read.ok);
+        if (!shared.shown || !read.shown)
+            continue;
+        std::shared_ptr<gpu::YuvPicture const> const a = media::decoded_picture(std::move(*shared.shown), shared.colour);
+        std::shared_ptr<gpu::YuvPicture const> const b = media::decoded_picture(std::move(*read.shown), read.colour);
+        CHECK(a && b);
+        if (!a || !b)
+            continue;
+        left_on_gpu += a->on_gpu != nullptr;
+        CHECK(b->on_gpu == nullptr);
+        Bitmap from_shared(1, 1);
+        Bitmap from_read(1, 1);
+        std::uint64_t const before = compositor->counts().uploaded_bytes;
+        bool const first = drawn(a, from_shared);
+        std::uint64_t const between = compositor->counts().uploaded_bytes;
+        bool const second = drawn(b, from_read);
+        sent_for_read_back += compositor->counts().uploaded_bytes - between;
+        CHECK(first && second);
+        if (!first || !second) {
+            std::cerr << compositor->error() << "\n";
+            break;
+        }
+        // Nothing was sent for the frame left on the GPU.
+        CHECK_EQ(between - before, std::uint64_t { 0 });
+        apart = std::max(apart, greatest_difference(from_shared, from_read));
+        ++compared;
+        // Every fourth frame's planes are fetched to the processor after
+        // all: the bytes the other decoder read back.
+        if (compared % 4 == 0)
+            planes_same = planes_same && a->have_planes() && a->luma == b->luma && a->chroma == b->chroma;
+        if (compared == 3) {
+            kept = a;
+            kept_frame = from_shared;
+        }
+    }
+    std::cout << "shared video frames on " << compositor->device().name() << ": " << compared << " frames, " << left_on_gpu
+              << " left on the GPU, at most " << apart << " from the same frames read back; " << sent_for_read_back
+              << " bytes sent for those, " << (compositor->counts().uploaded_bytes - sent_before - sent_for_read_back) << " for the shared\n";
+    CHECK(compared >= 20);
+    CHECK_EQ(left_on_gpu, compared);
+    CHECK(apart <= 1);
+    CHECK(planes_same);
+    CHECK_EQ(compositor->counts().shared_frames, static_cast<std::uint64_t>(compared));
+    // A frame still held when its decoder is gone is drawn as it was: the
+    // compositor's own hold on the planes keeps them.
+    shares.reset();
+    if (kept) {
+        Bitmap again(1, 1);
+        CHECK(drawn(kept, again));
+        CHECK_EQ(greatest_difference(again, kept_frame), 0);
+    }
+    compositor->destroy_target(target);
+}
+
 #endif
 
 }
@@ -416,6 +545,7 @@ int main()
     test_shaders();
 #ifdef __linux__
     test_gpu();
+    test_shared_video_frames();
 #endif
     return test::report("gpu_compositor");
 }

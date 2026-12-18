@@ -374,6 +374,7 @@ public:
     }
 
     std::optional<Nv12Picture> read(int slot) override { return m_device.read(slot); }
+    void share_pictures(bool share) override { m_device.share_pictures(share); }
 
 private:
     static StdVideoH264ScalingLists scaling_of(H264ScalingLists const& lists)

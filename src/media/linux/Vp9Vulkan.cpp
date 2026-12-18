@@ -348,6 +348,7 @@ public:
     }
 
     std::optional<Nv12Picture> read_last() override { return m_last >= 0 ? m_device.read(m_last) : std::nullopt; }
+    void share_pictures(bool share) override { m_device.share_pictures(share); }
 
     std::optional<Nv12Picture> read_slot(int slot) override
     {

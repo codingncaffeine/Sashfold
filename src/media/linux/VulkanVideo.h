@@ -147,6 +147,22 @@ constexpr VkFlags64 access_memory_write = 0x10000;
 constexpr VkFlags64 access_decode_read = 0x800000000;
 constexpr VkFlags64 access_decode_write = 0x1000000000;
 
+// What leaving a picture on the GPU for another device of it needs.
+constexpr VkStructureType st_physical_device_properties_2 = 1000059001;
+constexpr VkStructureType st_physical_device_id_properties = 1000071004;
+constexpr VkStructureType st_external_memory_image_create_info = 1000072001;
+constexpr VkStructureType st_export_memory_allocate_info = 1000072002;
+constexpr VkStructureType st_memory_get_fd_info = 1000074002;
+constexpr VkStructureType st_memory_dedicated_allocate_info = 1000127001;
+constexpr VkFlags external_memory_opaque_fd = 0x1;
+constexpr std::uint32_t queue_family_external = ~1u;
+constexpr std::int32_t format_r8 = 9; // VK_FORMAT_R8_UNORM
+constexpr std::int32_t format_r8g8 = 16; // VK_FORMAT_R8G8_UNORM
+constexpr VkFlags image_usage_transfer_dst = 0x2;
+constexpr VkFlags image_usage_sampled = 0x4;
+constexpr std::int32_t layout_shader_read_only = 5;
+constexpr std::int32_t layout_transfer_dst = 7;
+
 // H.264's codec operation and structure types (VK_KHR_video_decode_h264).
 constexpr VkFlags codec_decode_h264 = 0x1;
 constexpr VkStructureType st_video_session_parameters_create_info = 1000023006;
@@ -611,6 +627,61 @@ struct VkVideoSessionParametersCreateInfoKHR {
     VkVideoSessionKHR videoSession;
 };
 
+struct VkPhysicalDeviceProperties2 {
+    VkStructureType sType;
+    void* pNext;
+    VkPhysicalDeviceProperties properties;
+};
+
+struct VkPhysicalDeviceIDProperties {
+    VkStructureType sType;
+    void* pNext;
+    std::uint8_t deviceUUID[16];
+    std::uint8_t driverUUID[16];
+    std::uint8_t deviceLUID[8];
+    std::uint32_t deviceNodeMask;
+    VkBool32 deviceLUIDValid;
+};
+
+struct VkExternalMemoryImageCreateInfo {
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags handleTypes;
+};
+
+struct VkExportMemoryAllocateInfo {
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags handleTypes;
+};
+
+struct VkMemoryDedicatedAllocateInfo {
+    VkStructureType sType;
+    void const* pNext;
+    VkImage image;
+    VkBuffer buffer;
+};
+
+struct VkMemoryGetFdInfoKHR {
+    VkStructureType sType;
+    void const* pNext;
+    VkDeviceMemory memory;
+    VkFlags handleType;
+};
+
+struct VkImageCopy {
+    VkImageSubresourceLayers srcSubresource;
+    VkOffset3D srcOffset;
+    VkImageSubresourceLayers dstSubresource;
+    VkOffset3D dstOffset;
+    VkExtent3D extent;
+};
+
+static_assert(sizeof(VkPhysicalDeviceProperties2) == 840 && sizeof(VkPhysicalDeviceIDProperties) == 64
+        && sizeof(VkExternalMemoryImageCreateInfo) == 24 && sizeof(VkExportMemoryAllocateInfo) == 24
+        && sizeof(VkMemoryDedicatedAllocateInfo) == 32 && sizeof(VkMemoryGetFdInfoKHR) == 32 && sizeof(VkImageCopy) == 68,
+    "Vulkan's shared memory");
+
 using VkVoidFunction = void (*)();
 
 // The entry points, as the loader hands them out.
@@ -662,6 +733,11 @@ struct Vk {
     void (*destroy_image_view)(VkDevice, VkImageView, void const*) = nullptr;
     void (*cmd_pipeline_barrier2)(VkCommandBuffer, VkDependencyInfo const*) = nullptr;
     void (*cmd_copy_image_to_buffer)(VkCommandBuffer, VkImage, std::int32_t, VkBuffer, std::uint32_t, VkBufferImageCopy const*) = nullptr;
+    // For pictures left on the GPU: none of these where the driver or the
+    // loader has not got them, and pictures are then read back as ever.
+    void (*get_physical_device_properties2)(VkPhysicalDevice, VkPhysicalDeviceProperties2*) = nullptr;
+    VkResult (*get_memory_fd)(VkDevice, VkMemoryGetFdInfoKHR const*, int*) = nullptr;
+    void (*cmd_copy_image)(VkCommandBuffer, VkImage, std::int32_t, VkImage, std::int32_t, std::uint32_t, VkImageCopy const*) = nullptr;
     VkResult (*create_video_session)(VkDevice, VkVideoSessionCreateInfoKHR const*, void const*, VkVideoSessionKHR*) = nullptr;
     void (*destroy_video_session)(VkDevice, VkVideoSessionKHR, void const*) = nullptr;
     VkResult (*get_video_session_memory_requirements)(VkDevice, VkVideoSessionKHR, std::uint32_t*, VkVideoSessionMemoryRequirementsKHR*) = nullptr;
@@ -824,6 +900,11 @@ public:
     bool open(Codec const& codec, std::string& error);
     std::string const& name() const { return m_name; }
     bool lost() const { return m_lost; }
+    // From here on read() may leave a picture on the GPU
+    // (Nv12Picture::on_gpu): where the device can hand its memory over and
+    // a compositor on this GPU has said it takes pictures so
+    // (gpu::shared_picture_taker).
+    void share_pictures(bool share) { m_share = share; }
     VkVideoCapabilitiesKHR const& capabilities() const { return m_capabilities; }
     Vk const& vk() const { return m_vk; }
     VkDevice device() const { return m_device; }
@@ -911,6 +992,23 @@ private:
     HostBuffer m_bitstream;
     HostBuffer m_readback;
     bool m_reset_pending = true;
+
+    // Pictures left on the GPU. What is lent out lives in a pool held in
+    // common with the pictures lent, which may outlive the device; its
+    // mutex is taken around every use of the device's queues, since a
+    // lent picture's bytes are fetched from whatever thread asks.
+    struct SharedPool;
+    struct SharedEntry;
+    std::optional<Nv12Picture> share(Picture const& picture);
+    SharedEntry* free_entry();
+    bool make_plane(std::int32_t format, std::uint32_t width, std::uint32_t height, VkImage& image, VkDeviceMemory& memory,
+        gpu::SharedPlanes::Plane& plane);
+    void destroy_entry(SharedEntry& entry);
+    bool fetch(SharedEntry const& entry, gpu::YuvPicture const& picture, std::vector<std::uint8_t>& luma, std::vector<std::uint8_t>& chroma);
+    std::shared_ptr<SharedPool> m_shared;
+    gpu::DeviceIdentity m_identity;
+    bool m_can_share = false;
+    bool m_share = false;
 };
 
 }

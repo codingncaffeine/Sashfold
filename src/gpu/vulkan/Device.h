@@ -7,6 +7,7 @@
 // draws. What is made on the device is the compositor's
 // (gpu/vulkan/Compositor.h).
 
+#include "gpu/YuvPicture.h"
 #include "gpu/vulkan/Vulkan.h"
 
 #include <cstdint>
@@ -51,6 +52,9 @@ public:
     // (VK_EXT_queue_family_foreign).
     bool hands_over() const { return m_hands_over; }
     std::uint32_t largest_picture() const { return m_largest_picture; }
+    // Which GPU this is, where the device can take over pictures another
+    // device of the same GPU left on it (gpu/YuvPicture.h).
+    std::optional<DeviceIdentity> const& identity() const { return m_identity; }
     // A kind of memory among `bits` with all of `wanted`.
     std::optional<std::uint32_t> memory_type(std::uint32_t bits, vk::VkFlags wanted) const;
 
@@ -84,6 +88,7 @@ private:
     bool m_exports = false;
     bool m_hands_over = false;
     std::uint32_t m_largest_picture = 0;
+    std::optional<DeviceIdentity> m_identity;
 };
 
 }

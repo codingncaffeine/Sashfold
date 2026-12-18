@@ -126,6 +126,8 @@ public:
     virtual bool decode(H264PictureInfo const& picture) = 0;
     // A slot's picture, read back and cropped as the sequence says.
     virtual std::optional<Nv12Picture> read(int slot) = 0;
+    // As Vp9Accelerator::share_pictures.
+    virtual void share_pictures(bool) { }
     // Forgets the pictures, as at a new stream.
     virtual void reset() = 0;
 };

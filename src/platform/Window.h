@@ -178,6 +178,7 @@ public:
         std::uint64_t uploads = 0; // pictures, or parts of one, sent to the GPU
         std::uint64_t uploaded_bytes = 0;
         std::uint64_t texture_bytes = 0; // held on the GPU now
+        std::uint64_t shared_frames = 0; // video frames drawn from where their decoder left them on the GPU
         double render_ms = 0; // the window's thread's time in the compositor
     };
     virtual std::optional<LayersAccount> layers_account() const { return std::nullopt; }

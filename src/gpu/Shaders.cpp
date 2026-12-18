@@ -102,17 +102,19 @@ std::vector<std::uint32_t> picture_fragment_shader()
 
 // out = vec4(dot(row0, s), dot(row1, s), dot(row2, s), 1) where s is
 // (luma at the coordinate, the two color differences at the coordinate
-// moved by color.xy, 1): the block is the quad's with the three rows after
-// it.
+// moved right by color.x, 1). Both coordinates are kept inside the picture
+// (`within`: left, top, right, bottom; the color differences' a further
+// color.yz in from each side), which may be a part of what the planes hold.
+// The block is the quad's with the three rows and `within` after it.
 std::vector<std::uint32_t> yuv_fragment_shader()
 {
     Module m;
     Id const float_type = m.type_float();
     Id const vec2 = m.type_vector(float_type, 2);
     Id const vec4 = m.type_vector(float_type, 4);
-    Id const block = m.type_struct({ vec4, vec4, vec4, vec4, vec4, vec4 });
+    Id const block = m.type_struct({ vec4, vec4, vec4, vec4, vec4, vec4, vec4 });
     m.decorate(block, Decoration::Block);
-    for (std::uint32_t member = 0; member < 6; ++member)
+    for (std::uint32_t member = 0; member < 7; ++member)
         m.decorate_member(block, member, Decoration::Offset, { member * 16 });
     Id const constants = m.variable(StorageClass::PushConstant, block);
     Id const member_pointer = m.type_pointer(StorageClass::PushConstant, vec4);
@@ -132,9 +134,15 @@ std::vector<std::uint32_t> yuv_fragment_shader()
     m.decorate(chroma, Decoration::Binding, { 1 });
 
     Id const main = m.begin_function(m.type_void());
-    Id const at = m.load(vec2, coordinate);
     Id const moved = member(2);
-    Id const chroma_at = m.emit(Op::FAdd, vec2, { at, m.emit(Op::VectorShuffle, vec2, { moved, moved, 0, 1 }) });
+    Id const within = member(6);
+    Id const least = m.emit(Op::VectorShuffle, vec2, { within, within, 0, 1 });
+    Id const most = m.emit(Op::VectorShuffle, vec2, { within, within, 2, 3 });
+    Id const inset = m.emit(Op::VectorShuffle, vec2, { moved, moved, 1, 2 });
+    Id const at = m.glsl(Glsl::FClamp, vec2, { m.load(vec2, coordinate), least, most });
+    Id const right = m.emit(Op::CompositeConstruct, vec2, { m.emit(Op::CompositeExtract, float_type, { moved, 0 }), m.constant_float(0) });
+    Id const chroma_at = m.glsl(Glsl::FClamp, vec2,
+        { m.emit(Op::FAdd, vec2, { at, right }), m.emit(Op::FAdd, vec2, { least, inset }), m.emit(Op::FSub, vec2, { most, inset }) });
     Id const y = m.emit(Op::ImageSampleImplicitLod, vec4, { m.load(sampled, luma), at });
     Id const c = m.emit(Op::ImageSampleImplicitLod, vec4, { m.load(sampled, chroma), chroma_at });
     Id const sample = m.emit(Op::CompositeConstruct, vec4,

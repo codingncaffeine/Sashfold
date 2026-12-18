@@ -50,6 +50,8 @@ public:
     // Forgets the buffer and the counts, as at a seek to a key frame; the
     // sets stay.
     void reset();
+    // As H264Accelerator::share_pictures.
+    void share_pictures(bool share) { m_accelerator->share_pictures(share); }
 
     struct Counts {
         std::uint64_t decoded = 0;

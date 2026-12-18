@@ -91,8 +91,10 @@ constexpr VkStructureType image_format_properties_2 = 1000059003;
 constexpr VkStructureType physical_device_image_format_info_2 = 1000059004;
 constexpr VkStructureType physical_device_external_image_format_info = 1000071000;
 constexpr VkStructureType external_image_format_properties = 1000071001;
+constexpr VkStructureType physical_device_id_properties = 1000071004;
 constexpr VkStructureType external_memory_image_create_info = 1000072001;
 constexpr VkStructureType export_memory_allocate_info = 1000072002;
+constexpr VkStructureType import_memory_fd_info = 1000074000;
 constexpr VkStructureType memory_get_fd_info = 1000074002;
 constexpr VkStructureType memory_dedicated_allocate_info = 1000127001;
 constexpr VkStructureType drm_format_modifier_properties_list = 1000158000;
@@ -105,6 +107,8 @@ constexpr VkStructureType physical_device_drm_properties = 1000353000;
 constexpr std::uint32_t api_version_1_1 = (1u << 22) | (1u << 12);
 constexpr std::uint32_t queue_family_ignored = ~0u;
 constexpr std::uint32_t queue_family_foreign = ~2u; // VK_QUEUE_FAMILY_FOREIGN_EXT
+constexpr std::uint32_t queue_family_external = ~1u; // VK_QUEUE_FAMILY_EXTERNAL
+constexpr VkFlags external_memory_opaque_fd = 0x1;
 
 constexpr std::int32_t device_type_integrated_gpu = 1;
 constexpr std::int32_t device_type_discrete_gpu = 2;
@@ -352,6 +356,26 @@ struct VkMemoryDedicatedAllocateInfo {
     void const* pNext;
     VkImage image;
     VkBuffer buffer;
+};
+
+// Memory another device of the same GPU exported, taken over by its
+// descriptor (which the allocation then owns).
+struct VkImportMemoryFdInfoKHR {
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags handleType;
+    int fd;
+};
+
+// Which GPU a device is, and which driver drives it.
+struct VkPhysicalDeviceIDProperties {
+    VkStructureType sType;
+    void* pNext;
+    std::uint8_t deviceUUID[16];
+    std::uint8_t driverUUID[16];
+    std::uint8_t deviceLUID[8];
+    std::uint32_t deviceNodeMask;
+    VkBool32 deviceLUIDValid;
 };
 
 struct VkMemoryGetFdInfoKHR {
