@@ -6712,8 +6712,6 @@ css/css-color/srgb-linear-001.html
 css/css-color/srgb-linear-002.html
 css/css-color/srgb-linear-003.html
 css/css-color/srgb-linear-004.html
-css/css-color/system-color-hightlights-vs-getSelection-001.html
-css/css-color/system-color-hightlights-vs-getSelection-002.html
 css/css-color/t31-color-text-a.xht
 css/css-color/t32-opacity-basic-0.0-a.xht
 css/css-color/t32-opacity-basic-0.6-a.xht
@@ -10711,7 +10709,6 @@ css/css-position/sticky/position-sticky-top-005.html
 css/css-position/sticky/position-sticky-top-006.html
 css/css-position/sticky/position-sticky-top-and-bottom-003.html
 css/css-position/z-index-blend-will-change-overlapping-layers.html
-css/css-pseudo/active-selection-014.html
 css/css-pseudo/active-selection-043.html
 css/css-pseudo/active-selection-045.html
 css/css-pseudo/active-selection-051.html
@@ -15313,7 +15310,6 @@ html/canvas/element/manual/layers/unclosed-nested-layers.html
 html/canvas/element/manual/line-styles/canvas_linestyles_linecap_001.htm
 html/canvas/element/manual/line-styles/lineto_a.html
 html/canvas/element/manual/shadows/canvas_shadows_002.htm
-html/canvas/element/manual/shadows/canvas_shadows_system_colors.html
 html/canvas/element/manual/text/canvas.2d.direction.inherit.canvas.html
 html/canvas/element/manual/text/canvas.2d.direction.inherit.disconnected.canvas.html
 html/canvas/element/manual/text/canvas.2d.direction.inherit.document.html
