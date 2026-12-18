@@ -614,6 +614,11 @@ target_link_libraries(media_probe PRIVATE sashfold_core sashfold_warnings)
 add_executable(png_diff tools/png-diff.cpp)
 target_link_libraries(png_diff PRIVATE sashfold_core sashfold_warnings)
 
+# raster_bench plays a page's display list by the software player and on
+# the GPU, and prints what each costs.
+add_executable(raster_bench tools/raster-bench.cpp)
+target_link_libraries(raster_bench PRIVATE sashfold_core sashfold_warnings)
+
 # png_sheet lays pictures out on one labelled sheet (tools/png-sheet.cpp);
 # tools/theme-sheet.sh feeds it the chrome under each of many themes, for
 # judging a look by eye. A build tool, never shipped.

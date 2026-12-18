@@ -51,6 +51,25 @@ public:
         return one.get();
     }
 
+    // When the runner ends, how the items of every page went, a line for a
+    // kind of item (its number in DisplayList::Kind), is added to
+    // <file>.ways: drawn by the GPU, drawn from a kept picture, played by
+    // the software player, and the same over what was read back.
+    ~GpuCompare()
+    {
+#ifdef __linux__
+        if (!m_rasterizer)
+            return;
+        std::ofstream out(m_path + ".ways", std::ios::app);
+        gpu::raster::Rasterizer::Counts const& counts = m_rasterizer->counts();
+        for (std::size_t kind = 0; kind < gpu::raster::Rasterizer::kinds; ++kind) {
+            if (counts.drawn[kind] + counts.kept[kind] + counts.software[kind] + counts.read_back[kind] != 0)
+                out << kind << "\t" << counts.drawn[kind] << "\t" << counts.kept[kind] << "\t" << counts.software[kind] << "\t"
+                    << counts.read_back[kind] << "\n";
+        }
+#endif
+    }
+
     struct Difference {
         int greatest = 0;
         long past = 0;
