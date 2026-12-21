@@ -1110,6 +1110,30 @@ void test_webassembly_compiles_off_the_thread()
     CHECK(!page.realm->has_pending_timers() || page.realm->next_timer_due().has_value());
 }
 
+// The same in a worker on a thread of its own that has nothing else to do:
+// no timer, no other message, nothing that would run its microtasks for it.
+// The compiled module alone wakes it, and its promise is heard.
+void test_webassembly_compiles_for_an_idle_worker()
+{
+    bindings::WorkerThreads threads;
+    threads.set_wake([] {});
+    Page page("https://example.test/dir/page.html", {}, &threads);
+    page.script("https://example.test/dir/compiler.js", R"js(
+        onmessage = function (e) {
+            WebAssembly.compile(e.data).then(function (m) { postMessage('compiled ' + (m instanceof WebAssembly.Module)); });
+        };
+    )js");
+    page.open();
+    page.eval(listen);
+    page.eval("var w = listen(new Worker('compiler.js')); w.postMessage(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));");
+    auto const began = std::chrono::steady_clock::now();
+    while (page.string("String(log.length)") != "1" && elapsed_ms(began) < 4000) {
+        page.realm->run_pending();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK_EQ(page.string("log.join()"), std::string("compiled true"));
+}
+
 // Not cross-origin isolated: a shared memory may not be posted.
 void test_a_shared_wasm_memory_needs_isolation()
 {
@@ -1222,6 +1246,7 @@ int main()
     test_shared_workers_across_pages();
     test_a_module_worker();
     test_webassembly_compiles_off_the_thread();
+    test_webassembly_compiles_for_an_idle_worker();
     test_the_threads_end_with_their_host();
     return test::report("test_workers");
 }

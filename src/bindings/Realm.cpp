@@ -4736,6 +4736,12 @@ bool Realm::run_pending()
             js::Interpreter::RealmScope const inside(agent.interpreter, task_owner ? task_owner->realm_record : nullptr);
             task();
         }
+        // A microtask checkpoint follows every task (HTML §8.1.7.3): what
+        // another thread handed back enters no realm that would do it on the
+        // way out — a module compiled for a worker with nothing else to do
+        // resolved its promise, and nobody was told.
+        if (!in.interpreter.terminated())
+            in.realm.perform_microtask_checkpoint();
         tasks_spent.add(task_started);
         ran = true;
         if (in.interpreter.terminated())
