@@ -35,3 +35,6 @@ blocklists/filters/*.txt
 blocklists/nefarious/*.txt
 __pycache__/
 /wasm-testsuite/
+
+# The WebGL conformance suite checkout (never committed)
+/webgl-conformance/

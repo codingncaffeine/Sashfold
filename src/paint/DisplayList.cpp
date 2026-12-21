@@ -177,6 +177,7 @@ void DisplayList::clear()
     backdrops.clear();
     groups.clear();
     reads_around = false;
+    watched.reset();
 }
 
 std::uint32_t Recorder::add_run(DisplayList::GlyphRun run, DisplayList::Decorations const* decorations)
@@ -298,6 +299,12 @@ void Recorder::backdrop_filter(DisplayList::Backdrop backdrop)
 void Recorder::cut_to_ink()
 {
     add(DisplayList::Kind::CutToInk, Rect { 0, 0, width(), height() }, Color {}, 0);
+}
+
+void Recorder::watched()
+{
+    if (!m_list.watched)
+        m_list.watched = m_list.items.size();
 }
 
 void Recorder::begin_group(DisplayList::Kind kind, DisplayList::Group group)

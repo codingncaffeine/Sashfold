@@ -2037,6 +2037,7 @@ constexpr InterfaceGroup interface_groups[] = {
     { "geometry", install_geometry, true },
     { "svg", install_svg, true },
     { "canvas", install_canvas, true },
+    { "webgl", install_webgl, true },
     // Last of the element machinery: it makes HTMLElement constructible,
     // which every element interface must already exist for.
     { "custom_elements", install_custom_elements, false },

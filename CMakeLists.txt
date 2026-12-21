@@ -364,6 +364,17 @@ add_library(sashfold_core STATIC
   src/gpu/FramePlan.cpp
   src/gpu/YuvPicture.cpp
   src/gpu/Spirv.cpp
+  src/gpu/glsl/Builtins.cpp
+  src/gpu/glsl/Checker.cpp
+  src/gpu/glsl/Compiler.cpp
+  src/gpu/glsl/Expressions.cpp
+  src/gpu/glsl/Generator.cpp
+  src/gpu/glsl/GeneratorExpressions.cpp
+  src/gpu/glsl/Layout.cpp
+  src/gpu/glsl/Linker.cpp
+  src/gpu/glsl/Parser.cpp
+  src/gpu/glsl/Preprocessor.cpp
+  src/gpu/glsl/Tree.cpp
   src/gpu/Shaders.cpp
   src/gpu/raster/Shaders.cpp
   src/ui/PageImages.cpp
@@ -514,6 +525,25 @@ if(SASHFOLD_VM_COUNTS)
   target_compile_definitions(sashfold_core PUBLIC SASHFOLD_VM_COUNTS)
 endif()
 target_link_libraries(sashfold_core PRIVATE sashfold_warnings)
+
+# WebGL: the GL state a page's context is (drawn through Vulkan, on a
+# device of its own that is opened when a page first asks for a context),
+# and the interfaces a script sees.
+target_sources(sashfold_core PRIVATE
+  src/bindings/WebGL.cpp
+  src/bindings/WebGL2Calls.cpp
+  src/bindings/WebGLCalls.cpp
+  src/bindings/WebGLExtensions.cpp
+  src/gpu/gl/Buffers.cpp
+  src/gpu/gl/Context.cpp
+  src/gpu/gl/Draw.cpp
+  src/gpu/gl/Formats.cpp
+  src/gpu/gl/Framebuffers.cpp
+  src/gpu/gl/Gpu.cpp
+  src/gpu/gl/Programs.cpp
+  src/gpu/gl/Queries.cpp
+  src/gpu/gl/State.cpp
+  src/gpu/gl/Textures.cpp)
 
 add_executable(sashfold src/main.cpp)
 target_link_libraries(sashfold PRIVATE sashfold_core sashfold_warnings)

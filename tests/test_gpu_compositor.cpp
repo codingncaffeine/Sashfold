@@ -13,6 +13,8 @@
 #include "media/Yuv.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -127,6 +129,50 @@ void test_shaders()
     check_module(gpu::quad_vertex_shader(), "vertex");
     check_module(gpu::picture_fragment_shader(), "picture");
     check_module(gpu::fill_fragment_shader(), "fill");
+    check_module(gpu::yuv_fragment_shader(), "decoded video");
+    check_module(gpu::plane_vertex_shader(), "plane vertex");
+    check_module(gpu::plane_fragment_shader(), "plane");
+}
+
+// A picture drawn as a plane in software: moved by a whole number of pixels
+// it is the picture laid over the frame; turned a quarter it is the picture
+// turned; at half opacity it is halfway to what was under it; and its edge,
+// turned off the pixel grid, is smooth.
+void test_software_planes()
+{
+    auto picture = std::make_shared<Bitmap>(4, 2, Color::rgb(200, 100, 50));
+    picture->set_pixel(0, 0, Color::rgb(10, 250, 10));
+    auto const plan_with = [&](std::array<double, 9> const& transform, float opacity) {
+        gpu::FramePlan plan;
+        plan.width = 16;
+        plan.height = 12;
+        plan.background = Color::rgb(0, 0, 0);
+        gpu::Layer layer;
+        layer.picture = picture;
+        layer.transform = transform;
+        layer.opacity = opacity;
+        layer.clip = Rect { 0, 0, 16, 12 };
+        plan.layers.push_back(std::move(layer));
+        return plan;
+    };
+    Bitmap frame(1, 1);
+    gpu::compose(plan_with({ 1, 0, 5, 0, 1, 3, 0, 0, 1 }, 1), frame);
+    CHECK(frame.pixel(5, 3) == Color::rgb(10, 250, 10));
+    CHECK(frame.pixel(8, 4) == Color::rgb(200, 100, 50));
+    CHECK(frame.pixel(4, 3) == Color::rgb(0, 0, 0));
+    CHECK(frame.pixel(9, 3) == Color::rgb(0, 0, 0));
+    // A quarter turn clockwise about the frame's (8, 2): the picture's
+    // (x, y) goes to (8 - y, 2 + x), so its first pixel is at (7, 2).
+    gpu::compose(plan_with({ 0, -1, 8, 1, 0, 2, 0, 0, 1 }, 1), frame);
+    CHECK(frame.pixel(7, 2) == Color::rgb(10, 250, 10));
+    CHECK(frame.pixel(6, 5) == Color::rgb(200, 100, 50));
+    CHECK(frame.pixel(8, 3) == Color::rgb(0, 0, 0));
+    gpu::compose(plan_with({ 1, 0, 5, 0, 1, 3, 0, 0, 1 }, 0.5f), frame);
+    CHECK(frame.pixel(8, 4) == Color::rgb(100, 50, 25));
+    // Half a pixel to the right: the edge pixels are half the picture.
+    gpu::compose(plan_with({ 1, 0, 5.5, 0, 1, 3, 0, 0, 1 }, 1), frame);
+    CHECK(frame.pixel(9, 4) == Color::rgb(100, 50, 25));
+    CHECK(frame.pixel(7, 4) == Color::rgb(200, 100, 50));
 }
 
 #ifdef __linux__
@@ -320,6 +366,41 @@ void test_gpu()
         decoded.layers[1].yuv = frame_of(97, 55, false);
         held(decoded, 4, "the videos' next frames");
         CHECK_EQ(compositor->counts().textures, textures);
+    }
+
+    // Pictures drawn as planes, the way a box an animation moves is shown:
+    // turned, scaled, sheared, seen in perspective, faded, and with holes
+    // of its own. Both compositors read between the picture's pixels, with
+    // their own steps, so noise parts them by a few levels; a plane a pixel
+    // off, the wrong way up or not faded parts them by tens.
+    {
+        auto const card = pattern(120, 80, 91, false);
+        auto const holed = pattern(90, 60, 92, true);
+        gpu::FramePlan planes;
+        planes.width = width;
+        planes.height = height;
+        planes.background = Color::rgb(40, 44, 52);
+        planes.layers.push_back(picture_layer(bands[0], 0, 20, Rect { 0, 0, width, height }, false));
+        auto const plane = [&](std::shared_ptr<Bitmap const> picture, std::array<double, 9> const& transform, float opacity, Rect clip) {
+            gpu::Layer layer;
+            layer.picture = std::move(picture);
+            layer.transform = transform;
+            layer.opacity = opacity;
+            layer.clip = clip;
+            planes.layers.push_back(std::move(layer));
+        };
+        Rect const all { 0, 0, width, height };
+        // Turned 20 degrees about its middle, which stands at (90, 70).
+        double const c = std::cos(20.0 * 3.14159265358979 / 180.0);
+        double const s = std::sin(20.0 * 3.14159265358979 / 180.0);
+        plane(card, { c, -s, 90 - 60 * c + 40 * s, s, c, 70 - 60 * s - 40 * c, 0, 0, 1 }, 1, all);
+        // Half its size, sheared, at two thirds, through a clip.
+        plane(holed, { 0.5, 0.2, 200, 0, 0.5, 30, 0, 0, 1 }, 0.66f, Rect { 190, 20, 60, 40 });
+        // Seen in perspective: its right side further away.
+        plane(card, { 1, 0, 170, 0.1, 1, 100, 0.002, 0, 1 }, 0.9f, all);
+        // Twice its size and half off the frame.
+        plane(holed, { 2, 0, -60, 0, 2, 120, 0, 0, 1 }, 1, all);
+        held(planes, 4, "planes");
     }
 
     // A scroll: the same pictures at other places. Once every band has
@@ -542,6 +623,7 @@ void test_shared_video_frames()
 int main()
 {
     test_software_compose();
+    test_software_planes();
     test_shaders();
 #ifdef __linux__
     test_gpu();

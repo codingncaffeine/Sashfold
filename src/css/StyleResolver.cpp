@@ -14587,4 +14587,61 @@ std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, S
     return style;
 }
 
+std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, StyleSet const& set, StyleMap const& styles,
+    std::span<double const> times)
+{
+    std::vector<ComputedStyle> out;
+    DocumentAnimations* const animations = DocumentAnimations::find(element.document());
+    dom::Node const* const above = dom::flat_parent(element);
+    if (animations == nullptr || above == nullptr || !above->is_element() || !styles.contains(&element))
+        return out;
+    auto const parent = styles.find(static_cast<dom::Element const*>(above));
+    if (parent == styles.end())
+        return out;
+    // The resolver as one that computes this element alone has it: the
+    // styles of everything above it, and their identifiers.
+    Resolver resolver(*set.m_rules);
+    std::vector<dom::Element const*> chain;
+    for (dom::Node const* node = &element; node; node = dom::flat_parent(*node)) {
+        if (node->is_element())
+            chain.push_back(static_cast<dom::Element const*>(node));
+    }
+    for (dom::Element const* one : chain) {
+        if (auto const it = styles.find(one); it != styles.end())
+            resolver.map.emplace(one, it->second);
+        if (one != &element) {
+            for (std::uint32_t const hash : Resolver::identifier_hashes(*one))
+                resolver.ancestors.push(hash);
+        }
+    }
+    for (dom::Node const* node = element.parent(); node; node = node->parent()) {
+        if (node->is_element() && std::find(chain.begin(), chain.end(), node) == chain.end()) {
+            for (std::uint32_t const hash : Resolver::identifier_hashes(static_cast<dom::Element const&>(*node)))
+                resolver.ancestors.push(hash);
+        }
+    }
+    if (auto const root = styles.find(chain.back()); root != styles.end())
+        resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height;
+    resolver.matching_rules(element);
+    ComputedStyle const base = resolver.cascade_with(0, element, parent->second, true, nullptr);
+    Resolver::KeyframeContext context(resolver, base, parent->second);
+    // The animations are read as their timelines stand at each time, and the
+    // document's own frame time put back: nothing of theirs is changed.
+    std::optional<double> const now = animations->now;
+    out.reserve(times.size());
+    for (double const time : times) {
+        animations->now = time;
+        std::vector<AnimatedProperty> animated = animations->sample(element, PseudoElement::None, base, context, false);
+        std::vector<AnimatedProperty> const transitioned = animations->sample(element, PseudoElement::None, base, context, true);
+        if (animated.empty() && transitioned.empty()) {
+            out.push_back(base);
+            continue;
+        }
+        Resolver::AnimatedLayers const layers { &animated, &transitioned };
+        out.push_back(resolver.cascade_with(0, element, parent->second, true, &layers));
+    }
+    animations->now = now;
+    return out;
+}
+
 }

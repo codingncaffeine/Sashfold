@@ -1,0 +1,1471 @@
+GLSL ES 3.00 shader pairs for tools/glsl-exec.sh: each is drawn by the
+engine's compiler through Vulkan and by a real OpenGL ES, and the two
+pictures must agree. Every shader is given "#version 300 es" and default
+precisions. A pair without a vertex shader gets one that passes v_uv (the
+position in [0, 1]); one without a fragment shader gets one that shows
+v_color in o_color.
+
+### es3-plain
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() { o_color = vec4(v_uv, 0.25, 1.0); }
+
+### uint-arithmetic
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform uint u_n;
+void main() {
+    uint x = uint(v_uv.x * 20.0);
+    uint y = uint(v_uv.y * 9.0) + 1u;
+    uint a = x + y * u_n;
+    uint b = (x * 7u) / y;
+    uint c = x % y;
+    uint d = 100u - x;
+    uvec3 v = uvec3(x, y, 3u) * 2u + uvec3(1u, 2u, 3u);
+    o_color = vec4(float(a) / 70.0, float(b) / 140.0, float(c) / 9.0 + float(v.z) / 90.0, float(d) / 100.0 * float(v.x) / 41.0);
+}
+
+### int-division-and-modulo
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform int u_d;
+void main() {
+    int x = int(v_uv.x * 50.0) + 1;
+    int y = int(v_uv.y * 6.0) + 1;
+    int q = x / y;
+    int r = x % y;
+    int n = (-x) / y;
+    ivec2 v = ivec2(x, x * 2) % ivec2(y, u_d + 2);
+    ivec2 w = ivec2(x + 3, 70) % 7;
+    o_color = vec4(float(q) / 51.0, float(r) / 6.0, float(n + 51) / 51.0, float(v.x + v.y + w.x + w.y) / 30.0);
+}
+
+### bitwise-operators
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform int u_mask;
+void main() {
+    int x = int(v_uv.x * 255.0);
+    int y = int(v_uv.y * 255.0);
+    uint ux = uint(x);
+    int a = x & y;
+    int b = x | (u_mask << 4);
+    int c = x ^ y;
+    int d = ~x & 255;
+    uint e = (ux ^ 0xAAu) & ~0x0Fu;
+    ivec2 f = ivec2(x, y) & ivec2(0x55, 0x33);
+    uvec2 g = uvec2(ux, 77u) | 16u;
+    ivec3 h = ~ivec3(x, y, 3) ^ 0x7F;
+    o_color = vec4(float(a) / 255.0, float(b & 255) / 255.0, float(c) / 255.0 * 0.5 + float(d) / 510.0,
+        float(e & 255u) / 1020.0 + float(f.x + f.y) / 1020.0 + float(g.x & 255u) / 1020.0 + float(h.z & 255) / 1020.0);
+}
+
+### shifts
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform uint u_by;
+void main() {
+    int x = int(v_uv.x * 200.0) - 100;
+    uint y = uint(v_uv.y * 200.0) + 5u;
+    int a = x << 2;
+    int b = x >> 1;
+    uint c = y << u_by;
+    uint d = (y * 1000000u) >> 20;
+    int e = x >> u_by;
+    ivec2 f = ivec2(x, 64) >> ivec2(1, 3);
+    uvec2 g = uvec2(y, 3u) << 2;
+    ivec2 h = ivec2(1, 2) << uvec2(u_by, 1u);
+    o_color = vec4(float(a + 400) / 800.0, float(b + 50) / 100.0 * 0.5 + float(e + 100) / 400.0,
+        float(c & 255u) / 255.0 * 0.5 + float(d & 255u) / 510.0, float(f.x + f.y + 60) / 240.0 + float(g.x & 63u) / 252.0 + float(h.x + h.y) / 400.0);
+}
+
+### integer-compound-assignment
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    int x = int(v_uv.x * 100.0) + 7;
+    uint y = uint(v_uv.y * 100.0) + 9u;
+    x %= 13;
+    x <<= 3;
+    x |= 5;
+    x ^= 0x21;
+    x >>= 1;
+    x &= 0x3F;
+    y *= 3u;
+    y %= 50u;
+    y <<= 2u;
+    y >>= 1;
+    ivec2 v = ivec2(x, 9);
+    v <<= 1;
+    v %= ivec2(11, 5);
+    v ^= 3;
+    o_color = vec4(float(x) / 63.0, float(y) / 100.0, float(v.x) / 15.0, float(v.y) / 8.0);
+}
+
+### integer-conversions
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform uint u_u;
+uniform int u_i;
+void main() {
+    uint from_float = uint(v_uv.x * 9.9);
+    int from_uint = int(u_u) - 2;
+    float back = float(from_float) + float(u_u) * 0.5;
+    uint from_int = uint(u_i + 1);
+    bool from_uint_bool = bool(from_float % 2u);
+    uint from_bool = uint(v_uv.y > 0.5);
+    uvec3 a = uvec3(vec3(v_uv * 7.5, 2.9));
+    ivec3 b = ivec3(a) - ivec3(uvec3(1u, 2u, 3u));
+    vec2 c = vec2(uvec2(3u, 5u)) * vec2(ivec2(-1, 1));
+    uint wrapped = uint(-1) >> 28;
+    o_color = vec4(back / 12.0, float(from_uint + 3) / 8.0 + float(from_int) / 30.0, float(from_uint_bool) * 0.5 + float(from_bool) * 0.25 + float(wrapped) / 60.0,
+        float(b.x + b.y + b.z + 6) / 24.0 + (c.x + c.y) * 0.05);
+}
+
+### integer-builtins
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform int u_i;
+uniform uvec2 u_u;
+void main() {
+    int x = int(v_uv.x * 20.0) - 10;
+    int y = int(v_uv.y * 20.0) - 10;
+    uint ux = uint(x + 10);
+    int a = abs(x) + sign(y);
+    ivec2 b = abs(ivec2(x, y)) * sign(ivec2(y, x));
+    int c = min(x, y) + max(x, u_i);
+    ivec2 d = min(ivec2(x, y), 3) + max(ivec2(x, y), ivec2(-2, 4));
+    int e = clamp(x, -3, u_i);
+    ivec2 f = clamp(ivec2(x, y), ivec2(-5), ivec2(2, 7)) + clamp(ivec2(y, x), -1, 1);
+    uint g = min(ux, u_u.x * 2u) + max(ux, 4u) + clamp(ux, 2u, 9u);
+    uvec2 h = min(uvec2(ux), u_u) + max(uvec2(ux, 3u), 5u) + clamp(uvec2(ux), uvec2(1u), u_u + 6u) + clamp(uvec2(ux), 3u, 8u);
+    o_color = vec4(float(a + 11) / 22.0, float(b.x + b.y + 20) / 40.0, float(c + d.x + d.y + e + 40) / 100.0, float(f.x + f.y + 12) / 30.0 * 0.5 + float(g + h.x + h.y) / 300.0);
+}
+
+### mix-with-bool
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform vec3 u_a;
+uniform vec3 u_b;
+void main() {
+    float one = mix(0.2, 0.9, v_uv.x > 0.5);
+    vec3 three = mix(u_a, u_b, bvec3(v_uv.x > 0.3, v_uv.y > 0.6, v_uv.x > v_uv.y));
+    vec2 two = mix(vec2(0.1), v_uv, lessThan(v_uv, vec2(0.5, 0.75)));
+    o_color = vec4(three, one * 0.5 + two.x * 0.25 + two.y * 0.25);
+}
+
+### trunc-round-roundeven
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    vec2 p = v_uv * 7.31 - 3.42;
+    vec2 a = trunc(p) / 8.0 + 0.5;
+    vec2 b = round(p * 1.3 + 0.1) / 12.0 + 0.5;
+    vec2 c = roundEven(p + 0.07) / 8.0 + 0.5;
+    float d = roundEven(floor(p.x) + 0.5) / 8.0 + 0.5;
+    o_color = vec4(a.x * 0.5 + a.y * 0.5, b.x * 0.5 + b.y * 0.5, c.x * 0.5 + c.y * 0.5, d);
+}
+
+### modf
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    float whole;
+    float part = modf(v_uv.x * 5.3 - 1.7, whole);
+    vec2 wholes;
+    vec2 parts = modf(v_uv * vec2(3.7, -4.2) + 0.13, wholes);
+    vec3 kept = vec3(0.0);
+    kept.xz = modf(vec2(v_uv.y * 9.1, 2.5), kept.zy).yx;
+    o_color = vec4(part * 0.5 + 0.5, whole / 8.0 + 0.5, parts.x * 0.5 + parts.y * 0.25 + 0.4, wholes.x / 8.0 + wholes.y / 16.0 + 0.5 + kept.x * 0.1 + kept.y * 0.01);
+}
+
+### isnan-isinf
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform float u_one;
+void main() {
+    float zero = v_uv.x - v_uv.x;
+    float nan = zero / zero;
+    float inf = (u_one + 1.0) / zero;
+    bvec3 a = isnan(vec3(nan, v_uv.x, inf));
+    bvec3 b = isinf(vec3(nan, -inf, v_uv.y));
+    o_color = vec4(vec3(a) * 0.5 + vec3(b) * 0.25, isnan(v_uv.x) || isinf(v_uv.y) ? 0.2 : 0.9);
+}
+
+### float-bits
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    int bits = floatBitsToInt(v_uv.x + 1.0);
+    uint ubits = floatBitsToUint(v_uv.y * 3.0 + 0.5);
+    int exponent = ((bits >> 23) & 255) - 127;
+    float mantissa = float(bits & 0x7FFFFF) / 8388608.0;
+    float rebuilt = intBitsToFloat((bits & 0x807FFFFF) | (128 << 23));
+    float from_uint = uintBitsToFloat(ubits ^ 0x80000000u);
+    ivec2 pair = floatBitsToInt(v_uv + 2.0) >> 20;
+    vec2 back = uintBitsToFloat(floatBitsToUint(v_uv) + uvec2(1u << 23));
+    o_color = vec4(mantissa, rebuilt * 0.25 + float(exponent) * 0.1, -from_uint * 0.25, float(pair.x + pair.y - 2048) / 16.0 + back.x * 0.1 + back.y * 0.1);
+}
+
+### packing
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    vec2 p = v_uv * 2.4 - 1.2;
+    uint snorm = packSnorm2x16(p);
+    uint unorm = packUnorm2x16(p);
+    uint half_bits = packHalf2x16(p * 3.0);
+    vec2 a = unpackSnorm2x16(snorm) * 0.5 + 0.5;
+    vec2 b = unpackUnorm2x16(unorm);
+    vec2 c = unpackHalf2x16(half_bits) / 8.0 + 0.5;
+    vec2 d = unpackUnorm2x16(snorm ^ unorm);
+    o_color = vec4(a.x * 0.5 + b.x * 0.5, a.y * 0.5 + b.y * 0.5, c.x * 0.5 + c.y * 0.5, float(half_bits & 0xFFu) / 255.0 * 0.5 + d.x * 0.25 + d.y * 0.25);
+}
+
+### hyperbolic
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    vec2 p = v_uv * 3.0 - 1.5;
+    float a = sinh(p.x) / 4.5 + 0.5;
+    float b = cosh(p.y) / 2.5;
+    vec2 c = tanh(p) * 0.5 + 0.5;
+    float d = asinh(p.x * 3.0) / 4.6 + 0.5;
+    float e = acosh(v_uv.y * 4.0 + 1.0) / 2.4;
+    float f = atanh(p.x * 0.6) / 2.8 + 0.5;
+    o_color = vec4(a * 0.5 + b * 0.5, c.x * 0.5 + c.y * 0.5, d * 0.5 + e * 0.5, f);
+}
+
+### matrix-functions
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform mat2 u_two;
+uniform mat3 u_three;
+uniform mat4 u_four;
+void main() {
+    mat2 a = inverse(u_two + mat2(v_uv.x * 0.2));
+    mat3 b = inverse(u_three);
+    mat4 c = inverse(u_four);
+    float d = determinant(u_two) + determinant(u_three) * 0.5 + determinant(u_four + mat4(v_uv.y)) * 0.1;
+    mat3 e = transpose(u_three) * b;
+    mat4 f = transpose(c) + c * u_four;
+    vec2 p = a * v_uv;
+    vec3 q = e * vec3(v_uv, 1.0);
+    vec4 r = f * vec4(v_uv, 0.5, 1.0);
+    o_color = vec4(p * 0.5 + 0.25, q.x * 0.2 + q.z * 0.2, d * 0.2 + r.w * 0.1 + r.x * 0.1);
+}
+
+### non-square-matrices
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform mat2x3 u_a;
+uniform mat3x2 u_b;
+uniform mat4x3 u_c;
+uniform mat2x4 u_d;
+uniform mat3x4 u_e;
+uniform mat4x2 u_f;
+void main() {
+    vec3 a = u_a * v_uv;
+    vec2 b = u_b * vec3(v_uv, 1.0);
+    vec3 c = u_c * vec4(v_uv, 0.5, 1.0);
+    vec4 d = u_d * v_uv + u_e * a;
+    vec2 e = u_f * d;
+    mat2 f = u_b * u_a;
+    mat3 g = u_a * u_b;
+    mat4x3 h = u_a * u_f;
+    vec2 i = vec3(v_uv, 0.25) * u_a + v_uv * u_b * u_a;
+    mat3x2 j = transpose(u_a) + u_b * 0.5;
+    mat2x3 k = outerProduct(vec3(v_uv, 0.5), vec2(0.3, 0.7)) + matrixCompMult(u_a, u_a);
+    o_color = vec4(a.xy * 0.2 + b * 0.2 + e * 0.05, c.z * 0.2 + f[1][0] * 0.2 + g[2][1] * 0.2 + h[3][2] * 0.1, i.x * 0.1 + i.y * 0.1 + j[2][1] * 0.2 + k[1][2] * 0.2);
+}
+
+### non-square-constructors
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform mat4 u_m;
+void main() {
+    mat2x3 a = mat2x3(v_uv.x);
+    mat3x2 b = mat3x2(v_uv, 0.1, 0.2, 0.3, 0.4);
+    mat4x2 c = mat4x2(vec2(0.1), v_uv, vec4(0.5, 0.6, 0.7, 0.8));
+    mat2x4 d = mat2x4(u_m);
+    mat3 e = mat3(u_m);
+    mat4 f = mat4(b);
+    mat4x3 g = mat4x3(a);
+    mat3x4 h = mat3x4(mat2(v_uv, 0.5, 0.25));
+    mat2 i = mat2(c);
+    a[1].y += 0.5;
+    b[2] = v_uv.yx;
+    o_color = vec4(a[0].x + a[1].y * 0.2 + b[2].x * 0.3, c[1].y + d[1][3] * 0.2 + e[2][2] * 0.1, f[1][0] + f[3][3] * 0.2 + g[3][2] + g[1][1] * 0.2,
+        h[1][1] + h[2][2] * 0.2 + h[2][3] + i[1][0] * 2.0);
+}
+
+### switch-basic
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    vec3 c = vec3(0.1);
+    switch (int(v_uv.x * 6.0)) {
+    case 0:
+        c = vec3(1.0, 0.0, 0.0);
+        break;
+    case 1:
+        c = vec3(0.0, 1.0, 0.0);
+        break;
+    case 4: {
+        float t = v_uv.y;
+        c = vec3(t, 1.0 - t, 0.5);
+        break;
+    }
+    default:
+        c = vec3(0.0, 0.0, 1.0);
+        break;
+    case 2:
+        c.g = 0.9;
+    }
+    o_color = vec4(c, 1.0);
+}
+
+### switch-fallthrough
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    float a = 0.0;
+    uint which = uint(v_uv.x * 8.0);
+    switch (which) {
+    case 0u:
+    case 1u:
+        a += 0.1;
+    case 2u:
+        a += 0.2;
+        if (v_uv.y > 0.5) break;
+    case 3u:
+        a += 0.3;
+        break;
+    default:
+        a += 0.05;
+    case 6u:
+    case 7u:
+        a += 0.5;
+    }
+    int b = 0;
+    switch (int(v_uv.y * 3.0)) { case 5: b = 9; }
+    switch (b) { default: b = 1; }
+    switch (b) { }
+    o_color = vec4(a, 1.0 - a, float(b) * 0.5, 1.0);
+}
+
+### switch-in-loop
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+float pick(int n) {
+    switch (n) {
+    case 0: return 0.1;
+    case 1: return 0.4;
+    case 2: break;
+    default: return 0.9;
+    }
+    return 0.6;
+}
+void main() {
+    float sum = 0.0;
+    int count = 0;
+    for (int i = 0; i < 8; i++) {
+        switch (i % 4) {
+        case 0:
+            continue;
+        case 1:
+            sum += 0.1;
+            break;
+        case 2:
+            if (v_uv.x > 0.5) break;
+            sum += 0.05;
+        case 3:
+            sum += 0.02;
+            if (float(i) > v_uv.y * 8.0) { count = 100; }
+        }
+        if (count == 100) break;
+        count++;
+    }
+    o_color = vec4(sum * 2.0, float(count % 100) / 8.0, pick(int(v_uv.x * 5.0)), 1.0);
+}
+
+### while-and-do-while
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform int u_n;
+void main() {
+    int i = 0;
+    float a = 0.0;
+    while (i < u_n + 2) {
+        a += v_uv.x * 0.1;
+        i++;
+        if (a > 0.5) break;
+    }
+    float b = 0.0;
+    int j = 10;
+    do {
+        j -= 3;
+        if (j == 4) continue;
+        b += 0.2 * v_uv.y;
+    } while (j > 0);
+    float c = 0.0;
+    do c += 0.3; while (c < v_uv.x);
+    int k = 0;
+    while (k < 100) { k += 7; if (k % 5 == 0) break; }
+    o_color = vec4(a, b, c * 0.5, float(k) / 100.0);
+}
+
+### loops-with-side-effects-in-conditions
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+int steps;
+bool more(float limit) { steps++; return float(steps) * 0.1 < limit; }
+void main() {
+    steps = 0;
+    float a = 0.0;
+    while (v_uv.x > 0.2 && more(v_uv.x)) a += 0.1;
+    int first = steps;
+    float b = 0.0;
+    int i = 0;
+    do { b += 0.05; } while (i++ < 3 || (v_uv.y > 0.5 && more(v_uv.y * 1.5)));
+    float c = 0.0;
+    for (int n = 0; n < 6 && more(1.5) && c < v_uv.x; n++) c += 0.2;
+    o_color = vec4(a, b, c, float(steps - first) / 20.0);
+}
+
+### dynamic-loop-bounds
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform int u_count;
+void main() {
+    int n = int(v_uv.x * 12.0) + u_count;
+    float sum = 0.0;
+    for (int i = n; i > 0; i -= 2) sum += 0.03;
+    for (uint u = 0u; u < uint(n) / 2u; u++) sum += 0.01;
+    float product = 1.0;
+    for (float f = v_uv.y; f < 1.0; f += 0.21) product *= 0.9;
+    o_color = vec4(sum, product, float(n) / 20.0, 1.0);
+}
+
+### array-constructors-and-length
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+const float table[5] = float[5](0.1, 0.3, 0.5, 0.7, 0.9);
+const vec2 corners[] = vec2[](vec2(0.0), vec2(1.0, 0.0), vec2(0.0, 1.0));
+void main() {
+    float[3] a = float[3](v_uv.x, v_uv.y, 0.5);
+    vec3 b[2] = vec3[](vec3(v_uv, 0.0), vec3(0.2));
+    int[] c = int[](1, 2, 3, 4);
+    float sum = 0.0;
+    for (int i = 0; i < a.length(); i++) sum += a[i];
+    for (int i = 0; i < table.length(); i++) sum += table[i] * 0.1;
+    int n = c.length() + corners.length() + b.length();
+    o_color = vec4(sum * 0.3, b[1].x + b[0].y * 0.5, float(n) / 12.0, table[int(v_uv.x * 4.99)] + corners[2].y * 0.05);
+}
+
+### array-assignment-and-equality
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+struct Item { float weights[3]; vec2 at; };
+void main() {
+    float a[4] = float[4](0.1, 0.2, v_uv.x, 0.4);
+    float b[4];
+    b = a;
+    b[1] += floor(v_uv.y * 2.0);
+    bool same = a == b;
+    Item one = Item(float[3](0.5, v_uv.x, 0.25), v_uv);
+    Item two = one;
+    two.weights[2] = floor(v_uv.x * 3.0) * 0.25;
+    bool items_differ = one != two;
+    Item list[2] = Item[2](one, two);
+    Item copy[2] = list;
+    copy[0].at.x = 0.5;
+    o_color = vec4(same ? 0.9 : 0.2, items_differ ? 0.8 : 0.3, b[2] + b[1] * 0.1, (copy == list ? 0.5 : 0.0) + copy[1].weights[1] * 0.5);
+}
+
+### array-return-and-parameters
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+float[3] ramp(float from) { return float[3](from, from * 2.0, from * 3.0); }
+vec2[2] flipped(vec2 points[2]) { return vec2[2](points[1], points[0]); }
+void scale(inout float values[3], float by) { for (int i = 0; i < 3; i++) values[i] *= by; }
+float total(float[3] values) { return values[0] + values[1] + values[2]; }
+void main() {
+    float values[3] = ramp(v_uv.x * 0.2);
+    scale(values, 1.5);
+    vec2 points[2] = flipped(vec2[2](v_uv, vec2(0.25, 0.75)));
+    o_color = vec4(total(values) * 0.4, total(ramp(v_uv.y * 0.1)), points[0].y * points[1].x, ramp(0.2)[2] + (ramp(0.1).length() > 2 ? 0.25 : 0.0));
+}
+
+### const-array-dynamic-index
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+const vec3 palette[4] = vec3[4](vec3(1.0, 0.2, 0.1), vec3(0.1, 0.9, 0.3), vec3(0.2, 0.3, 1.0), vec3(0.9, 0.9, 0.2));
+const int order[6] = int[6](3, 1, 0, 2, 1, 3);
+void main() {
+    int cell = int(v_uv.x * 5.99);
+    vec3 c = palette[order[cell]];
+    const float weights[3] = float[3](0.25, 0.5, 1.0);
+    c *= weights[int(v_uv.y * 2.99)];
+    o_color = vec4(c, palette[cell % 4].g);
+}
+
+### dynamic-vector-and-matrix-index
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform mat4 u_m;
+uniform vec4 u_v;
+uniform int u_i;
+void main() {
+    int i = int(v_uv.x * 3.99);
+    int j = int(v_uv.y * 3.99);
+    vec4 v = u_v;
+    v[i] += 0.5;
+    v.wzyx[j] *= 0.25;
+    mat4 m = u_m;
+    m[i][j] = 1.0;
+    m[j].yz[u_i % 2] += 0.3;
+    float a = u_v[j] + u_m[i][j] + u_m[u_i % 4][i];
+    vec3 w = vec3(0.2, 0.4, 0.6);
+    w.zxy[i % 3] = 1.0;
+    o_color = vec4(v.xyz * 0.5 + w * 0.25, m[i][j] * 0.25 + m[j].y * 0.25 + a * 0.2);
+}
+
+### struct-nesting-and-equality
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+struct Inner { vec2 p; int n; bool on; };
+struct Outer { Inner inner; mat2 m; float values[2]; };
+Outer build(vec2 at) { return Outer(Inner(at, int(at.x * 4.0), at.y > 0.5), mat2(at, at.yx), float[2](at.x, at.y * 0.5)); }
+void main() {
+    Outer a = build(v_uv);
+    Outer b = build(floor(v_uv * 3.0) / 3.0 + 0.01);
+    Outer c = a;
+    c.inner.on = a.inner.on;
+    bool same = a == c;
+    bool differ = a != b;
+    c.m[1] *= 0.5;
+    c.values[1] += b.values[0];
+    o_color = vec4(c.inner.p * (c.inner.on ? 1.0 : 0.5), c.m[1].x + c.values[1] * 0.5, (same ? 0.5 : 0.0) + (differ ? 0.25 : 0.0) + float(b.inner.n) * 0.05);
+}
+
+### local-index-clamping
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform int u_far;
+void main() {
+    int past = u_far + 1000;
+    int before = u_far - 1000;
+    uint upast = uint(u_far) + 77u;
+    float local[3] = float[3](1.0, 0.0, 2.0);
+    local[past] += 4.0;
+    local[before] += 8.0;
+    local[upast] += 16.0;
+    bool good = local[2] == 22.0 && local[0] == 9.0 && local[1] == 0.0;
+    vec3 v = vec3(1.0, 2.0, 3.0);
+    v[past] = 5.0;
+    good = good && v == vec3(1.0, 2.0, 5.0) && v[before] == 1.0;
+    mat2 m = mat2(1.0, 2.0, 3.0, 4.0);
+    m[past][before] = 9.0;
+    good = good && m == mat2(1.0, 2.0, 9.0, 4.0);
+    const float table[2] = float[2](3.0, 7.0);
+    good = good && table[past] == 7.0 && table[before] == 3.0;
+    o_color = good ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+}
+--- expect-green
+
+### zero-initialization
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+struct S { vec2 a; uint n; bool b[2]; mat3 m; };
+uint global_count;
+S global_s;
+void main() {
+    bool good = global_count == 0u && global_s.a == vec2(0.0) && !global_s.b[1] && global_s.m == mat3(0.0);
+    int turns = 0;
+    do {
+        S s;
+        float list[4];
+        uvec3 u;
+        bvec2 flags;
+        good = good && s.n == 0u && s.a == vec2(0.0) && !s.b[0] && s.m[2] == vec3(0.0) && list[3] == 0.0 && u == uvec3(0u) && !any(flags);
+        s.n = 5u;
+        list[3] = 2.0;
+        u.y = 9u;
+        flags = bvec2(true);
+    } while (++turns < 3);
+    o_color = good ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+}
+--- expect-green
+
+### uniform-block
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform Material {
+    vec3 color;
+    float gloss;
+    vec2 offset;
+    mat3 turn;
+    float weights[3];
+    vec4 tail;
+};
+void main() {
+    vec3 c = turn * color * gloss;
+    c.xy += offset * v_uv;
+    o_color = vec4(c * 0.5, weights[0] * 0.2 + weights[1] * 0.3 + weights[2] * 0.4 * tail.w + tail.x * 0.1);
+}
+
+### uniform-block-instance
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+layout(std140) uniform Camera {
+    mat4 view;
+    vec3 eye;
+    int mode;
+    uvec2 size;
+    bool flip;
+    bvec3 flags;
+} camera;
+void main() {
+    vec4 p = camera.view * vec4(v_uv, 0.5, 1.0);
+    if (camera.flip) p = p.yxwz;
+    float f = float(camera.flags.x) * 0.5 + float(camera.flags.y) * 0.25 + float(camera.flags.z) * 0.125;
+    o_color = vec4(p.xy * 0.4 + camera.eye.xy * 0.2, float(camera.mode) * 0.1 + float(camera.size.x + camera.size.y) * 0.05, f + camera.eye.z * 0.1);
+}
+
+### uniform-block-array
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform Light {
+    vec3 color;
+    float power;
+} lights[3];
+uniform Other { vec2 scale; } other;
+void main() {
+    vec3 c = lights[0].color * lights[0].power * v_uv.x + lights[1].color * lights[1].power * v_uv.y + lights[2].color * 0.2;
+    o_color = vec4(c * 0.5, other.scale.x * other.scale.y);
+}
+
+### uniform-block-row-major
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+layout(row_major) uniform Rows {
+    mat3 a;
+    layout(column_major) mat3 b;
+    mat2x4 c;
+    mat4x2 d[2];
+    float after;
+};
+layout(std140, column_major) uniform Columns {
+    layout(row_major) mat4 e;
+    mat4 f;
+};
+void main() {
+    vec3 p = a * vec3(v_uv, 1.0) + b * vec3(0.3, 0.2, 0.1);
+    vec4 q = c * v_uv + e * vec4(v_uv, 0.5, 1.0) - f[2];
+    vec2 r = d[1] * q + d[0][3];
+    int i = int(v_uv.x * 2.99);
+    float s = a[i][2 - i] + e[i + 1][i] + c[i % 2][i + 1] + d[1][i].y;
+    o_color = vec4(p.xy * 0.3, q.z * 0.2 + r.x * 0.1 + after * 0.2, s * 0.25);
+}
+
+### uniform-block-structs-and-arrays
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+struct Bone { mat3 basis; vec3 tip; float length; };
+struct Pose { Bone bones[2]; vec2 weights[3]; bool mirrored; };
+layout(std140) uniform Skeleton {
+    float before;
+    Pose pose;
+    Bone extra;
+    ivec3 ids[2];
+};
+void main() {
+    Bone first = pose.bones[0];
+    Pose whole = pose;
+    vec3 p = first.basis * vec3(v_uv, 1.0) + whole.bones[1].tip * whole.bones[1].length;
+    vec2 w = pose.weights[0] + pose.weights[1] * v_uv.x + whole.weights[2] * v_uv.y;
+    if (pose.mirrored) p = p.zyx;
+    o_color = vec4(p * 0.3, w.x * w.y * 0.5 + extra.length * 0.2 + extra.basis[1].y * 0.1 + float(ids[1].y + ids[0].z) * 0.02 + before * 0.1);
+}
+
+### uniform-block-in-both-stages
+--- vertex
+in vec2 a_position;
+uniform Shared { vec3 tint; float gain; mat2 turn; };
+uniform VertexOnly { vec2 shift; } vertex_only;
+out vec3 v_tint;
+out vec2 v_at;
+void main() {
+    v_tint = tint * gain;
+    v_at = turn * a_position * 0.5 + 0.5 + vertex_only.shift * 0.1;
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+--- fragment
+uniform Shared { vec3 tint; float gain; mat2 turn; };
+uniform FragmentOnly { vec4 add; };
+uniform float u_plain;
+in vec3 v_tint;
+in vec2 v_at;
+out vec4 o_color;
+void main() { o_color = vec4(v_tint * 0.5 + tint * 0.2, 1.0) * u_plain + vec4(v_at * 0.2, 0.0, 0.0) + add * 0.1 + vec4(turn[1], 0.0, 0.0) * 0.1; }
+
+### texture-basic
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2D u_picture;
+void main() {
+    vec4 a = texture(u_picture, v_uv);
+    vec4 b = texture(u_picture, v_uv * 2.0, 1.0);
+    o_color = a * 0.6 + b * 0.4;
+}
+
+### texture-lod-and-size
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2D u_picture;
+void main() {
+    vec4 a = textureLod(u_picture, v_uv, 0.0);
+    vec4 b = textureLod(u_picture, v_uv, 2.0);
+    vec4 c = textureLod(u_picture, v_uv.yx, floor(v_uv.x * 4.0));
+    ivec2 size = textureSize(u_picture, 0) + textureSize(u_picture, 2);
+    o_color = a * 0.4 + b * 0.3 + c * 0.2 + vec4(vec2(size), 0.0, 0.0) * 0.005;
+}
+
+### texture-proj
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2D u_picture;
+void main() {
+    vec4 a = textureProj(u_picture, vec3(v_uv * 2.0, 2.0));
+    vec4 b = textureProj(u_picture, vec4(v_uv, 9.0, 0.5));
+    vec4 c = textureProj(u_picture, vec3(v_uv, 1.5), 1.0);
+    vec4 d = textureProjLod(u_picture, vec3(v_uv, 0.75), 1.0);
+    vec4 e = textureProjLod(u_picture, vec4(v_uv, 0.0, 2.0), 0.0);
+    o_color = (a + b + c + d + e) * 0.2;
+}
+
+### texture-offset
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2D u_picture;
+const ivec2 shift = ivec2(2, -1);
+void main() {
+    vec4 a = textureOffset(u_picture, v_uv, ivec2(1, 0));
+    vec4 b = textureOffset(u_picture, v_uv, shift, 1.0);
+    vec4 c = textureLodOffset(u_picture, v_uv, 1.0, ivec2(-3, 2));
+    vec4 d = textureProjOffset(u_picture, vec3(v_uv, 2.0), ivec2(1, 1));
+    vec4 e = textureProjOffset(u_picture, vec4(v_uv, 0.0, 0.5), shift * 2);
+    vec4 f = textureProjLodOffset(u_picture, vec3(v_uv, 1.5), 0.0, ivec2(0, 3));
+    o_color = (a + b + c + d + e + f) / 6.0;
+}
+
+### texel-fetch
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2D u_picture;
+void main() {
+    ivec2 at = ivec2(v_uv * 8.0);
+    vec4 a = texelFetch(u_picture, at, 0);
+    vec4 b = texelFetch(u_picture, at / 2, 1);
+    vec4 c = texelFetchOffset(u_picture, at / 2, 0, ivec2(3, 2));
+    vec4 d = texelFetch(u_picture, ivec2(0), 3);
+    o_color = a * 0.4 + b * 0.3 + c * 0.2 + d * 0.1;
+}
+
+### texel-fetch-stays-inside
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2D u_picture;
+uniform sampler2DArray u_layers;
+uniform int u_far;
+void main() {
+    // A fetch outside the picture reads its nearest texel, and a level
+    // that is not there the nearest level.
+    bool good = texelFetch(u_picture, ivec2(u_far + 100, 3), 0) == texelFetch(u_picture, ivec2(7, 3), 0);
+    good = good && texelFetch(u_picture, ivec2(2, -50 - u_far), 0) == texelFetch(u_picture, ivec2(2, 0), 0);
+    good = good && texelFetch(u_picture, ivec2(1, 1), u_far + 40) == texelFetch(u_picture, ivec2(0, 0), 3);
+    good = good && texelFetch(u_picture, ivec2(1, 1), -u_far - 40) == texelFetch(u_picture, ivec2(1, 1), 0);
+    good = good && texelFetchOffset(u_picture, ivec2(6, 6), 0, ivec2(5, 5)) == texelFetch(u_picture, ivec2(7, 7), 0);
+    good = good && texelFetch(u_layers, ivec3(1, 2, u_far + 9), 0) == texelFetch(u_layers, ivec3(1, 2, 2), 0);
+    o_color = good ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+}
+--- expect-green
+
+### texture-grad
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2D u_picture;
+void main() {
+    vec4 a = textureGrad(u_picture, v_uv, vec2(0.01, 0.0), vec2(0.0, 0.01));
+    vec4 b = textureGrad(u_picture, v_uv, vec2(0.3, 0.0), vec2(0.0, 0.3));
+    vec4 c = textureGradOffset(u_picture, v_uv, vec2(0.13, 0.0), vec2(0.0, 0.13), ivec2(2, 1));
+    vec4 d = textureProjGrad(u_picture, vec3(v_uv, 2.0), vec2(0.26, 0.0), vec2(0.0, 0.26));
+    vec4 e = textureProjGrad(u_picture, vec4(v_uv, 5.0, 0.5), vec2(0.0), vec2(0.0));
+    vec4 f = textureProjGradOffset(u_picture, vec3(v_uv, 1.0), vec2(0.13, 0.0), vec2(0.0, 0.13), ivec2(-1, 0));
+    o_color = (a + b + c + d + e + f) / 6.0;
+}
+
+### texture-3d
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler3D u_volume;
+void main() {
+    vec3 at = vec3(v_uv, v_uv.x * 0.5 + v_uv.y * 0.5);
+    vec4 a = texture(u_volume, at);
+    vec4 b = textureLod(u_volume, at.yzx, 1.0);
+    vec4 c = texelFetch(u_volume, ivec3(at * 8.0), 0);
+    vec4 d = textureProj(u_volume, vec4(at, 2.0));
+    vec4 e = textureOffset(u_volume, at, ivec3(1, 2, 3));
+    vec4 f = textureGrad(u_volume, at, vec3(0.2, 0.0, 0.0), vec3(0.0, 0.2, 0.0));
+    vec4 g = texelFetchOffset(u_volume, ivec3(at * 2.99), 1, ivec3(1, 0, 1));
+    ivec3 size = textureSize(u_volume, 1);
+    o_color = (a + b + c + d + e + f + g) / 7.0 + vec4(vec3(size), 0.0) * 0.01;
+}
+
+### texture-cube
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform samplerCube u_sky;
+void main() {
+    vec3 direction = vec3(v_uv * 2.0 - 1.0, 0.41);
+    vec4 a = texture(u_sky, direction);
+    vec4 b = texture(u_sky, -direction.zyx, 1.0);
+    vec4 c = textureLod(u_sky, direction.yzx, 1.0);
+    vec4 d = textureGrad(u_sky, direction.xzy * vec3(1.0, -1.0, 1.0), vec3(0.4, 0.0, 0.0), vec3(0.0, 0.4, 0.0));
+    ivec2 size = textureSize(u_sky, 1);
+    o_color = (a + b + c + d) * 0.25 + vec4(vec2(size), 0.0, 0.0) * 0.01;
+}
+
+### texture-2d-array
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2DArray u_layers;
+void main() {
+    float layer = floor(v_uv.x * 3.0);
+    vec4 a = texture(u_layers, vec3(v_uv, layer));
+    vec4 b = texture(u_layers, vec3(v_uv, 1.0), 1.0);
+    vec4 c = textureLod(u_layers, vec3(v_uv.yx, 2.0), 1.0);
+    vec4 d = textureOffset(u_layers, vec3(v_uv, 0.0), ivec2(2, 3));
+    vec4 e = texelFetch(u_layers, ivec3(ivec2(v_uv * 8.0), int(layer)), 0);
+    vec4 f = textureGrad(u_layers, vec3(v_uv, 1.0), vec2(0.25, 0.0), vec2(0.0, 0.25));
+    vec4 g = textureLodOffset(u_layers, vec3(v_uv, 2.0), 0.0, ivec2(-1, -2));
+    vec4 h = textureGradOffset(u_layers, vec3(v_uv, 0.0), vec2(0.01), vec2(0.01), ivec2(1, 1));
+    vec4 i = texelFetchOffset(u_layers, ivec3(1, 2, 1), 1, ivec2(1, 0));
+    ivec3 size = textureSize(u_layers, 0);
+    o_color = (a + b + c + d + e + f + g + h + i) / 9.0 + vec4(vec3(size), 0.0) * 0.01;
+}
+
+### shadow-2d
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2DShadow u_shadow;
+void main() {
+    float reference = v_uv.x * 0.8 + 0.1;
+    float a = texture(u_shadow, vec3(v_uv, reference));
+    float b = texture(u_shadow, vec3(v_uv * 2.0, 0.5), 1.0);
+    float c = textureLod(u_shadow, vec3(v_uv, reference), 1.0);
+    float d = textureProj(u_shadow, vec4(v_uv * 2.0, reference * 2.0, 2.0));
+    float e = textureOffset(u_shadow, vec3(v_uv, 0.4), ivec2(1, 2));
+    float f = textureGrad(u_shadow, vec3(v_uv, 0.6), vec2(0.2, 0.0), vec2(0.0, 0.2));
+    float g = textureProjLod(u_shadow, vec4(v_uv, 0.3, 1.0), 0.0) + textureLodOffset(u_shadow, vec3(v_uv, 0.7), 0.0, ivec2(3, 0));
+    float h = textureProjOffset(u_shadow, vec4(v_uv, 0.5, 1.0), ivec2(0, 1)) + textureProjGrad(u_shadow, vec4(v_uv, 0.5, 1.0), vec2(0.0), vec2(0.0))
+        + textureGradOffset(u_shadow, vec3(v_uv, 0.45), vec2(0.0), vec2(0.0), ivec2(2, 2)) + textureProjLodOffset(u_shadow, vec4(v_uv, 0.55, 1.0), 1.0, ivec2(1, 1))
+        + textureProjGradOffset(u_shadow, vec4(v_uv, 0.35, 1.0), vec2(0.0), vec2(0.0), ivec2(1, 0));
+    ivec2 size = textureSize(u_shadow, 0);
+    o_color = vec4(a * 0.5 + b * 0.5, c * 0.5 + d * 0.5, e * 0.5 + f * 0.5, g * 0.25 + h * 0.08 + float(size.x) * 0.01);
+}
+
+### shadow-cube-and-array
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform samplerCubeShadow u_cube;
+uniform sampler2DArrayShadow u_layers;
+void main() {
+    vec3 direction = vec3(v_uv * 2.0 - 1.0, 0.37);
+    float a = texture(u_cube, vec4(direction, v_uv.x));
+    float b = texture(u_cube, vec4(direction.zxy, 0.5), 1.0);
+    float c = textureGrad(u_cube, vec4(direction, 0.4), vec3(0.0), vec3(0.0));
+    float d = texture(u_layers, vec4(v_uv, 1.0, v_uv.y));
+    float e = textureGrad(u_layers, vec4(v_uv, 2.0, 0.5), vec2(0.0), vec2(0.0));
+    float f = textureGradOffset(u_layers, vec4(v_uv, 0.0, 0.6), vec2(0.0), vec2(0.0), ivec2(1, 3));
+    ivec2 cube_size = textureSize(u_cube, 0);
+    ivec3 layers_size = textureSize(u_layers, 1);
+    o_color = vec4(a * 0.6 + b * 0.4, c * 0.5 + d * 0.5, e * 0.5 + f * 0.5, float(cube_size.x + layers_size.x + layers_size.z) * 0.05);
+}
+
+### integer-samplers
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform isampler2D u_i2;
+uniform isampler3D u_i3;
+uniform isamplerCube u_ic;
+uniform isampler2DArray u_ia;
+void main() {
+    ivec4 a = texture(u_i2, v_uv);
+    ivec4 b = texelFetch(u_i2, ivec2(v_uv * 4.0), 1);
+    ivec4 c = texture(u_i3, vec3(v_uv, 0.3));
+    ivec4 d = textureLod(u_ic, vec3(v_uv - 0.5, 0.4), 0.0);
+    ivec4 e = texture(u_ia, vec3(v_uv, 2.0));
+    ivec4 f = textureOffset(u_i2, v_uv, ivec2(1, 1)) + texelFetch(u_ia, ivec3(1, 1, 1), 0) + textureGrad(u_i3, vec3(v_uv, 0.5), vec3(0.0), vec3(0.0));
+    ivec2 size = textureSize(u_i2, 1) + textureSize(u_ic, 0) + textureSize(u_i3, 0).xy + textureSize(u_ia, 0).xz;
+    o_color = vec4(a + b) / 200.0 * 0.4 + vec4(c + d) / 200.0 * 0.3 + vec4(e) / 100.0 * 0.2 + vec4(f) / 3000.0 + vec4(size, 0, 0) * 0.002;
+}
+
+### unsigned-samplers
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform usampler2D u_u2;
+uniform usampler3D u_u3;
+uniform usamplerCube u_uc;
+uniform usampler2DArray u_ua;
+void main() {
+    uvec4 a = texture(u_u2, v_uv);
+    uvec4 b = texelFetch(u_u2, ivec2(v_uv * 8.0), 0);
+    uvec4 c = textureLod(u_u3, vec3(v_uv, 0.6), 1.0);
+    uvec4 d = texture(u_uc, vec3(0.3, v_uv - 0.5));
+    uvec4 e = textureOffset(u_ua, vec3(v_uv, 1.0), ivec2(2, 0));
+    uvec4 f = textureProj(u_u2, vec3(v_uv, 2.0)) + texelFetchOffset(u_u3, ivec3(1), 0, ivec3(1, 2, 3)) + textureGrad(u_uc, vec3(0.3, 0.2, 0.9), vec3(0.0), vec3(0.0));
+    o_color = vec4(a + b) / 200.0 * 0.4 + vec4(c + d) / 200.0 * 0.3 + vec4(e) / 100.0 * 0.2 + vec4(f) / 3000.0;
+}
+
+### texture-in-vertex-shader
+--- vertex
+in vec2 a_position;
+uniform sampler2D u_picture;
+uniform sampler3D u_volume;
+uniform isampler2D u_whole;
+uniform sampler2DShadow u_shadow;
+out vec4 v_color;
+void main() {
+    vec2 uv = a_position * 0.5 + 0.5;
+    vec4 a = texture(u_picture, uv);
+    vec4 b = textureLod(u_picture, uv, 1.0);
+    vec4 c = texelFetch(u_picture, ivec2(uv * 7.99), 0);
+    vec4 d = texture(u_volume, vec3(uv, 0.3)) + textureProj(u_picture, vec3(uv, 2.0)) + textureOffset(u_picture, uv, ivec2(1, 1));
+    vec4 e = vec4(texture(u_whole, uv)) / 100.0;
+    float f = texture(u_shadow, vec3(uv, 0.5));
+    v_color = (a + b + c + d * 0.33 + e) * 0.2 + f * 0.2;
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+
+### sampler-arrays-structs-and-parameters
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+struct Layer { sampler2D picture; float gain; sampler3D volume; };
+uniform Layer u_layers[2];
+uniform sampler2D u_list[3];
+uniform sampler2DArray u_stack;
+vec4 read(sampler2D s, vec2 at) { return texture(s, at); }
+vec4 layer(Layer l, vec2 at) { return read(l.picture, at) * l.gain + texture(l.volume, vec3(at, 0.5)) * 0.25; }
+vec4 stack(sampler2DArray s, sampler2D list[3], vec2 at) { return texture(s, vec3(at, 1.0)) * 0.5 + read(list[2], at) * 0.5; }
+void main() {
+    vec4 total = layer(u_layers[0], v_uv) * 0.3 + layer(u_layers[1], v_uv.yx) * 0.3;
+    total += read(u_list[0], v_uv) * 0.1 + read(u_list[1], v_uv * 2.0) * 0.1 + stack(u_stack, u_list, v_uv) * 0.2;
+    o_color = total;
+}
+
+### flat-and-smooth-varyings
+--- vertex
+in vec2 a_position;
+flat out int v_cell;
+flat out uvec2 v_pair;
+flat out vec3 v_flat_color;
+smooth out vec2 v_smooth;
+centroid out float v_centroid;
+out mat2x3 v_matrix;
+void main() {
+    vec2 uv = a_position * 0.5 + 0.5;
+    v_cell = int(uv.x * 4.0) + int(uv.y * 4.0) * 4;
+    v_pair = uvec2(uv * 9.0);
+    v_flat_color = vec3(uv, 0.5);
+    v_smooth = uv.yx;
+    v_centroid = uv.x * uv.y;
+    v_matrix = mat2x3(vec3(uv, 0.2), vec3(0.4, uv));
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+--- fragment
+flat in int v_cell;
+flat in uvec2 v_pair;
+flat in vec3 v_flat_color;
+smooth in vec2 v_smooth;
+centroid in float v_centroid;
+in mat2x3 v_matrix;
+out vec4 o_color;
+void main() {
+    vec3 m = v_matrix * vec2(0.5, 0.5);
+    o_color = vec4(float(v_cell % 8) / 8.0 * 0.5 + v_flat_color.x * 0.5, float(v_pair.x + v_pair.y) / 18.0, v_smooth.x * 0.5 + v_centroid * 0.5, m.x * 0.3 + m.y * 0.3 + m.z * 0.3);
+}
+
+### struct-varying
+--- vertex
+in vec2 a_position;
+struct Surface { vec3 normal; vec2 uv; float shade; };
+out Surface v_surface;
+flat out struct Ids { int a; uint b; } v_ids;
+void main() {
+    vec2 uv = a_position * 0.5 + 0.5;
+    v_surface.normal = vec3(uv, 1.0 - uv.x);
+    v_surface.uv = uv.yx;
+    v_surface.shade = uv.x * uv.y;
+    v_ids.a = int(uv.x * 3.0);
+    v_ids.b = uint(uv.y * 3.0);
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+--- fragment
+struct Surface { vec3 normal; vec2 uv; float shade; };
+in Surface v_surface;
+flat in struct Ids { int a; uint b; } v_ids;
+out vec4 o_color;
+void main() {
+    Surface s = v_surface;
+    o_color = vec4(s.normal * 0.5 + vec3(s.uv, s.shade) * 0.5, float(v_ids.a) * 0.2 + float(v_ids.b) * 0.2 + 0.2);
+}
+
+### vertex-id-and-instance-id
+--- vertex
+in vec2 a_position;
+out vec4 v_color;
+void main() {
+    int corner = gl_VertexID % 6;
+    int square = gl_VertexID / 6;
+    v_color = vec4(float(corner) / 5.0, float(square % 8) / 7.0, float(square / 8) / 7.0, 1.0 - float(gl_InstanceID));
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+
+### frag-depth
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    o_color = vec4(v_uv, 0.5, 1.0);
+    if (v_uv.x > 0.25) gl_FragDepth = v_uv.x < 0.6 ? 0.9 : v_uv.y * 0.8;
+    else gl_FragDepth = gl_FragCoord.z;
+}
+
+### multiple-outputs
+--- fragment
+in vec2 v_uv;
+layout(location = 2) out vec4 o_third;
+layout(location = 0) out vec4 o_first;
+layout(location = 3) out vec4 o_fourth;
+layout(location = 1) out vec4 o_second;
+void main() {
+    o_first = vec4(v_uv, 0.0, 1.0);
+    o_second = vec4(0.0, v_uv, 1.0);
+    o_third = vec4(v_uv.x, 0.5, v_uv.y, 1.0);
+    o_fourth = vec4(1.0 - v_uv, 0.25, 1.0);
+}
+
+### output-array
+--- fragment
+in vec2 v_uv;
+out vec4 o_colors[4];
+void main() {
+    o_colors[0] = vec4(v_uv * 0.25, 0.0, 1.0);
+    o_colors[1] = vec4(v_uv * 0.5, 0.3, 1.0);
+    o_colors[2] = vec4(v_uv * 0.75, 0.6, 1.0);
+    o_colors[3] = vec4(v_uv, 0.9, 1.0);
+    o_colors[2].b = v_uv.x;
+}
+
+### integer-attributes
+--- vertex
+in vec2 a_position;
+in int a_whole;
+in ivec3 a_triple;
+in uint a_count;
+in uvec2 a_pair;
+in mat2x3 a_wide;
+out vec4 v_color;
+void main() {
+    vec3 w = a_wide * vec2(0.5, 0.25);
+    v_color = vec4(float(a_whole + a_triple.x) / 14.0, float(a_triple.y * a_triple.z) / 36.0, float(a_count + a_pair.x + a_pair.y) / 21.0, fract(w.x + w.y + w.z));
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+
+### derivatives
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    float wave = v_uv.x * v_uv.x * 2.0 + v_uv.y * 3.0;
+    vec2 d = vec2(dFdx(wave), dFdy(wave)) * 12.0;
+    vec3 w = fwidth(vec3(v_uv * vec2(3.0, 7.0), wave)) * 6.0;
+    o_color = vec4(d, w.x + w.y * 0.5, w.z * 0.25);
+}
+
+### fragment-builtins
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    vec2 cell = floor(gl_FragCoord.xy / 16.0);
+    vec3 c = gl_FrontFacing ? vec3(0.9, 0.3, 0.1) : vec3(0.1, 0.4, 0.9);
+    o_color = vec4(c * (0.5 + 0.5 * mod(cell.x + cell.y, 2.0)), gl_FragCoord.z * gl_FragCoord.w + gl_DepthRange.diff * 0.25);
+}
+
+### point-coord
+--- vertex
+in vec2 a_position;
+out vec2 v_uv;
+void main() {
+    v_uv = a_position * 0.5 + 0.5;
+    gl_PointSize = 6.0;
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    if (length(gl_PointCoord - 0.5) > 0.45) discard;
+    o_color = vec4(gl_PointCoord, v_uv.x, 1.0);
+}
+--- points
+
+### short-circuit-and-ternary-side-effects
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+int hits;
+float mark(float v) { hits++; return v; }
+bool check(bool v) { hits += 10; return v; }
+void main() {
+    hits = 0;
+    float a = v_uv.x > 0.5 ? mark(0.8) : mark(0.1) + mark(0.1);
+    bool b = (v_uv.y > 0.5 && check(v_uv.x > 0.25)) || check(v_uv.x > 0.75);
+    int i = 0;
+    int j = (i++, i += 2, i * 2);
+    float c = (v_uv.x > 0.3 ? v_uv : v_uv.yx).x;
+    vec3 d = v_uv.y > 0.6 ? vec3(mark(0.3)) : vec3(0.7, mark(0.2), 0.1);
+    o_color = vec4(a, b ? 0.9 : 0.2, float(hits) / 30.0, float(j) / 12.0 * c + d.y * 0.5);
+}
+
+### functions-and-overloads
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+struct Ray { vec3 from; vec3 along; };
+float size(float x) { return abs(x); }
+float size(int x) { return float(x * x) * 0.1; }
+float size(uint x) { return float(x) * 0.05; }
+float size(vec2 x) { return length(x); }
+float size(Ray r) { return length(r.along - r.from); }
+void advance(inout Ray r, in float by, out vec3 where) { r.from += r.along * by; where = r.from; by = 0.0; }
+uvec2 both(uint a, const uint b) { return uvec2(a + b, a * b); }
+void main() {
+    Ray r = Ray(vec3(v_uv, 0.0), vec3(0.3, 0.2, 0.1));
+    vec3 where;
+    advance(r, v_uv.x, where);
+    advance(r, 0.5, where.zyx);
+    uvec2 u = both(uint(v_uv.x * 5.0), 3u);
+    o_color = vec4(size(v_uv.x - 0.5) + size(int(v_uv.y * 3.0)), size(u.x) + size(v_uv) * 0.3, size(r) * 0.5, where.x + where.z * 0.5 + float(u.y) * 0.02);
+}
+
+### literals-and-precisions
+--- fragment
+precision mediump float;
+precision lowp int;
+in highp vec2 v_uv;
+out highp vec4 o_color;
+uniform mediump float u_m;
+uniform highp sampler2D u_picture;
+void main() {
+    highp float a = 1.5e-1 + 2.E+0f * 0.125 + .5F - 5.e-1;
+    highp int b = 0x1F + 017 + 9 - 0XA;
+    highp uint c = 0xFFu + 010u + 3U;
+    highp float d = float(b) / 60.0 + float(c) / 600.0;
+    lowp vec3 e = texture(u_picture, v_uv).rgb;
+    o_color = vec4(e * u_m, d + a);
+}
+
+### integer-wraparound
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform int u_i;
+uniform uint u_u;
+void main() {
+    int big = 2147483647 - u_i;
+    int wrapped = big + u_i + int(v_uv.x * 3.0) + 1;
+    uint product = (u_u + 65536u) * 65537u * uint(v_uv.y * 5.0 + 1.0);
+    uint negative = 0u - u_u;
+    int low = -2147483647 - 1;
+    uint hash = uint(v_uv.x * 64.0) * 2654435761u;
+    hash ^= hash >> 13;
+    hash *= 0x5bd1e995u;
+    o_color = vec4(float(wrapped & 0xFF) / 255.0 + float(wrapped < 0) * 0.5, float(product >> 24) / 255.0, float(negative >> 28) / 15.0 * 0.5 + float(low < 0) * 0.5, float(hash >> 24) / 255.0);
+}
+
+### unsigned-uniforms-and-arrays
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform uint u_count;
+uniform uvec3 u_triple;
+uniform ivec2 u_cells[3];
+uniform uint u_list[4];
+uniform bvec2 u_flags[2];
+uniform mat2x3 u_wide[2];
+void main() {
+    uint sum = u_count;
+    for (uint i = 0u; i < 4u; i++) sum += u_list[i] * (i + 1u);
+    ivec2 cell = u_cells[int(v_uv.x * 2.99)];
+    vec3 w = u_wide[1] * v_uv + u_wide[0][1];
+    o_color = vec4(float(sum) / 60.0, vec2(cell) / 5.0 * vec2(u_flags[0]) + vec2(u_flags[1]) * 0.2, float(u_triple.x * u_triple.y + u_triple.z) / 30.0 * w.y);
+}
+
+### bool-vectors
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    bvec4 a = bvec4(v_uv.x > 0.5, v_uv.y > 0.5, v_uv.x > v_uv.y, true);
+    bvec4 b = not(a);
+    bvec2 c = a.xw;
+    bvec3 d = bvec3(a.zy, b.x);
+    bool e = a == bvec4(true) || b.xy == bvec2(true, false);
+    bvec4 f = equal(a, b.wzyx);
+    bvec2 g = notEqual(c, d.xy);
+    uvec4 h = uvec4(a) + uvec4(f) * 2u;
+    o_color = vec4(vec3(d) * 0.5 + vec3(h.xyz) * 0.15, (e ? 0.4 : 0.1) + (any(g) ? 0.3 : 0.0) + (all(c) ? 0.2 : 0.0) + float(h.w) * 0.02);
+}
+
+### global-constants
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+struct Knob { float low; float high; int steps; };
+const Knob knob = Knob(0.25, 0.75, 4);
+const Knob knobs[2] = Knob[2](knob, Knob(0.1, 0.9, 2 * knob.steps));
+const mat3 turn = mat3(0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+const vec3 folded = inverse(turn) * transpose(turn)[0] + vec3(determinant(turn), float(knobs.length()), 0.0);
+const uint mask = (1u << 5) - 1u;
+const float curve = smoothstep(0.0, 1.0, 0.25) + trunc(2.7) * 0.1 + float(max(3, 7) % 4) * 0.05 + round(2.4) * 0.01 + sinh(0.5) * 0.1 + fract(roundEven(2.5) * 0.3);
+void main() {
+    float t = mix(knobs[1].low, knobs[1].high, floor(v_uv.x * float(knobs[1].steps)) / float(knobs[1].steps));
+    o_color = vec4(t, folded.xy * 0.3 + 0.3, curve * 0.5 + float(uint(v_uv.y * 64.0) & mask) / 64.0);
+}
+
+### uniform-struct-with-arrays
+--- vertex
+in vec2 a_position;
+struct Wave { vec2 direction; float height; mat2x3 shape; };
+struct Sea { Wave waves[2]; vec3 color; ivec2 grid; uint seed; bool calm; };
+uniform Sea u_sea;
+uniform Sea u_seas[2];
+out vec4 v_color;
+void main() {
+    vec2 uv = a_position * 0.5 + 0.5;
+    float h = 0.0;
+    for (int i = 0; i < 2; i++) h += u_sea.waves[i].height * dot(u_sea.waves[i].direction, uv);
+    Sea other = u_seas[1];
+    vec3 s = other.waves[1].shape * uv + u_seas[0].waves[0].shape[1];
+    v_color = vec4(u_sea.color * h + s * 0.1, float(other.grid.x + other.grid.y) * 0.05 + float(u_seas[0].seed) * 0.05 + (other.calm ? 0.2 : 0.0));
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+
+### discard-in-loop
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    float sum = 0.0;
+    for (int i = 0; i < 6; i++) {
+        sum += v_uv.x * 0.2;
+        if (sum > 0.7 && v_uv.y < 0.3) discard;
+    }
+    o_color = vec4(sum, v_uv.y, 0.5, 1.0);
+}
+
+### condition-declarations
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    float a = 0.0;
+    int n = 0;
+    while (bool more = a < v_uv.x) { a += 0.15; n++; if (n > 20) break; }
+    float b = 0.0;
+    for (int i = 0; bool go = i < int(v_uv.y * 5.0); i++) b += 0.2;
+    o_color = vec4(a, b, float(n) / 8.0, 1.0);
+}
+
+### invariant-outputs
+--- vertex
+in vec2 a_position;
+invariant gl_Position;
+invariant out vec4 v_color;
+void main() {
+    v_color = vec4(a_position * 0.5 + 0.5, 0.75, 1.0);
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+--- fragment
+in vec4 v_color;
+invariant out vec4 o_color;
+void main() { o_color = v_color.bgra; }
+
+### swizzles-on-integers
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    ivec4 a = ivec4(v_uv * 9.0, 3, 5);
+    ivec4 b = a.wzyx + a.xxyy;
+    b.yw = a.zx * 2;
+    uvec3 c = uvec3(b.xyz).zyx;
+    c.x++;
+    --b.z;
+    o_color = vec4(vec3(b.xyz) / 24.0, float(c.x + c.y + c.z) / 60.0);
+}
+
+### matrix-columns-and-rows
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform mat3 u_m;
+void main() {
+    mat3 m = u_m;
+    vec3 column = m[1];
+    vec3 row = vec3(m[0][2], m[1][2], m[2][2]);
+    m[0] = column.zyx;
+    m[2].yz = v_uv;
+    m[1][1] = dot(row, column);
+    mat3 n = mat3(m[2], m[0], m[1]);
+    n *= m;
+    n /= 2.0;
+    n -= mat3(0.25);
+    ++n;
+    o_color = vec4(n[0] * 0.2, n[2][2] * 0.2);
+}
+
+### nested-control-flow
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+float walk(vec2 p) {
+    float t = 0.0;
+    for (int i = 0; i < 5; i++) {
+        int j = 0;
+        while (j < 4) {
+            j++;
+            if (j == 2) continue;
+            switch ((i + j) % 3) {
+            case 0:
+                t += p.x * 0.05;
+                break;
+            case 1:
+                if (p.y > 0.5) { t += 0.01; continue; }
+                t += 0.03;
+            default:
+                t += 0.005;
+            }
+            if (t > 0.6) return t;
+        }
+        do { t += 0.01; if (t > p.x) break; } while (t < 0.3);
+    }
+    return t * 0.9;
+}
+void main() { o_color = vec4(walk(v_uv), walk(v_uv.yx), walk(v_uv * v_uv), 1.0); }
+
+### vertex-integer-work
+--- vertex
+in vec2 a_position;
+uniform uint u_seed;
+out vec4 v_color;
+uint mix_bits(uint x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+void main() {
+    ivec2 cell = ivec2((a_position * 0.5 + 0.5) * 8.0);
+    uint h = mix_bits(uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u ^ u_seed);
+    v_color = vec4(float(h & 0xFFu), float((h >> 8) & 0xFFu), float((h >> 16) & 0xFFu), 255.0) / 255.0;
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+
+### vertex-matrix-work
+--- vertex
+in vec2 a_position;
+uniform mat4 u_model;
+uniform mat3 u_normal;
+out vec4 v_color;
+void main() {
+    mat4 inverted = inverse(u_model);
+    mat3 normal = transpose(inverse(mat3(u_model))) * u_normal;
+    vec4 p = u_model * vec4(a_position, 0.25, 1.0);
+    vec4 back = inverted * p;
+    vec3 n = normalize(normal * vec3(a_position, 1.0));
+    v_color = vec4(n * 0.5 + 0.5, back.x * 0.5 + 0.5);
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+
+### common-functions-on-vectors
+--- fragment
+in vec2 v_uv;
+out vec4 o_color;
+uniform vec4 u_v;
+void main() {
+    vec4 p = vec4(v_uv, v_uv.yx) * 3.0 - 1.5;
+    vec4 a = clamp(abs(p) - floor(p) * 0.25 + fract(p * 2.3) * 0.1, 0.0, 1.0);
+    vec4 b = mix(min(p, u_v), max(p, u_v), smoothstep(-1.0, 1.0, p)) * 0.3 + 0.5;
+    vec4 c = mod(p, u_v + 0.5) * 0.5 + sign(p) * 0.1 + step(u_v, p + 1.0) * 0.1;
+    vec4 d = pow(abs(p) + 0.1, u_v) * 0.3 + exp2(-abs(p)) * 0.2 + sqrt(abs(p)) * 0.1 + inversesqrt(abs(p) + 1.0) * 0.1;
+    o_color = a * 0.3 + b * 0.2 + c * 0.2 + d * 0.3;
+}

@@ -36,6 +36,10 @@ sashfold_test(test_gpu_compositor)
 # The display list played on the GPU, held to the software player (the same
 # rule for a machine with no Vulkan device).
 sashfold_test(test_gpu_raster)
+# The shading language compiler, with no GPU: what compiles, what links,
+# where a program's uniforms are, and garbage answered in bounded time.
+# tools/glsl-validate.sh hands the modules it writes to spirv-val.
+sashfold_test(test_glsl)
 sashfold_test(test_svg)
 # The generated bindings must be what the IDL generates: regenerate with
 # the bindings-regen target when this fails.
@@ -933,3 +937,31 @@ foreach(tier jit interp)
   set_tests_properties(wasm_jit_${tier} wasm_jit_interrupt_${tier} PROPERTIES TIMEOUT 300
     ENVIRONMENT "SASHFOLD_WASM_TIER=${tier};SASHFOLD_WASM_JIT_STRICT=1")
 endforeach()
+
+# WebGL: the GL state driven with no script, its pictures read back from
+# whatever Vulkan device the machine has and held to values worked out by
+# hand (SASHFOLD_REQUIRE_GPU=1 makes having no device a failure).
+sashfold_test(test_webgl)
+# WebGL as a page's script has it: contexts, the interfaces, drawing read
+# back, the canvas's picture, textures of the page's pictures, extensions,
+# and a context lost and restored.
+sashfold_test(test_webgl_page)
+
+# The Khronos WebGL conformance suite (github.com/KhronosGroup/WebGL), scored
+# by assertion against a baseline that only grows. The checkout is not in
+# the tree: point SASHFOLD_WEBGL_SUITE at one (the default is webgl-conformance/
+# at the repository root). The suite is long, so it runs as shards, each
+# its own test.
+add_executable(webgl_conformance webgl_conformance.cpp)
+target_link_libraries(webgl_conformance PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+set(SASHFOLD_WEBGL_SUITE "${CMAKE_SOURCE_DIR}/webgl-conformance" CACHE PATH "A checkout of the Khronos WebGL conformance suite")
+if(EXISTS ${SASHFOLD_WEBGL_SUITE}/sdk/tests/conformance/00_test_list.txt)
+  foreach(shard RANGE 0 5)
+    add_test(NAME webgl_conformance_1_${shard}
+      COMMAND webgl_conformance ${SASHFOLD_WEBGL_SUITE} ${CMAKE_CURRENT_SOURCE_DIR}/webgl/passing.txt
+        --suite conformance --shard ${shard}/6)
+    set_tests_properties(webgl_conformance_1_${shard} PROPERTIES TIMEOUT 900 PROCESSORS 4)
+  endforeach()
+endif()
+# What WebGL 2 adds, driven the same way as test_webgl.
+sashfold_test(test_webgl2)

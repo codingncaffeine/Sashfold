@@ -196,6 +196,7 @@ constexpr std::int32_t filter_nearest = 0;
 constexpr std::int32_t filter_linear = 1;
 constexpr std::int32_t mipmap_nearest = 0;
 constexpr std::int32_t address_clamp_to_edge = 2;
+constexpr std::int32_t address_clamp_to_border = 3;
 
 constexpr std::int32_t descriptor_combined_image_sampler = 1;
 constexpr VkFlags descriptor_pool_free_descriptor_set = 0x1;

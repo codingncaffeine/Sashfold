@@ -1970,6 +1970,50 @@ struct ImageDataCopy {
 };
 std::optional<ImageDataCopy> image_data_copy(js::Object const&);
 std::optional<js::Value> image_data_from_copy(Realm::Internals&, ImageDataCopy const&);
+// WebGL.cpp: WebGLRenderingContext and WebGL2RenderingContext over the GL
+// state of gpu/gl, the objects they make, WebGLContextEvent and the
+// extensions.
+void install_webgl(Realm::Internals&);
+// getContext for "webgl", "experimental-webgl" and "webgl2": the context
+// the canvas has when it is of that kind, or a new one; the value null
+// when it cannot have one (its context is of another kind, or the machine
+// draws no WebGL). `context` is the canvas's, and is set when one is made.
+Native webgl_context_for(Realm::Internals&, dom::Element& canvas, js::Object*& context, std::string_view id, js::Value const& options);
+bool is_webgl_context_id(std::string_view id);
+// What a canvas's WebGL context has drawn, for the canvas's own picture:
+// its size (none while the context is lost); whether its pixels have
+// changed since they were last brought over; whether the context keeps its
+// colors multiplied by alpha; and the bringing over, into a picture of
+// that size with the top row first, the colors multiplied or not as asked
+// (false when there is nothing to bring: the context is lost).
+// webgl_drawn says the page drew since the host was last shown the
+// picture, and webgl_shown that the host has been shown it now: the
+// drawing buffer is cleared then, unless the context preserves it.
+std::pair<int, int> webgl_buffer_size(js::Object& context);
+bool webgl_changed(js::Object& context);
+bool webgl_premultiplied(js::Object& context);
+bool webgl_present(Realm::Internals&, js::Object& context, std::uint8_t* rgba, bool premultiply);
+bool webgl_drawn(js::Object& context);
+void webgl_shown(Realm::Internals&, js::Object& context);
+void webgl_canvas_resized(Realm::Internals&, js::Object& context, int width, int height);
+// A CanvasImageSource's pixels as a texture takes them (Canvas.cpp): eight
+// bits of red, green, blue and alpha, the top row first, with the colors
+// straight where the source has them so (an image, a video's frame) and
+// premultiplied where it keeps them so (a canvas, an ImageBitmap).
+// Nothing usable (and no error) for a source with no picture yet; the
+// exception pending on nullopt.
+struct TexturePicture {
+    int width = 0;
+    int height = 0;
+    std::shared_ptr<std::vector<std::uint8_t> const> pixels;
+    bool premultiplied = false;
+    // The pixels go in as they are (an ImageBitmap's): the pixel store's
+    // flip and its say on alpha do not apply.
+    bool as_is = false;
+    bool origin_clean = true;
+    bool usable = false;
+};
+Native texture_picture(Realm::Internals&, js::Value const& source, TexturePicture& out, std::string_view method, std::string_view interface);
 // A CryptoKey as the structured clone carries it (WebCrypto.cpp; it is
 // serializable, and IndexedDB keeps keys this way): its slots and material
 // as bytes, nullopt for an object that is not one; and a new CryptoKey in a

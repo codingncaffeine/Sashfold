@@ -57,10 +57,83 @@ private:
 // (the page moves under the fixed boxes, which stay where they are).
 enum class FixedBoxes : std::uint8_t { All, Without, Only };
 
+// Boxes a host shows apart from the page's painting, each as a layer of its
+// own that a compositor moves without the page painting anything again — a
+// box whose transform or opacity an animation runs. Each is a stacking
+// context; the painter leaves out all it paints and says what it found
+// where the box would have been.
+struct ApartBoxes {
+    std::unordered_set<layout::Fragment const*> const* boxes = nullptr;
+    // Each box left out, in the order the painter came to them (the order
+    // they paint in), with the clip it would have been painted through in
+    // the target's pixels, and whether a rounded clip held it besides. A
+    // box inside a group that is painted as one (an ancestor's opacity,
+    // filter or transform) is not left out and is not here: it cannot be
+    // shown apart.
+    struct Reached {
+        layout::Fragment const* box = nullptr;
+        std::optional<Rect> clip;
+        bool rounded = false;
+    };
+    std::vector<Reached>* reached = nullptr;
+    // Stacking contexts that are painted as ever and said in `reached` all
+    // the same, where they come: the order a set of boxes paints in.
+    std::unordered_set<layout::Fragment const*> const* noted = nullptr;
+    // The target as it stood when the painter came to `watched`: what lies
+    // under that box. With the finished target, it tells whether anything
+    // that paints after the box paints where it looked.
+    layout::Fragment const* watched = nullptr;
+    std::optional<Bitmap>* under = nullptr;
+    // Boxes that scroll whose contents the host shows apart, so that the
+    // window can move them itself: all that is inside such a box is left
+    // out, and its bars with it (the host draws them over the contents,
+    // where it has scrolled them to: bar_track_color, bar_thumb_picture);
+    // its own background and borders are painted as ever.
+    std::unordered_set<layout::Fragment const*> const* scrollers = nullptr;
+};
+
+// A scroll bar as the painter draws one, for a host that draws it itself: the
+// color laid over its track, and its thumb as a picture of that size.
+Color bar_track_color();
+std::shared_ptr<Bitmap> bar_thumb_picture(int width, int height);
+
+// The scrollport of a box that scrolls, on the page: its padding box.
+Rect scrollport_of(layout::Fragment const& box);
+// Whether what is inside a box that scrolls can be shown apart at all: it
+// moves as one with the box's scrolling — nothing in it is placed against a
+// box outside it, stays put on the screen, or sticks.
+bool can_scroll_apart(layout::Fragment const& box);
+// What is inside a box that scrolls, painted alone on transparency: the part
+// of it in `area`, in page coordinates, where the box's scrolling has it
+// now. The box is taken for a group of its own, as a compositor takes one,
+// and its own clip is not applied. Null for an area that is empty or too
+// large to hold.
+std::shared_ptr<Bitmap> paint_scroller_contents(layout::LayoutResult const& page, layout::Fragment const& box, Rect area,
+    layout::BackgroundImages const* backgrounds = nullptr, layout::ScrollOffsets const* scrolls = nullptr);
+
 void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x = 0,
     float offset_y = 0, layout::BackgroundImages const* backgrounds = nullptr,
     layout::ScrollOffsets const* scrolls = nullptr, std::vector<PaintedPicture>* pictures = nullptr,
-    std::vector<Bitmap const*> const* shown_apart = nullptr, FixedBoxes fixed_boxes = FixedBoxes::All);
+    std::vector<Bitmap const*> const* shown_apart = nullptr, FixedBoxes fixed_boxes = FixedBoxes::All,
+    ApartBoxes const* apart = nullptr);
+
+// A stacking context painted alone, as the plane a compositor moves: all it
+// paints, without its own transform and opacity, on transparency. `x` and
+// `y` are where the picture's corner lies on the page as it is laid out.
+// Nothing for a box that paints nothing, or more than a plane may hold.
+struct PaintedPlane {
+    std::shared_ptr<Bitmap> picture;
+    int x = 0;
+    int y = 0;
+};
+std::optional<PaintedPlane> paint_plane(layout::LayoutResult const& page, layout::Fragment const& root,
+    layout::BackgroundImages const* backgrounds = nullptr, layout::ScrollOffsets const* scrolls = nullptr);
+// The page rectangle a plane's picture covers, without painting it.
+std::optional<Rect> plane_bounds(layout::Fragment const& root);
+// Whether a box can be painted as a plane at all: a stacking context that
+// neither filters, masks, clips to a path nor blends with what is under it
+// (all of which need the page behind it).
+bool can_paint_plane(layout::Fragment const& root);
 
 // The same painting as a list (DisplayList.h), for a picture of `width` by
 // `height` painted through `clip`: paint_page is this and then `play`. The
@@ -71,7 +144,7 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
 DisplayList record_page(int width, int height, std::optional<Rect> clip, layout::LayoutResult const& page, float offset_x = 0,
     float offset_y = 0, layout::BackgroundImages const* backgrounds = nullptr, layout::ScrollOffsets const* scrolls = nullptr,
     std::vector<PaintedPicture>* pictures = nullptr, std::vector<Bitmap const*> const* shown_apart = nullptr,
-    FixedBoxes fixed_boxes = FixedBoxes::All);
+    FixedBoxes fixed_boxes = FixedBoxes::All, ApartBoxes const* apart = nullptr);
 
 // Whether the page has fixed boxes of that kind, and whether they can be
 // painted apart: only when nothing else paints over any of them (a
@@ -94,13 +167,40 @@ std::vector<layout::Fragment const*> sticky_apart_boxes(layout::LayoutResult con
 // one number for what is painted apart (the fixed boxes and the sticky ones
 // given), by where it stands in the view (`scroll_y` down the page): what
 // stays where it is on the screen while the page scrolls does not change it. Equal numbers: the band painted then is the band painted now.
+//
+// `planes` are the boxes shown apart as planes (ApartBoxes), each with a
+// number of the host's that moves when the box's own style changes in
+// anything but its transform and opacity: nothing of them goes into the
+// bands' numbers, and each gets a number of its own for what it paints —
+// measured from the box's own corner, and blind to its transform and
+// opacity, so that an animation moving it changes no number at all.
+//
+// `scrollers` are the boxes whose contents are shown apart
+// (ApartBoxes::scrollers): what is inside one goes into bands of its own,
+// of the same number of rows, counted from `origin_y` — where its contents
+// begin on the page as its scrolling has them now — so that scrolling the
+// box changes none of them. `seed` starts each of its bands; `mark` goes
+// into the box's own number among the page's bands (the host gives its
+// scroll offset there, since the box's bars are painted with the page).
+struct ScrollerBands {
+    std::uint64_t seed = 0;
+    std::uint64_t mark = 0;
+    float origin_x = 0;
+    float origin_y = 0;
+    int first_band = 0;
+    int band_count = 0;
+};
 struct BandSignatures {
     std::vector<std::uint64_t> bands;
     std::uint64_t apart = 0;
+    std::unordered_map<layout::Fragment const*, std::uint64_t> planes;
+    std::unordered_map<layout::Fragment const*, std::vector<std::uint64_t>> scrollers;
 };
 BandSignatures band_signatures(layout::LayoutResult const& page, int band_rows, int first_band, int band_count,
     std::unordered_map<dom::Element const*, std::uint64_t> const& stamps,
-    std::unordered_set<layout::Fragment const*> const& sticky_apart, bool carets_shown, float scroll_y = 0);
+    std::unordered_set<layout::Fragment const*> const& sticky_apart, bool carets_shown, float scroll_y = 0,
+    std::unordered_map<layout::Fragment const*, std::uint64_t> const* planes = nullptr,
+    std::unordered_map<layout::Fragment const*, ScrollerBands> const* scrollers = nullptr);
 
 // The room a scrollbar takes inside a scrollport, in CSS px — one number
 // for both axes, as a desktop engine's default is.

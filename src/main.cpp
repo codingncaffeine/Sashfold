@@ -1505,7 +1505,9 @@ std::string profile_json(ui::Profile const& p)
     out << std::fixed << std::setprecision(1) << "{ \"restyles\": " << p.restyles
         << ", \"restyled_elements\": " << p.restyled_elements << ", \"whole_restyles\": " << p.whole_restyles
         << ", \"relayouts\": " << p.relayouts << ", \"fonts_asked\": " << p.fonts_asked
-        << ", \"paints\": " << p.paints << ", \"painted_pixels\": " << p.painted_pixels << ", \"ms\": { \"commit\": " << p.commit_ms
+        << ", \"paints\": " << p.paints << ", \"painted_pixels\": " << p.painted_pixels << ", \"view_band_paints\": " << p.view_band_paints
+        << ", \"view_band_reuses\": " << p.view_band_reuses << ", \"band_runs\": " << p.scroll_strip_paints << ", \"plane_probes\": " << p.plane_probes
+        << ", \"plane_paints\": " << p.plane_paints << ", \"paints_with_planes\": " << p.paints_with_planes << ", \"ms\": { \"commit\": " << p.commit_ms
         << ", \"sheets\": " << p.sheets_ms
         << ", \"fonts\": " << p.fonts_ms << ", \"compile\": " << p.style_compile_ms
         << ", \"images\": " << p.images_ms << ", \"restyle\": " << p.restyle_ms << ", \"relayout\": " << p.relayout_ms

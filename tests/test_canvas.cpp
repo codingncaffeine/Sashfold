@@ -153,7 +153,7 @@ void test_context_is_made_once_and_only_for_2d()
     CHECK(page->boolean("c.getContext('webgl') === null"));
     CHECK(page->boolean("document.createElement('canvas').getContext('bitmaprenderer') === null"));
     // An id this engine makes no context for leaves the canvas free.
-    CHECK(page->boolean("var o = document.createElement('canvas'); o.getContext('webgl') === null && o.getContext('2d') !== null"));
+    CHECK(page->boolean("var o = document.createElement('canvas'); o.getContext('webgpu') === null && o.getContext('2d') !== null"));
     CHECK(page->boolean("o.getContext('webgl') === null"));
     CHECK_EQ(page->string("JSON.stringify(x.getContextAttributes())"),
         "{\"alpha\":true,\"colorSpace\":\"srgb\",\"colorType\":\"unorm8\",\"desynchronized\":false,\"willReadFrequently\":false}");

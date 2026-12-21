@@ -448,6 +448,13 @@ struct Profile {
     double scroll_paint_ms = 0;
     // How many runs of bands off the view were painted.
     std::uint64_t scroll_strip_paints = 0;
+    // Boxes an animation moves, shown apart from the page's bands: how
+    // often the page was painted to ask whether one can be, how many
+    // pictures of them were painted, and how many paintings of the page
+    // had one apart.
+    std::uint64_t plane_probes = 0;
+    std::uint64_t plane_paints = 0;
+    std::uint64_t paints_with_planes = 0;
     // How many times the view's bands were painted, and how many times
     // they were shown as kept (the page had only moved).
     std::uint64_t view_band_paints = 0;

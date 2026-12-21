@@ -207,7 +207,8 @@ int main()
         // them, owed as plain members) are made here, where every group is.
         // 2026-12-14: Clipboard, ClipboardItem, LockManager, Lock, Iterator,
         // and what the streams and web API scripts work with.
-        CHECK(census.natives_made_at_once <= 580);
+        // 2026-12-18: 590 with WebGL's eighteen interfaces (their constructors).
+        CHECK(census.natives_made_at_once <= 600);
     }
 
     // --- What a realm is born with.
@@ -232,8 +233,8 @@ int main()
         // this page installed none; the Streams script has not run. What
         // stands for them is names: the Streams interfaces' fifteen, and one
         // for each name a waiting group provides.
-        // Web Audio joined them on 2026-12-08.
-        CHECK_EQ(census.groups_described, std::uint64_t { 26 });
+        // Web Audio joined them on 2026-12-08, WebGL on 2026-12-18.
+        CHECK_EQ(census.groups_described, std::uint64_t { 27 });
         CHECK_EQ(census.groups_run, std::uint64_t { 0 });
         CHECK(census.values_described >= 150);
         CHECK_EQ(census.values_made, std::uint64_t { 0 });
@@ -246,7 +247,8 @@ int main()
         // that no value or function of theirs was made.
         heap.collect();
         // 2026-12-14: Iterator's prototypes and the new interfaces' names.
-        CHECK(heap.cell_count() <= 3290);
+        // 2026-12-18: 3,302 with the names of WebGL's interfaces.
+        CHECK(heap.cell_count() <= 3320);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;
@@ -443,7 +445,7 @@ int main()
         // realm's, whichever realm's script asked.
         Page page("<!DOCTYPE html><body><iframe id=f></iframe></body>");
         js::Heap::LazyCensus const& census = page.census();
-        CHECK_EQ(census.groups_described, std::uint64_t { 52 }); // the page's and the frame's
+        CHECK_EQ(census.groups_described, std::uint64_t { 54 }); // the page's and the frame's
         std::uint64_t const run = census.groups_run;
         CHECK(page.boolean("window.XMLHttpRequest = 5; XMLHttpRequest === 5 && delete window.Worker && typeof Worker === 'undefined'"));
         CHECK(page.boolean("Object.defineProperty(window, 'IntersectionObserver', { value: 7, configurable: true }); IntersectionObserver === 7"));
@@ -462,13 +464,13 @@ int main()
         CHECK(page.boolean("var element = document.getElementById('f'), gone = element.contentWindow; element.remove(); true"));
         while (page.realm->run_pending()) {
         }
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 26 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 27 });
         CHECK(page.boolean("typeof gone.XMLHttpRequest === 'function' && typeof gone.fetch === 'function' && typeof gone.Range === 'function'"
                            " && typeof gone.HTMLMediaElement.prototype.play === 'function'"));
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 26 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 27 });
         // (The page's own Range is another realm's, and its own group's.)
         CHECK(page.boolean("gone.Range !== Range"));
-        CHECK_EQ(census.groups_run - run, std::uint64_t { 27 });
+        CHECK_EQ(census.groups_run - run, std::uint64_t { 28 });
         // The Streams script, which the frame never ran, runs for its
         // window now: the interfaces are that window's, and work.
         CHECK(page.boolean("typeof gone.ReadableStream === 'function' && typeof gone.TextDecoderStream === 'function'"

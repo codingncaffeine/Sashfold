@@ -158,6 +158,135 @@ std::vector<std::uint32_t> yuv_fragment_shader()
     return m.words();
 }
 
+namespace {
+
+// The plane's block, which both of its stages declare: six vec4s.
+struct PlaneBlock {
+    Id vec4 = 0;
+    Id variable = 0;
+    Id member_pointer = 0;
+};
+
+PlaneBlock declare_plane(Module& m)
+{
+    PlaneBlock block;
+    block.vec4 = m.type_vector(m.type_float(), 4);
+    Id const type = m.type_struct({ block.vec4, block.vec4, block.vec4, block.vec4, block.vec4, block.vec4 });
+    m.decorate(type, Decoration::Block);
+    for (std::uint32_t member = 0; member < 6; ++member)
+        m.decorate_member(type, member, Decoration::Offset, { member * 16 });
+    block.variable = m.variable(StorageClass::PushConstant, type);
+    block.member_pointer = m.type_pointer(StorageClass::PushConstant, block.vec4);
+    return block;
+}
+
+Id plane_member(Module& m, PlaneBlock const& block, std::int32_t member)
+{
+    return m.load(block.vec4, m.emit(Op::AccessChain, block.member_pointer, { block.variable, m.constant_int(member) }));
+}
+
+}
+
+// at = mix(source.xy, source.zw, corner); p = (dot(row0.xyz, (at, 1)), dot(row1.xyz, (at, 1)), dot(row2.xyz, (at, 1)));
+// gl_Position = vec4(p.x * scale.x - p.z, p.y * scale.y - p.z, 0, p.z): the frame's pixel p.xy / p.z, with the
+// division left to the GPU so that the picture's coordinate is carried across the plane in perspective.
+std::vector<std::uint32_t> plane_vertex_shader()
+{
+    Module m;
+    Id const float_type = m.type_float();
+    Id const int_type = m.type_int(true);
+    Id const vec2 = m.type_vector(float_type, 2);
+    Id const vec3 = m.type_vector(float_type, 3);
+    PlaneBlock const block = declare_plane(m);
+    Id const vertex_index = m.variable(StorageClass::Input, int_type);
+    m.decorate(vertex_index, Decoration::BuiltIn, { static_cast<std::uint32_t>(BuiltIn::VertexIndex) });
+    Id const position = m.variable(StorageClass::Output, block.vec4);
+    m.decorate(position, Decoration::BuiltIn, { static_cast<std::uint32_t>(BuiltIn::Position) });
+    Id const coordinate = m.variable(StorageClass::Output, vec2);
+    m.decorate(coordinate, Decoration::Location, { 0 });
+
+    Id const one = m.constant_int(1);
+    Id const main = m.begin_function(m.type_void());
+    Id const index = m.load(int_type, vertex_index);
+    Id const across = m.emit(Op::BitwiseAnd, int_type, { index, one });
+    Id const down = m.emit(Op::BitwiseAnd, int_type, { m.emit(Op::ShiftRightArithmetic, int_type, { index, one }), one });
+    Id const corner = m.emit(Op::CompositeConstruct, vec2,
+        { m.emit(Op::ConvertSToF, float_type, { across }), m.emit(Op::ConvertSToF, float_type, { down }) });
+    Id const source = plane_member(m, block, 3);
+    Id const at = m.glsl(Glsl::FMix, vec2,
+        { m.emit(Op::VectorShuffle, vec2, { source, source, 0, 1 }), m.emit(Op::VectorShuffle, vec2, { source, source, 2, 3 }), corner });
+    Id const point = m.emit(Op::CompositeConstruct, vec3,
+        { m.emit(Op::CompositeExtract, float_type, { at, 0 }), m.emit(Op::CompositeExtract, float_type, { at, 1 }), m.constant_float(1) });
+    auto const along = [&](std::int32_t row) {
+        Id const whole = plane_member(m, block, row);
+        return m.emit(Op::Dot, float_type, { m.emit(Op::VectorShuffle, vec3, { whole, whole, 0, 1, 2 }), point });
+    };
+    Id const x = along(0);
+    Id const y = along(1);
+    Id const w = along(2);
+    Id const scale = plane_member(m, block, 4);
+    Id const clip_x = m.emit(Op::FSub, float_type, { m.emit(Op::FMul, float_type, { x, m.emit(Op::CompositeExtract, float_type, { scale, 0 }) }), w });
+    Id const clip_y = m.emit(Op::FSub, float_type, { m.emit(Op::FMul, float_type, { y, m.emit(Op::CompositeExtract, float_type, { scale, 1 }) }), w });
+    m.store(position, m.emit(Op::CompositeConstruct, block.vec4, { clip_x, clip_y, m.constant_float(0), w }));
+    m.store(coordinate, at);
+    m.end_function();
+    m.entry_point(ExecutionModel::Vertex, main, "main", { vertex_index, position, coordinate });
+    return m.words();
+}
+
+// t = coordinate - 0.5; the four pixels around it are at floor(t) + 0.5 and one further each way, weighted by
+// fract(t); each is read (the nearest, transparent past the edge), its color multiplied by its alpha, and the
+// four mixed; out = that, times show.x.
+std::vector<std::uint32_t> plane_fragment_shader()
+{
+    Module m;
+    Id const float_type = m.type_float();
+    Id const vec2 = m.type_vector(float_type, 2);
+    PlaneBlock const block = declare_plane(m);
+    Id const vec4 = block.vec4;
+    Id const coordinate = m.variable(StorageClass::Input, vec2);
+    m.decorate(coordinate, Decoration::Location, { 0 });
+    Id const out = m.variable(StorageClass::Output, vec4);
+    m.decorate(out, Decoration::Location, { 0 });
+    Id const sampled = m.type_sampled_image(m.type_image_2d());
+    Id const picture = m.variable(StorageClass::UniformConstant, sampled);
+    m.decorate(picture, Decoration::DescriptorSet, { 0 });
+    m.decorate(picture, Decoration::Binding, { 0 });
+
+    Id const main = m.begin_function(m.type_void());
+    Id const half = m.constant_composite(vec2, { m.constant_float(0.5f), m.constant_float(0.5f) });
+    Id const t = m.emit(Op::FSub, vec2, { m.load(vec2, coordinate), half });
+    Id const weight = m.glsl(Glsl::Fract, vec2, { t });
+    Id const first = m.emit(Op::FAdd, vec2, { m.glsl(Glsl::Floor, vec2, { t }), half });
+    Id const scale = plane_member(m, block, 4);
+    Id const pixel = m.emit(Op::VectorShuffle, vec2, { scale, scale, 2, 3 });
+    Id const image = m.load(sampled, picture);
+    auto const tap = [&](float across, float down) {
+        Id const step = m.constant_composite(vec2, { m.constant_float(across), m.constant_float(down) });
+        Id const at = m.emit(Op::FMul, vec2, { m.emit(Op::FAdd, vec2, { first, step }), pixel });
+        Id const read = m.emit(Op::ImageSampleImplicitLod, vec4, { image, at });
+        Id const alpha = m.emit(Op::CompositeExtract, float_type, { read, 3 });
+        Id const premultiplied = m.emit(Op::VectorTimesScalar, vec4, { read, alpha });
+        return m.emit(Op::CompositeConstruct, vec4,
+            { m.emit(Op::CompositeExtract, float_type, { premultiplied, 0 }), m.emit(Op::CompositeExtract, float_type, { premultiplied, 1 }),
+                m.emit(Op::CompositeExtract, float_type, { premultiplied, 2 }), alpha });
+    };
+    Id const wx = m.emit(Op::CompositeExtract, float_type, { weight, 0 });
+    Id const wy = m.emit(Op::CompositeExtract, float_type, { weight, 1 });
+    auto const mixed = [&](Id a, Id b, Id by) {
+        return m.glsl(Glsl::FMix, vec4, { a, b, m.emit(Op::CompositeConstruct, vec4, { by, by, by, by }) });
+    };
+    Id const upper = mixed(tap(0, 0), tap(1, 0), wx);
+    Id const lower = mixed(tap(0, 1), tap(1, 1), wx);
+    Id const whole = mixed(upper, lower, wy);
+    Id const show = m.emit(Op::CompositeExtract, float_type, { plane_member(m, block, 5), 0 });
+    m.store(out, m.emit(Op::VectorTimesScalar, vec4, { whole, show }));
+    m.end_function();
+    m.entry_point(ExecutionModel::Fragment, main, "main", { coordinate, out });
+    m.origin_upper_left(main);
+    return m.words();
+}
+
 std::vector<std::uint32_t> fill_fragment_shader()
 {
     Module m;

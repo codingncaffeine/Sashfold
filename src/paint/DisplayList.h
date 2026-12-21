@@ -335,6 +335,9 @@ struct DisplayList {
     // own pixels (a backdrop filter): a part of such a list cannot be
     // played alone.
     bool reads_around = false;
+    // How many items were recorded when the painter came to the box it was
+    // asked to watch (ApartBoxes::watched): what those paint lies under it.
+    std::optional<std::size_t> watched;
 
     // Empties the list and keeps the room its tables have, for the next
     // recording.
@@ -377,6 +380,8 @@ public:
     void shapes(std::vector<svg::Polygon> polygons, Rect limit, Color color);
     void backdrop_filter(DisplayList::Backdrop backdrop);
     void cut_to_ink();
+    // The painter came to the box being watched, for the first time.
+    void watched();
 
     // Opens a group: what is recorded up to end_group is drawn on a plane
     // of the area's size, with no clip to begin with.
@@ -416,6 +421,10 @@ void play(DisplayList const& list, Bitmap& target);
 // band or a damage rectangle needs of a list. A list that reads around
 // itself (reads_around) is played whole, cut to the part.
 void play(DisplayList const& list, Bitmap& target, Rect part);
+
+// The whole of it, with the picture as it stood when the painter came to the
+// watched box kept in `under`.
+void play(DisplayList const& list, Bitmap& target, std::optional<Bitmap>& under);
 
 // Draws one item of the list — a group with all it holds — into a picture
 // whose corner stands at (left, top) of the plane the item was recorded on,

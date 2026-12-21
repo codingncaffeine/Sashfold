@@ -108,6 +108,10 @@ private:
         // scaled: made the first time one is.
         vk::VkDescriptorPool smooth_pool = 0;
         vk::VkDescriptorSet smooth_set = 0;
+        // And read as a plane's shader reads it, with nothing past its
+        // edges: made the first time it is drawn as a plane.
+        vk::VkDescriptorPool edged_pool = 0;
+        vk::VkDescriptorSet edged_set = 0;
         int width = 0;
         int height = 0;
         std::weak_ptr<void const> owner; // the picture or the decoded frame
@@ -125,7 +129,8 @@ private:
     explicit Compositor(std::unique_ptr<Device> device);
     bool start(std::string& error);
     bool fail(char const* what, vk::VkResult result = vk::success);
-    vk::VkPipeline make_pipeline(vk::VkShaderModule vertex, vk::VkShaderModule fragment, vk::VkPipelineLayout layout, bool blend);
+    vk::VkPipeline make_pipeline(vk::VkShaderModule vertex, vk::VkShaderModule fragment, vk::VkPipelineLayout layout, bool blend,
+        bool premultiplied = false);
     bool ensure_buffer(Buffer& buffer, std::uint64_t size, vk::VkFlags usage);
     void release_buffer(Buffer& buffer);
     Texture* texture_for(Layer const& layer, bool& send_all);
@@ -164,6 +169,14 @@ private:
     vk::VkPipelineLayout m_yuv_layout = 0;
     vk::VkShaderModule m_yuv = 0;
     vk::VkPipeline m_yuv_pipeline = 0;
+    // A picture drawn as a plane (Layer::transform): its own two shaders,
+    // a sampler that reads nothing past a picture's edges, and a blend of
+    // colors that come premultiplied.
+    vk::VkSampler m_edged_sampler = 0;
+    vk::VkPipelineLayout m_plane_layout = 0;
+    vk::VkShaderModule m_plane_vertex = 0;
+    vk::VkShaderModule m_plane = 0;
+    vk::VkPipeline m_plane_pipeline = 0;
     std::vector<vk::VkDescriptorPool> m_pools;
     std::unordered_map<void const*, Texture> m_textures;
     std::vector<std::unique_ptr<Target>> m_targets;

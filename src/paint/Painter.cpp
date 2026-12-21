@@ -107,6 +107,9 @@ struct Context {
     // The box whose lines are being painted: it holds the words of the
     // inline boxes in them.
     Fragment const* line_holder = nullptr;
+    // The boxes the host shows apart, left out of this painting. A group
+    // painted as one has none: a box inside it goes with it.
+    ApartBoxes const* apart = nullptr;
 };
 
 canvas::Composite composite_of(css::BlendMode mode)
@@ -3262,7 +3265,15 @@ void descend(Context& context, Fragment const& box, Walk const& walk)
 {
     std::size_t const rounds = context.target.round_clip_depth();
     std::optional<Rect> const restore = clip_for(context, box);
-    walk(context, box);
+    // A box whose contents the host shows apart is not walked into at any
+    // of the steps; the clip its contents would have been painted through
+    // is said (once for each step that came to it).
+    if (context.apart != nullptr && context.apart->scrollers != nullptr && context.apart->scrollers->contains(&box)) {
+        if (context.apart->reached != nullptr)
+            context.apart->reached->push_back({ &box, context.target.clip(), context.target.round_clip_depth() > 0 });
+    } else {
+        walk(context, box);
+    }
     context.target.truncate_round_clips(rounds);
     context.target.set_clip(restore);
 }
@@ -3353,6 +3364,15 @@ void paint_contents(Context& context, Fragment const& fragment)
 {
     std::size_t const rounds = context.target.round_clip_depth();
     std::optional<Rect> const restore = clip_for(context, fragment);
+    // A box whose contents the host shows apart: nothing of them here, and
+    // the clip they would have been painted through said.
+    if (context.apart != nullptr && context.apart->scrollers != nullptr && context.apart->scrollers->contains(&fragment)) {
+        if (context.apart->reached != nullptr)
+            context.apart->reached->push_back({ &fragment, context.target.clip(), context.target.round_clip_depth() > 0 });
+        context.target.truncate_round_clips(rounds);
+        context.target.set_clip(restore);
+        return;
+    }
     paint_block_backgrounds(context, fragment);
     paint_floats(context, fragment);
     paint_inline_content(context, fragment);
@@ -3448,6 +3468,9 @@ std::optional<ScrollbarGeometry> horizontal_bar(Fragment const& box, layout::Scr
 // own: a track that barely marks the edge and a thumb dark enough to find
 // on any background, both translucent so the content stays legible under
 // them.
+constexpr Color bar_track = Color::rgba(0, 0, 0, 20);
+constexpr Color bar_thumb = Color::rgba(0, 0, 0, 120);
+
 void paint_bar(Context& context, ScrollbarGeometry const& bar)
 {
     Rect track = bar.track;
@@ -3458,9 +3481,9 @@ void paint_bar(Context& context, ScrollbarGeometry const& bar)
     track.y += dy;
     thumb.x += dx;
     thumb.y += dy;
-    context.target.fill_rect(track, Color::rgba(0, 0, 0, 20));
+    context.target.fill_rect(track, bar_track);
     int const radius = std::min(4, std::min(thumb.width, thumb.height) / 2);
-    context.target.fill_round_rect(thumb, radius, Color::rgba(0, 0, 0, 120));
+    context.target.fill_round_rect(thumb, radius, bar_thumb);
 }
 
 void paint_scrollbars(Context& context, Fragment const& box)
@@ -3469,6 +3492,10 @@ void paint_scrollbars(Context& context, Fragment const& box)
     // scrolled and nothing can be, so there is no bar to draw. A single
     // picture of a page shows the page, not the chrome around it.
     if (!context.scrolls)
+        return;
+    // A box whose contents the host shows apart has its bars drawn by the
+    // host too, over the contents and where the host has scrolled them to.
+    if (context.apart != nullptr && context.apart->scrollers != nullptr && context.apart->scrollers->contains(&box))
         return;
     layout::ScrollOffset const offset = layout::scroll_of(box, context.scrolls);
     if (std::optional<ScrollbarGeometry> const bar = vertical_bar(box, offset))
@@ -3671,6 +3698,10 @@ std::optional<Rect> narrowed(std::optional<Rect> const& clip, std::optional<Rect
 void collect_positioned(Context const& context, Fragment const& fragment, Clips const& in_flow,
     Clips const& out_of_flow, std::vector<Layer>& out, std::vector<Layer>& bars)
 {
+    // What is inside a box whose contents the host shows apart is no part
+    // of this painting, the positioned boxes in it included.
+    if (context.apart != nullptr && context.apart->scrollers != nullptr && context.apart->scrollers->contains(&fragment))
+        return;
     for (Fragment const& child : fragment.children) {
         std::optional<Rect> const own_clip = clip_rect_of(context, child);
         // A block that ends its lines in an ellipsis is read here, before
@@ -4521,6 +4552,19 @@ void play_transform(Bitmap& target, DisplayList const& list, std::size_t opened_
 
 void paint_stacking_context(Context& context, Fragment const& root, bool is_canvas_background_owner, bool in_own_plane)
 {
+    // A box the host shows apart paints nothing here; what is under it,
+    // and what it would have been painted through, are said.
+    if (context.apart != nullptr) {
+        ApartBoxes const& apart = *context.apart;
+        bool const left_out = apart.boxes != nullptr && apart.boxes->contains(&root);
+        if (apart.reached != nullptr && (left_out || (apart.noted != nullptr && apart.noted->contains(&root))))
+            apart.reached->push_back({ &root, context.target.clip(), context.target.round_clip_depth() > 0 });
+        if (left_out) {
+            if (apart.watched == &root)
+                context.target.watched();
+            return;
+        }
+    }
     float const alpha = root.style ? root.style->opacity : 1.0f;
     if (alpha <= 0)
         return; // nothing of it paints, its positioned descendants included
@@ -5209,7 +5253,198 @@ std::optional<ScrollbarGeometry> horizontal_scrollbar(
 namespace {
 void paint_page_over(Recorder& target, layout::LayoutResult const& page, float offset_x, float offset_y,
     layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls, std::vector<PaintedPicture>* pictures,
-    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes);
+    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart);
+}
+
+namespace {
+
+// A list played alone, on nothing: over black and over white, read back as
+// a picture with transparency. What the two agree on is its ink, and how far
+// they differ is how much it lets through (paint/Effects.h).
+std::shared_ptr<Bitmap> played_alone(DisplayList const& list)
+{
+    auto const over = [&list](Color backdrop) {
+        Bitmap group(list.width, list.height, backdrop);
+        play(list, group);
+        return group;
+    };
+    return std::make_shared<Bitmap>(bitmap_of(layer_from(over(Color::rgb(0, 0, 0)), over(Color::rgb(255, 255, 255)))));
+}
+
+}
+
+bool can_paint_plane(layout::Fragment const& root)
+{
+    return root.stacking_context && root.style != nullptr && !root.style->paints_through_effects() && !root.back_hidden && !any_blend(root);
+}
+
+std::optional<Rect> plane_bounds(layout::Fragment const& root)
+{
+    float left = std::numeric_limits<float>::max();
+    float top = left;
+    float right = std::numeric_limits<float>::lowest();
+    float bottom = right;
+    ink_bounds(root, left, top, right, bottom, false);
+    if (!(right > left) || !(bottom > top))
+        return std::nullopt;
+    auto const down = [](float value) { return static_cast<int>(std::floor(std::clamp(value, -1.0e9f, 1.0e9f))); };
+    auto const up = [](float value) { return static_cast<int>(std::ceil(std::clamp(value, -1.0e9f, 1.0e9f))); };
+    Rect const area { down(left), down(top), up(right) - down(left), up(bottom) - down(top) };
+    if (area.is_empty() || static_cast<long long>(area.width) * area.height > 16LL * 1024 * 1024)
+        return std::nullopt;
+    return area;
+}
+
+std::optional<PaintedPlane> paint_plane(layout::LayoutResult const& page, layout::Fragment const& root,
+    layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls)
+{
+    if (!can_paint_plane(root))
+        return std::nullopt;
+    std::optional<Rect> const bounds = plane_bounds(root);
+    if (!bounds)
+        return std::nullopt;
+    Rect const area = *bounds;
+    // Over black and over white, read back as the box alone: what the two
+    // agree on is its ink, and how far they differ is how much it lets
+    // through (paint/Effects.h).
+    DisplayList list;
+    {
+        Recorder target(list, area.width, area.height, std::nullopt);
+        Context inside { target, -static_cast<float>(area.x), -static_cast<float>(area.y), backgrounds, canvas_background_owner(page), scrolls };
+        inside.device_scale = page.device_scale;
+        Elisions elisions;
+        inside.elisions = &elisions;
+        paint_opaque_context(inside, root, false);
+    }
+    PaintedPlane plane;
+    plane.picture = played_alone(list);
+    plane.x = area.x;
+    plane.y = area.y;
+    return plane;
+}
+
+Color bar_track_color() { return bar_track; }
+
+std::shared_ptr<Bitmap> bar_thumb_picture(int width, int height)
+{
+    // Drawn over white as the painter draws it, and read back: the thumb is
+    // black, so how far each pixel fell from white is how much of it is there.
+    width = std::max(width, 0);
+    height = std::max(height, 0);
+    Bitmap over_white(width, height, Color::rgb(255, 255, 255));
+    int const radius = std::min(4, std::min(width, height) / 2);
+    over_white.fill_round_rect(Rect { 0, 0, width, height }, radius, bar_thumb);
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+    std::vector<std::uint8_t> const& drawn = over_white.pixels();
+    for (std::size_t i = 0; i < pixels.size(); i += 4) {
+        pixels[i] = bar_thumb.r;
+        pixels[i + 1] = bar_thumb.g;
+        pixels[i + 2] = bar_thumb.b;
+        pixels[i + 3] = static_cast<std::uint8_t>(255 - drawn[i]);
+    }
+    return std::make_shared<Bitmap>(width, height, std::move(pixels));
+}
+
+Rect scrollport_of(layout::Fragment const& box)
+{
+    if (box.style == nullptr)
+        return snap(box.x, box.y, box.width, box.height);
+    ComputedStyle const& style = *box.style;
+    return snap(box.x + style.border_left.width, box.y + style.border_top.width, box.width - style.border_left.width - style.border_right.width,
+        box.height - style.border_top.width - style.border_bottom.width);
+}
+
+namespace {
+
+// Whether anything under the box is placed against a box outside it (an
+// out-of-flow box with no positioned box between), stays put on the screen,
+// or sticks; `held`: a positioned box is around.
+bool moves_as_one(Fragment const& box, bool held)
+{
+    for (auto const* list : { &box.children, &box.skipped }) {
+        for (Fragment const& child : *list) {
+            if (child.fixed || child.sticky_dx != 0 || child.sticky_dy != 0)
+                return false;
+            if (child.style != nullptr && child.style->position == css::Position::Sticky)
+                return false;
+            if (child.out_of_flow && !held)
+                return false;
+            if (!moves_as_one(child, held || child.positioned))
+                return false;
+        }
+    }
+    return true;
+}
+
+}
+
+bool can_scroll_apart(layout::Fragment const& box)
+{
+    if (box.style == nullptr || !layout::is_scroll_container(box) || box.style->rounded() || any_blend(box))
+        return false;
+    // A box that turns or scales its contents, or filters them, paints
+    // them as a group with itself.
+    if (box.transform || box.style->paints_through_effects() || box.style->opacity < 1)
+        return false;
+    return moves_as_one(box, box.positioned);
+}
+
+std::shared_ptr<Bitmap> paint_scroller_contents(layout::LayoutResult const& page, layout::Fragment const& box, Rect area,
+    layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls)
+{
+    if (area.is_empty() || static_cast<long long>(area.width) * area.height > 16LL * 1024 * 1024)
+        return nullptr;
+    // Over black and over white, read back as the contents alone, as a
+    // plane is (paint_plane).
+    DisplayList list;
+    {
+        Recorder group(list, area.width, area.height, std::nullopt);
+        Context inside { group, -static_cast<float>(area.x), -static_cast<float>(area.y), backgrounds, canvas_background_owner(page), scrolls };
+        inside.device_scale = page.device_scale;
+        Elisions elisions;
+        inside.elisions = &elisions;
+        // The box as a group of its own: its positioned descendants by
+        // their levels around what flows in it, none of them cut by the
+        // box's scrollport — the compositor cuts the whole to it.
+        Clips const none { std::nullopt, {} };
+        std::vector<Layer> positioned;
+        std::vector<Layer> bars;
+        plan_elision(inside, box);
+        collect_positioned(inside, box, none, none, positioned, bars);
+        put_in_tree_order(positioned);
+        std::stable_sort(positioned.begin(), positioned.end(), [](Layer const& a, Layer const& b) { return a.box->z_index < b.box->z_index; });
+        auto const paint_one = [&](Layer const& layer) {
+            if (elided(inside, *layer.box))
+                return;
+            group.set_clip(layer.clip);
+            for (RoundedRect const& round : layer.rounds)
+                group.push_round_clip(round);
+            if (layer.box->stacking_context)
+                paint_stacking_context(inside, *layer.box, false);
+            else
+                paint_flow(inside, *layer.box, false);
+            group.truncate_round_clips(0);
+            group.set_clip(std::nullopt);
+        };
+        for (Layer const& layer : positioned) {
+            if (layer.box->z_index < 0)
+                paint_one(layer);
+        }
+        paint_block_backgrounds(inside, box);
+        paint_floats(inside, box);
+        paint_inline_content(inside, box);
+        for (Layer const& layer : positioned) {
+            if (layer.box->z_index >= 0)
+                paint_one(layer);
+        }
+        paint_outlines(inside, box);
+        for (Layer const& bar : bars) {
+            group.set_clip(bar.clip);
+            paint_scrollbars(inside, *bar.box);
+        }
+        group.set_clip(std::nullopt);
+    }
+    return played_alone(list);
 }
 
 namespace {
@@ -5217,7 +5452,7 @@ namespace {
 // The page recorded into a list that holds nothing yet.
 void record_page_into(DisplayList& list, int width, int height, std::optional<Rect> clip, layout::LayoutResult const& page,
     float offset_x, float offset_y, layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls,
-    std::vector<PaintedPicture>* pictures, std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes)
+    std::vector<PaintedPicture>* pictures, std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart)
 {
     // A list with no room yet is given about what the page will need, so
     // its tables do not grow, and move, a dozen times while it is recorded:
@@ -5249,15 +5484,17 @@ void record_page_into(DisplayList& list, int width, int height, std::optional<Re
     // with that white. A video shown apart needs its opening in the target.
     if (!alone && !page.canvas_background_given && target.width() > 0 && target.height() > 0 && (!shown_apart || shown_apart->empty())
         && page.canvas_background.a == 255 && any_blend(page.root)) {
+        // (Nothing is shown apart from a page that blends: its boxes are
+        // painted together.)
         DisplayList::Group group;
         group.area = Rect { 0, 0, target.width(), target.height() };
         target.begin_group(DisplayList::Kind::Isolated, std::move(group));
         target.set_clip(clip);
-        paint_page_over(target, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes);
+        paint_page_over(target, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes, nullptr);
         target.end_group();
         return;
     }
-    paint_page_over(target, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes);
+    paint_page_over(target, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes, apart);
 }
 
 // The list a thread's last painting was recorded in, emptied: the next is
@@ -5270,16 +5507,16 @@ thread_local bool t_spare_list_lent = false;
 
 DisplayList record_page(int width, int height, std::optional<Rect> clip, layout::LayoutResult const& page, float offset_x,
     float offset_y, layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls,
-    std::vector<PaintedPicture>* pictures, std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes)
+    std::vector<PaintedPicture>* pictures, std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart)
 {
     DisplayList list;
-    record_page_into(list, width, height, clip, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes);
+    record_page_into(list, width, height, clip, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes, apart);
     return list;
 }
 
 void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x, float offset_y,
     layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls, std::vector<PaintedPicture>* pictures,
-    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes)
+    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart)
 {
     // SASHFOLD_PAINT_TIMES=1: what each painting was made of and what its two
     // halves cost, on stderr.
@@ -5291,9 +5528,12 @@ void paint_page(Bitmap& target, layout::LayoutResult const& page, float offset_x
     if (borrowed)
         t_spare_list_lent = true;
     record_page_into(list, target.width(), target.height(), target.clip(), page, offset_x, offset_y, backgrounds, scrolls, pictures,
-        shown_apart, fixed_boxes);
+        shown_apart, fixed_boxes, apart);
     auto const recorded = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
-    play(list, target);
+    if (apart != nullptr && apart->under != nullptr && list.watched)
+        play(list, target, *apart->under);
+    else
+        play(list, target);
     if (timed) {
         auto const played = std::chrono::steady_clock::now();
         std::cerr << "paint: " << target.width() << "x" << target.height() << ", " << list.items.size() << " items (" << list.runs.size()
@@ -5317,6 +5557,19 @@ void play(DisplayList const& list, Bitmap& target)
     std::optional<Rect> const clip = target.clip();
     Plane plane { target, target.round_clip_depth(), std::nullopt };
     play_range(list, 0, list.items.size(), plane);
+    target.truncate_round_clips(plane.rounds_under);
+    target.set_clip(clip);
+}
+
+void play(DisplayList const& list, Bitmap& target, std::optional<Bitmap>& under)
+{
+    std::optional<Rect> const clip = target.clip();
+    Plane plane { target, target.round_clip_depth(), std::nullopt };
+    std::size_t const watched = std::min(list.watched.value_or(list.items.size()), list.items.size());
+    play_range(list, 0, watched, plane);
+    if (list.watched)
+        under.emplace(target);
+    play_range(list, watched, list.items.size(), plane);
     target.truncate_round_clips(plane.rounds_under);
     target.set_clip(clip);
 }
@@ -5367,7 +5620,7 @@ namespace {
 // The page laid over what the target holds.
 void paint_page_over(Recorder& target, layout::LayoutResult const& page, float offset_x, float offset_y,
     layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls, std::vector<PaintedPicture>* pictures,
-    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes)
+    std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart)
 {
     bool const alone = fixed_boxes == FixedBoxes::Only;
     // The html fragment's own background became the canvas, so it skips
@@ -5381,6 +5634,7 @@ void paint_page_over(Recorder& target, layout::LayoutResult const& page, float o
     context.fixed_boxes = fixed_boxes;
     context.page_root = &page.root;
     context.blends = any_blend(page.root);
+    context.apart = context.blends ? nullptr : apart;
     std::unordered_set<Fragment const*> sticky;
     if (fixed_boxes != FixedBoxes::All) {
         for (Fragment const* box : sticky_apart_boxes(page))
@@ -5453,6 +5707,18 @@ struct Signer {
     bool carets_shown = true;
     float scroll_y = 0;
     BandSignatures out;
+    // The boxes shown apart as planes, and the one being walked: what is in
+    // it goes into its own number, measured from its corner (ox, oy).
+    std::unordered_map<Fragment const*, std::uint64_t> const* planes = nullptr;
+    Fragment const* plane = nullptr;
+    float ox = 0;
+    float oy = 0;
+    // The boxes whose contents are shown apart, and the bands of the one
+    // being walked: what is in it goes there, measured from where its
+    // contents begin (ox, oy).
+    std::unordered_map<Fragment const*, ScrollerBands> const* scrollers = nullptr;
+    std::vector<std::uint64_t>* into = nullptr;
+    int into_first = 0;
 
     static std::uint64_t mix(std::uint64_t seed, std::uint64_t value)
     {
@@ -5504,19 +5770,29 @@ struct Signer {
     // The bands a page rectangle (grown by `reach`, drawn through `through`) touches.
     void put(std::uint64_t hash, float left, float top, float right, float bottom, float reach, css::PlaneTransform const* through, bool apart)
     {
+        if (plane != nullptr) {
+            out.planes[plane] = mix(out.planes[plane], hash);
+            return;
+        }
         if (apart) {
             out.apart = mix(out.apart, hash);
             return;
         }
-        double l = static_cast<double>(left - reach);
-        double t = static_cast<double>(top - reach);
-        double r = static_cast<double>(right + reach);
-        double b = static_cast<double>(bottom + reach);
+        // The page's bands, or those of the box whose contents are being
+        // walked, counted from where its contents begin.
+        std::vector<std::uint64_t>& bands = into != nullptr ? *into : out.bands;
+        int const first = into != nullptr ? into_first : first_band;
+        // (ox and oy are 0 on the page itself; in a box whose contents are
+        // walked, a transform is about a point measured the same way.)
+        double l = static_cast<double>(left - ox - reach);
+        double t = static_cast<double>(top - oy - reach);
+        double r = static_cast<double>(right - ox + reach);
+        double b = static_cast<double>(bottom - oy + reach);
         if (through != nullptr) {
             double ml = 0, mt = 0, mr = 0, mb = 0;
             if (!through->map_rect(l, t, r - l, b - t, ml, mt, mr, mb)) {
                 // Nowhere to say: every band.
-                for (std::uint64_t& band : out.bands)
+                for (std::uint64_t& band : bands)
                     band = mix(band, hash);
                 return;
             }
@@ -5525,11 +5801,10 @@ struct Signer {
         if (!(b > t) || !std::isfinite(t) || !std::isfinite(b))
             return;
         double const rows = static_cast<double>(band_rows);
-        long long const from = std::max<long long>(0, static_cast<long long>(std::floor(t / rows)) - first_band);
-        long long const to = std::min<long long>(static_cast<long long>(out.bands.size()) - 1,
-            static_cast<long long>(std::floor((b - 1e-3) / rows)) - first_band);
+        long long const from = std::max<long long>(0, static_cast<long long>(std::floor(t / rows)) - first);
+        long long const to = std::min<long long>(static_cast<long long>(bands.size()) - 1, static_cast<long long>(std::floor((b - 1e-3) / rows)) - first);
         for (long long index = from; index <= to; ++index)
-            out.bands[static_cast<std::size_t>(index)] = mix(out.bands[static_cast<std::size_t>(index)], hash);
+            bands[static_cast<std::size_t>(index)] = mix(bands[static_cast<std::size_t>(index)], hash);
     }
     // put() for a box whose paint in a band reads only the part of it
     // there and its edges near it: each band takes the box's rows within
@@ -5537,23 +5812,34 @@ struct Signer {
     // leaves the band as it was.
     void put_clipped(std::uint64_t hash, float left, float top, float right, float bottom, float reach, bool apart)
     {
+        if (plane != nullptr) {
+            out.planes[plane] = mix(mix(out.planes[plane], hash), bits(top - oy) << 32 | bits(bottom - oy));
+            return;
+        }
         if (apart) {
             out.apart = mix(mix(out.apart, hash), bits(top) << 32 | bits(bottom));
             return;
         }
+        std::vector<std::uint64_t>& bands = into != nullptr ? *into : out.bands;
+        int const first = into != nullptr ? into_first : first_band;
+        // (Measured from where the contents begin, in a box whose contents
+        // are walked; from the page's corner otherwise, ox and oy being 0.)
+        left -= ox;
+        right -= ox;
+        top -= oy;
+        bottom -= oy;
         float const rows = static_cast<float>(band_rows);
         float const t = top - reach;
         float const b = bottom + reach;
         if (!(b > t) || !std::isfinite(t) || !std::isfinite(b))
             return;
-        long long const from = std::max<long long>(0, static_cast<long long>(std::floor(t / rows)) - first_band);
-        long long const to = std::min<long long>(static_cast<long long>(out.bands.size()) - 1,
-            static_cast<long long>(std::floor((b - 1e-3f) / rows)) - first_band);
+        long long const from = std::max<long long>(0, static_cast<long long>(std::floor(t / rows)) - first);
+        long long const to = std::min<long long>(static_cast<long long>(bands.size()) - 1, static_cast<long long>(std::floor((b - 1e-3f) / rows)) - first);
         for (long long index = from; index <= to; ++index) {
-            float const band_top = static_cast<float>(index + first_band) * rows - reach;
-            float const band_bottom = static_cast<float>(index + first_band + 1) * rows + reach;
+            float const band_top = static_cast<float>(index + first) * rows - reach;
+            float const band_bottom = static_cast<float>(index + first + 1) * rows + reach;
             std::uint64_t const seen = bits(std::max(top, band_top)) << 32 | bits(std::min(bottom, band_bottom));
-            out.bands[static_cast<std::size_t>(index)] = mix(out.bands[static_cast<std::size_t>(index)], mix(hash, seen ^ bits(left) << 7 ^ bits(right) << 21));
+            bands[static_cast<std::size_t>(index)] = mix(bands[static_cast<std::size_t>(index)], mix(hash, seen ^ bits(left) << 7 ^ bits(right) << 21));
         }
     }
     // Whether a box paints from its whole size (a picture placed or sized
@@ -5579,24 +5865,53 @@ struct Signer {
     }
     void walk(Fragment const& box, css::PlaneTransform const* through, float inherited_reach, bool apart)
     {
-        apart = apart || box.fixed || sticky_apart.contains(&box);
+        // A box shown apart as a plane: all of it into its own number, from
+        // its own corner, and blind to what moves it — its transform, its
+        // opacity (the style as a whole is the host's to watch: the number
+        // it gave), and where on the page it stands.
+        bool const plane_root = planes != nullptr && plane == nullptr && planes->contains(&box);
+        if (plane_root) {
+            plane = &box;
+            ox = box.x;
+            oy = box.y;
+            out.planes[&box] = mix(0x51AB5u, planes->at(&box));
+            through = nullptr;
+            apart = false;
+        }
+        apart = plane == nullptr && (apart || box.fixed || sticky_apart.contains(&box));
         std::optional<css::PlaneTransform> own;
-        if (box.transform) {
-            css::PlaneTransform const mine = box.transform->about(static_cast<double>(box.x), static_cast<double>(box.y));
+        if (box.transform && !plane_root) {
+            css::PlaneTransform const mine = box.transform->about(static_cast<double>(box.x - ox), static_cast<double>(box.y - oy));
             own = through ? *through * mine : mine;
             through = &*own;
         }
         float reach = inherited_reach;
         if (box.style != nullptr)
             reach += own_reach(*box.style);
-        std::uint64_t h = mix(pointer(box.element), stamp(box.element));
-        h = mix(h, pointer(box.style));
-        bool const whole = paints_from_whole(box, through);
+        // In a plane, what is the root element's own — its box, its
+        // anonymous boxes, its words — is not told by the element's stamp
+        // or its style's address, which an animation moves at every frame
+        // (and a layout made again gives anonymous boxes new styles): the
+        // host's number says when the root's style changed in what paints.
+        bool const roots_own = plane != nullptr && (box.element == nullptr || box.element == plane->element);
+        std::uint64_t h = mix(pointer(box.element), roots_own ? 0 : stamp(box.element));
+        h = mix(h, roots_own ? 0 : pointer(box.style));
+        // A box whose contents are shown apart: the host's mark in its own
+        // number (its bars are painted with the page, where it has scrolled
+        // to), and from its words on, everything into its own bands.
+        ScrollerBands const* shown_apart = nullptr;
+        if (scrollers != nullptr && into == nullptr && plane == nullptr) {
+            if (auto const found = scrollers->find(&box); found != scrollers->end()) {
+                shown_apart = &found->second;
+                h = mix(h, shown_apart->mark);
+            }
+        }
+        bool const whole = paints_from_whole(box, through) || plane != nullptr;
         // What is painted apart, by where it is in the view.
-        float const shown_y = apart ? box.y - scroll_y : box.y;
-        h = mix(h, bits(box.x) << 32 | (whole || apart ? bits(shown_y) : 0));
+        float const shown_y = (apart ? box.y - scroll_y : box.y) - oy;
+        h = mix(h, bits(box.x - ox) << 32 | (whole || apart ? bits(shown_y) : 0));
         h = mix(h, bits(box.width) << 32 | (whole ? bits(box.height) : 0));
-        h = mix(h, (box.transform ? 1u : 0u) | (box.back_hidden ? 2u : 0u) | (box.positioned ? 4u : 0u) | (box.stacking_context ? 8u : 0u));
+        h = mix(h, (box.transform && !plane_root ? 1u : 0u) | (box.back_hidden ? 2u : 0u) | (box.positioned ? 4u : 0u) | (box.stacking_context ? 8u : 0u));
         h = mix(h, static_cast<std::uint64_t>(static_cast<std::int64_t>(box.z_index)));
         h = mix(h, bits(box.scroll_range_x) << 32 | bits(box.scroll_range_y));
         if (box.background_style)
@@ -5607,21 +5922,21 @@ struct Signer {
         if (box.slice)
             h = mix(h, bits(box.slice->before) << 32 | bits(box.slice->whole_height) | (box.slice->bare ? 1ull << 63 : 0));
         for (Fragment::ColumnRule const& rule : box.column_rules)
-            h = mix(h, bits(rule.x) ^ bits(rule.top) << 20 ^ bits(rule.bottom) << 40);
+            h = mix(h, bits(rule.x - ox) ^ bits(rule.top - oy) << 20 ^ bits(rule.bottom - oy) << 40);
         if (box.elision)
-            h = mix(h, bits(box.elision->left) << 32 | bits(box.elision->right));
+            h = mix(h, bits(box.elision->left - ox) << 32 | bits(box.elision->right - ox));
         if (box.image) {
             Fragment::ImageBox const& image = *box.image;
             h = mix(h, pointer(image.bitmap.get()));
-            h = mix(h, bits(image.x) << 32 | bits(apart ? image.y - scroll_y : image.y));
+            h = mix(h, bits(image.x - ox) << 32 | bits((apart ? image.y - scroll_y : image.y) - oy));
             h = mix(h, bits(image.width) << 32 | bits(image.height));
             if (image.drawn)
-                h = mix(h, bits(image.drawn->x) ^ bits(image.drawn->y) << 16 ^ bits(image.drawn->width) << 32 ^ bits(image.drawn->height) << 48);
+                h = mix(h, bits(image.drawn->x - ox) ^ bits(image.drawn->y - oy) << 16 ^ bits(image.drawn->width) << 32 ^ bits(image.drawn->height) << 48);
             h = mix(h, image.video ? 1 : 0);
         }
         if (box.media_controls) {
             h = mix(h, pointer(box.media_controls->view.get()));
-            h = mix(h, bits(box.media_controls->x) << 32 | bits(box.media_controls->y));
+            h = mix(h, bits(box.media_controls->x - ox) << 32 | bits(box.media_controls->y - oy));
             h = mix(h, bits(box.media_controls->width) << 32 | bits(box.media_controls->height));
         }
         if (box.control) {
@@ -5629,7 +5944,7 @@ struct Signer {
             h = mix(h, static_cast<std::uint64_t>(control.kind) | (control.checked ? 1u << 8 : 0) | (control.focused ? 1u << 9 : 0)
                     | (control.disabled ? 1u << 10 : 0) | (control.contents ? 1u << 11 : 0) | (control.themed ? 1u << 12 : 0)
                     | (control.focused && carets_shown ? 1u << 13 : 0));
-            h = mix(h, bits(control.x) << 32 | bits(apart ? control.y - scroll_y : control.y));
+            h = mix(h, bits(control.x - ox) << 32 | bits((apart ? control.y - scroll_y : control.y) - oy));
             h = mix(h, bits(control.width) << 32 | bits(control.height));
             h = mix(h, control.caret_x ? bits(*control.caret_x) | 1ull << 40 : 0);
             h = mix(h, control.focus_x ? bits(*control.focus_x) | 1ull << 40 : 0);
@@ -5650,8 +5965,19 @@ struct Signer {
                     h = mix(h, bits(stop));
             }
         }
-        for (Fragment::LineBox const& line : box.lines)
-            h = mix(h, bits(line.baseline) ^ bits(line.top) << 16 ^ bits(line.bottom) << 32 ^ bits(line.left_inset) << 48 ^ bits(line.right_inset));
+        // Its lines move with its words when it scrolls: for a box whose
+        // contents are shown apart they are told with those, from where the
+        // contents begin.
+        std::uint64_t lines_apart = 0;
+        for (Fragment::LineBox const& line : box.lines) {
+            float const from = shown_apart != nullptr ? shown_apart->origin_y : oy;
+            std::uint64_t const said = bits(line.baseline - from) ^ bits(line.top - from) << 16 ^ bits(line.bottom - from) << 32 ^ bits(line.left_inset) << 48
+                ^ bits(line.right_inset);
+            if (shown_apart != nullptr)
+                lines_apart = mix(lines_apart, said);
+            else
+                h = mix(h, said);
+        }
         float left = box.x;
         float top = box.y;
         float right = box.x + box.width;
@@ -5662,20 +5988,34 @@ struct Signer {
             right = std::max(right, box.image->x + box.image->width);
             bottom = std::max(bottom, box.image->y + box.image->height);
         }
-        if (apart)
+        if (plane != nullptr)
+            out.planes[plane] = mix(out.planes[plane], h);
+        else if (apart)
             out.apart = mix(out.apart, h);
         else if (whole)
             put(h, left, top, right, bottom, reach + 2, through, apart);
         else
             put_clipped(h, left, top, right, bottom, reach + 2, apart);
+        if (shown_apart != nullptr) {
+            std::vector<std::uint64_t>& bands = out.scrollers[&box];
+            bands.assign(static_cast<std::size_t>(std::max(0, shown_apart->band_count)), mix(mix(0x51AB5u, shown_apart->seed), lines_apart));
+            into = &bands;
+            into_first = shown_apart->first_band;
+            ox = shown_apart->origin_x;
+            oy = shown_apart->origin_y;
+            through = nullptr;
+        }
         for (layout::TextRun const& run : box.runs) {
             float const size = run.style ? run.style->font_size : 16.0f;
-            std::uint64_t r = mix(pointer(run.element), stamp(run.element));
-            r = mix(r, pointer(run.style));
-            r = mix(r, pointer(run.fonts));
-            r = mix(r, bits(run.x) << 32 | bits(apart ? run.baseline_y - scroll_y : run.baseline_y));
+            bool const roots_words = plane != nullptr && (run.element == nullptr || run.element == plane->element);
+            std::uint64_t r = mix(pointer(run.element), roots_words ? 0 : stamp(run.element));
+            r = mix(r, roots_words ? 0 : pointer(run.style));
+            // (A plane's words are told by what they say and where: the
+            // shaping is made again with every layout, the same each time.)
+            r = mix(r, plane != nullptr ? 0 : pointer(run.fonts));
+            r = mix(r, bits(run.x - ox) << 32 | bits((apart ? run.baseline_y - scroll_y : run.baseline_y) - oy));
             r = mix(r, bits(run.width) << 32 | bits(run.root_shift));
-            r = mix(r, pointer(run.shaped.get()));
+            r = mix(r, plane != nullptr ? 0 : pointer(run.shaped.get()));
             r = mix(r, static_cast<std::uint64_t>(run.mode) | (run.swapped ? 1u << 8 : 0) | (run.placeholder ? 1u << 9 : 0) | static_cast<std::uint64_t>(run.line) << 16);
             for (char32_t const c : run.text)
                 r = mix(r, c);
@@ -5696,6 +6036,16 @@ struct Signer {
             for (Fragment const& child : *list)
                 walk(child, through, inner, apart);
         }
+        if (plane_root) {
+            plane = nullptr;
+            ox = 0;
+            oy = 0;
+        }
+        if (shown_apart != nullptr) {
+            into = nullptr;
+            ox = 0;
+            oy = 0;
+        }
     }
 };
 
@@ -5703,9 +6053,10 @@ struct Signer {
 
 BandSignatures band_signatures(layout::LayoutResult const& page, int band_rows, int first_band, int band_count,
     std::unordered_map<dom::Element const*, std::uint64_t> const& stamps, std::unordered_set<Fragment const*> const& sticky_apart,
-    bool carets_shown, float scroll_y)
+    bool carets_shown, float scroll_y, std::unordered_map<Fragment const*, std::uint64_t> const* planes,
+    std::unordered_map<Fragment const*, ScrollerBands> const* scrollers)
 {
-    Signer signer { band_rows, first_band, stamps, sticky_apart, carets_shown, scroll_y, {} };
+    Signer signer { band_rows, first_band, stamps, sticky_apart, carets_shown, scroll_y, {}, planes, nullptr, 0, 0, scrollers };
     signer.out.bands.assign(static_cast<std::size_t>(std::max(0, band_count)), 0x51AB5u);
     std::optional<css::PlaneTransform> around;
     if (page.root.transform)
