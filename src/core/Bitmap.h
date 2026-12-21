@@ -253,6 +253,19 @@ public:
             m_round_clips.resize(depth);
     }
 
+    // Where this bitmap's corner stands in the plane its shapes are given
+    // in: (0, 0) unless set. A bitmap that is a window onto a larger
+    // picture — one item of a page drawn alone — sets it, and the shapes
+    // with curves (fill_rounded, fill_ring, the rounded clips) are then
+    // taken in the plane's own coordinates, so that their edges fall on
+    // exactly the pixels they fall on in the whole picture. Everything
+    // else is given in the bitmap's own pixels as ever.
+    void set_origin(int x, int y)
+    {
+        m_origin_x = x;
+        m_origin_y = y;
+    }
+
 private:
     bool writable(int x, int y) const
     {
@@ -277,6 +290,8 @@ private:
 
     int m_width;
     int m_height;
+    int m_origin_x = 0;
+    int m_origin_y = 0;
     std::vector<std::uint8_t> m_pixels;
 };
 

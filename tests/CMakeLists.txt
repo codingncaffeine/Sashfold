@@ -33,6 +33,9 @@ sashfold_test(test_page_threads)
 # compositor on the GPU held to the software one where the machine has a
 # Vulkan device (SASHFOLD_REQUIRE_GPU=1 makes having none a failure).
 sashfold_test(test_gpu_compositor)
+# The display list played on the GPU, held to the software player (the same
+# rule for a machine with no Vulkan device).
+sashfold_test(test_gpu_raster)
 # The shading language compiler, with no GPU: what compiles, what links,
 # where a program's uniforms are, and garbage answered in bounded time.
 # tools/glsl-validate.sh hands the modules it writes to spirv-val.
@@ -88,6 +91,7 @@ sashfold_test(test_table)
 sashfold_test(test_container_queries)
 sashfold_test(test_backgrounds)
 sashfold_test(test_effects)
+sashfold_test(test_display_list)
 sashfold_test(test_css_math)
 sashfold_test(test_masks)
 sashfold_test(test_transforms)

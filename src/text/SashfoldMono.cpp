@@ -566,6 +566,37 @@ SashfoldMono const& SashfoldMono::instance()
     return font;
 }
 
+float SashfoldMono::settled_baseline(float baseline_y, float size)
+{
+    constexpr float limit = 1.0e7f;
+    if (!(baseline_y > -limit && baseline_y < limit && size > 0.0f && size < limit))
+        return baseline_y;
+    // The row draw_glyph rounds to, and the ascent back on it: half a pixel
+    // clear of the next row either way, wherever it is moved to.
+    float const ascent = design_ascent * size / static_cast<float>(units_per_em);
+    return std::floor(baseline_y - ascent + 0.5f) + ascent;
+}
+
+void SashfoldMono::coverage(char32_t code_point, float size, bool bold, bool italic, int& left, int& top, int& width, int& height,
+    std::uint8_t const*& alpha, float& rise) const
+{
+    constexpr float limit = 1.0e7f;
+    if (code_point < 0x21 || is_blank(code_point) || !(size > 0.0f && size < limit))
+        return;
+    int const size_q = static_cast<int>(size * 4.0f + 0.5f);
+    if (size_q <= 0)
+        return;
+    GlyphMask const& mask = rasterizer().mask_for(code_point, size_q, bold, italic);
+    if (mask.alpha.empty())
+        return;
+    left = mask.left;
+    top = mask.top;
+    width = mask.width;
+    height = mask.height;
+    alpha = mask.alpha.data();
+    rise = design_ascent * size / static_cast<float>(units_per_em);
+}
+
 void SashfoldMono::draw_glyph(Bitmap& target, char32_t code_point, float x, float baseline_y,
     float size, Color color, bool bold, bool italic) const
 {

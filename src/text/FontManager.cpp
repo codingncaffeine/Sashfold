@@ -212,6 +212,11 @@ public:
     {
         m_inner.draw_glyph(target, glyph, x, baseline_y, size, color, bold, italic);
     }
+    float settled_baseline(float baseline_y, float size) const override { return m_inner.settled_baseline(baseline_y, size); }
+    Coverage coverage(std::uint32_t glyph, float size, bool bold, bool italic) const override
+    {
+        return m_inner.coverage(glyph, size, bold, italic);
+    }
 
 private:
     Face const& m_inner;

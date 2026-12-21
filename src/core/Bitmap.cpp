@@ -52,7 +52,7 @@ std::uint8_t Bitmap::round_clip_coverage(int x, int y) const
 {
     unsigned coverage = 255;
     for (RoundedRect const& shape : m_round_clips) {
-        unsigned const own = shape.coverage(x, y);
+        unsigned const own = shape.coverage(x + m_origin_x, y + m_origin_y);
         if (own == 0)
             return 0;
         if (own == 255)
@@ -328,11 +328,16 @@ void Bitmap::fill_rounded(RoundedRect const& shape, Color color)
 {
     if (color.a == 0 || shape.is_empty())
         return;
+    // The shape is in the plane's coordinates, this bitmap's pixels from
+    // its origin on (set_origin): `x` and `y` below are the bitmap's own,
+    // and the shape is asked about the plane's.
+    Rect area = shape.bounds();
+    area.x -= m_origin_x;
+    area.y -= m_origin_y;
     if (shape.is_rectangular()) {
-        fill_rect(shape.bounds(), color);
+        fill_rect(area, color);
         return;
     }
-    Rect const area = shape.bounds();
     int x0 = std::max(area.x, 0);
     int y0 = std::max(area.y, 0);
     int x1 = std::min(area.right(), m_width);
@@ -345,7 +350,7 @@ void Bitmap::fill_rounded(RoundedRect const& shape, Color color)
     }
     for (int y = y0; y < y1; ++y) {
         for (int x = x0; x < x1; ++x) {
-            unsigned const covered = shape.coverage(x, y);
+            unsigned const covered = shape.coverage(x + m_origin_x, y + m_origin_y);
             if (covered == 0)
                 continue;
             if (covered == 255)
@@ -361,16 +366,18 @@ void Bitmap::fill_ring(RoundedRect const& outer, RoundedRect const& inner,
 {
     if (outer.is_empty())
         return;
+    // The shapes are in the plane's coordinates, and so are `x` and `y`
+    // below; a pixel is written at its place from this bitmap's origin.
     Rect const area = outer.bounds();
-    int x0 = std::max(area.x, 0);
-    int y0 = std::max(area.y, 0);
-    int x1 = std::min(area.right(), m_width);
-    int y1 = std::min(area.bottom(), m_height);
+    int x0 = std::max(area.x, m_origin_x);
+    int y0 = std::max(area.y, m_origin_y);
+    int x1 = std::min(area.right(), m_origin_x + m_width);
+    int y1 = std::min(area.bottom(), m_origin_y + m_height);
     if (m_clip) {
-        x0 = std::max(x0, m_clip->x);
-        y0 = std::max(y0, m_clip->y);
-        x1 = std::min(x1, m_clip->right());
-        y1 = std::min(y1, m_clip->bottom());
+        x0 = std::max(x0, m_clip->x + m_origin_x);
+        y0 = std::max(y0, m_clip->y + m_origin_y);
+        x1 = std::min(x1, m_clip->right() + m_origin_x);
+        y1 = std::min(y1, m_clip->bottom() + m_origin_y);
     }
     for (int y = y0; y < y1; ++y) {
         // The columns this row lies wholly inside the inner shape hold
@@ -406,7 +413,7 @@ void Bitmap::fill_ring(RoundedRect const& outer, RoundedRect const& inner,
                 continue;
             if (color.a == 0)
                 continue;
-            blend_pixel(x, y, faded(color, outside - inside));
+            blend_pixel(x - m_origin_x, y - m_origin_y, faded(color, outside - inside));
         }
     }
 }

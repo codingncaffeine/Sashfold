@@ -270,6 +270,7 @@ add_library(sashfold_core STATIC
   src/net/tls/X509.cpp
   src/paint/Blur.cpp
   src/paint/Canvas2D.cpp
+  src/paint/DisplayList.cpp
   src/paint/Effects.cpp
   src/paint/Icc.cpp
   src/paint/Painter.cpp
@@ -375,6 +376,7 @@ add_library(sashfold_core STATIC
   src/gpu/glsl/Preprocessor.cpp
   src/gpu/glsl/Tree.cpp
   src/gpu/Shaders.cpp
+  src/gpu/raster/Shaders.cpp
   src/ui/PageImages.cpp
   src/ui/PdfViewer.cpp
   src/ui/PdfViewerPage.cpp
@@ -469,7 +471,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp
     src/platform/linux/FileChooserPortal.cpp src/platform/linux/PrintPortal.cpp src/platform/linux/FidoHidLinux.cpp
     src/platform/linux/AccessibilityAtspi.cpp src/platform/linux/AtspiMap.cpp src/platform/linux/AtspiText.cpp
-    src/gpu/vulkan/Device.cpp src/gpu/vulkan/Compositor.cpp)
+    src/gpu/vulkan/Device.cpp src/gpu/vulkan/Compositor.cpp src/gpu/raster/Rasterizer.cpp)
 else()
   target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
     src/platform/posix/WindowPosix.cpp src/platform/posix/FontsPosix.cpp src/platform/AudioNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
@@ -641,6 +643,11 @@ target_link_libraries(media_probe PRIVATE sashfold_core sashfold_warnings)
 # before its goldens are blessed. A build tool, never shipped.
 add_executable(png_diff tools/png-diff.cpp)
 target_link_libraries(png_diff PRIVATE sashfold_core sashfold_warnings)
+
+# raster_bench plays a page's display list by the software player and on
+# the GPU, and prints what each costs.
+add_executable(raster_bench tools/raster-bench.cpp)
+target_link_libraries(raster_bench PRIVATE sashfold_core sashfold_warnings)
 
 # png_sheet lays pictures out on one labelled sheet (tools/png-sheet.cpp);
 # tools/theme-sheet.sh feeds it the chrome under each of many themes, for
