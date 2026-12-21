@@ -37,13 +37,11 @@ constexpr VkStructureType pipeline_rasterization_provoking_vertex_state_create_i
 
 // The formats of the WebGL tables, and of vertex data.
 constexpr VkFormat format_undefined = 0; // VK_FORMAT_UNDEFINED
-constexpr VkFormat format_r8_unorm = 9; // VK_FORMAT_R8_UNORM
 constexpr VkFormat format_r8_snorm = 10; // VK_FORMAT_R8_SNORM
 constexpr VkFormat format_r8_uscaled = 11; // VK_FORMAT_R8_USCALED
 constexpr VkFormat format_r8_sscaled = 12; // VK_FORMAT_R8_SSCALED
 constexpr VkFormat format_r8_uint = 13; // VK_FORMAT_R8_UINT
 constexpr VkFormat format_r8_sint = 14; // VK_FORMAT_R8_SINT
-constexpr VkFormat format_r8g8_unorm = 16; // VK_FORMAT_R8G8_UNORM
 constexpr VkFormat format_r8g8_snorm = 17; // VK_FORMAT_R8G8_SNORM
 constexpr VkFormat format_r8g8_uscaled = 18; // VK_FORMAT_R8G8_USCALED
 constexpr VkFormat format_r8g8_sscaled = 19; // VK_FORMAT_R8G8_SSCALED
