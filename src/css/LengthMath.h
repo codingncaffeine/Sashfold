@@ -61,6 +61,7 @@ struct AnchorQuery {
     std::string name;
     Side side = Side::Top;
     float percent = 0;
+    bool percent_in_calc = false; // the percentage was written calc(…), and is written so again
     Size size = Size::None;
     bool operator==(AnchorQuery const&) const = default;
 };
@@ -81,6 +82,16 @@ AnchorAnswers const* anchor_answers();
 // Whether a query met since the last call had no answer and no fallback:
 // the property that asked is then invalid (an inset is auto). Clears it.
 bool anchor_failed();
+
+// What the anchor functions of a placed box came to (css-anchor-position-1
+// §2.2, §3.1), by property: top, right, bottom, left, width, height,
+// min-width, max-width, min-height, max-height, then the four margins. A
+// property that asked and failed is invalid at computed-value time.
+struct AnchorSettled {
+    std::uint16_t asked = 0;
+    std::uint16_t failed = 0;
+    float px[14] = {};
+};
 
 // Whether an expression asks an anchor anything.
 bool expression_reads_anchor(std::uint32_t expression);

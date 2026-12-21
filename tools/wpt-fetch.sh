@@ -33,6 +33,9 @@ mapfile -t dirs < <(cat "$root/tests/wpt/directories.txt" "$root/tests/wpt/harne
 # outside service workers (BroadcastChannel's among them) borrow.
 dirs+=(css/support css/reference fonts images common resources interfaces html/semantics/embedded-content/resources html/canvas/resources
   service-workers/service-worker/resources)
+# The helper files tests load from outside their own directories.
+mapfile -t helpers < <(grep -v '^#' "$root/tests/wpt/helper-directories.txt" | grep -v '^[[:space:]]*$')
+dirs+=("${helpers[@]}")
 
 if [ ! -d "$dest/.git" ]; then
   git clone --no-checkout --depth 1 --filter=blob:none "$remote" "$dest"

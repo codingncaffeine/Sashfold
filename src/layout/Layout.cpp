@@ -1452,6 +1452,9 @@ struct Layouter {
         // §3.1.1): toward the anchor, or over it.
         std::optional<std::uint8_t> area_place_x;
         std::optional<std::uint8_t> area_place_y;
+        // All three tracks of an axis: `normal` centres the box on the anchor.
+        bool area_anchor_center_x = false;
+        bool area_anchor_center_y = false;
         // A child of a grid container stands, while its insets are auto,
         // as the sole item of an area whose edges are the container's
         // content edges, and is aligned in it by its own self-alignment
@@ -2091,17 +2094,21 @@ struct Layouter {
     static AnchorBoxes anchor_boxes(Box const& root)
     {
         AnchorBoxes found;
-        std::function<void(Box const&)> const walk = [&](Box const& box) {
-            for (Box const& child : box.children) {
-                if (child.element && child.style && child.style->anchor) {
-                    for (std::string const& name : child.style->anchor->names)
-                        found.push_back({ name, child.x, child.y, child.width, child.height, child.element, child.style });
-                }
-                walk(child);
-            }
-        };
-        walk(root);
+        for (Box const& child : root.children)
+            add_anchor_boxes(found, child);
         return found;
+    }
+
+    // The same of one box and what it holds: a box out of the flow, once
+    // placed, is an anchor to the ones after it.
+    static void add_anchor_boxes(AnchorBoxes& found, Box const& box)
+    {
+        if (box.element && box.style && box.style->anchor) {
+            for (std::string const& name : box.style->anchor->names)
+                found.push_back({ name, box.x, box.y, box.width, box.height, box.element, box.style });
+        }
+        for (Box const& child : box.children)
+            add_anchor_boxes(found, child);
     }
 
     // Whether a style's insets, sizes or margins ask an anchor anything.
@@ -2137,12 +2144,14 @@ struct Layouter {
         mutable int side = -1;
         // 0 for none, 1 across, 2 down: the axis of the property read.
         mutable int axis = 0;
+        // The style the box is being placed by: its own, or a fallback's.
+        mutable ComputedStyle const* placed_style = nullptr;
 
         AnchorBox const* anchor(std::string const& name) const
         {
             if (!m_anchors)
                 return nullptr;
-            std::string const& wanted = name.empty() ? css::anchor_style_of(*m_box.style).position_anchor : name;
+            std::string const& wanted = name.empty() ? css::anchor_style_of(placed_style ? *placed_style : *m_box.style).position_anchor : name;
             if (wanted.empty() || wanted == "none")
                 return nullptr;
             for (auto it = m_anchors->rbegin(); it != m_anchors->rend(); ++it) {
@@ -2384,6 +2393,8 @@ struct Layouter {
             };
             box.area_place_x = place(across);
             box.area_place_y = place(down);
+            box.area_anchor_center_x = across[0] == 0 && across[1] == 2;
+            box.area_anchor_center_y = down[0] == 0 && down[1] == 2;
         }
 
     private:
@@ -2413,7 +2424,15 @@ struct Layouter {
         css::AnchorStyle::Fallback const& fallback) const
     {
         auto made = std::make_shared<ComputedStyle>(from);
+        // The rule may name another anchor or area; the rest of what the
+        // box says of anchors is its own.
+        css::PositionArea const rule_area = css::anchor_style_of(from).area;
+        std::string const rule_anchor = css::anchor_style_of(from).position_anchor;
         made->anchor = own.anchor;
+        css::edit_anchor_style(*made, [&](css::AnchorStyle& s) {
+            s.area = rule_area;
+            s.position_anchor = rule_anchor;
+        });
         if (!fallback.area.none()) {
             css::edit_anchor_style(*made, [&](css::AnchorStyle& s) { s.area = fallback.area; });
             return made;
@@ -2610,6 +2629,8 @@ struct Layouter {
             if (placed->overflows && (anchoring.visibility & css::AnchorStyle::no_overflow) != 0)
                 placed->fragment.back_hidden = true;
             parent.children.push_back(std::move(placed->fragment));
+            if (anchors)
+                add_anchor_boxes(*anchors, parent.children.back());
         }
     }
 
@@ -2630,17 +2651,78 @@ struct Layouter {
                                                                    : 0.0f;
     }
 
-    std::optional<PlacedOutOfFlow> place_one(OutOfFlow const& given, ComputedStyle const& s, AnchorPlacing& placing, float outer_x,
+    // A style with every anchor function worked out (css-anchor-position-1
+    // §2.2, §3.1): a length where the anchor answers or a fallback stands
+    // in, and the property's initial value — auto, which is none to a
+    // maximum — where neither does. `record` is what each came to, by the
+    // page's own property whichever way the frame is turned.
+    ComputedStyle const& settle_anchors(ComputedStyle const& from, AnchorPlacing const& placing, float cb_width, float cb_height,
+        std::shared_ptr<css::AnchorSettled const>& record) const
+    {
+        if (!reads_anchor(from))
+            return from;
+        using L = LengthPercent ComputedStyle::*;
+        static constexpr L fields[14] = { &ComputedStyle::top, &ComputedStyle::right, &ComputedStyle::bottom, &ComputedStyle::left,
+            &ComputedStyle::width, &ComputedStyle::height, &ComputedStyle::min_width, &ComputedStyle::max_width, &ComputedStyle::min_height,
+            &ComputedStyle::max_height, &ComputedStyle::margin_top, &ComputedStyle::margin_right, &ComputedStyle::margin_bottom,
+            &ComputedStyle::margin_left };
+        int page_property[14];
+        for (int i = 0; i < 14; ++i)
+            page_property[i] = i;
+        if (frame_mode != css::WritingMode::HorizontalTb) {
+            ComputedStyle probe;
+            for (int i = 0; i < 14; ++i)
+                probe.*fields[i] = LengthPercent::px(static_cast<float>(i));
+            ComputedStyle turned_probe = probe;
+            turn_style(turned_probe, probe, frame_mode);
+            for (int i = 0; i < 14; ++i)
+                page_property[i] = static_cast<int>((turned_probe.*fields[i]).value);
+        }
+        auto made = std::make_shared<ComputedStyle>(from);
+        auto values = std::make_shared<css::AnchorSettled>();
+        for (int i = 0; i < 14; ++i) {
+            LengthPercent const& length = from.*fields[i];
+            if (length.kind != LengthPercent::Kind::Math || !css::expression_reads_anchor(length.expression))
+                continue;
+            bool const across = i == 1 || i == 3 || i == 4 || i == 6 || i == 7 || i == 11 || i == 13;
+            placing.side = i < 4 ? i : -1;
+            placing.axis = across ? 1 : 2;
+            static_cast<void>(css::anchor_failed());
+            bool const of_height = i < 4 ? !across : (i == 5 || i == 8 || i == 9);
+            float const value = resolve(length, of_height ? cb_height : cb_width);
+            bool const failed = css::anchor_failed();
+            auto const bit = static_cast<std::uint16_t>(1u << page_property[i]);
+            values->asked |= bit;
+            if (failed)
+                values->failed |= bit;
+            else
+                values->px[page_property[i]] = value;
+            (*made).*fields[i] = failed ? LengthPercent::auto_value() : LengthPercent::px(value);
+        }
+        placing.side = -1;
+        placing.axis = 0;
+        physical_styles.emplace(made.get(), physical(&from));
+        owned_styles.push_back(made);
+        record = std::move(values);
+        return *made;
+    }
+
+    std::optional<PlacedOutOfFlow> place_one(OutOfFlow const& given, ComputedStyle const& unsettled, AnchorPlacing& placing, float outer_x,
         float outer_y, float outer_width, float outer_height, int list_depth, bool cb_rtl, bool viewport) const
     {
         OutOfFlow box = given;
-        placing.area(box, s);
+        placing.placed_style = &unsettled;
+        placing.area(box, unsettled);
         css::AnchorAnswers const* const answers_before = css::anchor_answers();
         css::set_anchor_answers(&placing);
         struct Restore {
             css::AnchorAnswers const* before;
             ~Restore() { css::set_anchor_answers(before); }
         } const restore { answers_before };
+        std::shared_ptr<css::AnchorSettled const> settled;
+        ComputedStyle const& s = settle_anchors(unsettled, placing,
+            std::max(0.0f, box.area_right.value_or(outer_x + outer_width) - box.area_left.value_or(outer_x)),
+            std::max(0.0f, box.area_bottom.value_or(outer_y + outer_height) - box.area_top.value_or(outer_y)), settled);
         {
             // The padding box of the box that contains it — or, inside a
             // grid, the area its placement named, edge by edge.
@@ -2733,8 +2815,8 @@ struct Layouter {
                 if (s.height.is_auto() && !s.height.is_content_size() && s.align_self_keyword == css::AlignmentKeyword::Stretch && !has_top && !has_bottom)
                     options.content_height = std::max(0.0f, cb_height - margin_top - margin_bottom - vertical_edges);
             }
-            placing.axis = 0; // the box's own sizes: anchor-size() in each says which
             Box fragment = layout_block(*box.element, s, 0, 0, cb_width, list_depth, own_floats, options);
+            fragment.anchored = settled;
             if (std::optional<float> const lowest = own_floats.lowest_bottom())
                 fragment.height = std::max(fragment.height, *lowest - fragment.y);
             float x;
@@ -2845,7 +2927,7 @@ struct Layouter {
                 bool const item_reversed = justify ? reversed != (item_rtl != parent_rtl) : reversed;
                 // In a position area `normal` leans toward the anchor (§3.1.1).
                 std::optional<std::uint8_t> const area_place = justify ? box.area_place_x : box.area_place_y;
-                if (area_place && (word == css::AlignmentKeyword::Normal || word == css::AlignmentKeyword::Auto) && insets_auto)
+                if (area_place && (word == css::AlignmentKeyword::Normal || word == css::AlignmentKeyword::Auto))
                     return aligned_offset(static_cast<SelfPlace>(*area_place), safe, false, true, free);
                 return aligned_offset(self_place(word, folded, last, reversed, item_reversed), safe, reversed,
                     insets_auto, free);
@@ -2942,13 +3024,38 @@ struct Layouter {
             }
             // anchor-center (§5.1): centred over the anchor, in what the
             // insets leave.
-            if (s.justify_self_keyword == css::AlignmentKeyword::AnchorCenter && !has_left && !has_right) {
-                if (std::optional<float> const center = placing.default_center(true))
+            auto const unsaid = [&](bool justify) {
+                css::AlignmentKeyword const word = justify ? s.justify_self_keyword : s.align_self_keyword;
+                if (word == css::AlignmentKeyword::Normal)
+                    return true;
+                if (word != css::AlignmentKeyword::Auto)
+                    return false;
+                css::AlignmentKeyword const from = parent_style ? (justify ? parent_style->justify_items_keyword : parent_style->align_items_keyword)
+                                                                : css::AlignmentKeyword::Normal;
+                return from == css::AlignmentKeyword::Normal || from == css::AlignmentKeyword::Auto;
+            };
+            bool const center_across = s.justify_self_keyword == css::AlignmentKeyword::AnchorCenter
+                ? !has_left && !has_right : box.area_anchor_center_x && unsaid(true) && !s.margin_left.is_auto() && !s.margin_right.is_auto();
+            bool const center_down = s.align_self_keyword == css::AlignmentKeyword::AnchorCenter
+                ? !has_top && !has_bottom : box.area_anchor_center_y && unsaid(false) && !s.margin_top.is_auto() && !s.margin_bottom.is_auto();
+            if (center_across) {
+                if (std::optional<float> const center = placing.default_center(true)) {
                     x = *center - (margin_left + fragment.width + margin_right) / 2 + margin_left;
+                    // Kept inside what the insets leave, where it fits there.
+                    float const low = cb_x + (has_left ? left : 0.0f) + margin_left;
+                    float const high = cb_x + cb_width - (has_right ? right : 0.0f) - margin_right - fragment.width;
+                    if (high >= low)
+                        x = std::clamp(x, low, high);
+                }
             }
-            if (s.align_self_keyword == css::AlignmentKeyword::AnchorCenter && !has_top && !has_bottom) {
-                if (std::optional<float> const center = placing.default_center(false))
+            if (center_down) {
+                if (std::optional<float> const center = placing.default_center(false)) {
                     y = *center - (margin_top + fragment.height + margin_bottom) / 2 + margin_top;
+                    float const low = cb_y + (has_top ? top : 0.0f) + margin_top;
+                    float const high = cb_y + cb_height - (has_bottom ? bottom : 0.0f) - margin_bottom - fragment.height;
+                    if (high >= low)
+                        y = std::clamp(y, low, high);
+                }
             }
             shift_fragment(fragment, x - fragment.x, y - fragment.y);
             fragment.positioned = true;
@@ -7098,7 +7205,10 @@ struct Layouter {
     bool top_edge_collapses(dom::Element const& element, ComputedStyle const& style,
         float containing_width, BlockOptions const& options) const
     {
-        return !options.own_context && !establishes_bfc(style) && style.border_top.width == 0
+        // A box that turns the flow is a formatting context of its own
+        // (css-writing-modes-4 §7.3): no margin inside it reaches its edges.
+        return !options.own_context && !establishes_bfc(style) && physical(&style)->writing_mode == frame_mode
+            && style.border_top.width == 0
             && resolve(style.padding_top, containing_width) == 0 && !is_root(element)
             && !shows_replaced(element) && !is_control(element) && !is_grid_item(element);
     }
@@ -7108,7 +7218,7 @@ struct Layouter {
         float containing_width, BlockOptions const& options) const
     {
         return !options.own_context && !options.content_height && !establishes_bfc(style)
-            && style.border_bottom.width == 0 && resolve(style.padding_bottom, containing_width) == 0
+            && physical(&style)->writing_mode == frame_mode && style.border_bottom.width == 0 && resolve(style.padding_bottom, containing_width) == 0
             && style.height.is_auto() && !is_root(element) && !shows_replaced(element)
             && !is_control(element) && !is_grid_item(element);
     }
@@ -10577,6 +10687,13 @@ struct Layouter {
         setup.input.available = std::max(0.0f, containing_width - margin_left - margin_right);
         table::WidthResult const widths = table::compute_widths(setup.input);
         float const table_width = widths.width;
+        // The wrapper is as wide as the table box, and never narrower than
+        // the narrowest a caption can be (CSS 2.2 §17.5.2's CAPMIN).
+        float caption_width = table_width;
+        for (table::Caption const& caption : structure.captions) {
+            float const edges = resolve(caption.style->margin_left, table_width) + resolve(caption.style->margin_right, table_width);
+            caption_width = std::max(caption_width, intrinsic_widths(*caption.element, *caption.style).min + edges);
+        }
 
         // Auto margins center the table, whatever its width.
         float wrapper_x = x + margin_left;
@@ -10596,7 +10713,7 @@ struct Layouter {
         wrapper.element = owner;
         wrapper.x = wrapper_x;
         wrapper.y = y;
-        wrapper.width = table_width;
+        wrapper.width = caption_width;
         float cursor = y;
         // A ::before or ::after of the table out of the flow is placed
         // against its containing block as any such box is, from the table's
@@ -10612,12 +10729,12 @@ struct Layouter {
         }
         auto const lay_caption = [&](table::Caption const& caption) {
             FloatContext scratch;
-            float const top = resolve(caption.style->margin_top, table_width);
-            float const bottom = resolve(caption.style->margin_bottom, table_width);
-            Box box = layout_block(*caption.element, *caption.style, wrapper_x, cursor + top, table_width,
+            float const top = resolve(caption.style->margin_top, caption_width);
+            float const bottom = resolve(caption.style->margin_bottom, caption_width);
+            Box box = layout_block(*caption.element, *caption.style, wrapper_x, cursor + top, caption_width,
                 list_depth, scratch, BlockOptions {});
             cursor = box.y + box.height + bottom;
-            mark_positioned(box, *caption.style, table_width, style.direction == css::Direction::Rtl);
+            mark_positioned(box, *caption.style, caption_width, style.direction == css::Direction::Rtl);
             wrapper.children.push_back(std::move(box));
         };
         for (table::Caption const& caption : structure.captions) {

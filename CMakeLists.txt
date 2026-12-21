@@ -130,6 +130,7 @@ add_library(sashfold_core STATIC
   src/bindings/TrustedTypes.cpp
   src/bindings/Realm.cpp
   src/bindings/Streams.cpp
+  src/bindings/SpecifiedValue.cpp
   src/bindings/Style.cpp
   src/bindings/StructuredClone.cpp
   src/bindings/Tasks.cpp

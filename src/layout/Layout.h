@@ -7,6 +7,7 @@
 // style and constraints; fragments are the only output; physical coordinates
 // live behind these types until logical ones land.
 
+#include "css/LengthMath.h"
 #include "css/ComputedStyle.h"
 #include "css/StyleResolver.h"
 
@@ -232,6 +233,9 @@ struct FragmentData {
     // backface-visibility: hidden on a box turned to show its back: none
     // of it is drawn or answers the pointer.
     bool back_hidden = false;
+    // What the anchor functions of a box out of the flow came to, for the
+    // style a script reads back; null where it asked none.
+    std::shared_ptr<css::AnchorSettled const> anchored;
     // How far the sticky pass has moved this box from where the flow put
     // it, so that it can be stuck again against a scrollport that has since
     // moved: the flow position is the box's position less this. Zero on a

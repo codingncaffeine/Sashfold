@@ -395,6 +395,83 @@ std::vector<svg::Polygon> clip_outline(css::ClipPath const& clip, ShapeBox const
     case Shape::Path:
         path = svg::parse_path_data(clip.path).transformed(svg::Matrix::scale(clip.path_scale, clip.path_scale).then(svg::Matrix::translate(box.x, box.y)));
         break;
+    case Shape::Commands: {
+        // shape() (css-shapes-2 §3.2): its commands drawn in the reference box.
+        using Command = css::ClipPath::Command;
+        svg::Point pen { box.x + resolve(clip.from_x, box.width), box.y + resolve(clip.from_y, box.height) };
+        path.move_to(pen);
+        // The control point a smooth curve mirrors, when the command before made one.
+        std::optional<svg::Point> mirror_cubic;
+        std::optional<svg::Point> mirror_quadratic;
+        for (Command const& command : clip.commands) {
+            if (command.verb == Command::Verb::Close) {
+                path.close();
+                pen = path.current();
+                mirror_cubic = mirror_quadratic = std::nullopt;
+                continue;
+            }
+            float const dx = resolve(command.x, box.width);
+            float const dy = resolve(command.y, box.height);
+            svg::Point end = command.by ? svg::Point { pen.x + dx, pen.y + dy } : svg::Point { box.x + dx, box.y + dy };
+            if (command.verb == Command::Verb::HLine)
+                end.y = pen.y;
+            if (command.verb == Command::Verb::VLine)
+                end.x = pen.x;
+            auto const control = [&](std::size_t i) {
+                float const cx = resolve(command.control_x[i], box.width);
+                float const cy = resolve(command.control_y[i], box.height);
+                Command::From from = command.control_from[i];
+                if (from == Command::From::Usual)
+                    from = command.by ? Command::From::Start : Command::From::Origin;
+                if (from == Command::From::Start)
+                    return svg::Point { pen.x + cx, pen.y + cy };
+                if (from == Command::From::End)
+                    return svg::Point { end.x + cx, end.y + cy };
+                return svg::Point { box.x + cx, box.y + cy };
+            };
+            std::optional<svg::Point> next_cubic;
+            std::optional<svg::Point> next_quadratic;
+            switch (command.verb) {
+            case Command::Verb::Move: path.move_to(end); break;
+            case Command::Verb::Line:
+            case Command::Verb::HLine:
+            case Command::Verb::VLine: path.line_to(end); break;
+            case Command::Verb::Curve:
+                if (command.controls == 2) {
+                    path.cubic_to(control(0), control(1), end);
+                    next_cubic = control(1);
+                } else {
+                    path.quadratic_to(control(0), end);
+                    next_quadratic = control(0);
+                }
+                break;
+            case Command::Verb::Smooth:
+                if (command.controls == 1) {
+                    svg::Point const first = mirror_cubic ? svg::Point { 2 * pen.x - mirror_cubic->x, 2 * pen.y - mirror_cubic->y } : pen;
+                    path.cubic_to(first, control(0), end);
+                    next_cubic = control(0);
+                } else {
+                    svg::Point const first = mirror_quadratic ? svg::Point { 2 * pen.x - mirror_quadratic->x, 2 * pen.y - mirror_quadratic->y } : pen;
+                    path.quadratic_to(first, end);
+                    next_quadratic = first;
+                }
+                break;
+            case Command::Verb::Arc: {
+                // One radius takes its percentage of the box's size whichever way it is turned.
+                float const both = std::sqrt((box.width * box.width + box.height * box.height) / 2);
+                float const rx = std::fabs(resolve(command.radius_x, command.two_radii ? box.width : both));
+                float const ry = std::fabs(resolve(command.radius_y, command.two_radii ? box.height : both));
+                path.arc_to(rx, ry, command.rotate, command.large, command.clockwise, end);
+                break;
+            }
+            case Command::Verb::Close: break;
+            }
+            pen = end;
+            mirror_cubic = next_cubic;
+            mirror_quadratic = next_quadratic;
+        }
+        break;
+    }
     }
     std::vector<svg::Polygon> polygons;
     for (svg::Polyline& line : svg::flatten(path)) {

@@ -159,7 +159,7 @@ std::string anchor_query_text(AnchorQuery const& query, bool size)
     static constexpr char const* sides[] = { "top", "right", "bottom", "left", "start", "end", "self-start", "self-end", "center", "inside", "outside" };
     if (query.side == AnchorQuery::Side::Percent) {
         char text[32];
-        std::snprintf(text, sizeof text, "%g%%", static_cast<double>(query.percent));
+        std::snprintf(text, sizeof text, query.percent_in_calc ? "calc(%g%%)" : "%g%%", static_cast<double>(query.percent));
         add(text);
     } else {
         add(sides[static_cast<std::size_t>(query.side)]);
@@ -278,9 +278,15 @@ std::string expression_text(std::uint32_t id, std::function<std::string(float)> 
                 return number(e.percent) + "%";
             return sum(number(e.percent) + "% " + (e.px < 0 ? "- " + px(-e.px) : "+ " + px(e.px)));
         case Op::Sum: {
+            // Percentages and lengths first, then the rest as written
+            // (css-values-4 §10.13's order of a sum's terms).
             std::string out;
-            for (std::size_t i = 0; i < e.arguments.size(); ++i)
-                out += (i ? " + " : "") + write(e.arguments[i], true);
+            for (bool const leaves : { true, false }) {
+                for (std::uint32_t const argument : e.arguments) {
+                    if ((expression_at(argument).op == Op::Leaf) == leaves)
+                        out += (out.empty() ? "" : " + ") + write(argument, true);
+                }
+            }
             return sum(out);
         }
         case Op::Scale: {

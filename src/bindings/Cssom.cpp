@@ -9,6 +9,7 @@
 #include "bindings/Internal.h"
 
 #include "core/Ascii.h"
+#include "css/RegisteredProperties.h"
 #include "css/ContainerQueries.h"
 #include "css/Parser.h"
 #include "css/AnchorStyle.h"
@@ -394,6 +395,14 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
                 return nullptr;
             made->kind = entry.kind;
             made->declarations = block_declarations(at);
+            // An @property rule that registers nothing is no rule at all
+            // (css-properties-values-api-1 §3): it is left out of the sheet.
+            if (entry.kind == RuleKind::Property) {
+                std::vector<css::ComponentValue> const prelude = significant_values(at.prelude);
+                if (prelude.size() != 1 || !prelude[0].is_token(css::Token::Type::Ident) || !prelude[0].token().value.starts_with("--")
+                    || !css::property_rule_registration(prelude[0].token().value, made->declarations, css::plain_value_readers()))
+                    return nullptr;
+            }
             return made;
         }
     }
@@ -1649,7 +1658,7 @@ void install_cssom(Realm::Internals& in)
                     return std::nullopt;
                 if (!(*rule)->style) {
                     auto store = std::make_shared<RuleDeclarations>((*rule)->rule, *rule);
-                    js::Value const style = make_rule_style_declaration(internals_of(interp), std::move(store), *rule);
+                    js::Value const style = make_rule_style_declaration(internals_of(interp), std::move(store), *rule, (*rule)->rule->kind == RuleKind::PositionTry);
                     (*rule)->style = style.as_object();
                 }
                 return js::Value::object((*rule)->style);

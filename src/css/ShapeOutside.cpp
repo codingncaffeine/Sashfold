@@ -3,6 +3,7 @@
 #include "css/Interpolation.h"
 
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 
 namespace sashfold::css {
@@ -77,6 +78,52 @@ std::string clip_path_text(ClipPath const& clip, ClipPath::Box usual, std::funct
     case Shape::Path:
         out = std::string(clip.even_odd ? "path(evenodd, \"" : "path(\"") + clip.path + "\")";
         break;
+    case Shape::Commands: {
+        using Command = ClipPath::Command;
+        out = std::string(clip.even_odd ? "shape(evenodd from " : "shape(from ") + length_text(clip.from_x) + " " + length_text(clip.from_y);
+        for (Command const& command : clip.commands) {
+            out += ", ";
+            if (command.verb == Command::Verb::Close) {
+                out += "close";
+                continue;
+            }
+            static constexpr char const* verbs[] = { "move", "line", "hline", "vline", "curve", "smooth", "arc", "close" };
+            out += std::string(verbs[static_cast<std::size_t>(command.verb)]) + (command.by ? " by " : " to ");
+            if (command.verb == Command::Verb::HLine)
+                out += length_text(command.x);
+            else if (command.verb == Command::Verb::VLine)
+                out += length_text(command.y);
+            else
+                out += length_text(command.x) + " " + length_text(command.y);
+            for (std::size_t i = 0; i < command.controls; ++i) {
+                out += std::string(i == 0 ? " with " : " / ") + length_text(command.control_x[i]) + " " + length_text(command.control_y[i]);
+                // What a `by` or a `to` measures from anyway goes unsaid.
+                Command::From const from = command.control_from[i];
+                if (from == Command::From::End)
+                    out += " from end";
+                else if (from == Command::From::Start && !command.by)
+                    out += " from start";
+                else if (from == Command::From::Origin && command.by)
+                    out += " from origin";
+            }
+            if (command.verb == Command::Verb::Arc) {
+                out += " of " + length_text(command.radius_x);
+                if (command.two_radii)
+                    out += " " + length_text(command.radius_y);
+                if (command.clockwise)
+                    out += " cw";
+                if (command.large)
+                    out += " large";
+                if (command.rotate != 0) {
+                    char text[32];
+                    std::snprintf(text, sizeof text, "%g", static_cast<double>(command.rotate));
+                    out += std::string(" rotate ") + text + "deg";
+                }
+            }
+        }
+        out += ")";
+        break;
+    }
     }
     static constexpr char const* boxes[] = { "border-box", "padding-box", "content-box", "margin-box" };
     if (clip.shape == Shape::Box || clip.box != usual)
@@ -215,6 +262,29 @@ std::shared_ptr<ClipPath const> interpolate_shapes(ClipPath const& a, ClipPath c
             std::snprintf(text, sizeof text, "%.6g", from.numbers[at] + (to.numbers[at] - from.numbers[at]) * p);
             out.path += text;
             ++at;
+        }
+        break;
+    }
+    case ClipPath::Shape::Commands: {
+        // The same commands said the same way: each coordinate mixes.
+        if (a.commands.size() != b.commands.size() || !mix_into(a.from_x, b.from_x, out.from_x) || !mix_into(a.from_y, b.from_y, out.from_y))
+            return nullptr;
+        for (std::size_t i = 0; i < a.commands.size(); ++i) {
+            ClipPath::Command const& from = a.commands[i];
+            ClipPath::Command const& to = b.commands[i];
+            ClipPath::Command& mixed = out.commands[i];
+            if (from.verb != to.verb || from.by != to.by || from.controls != to.controls || from.control_from[0] != to.control_from[0]
+                || from.control_from[1] != to.control_from[1] || from.clockwise != to.clockwise || from.large != to.large
+                || from.two_radii != to.two_radii)
+                return nullptr;
+            if (!mix_into(from.x, to.x, mixed.x) || !mix_into(from.y, to.y, mixed.y) || !mix_into(from.radius_x, to.radius_x, mixed.radius_x)
+                || !mix_into(from.radius_y, to.radius_y, mixed.radius_y))
+                return nullptr;
+            for (std::size_t c = 0; c < from.controls; ++c) {
+                if (!mix_into(from.control_x[c], to.control_x[c], mixed.control_x[c]) || !mix_into(from.control_y[c], to.control_y[c], mixed.control_y[c]))
+                    return nullptr;
+            }
+            mixed.rotate = static_cast<float>(static_cast<double>(from.rotate) + (static_cast<double>(to.rotate) - static_cast<double>(from.rotate)) * p);
         }
         break;
     }

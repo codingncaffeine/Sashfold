@@ -359,6 +359,9 @@ public:
     // (getComputedStyle(element, "::before")): which one, by name, lower
     // case. Empty for the element's own.
     std::string pseudo;
+    // An @position-try rule's declarations (CSSPositionTryDescriptors):
+    // only the properties a fallback may set are there to read or write.
+    bool position_try = false;
     // Whether it has declarations of its own to read and write.
     bool writable() const { return !computed && (store || element()); }
     js::RealmRecord* home_realm() const override { return wrapper ? wrapper->home_realm() : record; }
@@ -396,6 +399,9 @@ public:
     std::optional<js::PropertyDescriptor> get_own_property(js::PropertyKey const&) const override;
     bool define_own_property(js::PropertyKey const&, js::PropertyDescriptor const&) override;
     bool delete_property(js::PropertyKey const&) override;
+    // CSSPositionTryDescriptors' prototype: attributes for the properties
+    // an @position-try rule accepts alone.
+    bool position_try = false;
 
 private:
     js::Interpreter* interpreter;
@@ -2335,7 +2341,7 @@ std::string const* svg_href(dom::Element const&);
 js::Value make_token_list(Realm::Internals&, dom::Element&, std::string attribute); // classList, relList
 js::Value make_style_declaration(Realm::Internals&, dom::Element*, bool computed); // element.style, getComputedStyle
 // The same over a rule's declarations, its parentRule `owner_rule`.
-js::Value make_rule_style_declaration(Realm::Internals&, std::shared_ptr<DeclarationStore>, js::Object* owner_rule);
+js::Value make_rule_style_declaration(Realm::Internals&, std::shared_ptr<DeclarationStore>, js::Object* owner_rule, bool position_try = false);
 // What the CSS object model writes and reads a declaration block and a
 // run of component values as (Style.cpp).
 std::string css_declarations_text(std::vector<css::Declaration> const&);

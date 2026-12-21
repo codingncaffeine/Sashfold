@@ -11,6 +11,7 @@
 #include "css/Animation.h"
 #include "css/FontFeatures.h"
 #include "css/Parser.h"
+#include "bindings/SpecifiedValue.h"
 #include "css/AnchorStyle.h"
 #include "css/RegisteredProperties.h"
 #include "css/ShapeOutside.h"
@@ -106,12 +107,23 @@ void serialize_token(css::Token const& token, std::string& out)
     }
 }
 
+// Set while a specified value of a standard property is written: its math
+// functions are simplified (css-values-4 §10.13). A custom property's value,
+// a selector and a rule's prelude are written as they stand.
+thread_local bool t_simplify_math = false;
+
 void serialize_values(std::vector<css::ComponentValue> const& values, std::string& out)
 {
     for (css::ComponentValue const& value : values) {
         if (value.is_token()) {
             serialize_token(value.token(), out);
         } else if (value.is_function()) {
+            if (t_simplify_math && is_math_function(value.function().name)) {
+                if (std::optional<std::string> const text = math_function_text(value.function())) {
+                    out += *text;
+                    continue;
+                }
+            }
             out += identifier_text(value.function().name) + "(";
             serialize_values(value.function().values, out);
             out += ")";
@@ -223,6 +235,7 @@ std::optional<std::string> legacy_break_longhand(std::string const& lower)
 }
 
 bool edit_declaration(std::vector<css::Declaration>& declarations, std::string const& name, std::string const& value, bool important);
+std::optional<std::string> part_of_shorthand(css::Declaration const& declaration, std::string const& part);
 
 std::optional<bool> edit_legacy_break(std::vector<css::Declaration>& declarations, std::string const& lower,
     std::string const& value, bool important)
@@ -255,9 +268,37 @@ bool edit_declaration(std::vector<css::Declaration>& declarations, std::string c
     auto const existing = std::find_if(declarations.begin(), declarations.end(),
         [&lower](css::Declaration const& d) { return d.name == lower; });
     if (value.empty()) {
-        if (existing == declarations.end())
-            return false;
-        declarations.erase(existing);
+        // One part of a shorthand removed: the shorthand's other parts
+        // stay, each written by itself where the shorthand stood.
+        bool changed = false;
+        for (std::size_t i = declarations.size(); i-- > 0;) {
+            std::vector<std::string_view> const* const longhands = css::shorthand_longhands(declarations[i].name);
+            if (!longhands || std::find(longhands->begin(), longhands->end(), lower) == longhands->end())
+                continue;
+            std::vector<css::Declaration> parts;
+            bool whole = true;
+            for (std::string_view const longhand : *longhands) {
+                std::optional<std::string> const text = part_of_shorthand(declarations[i], std::string(longhand));
+                std::vector<css::Declaration> parsed = text && !text->empty()
+                    ? css::parse_declaration_list(std::string(longhand) + ": " + *text) : std::vector<css::Declaration> {};
+                if (parsed.size() != 1) {
+                    whole = false;
+                    break;
+                }
+                parsed.front().important = declarations[i].important;
+                if (longhand != lower)
+                    parts.push_back(std::move(parsed.front()));
+            }
+            if (!whole)
+                continue;
+            declarations.erase(declarations.begin() + static_cast<std::ptrdiff_t>(i));
+            declarations.insert(declarations.begin() + static_cast<std::ptrdiff_t>(i), parts.begin(), parts.end());
+            changed = true;
+        }
+        auto const own = std::find_if(declarations.begin(), declarations.end(), [&lower](css::Declaration const& d) { return d.name == lower; });
+        if (own == declarations.end())
+            return changed;
+        declarations.erase(own);
         return true;
     }
     std::vector<css::Declaration> parsed = css::parse_declaration_list(lower + ": " + value);
@@ -296,6 +337,16 @@ std::vector<css::Declaration> declarations_of(StyleDeclarationObject const& styl
 
 void write_declarations(Realm::Internals& in, StyleDeclarationObject& style, std::vector<css::Declaration> const& declarations)
 {
+    if (style.position_try) {
+        // css-anchor-position-1 §4.3: the accepted properties, none !important.
+        std::vector<css::Declaration> kept;
+        for (css::Declaration const& declaration : declarations) {
+            if (!declaration.important && css::position_try_property(declaration.name))
+                kept.push_back(declaration);
+        }
+        style.store->write(kept);
+        return;
+    }
     if (style.store)
         style.store->write(declarations);
     else if (dom::Element* const element = style.element())
@@ -341,6 +392,7 @@ std::optional<std::vector<std::string>> shorthand_parts(std::string const& name)
 std::string length_text(css::LengthPercent const& length);
 std::string animation_property_text(css::ComputedStyle const& style, std::string const& name);
 std::string sides_text(std::string const& top, std::string const& right, std::string const& bottom, std::string const& left);
+std::optional<std::string> part_of_shorthand(css::Declaration const& declaration, std::string const& part);
 
 // A specified value in its canonical form where that is what it computes to
 // — keywords, px and percentages, for the properties of the modules whose
@@ -349,10 +401,26 @@ std::string specified_text(css::Declaration const& declaration)
 {
     using Type = css::Token::Type;
     std::string const& name = declaration.name;
+    struct Simplify {
+        bool before = t_simplify_math;
+        explicit Simplify(bool on) { t_simplify_math = on; }
+        ~Simplify() { t_simplify_math = before; }
+    } const simplify(!name.starts_with("--"));
+    if (name == "shape-outside" || name == "clip-path" || name == "offset-path") {
+        auto const one = [](css::ComponentValue const& value) {
+            std::string out;
+            serialize_values({ value }, out);
+            return out;
+        };
+        if (std::optional<std::string> const text = basic_shape_value_text(declaration.value, one))
+            return *text;
+    }
     // A length that asks an anchor: as the length is written back, its
     // query in canonical order (css-anchor-position-1 §2.2).
     auto const asks_anchor = [](auto const& self, std::vector<css::ComponentValue> const& values) -> bool {
         return std::any_of(values.begin(), values.end(), [&](css::ComponentValue const& value) {
+            if (value.is_block())
+                return self(self, value.block().values);
             return value.is_function()
                 && (ascii_ci_equals(value.function().name, "anchor") || ascii_ci_equals(value.function().name, "anchor-size") || self(self, value.function().values));
         });
@@ -368,6 +436,21 @@ std::string specified_text(css::Declaration const& declaration)
         }
     }
     if (asks_anchor(asks_anchor, declaration.value)) {
+        // A shorthand: each side as its longhand writes it.
+        if (std::optional<std::vector<std::string>> const parts = shorthand_parts(name)) {
+            std::vector<std::string> texts;
+            for (std::string const& part : *parts) {
+                std::optional<std::string> const text = part_of_shorthand(declaration, part);
+                if (!text || text->empty())
+                    return value_text(declaration);
+                texts.push_back(*text);
+            }
+            if (texts.size() == 4)
+                return sides_text(texts[0], texts[1], texts[2], texts[3]);
+            if (texts.size() == 2)
+                return texts[0] == texts[1] ? texts[0] : texts[0] + " " + texts[1];
+            return value_text(declaration);
+        }
         std::string physical = name;
         for (auto const& [logical, side] : { std::pair { "inset-block-start", "top" }, std::pair { "inset-block-end", "bottom" },
                  std::pair { "inset-inline-start", "left" }, std::pair { "inset-inline-end", "right" }, std::pair { "inline-size", "width" },
@@ -410,6 +493,14 @@ std::string specified_text(css::Declaration const& declaration)
         css::apply_declaration_alone(style, declaration);
         return style.timelines || value_text(declaration) == "none" ? animation_property_text(style, name) : value_text(declaration);
     }
+    // One timeline in its shortest form: scroll(block nearest) is scroll().
+    // (A list is one per animation, which a declaration alone does not know.)
+    if (name == "animation-timeline"
+        && std::none_of(declaration.value.begin(), declaration.value.end(), [](css::ComponentValue const& v) { return v.is_token(Type::Comma); })) {
+        css::ComputedStyle style;
+        css::apply_declaration_alone(style, declaration);
+        return style.animation ? animation_property_text(style, name) : value_text(declaration);
+    }
     if (!name.starts_with("scroll-") && !name.starts_with("overscroll-"))
         return value_text(declaration);
     for (css::ComponentValue const& value : declaration.value) {
@@ -451,6 +542,35 @@ std::string specified_text(css::Declaration const& declaration)
 // `part` is not one of them.
 std::optional<std::string> part_of_shorthand(css::Declaration const& declaration, std::string const& part)
 {
+    // position-try (css-anchor-position-1 §4.2): an order, then the fallbacks.
+    if (declaration.name == "position-try" && (part == "position-try-order" || part == "position-try-fallbacks")) {
+        std::string const whole = value_text(declaration);
+        for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" }) {
+            if (ascii_ci_equals(whole, wide))
+                return whole;
+        }
+        css::ComputedStyle style;
+        css::apply_declaration_alone(style, declaration);
+        return css::anchor_property_text(style, part);
+    }
+    // The shorthands of timelines and animations: each part as the whole
+    // computes it.
+    if (declaration.name == "scroll-timeline" || declaration.name == "view-timeline" || declaration.name == "animation"
+        || declaration.name == "animation-range") {
+        std::vector<std::string_view> const* const longhands = css::shorthand_longhands(declaration.name);
+        if (!longhands || std::find(longhands->begin(), longhands->end(), part) == longhands->end())
+            return std::nullopt;
+        std::string const whole = value_text(declaration);
+        for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" }) {
+            if (ascii_ci_equals(whole, wide))
+                return whole;
+        }
+        css::ComputedStyle style;
+        css::apply_declaration_alone(style, declaration);
+        if (!style.timelines && !style.animation)
+            return std::nullopt;
+        return animation_property_text(style, part);
+    }
     std::optional<std::vector<std::string>> const parts = shorthand_parts(declaration.name);
     if (!parts)
         return std::nullopt;
@@ -527,9 +647,23 @@ std::string declaration_value(StyleDeclarationObject const& style, std::string c
 
 // --- Computed values ----------------------------------------------------------------
 
+// A length in px in six significant digits, as browsers write one, and
+// never finer than a thousandth below 1000 px: what layout's own arithmetic
+// leaves past that is noise.
 std::string px(float value)
 {
-    return js::number_to_utf8(std::round(static_cast<double>(value) * 1000) / 1000) + "px";
+    double const v = static_cast<double>(value);
+    double const size = std::fabs(v);
+    double scale = 1000;
+    if (size >= 100)
+        scale = size >= 100000 ? 1 : size >= 10000 ? 10 : size >= 1000 ? 100 : 1000;
+    else if (size >= 10)
+        scale = 10000;
+    else if (size >= 1)
+        scale = 100000;
+    else if (size >= 0.001)
+        scale = 1000000;
+    return js::number_to_utf8(std::round(v * scale) / scale) + "px";
 }
 
 std::string color_text(Color const& color)
@@ -557,7 +691,8 @@ std::string length_text(css::LengthPercent const& length)
     case css::LengthPercent::Kind::Math:
         return css::expression_text(length.expression, [](float v) { return px(v); },
             [](float v) { return js::number_to_utf8(static_cast<double>(v)); });
-    case css::LengthPercent::Kind::Calc: return "calc(" + js::number_to_utf8(static_cast<double>(length.percent)) + "% + " + px(length.value) + ")";
+    case css::LengthPercent::Kind::Calc:
+        return "calc(" + js::number_to_utf8(static_cast<double>(length.percent)) + (length.value < 0 ? "% - " + px(-length.value) : "% + " + px(length.value)) + ")";
     case css::LengthPercent::Kind::MinContent: return "min-content";
     case css::LengthPercent::Kind::MaxContent: return "max-content";
     case css::LengthPercent::Kind::FitContent: return "fit-content";
@@ -1512,6 +1647,29 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         }
         return length_text(name == "width" ? style.width : style.height);
     }
+    // An anchor function in a size or a margin reads as what it came to;
+    // one that could not answer leaves the property at its initial value
+    // (css-anchor-position-1 §2.2, §3.1).
+    if (resolved && (name.starts_with("min-") || name.starts_with("max-") || name.starts_with("margin-"))) {
+        static constexpr std::pair<std::string_view, int> sized[] = { { "min-width", 6 }, { "max-width", 7 }, { "min-height", 8 },
+            { "max-height", 9 }, { "margin-top", 10 }, { "margin-right", 11 }, { "margin-bottom", 12 }, { "margin-left", 13 } };
+        for (auto const& [sized_name, index] : sized) {
+            if (name != sized_name)
+                continue;
+            LengthPercent const& length = index == 6 ? style.min_width : index == 7 ? style.max_width : index == 8 ? style.min_height
+                : index == 9 ? style.max_height : index == 10 ? style.margin_top : index == 11 ? style.margin_right
+                : index == 12 ? style.margin_bottom : style.margin_left;
+            if (length.kind != LengthPercent::Kind::Math || !css::expression_reads_anchor(length.expression))
+                break;
+            std::optional<LayoutBox> const own = box_of();
+            auto const bit = static_cast<std::uint16_t>(1u << index);
+            if (own && own->anchored && (own->anchored->asked & bit) != 0 && (own->anchored->failed & bit) == 0) {
+                float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
+                return px(own->anchored->px[index] / per);
+            }
+            return index >= 10 ? "0px" : index == 7 || index == 9 ? "none" : "auto";
+        }
+    }
     if (name == "min-width") return length_text(style.min_width);
     // A maximum that is no maximum is none (css-sizing-3 §5.2); the style
     // holds it as auto.
@@ -1534,6 +1692,16 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         // in a position area an auto inset is none at all.
         bool const anchored = (inset.kind == LengthPercent::Kind::Math && css::expression_reads_anchor(inset.expression))
             || (inset.is_auto() && style.anchor && !style.anchor->area.none());
+        if (resolved && anchored && !inset.is_auto()) {
+            // What the function came to where the box was placed; auto
+            // where it could not answer, or the box is not one an anchor places.
+            std::optional<LayoutBox> const own = style.out_of_flow() ? box_of() : std::nullopt;
+            auto const bit = static_cast<std::uint16_t>(1u << side);
+            if (!own || !own->anchored || (own->anchored->asked & bit) == 0 || (own->anchored->failed & bit) != 0)
+                return "auto";
+            float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
+            return px(own->anchored->px[side] / per);
+        }
         if (resolved && anchored && style.out_of_flow() && in.hooks.layout_box && in.hooks.computed_style) {
             if (inset.is_auto())
                 return "0px";
@@ -2310,7 +2478,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
                 return px(static_cast<float>(length.px));
             if (length.px == 0)
                 return js::number_to_utf8(length.percent) + "%";
-            return "calc(" + js::number_to_utf8(length.percent) + "% + " + px(static_cast<float>(length.px)) + ")";
+            return "calc(" + js::number_to_utf8(length.percent) + (length.px < 0 ? "% - " + px(static_cast<float>(-length.px)) : "% + " + px(static_cast<float>(length.px))) + ")";
         };
         std::string out = text(x, b ? b->width : 0) + " " + text(y, b ? b->height : 0);
         if (of_transform && t.origin_z != 0)
@@ -3057,6 +3225,8 @@ std::optional<js::PropertyDescriptor> StyleDeclarationPrototype::get_own_propert
     std::string const spelled = key.as_atom()->to_utf8();
     if (settled.contains(spelled) || !names_style_attribute(spelled))
         return std::nullopt;
+    if (position_try && !css::position_try_property(css_property_name(spelled)))
+        return std::nullopt;
     // Settled first: the pair's own definition must not come back here.
     settled.insert(spelled);
     std::string const name = css_property_name(spelled);
@@ -3070,10 +3240,14 @@ std::optional<js::PropertyDescriptor> StyleDeclarationPrototype::get_own_propert
             std::optional<StyleDeclarationObject*> const s = this_style(interp, this_value);
             if (!s)
                 return std::nullopt;
+            if ((*s)->position_try && !css::position_try_property(name))
+                return js::Value::undefined();
             return (*s)->internals().string((*s)->value_of(name));
         },
         [name](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
             std::optional<StyleDeclarationObject*> const s = this_style(interp, this_value);
+            if (s && (*s)->position_try && !css::position_try_property(name))
+                return js::Value::undefined();
             if (!s || !(*s)->write(name, js::argument(args, 0)))
                 return std::nullopt;
             return js::Value::undefined();
@@ -3103,6 +3277,8 @@ std::optional<js::Value> StyleDeclarationObject::get(js::Interpreter& interprete
     std::string const name = css_property_name(key.as_atom()->to_utf8());
     if (name.empty() || name.starts_with("_") || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz-") != std::string::npos)
         return js::Value::undefined();
+    if (position_try && !css::position_try_property(name))
+        return js::Value::undefined();
     return internals().string(value_of(name));
 }
 
@@ -3113,6 +3289,8 @@ std::optional<bool> StyleDeclarationObject::set(js::Interpreter& interpreter, js
     std::string const name = css_property_name(key.as_atom()->to_utf8());
     if (name.find_first_not_of("abcdefghijklmnopqrstuvwxyz-") != std::string::npos)
         return Object::set(interpreter, key, value, receiver);
+    if (position_try && !css::position_try_property(name))
+        return true;
     return write(name, value);
 }
 
@@ -3355,6 +3533,11 @@ void install_style(Realm::Internals& in)
     // CSSStyleDeclaration.
     js::Object* style = define_interface_with(in, "CSSStyleDeclaration",
         *interpreter.heap().allocate<StyleDeclarationPrototype>(interpreter.current_realm()->intrinsics.object_prototype, interpreter));
+    {
+        auto* const descriptors = interpreter.heap().allocate<StyleDeclarationPrototype>(style, interpreter);
+        descriptors->position_try = true;
+        define_interface_with(in, "CSSPositionTryDescriptors", *descriptors);
+    }
     define_getter(
         in, *style, "cssText",
         [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
@@ -3673,13 +3856,15 @@ void write_inline_declaration(Realm::Internals& in, dom::Element& element, std::
 
 namespace sashfold::bindings {
 
-js::Value make_rule_style_declaration(Realm::Internals& in, std::shared_ptr<DeclarationStore> store, js::Object* owner_rule)
+js::Value make_rule_style_declaration(Realm::Internals& in, std::shared_ptr<DeclarationStore> store, js::Object* owner_rule, bool position_try)
 {
     js::Interpreter::Roots const roots(in.interpreter);
     in.interpreter.root(js::Value::object(owner_rule));
-    StyleDeclarationObject* style = in.interpreter.heap().allocate<StyleDeclarationObject>(in.prototype("CSSStyleDeclaration"), *in.realm_record, nullptr, false);
+    StyleDeclarationObject* style = in.interpreter.heap().allocate<StyleDeclarationObject>(
+        in.prototype(position_try ? "CSSPositionTryDescriptors" : "CSSStyleDeclaration"), *in.realm_record, nullptr, false);
     style->store = std::move(store);
     style->owner_rule = owner_rule;
+    style->position_try = position_try;
     return js::Value::object(style);
 }
 

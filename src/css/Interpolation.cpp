@@ -690,6 +690,12 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
         { "margin", { "margin-top", "margin-right", "margin-bottom", "margin-left" } },
         { "padding", { "padding-top", "padding-right", "padding-bottom", "padding-left" } },
         { "inset", { "top", "right", "bottom", "left" } },
+        { "position-try", { "position-try-order", "position-try-fallbacks" } },
+        { "scroll-timeline", { "scroll-timeline-name", "scroll-timeline-axis" } },
+        { "view-timeline", { "view-timeline-name", "view-timeline-axis", "view-timeline-inset" } },
+        { "animation-range", { "animation-range-start", "animation-range-end" } },
+        { "animation", { "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count",
+                           "animation-direction", "animation-fill-mode", "animation-play-state", "animation-name", "animation-timeline" } },
         { "scroll-margin", { "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left" } },
         { "scroll-padding", { "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left" } },
         { "overscroll-behavior", { "overscroll-behavior-x", "overscroll-behavior-y" } },
@@ -1059,7 +1065,7 @@ std::string length_text(double px, double percent)
         return number_text(px) + "px";
     if (px == 0)
         return number_text(percent) + "%";
-    return "calc(" + number_text(percent) + "% + " + number_text(px) + "px)";
+    return "calc(" + number_text(percent) + (px < 0 ? "% - " + number_text(-px) : "% + " + number_text(px)) + "px)";
 }
 
 }

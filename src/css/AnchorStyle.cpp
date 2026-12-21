@@ -355,8 +355,20 @@ std::optional<std::string> anchor_property_text(ComputedStyle const& style, std:
         if (computed && !s.area.second.empty()) {
             std::optional<Family> const a = family_of(s.area.first);
             std::optional<Family> const b = family_of(s.area.second);
+            // start/end beside span-all: the block axis's when first, the
+            // inline axis's when second, and span-all says nothing.
+            auto const on_axis = [](std::string word, std::string_view axis) {
+                std::size_t const at = word.ends_with("start") ? word.size() - 5 : word.size() - 3;
+                return word.insert(at, axis);
+            };
+            if ((a == Family::Generic || a == Family::SelfGeneric) && b == Family::SpanAll)
+                return on_axis(s.area.first, "block-");
+            if (a == Family::SpanAll && (b == Family::Generic || b == Family::SelfGeneric))
+                return on_axis(s.area.second, "inline-");
             bool const own = a == Family::SelfBlock && b == Family::SelfInline;
-            if ((a == Family::Block && b == Family::Inline) || own) {
+            bool const block_center = (a == Family::Block || a == Family::SelfBlock) && s.area.second == "center";
+            bool const center_inline = s.area.first == "center" && (b == Family::Inline || b == Family::SelfInline);
+            if ((a == Family::Block && b == Family::Inline) || own || block_center || center_inline) {
                 auto const plain = [own](std::string word) {
                     for (std::string_view const axis : { "block-", "inline-" }) {
                         std::size_t const at = word.find(axis);

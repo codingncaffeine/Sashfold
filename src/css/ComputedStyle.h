@@ -207,8 +207,32 @@ struct GeneratedContent;
 // element's boxes, outside of which nothing of the element is painted or
 // answers the pointer.
 struct ClipPath {
-    enum class Shape : std::uint8_t { Box, Inset, Circle, Ellipse, Polygon, Path };
+    enum class Shape : std::uint8_t { Box, Inset, Circle, Ellipse, Polygon, Path, Commands };
     enum class Box : std::uint8_t { Border, Padding, Content, Margin };
+    // One command of shape() (css-shapes-2 §3.2): where the pen goes, `by`
+    // from where it is and else from the reference box's corner.
+    struct Command {
+        enum class Verb : std::uint8_t { Move, Line, HLine, VLine, Curve, Smooth, Arc, Close };
+        // What a control point is measured from: the command's own way
+        // (the pen for `by`, the box for `to`), or as `from` says.
+        enum class From : std::uint8_t { Usual, Start, End, Origin };
+        Verb verb = Verb::Line;
+        bool by = false;
+        LengthPercent x = LengthPercent::px(0);
+        LengthPercent y = LengthPercent::px(0);
+        std::uint8_t controls = 0; // Curve: 1 or 2; Smooth: 0 or 1
+        LengthPercent control_x[2] = { LengthPercent::px(0), LengthPercent::px(0) };
+        LengthPercent control_y[2] = { LengthPercent::px(0), LengthPercent::px(0) };
+        From control_from[2] = { From::Usual, From::Usual };
+        // Arc: one radius or two, which way round, the longer way, and its turn in degrees.
+        LengthPercent radius_x = LengthPercent::px(0);
+        LengthPercent radius_y = LengthPercent::px(0);
+        bool two_radii = false;
+        bool clockwise = false;
+        bool large = false;
+        float rotate = 0;
+        bool operator==(Command const&) const = default;
+    };
     // A circle's or an ellipse's radius: a length or percentage, or as far
     // as the nearest or the farthest side of the reference box.
     struct Radius {
@@ -236,6 +260,10 @@ struct ClipPath {
     // Device px per CSS px where the path was written: its numbers are CSS px.
     float path_scale = 1;
     bool even_odd = false;
+    // Commands: where shape() starts, and what it draws from there.
+    LengthPercent from_x = LengthPercent::px(0);
+    LengthPercent from_y = LengthPercent::px(0);
+    std::vector<Command> commands;
 };
 
 enum class Display : std::uint8_t {

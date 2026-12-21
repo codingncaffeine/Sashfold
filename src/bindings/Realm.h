@@ -16,6 +16,7 @@
 // where to navigate — goes through HostHooks, each optional.
 
 #include "css/ComputedStyle.h"
+#include "css/LengthMath.h"
 #include "dom/Dom.h"
 #include "dom/Forms.h"
 #include "html/TreeBuilder.h"
@@ -84,6 +85,8 @@ struct LayoutBox {
     // height in page coordinates), which getClientRects lists one by one;
     // empty for a box in one piece.
     std::vector<std::array<float, 4>> pieces = {};
+    // What its anchor functions came to (css/LengthMath.h); null when it asked none.
+    std::shared_ptr<css::AnchorSettled const> anchored = nullptr;
 };
 
 // A box that scrolls (CSSOM View §6): how far its content is moved now and

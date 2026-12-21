@@ -63,7 +63,7 @@ std::string length(TransformLength const& value)
         return number(value.px) + "px";
     if (value.px == 0)
         return number(value.percent) + "%";
-    return "calc(" + number(value.percent) + "% + " + number(value.px) + "px)";
+    return "calc(" + number(value.percent) + (value.px < 0 ? "% - " + number(-value.px) : "% + " + number(value.px)) + "px)";
 }
 
 // --- What a matrix is made of ---------------------------------------------------

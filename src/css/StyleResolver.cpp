@@ -1931,6 +1931,7 @@ private:
                     return std::nullopt;
                 query.side = AnchorQuery::Side::Percent;
                 query.percent = percent->percent;
+                query.percent_in_calc = true;
                 continue;
             }
             if (!word->is_token(Token::Type::Ident))
@@ -1968,7 +1969,10 @@ private:
         expression.query = *kept_query;
         if (arguments.size() == 2) {
             CalcEvaluator fallback(arguments[1], m_context, true);
-            std::optional<CalcValue> const value = fallback.whole();
+            std::optional<CalcValue> value = fallback.whole();
+            // A bare 0 is a length.
+            if (value && value->number && value->scalar == 0 && arguments[1].size() == 1 && arguments[1][0]->is_token(Token::Type::Number))
+                value = CalcValue {};
             if (!value || value->number)
                 return std::nullopt;
             std::optional<std::uint32_t> const argument = as_expression(*value);
@@ -3052,6 +3056,194 @@ std::optional<std::shared_ptr<ClipPath const>> parse_clip_path(Values const& val
             }
             if (clip.points.empty())
                 return std::nullopt;
+        } else if (name == "shape") {
+            // shape( <fill-rule>? from <position> , <shape-command># ) (css-shapes-2 §3.2)
+            clip.shape = ClipPath::Shape::Commands;
+            using Command = ClipPath::Command;
+            std::vector<Values> parts(1);
+            for (ComponentValue const* argument : arguments) {
+                if (argument->is_token(Token::Type::Comma))
+                    parts.emplace_back();
+                else
+                    parts.back().push_back(argument);
+            }
+            // A coordinate of one axis: a length, a percentage, or an edge's name.
+            auto const along = [&](ComponentValue const& coordinate, bool across) -> std::optional<LengthPercent> {
+                for (auto const& [word, percent] : { std::pair { across ? "left" : "top", 0.0f }, std::pair { "center", 50.0f },
+                         std::pair { across ? "right" : "bottom", 100.0f }, std::pair { across ? "x-start" : "y-start", 0.0f },
+                         std::pair { across ? "x-end" : "y-end", 100.0f } }) {
+                    if (is_ident(&coordinate, word))
+                        return LengthPercent::percent_of(percent);
+                }
+                return length(coordinate);
+            };
+            // A pair from `at`: two coordinates, or (where `position`) one
+            // or two edge names in either order. How many values it took.
+            auto const pair = [&](Values const& words, std::size_t at, bool position, LengthPercent& x, LengthPercent& y) -> std::size_t {
+                if (at >= words.size())
+                    return 0;
+                auto const vertical_word = [&](ComponentValue const* w) { return is_ident(w, "top") || is_ident(w, "bottom") || is_ident(w, "y-start") || is_ident(w, "y-end"); };
+                auto const horizontal_word = [&](ComponentValue const* w) { return is_ident(w, "left") || is_ident(w, "right") || is_ident(w, "x-start") || is_ident(w, "x-end"); };
+                bool const second = at + 1 < words.size() && !is_ident(words[at + 1], "with") && !is_ident(words[at + 1], "of")
+                    && !is_ident(words[at + 1], "from") && !(words[at + 1]->is_token(Token::Type::Delim) && words[at + 1]->token().delim == U'/');
+                if (!position && (!second || words[at]->is_token(Token::Type::Ident) || words[at + 1]->is_token(Token::Type::Ident)))
+                    return 0;
+                if (!second) {
+                    // One value: an edge, the other axis centered.
+                    if (vertical_word(words[at])) {
+                        x = LengthPercent::percent_of(50);
+                        std::optional<LengthPercent> const v = along(*words[at], false);
+                        if (!v)
+                            return 0;
+                        y = *v;
+                        return 1;
+                    }
+                    std::optional<LengthPercent> const h = along(*words[at], true);
+                    if (!h)
+                        return 0;
+                    x = *h;
+                    y = LengthPercent::percent_of(50);
+                    return 1;
+                }
+                bool const swapped = vertical_word(words[at]) || horizontal_word(words[at + 1]);
+                std::optional<LengthPercent> const h = along(*words[swapped ? at + 1 : at], true);
+                std::optional<LengthPercent> const v = along(*words[swapped ? at : at + 1], false);
+                if (!h || !v)
+                    return 0;
+                x = *h;
+                y = *v;
+                return 2;
+            };
+            {
+                Values const& first = parts[0];
+                std::size_t at = 0;
+                if (at < first.size() && (is_ident(first[at], "nonzero") || is_ident(first[at], "evenodd"))) {
+                    clip.even_odd = is_ident(first[at], "evenodd");
+                    ++at;
+                }
+                if (at >= first.size() || !is_ident(first[at], "from"))
+                    return std::nullopt;
+                std::size_t const taken = pair(first, at + 1, true, clip.from_x, clip.from_y);
+                if (taken == 0 || at + 1 + taken != first.size())
+                    return std::nullopt;
+            }
+            if (parts.size() < 2)
+                return std::nullopt;
+            for (std::size_t i = 1; i < parts.size(); ++i) {
+                Values const& words = parts[i];
+                if (words.empty())
+                    return std::nullopt;
+                Command command;
+                if (is_ident(words[0], "close")) {
+                    if (words.size() != 1)
+                        return std::nullopt;
+                    command.verb = Command::Verb::Close;
+                    clip.commands.push_back(command);
+                    continue;
+                }
+                static constexpr std::pair<std::string_view, Command::Verb> verbs[] = { { "move", Command::Verb::Move }, { "line", Command::Verb::Line },
+                    { "hline", Command::Verb::HLine }, { "vline", Command::Verb::VLine }, { "curve", Command::Verb::Curve },
+                    { "smooth", Command::Verb::Smooth }, { "arc", Command::Verb::Arc } };
+                auto const verb = std::find_if(std::begin(verbs), std::end(verbs), [&](auto const& entry) { return is_ident(words[0], entry.first); });
+                if (verb == std::end(verbs) || words.size() < 3 || !(is_ident(words[1], "to") || is_ident(words[1], "by")))
+                    return std::nullopt;
+                command.verb = verb->second;
+                command.by = is_ident(words[1], "by");
+                std::size_t at = 2;
+                if (command.verb == Command::Verb::HLine || command.verb == Command::Verb::VLine) {
+                    bool const across = command.verb == Command::Verb::HLine;
+                    std::optional<LengthPercent> const where = command.by && words[at]->is_token(Token::Type::Ident) ? std::nullopt : along(*words[at], across);
+                    if (!where || words.size() != 3)
+                        return std::nullopt;
+                    (across ? command.x : command.y) = *where;
+                    clip.commands.push_back(command);
+                    continue;
+                }
+                std::size_t const taken = pair(words, at, !command.by, command.x, command.y);
+                if (taken == 0)
+                    return std::nullopt;
+                at += taken;
+                auto const control = [&](std::size_t which) {
+                    std::size_t const got = pair(words, at, !command.by, command.control_x[which], command.control_y[which]);
+                    if (got == 0)
+                        return false;
+                    at += got;
+                    if (at < words.size() && is_ident(words[at], "from")) {
+                        if (got != 2 || at + 1 >= words.size())
+                            return false;
+                        if (is_ident(words[at + 1], "start"))
+                            command.control_from[which] = Command::From::Start;
+                        else if (is_ident(words[at + 1], "end"))
+                            command.control_from[which] = Command::From::End;
+                        else if (is_ident(words[at + 1], "origin"))
+                            command.control_from[which] = Command::From::Origin;
+                        else
+                            return false;
+                        at += 2;
+                    }
+                    command.controls = static_cast<std::uint8_t>(which + 1);
+                    return true;
+                };
+                if (command.verb == Command::Verb::Curve || command.verb == Command::Verb::Smooth) {
+                    bool const with = at < words.size() && is_ident(words[at], "with");
+                    if (command.verb == Command::Verb::Curve && !with)
+                        return std::nullopt;
+                    if (with) {
+                        ++at;
+                        if (!control(0))
+                            return std::nullopt;
+                        if (command.verb == Command::Verb::Curve && at < words.size() && words[at]->is_token(Token::Type::Delim)
+                            && words[at]->token().delim == U'/') {
+                            ++at;
+                            if (!control(1))
+                                return std::nullopt;
+                        }
+                    }
+                } else if (command.verb == Command::Verb::Arc) {
+                    if (at >= words.size() || !is_ident(words[at], "of") || at + 1 >= words.size())
+                        return std::nullopt;
+                    ++at;
+                    std::optional<LengthPercent> const first = length(*words[at]);
+                    if (!first)
+                        return std::nullopt;
+                    command.radius_x = command.radius_y = *first;
+                    ++at;
+                    if (at < words.size() && !words[at]->is_token(Token::Type::Ident)) {
+                        std::optional<LengthPercent> const second = length(*words[at]);
+                        if (!second)
+                            return std::nullopt;
+                        command.radius_y = *second;
+                        command.two_radii = true;
+                        ++at;
+                    }
+                    bool sweep = false;
+                    bool size = false;
+                    bool turned = false;
+                    while (at < words.size()) {
+                        if (!sweep && (is_ident(words[at], "cw") || is_ident(words[at], "ccw"))) {
+                            command.clockwise = is_ident(words[at], "cw");
+                            sweep = true;
+                            ++at;
+                        } else if (!size && (is_ident(words[at], "large") || is_ident(words[at], "small"))) {
+                            command.large = is_ident(words[at], "large");
+                            size = true;
+                            ++at;
+                        } else if (!turned && is_ident(words[at], "rotate") && at + 1 < words.size()) {
+                            std::optional<float> const degrees = parse_angle(*words[at + 1]);
+                            if (!degrees)
+                                return std::nullopt;
+                            command.rotate = *degrees;
+                            turned = true;
+                            at += 2;
+                        } else {
+                            return std::nullopt;
+                        }
+                    }
+                }
+                if (at != words.size())
+                    return std::nullopt;
+                clip.commands.push_back(command);
+            }
         } else if (name == "path") {
             // path( [ <fill-rule> , ]? <string> )
             clip.shape = ClipPath::Shape::Path;
@@ -4219,6 +4411,9 @@ struct ShadowSheetMark {
     bool operator==(ShadowSheetMark const&) const = default;
 };
 
+// A <time> in ms (the resolver's own reader, defined after it).
+std::optional<double> time_in_ms(ComponentValue const& value);
+
 // How an initial value's parts are read: nothing of an element in it, so
 // against no element at all.
 ValueReaders initial_value_readers(MediaContext const& media)
@@ -4233,6 +4428,7 @@ ValueReaders initial_value_readers(MediaContext const& media)
     readers.number = [](ComponentValue const& value) { return parse_number_value(value); };
     readers.percentage = [](ComponentValue const& value) { return parse_percentage_value(value); };
     readers.color = [](ComponentValue const& value) { return parse_color_component(value, Color::rgb(0, 0, 0)); };
+    readers.time = [](ComponentValue const& value) { return time_in_ms(value); };
     readers.angle = [](ComponentValue const& value) -> std::optional<double> {
         std::optional<float> const degrees = parse_angle(value);
         return degrees ? std::optional(static_cast<double>(*degrees)) : std::nullopt;
@@ -6619,10 +6815,34 @@ struct Resolver {
             table.push_back({ property.name, false, property.copy, 0 });
         for (AnchorPropertyCopy const& property : anchor_property_copies())
             table.push_back({ property.name, property.inherited, property.copy, 0 });
-        auto const timeline_copy = +[](ComputedStyle& to, ComputedStyle const& from) { to.timelines = from.timelines; };
-        for (std::string_view const name : { "scroll-timeline-name", "scroll-timeline-axis", "scroll-timeline", "view-timeline-name",
-                 "view-timeline-axis", "view-timeline-inset", "view-timeline", "timeline-scope" })
-            table.push_back({ name, false, timeline_copy, 0 });
+        // Each timeline property by itself: the others keep what they have.
+        using T = TimelineStyle;
+        auto const edit = [](ComputedStyle& to, ComputedStyle const& from, void (*take)(T&, T const&)) {
+            static T const initial;
+            T next = to.timelines ? *to.timelines : initial;
+            take(next, from.timelines ? *from.timelines : initial);
+            to.timelines = next == initial ? nullptr : std::make_shared<T const>(std::move(next));
+        };
+        static_cast<void>(edit);
+#define SASHFOLD_TIMELINE_COPY(NAME, BODY) \
+    table.push_back({ NAME, false, +[](ComputedStyle& to, ComputedStyle const& from) { \
+        static T const initial; \
+        T next = to.timelines ? *to.timelines : initial; \
+        T const& have = from.timelines ? *from.timelines : initial; \
+        BODY; \
+        to.timelines = next == initial ? nullptr : std::make_shared<T const>(std::move(next)); }, 0 })
+        SASHFOLD_TIMELINE_COPY("scroll-timeline-name", next.scroll_names = have.scroll_names);
+        SASHFOLD_TIMELINE_COPY("scroll-timeline-axis", next.scroll_axes = have.scroll_axes);
+        SASHFOLD_TIMELINE_COPY("scroll-timeline", next.scroll_names = have.scroll_names; next.scroll_axes = have.scroll_axes);
+        SASHFOLD_TIMELINE_COPY("view-timeline-name", next.view_names = have.view_names);
+        SASHFOLD_TIMELINE_COPY("view-timeline-axis", next.view_axes = have.view_axes);
+        SASHFOLD_TIMELINE_COPY("view-timeline-inset", next.view_insets = have.view_insets);
+        SASHFOLD_TIMELINE_COPY("view-timeline", next.view_names = have.view_names; next.view_axes = have.view_axes; next.view_insets = have.view_insets);
+        SASHFOLD_TIMELINE_COPY("timeline-scope", next.scope = have.scope; next.scope_all = have.scope_all);
+#undef SASHFOLD_TIMELINE_COPY
+        table.push_back({ "animation-timeline", false, &copy_animation_list<&AnimationLists::timelines>, 0 });
+        table.push_back({ "animation-range-start", false, &copy_animation_list<&AnimationLists::range_starts>, 0 });
+        table.push_back({ "animation-range-end", false, &copy_animation_list<&AnimationLists::range_ends>, 0 });
         return table;
     }
 
@@ -7832,7 +8052,14 @@ struct Resolver {
                 continue;
             }
             ComputedStyle tried = style;
+            // The area and the default anchor stay the box's own unless the rule says.
+            PositionArea const own_area = style.anchor->area;
+            std::string const own_anchor = style.anchor->position_anchor;
             tried.anchor = nullptr;
+            edit_anchor_style(tried, [&](AnchorStyle& s) {
+                s.area = own_area;
+                s.position_anchor = own_anchor;
+            });
             for (Declaration const& declaration : found->second)
                 tried = compute_declaration(tried, parent, declaration);
             tries.push_back(std::make_shared<ComputedStyle const>(std::move(tried)));
@@ -8907,7 +9134,8 @@ struct Resolver {
                     || property.starts_with("margin");
                 // Bit 4: a height, where a percentage that comes to 0% still
                 // makes the height auto when what it is of is indefinite.
-                bool const height = property == "height" || property == "min-height" || property == "max-height";
+                // (Not min-height: its percentage of an indefinite height is 0, and the rest of the sum stands.)
+                bool const height = property == "height" || property == "max-height";
                 t_anchor_functions = (inset ? 3u : 0u) | (sized ? 2u : 0u) | (height ? 4u : 0u);
             }
             ~AnchorFunctions() { t_anchor_functions = before; }
@@ -13105,25 +13333,46 @@ struct Resolver {
             // [ <name> <axis>? ]#
             std::vector<std::string> names;
             std::vector<TimelineRef::Axis> axes;
+            std::vector<std::pair<std::optional<LengthPercent>, std::optional<LengthPercent>>> insets;
             ok = true;
             for (Values const& item : items) {
-                if (item.empty() || item.size() > 2 || !(is_ident(item[0], "none") || (item[0]->is_token(Token::Type::Ident) && item[0]->token().value.starts_with("--")))) {
+                if (item.empty() || item.size() > (view ? 4u : 2u) || !(is_ident(item[0], "none") || (item[0]->is_token(Token::Type::Ident) && item[0]->token().value.starts_with("--")))) {
                     ok = false;
                     break;
                 }
                 names.push_back(is_ident(item[0], "none") ? std::string() : item[0]->token().value);
-                std::optional<TimelineRef::Axis> const axis = item.size() == 2 ? axis_of(item[1]) : std::optional(TimelineRef::Axis::Block);
-                if (!axis) {
-                    ok = false;
-                    break;
+                // An axis and, for a view timeline, one or two insets, in either order.
+                std::optional<TimelineRef::Axis> axis;
+                std::vector<std::optional<LengthPercent>> inset;
+                bool inset_done = false;
+                for (std::size_t i = 1; i < item.size() && ok; ++i) {
+                    if (std::optional<TimelineRef::Axis> const word = axis_of(item[i])) {
+                        if (axis)
+                            ok = false;
+                        axis = word;
+                        inset_done = !inset.empty();
+                        continue;
+                    }
+                    if (!view || inset_done || inset.size() == 2) {
+                        ok = false;
+                    } else if (is_ident(item[i], "auto")) {
+                        inset.emplace_back();
+                    } else if (std::optional<LengthPercent> const length = parse_length_percent(*item[i], LengthContext {}, false)) {
+                        inset.emplace_back(*length);
+                    } else {
+                        ok = false;
+                    }
                 }
-                axes.push_back(*axis);
+                if (!ok)
+                    break;
+                axes.push_back(axis.value_or(TimelineRef::Axis::Block));
+                insets.emplace_back(inset.empty() ? std::nullopt : inset[0], inset.empty() ? std::nullopt : inset.back());
             }
             if (ok) {
                 (scroll ? next.scroll_names : next.view_names) = std::move(names);
                 (scroll ? next.scroll_axes : next.view_axes) = std::move(axes);
                 if (view)
-                    next.view_insets = { {} };
+                    next.view_insets = std::move(insets);
             }
         } else if (name == "timeline-scope") {
             if (values.size() == 1 && (is_ident(values[0], "none") || is_ident(values[0], "all"))) {
@@ -13580,6 +13829,8 @@ struct Resolver {
         return false;
     }
 };
+
+std::optional<double> time_in_ms(ComponentValue const& value) { return Resolver::parse_time(value); }
 
 namespace {
 

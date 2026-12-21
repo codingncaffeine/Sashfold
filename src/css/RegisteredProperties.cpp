@@ -377,19 +377,60 @@ std::optional<PropertySyntax> parse_property_syntax(std::string_view text)
             component.type = found->second;
             at = end + 1;
         } else {
-            std::size_t const from = at;
+            // An identifier as CSS reads one, its escapes included
+            // (css-syntax-3 §4.3.7): `banan\61` is banana.
+            std::string ident;
+            bool starts_escaped = false;
             while (at < text.size() && !css_space(text[at]) && text[at] != '|' && text[at] != '+' && text[at] != '#') {
                 unsigned char const c = static_cast<unsigned char>(text[at]);
+                if (c == '\\') {
+                    ++at;
+                    if (at >= text.size() || text[at] == '\n')
+                        return std::nullopt;
+                    if (ident.empty())
+                        starts_escaped = true;
+                    std::uint32_t code = 0;
+                    std::size_t digits = 0;
+                    while (at < text.size() && digits < 6 && std::isxdigit(static_cast<unsigned char>(text[at]))) {
+                        char const h = text[at++];
+                        code = code * 16 + static_cast<std::uint32_t>(h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
+                        ++digits;
+                    }
+                    if (digits == 0) {
+                        ident += text[at++];
+                        continue;
+                    }
+                    if (at < text.size() && css_space(text[at]))
+                        ++at;
+                    if (code == 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
+                        code = 0xFFFD;
+                    if (code < 0x80) {
+                        ident += static_cast<char>(code);
+                    } else if (code < 0x800) {
+                        ident += static_cast<char>(0xC0 | (code >> 6));
+                        ident += static_cast<char>(0x80 | (code & 0x3F));
+                    } else if (code < 0x10000) {
+                        ident += static_cast<char>(0xE0 | (code >> 12));
+                        ident += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+                        ident += static_cast<char>(0x80 | (code & 0x3F));
+                    } else {
+                        ident += static_cast<char>(0xF0 | (code >> 18));
+                        ident += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
+                        ident += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+                        ident += static_cast<char>(0x80 | (code & 0x3F));
+                    }
+                    continue;
+                }
                 if (!(std::isalnum(c) || c == '-' || c == '_' || c >= 0x80))
                     return std::nullopt;
-                ++at;
+                ident += text[at++];
             }
-            std::string_view const ident = text.substr(from, at - from);
-            if (ident.empty() || wide_keyword(ident) || std::isdigit(static_cast<unsigned char>(ident[0]))
-                || (ident.size() > 1 && ident[0] == '-' && std::isdigit(static_cast<unsigned char>(ident[1]))))
+            if (ident.empty() || wide_keyword(ident)
+                || (!starts_escaped && (std::isdigit(static_cast<unsigned char>(ident[0]))
+                        || (ident.size() > 1 && ident[0] == '-' && std::isdigit(static_cast<unsigned char>(ident[1]))))))
                 return std::nullopt;
             component.type = Type::Ident;
-            component.ident = std::string(ident);
+            component.ident = std::move(ident);
         }
         if (at < text.size() && (text[at] == '+' || text[at] == '#')) {
             if (component.type == Type::TransformList)

@@ -456,6 +456,7 @@ LayoutBox box_of_fragment(layout::Fragment const& root, dom::Element const& elem
 {
     layout::Fragment const* const fragment = &found;
     LayoutBox box { fragment->x, fragment->y, fragment->width, fragment->height };
+    box.anchored = fragment->anchored;
     // A box broken into pieces across columns (css-break-3): its border
     // box is the one around all of them, as CSSOM View takes the union
     // of the fragments' boxes.
