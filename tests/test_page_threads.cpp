@@ -138,6 +138,8 @@ struct Pages final : ui::Loader {
             // translucent bar that stays where it is.
             html = "<title>tall</title><body style='margin:0'>"
                    "<div style='position:fixed;top:0;left:0;right:0;height:40px;background:rgba(20,40,90,.7)'>bar</div>";
+            if (path.find("tangled") != std::string::npos)
+                html += "<div style='position:absolute;z-index:5;left:60px;top:10px;width:90px;height:4000px;border-radius:30px;background:rgba(200,30,30,.5)'>over</div>";
             for (int row = 0; row < 60; ++row)
                 html += "<p style='margin:0;height:90px;background:rgb(" + std::to_string(40 + row * 3) + "," + std::to_string(250 - row * 4) + ",120)'>row "
                     + std::to_string(row) + "</p>";
@@ -752,7 +754,10 @@ private:
 // With a GPU the page is drawn there too, by its own thread
 // (raster::PagePainter), and the frame compared is the one the GPU put
 // together of it, read back.
-void test_layers_show_what_the_frame_shows(LayersGpu* gpu)
+// The page `tangled` has a box over its fixed ones, so none of it can be
+// scrolled apart from the rest: drawn on the GPU, it is one picture of the
+// view, and the window leaves its scrolling to the page.
+void test_layers_show_what_the_frame_shows(LayersGpu* gpu, bool tangled = false)
 {
     Pages pages;
     Loop loop;
@@ -765,8 +770,9 @@ void test_layers_show_what_the_frame_shows(LayersGpu* gpu)
     layered.set_page_threads(loop.waker());
     layered.set_pages_in_engines(true);
     CHECK(layered.layered());
-    flat.open(url_of("https://tall.test/tall"));
-    layered.open(url_of("https://tall.test/tall"));
+    std::string const address = tangled ? "https://tall.test/tall-tangled" : "https://tall.test/tall";
+    flat.open(url_of(address));
+    layered.open(url_of(address));
     auto const turn = [](ui::Browser& browser) {
         if (browser.load_ready())
             browser.tick();
@@ -840,9 +846,9 @@ void test_layers_show_what_the_frame_shows(LayersGpu* gpu)
         else
             ++bands;
     }
-    CHECK(bands >= 2);
-    CHECK_EQ(views, 0);
-    std::cout << (gpu ? "drawn on the GPU, " : "") << "a scrolled page as layers: " << bands << " bands in the plan, the frame " << last_apart << " from the picture's\n";
+    CHECK(tangled ? bands == 0 : bands >= 2);
+    CHECK_EQ(views, tangled ? 1 : 0);
+    std::cout << (gpu ? "drawn on the GPU, " : "") << (tangled ? "tangled, " : "") << "a scrolled page as layers: " << bands << " bands in the plan, the frame " << last_apart << " from the picture's\n";
 
     // A selection is painted over the page, into a layer of its own that
     // lies over the bands: everything selected, the two frames agree again
@@ -895,6 +901,9 @@ int main()
     test_a_box_scrolls_on_while_its_page_is_busy();
     test_layers_show_what_the_frame_shows(nullptr);
     if (std::unique_ptr<LayersGpu> const gpu = LayersGpu::open())
+    {
         test_layers_show_what_the_frame_shows(gpu.get());
+        test_layers_show_what_the_frame_shows(gpu.get(), true);
+    }
     return sashfold::test::report("page_threads");
 }

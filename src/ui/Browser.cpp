@@ -1076,6 +1076,9 @@ struct Browser::Impl {
         // Painted so: the bands, the planes, `over`, `fixed` and `thumb`
         // together are all of the page's picture.
         bool in_parts = false;
+        // The one band is the view as it stood, its fixed boxes in it (they
+        // are tangled with the page): not the window's to scroll.
+        bool view_alone = false;
         int origin_y = 0;
         int scroll_y = 0;
         int max_scroll = 0;
@@ -5669,7 +5672,7 @@ struct Browser::Impl {
     // stood, moved by the steps it had not taken, within how far it goes.
     std::optional<int> wheel_target() const
     {
-        if (!shown_scroll || shown_scroll->bands.empty())
+        if (!shown_scroll || shown_scroll->bands.empty() || shown_scroll->view_alone)
             return std::nullopt;
         long long moved = 0;
         for (auto const& [step, delta] : wheels_sent) {
@@ -5703,7 +5706,7 @@ struct Browser::Impl {
     // the page's own picture stands.
     std::optional<int> scrolled_to() const
     {
-        if (!shown_scroll || shown_scroll->bands.empty() || (shown_patches && !shown_patches->empty()))
+        if (!shown_scroll || shown_scroll->bands.empty() || shown_scroll->view_alone || (shown_patches && !shown_patches->empty()))
             return std::nullopt;
         double const now = script_now();
         std::optional<int> at;
@@ -19313,7 +19316,8 @@ struct Browser::Impl {
             // of it is painted by the processor. (A page with a video is
             // still shown as one picture.)
             std::shared_ptr<gpu::raster::PagePainter> const painter
-                = scrolls_apart && in_layers && !page_with_videos && !said_by_compositor && t.content_background.a == 255 ? gpu::raster::page_painter() : nullptr;
+                = in_layers && engine_self != nullptr && active_tab() == tab && !page_with_videos && !said_by_compositor && t.content_background.a == 255 ? gpu::raster::page_painter() : nullptr;
+            BandPicture view_drawn; // the whole view, where it is one picture drawn there
             Bitmap content = painter ? Bitmap(0, 0) : Bitmap(c.content.width, c.content.height, t.content_background);
             if (!scrolls_apart) {
                 tall_bands.clear();
@@ -19340,6 +19344,21 @@ struct Browser::Impl {
                     const_cast<Tab&>(*tab).plane_elements.clear();
                 }
                 paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms, planes, scrollers, painter.get());
+            } else if (painter) {
+                // Fixed boxes tangled with the page: the view is drawn whole,
+                // each time, which on the GPU is little.
+                auto const recording = std::make_shared<gpu::raster::Recording const>(
+                    paint::record_page(c.content.width, c.content.height, std::nullopt, tab->layout, 0, -static_cast<float>(tab->scroll_y),
+                        &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart),
+                    t.content_background);
+                Rect const whole { 0, 0, c.content.width, c.content.height };
+                auto drawn = std::make_shared<gpu::raster::DrawnPicture const>(recording, whole, painter->draw(recording->list(), whole));
+                if (drawn->on_gpu())
+                    view_drawn.drawn = std::move(drawn);
+                else
+                    view_drawn.bitmap = drawn->software();
+                painted_planes.clear();
+                painted_scrollers.clear();
             } else {
                 paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y),
                     &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart);
@@ -19350,7 +19369,7 @@ struct Browser::Impl {
             // thing painted, so the bands under it are shown as they are.
             std::optional<Bitmap> over;
             auto const top = [&]() -> Bitmap& {
-                if (!in_layers || !scrolls_apart)
+                if (!painter && (!in_layers || !scrolls_apart))
                     return content;
                 if (!over)
                     over.emplace(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
@@ -19507,10 +19526,10 @@ struct Browser::Impl {
                     t.chrome_text_muted.b, 140);
                 thumb_rect = Rect { c.content.width - 8, thumb_y + 2, 5, thumb - 4 };
                 thumb_paint = thumb_color;
-                if (!scrolls_apart)
+                if (!scrolls_apart && !painter)
                     content.fill_round_rect(*thumb_rect, 2, thumb_color);
             }
-            if (scrolls_apart) {
+            if (scrolls_apart || painter) {
                 // The fixed boxes and the scroll bar's thumb stay where they
                 // are while the page moves under them. The fixed boxes are
                 // painted again only when the page's content changed.
@@ -19566,8 +19585,13 @@ struct Browser::Impl {
                 if (thumb_apart && !painter)
                     content.draw(*thumb_picture, thumb_rect->x, thumb_rect->y);
                 auto scrolled = std::make_shared<ScrollPicture>();
-                for (auto const& [index, band] : tall_bands)
-                    scrolled->bands.emplace_back(index * tall_band_rows, band.picture);
+                if (scrolls_apart) {
+                    for (auto const& [index, band] : tall_bands)
+                        scrolled->bands.emplace_back(index * tall_band_rows, band.picture);
+                } else {
+                    scrolled->bands.emplace_back(tab->scroll_y, view_drawn);
+                    scrolled->view_alone = true;
+                }
                 scrolled->fixed = std::move(fixed);
                 scrolled->in_parts = in_layers;
                 scrolled->planes = painted_planes;
