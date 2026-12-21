@@ -5716,7 +5716,13 @@ struct Layouter {
         // right-to-left line keeps its left edge and loses the room at its
         // own start, which is the right.
         auto const start_line = [&] {
-            FloatContext::Band const band = floats.line_band_at(y, content_x, content_x + content_width);
+            // Beside a shape the room changes down the line's own height:
+            // the line is filled for the narrowest of it, as tall as the
+            // block's lines are, so that it stands beside the shape and is
+            // not sent below it for being filled too wide.
+            FloatContext::Band const band = floats.shaped()
+                ? floats.line_band_over(y, y + line_height_of(block_style), content_x, content_x + content_width)
+                : floats.line_band_at(y, content_x, content_x + content_width);
             line_left = band.left + (paragraph_rtl ? 0.0f : indent_now());
             line_avail = std::max(0.0f, band.right - band.left - indent_now());
         };
