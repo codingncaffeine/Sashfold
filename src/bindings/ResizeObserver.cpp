@@ -320,6 +320,32 @@ void update_remembered_sizes(Realm::Internals& in)
     }
 }
 
+void update_last_tries(Realm::Internals& in)
+{
+    dom::Document& document = *in.document;
+    if (document.try_candidates.empty() && document.trying.empty())
+        return;
+    // A box that has fallbacks no more, or other ones, forgets its option;
+    // one that fits where the layout put it remembers that option.
+    std::vector<dom::Element const*> still;
+    for (dom::Document::TryCandidate const& candidate : document.try_candidates) {
+        dom::Element const* const element = candidate.element;
+        if (!element->is_connected() || &element->document() != &document)
+            continue;
+        if (element->last_try && element->last_try->signature != candidate.tried.signature)
+            element->last_try.reset();
+        if (candidate.fits)
+            element->last_try = candidate.tried;
+        if (element->last_try)
+            still.push_back(element);
+    }
+    for (dom::Element const* const element : document.trying) {
+        if (std::find(still.begin(), still.end(), element) == still.end())
+            element->last_try.reset();
+    }
+    document.trying = std::move(still);
+}
+
 bool update_resize_observations(Realm::Internals& in)
 {
     auto& state = in.resize_observation;

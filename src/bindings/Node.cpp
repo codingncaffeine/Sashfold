@@ -1069,7 +1069,7 @@ void install_node(Realm::Internals& in, js::Object& node)
             case dom::NodeType::DocumentFragment:
                 break;
             }
-            return internals.string(html::text_content(n.is_element() ? content_container(static_cast<dom::Element&>(n)) : n));
+            return internals.string(html::text_content(n));
         },
         [](Realm::Internals& internals, dom::Node& n, js::Value const& value) -> Native {
             std::optional<std::string> text = value.is_nullish() ? std::optional<std::string>("") : internals.to_utf8(value);
@@ -1082,7 +1082,7 @@ void install_node(Realm::Internals& in, js::Object& node)
                 set_data(internals, n, js::utf16_from_utf8(*text));
                 break;
             case dom::NodeType::Element:
-                replace_children_with_text(internals, content_container(static_cast<dom::Element&>(n)), *text);
+                replace_children_with_text(internals, n, *text);
                 break;
             case dom::NodeType::DocumentFragment:
                 replace_children_with_text(internals, n, *text);
@@ -1103,7 +1103,8 @@ void install_node(Realm::Internals& in, js::Object& node)
         return same_live_collection(
             internals, n, "childNodes", "NodeList",
             [](Realm::Internals&, dom::Node& root, std::vector<dom::Node*>& out) {
-                dom::Node& container = root.is_element() ? content_container(static_cast<dom::Element&>(root)) : root;
+                // A template's own children, not its contents' (DOM §4.2.6).
+                dom::Node& container = root;
                 out = container.children();
             },
             false, Naming::None);
@@ -1128,7 +1129,7 @@ void install_node(Realm::Internals& in, js::Object& node)
         std::optional<dom::Node*> const child = node_argument(internals, args, 0, "appendChild");
         if (!child)
             return std::nullopt;
-        return pre_insert(internals, n.is_element() ? content_container(static_cast<dom::Element&>(n)) : n, **child, nullptr);
+        return pre_insert(internals, n, **child, nullptr);
     });
     node_method(in, node, "insertBefore", 2, [](Realm::Internals& internals, dom::Node& n, Args args) -> Native {
         std::optional<dom::Node*> const child = node_argument(internals, args, 0, "insertBefore");
@@ -1272,7 +1273,8 @@ void install_parent_node(Realm::Internals& in, js::Object& proto, bool with_coll
         return same_live_collection(
             internals, n, "children", "HTMLCollection",
             [](Realm::Internals&, dom::Node& root, std::vector<dom::Node*>& out) {
-                dom::Node& container = root.is_element() ? content_container(static_cast<dom::Element&>(root)) : root;
+                // A template's own children, not its contents' (DOM §4.2.6).
+                dom::Node& container = root;
                 out = element_children(container);
             },
             false, Naming::Elements);

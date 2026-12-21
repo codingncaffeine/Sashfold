@@ -106,8 +106,12 @@ public:
     explicit Tokenizer(std::string_view utf8_input);
     Tokenizer(InputStream input, State initial_state, std::string last_start_tag_name = {});
 
-    // Tokens until (and including) EndOfFile; nullopt afterwards.
+    // Tokens until (and including) EndOfFile; nullopt afterwards — and
+    // when the input is still open (InputStream::open) and what is there
+    // does not make another token: `waiting` says which, and the next call
+    // goes on from the same place once more has been appended.
     std::optional<Token> next_token();
+    bool waiting() const { return m_waiting; }
 
     std::vector<ParseError> const& errors() const { return m_errors; }
 
@@ -237,6 +241,7 @@ private:
 
     std::deque<Token> m_queue;
     bool m_eof_emitted = false;
+    bool m_waiting = false;
 
     Token m_current_token;
     bool m_has_current_attribute = false;

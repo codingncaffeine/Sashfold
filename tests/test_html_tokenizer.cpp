@@ -3,6 +3,7 @@
 #include "core/Unicode.h"
 #include "html/Tokenizer.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -13,44 +14,45 @@ namespace {
 
 // Runs the tokenizer and folds Character tokens into strings for compact
 // assertions: C:text, S:name, E:name, D:name, M:comment, F (EOF).
-std::vector<std::string> run(std::string_view input)
-{
-    Tokenizer tokenizer(input);
+// Folds tokens as they come: Character tokens into strings.
+struct Folded {
     std::vector<std::string> out;
     std::string characters;
-    auto flush_characters = [&] {
+    void flush_characters()
+    {
         if (!characters.empty()) {
             out.push_back("C:" + characters);
             characters.clear();
         }
-    };
-    while (auto token = tokenizer.next_token()) {
-        switch (token->type) {
+    }
+    void take(Token const& token)
+    {
+        switch (token.type) {
         case Token::Type::Character:
-            append_utf8(characters, token->code_point);
+            append_utf8(characters, token.code_point);
             break;
         case Token::Type::StartTag: {
             flush_characters();
-            std::string entry = "S:" + token->tag_name;
-            for (Attribute const& attribute : token->attributes)
+            std::string entry = "S:" + token.tag_name;
+            for (Attribute const& attribute : token.attributes)
                 entry += " " + attribute.name + "=" + attribute.value;
-            if (token->self_closing)
+            if (token.self_closing)
                 entry += " /";
             out.push_back(std::move(entry));
             break;
         }
         case Token::Type::EndTag:
             flush_characters();
-            out.push_back("E:" + token->tag_name);
+            out.push_back("E:" + token.tag_name);
             break;
         case Token::Type::Comment:
             flush_characters();
-            out.push_back("M:" + token->data);
+            out.push_back("M:" + token.data);
             break;
         case Token::Type::Doctype: {
             flush_characters();
-            std::string entry = "D:" + token->doctype_name.value_or("<none>");
-            if (token->force_quirks)
+            std::string entry = "D:" + token.doctype_name.value_or("<none>");
+            if (token.force_quirks)
                 entry += " quirks";
             out.push_back(std::move(entry));
             break;
@@ -61,7 +63,40 @@ std::vector<std::string> run(std::string_view input)
             break;
         }
     }
-    return out;
+};
+
+std::vector<std::string> run(std::string_view input)
+{
+    Tokenizer tokenizer(input);
+    Folded folded;
+    while (auto token = tokenizer.next_token())
+        folded.take(*token);
+    return folded.out;
+}
+
+// The same input written `step` code points at a time into a tokenizer whose
+// input is open, as document.write feeds a parser a script opened, and
+// closed at the end: the tokens must be the ones the whole text gives.
+std::vector<std::string> run_written(std::string_view input, std::size_t step)
+{
+    std::u32string const text = decode_utf8(input);
+    Tokenizer tokenizer(InputStream(std::u32string()), Tokenizer::State::Data);
+    tokenizer.input().set_open(true);
+    Folded folded;
+    bool waited = false;
+    for (std::size_t at = 0; at < text.size(); at += step) {
+        tokenizer.input().append(std::u32string_view(text).substr(at, step));
+        while (auto token = tokenizer.next_token())
+            folded.take(*token);
+        waited = waited || tokenizer.waiting();
+    }
+    // Nothing is the end of the file until the input is closed.
+    if (!waited || std::find(folded.out.begin(), folded.out.end(), "F") != folded.out.end())
+        folded.out.push_back("ended early");
+    tokenizer.input().set_open(false);
+    while (auto token = tokenizer.next_token())
+        folded.take(*token);
+    return folded.out;
 }
 
 std::vector<std::string> run_in(Tokenizer::State state, std::string last_start_tag, std::string_view input)
@@ -153,6 +188,16 @@ int main()
 
     // Newline normalization.
     CHECK(equals(run("a\r\nb\rc"), { "C:a\nb\nc", "F" }));
+
+    // Written in pieces — a code point at a time, and three — the tokens are
+    // the whole text's: a tag, a reference, a comment, a doctype's keywords,
+    // a CDATA opener or a line end cut between two writes included.
+    for (char const* const text : { "<div ID=x class=\"y z\" data-a='q'>t</DIV>", "&notin;&not;in &nota &noident; &amp", "<a b=\"&nota\" c=&not;>",
+             "&#65;&#x41;&#;", "a<!-- b -- c -->d<!-x><!>", "<!DOCTYPE html PUBLIC \"p\" SYSTEM \"s\">x",
+             "<!doctype html system 's'><!doctype a pub>", "<![CDATA[x]]>y", "a\r\nb\rc\r", "<br/><img a=1 A=2>", "<p>&am</p>&ampx;" }) {
+        for (std::size_t const step : { std::size_t(1), std::size_t(3) })
+            CHECK(equals(run_written(text, step), run(text)));
+    }
 
     return sashfold::test::report("html_tokenizer");
 }

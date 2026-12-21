@@ -1128,22 +1128,30 @@ void test_document_write_during_parsing()
     auto page = loaded(R"HTML(<!DOCTYPE html><body><p id=a>a</p><script>document.write('<p id=w>written</p><scr' + 'ipt>document.write("<b>inner</b>")</scr' + 'ipt>');</script><p id=b>b</p></body>)HTML");
     CHECK_EQ(page->string("Array.prototype.map.call(document.body.children, function (e) { return e.tagName + (e.id ? '#' + e.id : ''); }).join(' ')"),
         "P#a SCRIPT P#w SCRIPT B P#b");
-    // After the parse a write cannot land anywhere; it is reported, not lost silently.
-    page->eval("document.write('<p>late</p>');");
-    CHECK(page->console.find("document.write after the document was parsed") != std::string::npos);
-    CHECK_EQ(page->number("document.getElementsByTagName('p').length"), 3);
+    // After the parse a write opens the document anew (HTML §8.4.3): what
+    // it held is gone, and an element written is there when the call returns.
+    page->eval("document.write('<p id=late>late</p>'); var seen = document.getElementById('late') !== null; document.close();");
+    CHECK(page->boolean("seen"));
+    CHECK(page->boolean("document.getElementById('a') === null"));
+    CHECK_EQ(page->number("document.getElementsByTagName('p').length"), 1);
+    CHECK_EQ(page->console, "");
 
     // An external script written during the parse is fetched and runs in
     // order, before the markup after it; writeln ends its text with a
-    // newline; open() answers with the document and close() is nothing,
-    // since a document is never replaced through them.
+    // newline. open() empties the document and answers with it, and what
+    // is written until close() — a tag cut between two writes included —
+    // is its new contents.
     auto external = std::make_unique<Page>(R"HTML(<!DOCTYPE html><body><script>var log = ['start']; document.write('<scr' + 'ipt src="lib.js"></scr' + 'ipt>'); document.writeln('<p id=w>x</p>'); log.push('after-write');</script><script>log.push('next');</script><p id=z>z</p></body>)HTML");
     external->scripts["https://example.test/dir/lib.js"] = "log.push('lib:' + document.getElementById('w') + ':' + document.getElementById('z'));";
     external->load();
     CHECK_EQ(external->string("log.join(' ')"), "start after-write lib:null:null next");
     CHECK_EQ(external->string("document.body.innerHTML.indexOf('<p id=\"w\">x</p>\\n') >= 0 ? 'newline' : document.body.innerHTML"), "newline");
-    CHECK(external->boolean("document.open() === document && document.close() === undefined"));
     CHECK_EQ(external->number("document.getElementsByTagName('p').length"), 2);
+    CHECK(external->boolean("document.open() === document"));
+    CHECK_EQ(external->number("document.getElementsByTagName('p').length"), 0);
+    external->eval("document.write('<p>one</p><p>t'); document.write('wo</p>'); var close_answer = document.close();");
+    CHECK(external->boolean("close_answer === undefined"));
+    CHECK_EQ(external->string("document.body.innerHTML"), "<p>one</p><p>two</p>");
 }
 
 void test_inserted_scripts_run_and_fragment_scripts_do_not()

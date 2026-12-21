@@ -799,7 +799,7 @@ bool frames_traced()
 void LayoutOracle::ensure()
 {
     std::uint64_t const mutations = m_realm ? m_realm->mutation_count() : 0;
-    if (m_computed && mutations == m_mutations)
+    if (m_computed && mutations == m_mutations && !m_scroll_stale)
         return;
     // Only animations moved styles since the last answer: what they changed
     // may be paint's alone, which the boxes as laid out take.
@@ -835,7 +835,7 @@ void LayoutOracle::ensure()
         m_layout_cache.drop(outcome.moved_elements);
         m_layout_cache.drop(outcome.repainted);
     }
-    if (styles_alone && !outcome.whole && !outcome.layout
+    if (styles_alone && !m_scroll_stale && !outcome.whole && !outcome.layout
         && layout::restyle_in_place(m_layout, outcome.repainted, m_styles, nullptr)) {
         m_mutations = mutations;
         m_style_mutations = style_mutations;
@@ -845,8 +845,12 @@ void LayoutOracle::ensure()
     // measuring an object's fallback, or an embed that represents nothing,
     // measures what is drawn.
     layout::EmbeddedStates const embedded = m_realm ? embedded_states(*m_realm) : layout::EmbeddedStates {};
+    // Where the scripts have scrolled things to: what an anchored box that
+    // follows a scroller is tried against.
+    layout::LaidOutScrolls const scrolled { &m_scrolls, { 0, m_page_scroll } };
+    m_scroll_stale = false;
     m_layout = layout::layout_document(*m_document, m_styles, m_media.width, nullptr, nullptr, m_media.height, 1,
-        m_realm ? &embedded : nullptr, nullptr, &m_layout_cache);
+        m_realm ? &embedded : nullptr, nullptr, &m_layout_cache, &scrolled);
     // Container queries answered against the boxes the layout made.
     layout::settle_containers(*m_style_set, m_layout, [&] {
         css::RestyleOutcome const settled = css::update_styles(*m_document, *m_style_set, m_styles, m_style_record);
@@ -855,7 +859,7 @@ void LayoutOracle::ensure()
         else
             m_layout_cache.drop(settled.moved_elements);
         m_layout = layout::layout_document(*m_document, m_styles, m_media.width, nullptr, nullptr, m_media.height, 1,
-            m_realm ? &embedded : nullptr, nullptr, &m_layout_cache);
+            m_realm ? &embedded : nullptr, nullptr, &m_layout_cache, &scrolled);
     });
     m_computed = true;
     m_mutations = mutations;
@@ -894,6 +898,8 @@ void LayoutOracle::scroll_page(float y)
     settle_page_scroll();
     // What the page could not reach is not kept for a later, longer page.
     m_page_scroll = m_page_applied.y;
+    if (m_page_applied.y != before && m_layout.scroll_placed.page)
+        m_scroll_stale = true;
     if (m_page_applied.y != before && m_realm != nullptr)
         m_realm->scrolled(nullptr);
 }
@@ -1003,6 +1009,10 @@ void LayoutOracle::scroll_element(dom::Element const& element, float x, float y)
     m_scrolls[&element] = want;
     layout::apply_scroll(m_layout.root, m_scrolls, m_scrolls_applied);
     layout::apply_page_scroll(m_layout, m_media.width, m_media.height, m_page_applied, m_page_applied, &m_scrolls_applied);
+    // A box placed by how far this one is scrolled is placed again.
+    std::vector<dom::Element const*> const& placed_by = m_layout.scroll_placed.scrollers;
+    if (std::find(placed_by.begin(), placed_by.end(), &element) != placed_by.end())
+        m_scroll_stale = true;
     if (m_realm != nullptr)
         m_realm->scrolled(&element);
 }

@@ -236,6 +236,35 @@ struct FragmentData {
     // What the anchor functions of a box out of the flow came to, for the
     // style a script reads back; null where it asked none.
     std::shared_ptr<css::AnchorSettled const> anchored;
+    // A box placed by an anchor that scrolls (css-anchor-position-1 §3.4):
+    // it follows its default anchor as the boxes between that anchor and
+    // its own containing block are scrolled — and the page, for a box held
+    // to the viewport whose anchor is not. Null on a box that follows none.
+    struct AnchorFollow {
+        std::vector<dom::Element const*> scrollers;
+        // The page's own scroll is one of them: 1 for a box held to the
+        // viewport whose anchor is not, -1 for the other way round.
+        std::int8_t page = 0;
+        bool across = false; // it follows along the page's x
+        bool down = false; // and along its y
+        // position-visibility: anchors-visible: not shown while the
+        // scrollers leave none of the anchor in view.
+        dom::Element const* anchor = nullptr;
+        bool hides = false;
+        // Placed by more than where the anchor stands (a position area, an
+        // anchor-center): laid out again when the anchor is scrolled.
+        bool placed = false;
+    };
+    std::shared_ptr<AnchorFollow const> anchor_follow;
+    // How far following has moved the box from where the layout put it:
+    // for the boxes that scroll, and for the page.
+    float follow_dx = 0;
+    float follow_dy = 0;
+    float follow_page_dx = 0;
+    float follow_page_dy = 0;
+    // Its anchor is scrolled out of view: none of it is drawn or answers
+    // the pointer.
+    bool anchor_hidden = false;
     // How far the sticky pass has moved this box from where the flow put
     // it, so that it can be stuck again against a scrollport that has since
     // moved: the flow position is the box's position less this. Zero on a
@@ -384,6 +413,16 @@ struct LayoutResult {
     // Some boxes were laid out in a turned frame (a vertical writing mode
     // inside the page) and point at turned copies of their styles.
     bool turned_styles = false;
+    // Boxes placed by how far things are scrolled: an anchored box that
+    // follows a scroller and has other places to try, or hides when it
+    // overflows (css-anchor-position-1 §4). Scrolling one of `scrollers`,
+    // or the page where `page` says, may place them elsewhere: the page is
+    // laid out again then.
+    struct ScrollPlaced {
+        std::vector<dom::Element const*> scrollers;
+        bool page = false;
+    };
+    ScrollPlaced scroll_placed;
 };
 
 // A decoded picture and the density its source was chosen at: a 400-pixel
@@ -490,11 +529,19 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
+// Where things are scrolled to as the page is laid out: what an anchored
+// box that follows a scroller is tried against (LayoutResult::scroll_placed).
+// The tree made still stands at the start of everything.
+struct LaidOutScrolls {
+    ScrollOffsets const* boxes = nullptr;
+    ScrollOffset page;
+};
+
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images = nullptr,
     ControlStates const* controls = nullptr, float viewport_height = 0, float device_scale = 1,
     EmbeddedStates const* embedded = nullptr, BackgroundImages const* css_images = nullptr,
-    LayoutCache* cache = nullptr);
+    LayoutCache* cache = nullptr, LaidOutScrolls const* scrolls = nullptr);
 
 // The content boxes of the size query containers (css-conditional-5 §6.1)
 // a layout made, by element: what a StyleSet answers container queries

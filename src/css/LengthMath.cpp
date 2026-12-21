@@ -187,6 +187,19 @@ bool expression_reads_anchor(std::uint32_t id)
     return std::any_of(e.arguments.begin(), e.arguments.end(), [](std::uint32_t argument) { return expression_reads_anchor(argument); });
 }
 
+void expression_queries(std::uint32_t id, std::function<void(AnchorQuery const&, bool size)> const& visit)
+{
+    if (id == 0)
+        return;
+    LengthExpression const& e = expression_at(id);
+    if (e.op == Op::Anchor || e.op == Op::AnchorSize)
+        visit(anchor_query(e.query), e.op == Op::AnchorSize);
+    // Copied: a visit may keep an expression and move the table.
+    std::vector<std::uint32_t> const arguments(e.arguments.begin(), e.arguments.end());
+    for (std::uint32_t const argument : arguments)
+        expression_queries(argument, visit);
+}
+
 std::uint32_t expression_with_queries(std::uint32_t id, std::function<AnchorQuery(AnchorQuery)> const& change)
 {
     if (id == 0 || !expression_reads_anchor(id))

@@ -95,6 +95,8 @@ struct AnchorSettled {
 
 // Whether an expression asks an anchor anything.
 bool expression_reads_anchor(std::uint32_t expression);
+// Each anchor query an expression asks, in the order written.
+void expression_queries(std::uint32_t expression, std::function<void(AnchorQuery const&, bool size)> const& visit);
 // The same expression with each query changed by `change` (a flip).
 std::uint32_t expression_with_queries(std::uint32_t expression, std::function<AnchorQuery(AnchorQuery)> const& change);
 

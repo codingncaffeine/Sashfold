@@ -1167,15 +1167,19 @@ int render_page(std::string const& path, std::string const& output, int viewport
     layout::BackgroundImages backgrounds
         = ui::collect_background_images(styles, image_fetcher(loaded, &image_failures), nullptr, decodes.get());
     auto const t4 = clock::now();
+    // Where the page's scripts left its boxes scrolled: what follows an
+    // anchor through one is placed by it. The picture is of the whole page,
+    // from its top.
+    layout::LaidOutScrolls const laid_scrolls { &oracle.scrolls(), {} };
     layout::LayoutResult page = layout::layout_document(*document, styles,
         static_cast<float>(viewport_width), &images, nullptr, static_cast<float>(viewport_height), g_device_scale,
-        realm ? &embedded : nullptr, &backgrounds);
+        realm ? &embedded : nullptr, &backgrounds, nullptr, &laid_scrolls);
     // Container queries answered against the boxes the layout made.
     layout::settle_containers(style_set, page, [&] {
         styles = css::resolve_styles(*document, style_set);
         backgrounds = ui::collect_background_images(styles, image_fetcher(loaded, &image_failures), nullptr, decodes.get());
         page = layout::layout_document(*document, styles, static_cast<float>(viewport_width), &images, nullptr,
-            static_cast<float>(viewport_height), g_device_scale, realm ? &embedded : nullptr, &backgrounds);
+            static_cast<float>(viewport_height), g_device_scale, realm ? &embedded : nullptr, &backgrounds, nullptr, &laid_scrolls);
     });
     // The boxes the page's scripts scrolled are shown where they left them,
     // and what sticks inside them is stuck again where they stand.

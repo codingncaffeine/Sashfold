@@ -1274,8 +1274,17 @@ void install_window(Realm::Internals& in)
             internals.hooks.focus_window();
         return js::Value::undefined();
     });
-    for (std::string_view const name : { "print", "stop", "blur", "captureEvents", "releaseEvents" })
+    for (std::string_view const name : { "print", "blur", "captureEvents", "releaseEvents" })
         define_operation(interpreter, *global, name, 0, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
+    // window.stop() (HTML §7.2.2): as far as this goes, a document still
+    // being parsed is marked as one whose parser was aborted, which no
+    // document.open() or document.write() reopens.
+    define_operation(interpreter, *global, "stop", 0, [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        if (internals.ready_state == "loading")
+            internals.parser_aborted = true;
+        return js::Value::undefined();
+    });
     for (std::string_view const name : { "moveTo", "moveBy", "resizeTo", "resizeBy" })
         define_operation(interpreter, *global, name, 2, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
     // window.open (HTML §7.2.2.1, the window open steps, as far as this host

@@ -736,6 +736,7 @@ struct OriginSnapshot {
 };
 
 struct ChildFrame;
+struct ScriptedParser;
 
 // A realm's IndexedDB state (IndexedDb.cpp).
 struct IdbRealm;
@@ -1586,6 +1587,17 @@ struct Realm::Internals {
     bool module_hooks_installed = false; // a worker's realm installs them for a module worker
     std::unordered_set<dom::Element const*> started_scripts; // "already started" (§4.12.1)
     html::TreeBuilder* active_parser = nullptr; // set while the parser runs a script
+    // The parser document.open() made (HTML §8.4.1, a script-created
+    // parser): document.write feeds it and document.close() ends it
+    // (Document.cpp). Null when the document has none.
+    std::shared_ptr<ScriptedParser> scripted_parser;
+    // The ignore-destructive-writes counter (HTML §8.4.3): above zero while
+    // a script from a file, or a module, runs — a document.write with no
+    // parser to take it would empty the document, and is ignored instead.
+    int ignore_destructive_writes = 0;
+    // "Active parser was aborted" (§8.4.1): window.stop() ended the
+    // document's parse; it is not opened again.
+    bool parser_aborted = false;
     std::string ready_state = "loading";
     // Autofocus (HTML §6.6.7): an [autofocus] element may be waiting (the
     // parser has added to the tree since the last look, or a script
@@ -2110,6 +2122,9 @@ bool update_resize_observations(Realm::Internals&);
 // document forgets. Taken at each rendering update, and on the observers'
 // slower clock when the page asks for no frames.
 void update_remembered_sizes(Realm::Internals&);
+// The last successful position options (css-anchor-position-1 §4.2), taken
+// from the layout at the same time.
+void update_last_tries(Realm::Internals&);
 // Performance.cpp: the timeline on `performance` and PerformanceObserver; the
 // document's load finished (its navigation entry reaches the observers).
 void install_performance_timeline(Realm::Internals&);

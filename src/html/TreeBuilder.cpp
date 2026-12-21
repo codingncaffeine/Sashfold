@@ -380,14 +380,40 @@ Tokenizer::State TreeBuilder::tokenizer_state_for_fragment_context(Element const
 
 void TreeBuilder::insert_input(std::u32string_view text)
 {
-    if (m_tokenizer)
-        m_tokenizer->input().insert(text);
+    if (!m_tokenizer)
+        return;
+    // What a script writes is parsed before the script goes on (§8.4.3):
+    // up to the end of what it wrote and no further, the tokenizer left
+    // wherever in a token that is. An element it wrote is in the tree when
+    // document.write returns.
+    InputStream& input = m_tokenizer->input();
+    input.insert(text);
+    // Behind a script that is waiting to run, it waits too.
+    if (m_paused)
+        return;
+    std::size_t const limit_before = input.limit();
+    bool const open_before = input.open();
+    input.set_limit(input.insertion_point());
+    input.set_open(true);
+    pump();
+    input.set_limit(limit_before == InputStream::no_limit ? limit_before : std::max(limit_before, input.insertion_point()));
+    input.set_open(open_before);
 }
 
 void TreeBuilder::run(Tokenizer& tokenizer)
 {
     m_tokenizer = &tokenizer;
-    while (!m_done) {
+    pump();
+}
+
+void TreeBuilder::pump()
+{
+    Tokenizer& tokenizer = *m_tokenizer;
+    struct Depth {
+        int& depth;
+        ~Depth() { --depth; }
+    } const depth { ++m_pump_depth };
+    while (!m_done && !m_paused) {
         Element* adjusted = adjusted_current_node();
         tokenizer.set_in_foreign_content(adjusted && adjusted->namespace_uri() != dom::ns::html);
         std::optional<Token> token = tokenizer.next_token();
@@ -1251,8 +1277,29 @@ bool TreeBuilder::mode_text(Token& token)
     Element* const popped = current_node();
     pop();
     m_mode = m_original_mode;
-    if (m_runner && popped && popped->is_html("script"))
-        m_runner->run_script(*popped, *this);
+    if (m_runner && popped && popped->is_html("script")) {
+        // A script from a file that another script wrote waits for that
+        // script to finish (the pending parsing-blocking script): what was
+        // written after it stays unparsed until it has run.
+        if (m_pump_depth > 1 && popped->has_attribute("src")) {
+            m_pending_scripts.push_back(popped);
+            m_paused = true;
+            return false;
+        }
+        auto const run = [this](Element& script) {
+            InputStream::ScriptMark const mark = m_tokenizer ? m_tokenizer->input().begin_script() : InputStream::ScriptMark {};
+            m_runner->run_script(script, *this);
+            if (m_tokenizer)
+                m_tokenizer->input().end_script(mark);
+        };
+        run(*popped);
+        while (m_pump_depth == 1 && !m_pending_scripts.empty()) {
+            Element* const pending = m_pending_scripts.front();
+            m_pending_scripts.erase(m_pending_scripts.begin());
+            m_paused = !m_pending_scripts.empty();
+            run(*pending);
+        }
+    }
     return false;
 }
 

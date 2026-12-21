@@ -110,7 +110,8 @@ std::optional<Tokenizer::State> Tokenizer::state_from_test_name(std::string_view
 
 std::optional<Token> Tokenizer::next_token()
 {
-    while (m_queue.empty() && !m_eof_emitted)
+    m_waiting = false;
+    while (m_queue.empty() && !m_eof_emitted && !m_waiting)
         step();
     if (m_queue.empty())
         return std::nullopt;
@@ -136,6 +137,11 @@ void Tokenizer::step()
         break;
     }
 
+    // The end of what has been written so far is not the end of the file.
+    if (!m_reconsume && m_input.open() && !m_input.has()) {
+        m_waiting = true;
+        return;
+    }
     std::optional<char32_t> c;
     if (m_reconsume) {
         c = m_current;
@@ -1083,6 +1089,23 @@ void Tokenizer::handle_bogus_comment(std::optional<char32_t> c)
 
 void Tokenizer::handle_markup_declaration_open()
 {
+    // What is written so far may be the start of any of the three.
+    if (m_input.open()) {
+        std::u32string_view const rest = m_input.remaining();
+        auto const begins = [&rest](std::u32string_view word, bool any_case) {
+            if (rest.size() >= word.size())
+                return false;
+            for (std::size_t i = 0; i < rest.size(); ++i) {
+                if ((any_case ? to_ascii_lowercase(rest[i]) : rest[i]) != word[i])
+                    return false;
+            }
+            return true;
+        };
+        if (begins(U"--", false) || begins(U"doctype", true) || begins(U"[CDATA[", false)) {
+            m_waiting = true;
+            return;
+        }
+    }
     if (m_input.has(1) && m_input.peek(0) == U'-' && m_input.peek(1) == U'-') {
         m_input.advance(2);
         create_comment();
@@ -1375,6 +1398,20 @@ void Tokenizer::handle_after_doctype_name(std::optional<char32_t> c)
         switch_to(State::Data);
         emit_doctype();
         return;
+    }
+    // A keyword cut short by the end of what is written so far: read again
+    // from this character when there is more.
+    if (m_input.open() && (to_ascii_lowercase(*c) == U'p' || to_ascii_lowercase(*c) == U's')) {
+        std::u32string_view const rest = m_input.remaining();
+        std::u32string_view const word = to_ascii_lowercase(*c) == U'p' ? U"ublic" : U"ystem";
+        bool begins = rest.size() < word.size();
+        for (std::size_t i = 0; begins && i < rest.size(); ++i)
+            begins = to_ascii_lowercase(rest[i]) == word[i];
+        if (begins) {
+            m_reconsume = true;
+            m_waiting = true;
+            return;
+        }
     }
     if (to_ascii_lowercase(*c) == U'p' && m_input.lookahead_equals_ignoring_case(U"ublic")) {
         m_input.advance(5);
@@ -1725,6 +1762,16 @@ void Tokenizer::handle_named_character_reference()
     m_input.seek(start);
 
     std::u32string_view const remaining = m_input.remaining();
+    // A name still being written: wait until what follows it is there.
+    if (m_input.open() && remaining.size() <= longest_entity_name) {
+        bool ended = false;
+        for (char32_t const ch : remaining)
+            ended = ended || !is_ascii_alphanumeric(ch);
+        if (!ended) {
+            m_waiting = true;
+            return;
+        }
+    }
     std::size_t window = std::min(longest_entity_name, remaining.size());
 
     std::string candidate;

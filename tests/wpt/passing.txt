@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (15831 of 22918) at WPT revision (unrecorded),
+# WPT CSS reference tests passing (15867 of 22918) at WPT revision (unrecorded),
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -5452,12 +5452,15 @@ css/css-align/gaps/gap-normal-used-002.html
 css/css-align/self-alignment/self-align-normal-flex.html
 css/css-anchor-position/anchor-abspos-to-fixedpos-001.html
 css/css-anchor-position/anchor-abspos-to-fixedpos-002.html
-css/css-anchor-position/anchor-abspos-to-fixedpos-003.html
 css/css-anchor-position/anchor-center-002.html
 css/css-anchor-position/anchor-center-no-default.html
 css/css-anchor-position/anchor-center-safe-rtl.html
 css/css-anchor-position/anchor-center-safe.html
+css/css-anchor-position/anchor-center-scroll-001.html
 css/css-anchor-position/anchor-center-scroll-002.html
+css/css-anchor-position/anchor-center-scroll-003.html
+css/css-anchor-position/anchor-center-scroll-horizontal-wm-001.html
+css/css-anchor-position/anchor-center-scroll-vertical-wm-001.html
 css/css-anchor-position/anchor-css-zoom.html
 css/css-anchor-position/anchor-fixed-pos-descendant.html
 css/css-anchor-position/anchor-function-chain-pseudo-elements.html
@@ -5465,15 +5468,25 @@ css/css-anchor-position/anchor-in-css-min-max-function.html
 css/css-anchor-position/anchor-name-005.html
 css/css-anchor-position/anchor-name-dynamic-reflow-root.html
 css/css-anchor-position/anchor-position-005.html
+css/css-anchor-position/anchor-position-area-block-center-scroll.html
 css/css-anchor-position/anchor-position-circular.html
 css/css-anchor-position/anchor-position-dynamic-005.html
 css/css-anchor-position/anchor-position-dynamic-006.html
 css/css-anchor-position/anchor-position-multicol-004.html
 css/css-anchor-position/anchor-position-multicol-011.html
 css/css-anchor-position/anchor-position-non-anchored-fallback.html
+css/css-anchor-position/anchor-scroll-composited-scrolling-006.html
 css/css-anchor-position/anchor-scroll-fixedpos-002.html
 css/css-anchor-position/anchor-scroll-fixedpos-003.html
+css/css-anchor-position/anchor-scroll-fixedpos-004.html
+css/css-anchor-position/anchor-scroll-fixedpos.html
+css/css-anchor-position/anchor-scroll-position-try-012.html
+css/css-anchor-position/anchor-scroll-position-try-015.tentative.html
+css/css-anchor-position/anchor-scroll-scrollable-anchor.html
+css/css-anchor-position/anchor-scroll-update-005.html
+css/css-anchor-position/anchor-scroll-update-006.html
 css/css-anchor-position/anchor-scroll-update-008.html
+css/css-anchor-position/anchor-scroll-update-009.html
 css/css-anchor-position/anchor-size-css-zoom.html
 css/css-anchor-position/anchor-size-function-chain-pseudo-elements.html
 css/css-anchor-position/anchored-c-v-hidden.html
@@ -5492,25 +5505,33 @@ css/css-anchor-position/position-area-chain-pseudo-elements.html
 css/css-anchor-position/position-area-change.html
 css/css-anchor-position/position-area-justify-self-safe-001.html
 css/css-anchor-position/position-area-no-default-anchor.html
+css/css-anchor-position/position-area-overflow-icb-003.html
+css/css-anchor-position/position-area-scroll-adjust.html
+css/css-anchor-position/position-area-scrolling-004.tentative.html
 css/css-anchor-position/position-area-visibility-change.html
 css/css-anchor-position/position-try-005.html
 css/css-anchor-position/position-try-fallbacks-001.html
 css/css-anchor-position/position-try-fallbacks-002.html
+css/css-anchor-position/position-try-fallbacks-004.html
+css/css-anchor-position/position-try-order-logical.html
 css/css-anchor-position/position-try-switch-from-fixed-anchor.html
+css/css-anchor-position/position-try-switch-to-fixed-anchor.html
 css/css-anchor-position/position-try-tree-scoped-pseudo.html
+css/css-anchor-position/position-visibility-anchors-visible-after-scroll-in-document.html
 css/css-anchor-position/position-visibility-anchors-visible-after-scroll-in.html
 css/css-anchor-position/position-visibility-anchors-visible-both-position-fixed.html
 css/css-anchor-position/position-visibility-anchors-visible-chained-004.html
+css/css-anchor-position/position-visibility-anchors-visible-change-anchor.html
 css/css-anchor-position/position-visibility-anchors-visible-change-css-visibility.html
 css/css-anchor-position/position-visibility-anchors-visible-clip.html
+css/css-anchor-position/position-visibility-anchors-visible-in-overflow.html
 css/css-anchor-position/position-visibility-anchors-visible-non-intervening-container.html
+css/css-anchor-position/position-visibility-anchors-visible-position-fixed.html
 css/css-anchor-position/position-visibility-anchors-visible-with-position.html
+css/css-anchor-position/position-visibility-remove-anchors-visible.html
+css/css-anchor-position/position-visibility-remove-no-overflow.html
 css/css-anchor-position/pseudo-element-with-slotted-anchor.html
 css/css-anchor-position/scroll-to-anchored-fixed-000.html
-css/css-anchor-position/scroll-to-anchored-fixed-001.html
-css/css-anchor-position/scroll-to-anchored-fixed-002.html
-css/css-anchor-position/scroll-to-anchored-fixed-003.html
-css/css-anchor-position/scroll-to-anchored-fixed-004.html
 css/css-anchor-position/scroll-to-anchored-fixed-005.html
 css/css-anchor-position/scroll-to-anchored-fixed-006.html
 css/css-anchor-position/sticky-anchor-position-invalid.html
@@ -5609,6 +5630,7 @@ css/css-backgrounds/background-clip/clip-text-multi-line.html
 css/css-backgrounds/background-clip/clip-text-multiline-background-image.html
 css/css-backgrounds/background-clip/clip-text-multiline-linebreak.html
 css/css-backgrounds/background-clip/clip-text-on-body-propagated-to-root.html
+css/css-backgrounds/background-clip/clip-text-on-body-scroll.html
 css/css-backgrounds/background-clip/clip-text-on-root.html
 css/css-backgrounds/background-clip/clip-text-out-of-flow-child.html
 css/css-backgrounds/background-clip/clip-text-relative-child.html
@@ -6130,6 +6152,7 @@ css/css-box/margin-trim/block-container-block-in-inline-003.html
 css/css-box/margin-trim/block-container-block-in-inline-004.html
 css/css-break/abspos-inside-relpos-inside-monolithic.html
 css/css-break/avoid-border-break.html
+css/css-break/background-attachment-fixed.html
 css/css-break/background-image-000.html
 css/css-break/background-image-007.html
 css/css-break/become-unfragmented-001.html
@@ -7281,11 +7304,8 @@ css/css-contain/content-visibility/content-visibility-042.html
 css/css-contain/content-visibility/content-visibility-043.html
 css/css-contain/content-visibility/content-visibility-045.html
 css/css-contain/content-visibility/content-visibility-046.html
-css/css-contain/content-visibility/content-visibility-049.html
 css/css-contain/content-visibility/content-visibility-051.html
 css/css-contain/content-visibility/content-visibility-052.html
-css/css-contain/content-visibility/content-visibility-055.html
-css/css-contain/content-visibility/content-visibility-056.html
 css/css-contain/content-visibility/content-visibility-057.html
 css/css-contain/content-visibility/content-visibility-058.html
 css/css-contain/content-visibility/content-visibility-060.html
@@ -7295,11 +7315,9 @@ css/css-contain/content-visibility/content-visibility-063.html
 css/css-contain/content-visibility/content-visibility-064.html
 css/css-contain/content-visibility/content-visibility-065.html
 css/css-contain/content-visibility/content-visibility-066.html
-css/css-contain/content-visibility/content-visibility-067.html
 css/css-contain/content-visibility/content-visibility-073.html
 css/css-contain/content-visibility/content-visibility-074.html
 css/css-contain/content-visibility/content-visibility-075.html
-css/css-contain/content-visibility/content-visibility-076.html
 css/css-contain/content-visibility/content-visibility-078.html
 css/css-contain/content-visibility/content-visibility-079.html
 css/css-contain/content-visibility/content-visibility-082.html
@@ -7317,7 +7335,6 @@ css/css-contain/content-visibility/content-visibility-animation-becomes-visible.
 css/css-contain/content-visibility/content-visibility-auto-img-001.html
 css/css-contain/content-visibility/content-visibility-auto-in-iframe.html
 css/css-contain/content-visibility/content-visibility-auto-intrinsic-width.html
-css/css-contain/content-visibility/content-visibility-auto-nested-scroll.html
 css/css-contain/content-visibility/content-visibility-auto-nested.html
 css/css-contain/content-visibility/content-visibility-auto-svg-image.html
 css/css-contain/content-visibility/content-visibility-auto-svg-text.html
@@ -9299,6 +9316,7 @@ css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/row/grid-lanes-sub
 css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/row/grid-lanes-subgrid-002d.html
 css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/row/grid-lanes-subgrid-002e.html
 css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/subgrid-item-with-margin-left-auto.html
+css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/subgrid-sticky-item.html
 css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/track-sizing/auto-track-sizing-001.html
 css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/track-sizing/auto-track-sizing-002.html
 css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/track-sizing/column-auto-track-sizing-001.html
@@ -9639,6 +9657,7 @@ css/css-grid/subgrid/standalone-axis-size-005.html
 css/css-grid/subgrid/standalone-axis-size-006.html
 css/css-grid/subgrid/standalone-axis-size-008.html
 css/css-grid/subgrid/standalone-axis-size-009.html
+css/css-grid/subgrid/sticky-subgrid-item.html
 css/css-grid/subgrid/subgrid-baseline-012.html
 css/css-grid/subgrid/subgrid-item-block-size-001.html
 css/css-grid/subgrid/subgrid-no-items-on-edges-001.html
@@ -9815,7 +9834,6 @@ css/css-inline/dominant-baseline/dominant-baseline-auto.html
 css/css-inline/dominant-baseline/dominant-baseline-mixed-writing-modes-001.html
 css/css-inline/dominant-baseline/dominant-baseline-mixed-writing-modes-002.html
 css/css-inline/empty-span-height.html
-css/css-inline/empty-span-scroll.html
 css/css-inline/empty-span-size-002.html
 css/css-inline/empty-text-node-001.html
 css/css-inline/initial-letter/initial-letter-popover.html
@@ -9979,7 +9997,6 @@ css/css-masking/clip-path/clip-path-fillBox-1a.html
 css/css-masking/clip-path/clip-path-filter-order.html
 css/css-masking/clip-path/clip-path-filter-radius-clips.html
 css/css-masking/clip-path/clip-path-fixed-nested.html
-css/css-masking/clip-path/clip-path-fixed-scroll.html
 css/css-masking/clip-path/clip-path-geometryBox-2.html
 css/css-masking/clip-path/clip-path-inline-004.html
 css/css-masking/clip-path/clip-path-inline-005.html
@@ -9987,6 +10004,7 @@ css/css-masking/clip-path/clip-path-inline-006.html
 css/css-masking/clip-path/clip-path-inset-round-percent.html
 css/css-masking/clip-path/clip-path-localRef-1.html
 css/css-masking/clip-path/clip-path-marginBox-1b.html
+css/css-masking/clip-path/clip-path-on-fixed-position-scroll.html
 css/css-masking/clip-path/clip-path-paddingBox-1a.html
 css/css-masking/clip-path/clip-path-paddingBox-1c.html
 css/css-masking/clip-path/clip-path-paddingBox-1d.html
@@ -10452,6 +10470,7 @@ css/css-overflow/clip-007.html
 css/css-overflow/clip-008.html
 css/css-overflow/clipped-scroller-add-content.html
 css/css-overflow/content-change-then-scroll-into-view.html
+css/css-overflow/document-element-overflow-hidden-scroll.html
 css/css-overflow/dynamic-visible-to-clip-001.html
 css/css-overflow/dynamic-visible-to-clip-002.html
 css/css-overflow/fit-content-textarea-with-scrollbar.html
@@ -10815,7 +10834,9 @@ css/css-position/sticky/position-sticky-child-multicolumn.html
 css/css-position/sticky/position-sticky-column-reverse-flex.html
 css/css-position/sticky/position-sticky-contained-by-display-table.html
 css/css-position/sticky/position-sticky-escape-scroller-001.html
+css/css-position/sticky/position-sticky-escape-scroller-002.html
 css/css-position/sticky/position-sticky-escape-scroller-003.html
+css/css-position/sticky/position-sticky-escape-scroller-004.html
 css/css-position/sticky/position-sticky-fixed-ancestor-002.html
 css/css-position/sticky/position-sticky-fixed-ancestor-003.html
 css/css-position/sticky/position-sticky-fixed-ancestor-iframe.html
@@ -11026,6 +11047,8 @@ css/css-ruby/ruby-with-floats-002.html
 css/css-ruby/ruby-with-floats-003.html
 css/css-ruby/whitespace-ruby-beside-float.html
 css/css-scroll-snap/large-scroll-margin-001.html
+css/css-scroll-snap/scroll-snap-root-001.html
+css/css-scroll-snap/scroll-snap-root-002.html
 css/css-scroll-snap/scroll-snap-root-003.html
 css/css-scroll-snap/scroll-target-align-005.html
 css/css-scroll-snap/scroll-target-align-006.html
@@ -11044,6 +11067,7 @@ css/css-shapes/shape-outside/assorted/float-retry-push-rect.html
 css/css-shapes/shape-outside/assorted/float-retry-push-xywh.html
 css/css-shapes/shape-outside/assorted/float-should-push.html
 css/css-shapes/shape-outside/formatting-context/shape-outside-formatting-context.tentative.html
+css/css-shapes/shape-outside/shape-box/shape-outside-border-box-003.html
 css/css-shapes/shape-outside/shape-box/shape-outside-box-002.html
 css/css-shapes/shape-outside/shape-box/shape-outside-box-003.html
 css/css-shapes/shape-outside/shape-box/shape-outside-box-004.html
@@ -11051,9 +11075,11 @@ css/css-shapes/shape-outside/shape-box/shape-outside-box-006.html
 css/css-shapes/shape-outside/shape-box/shape-outside-box-007.html
 css/css-shapes/shape-outside/shape-box/shape-outside-box-008.html
 css/css-shapes/shape-outside/shape-box/shape-outside-box-009.html
+css/css-shapes/shape-outside/shape-box/shape-outside-content-box-003.html
 css/css-shapes/shape-outside/shape-box/shape-outside-margin-box-001.html
 css/css-shapes/shape-outside/shape-box/shape-outside-margin-box-002.html
 css/css-shapes/shape-outside/shape-box/shape-outside-margin-box-border-radius-006.html
+css/css-shapes/shape-outside/shape-box/shape-outside-padding-box-003.html
 css/css-shapes/shape-outside/shape-image/gradients/shape-outside-linear-gradient-001.html
 css/css-shapes/shape-outside/shape-image/gradients/shape-outside-linear-gradient-002.html
 css/css-shapes/shape-outside/shape-image/gradients/shape-outside-linear-gradient-003.html
@@ -11148,18 +11174,27 @@ css/css-shapes/shape-outside/supported-shapes/ellipse/shape-outside-ellipse-054.
 css/css-shapes/shape-outside/supported-shapes/inset/shape-outside-inset-028.html
 css/css-shapes/shape-outside/supported-shapes/inset/shape-outside-inset-029.html
 css/css-shapes/shape-outside/supported-shapes/inset/shape-outside-inset-030.html
+css/css-shapes/shape-outside/supported-shapes/inset/shape-outside-inset-031.html
 css/css-shapes/shape-outside/supported-shapes/inset/shape-outside-inset-refcrash.html
 css/css-shapes/shape-outside/supported-shapes/path/shape-outside-path-000.html
 css/css-shapes/shape-outside/supported-shapes/path/shape-outside-path-001.html
 css/css-shapes/shape-outside/supported-shapes/path/shape-outside-path-002.html
 css/css-shapes/shape-outside/supported-shapes/path/shape-outside-path-003.html
+css/css-shapes/shape-outside/supported-shapes/polygon/shape-outside-polygon-012.html
+css/css-shapes/shape-outside/supported-shapes/polygon/shape-outside-polygon-013.html
+css/css-shapes/shape-outside/supported-shapes/polygon/shape-outside-polygon-014.html
+css/css-shapes/shape-outside/supported-shapes/polygon/shape-outside-polygon-015.html
 css/css-shapes/shape-outside/supported-shapes/polygon/shape-outside-polygon-016.html
 css/css-shapes/shape-outside/supported-shapes/polygon/shape-outside-polygon-017.html
+css/css-shapes/shape-outside/supported-shapes/polygon/shape-outside-polygon-032.html
 css/css-shapes/shape-outside/supported-shapes/shape/shape-outside-shape-000.html
 css/css-shapes/shape-outside/supported-shapes/shape/shape-outside-shape-001.html
 css/css-shapes/shape-outside/supported-shapes/shape/shape-outside-shape-002.html
 css/css-shapes/shape-outside/supported-shapes/shape/shape-outside-shape-003.html
 css/css-shapes/shape-outside/values/shape-outside-inset-0010.html
+css/css-shapes/spec-examples/shape-outside-001.html
+css/css-shapes/spec-examples/shape-outside-002.html
+css/css-shapes/spec-examples/shape-outside-003.html
 css/css-shapes/spec-examples/shape-outside-004.html
 css/css-shapes/spec-examples/shape-outside-005.html
 css/css-shapes/spec-examples/shape-outside-006.html
@@ -13037,7 +13072,9 @@ css/css-transforms/transform-display-002.html
 css/css-transforms/transform-display-003.html
 css/css-transforms/transform-display-004.html
 css/css-transforms/transform-fixed-bg-001.html
+css/css-transforms/transform-fixed-bg-002.html
 css/css-transforms/transform-fixed-bg-003.html
+css/css-transforms/transform-fixed-bg-004.html
 css/css-transforms/transform-fixed-bg-005.html
 css/css-transforms/transform-fixed-bg-006.html
 css/css-transforms/transform-fixed-bg-008.tentative.html
@@ -15285,7 +15322,6 @@ css/filter-effects/filter-target-offscreen-below-viewport-003.html
 css/filter-effects/filter-url-to-non-existent-filter-001.html
 css/filter-effects/filter-with-mix-blend-mode.html
 css/filter-effects/filtered-block-is-container.html
-css/filter-effects/filtered-html-is-not-container.html
 css/filter-effects/filters-drop-shadow-001.html
 css/filter-effects/filters-drop-shadow-002.html
 css/filter-effects/filters-grayscale-001-test.html

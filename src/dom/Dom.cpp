@@ -552,6 +552,12 @@ void Document::adopt(Node& node)
                 [element](RememberedCandidate const& candidate) { return candidate.element == element; });
             if (element->last_remembered_size)
                 remembering.push_back(element);
+            // A last successful position option is not: it is forgotten.
+            std::erase(old.trying, element);
+            std::erase_if(old.try_candidates, [element](TryCandidate const& candidate) { return candidate.element == element; });
+            element->last_try.reset();
+            std::erase(old.anchor_remembering, element);
+            element->anchor_remembered.reset();
         }
     }
     // An element reference only ever names an element of its own document:

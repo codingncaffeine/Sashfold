@@ -465,6 +465,83 @@ Native from_point(Realm::Internals& in, dom::Node& scope, Args args, bool all)
     return js::Value::object(list);
 }
 
+// A script-created parser (HTML §8.4.1): the tokenizer over what has been
+// written so far, open until document.close(), and the tree builder it feeds.
+struct ScriptedParser {
+    html::Tokenizer tokenizer;
+    html::TreeBuilder builder;
+    bool running = false; // the builder is running: a write from a script it runs is the parser's own
+    ScriptedParser(dom::Document& document, html::ScriptRunner* runner)
+        : tokenizer(html::InputStream(std::u32string()), html::Tokenizer::State::Data)
+        , builder(document)
+    {
+        builder.set_script_runner(runner);
+        tokenizer.input().set_open(true);
+    }
+};
+
+namespace {
+
+// The document open steps (HTML §8.4.1) for the window's own document: what
+// it had queued is cancelled, its tree is emptied, and a parser is made that
+// waits for document.write.
+void open_scripted_parser(Realm::Internals& in)
+{
+    dom::Document& d = *in.document;
+    ++in.document_aborts;
+    in.scripted_parser.reset();
+    // The listeners and handlers of the document's nodes and of its window
+    // are erased: the nodes go, and a load handler that wrote the document
+    // is not there to be run by the load that follows the writing.
+    NodeWrapper& own = wrapper_for(in, d);
+    own.listeners.clear();
+    own.handlers.clear();
+    in.window_listeners.clear();
+    in.window_handlers.clear();
+    while (dom::Node* const child = d.last_child())
+        child->remove();
+    d.quirks_mode = dom::QuirksMode::No;
+    in.deferred_scripts.clear();
+    in.scripted_parser = std::make_shared<ScriptedParser>(d, &in.realm);
+    if (in.ready_state != "loading") {
+        in.ready_state = "loading";
+        in.realm.dispatch_event(in.document, "readystatechange");
+    }
+}
+
+// Parses what has been written. At the end of the file — close() was called
+// — the parser is done with and the document finishes in a task of its own:
+// the deferred scripts, DOMContentLoaded, the window's load, and then the
+// load of the frame element that holds the document.
+void run_scripted_parser(Realm::Internals& in)
+{
+    std::shared_ptr<ScriptedParser> const parser = in.scripted_parser;
+    if (!parser || parser->running)
+        return;
+    parser->running = true;
+    parser->builder.run(parser->tokenizer);
+    parser->running = false;
+    if (!parser->builder.done() || in.scripted_parser != parser)
+        return;
+    in.scripted_parser.reset();
+    in.post_task([&in] {
+        if (in.ended || in.scripted_parser)
+            return;
+        in.realm.document_parsed();
+        Realm::Internals* const parent = in.parent_realm;
+        if (parent == nullptr || in.ended)
+            return;
+        for (ChildFrame& frame : parent->child_frames) {
+            if (frame.realm.get() == &in.realm && frame.container && frame.container->is_connected()) {
+                parent->fire_frame_load(*frame.container);
+                break;
+            }
+        }
+    });
+}
+
+} // namespace
+
 void install_document(Realm::Internals& in, js::Object& node_prototype)
 {
     js::Interpreter& interpreter = in.interpreter;
@@ -1114,9 +1191,10 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
         return &d == internals.document ? selection_of(internals) : js::Value::null();
     });
 
-    // document.write while the parser runs: the text goes at the insertion
-    // point and is parsed next. Afterwards it would replace the document,
-    // which is not written; the call is reported and ignored.
+    // document.write (HTML §8.4.3). While a parser runs a script the text
+    // goes at the insertion point and is parsed next; on a parser a script
+    // opened it goes at the end and is parsed now; on a document that has
+    // none it opens one first, which empties the document.
     auto const write = [](bool newline) {
         return [newline](Realm::Internals& internals, dom::Document& d, Args args) -> Native {
             std::string text;
@@ -1128,23 +1206,54 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
             }
             if (newline)
                 text += '\n';
-            if (&d == internals.document && internals.active_parser) {
+            if (&d != internals.document) {
+                internals.console("warn", "document.write on a document no window shows is not supported; the text was dropped");
+                return js::Value::undefined();
+            }
+            if (internals.parser_aborted)
+                return js::Value::undefined();
+            if (internals.active_parser) {
                 internals.active_parser->insert_input(decode_utf8(text));
                 return js::Value::undefined();
             }
-            internals.console("warn", "document.write after the document was parsed is not supported; the text was dropped");
+            // With no parser to take it the text would replace the document:
+            // not from a script that was fetched, or a module.
+            if (!internals.scripted_parser && internals.ignore_destructive_writes > 0)
+                return js::Value::undefined();
+            if (!internals.scripted_parser)
+                open_scripted_parser(internals);
+            if (std::shared_ptr<ScriptedParser> const parser = internals.scripted_parser) {
+                parser->tokenizer.input().append(decode_utf8(text));
+                run_scripted_parser(internals);
+            }
             return js::Value::undefined();
         };
     };
     document_method(in, *document, "write", 0, write(false));
     document_method(in, *document, "writeln", 0, write(true));
+    // document.open() (§8.4.1): the document is emptied and given a parser
+    // that reads what is written until close(). Called from a script a
+    // parser is running, it does nothing.
     document_method(in, *document, "open", 0, [](Realm::Internals& internals, dom::Document& d, Args) -> Native {
-        // The document is aborted: what it had queued is cancelled.
-        if (&d == internals.document)
-            ++internals.document_aborts;
+        if (d.xml)
+            return internals.throw_dom_exception("InvalidStateError", "An XML document cannot be opened for writing.");
+        if (&d == internals.document && !internals.active_parser && !internals.parser_aborted)
+            open_scripted_parser(internals);
         return js::Value::object(internals.wrap(d));
     });
-    document_method(in, *document, "close", 0, [](Realm::Internals&, dom::Document&, Args) -> Native { return js::Value::undefined(); });
+    // document.close() (§8.4.2): the end of what a script-opened parser is
+    // given; the document then finishes as a parsed one does.
+    document_method(in, *document, "close", 0, [](Realm::Internals& internals, dom::Document& d, Args) -> Native {
+        if (d.xml)
+            return internals.throw_dom_exception("InvalidStateError", "An XML document is not open for writing.");
+        if (&d != internals.document)
+            return js::Value::undefined();
+        if (std::shared_ptr<ScriptedParser> const parser = internals.scripted_parser) {
+            parser->tokenizer.input().set_open(false);
+            run_scripted_parser(internals);
+        }
+        return js::Value::undefined();
+    });
     document_method(in, *document, "clear", 0, [](Realm::Internals&, dom::Document&, Args) -> Native { return js::Value::undefined(); });
     document_method(in, *document, "captureEvents", 0, [](Realm::Internals&, dom::Document&, Args) -> Native { return js::Value::undefined(); });
     document_method(in, *document, "releaseEvents", 0, [](Realm::Internals&, dom::Document&, Args) -> Native { return js::Value::undefined(); });

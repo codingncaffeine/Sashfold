@@ -29,9 +29,21 @@ InputStream InputStream::from_utf8(std::string_view bytes)
     return InputStream(decode_utf8(bytes));
 }
 
+void InputStream::append(std::u32string_view text)
+{
+    for (char32_t const c : text) {
+        if (c == U'\n' && m_ended_with_cr) {
+            m_ended_with_cr = false;
+            continue;
+        }
+        m_ended_with_cr = c == U'\r';
+        m_data.push_back(c == U'\r' ? U'\n' : c);
+    }
+}
+
 std::optional<char32_t> InputStream::next()
 {
-    if (m_position >= m_data.size())
+    if (m_position >= end())
         return std::nullopt;
     return m_data[m_position++];
 }

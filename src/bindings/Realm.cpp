@@ -1574,7 +1574,12 @@ void Realm::Internals::execute_script(dom::Element& script, std::string const& s
     dom::Element* const previous = current_script;
     current_script = &script;
     ++stats.scripts_run;
+    bool const from_file = script.has_attribute("src");
+    if (from_file)
+        ++ignore_destructive_writes;
     js::Outcome const outcome = realm.run(source, name);
+    if (from_file)
+        --ignore_destructive_writes;
     if (!outcome.ok)
         ++stats.scripts_failed;
     current_script = previous;
@@ -1787,6 +1792,7 @@ void Realm::Internals::execute_module(dom::Element& script, js::ModuleRecord& re
     dom::Element* const previous = current_script;
     current_script = nullptr;
     bool failed = false;
+    ++ignore_destructive_writes;
     {
         Entry const entry(*this);
         if (record.status() == js::ModuleRecord::Status::Unlinked && !interpreter.link_module(record)) {
@@ -1800,6 +1806,7 @@ void Realm::Internals::execute_module(dom::Element& script, js::ModuleRecord& re
             failed = true;
         }
     }
+    --ignore_destructive_writes;
     if (failed)
         ++stats.scripts_failed;
     current_script = previous;
@@ -3080,7 +3087,7 @@ void Realm::document_parsed()
     dispatch_event(nullptr, "load");
     in.navigation_timing.load_end = in.now() - in.time_origin;
     performance_navigation_done(in);
-    dispatch_event(nullptr, "pageshow");
+    dispatch_event(nullptr, "pageshow", EventInit { true, true, false });
 }
 
 namespace {
@@ -3116,12 +3123,38 @@ void Realm::Internals::open_frame(dom::Element& iframe, std::uint64_t mutations_
     // is. The host answers for everything else a frame shows.
     bool const blank = target ? target->scheme == "about" && target->serialize(true) == "about:blank"
                               : frame_source(iframe, base_url()).empty();
-    std::optional<FrameDocument> answer
+    std::optional<FrameDocument> answer;
+    // A blob: URL is resolved in the blob URL store rather than fetched
+    // (File API §8.4): the Blob's bytes and type, of the origin that made
+    // the URL, under this document's frame-src and policy. One not in the
+    // store, never made or revoked, is a network error; one a document the
+    // frame is inside already shows is refused, as a page framing itself is.
+    std::optional<net::Url> shown = target;
+    if (!shown && !blank && !container_srcdoc(iframe)) {
+        if (dom::Attr const* const src = iframe.find_attribute("src"))
+            shown = net::parse_url(src->value, &base_url());
+    }
+    if (!blank && shown && shown->scheme == "blob") {
+        std::string const address = shown->serialize(true);
+        auto const entry = agent.blob_urls.find(address);
+        net::RequestGuard const guard = hooks.policy ? hooks.policy->guard(net::ResourceKind::Subdocument) : net::RequestGuard {};
+        auto const named = std::count_if(ancestors.begin(), ancestors.end(),
+            [&](FrameAncestor const& ancestor) { return ancestor.address == address; });
+        if (entry != agent.blob_urls.end() && named < 2 && !(guard.refusal && guard.refusal(*shown, false))) {
+            answer = FrameDocument {};
+            answer->bytes = entry->second.bytes;
+            answer->content_type = entry->second.type;
+            answer->url = *shown;
+            answer->origin = entry->second.origin;
+            if (hooks.policy)
+                answer->policy = *hooks.policy;
+        }
+    } else if (!blank && hooks.frame_document) {
         // The host names the frame's src against this document and asks for
         // it in this document's name — which, for an about:blank or srcdoc
         // document, is the document that made it.
-        = !blank && hooks.frame_document ? hooks.frame_document(iframe, fallback_base_url(), hooks.policy, ancestors, target)
-                                         : std::nullopt;
+        answer = hooks.frame_document(iframe, fallback_base_url(), hooks.policy, ancestors, target);
+    }
     if (!answer) {
         answer = FrameDocument {};
         answer->content_type = "text/html";
@@ -3440,6 +3473,8 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     window.document->xml = is_xml_mime_type(window.document_content_type);
     window.ready_state = "loading";
     window.active_parser = nullptr;
+    window.scripted_parser.reset();
+    window.parser_aborted = false;
     window.current_script = nullptr;
     window.deferred_scripts.clear();
     window.inserted_scripts.clear();
@@ -4819,6 +4854,8 @@ bool Realm::run_pending()
             any = true;
         if (!realm.interpreter.terminated())
             update_remembered_sizes(realm);
+        if (!realm.interpreter.terminated())
+            update_last_tries(realm);
         if (!realm.interpreter.terminated() && snap_after_layout(realm))
             any = true;
         // The focus fixup rule, after the observers (HTML §8.1.7.3).

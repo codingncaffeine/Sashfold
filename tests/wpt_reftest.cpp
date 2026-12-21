@@ -525,30 +525,38 @@ private:
         // is a blank box.
         layout::BackgroundImages backgrounds
             = ui::collect_background_images(styles, fetch_image);
+        // Where the page's scripts left things scrolled: what follows an anchor
+        // through a scroller is placed by it, and the page is shown from there.
+        float const page_scrolled = oracle.page_scroll();
+        layout::LaidOutScrolls const laid_scrolls { &oracle.scrolls(), { 0, page_scrolled } };
         layout::LayoutResult page = layout::layout_document(*document, styles,
             static_cast<float>(viewport_width), &images, nullptr, static_cast<float>(viewport_height), 1,
-            realm ? &embedded : nullptr, &backgrounds);
+            realm ? &embedded : nullptr, &backgrounds, nullptr, &laid_scrolls);
         // Container queries answered against the boxes the layout made.
         layout::settle_containers(style_set, page, [&] {
             styles = css::resolve_styles(*document, style_set);
             backgrounds = ui::collect_background_images(styles, fetch_image);
             page = layout::layout_document(*document, styles, static_cast<float>(viewport_width), &images, nullptr,
-                static_cast<float>(viewport_height), 1, realm ? &embedded : nullptr, &backgrounds);
+                static_cast<float>(viewport_height), 1, realm ? &embedded : nullptr, &backgrounds, nullptr, &laid_scrolls);
         });
         // The boxes the page's scripts scrolled are shown where they left
         // them, and what sticks inside them is stuck again where they stand.
         layout::ScrollOffsets scrolled;
         layout::apply_scroll(page.root, oracle.scrolls(), scrolled);
-        if (!scrolled.empty()) {
+        float const page_reach = page.viewport_overflow_y == css::Overflow::Clip
+            ? 0.0f
+            : std::max(0.0f, page.page_height - static_cast<float>(viewport_height));
+        float const page_at = std::clamp(page_scrolled, 0.0f, page_reach);
+        if (!scrolled.empty() || page_at != 0) {
             layout::ScrollOffset at_origin;
             layout::apply_page_scroll(page, static_cast<float>(viewport_width), static_cast<float>(viewport_height),
-                layout::ScrollOffset {}, at_origin, &scrolled);
+                layout::ScrollOffset { 0, page_at }, at_origin, &scrolled);
         }
         // The frames: one whose document has a realm is drawn from it.
         ui::draw_frames(*url, page, frame_fetcher(), 1.0f, nullptr, nullptr, realm.get());
         text::FontManager::instance().set_page_fonts(fonts);
         auto canvas = std::make_shared<Bitmap>(viewport_width, viewport_height, page.canvas_background);
-        paint::paint_page(*canvas, page, 0, 0, &backgrounds);
+        paint::paint_page(*canvas, page, 0, -page_at, &backgrounds);
         // SASHFOLD_WPT_HASHES=<file>: a line for every picture rendered, its
         // page and a hash of its bytes, so that two builds of the painter can
         // be held to the same pixels over the whole suite.

@@ -59,7 +59,11 @@ public:
     TreeBuilder(dom::Document&, dom::Element& context);
 
     // Pumps the tokenizer to end of input.
+    // Runs until the end of the file is processed, or until a tokenizer
+    // whose input is still open has no more to give (Tokenizer::waiting):
+    // called again then, it goes on. `done` says the end was reached.
     void run(Tokenizer&);
+    bool done() const { return m_done; }
 
     dom::Element* root_html_element() const { return m_html_element; }
 
@@ -115,6 +119,7 @@ private:
         dom::Node* before = nullptr; // nullptr == append
     };
 
+    void pump(); // tokens into the tree until the tokenizer has no more to give
     void process(Token&);
     bool dispatch(Token&); // returns true to reprocess
     bool process_mode(Mode, Token&);
@@ -214,6 +219,13 @@ private:
     bool m_foster_parenting = false;
     bool m_ignore_next_linefeed = false;
     bool m_done = false;
+    // How many pumps are running, one inside another: a script the parser
+    // runs writes text, which is parsed from inside it. And the scripts
+    // from files that such text held, waiting for the outermost script to
+    // finish, with the parsing behind them paused.
+    int m_pump_depth = 0;
+    bool m_paused = false;
+    std::vector<dom::Element*> m_pending_scripts;
 
     std::u32string m_pending_table_characters;
 };

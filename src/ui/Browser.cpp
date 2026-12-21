@@ -4760,10 +4760,13 @@ struct Browser::Impl {
         relayout_lap("before");
         {
             Stopwatch const laying_out(profile.relayout_ms);
+            // Where the reader has things scrolled to: what follows an
+            // anchor through a scroller is placed by it.
+            layout::LaidOutScrolls const scrolled { &tab.scrolls, { 0, static_cast<float>(tab.scroll_y) } };
             tab.layout = layout::layout_document(*tab.document, tab.styles,
                 static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
                 static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds,
-                tab.layout_cache.get());
+                tab.layout_cache.get(), &scrolled);
             // Container queries answered against the boxes the layout made:
             // the containers whose boxes changed are restyled, with what is
             // in them, and the page laid out again.
@@ -4778,7 +4781,7 @@ struct Browser::Impl {
                 tab.layout = layout::layout_document(*tab.document, tab.styles,
                     static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
                     static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds,
-                    tab.layout_cache.get());
+                    tab.layout_cache.get(), &scrolled);
             });
         }
         ++profile.relayouts;

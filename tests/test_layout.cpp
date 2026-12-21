@@ -2403,6 +2403,62 @@ int main(int argc, char** argv)
         }
     }
 
+    // A box placed by an anchor inside a box that scrolls follows the
+    // anchor as that box is scrolled (css-anchor-position-1 §3.4), is not
+    // shown once the scroller leaves none of the anchor in view
+    // (position-visibility: anchors-visible), and comes back with it. A box
+    // that asks its anchor nothing in an axis is not moved along it.
+    {
+        Page page = lay_out("<style>body{margin:0}#cb{position:relative;width:300px;height:300px}"
+                            "#pane{width:200px;height:100px;overflow:scroll}"
+                            "#anchor{anchor-name:--a;width:50px;height:50px;margin-top:40px}#fill{height:500px}"
+                            ".tip{position:absolute;position-anchor:--a;width:20px;height:20px}"
+                            "#below{top:anchor(bottom);left:anchor(right)}#beside{left:anchor(right);top:10px}</style>"
+                            "<div id=cb><div id=pane><div id=anchor></div><div id=fill></div></div>"
+                            "<div id=below class=tip></div><div id=beside class=tip></div></div>",
+            400);
+        std::function<layout::Fragment*(layout::Fragment&, std::string_view)> find_box
+            = [&](layout::Fragment& f, std::string_view id) -> layout::Fragment* {
+            if (f.element) {
+                dom::Attr const* attribute = f.element->find_attribute("id");
+                if (attribute && attribute->value == id && f.style)
+                    return &f;
+            }
+            for (layout::Fragment& child : f.children) {
+                if (layout::Fragment* found = find_box(child, id))
+                    return found;
+            }
+            return nullptr;
+        };
+        layout::Fragment* pane = find_box(page.result.root, "pane");
+        layout::Fragment* anchor = find_box(page.result.root, "anchor");
+        layout::Fragment* below = find_box(page.result.root, "below");
+        layout::Fragment* beside = find_box(page.result.root, "beside");
+        if (CHECK(pane && anchor && below && beside)) {
+            CHECK_EQ(below->y, 90.0f);
+            CHECK_EQ(below->x, 50.0f);
+            CHECK_EQ(beside->y, 10.0f);
+            CHECK(!below->anchor_hidden);
+            layout::ScrollOffsets scrolls;
+            layout::ScrollOffsets applied;
+            scrolls[pane->element] = layout::ScrollOffset { 0, 30 };
+            layout::apply_scroll(page.result.root, scrolls, applied);
+            CHECK_EQ(anchor->y, 10.0f);
+            CHECK_EQ(below->y, 60.0f); // with the anchor
+            CHECK_EQ(beside->y, 10.0f); // its top asks no anchor
+            CHECK(!below->anchor_hidden);
+            scrolls[pane->element] = layout::ScrollOffset { 0, 200 };
+            layout::apply_scroll(page.result.root, scrolls, applied);
+            CHECK_EQ(below->y, -110.0f);
+            CHECK(below->anchor_hidden); // the anchor is out of the pane's view
+            CHECK(beside->anchor_hidden);
+            scrolls[pane->element] = layout::ScrollOffset {};
+            layout::apply_scroll(page.result.root, scrolls, applied);
+            CHECK_EQ(below->y, 90.0f);
+            CHECK(!below->anchor_hidden);
+        }
+    }
+
     // display: contents (CSS Display 3 §2.5): the element has no box, and
     // its children are laid out as its parent's — in block flow at the
     // parent's corner, not inside the element's border and padding, and in

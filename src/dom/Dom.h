@@ -297,6 +297,28 @@ public:
     };
     mutable std::optional<RememberedSize> last_remembered_size;
 
+    // The last successful position option (css-anchor-position-1 §4.2):
+    // which of its position-try-fallbacks an anchored box last fit in (-1:
+    // its own styles) and what the fallbacks were then, recorded when resize
+    // observations are; layout keeps to it while it fits.
+    struct LastTry {
+        int option = -1;
+        std::string signature;
+    };
+    mutable std::optional<LastTry> last_try;
+    // The remembered scroll offset (css-anchor-position-1 §3.4): how far
+    // the scrollers between an anchored box's default anchor and its
+    // containing block stood when the box was last placed afresh — when it
+    // began to make a box, or took another position option — and which
+    // option that was. Layout lays the box out as if they still stood
+    // there, and it is moved by how far they have gone since.
+    struct AnchorRemembered {
+        float x = 0;
+        float y = 0;
+        int option = -1;
+    };
+    mutable std::optional<AnchorRemembered> anchor_remembered;
+
 private:
     friend class Document;
     friend void assign_slottables(Element& slot);
@@ -583,6 +605,18 @@ public:
     };
     mutable std::vector<RememberedCandidate> remembered_candidates;
     mutable std::vector<Element const*> remembering;
+    // The same for the last successful position options: the option each
+    // box with fallbacks took in the last layout and whether it fit there,
+    // and the elements that hold one.
+    struct TryCandidate {
+        Element const* element = nullptr;
+        Element::LastTry tried;
+        bool fits = false;
+    };
+    mutable std::vector<TryCandidate> try_candidates;
+    mutable std::vector<Element const*> trying;
+    // The elements that hold a remembered scroll offset.
+    mutable std::vector<Element const*> anchor_remembering;
     struct AriaNotification {
         Element const* element = nullptr; // null: the document itself
         std::string text;

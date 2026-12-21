@@ -4633,7 +4633,7 @@ void paint_stacking_context(Context& context, Fragment const& root, bool is_canv
     float const alpha = root.style ? root.style->opacity : 1.0f;
     if (alpha <= 0)
         return; // nothing of it paints, its positioned descendants included
-    if (root.back_hidden)
+    if (root.back_hidden || root.anchor_hidden)
         return; // turned to show a back it does not show
     if (root.transform && !in_own_plane) {
         paint_transformed(context, root, is_canvas_background_owner);
@@ -5212,7 +5212,7 @@ void collect_hit_layers(Fragment const& fragment, Probe at, bool in_flow, bool o
 // top down, the context's own flow, the layers below zero, its own box.
 std::optional<PointHit> hit_context(Fragment const& root, Probe at, bool in_own_plane = false)
 {
-    if (root.back_hidden)
+    if (root.back_hidden || root.anchor_hidden)
         return std::nullopt;
     // A box drawn through a transform is pointed at through it: the point
     // is taken back to where it lies in the box's own plane.
@@ -5340,7 +5340,7 @@ std::shared_ptr<Bitmap> played_alone(DisplayList const& list)
 
 bool can_paint_plane(layout::Fragment const& root)
 {
-    return root.stacking_context && root.style != nullptr && !root.style->paints_through_effects() && !root.back_hidden && !any_blend(root);
+    return root.stacking_context && root.style != nullptr && !root.style->paints_through_effects() && !root.back_hidden && !root.anchor_hidden && !any_blend(root);
 }
 
 std::optional<Rect> plane_bounds(layout::Fragment const& root)
@@ -5428,7 +5428,7 @@ bool moves_as_one(Fragment const& box, bool held)
 {
     for (auto const* list : { &box.children, &box.skipped }) {
         for (Fragment const& child : *list) {
-            if (child.fixed || child.sticky_dx != 0 || child.sticky_dy != 0)
+            if (child.fixed || child.sticky_dx != 0 || child.sticky_dy != 0 || child.anchor_follow)
                 return false;
             if (child.style != nullptr && child.style->position == css::Position::Sticky)
                 return false;
@@ -5991,7 +5991,7 @@ struct Signer {
         float const shown_y = (apart ? box.y - scroll_y : box.y) - oy;
         h = mix(h, bits(box.x - ox) << 32 | (whole || apart ? bits(shown_y) : 0));
         h = mix(h, bits(box.width) << 32 | (whole ? bits(box.height) : 0));
-        h = mix(h, (box.transform && !plane_root ? 1u : 0u) | (box.back_hidden ? 2u : 0u) | (box.positioned ? 4u : 0u) | (box.stacking_context ? 8u : 0u));
+        h = mix(h, (box.transform && !plane_root ? 1u : 0u) | (box.back_hidden || box.anchor_hidden ? 2u : 0u) | (box.positioned ? 4u : 0u) | (box.stacking_context ? 8u : 0u));
         h = mix(h, static_cast<std::uint64_t>(static_cast<std::int64_t>(box.z_index)));
         h = mix(h, bits(box.scroll_range_x) << 32 | bits(box.scroll_range_y));
         if (box.background_style)

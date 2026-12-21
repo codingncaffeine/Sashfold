@@ -119,6 +119,9 @@ private:
     Realm* m_realm = nullptr;
     net::ContentSecurityPolicy* m_policy = nullptr;
     bool m_computed = false;
+    // A scroll moved something the layout placed boxes by
+    // (layout::LayoutResult::scroll_placed): it is laid out again.
+    bool m_scroll_stale = false;
     std::uint64_t m_mutations = 0;
     // The realm's count of style-only changes (its animations') at the same
     // time: what tells a frame's animation step from a change to the tree.
