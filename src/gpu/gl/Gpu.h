@@ -86,7 +86,7 @@ private:
     bool start(std::string& error);
 
     vk::DrawingFunctions m_vk;
-    vk::VkInstance m_instance = nullptr;
+    [[maybe_unused]] vk::VkInstance m_instance = nullptr; // unused where Vulkan is not opened
     vk::VkPhysicalDevice m_physical = nullptr;
     vk::VkDevice m_device = nullptr;
     vk::VkQueue m_queue = nullptr;

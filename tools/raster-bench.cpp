@@ -62,7 +62,7 @@ int main(int argc, char** argv)
     int width = 3840;
     int height = 2160;
     int runs = 9;
-    bool any_device = false;
+    [[maybe_unused]] bool any_device = false; // read only where Vulkan is opened
     for (int i = 1; i < argc; ++i) {
         std::string const arg = argv[i];
         auto const number = [&](int& into) {
