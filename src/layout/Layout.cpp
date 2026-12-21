@@ -6996,15 +6996,11 @@ struct Layouter {
         auto const this_layout = boxes_kept.find(key);
         if (this_layout != boxes_kept.end() && !this_layout->second.heights.beyond) {
             ++t_census.boxes_kept;
-            Box moved = this_layout->second.fragment;
-            shift_fragment(moved, x - this_layout->second.x, y - this_layout->second.y);
-            return moved;
+            return taken_again(this_layout->second, x, y);
         }
         if (KeptBox const* const found = kept_box(key); found && !found->heights.percent) {
             ++t_census.boxes_kept;
-            Box moved = found->fragment;
-            shift_fragment(moved, x - found->x, y - found->y);
-            return moved;
+            return taken_again(*found, x, y);
         }
         // Laid out at a height given now, where it was measured with none:
         // the same boxes when the height given is the one it took and
@@ -7022,9 +7018,7 @@ struct Layouter {
                     + style.border_top.width + style.border_bottom.width;
                 if (std::fabs(found->fragment.height - vertical_edges - *options.content_height) < 0.01f) {
                     ++t_census.boxes_kept;
-                    Box moved = found->fragment;
-                    shift_fragment(moved, x - found->x, y - found->y);
-                    return moved;
+                    return taken_again(*found, x, y);
                 }
             }
         }
@@ -7044,14 +7038,28 @@ struct Layouter {
             // Placed inside it, its out-of-flow boxes are where the layout
             // that kept it put them: not a measurement's for a height given.
             heights.shared = heights.shared || holds;
-            boxes_kept.emplace(std::move(key),
-                KeptBox { made, x, y, heights, clock,
-                    std::vector<std::shared_ptr<ComputedStyle const>>(owned_styles.begin() + static_cast<std::ptrdiff_t>(owned_from), owned_styles.end()) });
+            // (Boxes taken again in it, measured and placed, gave their
+            // styles each time: each is held once.)
+            std::vector<std::shared_ptr<ComputedStyle const>> owned(owned_styles.begin() + static_cast<std::ptrdiff_t>(owned_from), owned_styles.end());
+            std::sort(owned.begin(), owned.end());
+            owned.erase(std::unique(owned.begin(), owned.end()), owned.end());
+            boxes_kept.emplace(std::move(key), KeptBox { made, x, y, heights, clock, std::move(owned) });
         } else {
             ++t_census.why[4];
         }
         ++t_census.why[5];
         return made;
+    }
+
+    // A box laid out before, moved to where it goes now. The styles made for
+    // it are this layout's too from here on, and the box's around it: its
+    // fragments point at them, and what kept it may let go of it first.
+    Box taken_again(KeptBox const& kept, float x, float y) const
+    {
+        owned_styles.insert(owned_styles.end(), kept.owned.begin(), kept.owned.end());
+        Box moved = kept.fragment;
+        shift_fragment(moved, x - kept.x, y - kept.y);
+        return moved;
     }
 
     // The box laid out with these inputs before: in this layout, else in an

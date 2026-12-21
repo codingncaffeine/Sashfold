@@ -3267,5 +3267,63 @@ x</div>
         static_cast<void>(first);
     }
 
+    // --- The styles of boxes taken from an earlier layout -------------------
+    // A table with collapsed borders has styles layout writes itself. A
+    // layout that takes the table's boxes from an earlier one holds those
+    // styles too: what kept the boxes may let go of them while the layout
+    // is still shown (it crashed encyclopedia articles, scrolled). Every
+    // style a layout's boxes point at is the page's or that layout's own.
+    {
+        auto document = html::parse_document(std::string_view(R"(<!doctype html><html><head><style>
+  body { font-family: "Sashfold Mono"; font-size: 16px; line-height: 20px; margin: 0 }
+  table { border-collapse: collapse } td { border: 1px solid }
+</style></head><body><div><p id="p">one</p><div style="display: flex"><div><table><tr><td>a</td><td>b</td></tr></table></div></div></div>
+<div><table><tr><td>c</td></tr></table></div></body></html>)"));
+        css::StyleMap const styles = css::resolve_styles(*document);
+        std::function<dom::Text*(dom::Node&)> const first_words = [&](dom::Node& node) -> dom::Text* {
+            if (node.is_element()) {
+                if (dom::Attr const* const id = static_cast<dom::Element&>(node).find_attribute("id"); id && id->value == "p")
+                    return static_cast<dom::Text*>(node.children().front());
+            }
+            for (dom::Node* child : node.children()) {
+                if (dom::Text* const found = first_words(*child))
+                    return found;
+            }
+            return nullptr;
+        };
+        dom::Text* const words = first_words(*document);
+        CHECK(words != nullptr);
+        auto const strangers = [&](layout::LayoutResult const& result) {
+            std::vector<css::ComputedStyle const*> known;
+            for (auto const& [element, style] : styles)
+                known.push_back(&style);
+            for (auto const& style : result.owned_styles)
+                known.push_back(style.get());
+            std::sort(known.begin(), known.end());
+            int unknown = 0;
+            std::function<void(layout::Fragment const&)> const look = [&](layout::Fragment const& box) {
+                unknown += box.style != nullptr && !std::binary_search(known.begin(), known.end(), box.style);
+                for (layout::Fragment const& child : box.children)
+                    look(child);
+            };
+            look(result.root);
+            return unknown;
+        };
+        layout::LayoutCache cache;
+        std::vector<std::size_t> held;
+        for (int turn = 0; turn < 6; ++turn) {
+            document->advance_style_clock();
+            if (words && turn > 0) {
+                words->data = turn % 2 != 0 ? "one two" : "one";
+                words->mark_style_data();
+            }
+            layout::LayoutResult const result = layout::layout_document(*document, styles, 300, nullptr, nullptr, 0, 1, nullptr, nullptr, &cache);
+            CHECK_EQ(strangers(result), 0);
+            held.push_back(result.owned_styles.size());
+        }
+        // And holding them does not add up from one layout to the next.
+        CHECK(held.back() <= held[1]);
+    }
+
     return test::report("layout");
 }
