@@ -524,6 +524,25 @@ if(SASHFOLD_VM_COUNTS)
 endif()
 target_link_libraries(sashfold_core PRIVATE sashfold_warnings)
 
+# WebGL: the GL state a page's context is (drawn through Vulkan, on a
+# device of its own that is opened when a page first asks for a context),
+# and the interfaces a script sees.
+target_sources(sashfold_core PRIVATE
+  src/bindings/WebGL.cpp
+  src/bindings/WebGL2Calls.cpp
+  src/bindings/WebGLCalls.cpp
+  src/bindings/WebGLExtensions.cpp
+  src/gpu/gl/Buffers.cpp
+  src/gpu/gl/Context.cpp
+  src/gpu/gl/Draw.cpp
+  src/gpu/gl/Formats.cpp
+  src/gpu/gl/Framebuffers.cpp
+  src/gpu/gl/Gpu.cpp
+  src/gpu/gl/Programs.cpp
+  src/gpu/gl/Queries.cpp
+  src/gpu/gl/State.cpp
+  src/gpu/gl/Textures.cpp)
+
 add_executable(sashfold src/main.cpp)
 target_link_libraries(sashfold PRIVATE sashfold_core sashfold_warnings)
 if(SASHFOLD_DEV_BIN)
