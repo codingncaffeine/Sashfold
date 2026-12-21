@@ -282,8 +282,10 @@ std::optional<css::ScrollGeometry> measure_timeline(Realm::Internals& in, css::A
         if (!given)
             return static_cast<double>(start ? container->inset_start[i] : container->inset_end[i]);
         css::LengthPercent const& length = *given;
-        double const percent = length.kind == css::LengthPercent::Kind::Percent ? length.value : length.kind == css::LengthPercent::Kind::Calc ? length.percent : 0;
-        double const px = length.kind == css::LengthPercent::Kind::Percent ? 0 : length.value;
+        double const percent = static_cast<double>(length.kind == css::LengthPercent::Kind::Percent ? length.value
+                : length.kind == css::LengthPercent::Kind::Calc                                   ? length.percent
+                                                                                                  : 0.0f);
+        double const px = length.kind == css::LengthPercent::Kind::Percent ? 0.0 : static_cast<double>(length.value);
         return px + at.port * percent / 100;
     };
     at.inset_start = inset(inset_start, true);

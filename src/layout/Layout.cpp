@@ -5839,7 +5839,7 @@ struct Layouter {
                 // Room enough, or as much as there is anywhere: a line too long
                 // for any room goes where no float narrows it.
                 if (room >= line_avail - 0.01f && over.left <= line_left + 0.01f
-                    && (line_width <= line_avail + 0.01f || room >= content_width - indent_now() - 0.01f))
+                    && (!floats.shaped() || line_width <= line_avail + 0.01f || room >= content_width - indent_now() - 0.01f))
                     break;
                 std::optional<float> const next = floats.next_line_place(y);
                 if (line_width <= room || line.empty() || !next || *next <= y) {

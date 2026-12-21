@@ -905,7 +905,8 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
         css::BackgroundAttachment const attached = attachment_of(style, fragment, n);
         bool const local = attached == css::BackgroundAttachment::Local && !over;
         Area area = box_of(context, fragment, origin);
-        if (attached == css::BackgroundAttachment::Fixed && t_viewport)
+        // A transformed box's fixed background scrolls with it (css-transforms-1 §6).
+        if (attached == css::BackgroundAttachment::Fixed && t_viewport && !fragment.transform && !style.transformed() && !style.will_change_contains)
             area = Area { t_viewport->x + context.dx, t_viewport->y + context.dy, t_viewport->width, t_viewport->height };
         else if (local)
             area = scrolled_box(context, fragment, origin);

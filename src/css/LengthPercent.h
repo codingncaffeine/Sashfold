@@ -47,7 +47,7 @@ struct LengthPercent {
     // Whether what it comes to depends on what percentages are taken of.
     bool has_percent() const
     {
-        return kind == Kind::Percent || kind == Kind::Math || (kind == Kind::Calc && percent != 0);
+        return kind == Kind::Percent || kind == Kind::Math || kind == Kind::Calc;
     }
     // A content keyword sizes a box from its own content, which only the
     // places holding those measures can do. Everywhere else it reads as

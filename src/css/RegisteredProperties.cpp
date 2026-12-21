@@ -163,6 +163,17 @@ std::optional<std::string> compute_one(SyntaxComponent const& component, Compone
         if (!length)
             return std::nullopt;
         std::string text = length_text(*length, per);
+        // A percentage that came to nothing is still one: calc(0% + 10px)
+        // keeps what it is a percentage of (css-values-4 §10.10).
+        auto const holds_percent = [](auto const& self, ComponentValue const& part) -> bool {
+            if (part.is_token(Token::Type::Percentage))
+                return true;
+            if (part.is_function())
+                return std::any_of(part.function().values.begin(), part.function().values.end(), [&](ComponentValue const& inner) { return self(self, inner); });
+            return false;
+        };
+        if (length->kind == LengthPercent::Kind::Px && holds_percent(holds_percent, value))
+            text = "calc(0% + " + text + ")";
         return text.empty() ? std::nullopt : std::optional(std::move(text));
     }
     case Type::Percentage: {

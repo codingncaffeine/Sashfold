@@ -1707,6 +1707,8 @@ thread_local unsigned t_anchor_functions = 0;
 
 bool is_anchor_function(std::string_view name)
 {
+    if ((t_anchor_functions & 3u) == 0)
+        return false;
     return (t_anchor_functions & 1u) != 0 && ascii_ci_equals(name, "anchor") ? true
         : (t_anchor_functions & 2u) != 0 && ascii_ci_equals(name, "anchor-size");
 }
@@ -2180,6 +2182,17 @@ private:
     bool m_angles;
 };
 
+bool holds_percentage(ComponentValue const& value)
+{
+    if (value.is_token(Token::Type::Percentage))
+        return true;
+    if (value.is_function())
+        return std::any_of(value.function().values.begin(), value.function().values.end(), [](ComponentValue const& inner) { return holds_percentage(inner); });
+    if (value.is_block())
+        return std::any_of(value.block().values.begin(), value.block().values.end(), [](ComponentValue const& inner) { return holds_percentage(inner); });
+    return false;
+}
+
 std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
     LengthContext const& context, bool allow_auto, bool allow_percent)
 {
@@ -2192,6 +2205,10 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
             return std::nullopt;
         if (result->expression != 0)
             return LengthPercent::math(result->expression);
+        // A percentage that comes to 0% is still one: calc(0% + 10px) is a
+        // percentage of the containing block, auto where that is indefinite.
+        if (result->percent == 0 && allow_percent && (t_anchor_functions & 4u) != 0 && holds_percentage(value))
+            return LengthPercent { LengthPercent::Kind::Calc, result->px, 0 };
         return LengthPercent::calc(result->px, result->percent);
     }
     if (!value.is_token())
@@ -8888,7 +8905,10 @@ struct Resolver {
                 bool const inset = property == "top" || property == "right" || property == "bottom" || property == "left" || property == "inset";
                 bool const sized = property == "width" || property == "height" || property.starts_with("min-") || property.starts_with("max-")
                     || property.starts_with("margin");
-                t_anchor_functions = (inset ? 3u : 0u) | (sized ? 2u : 0u);
+                // Bit 4: a height, where a percentage that comes to 0% still
+                // makes the height auto when what it is of is indefinite.
+                bool const height = property == "height" || property == "min-height" || property == "max-height";
+                t_anchor_functions = (inset ? 3u : 0u) | (sized ? 2u : 0u) | (height ? 4u : 0u);
             }
             ~AnchorFunctions() { t_anchor_functions = before; }
         } const anchor_functions(name);
@@ -9184,7 +9204,9 @@ struct Resolver {
                 style.display = Display::TableFooterGroup;
             else if (ascii_ci_equals(keyword, "table-row"))
                 style.display = Display::TableRow;
-            if (is_table_internal(style.display))
+            // Not to rows, groups and columns; a cell and a caption are
+            // block containers, and clip and scroll as one (css-overflow-3 §3).
+            if (is_table_internal(style.display) && style.display != Display::TableCell && style.display != Display::TableCaption)
                 style.overflow_applies = false;
             return;
         }
@@ -15099,6 +15121,13 @@ private:
         if (value.is_function() && ascii_ci_equals(value.function().name, "at-rule")) {
             ++m_pos;
             return at_rule_is_supported(value.function().values);
+        }
+        // named-feature( <ident> ) (css-conditional-5): the behaviors this
+        // engine has that a property's support cannot tell, one at a time.
+        if (value.is_function() && ascii_ci_equals(value.function().name, "named-feature")) {
+            ++m_pos;
+            std::vector<ComponentValue const*> const words = significant(value.function().values);
+            return words.size() == 1 && is_ident(words[0], "anchor-position-follows-transforms");
         }
         if (value.is_function()) {
             ++m_pos;

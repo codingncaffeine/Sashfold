@@ -248,7 +248,9 @@ int main()
         heap.collect();
         // 2026-12-14: Iterator's prototypes and the new interfaces' names.
         // 2026-12-18: 3,302 with the names of WebGL's interfaces.
-        CHECK(heap.cell_count() <= 3320);
+        // 2026-12-21: 3,379 with CSS.px() and the other unit factories, and
+        // the names of the scroll timelines, snap events and Typed OM values.
+        CHECK(heap.cell_count() <= 3390);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;

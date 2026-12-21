@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace sashfold::bindings {
 
@@ -51,7 +52,36 @@ bool move(Realm::Internals& in, dom::Element const* scroller, double x, double y
 
 std::optional<layout::SnapContainer> container_of(Realm::Internals& in, dom::Element const* scroller)
 {
-    return in.hooks.snap_container ? in.hooks.snap_container(*in.document, scroller) : std::nullopt;
+    if (in.hooks.snap_container)
+        return in.hooks.snap_container(*in.document, scroller);
+    // A host that measures no snap points: the scroller from what it says
+    // of its scroll, nothing to snap to.
+    layout::SnapContainer made;
+    if (!scroller) {
+        std::pair<double, double> const at = place_of(in, nullptr);
+        made.now = { static_cast<float>(at.first), static_cast<float>(at.second) };
+        made.port[0] = in.hooks.viewport_width;
+        made.port[1] = in.hooks.viewport_height;
+        made.range[1] = std::numeric_limits<float>::max();
+        return made;
+    }
+    if (!in.hooks.element_scroll)
+        return std::nullopt;
+    std::optional<ElementScroll> const at = in.hooks.element_scroll(*scroller);
+    if (!at || !at->scrolls)
+        return std::nullopt;
+    made.now = { at->x, at->y };
+    made.range[0] = at->range_x;
+    made.range[1] = at->range_y;
+    if (std::optional<LayoutBox> const box = client_box(in, *scroller)) {
+        css::ComputedStyle const* const style = in.hooks.computed_style ? in.hooks.computed_style(*scroller) : nullptr;
+        float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
+        float const across = style ? (style->border_left.width + style->border_right.width) / per : 0;
+        float const down = style ? (style->border_top.width + style->border_bottom.width) / per : 0;
+        made.port[0] = std::max(0.0f, box->width - across);
+        made.port[1] = std::max(0.0f, box->height - down);
+    }
+    return made;
 }
 
 // scrollsnapchange or scrollsnapchanging (css-scroll-snap-2 §4), when what
@@ -366,7 +396,8 @@ void scroll_into_view(Realm::Internals& in, dom::Element& element, std::string c
         auto const to = [&](double now, double by, float range) {
             return std::fabs(by) < 1e-3 ? now : std::clamp(settled(now + by), 0.0, std::max(0.0, static_cast<double>(range)));
         };
-        scroll_to_place(in, scroller, to(container.now.x, dx, container.range[0]), to(container.now.y, dy, container.range[1]), behavior,
+        scroll_to_place(in, scroller, to(static_cast<double>(container.now.x), dx, container.range[0]),
+            to(static_cast<double>(container.now.y), dy, container.range[1]), behavior,
             layout::SnapIntent::Place);
         for (ScrollMoves::Ride const& ride : in.scrolling.rides) {
             if (ride.scroller == scroller) {
