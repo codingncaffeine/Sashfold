@@ -6665,7 +6665,7 @@ void test_media_loads_from_markup()
     {
         std::vector<std::string> ranges;
         std::vector<std::function<void()>> answers;
-        std::uint64_t const total = std::uint64_t { 64 } << 20;
+        constexpr std::uint64_t total = std::uint64_t { 64 } << 20;
         bindings::HostHooks hooks;
         hooks.fetch_in_background = [&](net::Url const&, net::ResourceRequest const& request, net::RequestGuard const&, std::function<void(net::FetchResult const&)> done) {
             std::string range;
@@ -6674,7 +6674,7 @@ void test_media_loads_from_markup()
                     range = header.value.substr(6);
             }
             ranges.push_back(range);
-            answers.push_back([&film, range, total, done = std::move(done)] {
+            answers.push_back([&film, range, done = std::move(done)] {
                 std::uint64_t const from = std::stoull(range);
                 std::uint64_t const to = std::stoull(range.substr(range.find('-') + 1));
                 net::FetchResponse response;

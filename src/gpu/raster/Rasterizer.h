@@ -122,7 +122,6 @@ private:
     bool start();
     bool fail(char const* what, vk::VkResult result = vk::success);
 
-    vulkan::Device const& m_device;
     vk::Functions const& m_vk;
     std::unique_ptr<State> m_state;
     std::string m_error;

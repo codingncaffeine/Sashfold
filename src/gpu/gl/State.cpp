@@ -410,7 +410,7 @@ void Context::stencil_op_separate(GLenum face, GLenum fail, GLenum depth_fail, G
 Param Context::get_parameter(GLenum name)
 {
     State const& s = m_state;
-    auto const floats = [](std::initializer_list<double> values) { return Param::of_floats(values); };
+    auto const floats = [](std::initializer_list<float> values) { return Param::of_floats(std::vector<double>(values.begin(), values.end())); };
     auto const ints = [](std::initializer_list<double> values) { return Param::of_ints(values); };
     // The bits of the buffer drawn into.
     auto const bits = [&](int which) -> Param {
@@ -502,7 +502,7 @@ Param Context::get_parameter(GLenum name)
     case GL_DEPTH_BITS:
         return bits(4);
     case GL_DEPTH_CLEAR_VALUE:
-        return Param::of_float(s.clear_depth);
+        return Param::of_float(static_cast<double>(s.clear_depth));
     case GL_DEPTH_FUNC:
         return Param::of_uint(s.depth_func);
     case GL_DEPTH_RANGE:
@@ -546,7 +546,7 @@ Param Context::get_parameter(GLenum name)
         return Param::of_uint(type ? GL_UNSIGNED_BYTE : GL_RGBA);
     }
     case GL_LINE_WIDTH:
-        return Param::of_float(s.line_width);
+        return Param::of_float(static_cast<double>(s.line_width));
     case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
         return Param::of_int(m_limits.max_combined_texture_units);
     case GL_MAX_CUBE_MAP_TEXTURE_SIZE:
@@ -572,11 +572,11 @@ Param Context::get_parameter(GLenum name)
     case GL_PACK_ALIGNMENT:
         return Param::of_int(m_store.pack_alignment);
     case GL_POLYGON_OFFSET_FACTOR:
-        return Param::of_float(s.polygon_offset_factor);
+        return Param::of_float(static_cast<double>(s.polygon_offset_factor));
     case GL_POLYGON_OFFSET_FILL:
         return Param::of_bool(s.polygon_offset_fill);
     case GL_POLYGON_OFFSET_UNITS:
-        return Param::of_float(s.polygon_offset_units);
+        return Param::of_float(static_cast<double>(s.polygon_offset_units));
     case GL_RED_BITS:
         return bits(0);
     case GL_RENDERBUFFER_BINDING:
@@ -592,7 +592,7 @@ Param Context::get_parameter(GLenum name)
     case GL_SAMPLE_COVERAGE_INVERT:
         return Param::of_bool(s.sample_coverage_invert);
     case GL_SAMPLE_COVERAGE_VALUE:
-        return Param::of_float(s.sample_coverage);
+        return Param::of_float(static_cast<double>(s.sample_coverage));
     case GL_SAMPLES:
         return bits(7);
     case GL_SCISSOR_BOX:
@@ -666,7 +666,7 @@ Param Context::get_parameter(GLenum name)
     if (name == GL_VERTEX_ARRAY_BINDING && (webgl2() || enabled(Extension::OesVertexArrayObject)))
         return Param::of_object(m_vertex_array == m_default_vertex_array ? nullptr : m_vertex_array);
     if (name == GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT && enabled(Extension::ExtTextureFilterAnisotropic))
-        return Param::of_float(m_limits.max_anisotropy);
+        return Param::of_float(static_cast<double>(m_limits.max_anisotropy));
     if ((name == GL_UNMASKED_VENDOR_WEBGL || name == GL_UNMASKED_RENDERER_WEBGL) && enabled(Extension::WebglDebugRendererInfo))
         return Param::of_string(name == GL_UNMASKED_VENDOR_WEBGL ? "Sashfold" : "Sashfold WebGL");
     if (webgl2() || enabled(Extension::WebglDrawBuffers)) {

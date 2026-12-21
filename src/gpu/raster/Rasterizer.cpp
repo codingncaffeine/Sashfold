@@ -115,6 +115,11 @@ void put_place(std::string& key, double value, int from)
     put(key, static_cast<std::int64_t>(std::llround((value - static_cast<double>(from)) * 512)));
 }
 
+void put_place(std::string& key, float value, int from)
+{
+    put_place(key, static_cast<double>(value), from);
+}
+
 void put_shape(std::string& key, RoundedRect const& shape, int left, int top)
 {
     put_place(key, shape.x, left);
@@ -1737,8 +1742,7 @@ struct Rasterizer::State {
 };
 
 Rasterizer::Rasterizer(vulkan::Device const& device)
-    : m_device(device)
-    , m_vk(device.vk())
+    : m_vk(device.vk())
     , m_state(std::make_unique<State>(*this, device))
 {
 }
