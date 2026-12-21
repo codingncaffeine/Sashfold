@@ -1,4 +1,6 @@
 #include "ui/Browser.h"
+
+#include "gpu/raster/DrawnPicture.h"
 #include "ui/ChromeText.h"
 #include "ui/BuiltinChooser.h"
 #include "ui/FieldEdit.h"
@@ -1035,12 +1037,21 @@ struct Browser::Impl {
     // page's y at the tall picture's top row, `scroll_y` where the page
     // stood when it was painted, `wheels_applied` how many of the window's
     // wheel steps it had taken by then. Device px throughout.
+    // A band of a page as it was painted: by the processor, or on the GPU
+    // the window's frames are put together on.
+    struct BandPicture {
+        std::shared_ptr<Bitmap const> bitmap;
+        std::shared_ptr<gpu::raster::DrawnPicture const> drawn;
+        int height() const { return bitmap ? bitmap->height() : drawn->height(); }
+        std::shared_ptr<Bitmap const> pixels() const { return bitmap ? bitmap : drawn->software(); }
+    };
+
     struct ScrollPicture {
         // The page around the view without its fixed boxes, in bands of
         // tall_band_rows rows, each by the page row it starts at: a band is
         // never changed once said, so the window may draw it while the
         // page paints the next one.
-        std::vector<std::pair<int, std::shared_ptr<Bitmap const>>> bands;
+        std::vector<std::pair<int, BandPicture>> bands;
         std::shared_ptr<Bitmap const> fixed;
         // Where the shell draws the page's pictures as layers (in_layers):
         // what was painted over the page at `scroll_y` and moves with it —
@@ -1075,6 +1086,76 @@ struct Browser::Impl {
         bool wheel_everywhere = false;
     };
 
+    // The parts laid over one another, as the window lays them, where the page
+    // stood when it was painted.
+    static void put_together(Bitmap& whole, ScrollPicture const& parts)
+    {
+        for (auto const& [top, band] : parts.bands) {
+            int const y = top - parts.scroll_y;
+            if (y < whole.height() && y + band.height() > 0)
+                whole.blit(*band.pixels(), 0, y);
+        }
+        for (ShownScroller const& shown : parts.scrollers) {
+            Rect const through = shown.clip.value_or(shown.port);
+            whole.set_clip(Rect { through.x, through.y - parts.scroll_y, through.width, through.height });
+            for (auto const& [top, band] : shown.bands)
+                whole.draw(*band, shown.content_x, shown.port.y - shown.offset_y + top - parts.scroll_y);
+            draw_bar(whole, shown, 0, -parts.scroll_y, shown.offset_y);
+        }
+        for (ShownPlane const& shown : parts.planes) {
+            std::array<double, 9> to_page {};
+            float opacity = 1;
+            if (!shown.picture || !shown.motion || !plane_at(*shown.motion, parts.frame_ms, to_page, opacity))
+                continue;
+            whole.set_clip(shown.clip ? std::optional<Rect>(Rect { shown.clip->x, shown.clip->y - parts.scroll_y, shown.clip->width, shown.clip->height }) : std::nullopt);
+            whole.draw_transformed(*shown.picture,
+                planes_joined(plane_moved(0, -static_cast<double>(parts.scroll_y)), planes_joined(to_page, plane_moved(shown.offset_x, shown.offset_y))), opacity);
+        }
+        whole.set_clip(std::nullopt);
+        if (parts.over)
+            whole.draw(*parts.over, parts.over_rect.x, parts.over_rect.y);
+        if (parts.fixed)
+            whole.draw(*parts.fixed, 0, 0);
+        if (parts.thumb)
+            whole.draw(*parts.thumb, parts.thumb_rect.x, parts.thumb_rect.y);
+    }
+
+    // The page's part of the window as one picture: painted so; or, where
+    // the page was drawn on the GPU in parts, put together of them when
+    // somebody asks for it (the window draws the parts themselves).
+    class PagePicture {
+    public:
+        explicit PagePicture(std::shared_ptr<Bitmap const> painted)
+            : m_painted(std::move(painted))
+        {
+        }
+        PagePicture(std::shared_ptr<ScrollPicture const> parts, int width, int height, Color background)
+            : m_parts(std::move(parts))
+            , m_width(width)
+            , m_height(height)
+            , m_background(background)
+        {
+        }
+        std::shared_ptr<Bitmap const> get() const
+        {
+            std::lock_guard<std::mutex> const lock(m_mutex);
+            if (!m_painted) {
+                auto whole = std::make_shared<Bitmap>(m_width, m_height, m_background);
+                put_together(*whole, *m_parts);
+                m_painted = std::move(whole);
+            }
+            return m_painted;
+        }
+
+    private:
+        mutable std::mutex m_mutex;
+        mutable std::shared_ptr<Bitmap const> m_painted;
+        std::shared_ptr<ScrollPicture const> m_parts;
+        int m_width = 0;
+        int m_height = 0;
+        Color m_background;
+    };
+
     struct Engine {
         // The shell it is a tab of, which keeps what every tab shares: the
         // storage areas and the databases.
@@ -1088,7 +1169,7 @@ struct Browser::Impl {
         // has their places open and `patches` is what goes on it there:
         // the two are said together, and counted as a picture each time
         // either is new.
-        std::shared_ptr<Bitmap const> picture;
+        std::shared_ptr<PagePicture const> picture;
         std::shared_ptr<PicturePatches const> patches;
         std::shared_ptr<ScrollPicture const> scroll_picture; // said with `picture`
         std::uint64_t pictures = 0;
@@ -1210,7 +1291,7 @@ struct Browser::Impl {
     // view are painted again a few at a time, nearest first, while any is
     // behind (tall_pending), never all at once.
     struct TallBand {
-        std::shared_ptr<Bitmap const> bitmap;
+        BandPicture picture;
         std::uint64_t epoch = 0; // tall_epoch then
         std::uint64_t signature = 0; // paint::band_signatures then
         double painted_at = 0;
@@ -1223,6 +1304,12 @@ struct Browser::Impl {
     std::map<int, TallBand> tall_bands;
     int tall_width = 0;
     bool tall_pending = false;
+    // The last painting of the page was drawn on the GPU in parts, and is
+    // not in `frame`: `painted_scroll` is all there is of it.
+    bool painted_in_parts = false;
+    // Its pictures are said by a compositor of videos (PageCompositor), one
+    // whole picture after another.
+    bool said_by_compositor = false;
     // The page's boxes shown apart as planes (refresh_planes): what is kept
     // of each from one painting to the next, by its element — a move along
     // the page lays the page out again, so its box is another every time.
@@ -1374,7 +1461,7 @@ struct Browser::Impl {
     mutable Profile reported_profile;
     // The picture of the page in front that the frame is painted with: the
     // one last taken from its engine, and whose engine that was.
-    std::shared_ptr<Bitmap const> shown_picture;
+    std::shared_ptr<PagePicture const> shown_picture;
     std::shared_ptr<PicturePatches const> shown_patches; // what its compositor puts on it: its videos
     Engine const* picture_of = nullptr;
     // The engine whose page asked for the theme being put on, which has it
@@ -2237,7 +2324,7 @@ struct Browser::Impl {
             bool const whole = page.profile.paints != paints || !engine.picture;
             if (!whole && page.profile.video_paints == video_paints)
                 return;
-            engine.picture = std::make_shared<Bitmap const>(painted);
+            engine.picture = std::make_shared<PagePicture const>(std::make_shared<Bitmap const>(painted));
             ++engine.pictures;
             if (whole)
                 ++engine.whole_pictures;
@@ -2496,6 +2583,7 @@ struct Browser::Impl {
                 self->told_bookmarks.reset();
             }
             std::shared_ptr<Bitmap const> picture;
+            std::shared_ptr<PagePicture const> parts; // or, drawn on the GPU, its parts
             std::vector<VideoLayer> layers;
             bool whole = false;
             bool hidden = false;
@@ -2546,10 +2634,14 @@ struct Browser::Impl {
                 if (page.page_shown && self->browser->needs_paint() && steady::now() - painted_at >= frame_interval) {
                     std::uint64_t const paints = page.profile.paints;
                     std::uint64_t const video_paints = page.profile.video_paints;
+                    page.said_by_compositor = compositor != nullptr;
                     Bitmap const& painted = self->browser->frame();
                     whole = page.profile.paints != paints;
                     if (whole || page.profile.video_paints != video_paints) {
-                        picture = std::make_shared<Bitmap const>(painted);
+                        if (page.painted_in_parts && page.painted_scroll)
+                            parts = std::make_shared<PagePicture const>(page.painted_scroll, painted.width(), painted.height(), page.theme.content_background);
+                        else
+                            picture = std::make_shared<Bitmap const>(painted);
                         if (whole) {
                             std::lock_guard<std::mutex> const lock(self->mutex);
                             self->scroll_picture = page.painted_scroll;
@@ -2614,7 +2706,7 @@ struct Browser::Impl {
                             bool page_is_new, bool painted_whole) {
                             {
                                 std::lock_guard<std::mutex> const lock(engine->mutex);
-                                engine->picture = std::move(page);
+                                engine->picture = page ? std::make_shared<PagePicture const>(std::move(page)) : nullptr;
                                 engine->patches = std::move(patches);
                                 ++engine->pictures;
                                 if (page_is_new && painted_whole)
@@ -2636,7 +2728,9 @@ struct Browser::Impl {
             }
             // Said when it is news: another picture, something asked of the
             // shell, or words that differ from the last said.
-            bool const news = picture || !said.requests.empty() || said.bookmarks
+            if (picture)
+                parts = std::make_shared<PagePicture const>(std::move(picture));
+            bool const news = parts || !said.requests.empty() || said.bookmarks
                 || said.window_request != Browser::WindowRequest::None || said_now != said_before;
             if (!news)
                 continue;
@@ -2653,8 +2747,8 @@ struct Browser::Impl {
                     said.bookmarks = std::move(self->said.bookmarks);
                 self->said = std::move(said);
                 self->said_new = true;
-                if (picture) {
-                    self->picture = std::move(picture);
+                if (parts) {
+                    self->picture = std::move(parts);
                     self->patches = nullptr;
                     ++self->pictures;
                     if (whole)
@@ -18611,8 +18705,10 @@ struct Browser::Impl {
         return apart_now;
     }
 
+    // `on_gpu`: the bands are drawn there, and nothing is put into `content`
+    // (which is empty): the page is said in parts.
     void paint_banded(Tab const& tab, Bitmap& content, int band_width, int view_height, int reach, double now_ms,
-        std::vector<ActivePlane> const& planes, std::vector<ActiveScroller> const& scrollers)
+        std::vector<ActivePlane> const& planes, std::vector<ActiveScroller> const& scrollers, gpu::raster::PagePainter* on_gpu)
     {
         auto const band_of = [](int row) { return row >= 0 ? row / tall_band_rows : -((-row + tall_band_rows - 1) / tall_band_rows); };
         std::uint64_t const epoch = tall_epoch(tab);
@@ -18677,6 +18773,24 @@ struct Browser::Impl {
         auto const paint_bands = [&](int from, int to, bool note_pictures) {
             int const top = from * tall_band_rows;
             int const rows = (to - from + 1) * tall_band_rows;
+            if (on_gpu != nullptr) {
+                auto const recording = std::make_shared<gpu::raster::Recording const>(
+                    paint::record_page(band_width, rows, std::nullopt, tab.layout, 0, -static_cast<float>(top), &tab.backgrounds, &tab.scrolls, nullptr,
+                        &tab.shown_apart, paint::FixedBoxes::Without, left_out),
+                    theme.content_background);
+                for (int index = from; index <= to; ++index) {
+                    Rect const part { 0, (index - from) * tall_band_rows, band_width, tall_band_rows };
+                    BandPicture band;
+                    // (One the GPU would not draw is the processor's.)
+                    auto drawn = std::make_shared<gpu::raster::DrawnPicture const>(recording, part, on_gpu->draw(recording->list(), part));
+                    if (drawn->on_gpu())
+                        band.drawn = std::move(drawn);
+                    else
+                        band.bitmap = drawn->software();
+                    tall_bands[index] = TallBand { std::move(band), epoch, signature_of(index), now_ms };
+                }
+                return;
+            }
             Bitmap region(band_width, rows, theme.content_background);
             std::vector<paint::PaintedPicture> pictures;
             paint::paint_page(region, tab.layout, 0, -static_cast<float>(top), &tab.backgrounds, &tab.scrolls,
@@ -18691,7 +18805,7 @@ struct Browser::Impl {
             for (int index = from; index <= to; ++index) {
                 auto band = std::make_shared<Bitmap>(band_width, tall_band_rows, theme.content_background);
                 band->blit(region, 0, -(index - from) * tall_band_rows);
-                tall_bands[index] = TallBand { std::move(band), epoch, signature_of(index), now_ms };
+                tall_bands[index] = TallBand { BandPicture { std::move(band), nullptr }, epoch, signature_of(index), now_ms };
             }
         };
         bool const with_videos = !tab.videos_seen.empty() || !tab.video_pipelines.empty() || !tab.shown_apart.empty();
@@ -18727,12 +18841,12 @@ struct Browser::Impl {
         } else {
             ++profile.view_band_reuses;
         }
-        for (int index = view_first; index <= view_last; ++index)
-            content.blit(*tall_bands[index].bitmap, 0, index * tall_band_rows - tab.scroll_y);
+        for (int index = view_first; on_gpu == nullptr && index <= view_last; ++index)
+            content.blit(*tall_bands[index].picture.pixels(), 0, index * tall_band_rows - tab.scroll_y);
         // SASHFOLD_CHECK_PAINT: a view shown from kept bands against the
         // view painted now; any pixel apart is a change nothing said.
         static bool const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_PAINT"); return value && *value && *value != '0'; }();
-        if (checked && view_current) {
+        if (checked && view_current && on_gpu == nullptr) {
             Bitmap fresh(content.width(), content.height(), theme.content_background);
             paint::paint_page(fresh, tab.layout, 0, -static_cast<float>(tab.scroll_y), &tab.backgrounds, &tab.scrolls, nullptr,
                 &tab.shown_apart, paint::FixedBoxes::Without, left_out);
@@ -18865,7 +18979,7 @@ struct Browser::Impl {
                     break;
                 Rect const area { one.origin_x, one.origin_y + index * tall_band_rows, one.columns, tall_band_rows };
                 if (std::shared_ptr<Bitmap> picture = paint::paint_scroller_contents(tab.layout, *one.box, area, &tab.backgrounds, &tab.scrolls)) {
-                    kept.bands[index] = TallBand { std::move(picture), epoch, signs->second[static_cast<std::size_t>(index)], now_ms };
+                    kept.bands[index] = TallBand { BandPicture { std::move(picture), nullptr }, epoch, signs->second[static_cast<std::size_t>(index)], now_ms };
                     ++profile.plane_paints;
                 }
             }
@@ -18882,11 +18996,13 @@ struct Browser::Impl {
             shown.offset_x = one.offset_x;
             shown.max_x = one.max_x;
             for (auto const& [index, band] : kept.bands) {
-                content.draw(*band.bitmap, one.origin_x, one.origin_y + index * tall_band_rows - tab.scroll_y);
-                shown.bands.emplace_back(index * tall_band_rows, band.bitmap);
+                if (on_gpu == nullptr)
+                    content.draw(*band.picture.bitmap, one.origin_x, one.origin_y + index * tall_band_rows - tab.scroll_y);
+                shown.bands.emplace_back(index * tall_band_rows, band.picture.bitmap);
             }
             say_bar(shown, kept, *one.box);
-            draw_bar(content, shown, 0, -tab.scroll_y, one.offset_y);
+            if (on_gpu == nullptr)
+                draw_bar(content, shown, 0, -tab.scroll_y, one.offset_y);
             content.set_clip(held);
             painted_scrollers.push_back(std::move(shown));
         }
@@ -18914,7 +19030,7 @@ struct Browser::Impl {
                 continue;
             std::array<double, 9> to_page {};
             float opacity = 1;
-            if (plane_at(*kept.motion, planes_frame_ms, to_page, opacity)) {
+            if (on_gpu == nullptr && plane_at(*kept.motion, planes_frame_ms, to_page, opacity)) {
                 std::optional<Rect> const held = content.clip();
                 if (kept.clip)
                     content.set_clip(Rect { kept.clip->x, kept.clip->y - tab.scroll_y, kept.clip->width, kept.clip->height });
@@ -18965,8 +19081,14 @@ struct Browser::Impl {
             int const at = moved_to.value_or(shown_scroll->scroll_y);
             for (auto const& [top, band] : shown_scroll->bands) {
                 int const y = c.content.y + top - at;
-                if (y < c.content.bottom() && y + band->height() > c.content.y)
-                    add(band, c.content.x, y, false);
+                if (y >= c.content.bottom() || y + band.height() <= c.content.y)
+                    continue;
+                if (band.bitmap) {
+                    add(band.bitmap, c.content.x, y, false);
+                } else {
+                    add(nullptr, c.content.x, y, false);
+                    plan.layers.back().drawn = band.drawn;
+                }
             }
             // What is inside the boxes that scroll, each where the box is
             // scrolled to — or where the wheel has taken it, while the
@@ -19091,7 +19213,7 @@ struct Browser::Impl {
                     }
                 }
             }
-            add(shown_picture, c.content.x, c.content.y, beneath);
+            add(shown_picture->get(), c.content.x, c.content.y, beneath);
             if (shown_patches) {
                 for (PicturePatch const& patch : *shown_patches) {
                     if (patch.bitmap)
@@ -19131,7 +19253,8 @@ struct Browser::Impl {
 
         // Content. (A page's picture that covers its part of the window
         // needs nothing painted under it.)
-        Bitmap const* const picture = pages_in_engines && tab && tab->engine ? shown_picture.get() : nullptr;
+        std::shared_ptr<Bitmap const> const picture
+            = pages_in_engines && tab && tab->engine && shown_picture && !page_in_layers() ? shown_picture->get() : nullptr;
         if (page_in_layers()) {
             // The page's place is left open: its pictures are layers under
             // this frame (add_page_layers), and what the shell lays over
@@ -19151,7 +19274,7 @@ struct Browser::Impl {
                 frame.set_clip(c.content);
                 frame.fill_rect(c.content, t.content_background);
                 for (auto const& [top, band] : shown_scroll->bands)
-                    frame.blit(*band, c.content.x, c.content.y + top - *moved_to);
+                    frame.blit(*band.pixels(), c.content.x, c.content.y + top - *moved_to);
                 if (shown_scroll->fixed)
                     frame.draw(*shown_scroll->fixed, c.content.x, c.content.y);
                 if (shown_scroll->thumb)
@@ -19159,13 +19282,13 @@ struct Browser::Impl {
                 frame.set_clip(std::nullopt);
             } else if (tab && tab->engine && shown_picture && !c.content.is_empty()) {
                 frame.set_clip(c.content);
-                frame.blit(*shown_picture, c.content.x, c.content.y);
+                frame.blit(*picture, c.content.x, c.content.y);
                 if (shown_patches)
-                    put_patches(frame, *shown_patches, c.content.x, c.content.y, shown_picture.get());
+                    put_patches(frame, *shown_patches, c.content.x, c.content.y, picture.get());
                 frame.set_clip(std::nullopt);
             }
         } else if (tab && tab->document && !c.content.is_empty()) {
-            Bitmap content(c.content.width, c.content.height, t.content_background);
+            painted_in_parts = false;
             paint::CaretsShown const carets(caret_shown());
             // An engine's page is painted taller than its part of the
             // window, above and below as far as the page can go, and
@@ -19184,6 +19307,14 @@ struct Browser::Impl {
             // Fixed boxes tangled with the page (something else paints over
             // one) cannot stay still apart from it: no picture to scroll.
             bool const scrolls_apart = engine_self != nullptr && active_tab() == tab && fixed_kind != paint::FixedApart::Tangled;
+            bool const page_with_videos = !tab->videos_seen.empty() || !tab->video_pipelines.empty() || !tab->shown_apart.empty();
+            // Where the window draws layers and offers its GPU, the page is
+            // drawn there, by this thread, and said in parts: not one pixel
+            // of it is painted by the processor. (A page with a video is
+            // still shown as one picture.)
+            std::shared_ptr<gpu::raster::PagePainter> const painter
+                = scrolls_apart && in_layers && !page_with_videos && !said_by_compositor && t.content_background.a == 255 ? gpu::raster::page_painter() : nullptr;
+            Bitmap content = painter ? Bitmap(0, 0) : Bitmap(c.content.width, c.content.height, t.content_background);
             if (!scrolls_apart) {
                 tall_bands.clear();
                 tall_pending = false;
@@ -19196,8 +19327,7 @@ struct Browser::Impl {
                 // (a page with one is shown as one picture).
                 std::vector<ActivePlane> planes;
                 std::vector<ActiveScroller> scrollers;
-                bool const with_videos = !tab->videos_seen.empty() || !tab->video_pipelines.empty() || !tab->shown_apart.empty();
-                if (in_layers && !with_videos) {
+                if (in_layers && !page_with_videos) {
                     planes = refresh_planes(*tab);
                     css::DocumentAnimations const* const animations = css::DocumentAnimations::find(*tab->document);
                     planes_frame_ms = animations && animations->now && animations->clock_origin ? *animations->clock_origin + *animations->now : now_ms;
@@ -19209,7 +19339,7 @@ struct Browser::Impl {
                     scrollers_fold = 0;
                     const_cast<Tab&>(*tab).plane_elements.clear();
                 }
-                paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms, planes, scrollers);
+                paint_banded(*tab, content, c.content.width, c.content.height, reach, now_ms, planes, scrollers, painter.get());
             } else {
                 paint::paint_page(content, tab->layout, 0, -static_cast<float>(tab->scroll_y),
                     &tab->backgrounds, &tab->scrolls, &active_tab()->painted_pictures, &tab->shown_apart);
@@ -19429,15 +19559,15 @@ struct Browser::Impl {
                 }
                 // Into the page's own picture in the order the layers lie:
                 // what was painted over the page, its fixed boxes, the thumb.
-                if (over)
+                if (over && !painter)
                     content.draw(*over, 0, 0);
-                if (fixed)
+                if (fixed && !painter)
                     content.draw(*fixed, 0, 0);
-                if (thumb_apart)
+                if (thumb_apart && !painter)
                     content.draw(*thumb_picture, thumb_rect->x, thumb_rect->y);
                 auto scrolled = std::make_shared<ScrollPicture>();
                 for (auto const& [index, band] : tall_bands)
-                    scrolled->bands.emplace_back(index * tall_band_rows, band.bitmap);
+                    scrolled->bands.emplace_back(index * tall_band_rows, band.picture);
                 scrolled->fixed = std::move(fixed);
                 scrolled->in_parts = in_layers;
                 scrolled->planes = painted_planes;
@@ -19493,8 +19623,10 @@ struct Browser::Impl {
                 scrolled->wheels_applied = wheels_applied;
                 wheel_regions(*tab, scrolled->wheel_regions, scrolled->wheel_everywhere);
                 painted_scroll = std::move(scrolled);
+                painted_in_parts = painter != nullptr;
             }
-            frame.blit(content, c.content.x, c.content.y);
+            if (!painter)
+                frame.blit(content, c.content.x, c.content.y);
         }
 
         // Devtools panel: the tree on the left, the inspected element's box

@@ -376,6 +376,7 @@ add_library(sashfold_core STATIC
   src/gpu/glsl/Preprocessor.cpp
   src/gpu/glsl/Tree.cpp
   src/gpu/Shaders.cpp
+  src/gpu/raster/DrawnPicture.cpp
   src/gpu/raster/Shaders.cpp
   src/ui/PageImages.cpp
   src/ui/PdfViewer.cpp
@@ -471,7 +472,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp
     src/platform/linux/FileChooserPortal.cpp src/platform/linux/PrintPortal.cpp src/platform/linux/FidoHidLinux.cpp
     src/platform/linux/AccessibilityAtspi.cpp src/platform/linux/AtspiMap.cpp src/platform/linux/AtspiText.cpp
-    src/gpu/vulkan/Device.cpp src/gpu/vulkan/Compositor.cpp src/gpu/raster/Rasterizer.cpp)
+    src/gpu/vulkan/Device.cpp src/gpu/vulkan/Compositor.cpp src/gpu/raster/Rasterizer.cpp src/gpu/raster/VulkanPagePainter.cpp)
 else()
   target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
     src/platform/posix/WindowPosix.cpp src/platform/posix/FontsPosix.cpp src/platform/AudioNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp

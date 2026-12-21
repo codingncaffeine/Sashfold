@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -41,7 +42,11 @@ public:
     vk::Functions const& vk() const { return m_vk; }
     vk::VkDevice device() const { return m_device; }
     vk::VkPhysicalDevice physical() const { return m_physical; }
-    vk::VkQueue queue() const { return m_queue; }
+    // The queue is one, for whoever draws on the device from whichever
+    // thread: each hands it work through here, one at a time.
+    vk::VkResult submit(vk::VkSubmitInfo const& work, vk::VkFence fence) const;
+    // Until everything handed over so far is done.
+    void wait_idle() const;
     std::uint32_t queue_family() const { return m_queue_family; }
     std::string const& name() const { return m_name; }
     bool is_software() const { return m_software; }
@@ -81,6 +86,7 @@ private:
     vk::VkPhysicalDevice m_physical = nullptr;
     vk::VkDevice m_device = nullptr;
     vk::VkQueue m_queue = nullptr;
+    mutable std::mutex m_queue_mutex;
     std::uint32_t m_queue_family = 0;
     vk::VkPhysicalDeviceMemoryProperties m_memory {};
     std::string m_name;

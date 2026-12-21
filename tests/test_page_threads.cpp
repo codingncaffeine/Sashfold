@@ -2,6 +2,12 @@
 #include "TestDecoder.h"
 
 #include "core/Base64.h"
+#include "gpu/FramePlan.h"
+#include "gpu/raster/DrawnPicture.h"
+#ifdef __linux__
+#include "gpu/raster/VulkanPagePainter.h"
+#include "gpu/vulkan/Compositor.h"
+#endif
 #include "media/VideoPipeline.h"
 #include "net/Url.h"
 #include "ui/Browser.h"
@@ -680,13 +686,73 @@ void test_a_box_scrolls_on_while_its_page_is_busy()
 
 } // namespace
 
+// A GPU as the window has one: a compositor with a target of its own, and a
+// painter on the same device offered to the pages while this lives.
+class LayersGpu {
+public:
+    // Null where the machine has no Vulkan device (a CPU's will do).
+    static std::unique_ptr<LayersGpu> open()
+    {
+#ifdef __linux__
+        std::string error;
+        gpu::vulkan::DeviceWish wish;
+        wish.software_too = true;
+        std::unique_ptr<gpu::vulkan::Device> device = gpu::vulkan::Device::open(wish, error);
+        std::unique_ptr<gpu::vulkan::Compositor> compositor = device ? gpu::vulkan::Compositor::create(std::move(device), error) : nullptr;
+        if (!compositor) {
+            char const* const required = std::getenv("SASHFOLD_REQUIRE_GPU");
+            CHECK(!(required && std::string_view(required) == "1"));
+            std::cout << "no page is drawn on a GPU here: " << error << "\n";
+            return nullptr;
+        }
+        auto made = std::unique_ptr<LayersGpu>(new LayersGpu);
+        made->m_compositor = std::move(compositor);
+        gpu::raster::set_page_painter(gpu::raster::make_vulkan_page_painter(made->m_compositor->shared_device()));
+        return made;
+#else
+        return nullptr;
+#endif
+    }
+    ~LayersGpu() { gpu::raster::set_page_painter(nullptr); }
+
+    bool show(gpu::FramePlan const& plan, Bitmap& into)
+    {
+#ifdef __linux__
+        if (!m_target)
+            m_target = m_compositor->make_target(plan.width, plan.height);
+        return m_target && m_compositor->render(plan, *m_target) && m_compositor->read_back(*m_target, into);
+#else
+        return plan.width == into.width();
+#endif
+    }
+    std::uint64_t drawn_there() const
+    {
+#ifdef __linux__
+        return m_compositor->counts().drawn_there;
+#else
+        return 0;
+#endif
+    }
+
+private:
+    LayersGpu() = default;
+#ifdef __linux__
+    std::unique_ptr<gpu::vulkan::Compositor> m_compositor;
+    gpu::vulkan::Compositor::Target* m_target = nullptr;
+#endif
+};
+
 // The frame a window that draws layers shows is the frame one that draws a
 // picture shows: the same page scrolled by the same wheel in two shells, one
 // of them handing out its frame as layers, until the two frames agree — to
 // within the rounding of the bar laid over the page — on a page that has
 // moved. The layered shell's plan then holds the page's bands themselves,
 // and no picture of the whole view.
-void test_layers_show_what_the_frame_shows()
+//
+// With a GPU the page is drawn there too, by its own thread
+// (raster::PagePainter), and the frame compared is the one the GPU put
+// together of it, read back.
+void test_layers_show_what_the_frame_shows(LayersGpu* gpu)
 {
     Pages pages;
     Loop loop;
@@ -718,11 +784,17 @@ void test_layers_show_what_the_frame_shows()
     // The layered shell's frame, put together here from the one plan that
     // is then looked at: the frame and the plan are the same moment's.
     Bitmap composed(1, 1);
+    auto const show = [&](gpu::FramePlan const& plan) {
+        if (gpu == nullptr)
+            gpu::compose(plan, composed);
+        else
+            CHECK(gpu->show(plan, composed));
+    };
     auto const agree = [&] {
         turn(flat);
         if (flat.page_title() != "tall" || layered.page_title() != "tall")
             return false;
-        gpu::compose(layered.frame_plan(), composed);
+        show(layered.frame_plan());
         return apart(flat.frame(), composed) <= 3;
     };
     CHECK(loop.until(layered, agree));
@@ -740,7 +812,7 @@ void test_layers_show_what_the_frame_shows()
     bool const at_rest = loop.until(layered, [&] {
         turn(flat);
         Bitmap const& shown = flat.frame();
-        gpu::compose(layered.frame_plan(), composed);
+        show(layered.frame_plan());
         bool const scrolled = !(shown.pixel(page.x + 200, page.y + 300) == before);
         if (!scrolled || shown.pixels() != flat_shown.pixels() || composed.pixels() != layers_shown.pixels()) {
             flat_shown = shown;
@@ -757,16 +829,20 @@ void test_layers_show_what_the_frame_shows()
     int bands = 0;
     int views = 0;
     for (gpu::Layer const& layer : layered.frame_plan().layers) {
-        if (!layer.picture || layer.clip != page || layer.blend || layer.picture->width() != page.width)
+        if (layer.clip != page || layer.blend || (!layer.picture && !layer.drawn))
             continue;
-        if (layer.picture->height() == page.height)
+        // (Drawn on the GPU, not one of them is the processor's.)
+        CHECK_EQ(layer.drawn != nullptr, gpu != nullptr);
+        if ((layer.drawn ? layer.drawn->width() : layer.picture->width()) != page.width)
+            continue;
+        if ((layer.drawn ? layer.drawn->height() : layer.picture->height()) == page.height)
             ++views;
         else
             ++bands;
     }
     CHECK(bands >= 2);
     CHECK_EQ(views, 0);
-    std::cout << "a scrolled page as layers: " << bands << " bands in the plan, the frame " << last_apart << " from the picture's\n";
+    std::cout << (gpu ? "drawn on the GPU, " : "") << "a scrolled page as layers: " << bands << " bands in the plan, the frame " << last_apart << " from the picture's\n";
 
     // A selection is painted over the page, into a layer of its own that
     // lies over the bands: everything selected, the two frames agree again
@@ -786,7 +862,7 @@ void test_layers_show_what_the_frame_shows()
     bool const selected_at_rest = loop.until(layered, [&] {
         turn(flat);
         Bitmap const& shown = flat.frame();
-        gpu::compose(layered.frame_plan(), composed);
+        show(layered.frame_plan());
         if (shown.pixels() == unselected.pixels() || shown.pixels() != flat_shown.pixels() || composed.pixels() != layers_shown.pixels()) {
             flat_shown = shown;
             layers_shown = composed;
@@ -800,6 +876,12 @@ void test_layers_show_what_the_frame_shows()
     CHECK(selected_apart <= 3);
     CHECK_EQ(laid_over(), over_before + 1);
     std::cout << "the same with everything selected: the frame " << selected_apart << " from the picture's\n";
+    if (gpu != nullptr) {
+        // What the processor has of the same bands is the same page.
+        gpu::compose(layered.frame_plan(), composed);
+        CHECK(apart(flat_shown, composed) <= 3);
+        CHECK(gpu->drawn_there() > 0);
+    }
 }
 
 int main()
@@ -811,6 +893,8 @@ int main()
     test_a_video_plays_on_while_its_page_is_busy();
     test_an_animated_box_moves_on_while_its_page_is_busy();
     test_a_box_scrolls_on_while_its_page_is_busy();
-    test_layers_show_what_the_frame_shows();
+    test_layers_show_what_the_frame_shows(nullptr);
+    if (std::unique_ptr<LayersGpu> const gpu = LayersGpu::open())
+        test_layers_show_what_the_frame_shows(gpu.get());
     return sashfold::test::report("page_threads");
 }

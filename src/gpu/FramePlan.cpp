@@ -1,5 +1,7 @@
 #include "gpu/FramePlan.h"
 
+#include "gpu/raster/DrawnPicture.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -17,6 +19,8 @@ void compose(FramePlan const& plan, Bitmap& frame)
         frame.set_clip(layer.clip);
         if (layer.yuv)
             frame.draw_scaled_opaque(layer.yuv->rgba(), layer.dest);
+        else if (layer.drawn)
+            frame.blit(*layer.drawn->software(), layer.x, layer.y);
         else if (!layer.picture)
             frame.fill_rect(layer.clip, layer.color);
         else if (layer.transform)

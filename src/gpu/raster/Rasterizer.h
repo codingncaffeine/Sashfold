@@ -64,6 +64,8 @@ public:
     // A picture a list is played into; the rasterizer's until destroyed.
     struct Picture;
     Picture* make_picture(int width, int height);
+    // No work that reads it may be under way (play() and the window's
+    // compositor both wait for their own).
     void destroy_picture(Picture* picture);
     static vk::VkImage image_of(Picture const& picture);
     static vk::VkImageView view_of(Picture const& picture);

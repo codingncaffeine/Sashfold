@@ -12,6 +12,7 @@
 // device carries the clipboard. Opcodes and enum values are read off the
 // protocol XML files, named here exactly as the protocol names them.
 
+#include "gpu/raster/VulkanPagePainter.h"
 #include "gpu/vulkan/Compositor.h"
 #include "platform/linux/Wayland.h"
 #include "platform/linux/WindowWayland.h"
@@ -682,6 +683,8 @@ private:
     std::uint32_t m_dmabuf = 0;
     std::vector<std::uint64_t> m_dmabuf_modifiers;
     std::unique_ptr<gpu::vulkan::Compositor> m_gpu;
+    std::shared_ptr<gpu::raster::PagePainter> m_page_painter; // offered to the pages while m_gpu is there
+    void withdraw_page_painter();
     LayersFrame m_layers_frames[3];
     LayersFrame* m_layers_shown = nullptr;
     SharedMemory m_icon_memory;
@@ -771,6 +774,7 @@ WaylandWindow::~WaylandWindow()
         release_frame_buffer(frame);
     for (LayersFrame& frame : m_layers_frames)
         release_layers_frame(frame);
+    withdraw_page_painter();
     m_gpu.reset();
     m_icon_memory.release();
     if (!m_connection->failed()) {
@@ -2649,12 +2653,26 @@ void WaylandWindow::setup_layers()
     }
     debug("frames are drawn by %s", compositor->device().name().c_str());
     m_gpu = std::move(compositor);
+    // Pages are painted there too, by their own threads (SASHFOLD_GPU_PAINT=0:
+    // by the processor, and sent).
+    char const* const painted = std::getenv("SASHFOLD_GPU_PAINT");
+    if (!(painted && painted[0] == '0')) {
+        m_page_painter = gpu::raster::make_vulkan_page_painter(m_gpu->shared_device());
+        gpu::raster::set_page_painter(m_page_painter);
+    }
     // A video decoded by the same GPU stays on it: its frames are taken
     // where the decoder left them (SASHFOLD_VIDEO_SHARED=0: by way of the
     // processor, as from any other decoder).
     char const* const shared = std::getenv("SASHFOLD_VIDEO_SHARED");
     if (!(shared && shared[0] == '0') && m_gpu->take_shared_pictures())
         debug("video frames decoded by the same GPU are taken where they are");
+}
+
+void WaylandWindow::withdraw_page_painter()
+{
+    if (m_page_painter && gpu::raster::page_painter() == m_page_painter)
+        gpu::raster::set_page_painter(nullptr);
+    m_page_painter.reset();
 }
 
 bool WaylandWindow::ensure_layers_frame(LayersFrame& frame, int width, int height)
@@ -2725,6 +2743,7 @@ void WaylandWindow::stop_layers(std::string const& why)
     std::fprintf(stderr, "sashfold: the GPU stopped drawing the window (%s); it is drawn in software from here on\n", why.c_str());
     for (LayersFrame& frame : m_layers_frames)
         release_layers_frame(frame);
+    withdraw_page_painter();
     m_gpu.reset();
 }
 
@@ -2780,6 +2799,7 @@ std::optional<Window::LayersAccount> WaylandWindow::layers_account() const
     account.uploaded_bytes = counts.uploaded_bytes;
     account.texture_bytes = counts.texture_bytes;
     account.shared_frames = counts.shared_frames;
+    account.drawn_there = counts.drawn_there;
     account.render_ms = counts.render_ms;
     return account;
 }

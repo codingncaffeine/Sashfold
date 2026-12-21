@@ -2156,7 +2156,7 @@ std::string layers_json(std::optional<platform::Window::LayersAccount> const& ac
     std::ostringstream out;
     out << std::fixed << std::setprecision(1) << "{ \"device\": " << json_string(account->device) << ", \"frames\": " << account->frames
         << ", \"uploads\": " << account->uploads << ", \"uploaded_bytes\": " << account->uploaded_bytes << ", \"texture_bytes\": "
-        << account->texture_bytes << ", \"shared_frames\": " << account->shared_frames << ", \"render_ms\": " << account->render_ms << " }";
+        << account->texture_bytes << ", \"drawn_there\": " << account->drawn_there << ", \"shared_frames\": " << account->shared_frames << ", \"render_ms\": " << account->render_ms << " }";
     return out.str();
 }
 

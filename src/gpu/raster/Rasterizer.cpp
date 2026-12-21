@@ -486,7 +486,7 @@ struct Rasterizer::State {
 
     ~State()
     {
-        f.device_wait_idle(device);
+        gpu.wait_idle();
         for (auto& [key, sent] : pictures)
             release(sent.texture);
         for (auto& [key, kept] : shapes)
@@ -641,7 +641,7 @@ struct Rasterizer::State {
         }
         VkCommandBuffer const both[2] = { uploads, draws };
         VkSubmitInfo const submit { st::submit_info, nullptr, 0, nullptr, nullptr, 2, both, 0, nullptr };
-        if (VkResult const r = f.queue_submit(gpu.queue(), 1, &submit, fence); r != success)
+        if (VkResult const r = gpu.submit(submit, fence); r != success)
             return fail("the commands were not taken", r);
         VkResult const waited = f.wait_for_fences(device, 1, &fence, 1, patience_ns);
         if (waited != success) {
@@ -1787,7 +1787,6 @@ void Rasterizer::destroy_picture(Picture* picture)
     auto const found = std::find_if(made.begin(), made.end(), [picture](std::unique_ptr<Picture> const& one) { return one.get() == picture; });
     if (found == made.end())
         return;
-    m_vk.device_wait_idle(m_device.device());
     m_state->release((*found)->texture);
     made.erase(found);
 }

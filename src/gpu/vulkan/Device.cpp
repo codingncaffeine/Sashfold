@@ -205,6 +205,18 @@ bool Device::choose(DeviceWish const& wish, std::string& error)
     return true;
 }
 
+VkResult Device::submit(VkSubmitInfo const& work, VkFence fence) const
+{
+    std::lock_guard<std::mutex> const lock(m_queue_mutex);
+    return m_vk.queue_submit(m_queue, 1, &work, fence);
+}
+
+void Device::wait_idle() const
+{
+    std::lock_guard<std::mutex> const lock(m_queue_mutex);
+    m_vk.device_wait_idle(m_device);
+}
+
 bool Device::create(std::string& error)
 {
     float const priority = 1;

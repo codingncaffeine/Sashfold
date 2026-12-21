@@ -37,6 +37,9 @@ public:
     Compositor& operator=(Compositor const&) = delete;
 
     Device const& device() const { return *m_device; }
+    // The device, for what draws on it beside this (a page painter): it
+    // lives as long as whoever holds it.
+    std::shared_ptr<Device const> shared_device() const { return m_device; }
 
     struct Target;
     // A target of the device's own.
@@ -79,6 +82,7 @@ public:
         std::uint64_t uploaded_bytes = 0;
         std::size_t textures = 0; // pictures the GPU holds now
         std::uint64_t texture_bytes = 0;
+        std::uint64_t drawn_there = 0; // pages' pictures drawn from where the GPU painted them, nothing sent
         std::uint64_t shared_frames = 0; // video frames drawn from where their decoder left them, nothing sent
         double render_ms = 0; // the processor's time over every frame, with the wait for the GPU
         double last_render_ms = 0;
@@ -102,6 +106,9 @@ private:
         // taken over here: nothing is sent to them, and each frame that
         // draws them takes them from that device and gives them back.
         bool shared = false;
+        // The view is of a picture drawn on this device by the page's
+        // thread, and is its painter's (raster::OnGpu).
+        bool lent = false;
         vk::VkDescriptorPool pool = 0;
         vk::VkDescriptorSet set = 0;
         // The same picture read between its pixels, for a layer that is
@@ -147,7 +154,7 @@ private:
     bool submit_and_wait();
     void forget_unused();
 
-    std::unique_ptr<Device> m_device;
+    std::shared_ptr<Device const> m_device;
     vk::Functions const& m_vk;
     vk::VkCommandPool m_pool = 0;
     vk::VkCommandBuffer m_commands = nullptr;

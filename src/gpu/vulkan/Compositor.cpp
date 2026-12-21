@@ -1,6 +1,7 @@
 #include "gpu/vulkan/Compositor.h"
 
 #include "gpu/Shaders.h"
+#include "gpu/raster/DrawnPicture.h"
 
 #include <algorithm>
 #include <chrono>
@@ -234,7 +235,7 @@ Compositor::~Compositor()
     if (m_takes_shared && shared_picture_taker() == m_device->identity())
         set_shared_picture_taker(std::nullopt);
     VkDevice const device = m_device->device();
-    m_vk.device_wait_idle(device);
+    m_device->wait_idle();
     for (auto& [bitmap, texture] : m_textures)
         release_texture(texture);
     while (!m_targets.empty())
@@ -507,7 +508,7 @@ void Compositor::release_texture(Texture& texture)
     if (texture.edged_set)
         m_vk.free_descriptor_sets(device, texture.edged_pool, 1, &texture.edged_set);
     for (VkImageView const view : { texture.view, texture.chroma_view }) {
-        if (view)
+        if (view && !texture.lent)
             m_vk.destroy_image_view(device, view, nullptr);
     }
     for (VkImage const image : { texture.image, texture.chroma_image }) {
@@ -520,7 +521,7 @@ void Compositor::release_texture(Texture& texture)
     }
     if (texture.width > 0 && m_counts.textures > 0) {
         --m_counts.textures;
-        if (!texture.shared)
+        if (!texture.shared && !texture.lent)
             m_counts.texture_bytes -= bytes_of(texture.width, texture.height, texture.chroma_width, texture.chroma_height, texture.yuv);
     }
     texture = Texture {};
@@ -544,6 +545,29 @@ Compositor::Texture* Compositor::texture_for(Layer const& layer, bool& send_all)
                 return nullptr;
             }
             texture.owner = planes;
+        }
+        send_all = false;
+        return &texture;
+    }
+    // A picture the page's thread drew on this very device: read where it is.
+    if (layer.drawn) {
+        std::shared_ptr<raster::OnGpu const> const& there = layer.drawn->on_gpu();
+        Texture& texture = m_textures[there.get()];
+        bool const same = texture.view && texture.lent && !texture.owner.owner_before(there) && !there.owner_before(texture.owner);
+        if (!same) {
+            release_texture(texture);
+            texture.lent = true;
+            texture.view = there->view;
+            texture.width = layer.drawn->width();
+            texture.height = layer.drawn->height();
+            ++m_counts.textures;
+            if (!make_set(texture, m_sampler, texture.pool, texture.set)) {
+                release_texture(texture);
+                m_textures.erase(there.get());
+                return nullptr;
+            }
+            texture.owner = there;
+            texture.empty = false;
         }
         send_all = false;
         return &texture;
@@ -772,7 +796,7 @@ void Compositor::destroy_target(Target* target)
     if (found == m_targets.end())
         return;
     VkDevice const device = m_device->device();
-    m_vk.device_wait_idle(device);
+    m_device->wait_idle();
     if (target->framebuffer)
         m_vk.destroy_framebuffer(device, target->framebuffer, nullptr);
     if (target->view)
@@ -809,7 +833,7 @@ bool Compositor::submit_and_wait()
     if (VkResult const r = m_vk.end_command_buffer(m_commands); r != success)
         return fail("the frame's commands were refused", r);
     VkSubmitInfo const submit { st::submit_info, nullptr, 0, nullptr, nullptr, 1, &m_commands, 0, nullptr };
-    if (VkResult const r = m_vk.queue_submit(m_device->queue(), 1, &submit, m_fence); r != success)
+    if (VkResult const r = m_device->submit(submit, m_fence); r != success)
         return fail("the frame was not taken", r);
     VkResult const waited = m_vk.wait_for_fences(device, 1, &m_fence, 1, frame_patience_ns);
     if (waited != success) {
@@ -820,8 +844,24 @@ bool Compositor::submit_and_wait()
     return true;
 }
 
-bool Compositor::render(FramePlan const& plan, Target& target)
+bool Compositor::render(FramePlan const& whole_plan, Target& target)
 {
+    // A page's picture drawn on another device than this is taken as the
+    // processor has it.
+    auto const elsewhere = [this](Layer const& layer) {
+        return layer.drawn && (!layer.drawn->on_gpu() || layer.drawn->on_gpu()->device != m_device.get() || layer.transform || !layer.dest.is_empty());
+    };
+    std::optional<FramePlan> fetched;
+    if (std::any_of(whole_plan.layers.begin(), whole_plan.layers.end(), elsewhere)) {
+        fetched = whole_plan;
+        for (Layer& layer : fetched->layers) {
+            if (!elsewhere(layer))
+                continue;
+            layer.picture = layer.drawn->software();
+            layer.drawn = nullptr;
+        }
+    }
+    FramePlan const& plan = fetched ? *fetched : whole_plan;
     auto const started = std::chrono::steady_clock::now();
     if (m_lost)
         return false;
@@ -866,6 +906,8 @@ bool Compositor::render(FramePlan const& plan, Target& target)
         Rect scissor = overlap(layer.clip, frame);
         if (layer.yuv)
             scissor = overlap(scissor, layer.dest);
+        else if (layer.drawn)
+            scissor = overlap(scissor, Rect { layer.x, layer.y, layer.drawn->width(), layer.drawn->height() });
         else if (layer.picture && !layer.transform)
             scissor = overlap(scissor, layer.dest.is_empty() ? Rect { layer.x, layer.y, layer.picture->width(), layer.picture->height() } : layer.dest);
         if (scissor.is_empty())
@@ -911,6 +953,14 @@ bool Compositor::render(FramePlan const& plan, Target& target)
                     Rect { 0, 0, picture.chroma_width, picture.chroma_height });
                 texture->empty = false;
             }
+        } else if (layer.drawn) {
+            bool send_all = false;
+            texture = texture_for(layer, send_all);
+            if (!texture)
+                return false;
+            if (texture->used != m_counts.frames)
+                ++m_counts.drawn_there;
+            texture->used = m_counts.frames;
         } else if (layer.picture) {
             if (static_cast<std::uint32_t>(std::max(layer.picture->width(), layer.picture->height())) > m_device->largest_picture())
                 return fail("a picture is larger than the GPU takes");

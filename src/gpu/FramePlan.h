@@ -23,6 +23,10 @@
 
 namespace sashfold::gpu {
 
+namespace raster {
+class DrawnPicture; // gpu/raster/DrawnPicture.h
+}
+
 struct Layer {
     // The picture; none for a fill of `color` over `clip`.
     std::shared_ptr<Bitmap const> picture;
@@ -54,6 +58,9 @@ struct Layer {
     // This is how a box whose transform an animation moves is shown without
     // its page painting it again.
     std::optional<std::array<double, 9>> transform;
+    // A part of a page drawn on the GPU, in place of `picture`: opaque, laid
+    // at `x`, `y` as it is, and never painted on again.
+    std::shared_ptr<raster::DrawnPicture const> drawn;
     // How much of the layer shows (1: all of it); read with `transform`.
     float opacity = 1;
     // Laid over what is under it by its alpha, or copied as it is.
