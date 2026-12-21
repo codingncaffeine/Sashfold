@@ -230,6 +230,7 @@ iframe { border: 2px inset }
 video { object-fit: contain }
 frameset, frame { display: block }
 noframes { display: none }
+dialog { color: CanvasText; background-color: Canvas }
 dialog:not([open]) { display: none }
 [popover]:not(:popover-open):not(dialog[open]) { display: none }
 dialog:popover-open { display: block }

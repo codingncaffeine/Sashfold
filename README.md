@@ -22,7 +22,8 @@ No telemetry, no sponsored tiles, no default-search auction, no account, no clou
 - The complete WHATWG HTML parser ([Parsing](https://github.com/codingncaffeine/Sashfold/wiki/Parsing)).
 - CSS — the cascade, flexbox, grid, tables, `@font-face` ([Styling](https://github.com/codingncaffeine/Sashfold/wiki/Styling), [Layout](https://github.com/codingncaffeine/Sashfold/wiki/Layout)).
 - Its own text rasterizer and image decoders ([Painting and text](https://github.com/codingncaffeine/Sashfold/wiki/Painting-and-text)).
-- On Linux the window is put together by the GPU from layers, through Vulkan with shaders Sashfold's own code writes, so a scroll repaints nothing; a machine with no usable GPU is drawn in software as before.
+- On Linux the GPU draws the pages and puts the window together from layers, through Vulkan with shaders Sashfold's own code writes, so a scroll repaints nothing; a machine with no usable GPU is drawn in software. Windows can do the same (`SASHFOLD_GPU=1`; it has not been tried on many machines yet).
+- WebGL 1 and 2, with a shading language compiler of its own.
 - A JavaScript engine with the DOM, events, timers, modules and promises, and a WebAssembly engine beside it ([Scripting](https://github.com/codingncaffeine/Sashfold/wiki/Scripting)).
 - A shell — tabs, history, containers, themes, devtools, reader mode ([The shell](https://github.com/codingncaffeine/Sashfold/wiki/The-shell)).
 
@@ -36,8 +37,9 @@ What is still short of the bar is listed, not hidden: [Not written yet](https://
 | WPT URL parsing | **893 / 893** (100%) |
 | Unicode bidi | **91,707 / 91,707** and **770,241 / 770,241** (100%) |
 | Unicode line breaking | **16,672 / 16,672** (100%) |
-| WPT CSS reference tests | **15370 / 22658 (67.8%)** — [sashfold.com/wpt.html](https://sashfold.com/wpt.html) |
-| WPT testharness tests | **355744 / 447206 (79.5%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
+| WPT CSS reference tests | **15553 / 22658 (68.6%)** — [sashfold.com/wpt.html](https://sashfold.com/wpt.html) |
+| Khronos WebGL conformance, 1.0 / 2.0 (pages) | **871 / 887** and **1119 / 1184** (98.2% and 94.5%) |
+| WPT testharness tests | **359238 / 449429 (79.9%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
 | test262 | **42455 / 45860 (92.6%)** — [sashfold.com/test262.html](https://sashfold.com/test262.html) |
 | WebAssembly spec suite | **66322 / 66330 (99.99%)** |
 | The Sashfold 100 | [sashfold.com/sashfold100](https://sashfold.com/sashfold100/) · [the Linux render](https://sashfold.com/sashfold100/linux/) |

@@ -19,8 +19,9 @@ struct SharedGpu {
 
 SharedGpu& shared_gpu()
 {
-    static SharedGpu one;
-    return one;
+    // Not destroyed as the program ends: the driver may be gone by then.
+    static SharedGpu* const one = new SharedGpu;
+    return *one;
 }
 
 }
@@ -54,8 +55,6 @@ Gpu::~Gpu()
     }
     if (m_instance)
         m_vk.destroy_instance(m_instance, nullptr);
-    if (m_vk.library)
-        vulkan::close_loader(m_vk.library);
 }
 
 bool Gpu::start(std::string& error)

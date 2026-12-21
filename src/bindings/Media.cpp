@@ -2549,7 +2549,8 @@ void load_resource(Realm::Internals& in, MediaStateObject& state, net::Url const
     }
     if (source == nullptr) {
         // preload="none": nothing is asked for until it is played.
-        if (preload_of(state) == "none" && holds_back(state)) {
+        // (A blob: is had already, or is nothing: that is said at once.)
+        if (url.scheme != "blob" && preload_of(state) == "none" && holds_back(state)) {
             state.deferred = url;
             state.network_state = NetworkIdle;
             queue_element_event(in, state, "suspend");

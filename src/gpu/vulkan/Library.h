@@ -6,11 +6,14 @@
 
 namespace sashfold::gpu::vulkan {
 
+// It is never closed: a driver's threads may outlive the last device made on
+// it, and closing the loader would take their code away under them (a program
+// that had drawn with WebGL crashed as it ended).
+
 // The loader, or null where there is none; `loader_name` is what was looked
 // for.
 void* open_loader();
 char const* loader_name();
 void* loader_symbol(void* library, char const* name);
-void close_loader(void* library);
 
 }

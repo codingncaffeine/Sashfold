@@ -55,8 +55,6 @@ Device::~Device()
     }
     if (m_instance)
         m_vk.destroy_instance(m_instance, nullptr);
-    if (m_vk.library)
-        close_loader(m_vk.library);
 }
 
 bool Device::load(DeviceWish const& wish, std::string& error)

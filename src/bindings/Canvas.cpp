@@ -2532,7 +2532,7 @@ void install_image_bitmap(Realm::Internals& in)
         return js::Value::undefined();
     });
 
-    define_operation(interpreter, *interpreter.global(), "createImageBitmap", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+    define_promise_operation(interpreter, *interpreter.global(), "createImageBitmap", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
         Realm::Internals& internals = internals_of(interp);
         if (args.empty())
             return not_enough(interp, "createImageBitmap", "Window", 1, 0);

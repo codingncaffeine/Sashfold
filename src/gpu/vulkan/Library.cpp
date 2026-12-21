@@ -30,14 +30,11 @@ void* loader_symbol(void* library, char const* name)
     return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(library), name));
 }
 
-void close_loader(void* library) { FreeLibrary(static_cast<HMODULE>(library)); }
-
 #else
 
 char const* loader_name() { return "libvulkan.so.1"; }
 void* open_loader() { return dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL); }
 void* loader_symbol(void* library, char const* name) { return dlsym(library, name); }
-void close_loader(void* library) { dlclose(library); }
 
 #endif
 

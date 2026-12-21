@@ -94,6 +94,7 @@ std::vector<FormatInfo> make_sized()
     constexpr GLenum UB = GL_UNSIGNED_BYTE, SB = GL_BYTE, US = GL_UNSIGNED_SHORT, SS = GL_SHORT, UL = GL_UNSIGNED_INT, SL = GL_INT,
                      HF = GL_HALF_FLOAT, F = GL_FLOAT;
     std::vector<FormatInfo> t;
+    t.reserve(96); // (room for all: g++ 13 misreads the growing as an overflow)
     t.push_back(color(GL_R8, GL_RED, format_r8_unorm, UN, 1, 8, 0, 0, 0, true, true, UB));
     t.push_back(color(GL_R8_SNORM, GL_RED, format_r8_snorm, SN, 1, 8, 0, 0, 0, false, true, SB));
     t.push_back(color(GL_RG8, GL_RG, format_r8g8_unorm, UN, 2, 8, 8, 0, 0, true, true, UB));
@@ -179,6 +180,7 @@ std::vector<FormatInfo> make_unsized()
 {
     constexpr GLenum UB = GL_UNSIGNED_BYTE;
     std::vector<FormatInfo> t;
+    t.reserve(96); // (room for all: g++ 13 misreads the growing as an overflow)
     t.push_back(unsized(GL_RGBA, UB, format_r8g8b8a8_unorm, UN, 4, 8, 8, 8, 8, true, true));
     t.push_back(unsized(GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, format_r8g8b8a8_unorm, UN, 4, 4, 4, 4, 4, true, true));
     t.push_back(unsized(GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, format_r8g8b8a8_unorm, UN, 4, 5, 5, 5, 1, true, true));
@@ -222,6 +224,7 @@ std::vector<FormatInfo> make_unsized()
 std::vector<FormatInfo> make_compressed()
 {
     std::vector<FormatInfo> t;
+    t.reserve(96); // (room for all: g++ 13 misreads the growing as an overflow)
     t.push_back(compressed(GL_COMPRESSED_RGB_S3TC_DXT1_EXT, format_bc1_rgb_unorm, 4, 4, 8, false, false));
     t.push_back(compressed(GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, format_bc1_rgba_unorm, 4, 4, 8, true, false));
     t.push_back(compressed(GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, format_bc2_unorm, 4, 4, 16, true, false));

@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (15531 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT CSS reference tests passing (15553 of 22658) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -6582,6 +6582,29 @@ css/css-color/color-mix-percents-01.html
 css/css-color/color-mix-percents-02.html
 css/css-color/composited-filters-under-opacity.html
 css/css-color/currentcolor-001.html
+css/css-color/deprecated-sameas-001.html
+css/css-color/deprecated-sameas-002.html
+css/css-color/deprecated-sameas-003.html
+css/css-color/deprecated-sameas-004.html
+css/css-color/deprecated-sameas-005.html
+css/css-color/deprecated-sameas-006.html
+css/css-color/deprecated-sameas-007.html
+css/css-color/deprecated-sameas-008.html
+css/css-color/deprecated-sameas-009.html
+css/css-color/deprecated-sameas-010.html
+css/css-color/deprecated-sameas-011.html
+css/css-color/deprecated-sameas-012.html
+css/css-color/deprecated-sameas-013.html
+css/css-color/deprecated-sameas-014.html
+css/css-color/deprecated-sameas-015.html
+css/css-color/deprecated-sameas-016.html
+css/css-color/deprecated-sameas-017.html
+css/css-color/deprecated-sameas-018.html
+css/css-color/deprecated-sameas-019.html
+css/css-color/deprecated-sameas-020.html
+css/css-color/deprecated-sameas-021.html
+css/css-color/deprecated-sameas-022.html
+css/css-color/deprecated-sameas-023.html
 css/css-color/display-p3-001.html
 css/css-color/display-p3-002.html
 css/css-color/display-p3-003.html
@@ -10364,6 +10387,8 @@ css/css-overflow/line-clamp/line-clamp-auto-007.html
 css/css-overflow/line-clamp/line-clamp-auto-008.html
 css/css-overflow/line-clamp/line-clamp-auto-010.html
 css/css-overflow/line-clamp/line-clamp-auto-012.html
+css/css-overflow/line-clamp/line-clamp-balance-001.html
+css/css-overflow/line-clamp/line-clamp-balance-002.html
 css/css-overflow/line-clamp/line-clamp-bfc.html
 css/css-overflow/line-clamp/line-clamp-content-height-with-dynamic-change.html
 css/css-overflow/line-clamp/line-clamp-with-abspos-001.html
@@ -12263,11 +12288,15 @@ css/css-text/white-space/tab-bidi-001.html
 css/css-text/white-space/text-wrap-balance-002.html
 css/css-text/white-space/text-wrap-balance-003.html
 css/css-text/white-space/text-wrap-balance-004.html
+css/css-text/white-space/text-wrap-balance-005.html
 css/css-text/white-space/text-wrap-balance-align-001.html
 css/css-text/white-space/text-wrap-balance-before-after-001.html
 css/css-text/white-space/text-wrap-balance-before-after-002.html
 css/css-text/white-space/text-wrap-balance-dynamic-001.html
 css/css-text/white-space/text-wrap-balance-float-006.html
+css/css-text/white-space/text-wrap-balance-line-clamp-001.html
+css/css-text/white-space/text-wrap-balance-line-clamp-005.html
+css/css-text/white-space/text-wrap-balance-line-clamp-006.html
 css/css-text/white-space/text-wrap-balance-overflow-001.html
 css/css-text/white-space/text-wrap-balance-overflow-002.html
 css/css-text/white-space/text-wrap-balance-word-spacing-001.html
@@ -14528,6 +14557,8 @@ css/css-writing-modes/forms/progress-appearance-native-horizontal-rtl.optional.h
 css/css-writing-modes/forms/progress-appearance-native-horizontal.optional.html
 css/css-writing-modes/forms/progress-appearance-native-vertical-rtl.optional.html
 css/css-writing-modes/forms/progress-appearance-none-horizontal-rtl.optional.html
+css/css-writing-modes/forms/range-input-vertical-ltr-painting.html
+css/css-writing-modes/forms/range-input-vertical-rtl-painting.html
 css/css-writing-modes/forms/select-appearance-none-vertical-lr.optional.html
 css/css-writing-modes/forms/select-appearance-none-vertical-rl.optional.html
 css/css-writing-modes/full-width-001.html
@@ -15267,10 +15298,6 @@ html/canvas/element/layers/2d.layer.drawImage.ctx-filter.html
 html/canvas/element/layers/2d.layer.drawImage.layer-filter.tentative.html
 html/canvas/element/layers/2d.layer.flush-on-frame-presentation.filtered_layer.tentative.html
 html/canvas/element/layers/2d.layer.flush-on-frame-presentation.plain_layer.html
-html/canvas/element/layers/2d.layer.global-states.filter.ctx-filter.no-transform.tentative.html
-html/canvas/element/layers/2d.layer.global-states.filter.ctx-filter.rotation.tentative.html
-html/canvas/element/layers/2d.layer.global-states.filter.no-cxt-filter.no-transform.tentative.html
-html/canvas/element/layers/2d.layer.global-states.filter.no-cxt-filter.rotation.tentative.html
 html/canvas/element/layers/2d.layer.non-invertible-matrix.html
 html/canvas/element/layers/2d.layer.non-invertible-matrix.shadow.html
 html/canvas/element/layers/2d.layer.non-invertible-matrix.with-render-states.filtered-layer.tentative.html
@@ -15304,7 +15331,6 @@ html/canvas/element/manual/filters/tentative/canvas-filter-object-turbulence.htm
 html/canvas/element/manual/filters/tentative/idl-conversions/canvas-filter-boolean-conversion.html
 html/canvas/element/manual/filters/tentative/idl-conversions/canvas-filter-long-conversion.html
 html/canvas/element/manual/imagebitmap/imageBitmap-from-imageData-no-image-rotation.html
-html/canvas/element/manual/imagebitmap/imageBitmapRendering-transferFromImageBitmap-webgl.html
 html/canvas/element/manual/layers/unclosed-layers.html
 html/canvas/element/manual/layers/unclosed-nested-layers.html
 html/canvas/element/manual/line-styles/canvas_linestyles_linecap_001.htm

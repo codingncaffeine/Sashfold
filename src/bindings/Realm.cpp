@@ -899,7 +899,12 @@ Native member_guard(js::Interpreter& interpreter, js::NativeFunction& function, 
         std::string const on = home != nullptr ? interface_name_of(interpreter, *home) : std::string();
         return refuse_receiver(interpreter, kind, too_few_arguments_message(member_name(function), on, spec.length, args.size()));
     }
-    return spec.call(interpreter, receiver, args);
+    Native result = spec.call(interpreter, receiver, args);
+    // What a member that returns a promise throws is that promise's rejection
+    // (WebIDL §3.7.7), but for a script being ended.
+    if (!result && kind == MemberKind::ReturnsPromise && interpreter.has_exception() && !interpreter.terminated())
+        return rejected_promise(interpreter, interpreter.take_exception());
+    return result;
 }
 
 // An accessor pair: an IDL attribute, enumerable and configurable (WebIDL
