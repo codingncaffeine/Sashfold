@@ -232,14 +232,14 @@ void test_gpu()
         auto const of = [](std::array<std::uint64_t, Rasterizer::kinds> const& way, Kind kind) { return way[static_cast<std::size_t>(kind)]; };
         CHECK(of(counts.drawn, Kind::FillRect) > 0);
         CHECK(of(counts.drawn, Kind::Text) > 0);
-        CHECK(of(counts.software, Kind::Text) > 0); // the decorated runs
+        CHECK(of(counts.kept, Kind::Text) > 0); // the decorated runs
         CHECK(of(counts.drawn, Kind::Opacity) >= 3);
         CHECK_EQ(of(counts.read_back, Kind::Opacity), 1u); // the one with a backdrop filter in it
         CHECK(of(counts.kept, Kind::FillRounded) > 0);
         CHECK(of(counts.kept, Kind::BorderRing) > 0);
         CHECK(of(counts.kept, Kind::OuterShadow) > 0);
         CHECK(of(counts.kept, Kind::Tiles) > 0);
-        CHECK(of(counts.software, Kind::Transform) > 0);
+        CHECK(of(counts.kept, Kind::Transform) > 0);
         CHECK(of(counts.read_back, Kind::BackdropFilter) > 0);
         CHECK(of(counts.read_back, Kind::Effects) > 0); // the blend mode
         CHECK(counts.glyphs > 20);
@@ -252,9 +252,60 @@ void test_gpu()
         CHECK_EQ(both.difference.past, 0);
         Rasterizer::Counts const& after = rasterizer->counts();
         CHECK_EQ(after.glyphs, before.glyphs);
-        // Only what the software player draws afresh is sent again: the
-        // glyphs, the kept shapes and the clips' coverage are not.
+        // Only what reads the page under it is drawn afresh and sent again:
+        // the glyphs, the kept pictures and the clips' coverage are not.
         CHECK(after.uploaded_bytes - before.uploaded_bytes < before.uploaded_bytes * 3 / 4);
+        CHECK_EQ(after.software[static_cast<std::size_t>(Kind::Text)], before.software[static_cast<std::size_t>(Kind::Text)]);
+    }
+
+    // --- What is kept is kept by all its pixels come from ---------------------------
+    {
+        // One thing changed at a time in a page whose every item is kept:
+        // each must be drawn as itself, never as the page before it. The
+        // first again at the end, and moved down the page, draws nothing again.
+        std::string const base = "<!DOCTYPE html><body style='margin:0;padding-top:20px;font:20px sans-serif'>GAP<div style='width:300px;filter:blur(1px)'>"
+                                 "<p style='color:#204060;margin:8px'>under a filter</p></div>"
+                                 "<p style='margin:8px'><u style='text-decoration:underline 2px #c03020'>lined text</u></p>"
+                                 "<div style='transform:rotate(4deg);width:200px;height:40px;background:#88cc44;border-radius:9px'>turned</div>"
+                                 "<svg width=80 height=60><path d='M5 5 L70 20 L30 55 Z' fill='#5030a0'/></svg>"
+                                 "<p style='margin:8px;text-shadow:2px 2px 3px #808080'>shade</p>";
+        auto const with = [&](std::string_view from, std::string_view to) {
+            std::string made = base;
+            std::size_t const at = made.find(from);
+            CHECK(at != std::string::npos);
+            if (at != std::string::npos)
+                made.replace(at, from.size(), to);
+            return made;
+        };
+        std::vector<std::string> const pages { with("GAP", ""), with("#204060", "#a04060"), with("blur(1px)", "blur(3px)"),
+            with("under a filter", "under a felter"), with("underline 2px", "underline 4px"), with("#c03020", "#20c030"), with("rotate(4deg)", "rotate(7deg)"),
+            with("#88cc44", "#cc8844"), with("border-radius:9px", "border-radius:19px"), with("L70 20", "L60 20"), with("#5030a0", "#a03050"),
+            with("2px 2px 3px", "2px 4px 3px"), with("3px #808080", "5px #808080"), with("GAP", "") };
+        auto const record = [&](std::string const& source) {
+            Page const laid = lay_out(source, 400);
+            return paint::record_page(400, 420, std::nullopt, laid.result);
+        };
+        Rect const all { 0, 0, 400, 420 };
+        for (std::size_t i = 0; i < pages.size(); ++i) {
+            if (!CHECK_EQ(play_both(*rasterizer, record(pages[i]), all).difference.past, 0))
+                std::cerr << "  the page changed as number " << i << "\n";
+        }
+        // Dashes, dots and waves keep step with the page: the same word some
+        // pixels along is another picture.
+        for (std::string_view const style : { "dashed", "dotted", "wavy" }) {
+            for (int const along : { 0, 1, 2, 5, 11 }) {
+                std::string const lined = "<!DOCTYPE html><body style='margin:0;font:20px sans-serif'><p style='margin:9px 0 0 " + std::to_string(along)
+                    + "px'><u style='text-decoration:underline 3px " + std::string(style) + " #c03020'>lined text</u></p>";
+                CHECK_EQ(play_both(*rasterizer, record(lined), all).difference.past, 0);
+            }
+        }
+        CHECK_EQ(play_both(*rasterizer, record(pages.back()), all).difference.past, 0);
+        std::uint64_t const sent = rasterizer->counts().uploaded_bytes;
+        std::uint64_t const software = rasterizer->counts().software[static_cast<std::size_t>(Kind::Effects)];
+        CHECK_EQ(play_both(*rasterizer, record(with("GAP", "<div style='height:37px'></div>")), all).difference.past, 0);
+        // (But the SVG's picture, which every layout makes anew.)
+        CHECK_EQ(rasterizer->counts().uploaded_bytes, sent + 80u * 60u * 4u);
+        CHECK_EQ(rasterizer->counts().software[static_cast<std::size_t>(Kind::Effects)], software);
     }
 
     // --- Parts of it -------------------------------------------------------------

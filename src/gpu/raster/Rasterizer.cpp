@@ -30,6 +30,7 @@ constexpr float largest_atlas_glyph = 160;
 // A shape drawn once by the processor and kept is no larger than this many
 // pixels; a picture scaled once and kept, than this many.
 constexpr long long largest_kept_shape = 2'000'000;
+constexpr std::size_t largest_key = 1u << 20;
 constexpr long long largest_kept_scaling = 4'000'000;
 
 VkImageSubresourceRange const whole_color { aspect_color, 0, 1, 0, 1 };
@@ -107,12 +108,39 @@ void put(std::string& key, T const& value)
     key.append(reinterpret_cast<char const*>(&value), sizeof value);
 }
 
+// A place on the plane from its picture's corner, to a 512th of a pixel: the
+// same thing further down a long page is a rounding away from itself.
+void put_place(std::string& key, double value, int from)
+{
+    put(key, static_cast<std::int64_t>(std::llround((value - static_cast<double>(from)) * 512)));
+}
+
 void put_shape(std::string& key, RoundedRect const& shape, int left, int top)
 {
-    for (float const value : { shape.x - static_cast<float>(left), shape.y - static_cast<float>(top), shape.width, shape.height,
+    put_place(key, shape.x, left);
+    put_place(key, shape.y, top);
+    for (float const value : { shape.width, shape.height,
              shape.top_left_x, shape.top_left_y, shape.top_right_x, shape.top_right_y, shape.bottom_right_x, shape.bottom_right_y,
              shape.bottom_left_x, shape.bottom_left_y })
         put(key, value);
+}
+
+void put_rect(std::string& key, Rect const& rect, int left, int top)
+{
+    for (int const value : { rect.x - left, rect.y - top, rect.width, rect.height })
+        put(key, value);
+}
+
+void put_polygons(std::string& key, std::vector<svg::Polygon> const& polygons, int left, int top)
+{
+    put(key, polygons.size());
+    for (svg::Polygon const& polygon : polygons) {
+        put(key, polygon.size());
+        for (svg::Point const& point : polygon) {
+            put_place(key, point.x, left);
+            put_place(key, point.y, top);
+        }
+    }
 }
 
 void put_color(std::string& key, Color color)
@@ -192,11 +220,17 @@ struct SentPicture {
     std::uint64_t glance = 0;
 };
 
+// What a kept picture was drawn from stays alive while it is kept, so that
+// a picture freed never answers for another at its address.
+using Sources = std::vector<std::shared_ptr<void const>>;
+
 struct KeptShape {
+    // A picture of its own; or, for a small one, a place on a shared page.
     Texture texture;
-    // What the shape was drawn from stays alive while it is kept, so that a
-    // picture freed never answers for another at its address.
-    std::shared_ptr<void const> source;
+    std::optional<std::uint32_t> page;
+    int x = 0;
+    int y = 0;
+    Sources sources;
 };
 
 struct GlyphKey {
@@ -284,6 +318,7 @@ struct Rasterizer::State {
     std::unordered_map<std::string, Texture> clips;
     std::unordered_map<GlyphKey, Glyph, GlyphKeyHash> glyphs;
     std::vector<AtlasPage> atlas;
+    std::vector<AtlasPage> shape_pages; // the small kept shapes
     std::vector<std::unique_ptr<Texture>> spare_surfaces;
     std::vector<Texture> used_once; // pictures of this play alone
     std::vector<std::unique_ptr<Rasterizer::Picture>> made;
@@ -459,6 +494,8 @@ struct Rasterizer::State {
         for (auto& [key, texture] : clips)
             release(texture);
         for (AtlasPage& page : atlas)
+            release(page.texture);
+        for (AtlasPage& page : shape_pages)
             release(page.texture);
         for (std::unique_ptr<Texture>& surface : spare_surfaces)
             release(*surface);
@@ -886,24 +923,29 @@ struct Rasterizer::State {
         return glyphs.emplace(key, glyph).first->second;
     }
 
-    // Room for a glyph in the atlas: on the last page's open shelf, on a new
-    // shelf under it, or on a new page.
     bool place(Glyph& glyph)
     {
+        return place_on(atlas, glyph.width, glyph.height, glyph.page, glyph.x, glyph.y);
+    }
+
+    // Room for a picture on shared pages: on the last page's open shelf, on
+    // a new shelf under it, or on a new page.
+    bool place_on(std::vector<AtlasPage>& pages, int width, int height, std::uint32_t& on, int& x, int& y)
+    {
         for (int attempt = 0; attempt < 2; ++attempt) {
-            if (!atlas.empty()) {
-                AtlasPage& page = atlas.back();
-                if (page.next_x + glyph.width > atlas_side) {
+            if (!pages.empty()) {
+                AtlasPage& page = pages.back();
+                if (page.next_x + width > atlas_side) {
                     page.shelf_top += page.shelf_height;
                     page.shelf_height = 0;
                     page.next_x = 0;
                 }
-                if (page.shelf_top + glyph.height <= atlas_side && glyph.width <= atlas_side) {
-                    glyph.page = static_cast<std::uint32_t>(atlas.size() - 1);
-                    glyph.x = page.next_x;
-                    glyph.y = page.shelf_top;
-                    page.next_x += glyph.width;
-                    page.shelf_height = std::max(page.shelf_height, glyph.height);
+                if (page.shelf_top + height <= atlas_side && width <= atlas_side) {
+                    on = static_cast<std::uint32_t>(pages.size() - 1);
+                    x = page.next_x;
+                    y = page.shelf_top;
+                    page.next_x += width;
+                    page.shelf_height = std::max(page.shelf_height, height);
                     return true;
                 }
             }
@@ -914,7 +956,7 @@ struct Rasterizer::State {
                 release(page.texture);
                 return false;
             }
-            atlas.push_back(page);
+            pages.push_back(page);
         }
         return false;
     }
@@ -998,7 +1040,7 @@ struct Rasterizer::State {
 
     // The key a shape is kept under and the box of the plane its picture
     // covers; false for an item that is not kept.
-    bool kept_key(DisplayList const& list, DisplayList::Item const& item, std::string& key, Rect& box, std::shared_ptr<void const>& source)
+    bool shape_key(DisplayList const& list, DisplayList::Item const& item, std::string& key, Rect& box, Sources& sources)
     {
         box = item.bounds;
         key.push_back(static_cast<char>(item.kind));
@@ -1041,7 +1083,7 @@ struct Rasterizer::State {
             DisplayList::Tiles const& tiles = list.tiles[item.data];
             box = tiles.clip;
             void const* const from = tiles.picture ? static_cast<void const*>(tiles.picture.get()) : static_cast<void const*>(tiles.gradient.get());
-            source = tiles.picture ? std::shared_ptr<void const>(tiles.picture) : std::shared_ptr<void const>(tiles.gradient);
+            sources.push_back(tiles.picture ? std::shared_ptr<void const>(tiles.picture) : std::shared_ptr<void const>(tiles.gradient));
             put(key, from);
             for (float const value : { tiles.width, tiles.height, tiles.start_x - static_cast<float>(box.x), tiles.start_y - static_cast<float>(box.y),
                      tiles.step_x, tiles.step_y, tiles.end_x - static_cast<float>(box.x), tiles.end_y - static_cast<float>(box.y) })
@@ -1056,25 +1098,284 @@ struct Rasterizer::State {
             return false;
         }
         put_color(key, item.color);
+        return !box.is_empty();
+    }
+
+    // The bytes of everything an item's pixels come from, its place among
+    // them measured from (left, top): two items of the same key are the same
+    // picture, wherever each is drawn. A group's key holds its items'. False
+    // for one that reads what lies under it, or shows a video.
+    bool item_key(DisplayList const& list, std::size_t at, int left, int top, std::string& key, Sources& sources) const
+    {
+        DisplayList::Item const& item = list.items[at];
+        key.push_back(static_cast<char>(item.kind));
+        put_color(key, item.color);
+        put_rect(key, item.bounds, left, top);
+        switch (item.kind) {
+        case Kind::FillRect:
+        case Kind::End:
+        case Kind::CutToInk:
+            return true;
+        case Kind::FillRoundRect:
+            put(key, item.data);
+            return true;
+        case Kind::Punch:
+        case Kind::BackdropFilter:
+            return false;
+        case Kind::FillRounded:
+        case Kind::Ring:
+        case Kind::BorderRing:
+        case Kind::OuterShadow:
+        case Kind::InsetShadow:
+        case Kind::Tiles: {
+            Rect box;
+            if (!const_cast<State*>(this)->shape_key(list, item, key, box, sources))
+                return false;
+            put_rect(key, box, left, top);
+            return true;
+        }
+        case Kind::Text:
+        case Kind::TextShadow: {
+            DisplayList::Text const& text = list.texts[item.data];
+            DisplayList::GlyphRun const& run = list.runs[text.run];
+            if (!run.shaped)
+                return false;
+            // A shadow's pen is placed from its area's corner already.
+            bool const shadow = item.kind == Kind::TextShadow;
+            // (`left` is along the line: down the page on a vertical one.)
+            put_place(key, text.left, shadow ? 0 : run.vertical ? top : left);
+            put_place(key, text.line, shadow ? 0 : run.vertical ? left : top);
+            key.push_back(static_cast<char>((text.one_ink ? 1 : 0) | (run.shifted ? 2 : 0) | (run.vertical ? 4 : 0) | (run.clockwise ? 8 : 0)
+                | (run.style.bold_designed ? 16 : 0) | (run.style.bold_synthesized ? 32 : 0)));
+            key.push_back(static_cast<char>((run.style.slant_designed ? 1 : 0) | (run.style.slant_synthesized ? 2 : 0)));
+            key.push_back(static_cast<char>(run.style.text_decoration_skip_ink));
+            put(key, run.style.font_size);
+            put(key, run.style.text_stroke_width);
+            put_color(key, run.style.stroke_ink);
+            put(key, run.shaped->glyphs.size());
+            for (text::PlacedGlyph const& glyph : run.shaped->glyphs) {
+                put(key, glyph.face);
+                put(key, glyph.glyph);
+                for (float const value : { glyph.advance, glyph.word_space, glyph.x_offset, glyph.y_offset, glyph.scale })
+                    put(key, value);
+            }
+            put(key, run.shaped->width);
+            put(key, run.shaped->pen_end);
+            if (run.decorations != 0) {
+                DisplayList::Decorations const& worn = list.decorations[run.decorations - 1];
+                for (auto const* bands : { &worn.under, &worn.through }) {
+                    put(key, bands->size());
+                    for (paint::DecorationBand const& band : *bands) {
+                        put(key, band.line);
+                        for (float const value : { band.top, band.thickness, band.extent })
+                            put(key, value);
+                        key.push_back(static_cast<char>(band.style));
+                        put_color(key, band.color);
+                        key.push_back(band.from_line_baseline ? 1 : 0);
+                        // Dashes, dots and waves keep step with the plane,
+                        // not with the run (paint_band): where in their step
+                        // the run begins is part of what is drawn.
+                        float const strokes = band.style == css::DecorationStyle::Dashed ? 5.0f
+                            : band.style == css::DecorationStyle::Dotted                 ? 2.0f
+                            : band.style == css::DecorationStyle::Wavy                   ? 6.0f
+                                                                                         : 0.0f;
+                        if (strokes > 0 && band.thickness > 0)
+                            put_place(key, std::fmod(text.left, strokes * band.thickness), 0);
+                    }
+                }
+            }
+            if (shadow) {
+                DisplayList::TextShadow const& cast = list.text_shadows[text.shadow - 1];
+                put_rect(key, cast.area, left, top);
+                put(key, cast.blur);
+            }
+            return true;
+        }
+        case Kind::Picture: {
+            DisplayList::Picture const& picture = list.pictures[item.data];
+            if (picture.video || !picture.bitmap)
+                return false;
+            put(key, picture.bitmap.get());
+            put(key, glance_at(*picture.bitmap));
+            sources.push_back(picture.bitmap);
+            return true;
+        }
+        case Kind::Shapes: {
+            DisplayList::Shapes const& shape = list.shapes[item.data];
+            put_rect(key, shape.limit, left, top);
+            put_polygons(key, shape.polygons, left, top);
+            return true;
+        }
+        case Kind::BorderImage: {
+            DisplayList::BorderImage const& image = list.border_images[item.data];
+            put(key, image.picture.get());
+            put(key, image.gradient.get());
+            if (image.picture)
+                put(key, glance_at(*image.picture));
+            sources.push_back(image.picture);
+            sources.push_back(image.gradient);
+            put(key, image.width);
+            put(key, image.height);
+            put(key, image.pieces.size());
+            for (DisplayList::BorderImage::Piece const& piece : image.pieces) {
+                for (int const value : { piece.x, piece.y, piece.width, piece.height })
+                    put(key, value);
+                put_rect(key, piece.to, left, top);
+                put(key, piece.across.start - static_cast<float>(left));
+                put(key, piece.down.start - static_cast<float>(top));
+                for (auto const* run : { &piece.across, &piece.down }) {
+                    put(key, run->size);
+                    put(key, run->step);
+                    put(key, run->count);
+                }
+            }
+            return true;
+        }
+        default:
+            break;
+        }
+        if (!DisplayList::is_group(item.kind))
+            return false;
+        DisplayList::Group const& group = list.groups[item.data];
+        if (group.blend != css::BlendMode::Normal)
+            return false;
+        // A transformed group's plane lies on the page as it was laid out,
+        // wherever the transform then takes it: its size, and below, how
+        // its own pixels land.
+        if (item.kind == Kind::Transform) {
+            put_rect(key, group.area, group.area.x, group.area.y);
+            put_rect(key, group.shown, left, top);
+        } else {
+            put_rect(key, group.area, left, top);
+        }
+        put(key, group.end - at);
+        put(key, static_cast<std::int64_t>(group.content_end) - static_cast<std::int64_t>(at));
+        put(key, group.alpha);
+        key.push_back(static_cast<char>((group.transparent ? 1 : 0) | (group.clipped ? 2 : 0) | (group.even_odd ? 4 : 0) | (group.masked ? 8 : 0)
+            | (group.luminance ? 16 : 0) | (group.bottom ? 32 : 0) | (group.cut ? 64 : 0)));
+        key.push_back(static_cast<char>(group.fill));
+        key.push_back(static_cast<char>(group.op));
+        put(key, group.filter ? group.filter->size() : 0);
+        if (group.filter) {
+            for (css::FilterFunction const& function : *group.filter) {
+                key.push_back(static_cast<char>(function.kind));
+                put(key, function.amount);
+                put(key, function.x);
+                put(key, function.y);
+                put_color(key, function.color);
+                key.push_back(function.current_color ? 1 : 0);
+            }
+        }
+        put_color(key, group.current);
+        put_polygons(key, group.outline, left, top);
+        if (item.kind == Kind::Transform) {
+            css::PlaneTransform const placed = css::PlaneTransform::translation(-static_cast<double>(left), -static_cast<double>(top)) * group.to_target
+                * css::PlaneTransform::translation(static_cast<double>(group.area.x), static_cast<double>(group.area.y));
+            for (std::size_t i = 0; i < placed.h.size(); ++i) {
+                if (i == 2 || i == 5)
+                    put_place(key, placed.h[i], 0);
+                else
+                    put(key, static_cast<float>(placed.h[i]));
+            }
+        }
+        for (std::size_t inner = at + 1; inner < group.end; ++inner) {
+            // The clip each is drawn through, on the group's own plane.
+            DisplayList::Clip const& clip = list.clips[list.items[inner].clip];
+            key.push_back(clip.rect ? 1 : 0);
+            if (clip.rect)
+                put_rect(key, *clip.rect, 0, 0);
+            for (std::uint32_t round = clip.rounds; round != 0; round = list.round_clips[round - 1].under)
+                put_shape(key, list.round_clips[round - 1].shape, 0, 0);
+            key.push_back(2);
+            if (!item_key(list, inner, 0, 0, key, sources))
+                return false;
+            if (DisplayList::is_group(list.items[inner].kind))
+                inner = list.groups[list.items[inner].data].end;
+            if (key.size() > largest_key)
+                return false;
+        }
+        return true;
+    }
+
+    // The key an item is kept under and the box of the plane its picture
+    // covers; false for one that is not kept.
+    bool kept_key(DisplayList const& list, std::size_t at, std::string& key, Rect& box, Sources& sources)
+    {
+        DisplayList::Item const& item = list.items[at];
+        switch (item.kind) {
+        case Kind::FillRounded:
+        case Kind::FillRoundRect:
+        case Kind::Ring:
+        case Kind::BorderRing:
+        case Kind::OuterShadow:
+        case Kind::InsetShadow:
+        case Kind::Tiles:
+            if (!shape_key(list, item, key, box, sources))
+                return false;
+            break;
+        default:
+            box = item.bounds;
+            if (box.is_empty() || area_of(box) > largest_kept_shape || !item_key(list, at, box.x, box.y, key, sources))
+                return false;
+            break;
+        }
         return !box.is_empty() && area_of(box) <= largest_kept_shape;
     }
 
-    Texture* kept_shape(DisplayList const& list, std::size_t at, std::string const& key, Rect box, std::shared_ptr<void const> source)
+    KeptShape const* kept_shape(DisplayList const& list, std::size_t at, std::string const& key, Rect box, Sources sources)
     {
         if (auto const found = shapes.find(key); found != shapes.end()) {
             found->second.texture.used = play_number;
-            return &found->second.texture;
+            return &found->second;
         }
         Bitmap drawn(box.width, box.height, Color::rgba(0, 0, 0, 0));
         paint::play_item(list, at, drawn, box.x, box.y, false);
         KeptShape kept;
-        kept.source = std::move(source);
-        if (!make_texture(kept.texture, box.width, box.height, false) || !send_bitmap(kept.texture, drawn)) {
+        kept.sources = std::move(sources);
+        kept.texture.used = play_number;
+        std::uint32_t page = 0;
+        if (box.width <= atlas_side / 2 && box.height <= atlas_side / 8 && place_on(shape_pages, box.width, box.height, page, kept.x, kept.y)) {
+            // A texture of its own costs more than a small picture does.
+            kept.page = page;
+            std::size_t const pixels = static_cast<std::size_t>(box.width) * static_cast<std::size_t>(box.height);
+            std::vector<std::uint8_t> bytes(pixels * 4u);
+            premultiply(drawn.pixels().data(), bytes.data(), pixels);
+            if (!send(shape_pages[page].texture, Rect { kept.x, kept.y, box.width, box.height }, bytes.data()))
+                return nullptr;
+        } else if (!make_texture(kept.texture, box.width, box.height, false) || !send_bitmap(kept.texture, drawn)) {
             release(kept.texture);
             return nullptr;
         }
-        kept.texture.used = play_number;
-        return &shapes.emplace(key, std::move(kept)).first->second.texture;
+        return &shapes.emplace(key, std::move(kept)).first->second;
+    }
+
+    // The item laid down from the picture kept of it, which is drawn if this
+    // is the first time; `kept` says whether it is an item that is kept.
+    bool play_kept(DisplayList const& list, std::size_t at, Surface& surface, bool& is_kept)
+    {
+        std::string key;
+        Rect box;
+        Sources sources;
+        is_kept = kept_key(list, at, key, box, sources);
+        if (!is_kept)
+            return true;
+        ClipUse const& clip = clip_on(list, surface, list.items[at].clip);
+        if (clip.nothing)
+            return true;
+        KeptShape const* const shape = kept_shape(list, at, key, box, std::move(sources));
+        if (!shape)
+            return false;
+        float const color[4] = { 1, 1, 1, 1 };
+        if (!shape->page) {
+            lay(surface, picture_over, shape->texture, box.width, box.height, clip, box, color);
+            return true;
+        }
+        float const scale = 1.0f / static_cast<float>(atlas_side);
+        float const from[4] = { static_cast<float>(shape->x) * scale, static_cast<float>(shape->y) * scale,
+            static_cast<float>(shape->x + box.width) * scale, static_cast<float>(shape->y + box.height) * scale };
+        quad(surface, picture_over, &shape_pages[*shape->page].texture, clip, static_cast<float>(box.x - surface.left), static_cast<float>(box.y - surface.top),
+            static_cast<float>(box.right() - surface.left), static_cast<float>(box.bottom() - surface.top), from, color);
+        return true;
     }
 
     // --- Surfaces -------------------------------------------------------------------
@@ -1349,25 +1650,8 @@ struct Rasterizer::State {
             case Kind::BorderRing:
             case Kind::OuterShadow:
             case Kind::InsetShadow:
-            case Kind::Tiles: {
-                std::string key;
-                Rect box;
-                std::shared_ptr<void const> source;
-                if (forced || !kept_key(list, item, key, box, source))
-                    break;
-                way = Way::Kept;
-                ClipUse const& clip = clip_on(list, surface, item.clip);
-                if (clip.nothing)
-                    break;
-                Texture* const texture = kept_shape(list, at, key, box, std::move(source));
-                if (!texture) {
-                    ok = false;
-                    break;
-                }
-                float const color[4] = { 1, 1, 1, 1 };
-                lay(surface, picture_over, *texture, box.width, box.height, clip, box, color);
-                break;
-            }
+            case Kind::Tiles:
+                break; // kept, below
             case Kind::Opacity:
             case Kind::Isolated: {
                 DisplayList::Group const& group = list.groups[item.data];
@@ -1398,6 +1682,12 @@ struct Rasterizer::State {
             default:
                 break;
             }
+            if (ok && way == Way::Software && !forced) {
+                bool is_kept = false;
+                ok = play_kept(list, at, surfaces[depth], is_kept);
+                if (is_kept)
+                    way = Way::Kept;
+            }
             if (ok && way == Way::Software)
                 ok = play_in_software(list, at, surfaces[depth]);
             else if (ok && way == Way::ReadBack)
@@ -1423,7 +1713,7 @@ struct Rasterizer::State {
         for (std::uint64_t age = 600; texture_bytes > owner.m_budget && age > 0; age /= 4) {
             auto const old = [&](Texture const& texture) { return texture.used + age <= play_number; };
             std::erase_if(pictures, [&](auto& entry) { return old(entry.second.texture) ? (release(entry.second.texture), true) : false; });
-            std::erase_if(shapes, [&](auto& entry) { return old(entry.second.texture) ? (release(entry.second.texture), true) : false; });
+            std::erase_if(shapes, [&](auto& entry) { return !entry.second.page && old(entry.second.texture) ? (release(entry.second.texture), true) : false; });
             std::erase_if(clips, [&](auto& entry) { return old(entry.second) ? (release(entry.second), true) : false; });
         }
         // The atlas is let go whole when it has grown past its share: what
@@ -1434,6 +1724,13 @@ struct Rasterizer::State {
             atlas.clear();
             glyphs.clear();
             owner.m_counts.glyphs = 0;
+        }
+        // So are the small shapes' pages.
+        if (shape_pages.size() > 12 || (texture_bytes > owner.m_budget && !shape_pages.empty())) {
+            std::erase_if(shapes, [](auto const& entry) { return entry.second.page.has_value(); });
+            for (AtlasPage& page : shape_pages)
+                release(page.texture);
+            shape_pages.clear();
         }
         owner.m_counts.texture_bytes = texture_bytes;
     }

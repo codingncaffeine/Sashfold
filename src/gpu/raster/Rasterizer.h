@@ -33,9 +33,11 @@
 // on. Everything else is played by the software player into a small picture
 // of the item's bounds and drawn as a picture; an item that reads what is
 // painted under it (a backdrop filter, a blend mode) has that read back
-// from the GPU first. So every list is drawn right, and what is drawn
-// without the processor grows from here. counts() says which way each kind
-// of item went.
+// from the GPU first. What the software player draws of an item that reads
+// nothing under it is kept too, under the bytes of all its pixels come from
+// (a group's items among them), so a page painted again, or moved, draws
+// again only what changed in it. counts() says which way each kind of item
+// went.
 //
 // The caches — the glyph atlas, the pictures sent, the kept shapes, the
 // clips' coverage — live across calls and are held to a budget: what has
