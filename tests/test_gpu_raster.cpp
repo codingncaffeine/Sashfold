@@ -30,7 +30,7 @@
 
 using namespace sashfold;
 
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
 
 namespace {
 
@@ -396,7 +396,7 @@ void test_gpu()
 int main()
 {
     text::FontManager::instance().set_system_fonts(false);
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
     test_gpu();
 #else
     std::cout << "the display list on the GPU is drawn through Vulkan on Linux alone: not run\n";

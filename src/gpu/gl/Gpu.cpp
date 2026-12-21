@@ -1,11 +1,10 @@
 #include "gpu/gl/Gpu.h"
 
+#include "gpu/vulkan/Library.h"
+
 #include <algorithm>
 #include <cstring>
 
-#ifdef __linux__
-#include <dlfcn.h>
-#endif
 
 namespace sashfold::gpu::gl {
 
@@ -45,7 +44,7 @@ std::shared_ptr<Gpu> Gpu::open(std::string& error)
     return gpu;
 }
 
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
 
 Gpu::~Gpu()
 {
@@ -56,18 +55,18 @@ Gpu::~Gpu()
     if (m_instance)
         m_vk.destroy_instance(m_instance, nullptr);
     if (m_vk.library)
-        dlclose(m_vk.library);
+        vulkan::close_loader(m_vk.library);
 }
 
 bool Gpu::start(std::string& error)
 {
     DrawingFunctions& f = m_vk;
-    f.library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    f.library = vulkan::open_loader();
     if (!f.library) {
-        error = "Vulkan is not installed (libvulkan.so.1)";
+        error = std::string("Vulkan is not installed (") + vulkan::loader_name() + ")";
         return false;
     }
-    f.get_instance_proc_addr = reinterpret_cast<decltype(f.get_instance_proc_addr)>(dlsym(f.library, "vkGetInstanceProcAddr"));
+    f.get_instance_proc_addr = reinterpret_cast<decltype(f.get_instance_proc_addr)>(vulkan::loader_symbol(f.library, "vkGetInstanceProcAddr"));
     if (!f.get_instance_proc_addr) {
         error = "the Vulkan loader has no entry point";
         return false;

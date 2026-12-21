@@ -47,7 +47,8 @@ for match in re.finditer(r"^(struct|union) (Vk\w+) \{\n(.*?)^\};", header + draw
 # The structure types, by their names; the other constants, by this table.
 suffixes = {"memory_get_fd_info": "_KHR", "import_memory_fd_info": "_KHR", "drm_format_modifier_properties_list": "_EXT",
             "physical_device_image_drm_format_modifier_info": "_EXT", "image_drm_format_modifier_list_create_info": "_EXT",
-            "image_drm_format_modifier_properties": "_EXT", "physical_device_drm_properties": "_EXT"}
+            "image_drm_format_modifier_properties": "_EXT", "physical_device_drm_properties": "_EXT",
+            "swapchain_create_info": "_KHR", "present_info": "_KHR"}
 constants = 0
 for match in re.finditer(r"^constexpr VkStructureType (\w+) = ", header, re.M):
     name = match.group(1)
@@ -98,6 +99,9 @@ named = {
     "descriptor_combined_image_sampler": "VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER",
     "descriptor_pool_free_descriptor_set": "VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT",
     "external_memory_dma_buf": "VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT",
+    "not_ready": "VK_NOT_READY", "suboptimal": "VK_SUBOPTIMAL_KHR", "error_out_of_date": "VK_ERROR_OUT_OF_DATE_KHR",
+    "layout_present_src": "VK_IMAGE_LAYOUT_PRESENT_SRC_KHR", "color_space_srgb_nonlinear": "VK_COLOR_SPACE_SRGB_NONLINEAR_KHR",
+    "present_mode_fifo": "VK_PRESENT_MODE_FIFO_KHR", "composite_alpha_opaque": "VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR",
     "external_memory_feature_exportable": "VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT",
 }
 declared = set(re.findall(r"^constexpr (?:VkResult|VkFormat|VkFlags|std::u?int32_t) (\w+) = ", header, re.M))

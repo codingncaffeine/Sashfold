@@ -3,7 +3,7 @@
 #include "gpu/FramePlan.h"
 #include "gpu/Shaders.h"
 
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
 #include "gpu/vulkan/Compositor.h"
 #include <unistd.h>
 #endif
@@ -175,7 +175,7 @@ void test_software_planes()
     CHECK(frame.pixel(7, 4) == Color::rgb(200, 100, 50));
 }
 
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
 
 // How far the GPU's frame is from the software one: the greatest difference
 // of any channel of any pixel, alpha left out (a frame is opaque).
@@ -625,7 +625,7 @@ int main()
     test_software_compose();
     test_software_planes();
     test_shaders();
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
     test_gpu();
     test_shared_video_frames();
 #endif

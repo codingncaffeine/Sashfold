@@ -6,13 +6,36 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#ifdef __linux__
 #include <unistd.h>
+#endif
 
 namespace sashfold::gpu::vulkan {
 
 using namespace vk;
 
 namespace {
+
+// Memory handed over by file descriptor is Linux's: elsewhere there is none
+// to take.
+int duplicate_descriptor(int descriptor)
+{
+#ifdef __linux__
+    return ::dup(descriptor);
+#else
+    static_cast<void>(descriptor);
+    return -1;
+#endif
+}
+
+void close_descriptor(int descriptor)
+{
+#ifdef __linux__
+    ::close(descriptor);
+#else
+    static_cast<void>(descriptor);
+#endif
+}
 
 // Every target and what is drawn into it: blue, green, red, alpha in
 // memory, as the display server's XRGB8888 has them. Textures are the
@@ -403,14 +426,14 @@ bool Compositor::take_over(SharedPlanes::Plane const& plane, VkFormat format, Vk
         return fail("no picture over shared memory", r);
     // The allocation takes the descriptor for its own when it succeeds:
     // a copy of the one the planes keep.
-    int const descriptor = ::dup(plane.descriptor);
+    int const descriptor = duplicate_descriptor(plane.descriptor);
     if (descriptor < 0)
         return fail("a shared picture's descriptor could not be copied");
     VkMemoryDedicatedAllocateInfo const dedicated { st::memory_dedicated_allocate_info, nullptr, image, 0 };
     VkImportMemoryFdInfoKHR const imported { st::import_memory_fd_info, &dedicated, external_memory_opaque_fd, descriptor };
     VkMemoryAllocateInfo const allocation { st::memory_allocate_info, &imported, plane.allocation_size, plane.memory_type };
     if (VkResult const r = m_vk.allocate_memory(device, &allocation, nullptr, &memory); r != success) {
-        ::close(descriptor);
+        close_descriptor(descriptor);
         return fail("shared memory was not taken over", r);
     }
     if (VkResult const r = m_vk.bind_image_memory(device, image, memory, 0); r != success)
@@ -1146,6 +1169,11 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
     m_counts.last_render_ms = ms;
     m_counts.render_ms += ms;
     return done;
+}
+
+VkImage Compositor::image_of(Target const& target)
+{
+    return target.image;
 }
 
 bool Compositor::read_back(Target& target, Bitmap& into)

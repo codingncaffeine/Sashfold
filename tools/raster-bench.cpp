@@ -21,7 +21,7 @@
 #include "paint/DisplayList.h"
 #include "paint/Painter.h"
 
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
 #include "gpu/raster/Rasterizer.h"
 #endif
 
@@ -108,7 +108,7 @@ int main(int argc, char** argv)
         software.push_back(milliseconds([&] { paint::play(list, canvas); }));
     std::cout << "played by the software player in " << median(software) << " ms\n";
 
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
     std::string error;
     gpu::vulkan::DeviceWish wish;
     wish.software_too = any_device;

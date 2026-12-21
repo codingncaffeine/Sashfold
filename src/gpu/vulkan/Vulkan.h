@@ -50,6 +50,9 @@ constexpr VkResult success = 0;
 constexpr VkResult timeout = 2;
 constexpr VkResult incomplete = 5;
 constexpr VkResult error_device_lost = -4;
+constexpr VkResult not_ready = 1;
+constexpr VkResult suboptimal = 1000001003;
+constexpr VkResult error_out_of_date = -1000001004;
 
 namespace st {
 constexpr VkStructureType application_info = 0;
@@ -102,6 +105,9 @@ constexpr VkStructureType physical_device_image_drm_format_modifier_info = 10001
 constexpr VkStructureType image_drm_format_modifier_list_create_info = 1000158003;
 constexpr VkStructureType image_drm_format_modifier_properties = 1000158005;
 constexpr VkStructureType physical_device_drm_properties = 1000353000;
+constexpr VkStructureType semaphore_create_info = 9;
+constexpr VkStructureType swapchain_create_info = 1000001000;
+constexpr VkStructureType present_info = 1000001001;
 }
 
 constexpr std::uint32_t api_version_1_1 = (1u << 22) | (1u << 12);
@@ -152,6 +158,10 @@ constexpr std::int32_t layout_color_attachment = 2;
 constexpr std::int32_t layout_shader_read_only = 5;
 constexpr std::int32_t layout_transfer_src = 6;
 constexpr std::int32_t layout_transfer_dst = 7;
+constexpr std::int32_t layout_present_src = 1000001002;
+constexpr std::int32_t color_space_srgb_nonlinear = 0;
+constexpr std::int32_t present_mode_fifo = 2;
+constexpr std::int32_t composite_alpha_opaque = 0x1;
 
 constexpr VkFlags access_shader_read = 0x20;
 constexpr VkFlags access_color_attachment_write = 0x100;
@@ -921,6 +931,71 @@ struct VkGraphicsPipelineCreateInfo {
 };
 
 // The entry points the compositor calls, found through the loader.
+struct VkImageBlit {
+    VkImageSubresourceLayers srcSubresource;
+    VkOffset3D srcOffsets[2];
+    VkImageSubresourceLayers dstSubresource;
+    VkOffset3D dstOffsets[2];
+};
+
+// --- A window's surface and its swapchain (VK_KHR_surface, VK_KHR_swapchain) ----
+
+using VkSurfaceKHR = std::uint64_t;
+using VkSwapchainKHR = std::uint64_t;
+using VkSemaphore = std::uint64_t;
+
+struct VkSemaphoreCreateInfo {
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags flags;
+};
+struct VkSurfaceCapabilitiesKHR {
+    std::uint32_t minImageCount;
+    std::uint32_t maxImageCount;
+    VkExtent2D currentExtent;
+    VkExtent2D minImageExtent;
+    VkExtent2D maxImageExtent;
+    std::uint32_t maxImageArrayLayers;
+    VkFlags supportedTransforms;
+    std::int32_t currentTransform;
+    VkFlags supportedCompositeAlpha;
+    VkFlags supportedUsageFlags;
+};
+struct VkSurfaceFormatKHR {
+    VkFormat format;
+    std::int32_t colorSpace;
+};
+struct VkSwapchainCreateInfoKHR {
+    VkStructureType sType;
+    void const* pNext;
+    VkFlags flags;
+    VkSurfaceKHR surface;
+    std::uint32_t minImageCount;
+    VkFormat imageFormat;
+    std::int32_t imageColorSpace;
+    VkExtent2D imageExtent;
+    std::uint32_t imageArrayLayers;
+    VkFlags imageUsage;
+    std::int32_t imageSharingMode;
+    std::uint32_t queueFamilyIndexCount;
+    std::uint32_t const* pQueueFamilyIndices;
+    std::int32_t preTransform;
+    std::int32_t compositeAlpha;
+    std::int32_t presentMode;
+    VkBool32 clipped;
+    VkSwapchainKHR oldSwapchain;
+};
+struct VkPresentInfoKHR {
+    VkStructureType sType;
+    void const* pNext;
+    std::uint32_t waitSemaphoreCount;
+    VkSemaphore const* pWaitSemaphores;
+    std::uint32_t swapchainCount;
+    VkSwapchainKHR const* pSwapchains;
+    std::uint32_t const* pImageIndices;
+    VkResult* pResults;
+};
+
 struct Functions {
     void* library = nullptr;
     VkVoidFunction (*get_instance_proc_addr)(VkInstance, char const*) = nullptr;
@@ -996,6 +1071,19 @@ struct Functions {
     void (*cmd_copy_buffer_to_image)(VkCommandBuffer, VkBuffer, VkImage, std::int32_t, std::uint32_t, VkBufferImageCopy const*) = nullptr;
     void (*cmd_copy_image_to_buffer)(VkCommandBuffer, VkImage, std::int32_t, VkBuffer, std::uint32_t, VkBufferImageCopy const*) = nullptr;
     void (*cmd_pipeline_barrier)(VkCommandBuffer, VkFlags, VkFlags, VkFlags, std::uint32_t, void const*, std::uint32_t, void const*, std::uint32_t, VkImageMemoryBarrier const*) = nullptr;
+    void (*cmd_blit_image)(VkCommandBuffer, VkImage, std::int32_t, VkImage, std::int32_t, std::uint32_t, VkImageBlit const*, std::int32_t) = nullptr;
+    // With the extensions that present to a window.
+    void (*destroy_surface)(VkInstance, VkSurfaceKHR, void const*) = nullptr;
+    VkResult (*get_physical_device_surface_support)(VkPhysicalDevice, std::uint32_t, VkSurfaceKHR, VkBool32*) = nullptr;
+    VkResult (*get_physical_device_surface_capabilities)(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabilitiesKHR*) = nullptr;
+    VkResult (*get_physical_device_surface_formats)(VkPhysicalDevice, VkSurfaceKHR, std::uint32_t*, VkSurfaceFormatKHR*) = nullptr;
+    VkResult (*create_swapchain)(VkDevice, VkSwapchainCreateInfoKHR const*, void const*, VkSwapchainKHR*) = nullptr;
+    void (*destroy_swapchain)(VkDevice, VkSwapchainKHR, void const*) = nullptr;
+    VkResult (*get_swapchain_images)(VkDevice, VkSwapchainKHR, std::uint32_t*, VkImage*) = nullptr;
+    VkResult (*acquire_next_image)(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std::uint32_t*) = nullptr;
+    VkResult (*queue_present)(VkQueue, VkPresentInfoKHR const*) = nullptr;
+    VkResult (*create_semaphore)(VkDevice, VkSemaphoreCreateInfo const*, void const*, VkSemaphore*) = nullptr;
+    void (*destroy_semaphore)(VkDevice, VkSemaphore, void const*) = nullptr;
     // With the extensions that export a picture's memory as a dmabuf.
     VkResult (*get_memory_fd)(VkDevice, VkMemoryGetFdInfoKHR const*, int*) = nullptr;
     VkResult (*get_image_drm_format_modifier_properties)(VkDevice, VkImage, VkImageDrmFormatModifierPropertiesEXT*) = nullptr;

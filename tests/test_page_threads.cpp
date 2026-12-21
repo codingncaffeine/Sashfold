@@ -4,7 +4,7 @@
 #include "core/Base64.h"
 #include "gpu/FramePlan.h"
 #include "gpu/raster/DrawnPicture.h"
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
 #include "gpu/raster/VulkanPagePainter.h"
 #include "gpu/vulkan/Compositor.h"
 #endif
@@ -695,7 +695,7 @@ public:
     // Null where the machine has no Vulkan device (a CPU's will do).
     static std::unique_ptr<LayersGpu> open()
     {
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
         std::string error;
         gpu::vulkan::DeviceWish wish;
         wish.software_too = true;
@@ -719,7 +719,7 @@ public:
 
     bool show(gpu::FramePlan const& plan, Bitmap& into)
     {
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
         if (!m_target)
             m_target = m_compositor->make_target(plan.width, plan.height);
         return m_target && m_compositor->render(plan, *m_target) && m_compositor->read_back(*m_target, into);
@@ -729,7 +729,7 @@ public:
     }
     std::uint64_t drawn_there() const
     {
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
         return m_compositor->counts().drawn_there;
 #else
         return 0;
@@ -738,7 +738,7 @@ public:
 
 private:
     LayersGpu() = default;
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
     std::unique_ptr<gpu::vulkan::Compositor> m_compositor;
     gpu::vulkan::Compositor::Target* m_target = nullptr;
 #endif

@@ -14,7 +14,6 @@ namespace sashfold::gpu::vk {
 
 using VkQueryPool = std::uint64_t;
 
-constexpr VkResult not_ready = 1; // VK_NOT_READY
 constexpr VkResult error_out_of_host_memory = -1; // VK_ERROR_OUT_OF_HOST_MEMORY
 constexpr VkResult error_out_of_device_memory = -2; // VK_ERROR_OUT_OF_DEVICE_MEMORY
 
@@ -514,12 +513,6 @@ struct VkImageCopy {
     VkExtent3D extent;
 };
 
-struct VkImageBlit {
-    VkImageSubresourceLayers srcSubresource;
-    VkOffset3D srcOffsets[2];
-    VkImageSubresourceLayers dstSubresource;
-    VkOffset3D dstOffsets[2];
-};
 
 struct VkImageResolve {
     VkImageSubresourceLayers srcSubresource;
@@ -575,7 +568,6 @@ struct DrawingFunctions : Functions {
     void (*cmd_clear_depth_stencil_image)(VkCommandBuffer, VkImage, std::int32_t, VkClearDepthStencilValue const*, std::uint32_t, VkImageSubresourceRange const*) = nullptr;
     void (*cmd_copy_buffer)(VkCommandBuffer, VkBuffer, VkBuffer, std::uint32_t, VkBufferCopy const*) = nullptr;
     void (*cmd_copy_image)(VkCommandBuffer, VkImage, std::int32_t, VkImage, std::int32_t, std::uint32_t, VkImageCopy const*) = nullptr;
-    void (*cmd_blit_image)(VkCommandBuffer, VkImage, std::int32_t, VkImage, std::int32_t, std::uint32_t, VkImageBlit const*, std::int32_t) = nullptr;
     void (*cmd_resolve_image)(VkCommandBuffer, VkImage, std::int32_t, VkImage, std::int32_t, std::uint32_t, VkImageResolve const*) = nullptr;
     void (*cmd_set_line_width)(VkCommandBuffer, float) = nullptr;
     void (*cmd_set_depth_bias)(VkCommandBuffer, float, float, float) = nullptr;

@@ -1,9 +1,12 @@
 #include "gpu/vulkan/Device.h"
 
+#include "gpu/vulkan/Library.h"
+
 #include <algorithm>
 #include <cstring>
-#include <dlfcn.h>
+#ifdef __linux__
 #include <sys/sysmacros.h>
+#endif
 #include <vector>
 
 namespace sashfold::gpu::vulkan {
@@ -20,6 +23,7 @@ constexpr char const* export_extensions[] = {
     "VK_EXT_image_drm_format_modifier",
 };
 constexpr char const* foreign_extension = "VK_EXT_queue_family_foreign";
+constexpr char const* swapchain_extension = "VK_KHR_swapchain";
 constexpr char const* drm_extension = "VK_EXT_physical_device_drm";
 
 struct Candidate {
@@ -38,7 +42,7 @@ struct Candidate {
 std::unique_ptr<Device> Device::open(DeviceWish const& wish, std::string& error)
 {
     std::unique_ptr<Device> device(new Device);
-    if (!device->load(error) || !device->choose(wish, error) || !device->create(error))
+    if (!device->load(wish, error) || !device->choose(wish, error) || !device->create(error))
         return nullptr;
     return device;
 }
@@ -52,17 +56,17 @@ Device::~Device()
     if (m_instance)
         m_vk.destroy_instance(m_instance, nullptr);
     if (m_vk.library)
-        dlclose(m_vk.library);
+        close_loader(m_vk.library);
 }
 
-bool Device::load(std::string& error)
+bool Device::load(DeviceWish const& wish, std::string& error)
 {
-    m_vk.library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    m_vk.library = open_loader();
     if (!m_vk.library) {
-        error = "Vulkan is not installed (libvulkan.so.1)";
+        error = std::string("Vulkan is not installed (") + loader_name() + ")";
         return false;
     }
-    m_vk.get_instance_proc_addr = reinterpret_cast<decltype(m_vk.get_instance_proc_addr)>(dlsym(m_vk.library, "vkGetInstanceProcAddr"));
+    m_vk.get_instance_proc_addr = reinterpret_cast<decltype(m_vk.get_instance_proc_addr)>(loader_symbol(m_vk.library, "vkGetInstanceProcAddr"));
     if (!m_vk.get_instance_proc_addr || !instance_function("vkCreateInstance", m_vk.create_instance)) {
         error = "the Vulkan loader has no entry point";
         return false;
@@ -74,13 +78,18 @@ bool Device::load(std::string& error)
         return false;
     }
     VkApplicationInfo const application { st::application_info, nullptr, "Sashfold", 1, "Sashfold", 1, api_version_1_1 };
-    VkInstanceCreateInfo const info { st::instance_create_info, nullptr, 0, &application, 0, nullptr, 0, nullptr };
+    std::vector<char const*> extensions;
+    if (wish.window_system)
+        extensions = { "VK_KHR_surface", wish.window_system };
+    VkInstanceCreateInfo const info { st::instance_create_info, nullptr, 0, &application, 0, nullptr, static_cast<std::uint32_t>(extensions.size()),
+        extensions.data() };
     if (m_vk.create_instance(&info, nullptr, &m_instance) != success) {
         m_instance = nullptr;
         error = "no Vulkan driver would start";
         return false;
     }
-    bool const all = instance_function("vkDestroyInstance", m_vk.destroy_instance)
+    m_presents = wish.window_system != nullptr;
+    bool all = instance_function("vkDestroyInstance", m_vk.destroy_instance)
         && instance_function("vkEnumeratePhysicalDevices", m_vk.enumerate_physical_devices)
         && instance_function("vkGetPhysicalDeviceProperties", m_vk.get_physical_device_properties)
         && instance_function("vkGetPhysicalDeviceProperties2", m_vk.get_physical_device_properties2)
@@ -90,6 +99,11 @@ bool Device::load(std::string& error)
         && instance_function("vkGetPhysicalDeviceFormatProperties2", m_vk.get_physical_device_format_properties2)
         && instance_function("vkGetPhysicalDeviceImageFormatProperties2", m_vk.get_physical_device_image_format_properties2)
         && instance_function("vkCreateDevice", m_vk.create_device) && instance_function("vkGetDeviceProcAddr", m_vk.get_device_proc_addr);
+    if (all && m_presents)
+        all = instance_function("vkDestroySurfaceKHR", m_vk.destroy_surface)
+            && instance_function("vkGetPhysicalDeviceSurfaceSupportKHR", m_vk.get_physical_device_surface_support)
+            && instance_function("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", m_vk.get_physical_device_surface_capabilities)
+            && instance_function("vkGetPhysicalDeviceSurfaceFormatsKHR", m_vk.get_physical_device_surface_formats);
     if (!all)
         error = "the Vulkan loader is missing an entry point";
     return all;
@@ -152,6 +166,10 @@ bool Device::choose(DeviceWish const& wish, std::string& error)
             refuse("cannot hand its pictures to the display server");
             continue;
         }
+        if (m_presents && !has(swapchain_extension)) {
+            refuse("cannot present to a window");
+            continue;
+        }
         switch (properties.deviceType) {
         case device_type_discrete_gpu:
             candidate.rank = 4;
@@ -165,6 +183,7 @@ bool Device::choose(DeviceWish const& wish, std::string& error)
         default:
             candidate.rank = candidate.software ? 0 : 1;
         }
+#ifdef __linux__
         if (wish.display_device && has(drm_extension)) {
             VkPhysicalDeviceDrmPropertiesEXT drm { st::physical_device_drm_properties, nullptr, 0, 0, 0, 0, 0, 0 };
             VkPhysicalDeviceProperties2 with_drm { st::physical_device_properties_2, &drm, {} };
@@ -175,6 +194,7 @@ bool Device::choose(DeviceWish const& wish, std::string& error)
                 || (drm.hasRender && drm.renderMajor == major_of && drm.renderMinor == minor_of))
                 candidate.rank += 10;
         }
+#endif
         if (!best || candidate.rank > best->rank)
             best = std::move(candidate);
     }
@@ -211,6 +231,12 @@ VkResult Device::submit(VkSubmitInfo const& work, VkFence fence) const
     return m_vk.queue_submit(m_queue, 1, &work, fence);
 }
 
+VkResult Device::present(VkPresentInfoKHR const& shown) const
+{
+    std::lock_guard<std::mutex> const lock(m_queue_mutex);
+    return m_vk.queue_present(m_queue, &shown);
+}
+
 void Device::wait_idle() const
 {
     std::lock_guard<std::mutex> const lock(m_queue_mutex);
@@ -227,6 +253,8 @@ bool Device::create(std::string& error)
         if (m_hands_over)
             extensions.push_back(foreign_extension);
     }
+    if (m_presents)
+        extensions.push_back(swapchain_extension);
     VkDeviceCreateInfo const info { st::device_create_info, nullptr, 0, 1, &queue, 0, nullptr,
         static_cast<std::uint32_t>(extensions.size()), extensions.data(), nullptr };
     if (m_vk.create_device(m_physical, &info, nullptr, &m_device) != success) {
@@ -275,7 +303,13 @@ bool Device::create(std::string& error)
         && device_function("vkCmdSetScissor", f.cmd_set_scissor) && device_function("vkCmdDraw", f.cmd_draw)
         && device_function("vkCmdCopyBufferToImage", f.cmd_copy_buffer_to_image)
         && device_function("vkCmdCopyImageToBuffer", f.cmd_copy_image_to_buffer)
-        && device_function("vkCmdPipelineBarrier", f.cmd_pipeline_barrier);
+        && device_function("vkCmdPipelineBarrier", f.cmd_pipeline_barrier)
+        && device_function("vkCmdBlitImage", f.cmd_blit_image);
+    if (all && m_presents)
+        all = device_function("vkCreateSwapchainKHR", f.create_swapchain) && device_function("vkDestroySwapchainKHR", f.destroy_swapchain)
+            && device_function("vkGetSwapchainImagesKHR", f.get_swapchain_images)
+            && device_function("vkAcquireNextImageKHR", f.acquire_next_image) && device_function("vkQueuePresentKHR", f.queue_present)
+            && device_function("vkCreateSemaphore", f.create_semaphore) && device_function("vkDestroySemaphore", f.destroy_semaphore);
     if (all && m_exports)
         all = device_function("vkGetMemoryFdKHR", f.get_memory_fd)
             && device_function("vkGetImageDrmFormatModifierPropertiesEXT", f.get_image_drm_format_modifier_properties);

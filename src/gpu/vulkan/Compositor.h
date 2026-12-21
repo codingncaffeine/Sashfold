@@ -65,6 +65,9 @@ public:
     // the GPU would not (error() says why; lost() when the device is gone
     // for good).
     bool render(FramePlan const& plan, Target& target);
+    // The picture a target of the device's own is, once drawn: left to be
+    // copied from (layout_transfer_src).
+    static vk::VkImage image_of(Target const& target);
     // What the target holds, as a picture.
     bool read_back(Target& target, Bitmap& into);
 

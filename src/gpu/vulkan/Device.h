@@ -28,6 +28,9 @@ struct DeviceWish {
     // Its pictures are handed to the display server as dmabufs: a device
     // that cannot export them is no use.
     bool exports = false;
+    // It presents to a window of the system's: the instance extension that
+    // makes its surfaces ("VK_KHR_win32_surface").
+    char const* window_system = nullptr;
 };
 
 class Device {
@@ -41,10 +44,12 @@ public:
 
     vk::Functions const& vk() const { return m_vk; }
     vk::VkDevice device() const { return m_device; }
+    vk::VkInstance instance() const { return m_instance; }
     vk::VkPhysicalDevice physical() const { return m_physical; }
     // The queue is one, for whoever draws on the device from whichever
     // thread: each hands it work through here, one at a time.
     vk::VkResult submit(vk::VkSubmitInfo const& work, vk::VkFence fence) const;
+    vk::VkResult present(vk::VkPresentInfoKHR const& shown) const;
     // Until everything handed over so far is done.
     void wait_idle() const;
     std::uint32_t queue_family() const { return m_queue_family; }
@@ -77,7 +82,7 @@ private:
         into = reinterpret_cast<F>(m_vk.get_device_proc_addr(m_device, name));
         return into != nullptr;
     }
-    bool load(std::string& error);
+    bool load(DeviceWish const& wish, std::string& error);
     bool choose(DeviceWish const& wish, std::string& error);
     bool create(std::string& error);
 
@@ -92,6 +97,7 @@ private:
     std::string m_name;
     bool m_software = false;
     bool m_exports = false;
+    bool m_presents = false;
     bool m_hands_over = false;
     std::uint32_t m_largest_picture = 0;
     std::optional<DeviceIdentity> m_identity;

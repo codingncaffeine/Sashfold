@@ -27,7 +27,7 @@
 #include "paint/DisplayList.h"
 #include "paint/Painter.h"
 
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
 #include "gpu/raster/Rasterizer.h"
 #endif
 
@@ -57,7 +57,7 @@ public:
     // the software player, and the same over what was read back.
     ~GpuCompare()
     {
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
         if (!m_rasterizer)
             return;
         std::ofstream out(m_path + ".ways", std::ios::app);
@@ -107,7 +107,7 @@ public:
         Bitmap const& painted)
     {
         std::ofstream out(m_path, std::ios::app);
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
         if (!m_rasterizer) {
             out << name << "\t" << painted.width() << "x" << painted.height() << "\tno-device\n";
             return;
@@ -171,7 +171,7 @@ private:
     explicit GpuCompare(std::string path)
         : m_path(std::move(path))
     {
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
         std::string error;
         gpu::vulkan::DeviceWish wish;
         wish.software_too = true;
@@ -182,7 +182,7 @@ private:
     }
 
     std::string m_path;
-#ifdef __linux__
+#ifdef SASHFOLD_VULKAN
     std::unique_ptr<gpu::vulkan::Device> m_device;
     std::unique_ptr<gpu::raster::Rasterizer> m_rasterizer;
 #endif

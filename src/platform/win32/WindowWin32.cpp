@@ -1,6 +1,10 @@
 #include "platform/Window.h"
 #include "platform/win32/ClipboardWin32.h"
 
+#include "gpu/raster/VulkanPagePainter.h"
+#include "gpu/vulkan/Compositor.h"
+#include "gpu/vulkan/Swapchain.h"
+
 // The Win32 window: RegisterClass/CreateWindow, a PeekMessage
 // pump translated into WindowEvents, MsgWaitForMultipleObjectsEx to sleep,
 // and the frame blitted with SetDIBitsToDevice (the pixels are ours; GDI only
@@ -25,6 +29,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <optional>
@@ -443,6 +448,7 @@ public:
         }
         if (m_dragged)
             m_dragged->Release();
+        let_gpu_go(); // its surface is the window's
         if (m_hwnd) {
             SetWindowLongPtrW(m_hwnd, GWLP_USERDATA, 0);
             DestroyWindow(m_hwnd);
@@ -493,6 +499,48 @@ public:
         }
         InvalidateRect(m_hwnd, nullptr, FALSE);
         UpdateWindow(m_hwnd);
+    }
+
+    bool presents_layers() const override { return m_gpu != nullptr; }
+
+    bool present_layers(gpu::FramePlan const& plan) override
+    {
+        if (!m_gpu)
+            return false;
+        if (plan.width <= 0 || plan.height <= 0)
+            return true;
+        if (!m_target || m_target_width != plan.width || m_target_height != plan.height) {
+            if (m_target)
+                m_gpu->destroy_target(m_target);
+            m_target = m_gpu->make_target(plan.width, plan.height);
+            m_target_width = plan.width;
+            m_target_height = plan.height;
+        }
+        if (!m_target || !m_gpu->render(plan, *m_target)) {
+            stop_layers(m_gpu->error());
+            return false;
+        }
+        m_drawn = true;
+        return show_target();
+    }
+
+    bool read_presented(Bitmap& into) override { return m_gpu && m_target && m_drawn && m_gpu->read_back(*m_target, into); }
+
+    std::optional<LayersAccount> layers_account() const override
+    {
+        if (!m_gpu)
+            return std::nullopt;
+        gpu::vulkan::Compositor::Counts const& counts = m_gpu->counts();
+        LayersAccount account;
+        account.device = m_gpu->device().name();
+        account.frames = counts.frames;
+        account.uploads = counts.uploads;
+        account.uploaded_bytes = counts.uploaded_bytes;
+        account.texture_bytes = counts.texture_bytes;
+        account.shared_frames = counts.shared_frames;
+        account.drawn_there = counts.drawn_there;
+        account.render_ms = counts.render_ms;
+        return account;
     }
 
     void set_title(std::string const& title) override
@@ -687,8 +735,89 @@ private:
         push(event);
     }
 
+    // The window drawn by the GPU, through Vulkan. Asked for by
+    // SASHFOLD_GPU=1 alone (or =software, where a CPU's Vulkan will do)
+    // until it has been seen on Windows' own drivers; anything that is
+    // missing leaves the frames to GDI.
+    void open_gpu(HINSTANCE instance)
+    {
+        char const* const asked = std::getenv("SASHFOLD_GPU");
+        std::string const mode = asked ? asked : "";
+        if (mode != "1" && mode != "software")
+            return;
+        gpu::vulkan::DeviceWish wish;
+        wish.window_system = "VK_KHR_win32_surface";
+        wish.software_too = mode == "software";
+        std::string error;
+        std::unique_ptr<gpu::vulkan::Device> device = gpu::vulkan::Device::open(wish, error);
+        std::unique_ptr<gpu::vulkan::Compositor> compositor = device ? gpu::vulkan::Compositor::create(std::move(device), error) : nullptr;
+        if (compositor) {
+            std::shared_ptr<gpu::vulkan::Device const> const on = compositor->shared_device();
+            // VkWin32SurfaceCreateInfoKHR, which names this system's types.
+            struct SurfaceInfo {
+                std::int32_t type;
+                void const* next;
+                std::uint32_t flags;
+                HINSTANCE instance;
+                HWND window;
+            } const info { 1000009000, nullptr, 0, instance, m_hwnd };
+            using CreateSurface = std::int32_t (*)(gpu::vk::VkInstance, SurfaceInfo const*, void const*, gpu::vk::VkSurfaceKHR*);
+            auto const create_surface = reinterpret_cast<CreateSurface>(on->vk().get_instance_proc_addr(on->instance(), "vkCreateWin32SurfaceKHR"));
+            gpu::vk::VkSurfaceKHR surface = 0;
+            if (create_surface && create_surface(on->instance(), &info, nullptr, &surface) == gpu::vk::success)
+                m_swapchain = gpu::vulkan::Swapchain::create(on, surface, error);
+            else
+                error = "no surface for the window";
+        }
+        if (!m_swapchain) {
+            std::fprintf(stderr, "sashfold: the GPU does not draw the window: %s\n", error.c_str());
+            return;
+        }
+        m_gpu = std::move(compositor);
+        std::fprintf(stderr, "sashfold: the window is drawn by %s\n", m_gpu->device().name().c_str());
+        char const* const painted = std::getenv("SASHFOLD_GPU_PAINT");
+        if (!(painted && painted[0] == '0')) {
+            m_page_painter = gpu::raster::make_vulkan_page_painter(m_gpu->shared_device());
+            gpu::raster::set_page_painter(m_page_painter);
+        }
+    }
+
+    bool show_target()
+    {
+        if (m_swapchain->show(gpu::vulkan::Compositor::image_of(*m_target), m_target_width, m_target_height) == gpu::vulkan::Swapchain::Shown::Failed) {
+            stop_layers(m_swapchain->error());
+            return false;
+        }
+        return true;
+    }
+
+    void stop_layers(std::string const& why)
+    {
+        std::fprintf(stderr, "sashfold: the GPU stopped drawing the window (%s); it is drawn in software from here on\n", why.c_str());
+        let_gpu_go();
+    }
+
+    void let_gpu_go()
+    {
+        if (m_page_painter && gpu::raster::page_painter() == m_page_painter)
+            gpu::raster::set_page_painter(nullptr);
+        m_page_painter.reset();
+        m_swapchain.reset();
+        if (m_gpu && m_target)
+            m_gpu->destroy_target(m_target);
+        m_target = nullptr;
+        m_drawn = false;
+        m_gpu.reset();
+    }
+
     void paint()
     {
+        // The window drawn by the GPU: what was shown is shown again.
+        if (m_gpu && m_drawn) {
+            ValidateRect(m_hwnd, nullptr);
+            show_target();
+            return;
+        }
         PAINTSTRUCT ps;
         HDC const dc = BeginPaint(m_hwnd, &ps);
         if (dc && !m_bgra.empty() && m_frame_width > 0 && m_frame_height > 0) {
@@ -932,6 +1061,15 @@ private:
     std::deque<WindowEvent> m_events;
     std::vector<std::uint8_t> m_bgra;
     int m_frame_width = 0;
+    // The GPU that draws the window (open_gpu), the target its frames are put
+    // together in, and the window's own pictures they are copied to.
+    std::unique_ptr<gpu::vulkan::Compositor> m_gpu;
+    std::unique_ptr<gpu::vulkan::Swapchain> m_swapchain;
+    std::shared_ptr<gpu::raster::PagePainter> m_page_painter;
+    gpu::vulkan::Compositor::Target* m_target = nullptr;
+    int m_target_width = 0;
+    int m_target_height = 0;
+    bool m_drawn = false; // the target holds a frame
     int m_frame_height = 0;
     Cursor m_cursor = Cursor::Arrow;
     int m_wheel_remainder = 0;
@@ -1059,6 +1197,7 @@ std::unique_ptr<Window> WindowWin32::open(std::string const& title, WindowPlacem
     UpdateWindow(hwnd);
     // The WM_SIZE of creation went to DefWindowProc (our procedure attaches
     // after CreateWindow); the shell paints its first frame unprompted.
+    window->open_gpu(instance);
     return window;
 }
 
