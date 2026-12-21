@@ -230,3 +230,8 @@ compression
 web-locks
 scheduler
 domxpath
+# Added 2026-12-21 with the CSS modules they score.
+css/css-anchor-position
+css/css-overscroll-behavior
+css/css-properties-values-api
+scroll-animations

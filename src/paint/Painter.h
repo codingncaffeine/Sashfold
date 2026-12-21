@@ -248,4 +248,7 @@ std::optional<PointHit> hit_test(layout::Fragment const& root, float px, float p
 // its padding box, on the axes it clips. The rule the painter clips by.
 bool within_clip(layout::Fragment const& box, float px, float py);
 
+// A gradient drawn over a picture as an image of `width` by `height` from its corner.
+void draw_gradient(Bitmap& target, css::Gradient const& gradient, float width, float height);
+
 }

@@ -1,4 +1,9 @@
 #include "layout/Layout.h"
+#include "css/AnchorStyle.h"
+#include "css/ShapeOutside.h"
+#include "layout/FloatOutline.h"
+#include "paint/Effects.h"
+#include "paint/Painter.h"
 #include "layout/Box.h"
 #include "core/Reaper.h"
 #include "layout/Columns.h"
@@ -1086,6 +1091,19 @@ struct FloatBox {
     float top = 0;
     float bottom = 0;
     bool is_left = true;
+    // shape-outside: what lines keep clear of instead, within the box.
+    std::shared_ptr<FloatOutline const> outline = nullptr;
+    // Where the box's edge stands for a line over [y0, y1); nullopt where
+    // its shape leaves the line alone.
+    std::optional<float> edge(float y0, float y1) const
+    {
+        if (!outline)
+            return is_left ? right : left;
+        std::optional<std::pair<float, float>> const reach = outline->reach(y0, y1);
+        if (!reach || (is_left ? reach->second <= left : reach->first >= right))
+            return std::nullopt;
+        return is_left ? std::min(reach->second, right) : std::max(reach->first, left);
+    }
 };
 
 // The floats of one block formatting context, in placement order: line
@@ -1098,7 +1116,8 @@ struct FloatContext {
         float right;
     };
 
-    // The room at `y` between the floats there, within [left, right].
+    // The room at `y` between the floats there, within [left, right]: what
+    // another float has, their margin boxes in its way.
     Band band_at(float y, float left, float right) const
     {
         Band band { left, right };
@@ -1111,6 +1130,36 @@ struct FloatContext {
                 band.right = std::min(band.right, box.left);
         }
         return band;
+    }
+
+    // The same for a line, which a float's shape makes way for.
+    Band line_band_at(float y, float left, float right) const { return line_band_over(y, y, left, right); }
+    Band line_band_over(float y0, float y1, float left, float right) const
+    {
+        Band band { left, right };
+        for (FloatBox const& box : floats) {
+            if (y0 == y1 ? (box.top > y0 || box.bottom <= y0) : (box.top >= y1 || box.bottom <= y0))
+                continue;
+            std::optional<float> const edge = box.edge(y0, y1);
+            if (!edge)
+                continue;
+            if (box.is_left)
+                band.left = std::max(band.left, *edge);
+            else
+                band.right = std::min(band.right, *edge);
+        }
+        return band;
+    }
+    // Where a line that has no room at `y` tries next: beside a shape the
+    // room changes all the way down, so a little lower.
+    std::optional<float> next_line_place(float y) const
+    {
+        for (FloatBox const& box : floats) {
+            if (box.outline && box.top <= y && box.bottom > y)
+                return std::min(box.bottom, std::floor(y) + 1);
+        }
+        std::optional<float> next = next_bottom(y);
+        return next;
     }
 
     // The room between the floats anywhere within [y0, y1): what a line
@@ -1152,6 +1201,11 @@ struct FloatContext {
                 y = std::max(y, box.bottom);
         }
         return y;
+    }
+
+    bool shaped() const
+    {
+        return std::any_of(floats.begin(), floats.end(), [](FloatBox const& box) { return box.outline != nullptr; });
     }
 
     std::optional<float> lowest_bottom() const
@@ -1394,6 +1448,10 @@ struct Layouter {
         std::optional<float> area_right;
         std::optional<float> area_top;
         std::optional<float> area_bottom;
+        // What `normal` aligns to in a position-area (css-anchor-position-1
+        // §3.1.1): toward the anchor, or over it.
+        std::optional<std::uint8_t> area_place_x;
+        std::optional<std::uint8_t> area_place_y;
         // A child of a grid container stands, while its insets are auto,
         // as the sole item of an area whose edges are the container's
         // content edges, and is aligned in it by its own self-alignment
@@ -2013,6 +2071,474 @@ struct Layouter {
         return key;
     }
 
+    // --- Anchor positioning (css-anchor-position-1) ------------------------------------
+
+    // A box that is an anchor, where it was laid out.
+    struct AnchorBox {
+        std::string name;
+        float x = 0;
+        float y = 0;
+        float width = 0;
+        float height = 0;
+        dom::Element const* element = nullptr;
+        ComputedStyle const* style = nullptr;
+    };
+    using AnchorBoxes = std::vector<AnchorBox>;
+
+    // The anchors among what `root` holds, in tree order (the last of a
+    // name is the one it names, §2.1): what a box placed in it can anchor
+    // to, the box's containing block being `root`.
+    static AnchorBoxes anchor_boxes(Box const& root)
+    {
+        AnchorBoxes found;
+        std::function<void(Box const&)> const walk = [&](Box const& box) {
+            for (Box const& child : box.children) {
+                if (child.element && child.style && child.style->anchor) {
+                    for (std::string const& name : child.style->anchor->names)
+                        found.push_back({ name, child.x, child.y, child.width, child.height, child.element, child.style });
+                }
+                walk(child);
+            }
+        };
+        walk(root);
+        return found;
+    }
+
+    // Whether a style's insets, sizes or margins ask an anchor anything.
+    static bool reads_anchor(ComputedStyle const& s)
+    {
+        for (LengthPercent const* length : { &s.top, &s.right, &s.bottom, &s.left, &s.width, &s.height, &s.min_width, &s.max_width,
+                 &s.min_height, &s.max_height, &s.margin_top, &s.margin_right, &s.margin_bottom, &s.margin_left }) {
+            if (length->kind == LengthPercent::Kind::Math && css::expression_reads_anchor(length->expression))
+                return true;
+        }
+        return false;
+    }
+
+    // What a positioned box asks its anchors while it is placed: the
+    // answers to anchor() and anchor-size() in the frame the page is laid
+    // out in, the position area made of its default anchor.
+    class AnchorPlacing final : public css::AnchorAnswers {
+    public:
+        AnchorPlacing(Layouter const& layouter, OutOfFlow const& box, AnchorBoxes const* anchors, float cb_x, float cb_y, float cb_width,
+            float cb_height, bool cb_rtl)
+            : m_layouter(layouter)
+            , m_box(box)
+            , m_anchors(anchors)
+            , m_cb_x(cb_x)
+            , m_cb_y(cb_y)
+            , m_cb_width(cb_width)
+            , m_cb_height(cb_height)
+            , m_cb_rtl(cb_rtl)
+        {
+        }
+        // The inset being read: 0 top, 1 right, 2 bottom, 3 left; else a
+        // size or a margin, which says nothing of a side.
+        mutable int side = -1;
+        // 0 for none, 1 across, 2 down: the axis of the property read.
+        mutable int axis = 0;
+
+        AnchorBox const* anchor(std::string const& name) const
+        {
+            if (!m_anchors)
+                return nullptr;
+            std::string const& wanted = name.empty() ? css::anchor_style_of(*m_box.style).position_anchor : name;
+            if (wanted.empty() || wanted == "none")
+                return nullptr;
+            for (auto it = m_anchors->rbegin(); it != m_anchors->rend(); ++it) {
+                if (it->name != wanted || it->element == m_box.element || !acceptable(*it))
+                    continue;
+                return &*it;
+            }
+            return nullptr;
+        }
+
+        // An inset in px from its containing block's edge, or nullopt for
+        // auto: written so, or an anchor() that cannot answer.
+        std::optional<float> inset(LengthPercent const& length, float base, int which) const
+        {
+            if (length.is_auto())
+                return std::nullopt;
+            side = which;
+            axis = which % 2 == 0 ? 2 : 1;
+            static_cast<void>(css::anchor_failed());
+            float const value = resolve(length, base);
+            bool const failed = css::anchor_failed();
+            side = -1;
+            if (failed)
+                return std::nullopt;
+            return value;
+        }
+
+        std::optional<float> answer(css::AnchorQuery const& query, bool size) const override
+        {
+            AnchorBox const* const target = anchor(query.name);
+            if (!target)
+                return std::nullopt;
+            bool const vertical_frame = css::is_vertical(m_layouter.frame_mode);
+            if (size) {
+                using Size = css::AnchorQuery::Size;
+                Size wanted = query.size;
+                if (wanted == Size::None) {
+                    if (axis == 0)
+                        return std::nullopt;
+                    return axis == 1 ? target->width : target->height;
+                }
+                // Width and height are the page's; the frame may be turned.
+                if (wanted == Size::Width)
+                    return vertical_frame ? target->height : target->width;
+                if (wanted == Size::Height)
+                    return vertical_frame ? target->width : target->height;
+                bool const across = wanted == Size::Inline || wanted == Size::SelfInline;
+                return across ? target->width : target->height;
+            }
+            if (side < 0)
+                return std::nullopt;
+            bool const across = side == 1 || side == 3;
+            bool const far = side == 1 || side == 2;
+            float const low = across ? target->x : target->y;
+            float const extent = across ? target->width : target->height;
+            using Side = css::AnchorQuery::Side;
+            Side named = query.side;
+            // A physical side, turned into the frame's.
+            if (vertical_frame && (named == Side::Top || named == Side::Right || named == Side::Bottom || named == Side::Left)) {
+                bool const up = css::inline_runs_up(m_layouter.frame_mode);
+                bool const leftward = css::blocks_run_left(m_layouter.frame_mode);
+                switch (named) {
+                case Side::Top: named = up ? Side::Right : Side::Left; break;
+                case Side::Bottom: named = up ? Side::Left : Side::Right; break;
+                case Side::Right: named = leftward ? Side::Top : Side::Bottom; break;
+                default: named = leftward ? Side::Bottom : Side::Top; break;
+                }
+            }
+            std::optional<float> edge;
+            bool const start_high = across && m_cb_rtl;
+            bool const self_high = across && m_box.style->direction == css::Direction::Rtl;
+            switch (named) {
+            case Side::Top:
+                if (across)
+                    return std::nullopt;
+                edge = low;
+                break;
+            case Side::Bottom:
+                if (across)
+                    return std::nullopt;
+                edge = low + extent;
+                break;
+            case Side::Left:
+                if (!across)
+                    return std::nullopt;
+                edge = low;
+                break;
+            case Side::Right:
+                if (!across)
+                    return std::nullopt;
+                edge = low + extent;
+                break;
+            case Side::Start: edge = start_high ? low + extent : low; break;
+            case Side::End: edge = start_high ? low : low + extent; break;
+            case Side::SelfStart: edge = self_high ? low + extent : low; break;
+            case Side::SelfEnd: edge = self_high ? low : low + extent; break;
+            case Side::Center: edge = low + extent / 2; break;
+            case Side::Inside: edge = far ? low + extent : low; break;
+            case Side::Outside: edge = far ? low : low + extent; break;
+            case Side::Percent: {
+                float const fraction = query.percent / 100.0f;
+                edge = start_high ? low + extent * (1 - fraction) : low + extent * fraction;
+                break;
+            }
+            }
+            float const cb_low = across ? m_cb_x : m_cb_y;
+            float const cb_high = cb_low + (across ? m_cb_width : m_cb_height);
+            return far ? cb_high - *edge : *edge - cb_low;
+        }
+
+        // The centre of the default anchor on one axis, for anchor-center.
+        std::optional<float> default_center(bool across) const
+        {
+            AnchorBox const* const target = anchor({});
+            if (!target)
+                return std::nullopt;
+            return across ? target->x + target->width / 2 : target->y + target->height / 2;
+        }
+
+        // position-area (§3.1): the area of the grid the default anchor
+        // makes of the containing block becomes the box's, and `normal`
+        // aligns it toward the anchor.
+        void area(OutOfFlow& box, ComputedStyle const& s) const
+        {
+            css::PositionArea const& area = css::anchor_style_of(s).area;
+            if (area.none())
+                return;
+            AnchorBox const* const target = anchor({});
+            if (!target)
+                return;
+            bool const vertical_frame = css::is_vertical(m_layouter.frame_mode);
+            // The tracks each axis takes: 0 the start side, 1 the anchor, 2 the end.
+            int across[2] = { 0, 2 };
+            int down[2] = { 0, 2 };
+            bool across_set = false;
+            bool down_set = false;
+            auto const put = [](int (&tracks)[2], std::string_view range) {
+                if (range == "start") { tracks[0] = tracks[1] = 0; }
+                else if (range == "end") { tracks[0] = tracks[1] = 2; }
+                else if (range == "center") { tracks[0] = tracks[1] = 1; }
+                else if (range == "span-start") { tracks[0] = 0; tracks[1] = 1; }
+                else if (range == "span-end") { tracks[0] = 1; tracks[1] = 2; }
+                else { tracks[0] = 0; tracks[1] = 2; }
+            };
+            bool const self_rtl = s.direction == css::Direction::Rtl;
+            // One keyword: which axis it names (0 either, 1 across the
+            // frame, 2 down it) and the range, start meaning the low end.
+            auto const read = [&](std::string const& word, int generic_axis) -> std::pair<int, std::string> {
+                std::string_view w = word;
+                bool const span = w.starts_with("span-") && w != "span-all";
+                if (span)
+                    w.remove_prefix(5);
+                std::string const pre = span ? "span-" : "";
+                auto const physical = [&](bool x_axis, bool start) -> std::pair<int, std::string> {
+                    // Left and top are the page's: in a turned frame they are its other axis.
+                    int frame_axis = x_axis ? 1 : 2;
+                    bool low = start;
+                    if (vertical_frame) {
+                        frame_axis = x_axis ? 2 : 1;
+                        if (x_axis && css::blocks_run_left(m_layouter.frame_mode))
+                            low = !low;
+                        if (!x_axis && css::inline_runs_up(m_layouter.frame_mode))
+                            low = !low;
+                    }
+                    return { frame_axis, pre + (low ? "start" : "end") };
+                };
+                if (w == "left" || w == "right")
+                    return physical(true, w == "left");
+                if (w == "top" || w == "bottom")
+                    return physical(false, w == "top");
+                if (w == "x-start" || w == "x-end" || w == "self-x-start" || w == "self-x-end")
+                    return physical(true, (w.ends_with("start")) != (w.starts_with("self") ? self_rtl : m_cb_rtl));
+                if (w == "y-start" || w == "y-end" || w == "self-y-start" || w == "self-y-end")
+                    return physical(false, w.ends_with("start"));
+                if (w == "inline-start" || w == "inline-end" || w == "self-inline-start" || w == "self-inline-end") {
+                    bool const rtl = w.starts_with("self") ? self_rtl : m_cb_rtl;
+                    return { 1, pre + ((w.ends_with("start") != rtl) ? "start" : "end") };
+                }
+                if (w == "block-start" || w == "block-end" || w == "self-block-start" || w == "self-block-end")
+                    return { 2, pre + (w.ends_with("start") ? "start" : "end") };
+                if (w == "start" || w == "end" || w == "self-start" || w == "self-end") {
+                    bool const rtl = generic_axis == 1 && (w.starts_with("self") ? self_rtl : m_cb_rtl);
+                    return { generic_axis, pre + ((w.ends_with("start") != rtl) ? "start" : "end") };
+                }
+                return { 0, std::string(w) }; // center, span-all
+            };
+            std::vector<std::string> const words = area.second.empty() ? std::vector<std::string> { area.first } : std::vector<std::string> { area.first, area.second };
+            bool const generic = words[0].find("start") != std::string::npos && words[0].find('-') == std::string::npos;
+            for (std::size_t i = 0; i < words.size(); ++i) {
+                // A pair of start/end keywords names the block axis first.
+                int const generic_axis = i == 0 ? 2 : 1;
+                auto [which, range] = read(words[i], generic_axis);
+                if (which == 0)
+                    which = words.size() == 1 ? 0 : (across_set ? 2 : down_set ? 1 : (i == 0 ? (generic ? 2 : 1) : 2));
+                if (which == 0) {
+                    put(across, range);
+                    put(down, range);
+                    across_set = down_set = true;
+                } else if (which == 1) {
+                    put(across, range);
+                    across_set = true;
+                } else {
+                    put(down, range);
+                    down_set = true;
+                }
+            }
+            // One keyword alone: a generic one is both axes; an axis one leaves the other spanning all.
+            if (words.size() == 1) {
+                std::string_view const w = words[0];
+                bool const both = w == "start" || w == "end" || w == "span-start" || w == "span-end" || w == "self-start" || w == "self-end"
+                    || w == "span-self-start" || w == "span-self-end" || w == "center";
+                if (both) {
+                    auto const [unused, range] = read(words[0], 2);
+                    static_cast<void>(unused);
+                    put(down, range);
+                    auto const [unused2, range_across] = read(words[0], 1);
+                    static_cast<void>(unused2);
+                    put(across, range_across);
+                }
+            }
+            float const lines_x[4] = { m_cb_x, std::clamp(target->x, m_cb_x, m_cb_x + m_cb_width),
+                std::clamp(target->x + target->width, m_cb_x, m_cb_x + m_cb_width), m_cb_x + m_cb_width };
+            float const lines_y[4] = { m_cb_y, std::clamp(target->y, m_cb_y, m_cb_y + m_cb_height),
+                std::clamp(target->y + target->height, m_cb_y, m_cb_y + m_cb_height), m_cb_y + m_cb_height };
+            box.area_left = std::min(target->x, lines_x[across[0]]);
+            box.area_left = across[0] == 1 ? target->x : lines_x[across[0]];
+            box.area_right = across[1] == 1 ? target->x + target->width : lines_x[across[1] + 1];
+            box.area_top = down[0] == 1 ? target->y : lines_y[down[0]];
+            box.area_bottom = down[1] == 1 ? target->y + target->height : lines_y[down[1] + 1];
+            auto const place = [](int const (&tracks)[2]) {
+                SelfPlace const toward = tracks[0] == 0 && tracks[1] <= 1 ? SelfPlace::High
+                    : tracks[0] >= 1 && tracks[1] == 2 && !(tracks[0] == 0) ? SelfPlace::Low
+                                                                              : SelfPlace::Center;
+                if (tracks[0] == 1 && tracks[1] == 1)
+                    return static_cast<std::uint8_t>(SelfPlace::Center);
+                if (tracks[0] == 0 && tracks[1] == 2)
+                    return static_cast<std::uint8_t>(SelfPlace::Center);
+                return static_cast<std::uint8_t>(toward);
+            };
+            box.area_place_x = place(across);
+            box.area_place_y = place(down);
+        }
+
+    private:
+        // §2.1's acceptable anchor: not the box itself or inside it.
+        bool acceptable(AnchorBox const& candidate) const
+        {
+            for (dom::Node const* node = candidate.element; node != nullptr; node = node->parent()) {
+                if (node == m_box.element)
+                    return false;
+            }
+            return true;
+        }
+
+        Layouter const& m_layouter;
+        OutOfFlow const& m_box;
+        AnchorBoxes const* m_anchors;
+        float m_cb_x;
+        float m_cb_y;
+        float m_cb_width;
+        float m_cb_height;
+        bool m_cb_rtl;
+    };
+
+    // A fallback's style (§4.2): its @position-try rule's, or the box's own,
+    // flipped as its tactics say, or with its position area.
+    std::shared_ptr<ComputedStyle const> fallback_style(ComputedStyle const& from, ComputedStyle const& own,
+        css::AnchorStyle::Fallback const& fallback) const
+    {
+        auto made = std::make_shared<ComputedStyle>(from);
+        made->anchor = own.anchor;
+        if (!fallback.area.none()) {
+            css::edit_anchor_style(*made, [&](css::AnchorStyle& s) { s.area = fallback.area; });
+            return made;
+        }
+        bool const vertical = css::is_vertical(own.writing_mode);
+        for (std::uint8_t const tactic : fallback.order) {
+            bool const swap_y = tactic == css::AnchorStyle::flip_y || (tactic == css::AnchorStyle::flip_block && !vertical)
+                || (tactic == css::AnchorStyle::flip_inline && vertical);
+            bool const swap_x = tactic == css::AnchorStyle::flip_x || (tactic == css::AnchorStyle::flip_inline && !vertical)
+                || (tactic == css::AnchorStyle::flip_block && vertical);
+            using Side = css::AnchorQuery::Side;
+            auto const flip_length = [](LengthPercent length, std::function<css::AnchorQuery(css::AnchorQuery)> const& change) {
+                if (length.kind == LengthPercent::Kind::Math)
+                    length.expression = css::expression_with_queries(length.expression, change);
+                return length;
+            };
+            if (swap_y || swap_x) {
+                auto const change = [swap_x, swap_y](css::AnchorQuery query) {
+                    if (swap_y && query.side == Side::Top)
+                        query.side = Side::Bottom;
+                    else if (swap_y && query.side == Side::Bottom)
+                        query.side = Side::Top;
+                    if (swap_x && query.side == Side::Left)
+                        query.side = Side::Right;
+                    else if (swap_x && query.side == Side::Right)
+                        query.side = Side::Left;
+                    if (query.side == Side::Start)
+                        query.side = Side::End;
+                    else if (query.side == Side::End)
+                        query.side = Side::Start;
+                    else if (query.side == Side::SelfStart)
+                        query.side = Side::SelfEnd;
+                    else if (query.side == Side::SelfEnd)
+                        query.side = Side::SelfStart;
+                    else if (query.side == Side::Percent)
+                        query.percent = 100 - query.percent;
+                    return query;
+                };
+                if (swap_y) {
+                    std::swap(made->top, made->bottom);
+                    std::swap(made->margin_top, made->margin_bottom);
+                    made->top = flip_length(made->top, change);
+                    made->bottom = flip_length(made->bottom, change);
+                }
+                if (swap_x) {
+                    std::swap(made->left, made->right);
+                    std::swap(made->margin_left, made->margin_right);
+                    made->left = flip_length(made->left, change);
+                    made->right = flip_length(made->right, change);
+                }
+                auto const flip_place = [](css::AlignmentKeyword& word, css::AlignItems& items) {
+                    if (word == css::AlignmentKeyword::Start || word == css::AlignmentKeyword::SelfStart || word == css::AlignmentKeyword::FlexStart
+                        || word == css::AlignmentKeyword::Left) {
+                        word = css::AlignmentKeyword::End;
+                        items = css::AlignItems::FlexEnd;
+                    } else if (word == css::AlignmentKeyword::End || word == css::AlignmentKeyword::SelfEnd || word == css::AlignmentKeyword::FlexEnd
+                        || word == css::AlignmentKeyword::Right) {
+                        word = css::AlignmentKeyword::Start;
+                        items = css::AlignItems::FlexStart;
+                    }
+                };
+                if (swap_y)
+                    flip_place(made->align_self_keyword, made->align_self);
+                if (swap_x)
+                    flip_place(made->justify_self_keyword, made->justify_self);
+                // The area too, its sides swapped.
+                css::PositionArea area = css::anchor_style_of(*made).area;
+                auto const swap_word = [&](std::string& word) {
+                    for (auto const& [a, b] : { std::pair { "top", "bottom" }, std::pair { "left", "right" }, std::pair { "start", "end" } }) {
+                        bool const y_word = std::string_view(a) == "top";
+                        bool const x_word = std::string_view(a) == "left";
+                        if ((y_word && !swap_y) || (x_word && !swap_x))
+                            continue;
+                        std::size_t at = word.find(a);
+                        if (at != std::string::npos) {
+                            word.replace(at, std::string_view(a).size(), b);
+                            return;
+                        }
+                        at = word.find(b);
+                        if (at != std::string::npos) {
+                            word.replace(at, std::string_view(b).size(), a);
+                            return;
+                        }
+                    }
+                };
+                if (!area.none()) {
+                    swap_word(area.first);
+                    if (!area.second.empty())
+                        swap_word(area.second);
+                    css::edit_anchor_style(*made, [&](css::AnchorStyle& s) { s.area = area; });
+                }
+            }
+            if (tactic == css::AnchorStyle::flip_start) {
+                // The start sides swap axes: top with left, bottom with right.
+                std::swap(made->top, made->left);
+                std::swap(made->bottom, made->right);
+                std::swap(made->margin_top, made->margin_left);
+                std::swap(made->margin_bottom, made->margin_right);
+                std::swap(made->width, made->height);
+                std::swap(made->min_width, made->min_height);
+                std::swap(made->max_width, made->max_height);
+                std::swap(made->align_self, made->justify_self);
+                std::swap(made->align_self_keyword, made->justify_self_keyword);
+                auto const change = [](css::AnchorQuery query) {
+                    switch (query.side) {
+                    case Side::Top: query.side = Side::Left; break;
+                    case Side::Left: query.side = Side::Top; break;
+                    case Side::Bottom: query.side = Side::Right; break;
+                    case Side::Right: query.side = Side::Bottom; break;
+                    default: break;
+                    }
+                    using Size = css::AnchorQuery::Size;
+                    if (query.size == Size::Width)
+                        query.size = Size::Height;
+                    else if (query.size == Size::Height)
+                        query.size = Size::Width;
+                    return query;
+                };
+                for (LengthPercent* length : { &made->top, &made->left, &made->bottom, &made->right, &made->width, &made->height })
+                    *length = flip_length(*length, change);
+            }
+        }
+        return made;
+    }
+
     void place_out_of_flow(std::vector<OutOfFlow> const& unordered, float outer_x, float outer_y, float outer_width,
         float outer_height, Box& parent, int list_depth, bool cb_rtl, bool viewport = false) const
     {
@@ -2033,11 +2559,89 @@ struct Layouter {
             for (std::size_t i = 0; i < keyed.size(); ++i)
                 boxes[i] = keyed[i].second;
         }
+        // The boxes of the page laid out so far that are anchors, by name:
+        // what anchor() and position-area read (css-anchor-position-1 §2).
+        std::optional<AnchorBoxes> anchors;
         for (OutOfFlow const* const box_at : boxes) {
             OutOfFlow const& box = *box_at;
-            ComputedStyle const& s = *box.style;
-            if (s.display == Display::TableColumn)
+            if (box.style->display == Display::TableColumn)
                 continue; // a column box renders nothing, positioned or not
+            bool const anchored = box.style->anchor || reads_anchor(*box.style);
+            if (anchored && !anchors)
+                anchors = anchor_boxes(parent);
+            AnchorPlacing placing(*this, box, anchored ? &*anchors : nullptr, outer_x, outer_y, outer_width, outer_height, cb_rtl);
+            std::optional<PlacedOutOfFlow> placed = place_one(box, *box.style, placing, outer_x, outer_y, outer_width, outer_height, list_depth,
+                cb_rtl, viewport);
+            if (!placed)
+                continue;
+            // When it overflows, the fallbacks it names are tried in turn
+            // (§4.2), each from its own style; the first that fits is taken.
+            css::AnchorStyle const& anchoring = css::anchor_style_of(*box.style);
+            if (placed->overflows && !anchoring.fallbacks.empty()) {
+                std::vector<std::shared_ptr<ComputedStyle const>> candidates;
+                for (std::size_t i = 0; i < anchoring.fallbacks.size(); ++i) {
+                    std::shared_ptr<ComputedStyle const> const tried = i < anchoring.tries.size() ? anchoring.tries[i] : nullptr;
+                    if (std::shared_ptr<ComputedStyle const> made = fallback_style(tried ? *tried : *box.style, *box.style, anchoring.fallbacks[i]))
+                        candidates.push_back(std::move(made));
+                }
+                std::vector<std::pair<std::shared_ptr<ComputedStyle const>, PlacedOutOfFlow>> fitting;
+                for (std::shared_ptr<ComputedStyle const> const& candidate : candidates) {
+                    owned_styles.push_back(candidate);
+                    AnchorPlacing trying(*this, box, &*anchors, outer_x, outer_y, outer_width, outer_height, cb_rtl);
+                    std::optional<PlacedOutOfFlow> tried = place_one(box, *candidate, trying, outer_x, outer_y, outer_width, outer_height,
+                        list_depth, cb_rtl, viewport);
+                    if (tried && !tried->overflows) {
+                        fitting.emplace_back(candidate, std::move(*tried));
+                        if (anchoring.try_order == css::AnchorStyle::TryOrder::Normal)
+                            break;
+                    }
+                }
+                if (!fitting.empty()) {
+                    // position-try-order: the one with the most room that way.
+                    std::size_t best = 0;
+                    for (std::size_t i = 1; i < fitting.size(); ++i) {
+                        float const room = order_room(anchoring.try_order, fitting[i].second);
+                        if (room > order_room(anchoring.try_order, fitting[best].second))
+                            best = i;
+                    }
+                    placed = std::move(fitting[best].second);
+                }
+            }
+            if (placed->overflows && (anchoring.visibility & css::AnchorStyle::no_overflow) != 0)
+                placed->fragment.back_hidden = true;
+            parent.children.push_back(std::move(placed->fragment));
+        }
+    }
+
+    // A box out of the flow as one style places it: the fragment, and
+    // whether its margin box overflows the room its insets leave it.
+    struct PlacedOutOfFlow {
+        Box fragment;
+        bool overflows = false;
+        float room_width = 0;
+        float room_height = 0;
+    };
+
+    static float order_room(css::AnchorStyle::TryOrder order, PlacedOutOfFlow const& placed)
+    {
+        using O = css::AnchorStyle::TryOrder;
+        return order == O::MostWidth || order == O::MostInlineSize ? placed.room_width
+            : order == O::MostHeight || order == O::MostBlockSize  ? placed.room_height
+                                                                   : 0.0f;
+    }
+
+    std::optional<PlacedOutOfFlow> place_one(OutOfFlow const& given, ComputedStyle const& s, AnchorPlacing& placing, float outer_x,
+        float outer_y, float outer_width, float outer_height, int list_depth, bool cb_rtl, bool viewport) const
+    {
+        OutOfFlow box = given;
+        placing.area(box, s);
+        css::AnchorAnswers const* const answers_before = css::anchor_answers();
+        css::set_anchor_answers(&placing);
+        struct Restore {
+            css::AnchorAnswers const* before;
+            ~Restore() { css::set_anchor_answers(before); }
+        } const restore { answers_before };
+        {
             // The padding box of the box that contains it — or, inside a
             // grid, the area its placement named, edge by edge.
             float const cb_x = box.area_left.value_or(outer_x);
@@ -2050,14 +2654,22 @@ struct Layouter {
             float const margin_bottom = resolve(s.margin_bottom, cb_width);
             float const horizontal_edges = resolve(s.padding_left, cb_width) + resolve(s.padding_right, cb_width)
                 + s.border_left.width + s.border_right.width;
-            bool const has_left = !s.left.is_auto();
-            bool const has_right = !s.right.is_auto();
-            bool const has_top = !s.top.is_auto();
-            bool const has_bottom = !s.bottom.is_auto();
-            float const left = has_left ? resolve(s.left, cb_width) : 0;
-            float const right = has_right ? resolve(s.right, cb_width) : 0;
-            float const top = has_top ? resolve(s.top, cb_height) : 0;
-            float const bottom = has_bottom ? resolve(s.bottom, cb_height) : 0;
+            // An inset whose anchor() cannot answer is auto (§2.2).
+            std::optional<float> const inset_left = placing.inset(s.left, cb_width, 3);
+            std::optional<float> const inset_right = placing.inset(s.right, cb_width, 1);
+            std::optional<float> const inset_top = placing.inset(s.top, cb_height, 0);
+            std::optional<float> const inset_bottom = placing.inset(s.bottom, cb_height, 2);
+            // Inside a position area an inset left auto is none at all (§3.1).
+            bool const in_position_area = !css::anchor_style_of(s).area.none() && box.area_left.has_value();
+            bool const has_left = inset_left.has_value() || (in_position_area && s.left.is_auto() && false);
+            bool const has_right = inset_right.has_value();
+            bool const has_top = inset_top.has_value();
+            bool const has_bottom = inset_bottom.has_value();
+            float const left = inset_left.value_or(0);
+            float const right = inset_right.value_or(0);
+            float const top = inset_top.value_or(0);
+            float const bottom = inset_bottom.value_or(0);
+            placing.axis = 0;
 
             // The content width: as written; stretched between two offsets;
             // else shrink-to-fit within what the offsets leave. A replaced
@@ -2114,6 +2726,14 @@ struct Layouter {
             float const static_y = box.static_known && !in_area_down ? box.static_y : cb_y;
             // Laid out at x = 0 first, then moved: a right-anchored box needs its width.
             FloatContext own_floats;
+            // `stretch` in a position area fills the area (css-anchor-position-1 §3.1.1).
+            if (in_position_area && !replaced) {
+                if (s.width.is_auto() && !s.width.is_content_size() && s.justify_self_keyword == css::AlignmentKeyword::Stretch && !has_left && !has_right)
+                    options.content_width = std::max(0.0f, cb_width - margin_left - margin_right - horizontal_edges);
+                if (s.height.is_auto() && !s.height.is_content_size() && s.align_self_keyword == css::AlignmentKeyword::Stretch && !has_top && !has_bottom)
+                    options.content_height = std::max(0.0f, cb_height - margin_top - margin_bottom - vertical_edges);
+            }
+            placing.axis = 0; // the box's own sizes: anchor-size() in each says which
             Box fragment = layout_block(*box.element, s, 0, 0, cb_width, list_depth, own_floats, options);
             if (std::optional<float> const lowest = own_floats.lowest_bottom())
                 fragment.height = std::max(fragment.height, *lowest - fragment.y);
@@ -2223,6 +2843,10 @@ struct Layouter {
                 bool const last = justify ? s.justify_self_last : s.align_self_last;
                 bool const safe = honor_safe && (justify ? s.justify_self_safe : s.align_self_safe);
                 bool const item_reversed = justify ? reversed != (item_rtl != parent_rtl) : reversed;
+                // In a position area `normal` leans toward the anchor (§3.1.1).
+                std::optional<std::uint8_t> const area_place = justify ? box.area_place_x : box.area_place_y;
+                if (area_place && (word == css::AlignmentKeyword::Normal || word == css::AlignmentKeyword::Auto) && insets_auto)
+                    return aligned_offset(static_cast<SelfPlace>(*area_place), safe, false, true, free);
                 return aligned_offset(self_place(word, folded, last, reversed, item_reversed), safe, reversed,
                     insets_auto, free);
             };
@@ -2316,6 +2940,16 @@ struct Layouter {
                 if (std::optional<float> const at = along(false, false, insets_auto_down, free))
                     y = start + *at + margin_top;
             }
+            // anchor-center (§5.1): centred over the anchor, in what the
+            // insets leave.
+            if (s.justify_self_keyword == css::AlignmentKeyword::AnchorCenter && !has_left && !has_right) {
+                if (std::optional<float> const center = placing.default_center(true))
+                    x = *center - (margin_left + fragment.width + margin_right) / 2 + margin_left;
+            }
+            if (s.align_self_keyword == css::AlignmentKeyword::AnchorCenter && !has_top && !has_bottom) {
+                if (std::optional<float> const center = placing.default_center(false))
+                    y = *center - (margin_top + fragment.height + margin_bottom) / 2 + margin_top;
+            }
             shift_fragment(fragment, x - fragment.x, y - fragment.y);
             fragment.positioned = true;
             fragment.out_of_flow = true;
@@ -2329,7 +2963,22 @@ struct Layouter {
             }
             if (s.transformed())
                 apply_transform(fragment, s, cb_width);
-            parent.children.push_back(std::move(fragment));
+            // Whether its margin box goes past the room the insets leave in
+            // the containing block (§4.2's inset-modified containing block).
+            PlacedOutOfFlow placed;
+            float const room_left = cb_x + (has_left ? left : 0.0f);
+            float const room_right = cb_x + cb_width - (has_right ? right : 0.0f);
+            float const room_top = cb_y + (has_top ? top : 0.0f);
+            float const room_bottom = cb_y + cb_height - (has_bottom ? bottom : 0.0f);
+            placed.room_width = room_right - room_left;
+            placed.room_height = room_bottom - room_top;
+            float const box_left = x - margin_left;
+            float const box_top = y - margin_top;
+            float const slack = 0.5f;
+            placed.overflows = box_left < room_left - slack || box_left + margin_left + fragment.width + margin_right > room_right + slack
+                || box_top < room_top - slack || box_top + margin_top + fragment.height + margin_bottom > room_bottom + slack;
+            placed.fragment = std::move(fragment);
+            return placed;
         }
     }
 
@@ -4740,7 +5389,7 @@ struct Layouter {
         // Lines a clamp cuts off are not there to be balanced with.
         if (count < 2 || count > most_lines || (clamped && count > static_cast<std::size_t>(std::max(0, kept_clamps.value.back().remaining))))
             return none;
-        FloatContext::Band const band = floats.band_over(content_y, content_y + height, content_x, content_x + content_width);
+        FloatContext::Band const band = floats.line_band_over(content_y, content_y + height, content_x, content_x + content_width);
         if (band.right - band.left < content_width - 0.01f)
             return none;
         float enough = content_width;
@@ -4960,7 +5609,7 @@ struct Layouter {
         // right-to-left line keeps its left edge and loses the room at its
         // own start, which is the right.
         auto const start_line = [&] {
-            FloatContext::Band const band = floats.band_at(y, content_x, content_x + content_width);
+            FloatContext::Band const band = floats.line_band_at(y, content_x, content_x + content_width);
             line_left = band.left + (paragraph_rtl ? 0.0f : indent_now());
             line_avail = std::max(0.0f, band.right - band.left - indent_now());
         };
@@ -5183,13 +5832,16 @@ struct Layouter {
             // (CSS 2.1 §9.5): where a float starting lower narrows it, the
             // line takes the narrower room when its content fits, else it
             // moves below the next float and reads its room again.
-            for (int round = 0; round < 16; ++round) {
+            for (int round = 0; round < (floats.shaped() ? 4096 : 16); ++round) {
                 FloatContext::Band const over
-                    = floats.band_over(y, y + line_height, content_x, content_x + content_width);
+                    = floats.line_band_over(y, y + line_height, content_x, content_x + content_width);
                 float const room = std::max(0.0f, over.right - over.left);
-                if (room >= line_avail - 0.01f && over.left <= line_left + 0.01f)
+                // Room enough, or as much as there is anywhere: a line too long
+                // for any room goes where no float narrows it.
+                if (room >= line_avail - 0.01f && over.left <= line_left + 0.01f
+                    && (line_width <= line_avail + 0.01f || room >= content_width - indent_now() - 0.01f))
                     break;
-                std::optional<float> const next = floats.next_bottom(y);
+                std::optional<float> const next = floats.next_line_place(y);
                 if (line_width <= room || line.empty() || !next || *next <= y) {
                     line_left = over.left + (paragraph_rtl ? 0.0f : indent_now());
                     line_avail = std::max(0.0f, room - indent_now());
@@ -5770,7 +6422,7 @@ struct Layouter {
         // width but not this line starts the line below the float instead.
         auto const widen_for = [&](float needed) {
             while (line.empty() && past_line_end(needed) && line_avail < content_width) {
-                std::optional<float> const next = floats.next_bottom(y);
+                std::optional<float> const next = floats.next_line_place(y);
                 if (!next)
                     break;
                 y = *next;
@@ -7099,7 +7751,9 @@ struct Layouter {
         if (!found_volatile) {
             if (ComputedStyle const* const s = style_of(element))
                 found_volatile = s->contain_intrinsic_width.automatic || s->contain_intrinsic_height.automatic
-                    || s->content_visibility != ComputedStyle::ContentVisibility::Visible;
+                    || s->content_visibility != ComputedStyle::ContentVisibility::Visible
+                    // Placed by an anchor elsewhere in the page.
+                    || (s->out_of_flow() && (s->anchor || reads_anchor(*s)));
         }
         for (dom::Node const* child : dom::flat_children(element)) {
             if (found_volatile)
@@ -9172,6 +9826,132 @@ struct Layouter {
         return result;
     }
 
+    // What shape-outside makes of a float laid out as `box` (css-shapes-1 §6).
+    std::shared_ptr<FloatOutline const> float_outline(ComputedStyle const& style, FloatBox const& outer, Box const& box,
+        float containing_width) const
+    {
+        css::ShapeOutside const& given = *style.shape_outside;
+        auto outline = std::make_shared<FloatOutline>();
+        outline->margin = std::max(0.0f, resolve(given.margin, containing_width));
+        using Reference = css::ClipPath::Box;
+        // The reference box, in the frame the page is laid out in.
+        auto const reference = [&](Reference which) {
+            if (which == Reference::Margin)
+                return paint::ShapeBox { outer.left, outer.top, outer.right - outer.left, std::max(0.0f, outer.bottom - outer.top) };
+            paint::ShapeBox at { box.x, box.y, box.width, box.height };
+            auto const inset = [&](float left, float top, float right, float bottom) {
+                at.x += left;
+                at.y += top;
+                at.width = std::max(0.0f, at.width - left - right);
+                at.height = std::max(0.0f, at.height - top - bottom);
+            };
+            if (which != Reference::Border)
+                inset(style.border_left.width, style.border_top.width, style.border_right.width, style.border_bottom.width);
+            if (which == Reference::Content)
+                inset(resolve(style.padding_left, containing_width), resolve(style.padding_top, containing_width),
+                    resolve(style.padding_right, containing_width), resolve(style.padding_bottom, containing_width));
+            return at;
+        };
+        if (!given.shape) {
+            // A picture stretched over the content box, whose pixels past the
+            // threshold are the shape (§6.2).
+            paint::ShapeBox const at = reference(Reference::Content);
+            auto const found = css_images && !given.image.url.empty() ? css_images->find(given.image.url) : BackgroundImages::const_iterator {};
+            bool const pictured = css_images && !given.image.url.empty() && found != css_images->end() && found->second;
+            int const columns = std::clamp(static_cast<int>(std::ceil(at.width)), 0, 8192);
+            int const lines = std::clamp(static_cast<int>(std::ceil(at.height)), 0, 8192);
+            if ((!pictured && !given.image.gradient) || columns == 0 || lines == 0)
+                return pictured || given.image.gradient ? outline : nullptr;
+            Bitmap drawn(columns, lines, Color::rgba(0, 0, 0, 0));
+            if (pictured)
+                drawn.draw_scaled(*found->second, Rect { 0, 0, columns, lines });
+            else
+                paint::draw_gradient(drawn, *given.image.gradient, at.width, at.height);
+            float const limit = given.threshold * 255.0f;
+            for (int row = 0; row < lines; ++row) {
+                int first = -1;
+                int last = -1;
+                for (int column = 0; column < columns; ++column) {
+                    if (static_cast<float>(drawn.pixel(column, row).a) > limit) {
+                        first = first < 0 ? column : first;
+                        last = column;
+                    }
+                }
+                if (first >= 0) {
+                    auto const y = static_cast<float>(row);
+                    outline->rows.push_back({ at.y + y, at.y + y + 1, at.x + static_cast<float>(first), at.x + static_cast<float>(last) + 1 });
+                }
+            }
+            return outline;
+        }
+        css::ClipPath const& shape = *given.shape;
+        paint::ShapeBox const at = reference(shape.box);
+        bool even_odd = false;
+        if (shape.shape == css::ClipPath::Shape::Box) {
+            // The box's own corners: border-radius less what lies inside, or
+            // grown by the margin (§6.1's margin-box).
+            if (!style.rounded()) {
+                outline->polygons = paint::clip_outline(shape, at, even_odd);
+                return outline;
+            }
+            css::ClipPath corners;
+            corners.shape = css::ClipPath::Shape::Inset;
+            css::CornerRadius const* const radii[] = { &style.border_top_left_radius, &style.border_top_right_radius,
+                &style.border_bottom_right_radius, &style.border_bottom_left_radius };
+            float across[4];
+            float down[4];
+            for (std::size_t i = 0; i < 4; ++i) {
+                across[i] = std::max(0.0f, resolve(radii[i]->x, box.width));
+                down[i] = std::max(0.0f, resolve(radii[i]->y, box.height));
+            }
+            // Corners too big for the box shrink together (css-backgrounds-3 §4.5).
+            float shrink = 1;
+            auto const fit = [&shrink](float size, float a, float b) {
+                if (a + b > size && a + b > 0)
+                    shrink = std::min(shrink, size / (a + b));
+            };
+            fit(box.width, across[0], across[1]);
+            fit(box.width, across[3], across[2]);
+            fit(box.height, down[0], down[3]);
+            fit(box.height, down[1], down[2]);
+            float const gone[4] = { at.x - box.x, at.y - box.y, box.x + box.width - at.x - at.width, box.y + box.height - at.y - at.height };
+            auto const corner = [](float radius, float inset) {
+                if (inset >= 0)
+                    return std::max(0.0f, radius - inset);
+                // Grown outwards: a corner sharper than the growth stays sharp
+                // in proportion.
+                float const by = -inset;
+                float const ratio = radius / by;
+                return radius <= 0 ? 0.0f : ratio < 1 ? radius + by * (1 + (ratio - 1) * (ratio - 1) * (ratio - 1)) : radius + by;
+            };
+            for (std::size_t i = 0; i < 4; ++i) {
+                bool const right = i == 1 || i == 2;
+                bool const bottom = i >= 2;
+                corners.radii[i * 2] = LengthPercent::px(corner(across[i] * shrink, gone[right ? 2 : 0]));
+                corners.radii[i * 2 + 1] = LengthPercent::px(corner(down[i] * shrink, gone[bottom ? 3 : 1]));
+            }
+            outline->polygons = paint::clip_outline(corners, at, even_odd);
+            return outline;
+        }
+        if (!css::is_vertical(frame_mode)) {
+            outline->polygons = paint::clip_outline(shape, at, even_odd);
+            return outline;
+        }
+        // A shape is written in the page's axes: drawn there against a box
+        // that wide and high, then turned into the frame.
+        bool const left = css::blocks_run_left(frame_mode);
+        bool const up = css::inline_runs_up(frame_mode);
+        outline->polygons = paint::clip_outline(shape, paint::ShapeBox { 0, 0, at.height, at.width }, even_odd);
+        for (svg::Polygon& polygon : outline->polygons) {
+            for (svg::Point& point : polygon) {
+                svg::Point const page = point;
+                point.x = at.x + (up ? at.width - page.y : page.y);
+                point.y = at.y + (left ? at.height - page.x : page.x);
+            }
+        }
+        return outline;
+    }
+
     // Lays out a floated box and places it at or below `y`, against the
     // containing block's content edges [x0, x1] and beside the floats already
     // there; its box joins `parent`.
@@ -9207,8 +9987,10 @@ struct Layouter {
         options.containing_height = containing_height;
         Box box = layout_block(element, style, outer_left, y + margin_top, containing_width,
             list_depth, floats, options);
-        floats.floats.push_back(FloatBox { outer_left, outer_left + width.outer(), y,
-            box.y + box.height + margin_bottom, is_left });
+        FloatBox placed { outer_left, outer_left + width.outer(), y, box.y + box.height + margin_bottom, is_left };
+        if (style.shape_outside && style.shape_outside->wraps())
+            placed.outline = float_outline(style, placed, box, containing_width);
+        floats.floats.push_back(std::move(placed));
         box.floating = true;
         mark_positioned(box, style, containing_width, cb_rtl); // a relative float paints in the positioned layer
         parent.children.push_back(std::move(box));
@@ -13766,6 +14548,8 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     LayoutResult result;
     result.canvas_background = Color::rgb(255, 255, 255);
     result.device_scale = device_scale > 0 ? device_scale : 1.0f;
+    result.viewport_width = viewport_width;
+    result.viewport_height = viewport_height;
 
     dom::Element const* html = nullptr;
     for (dom::Node const* child : document.children()) {
@@ -14277,6 +15061,8 @@ void apply_page_scroll(LayoutResult& page, float viewport_width, float viewport_
 {
     shift_fixed(page.root, scroll.x - applied.x, scroll.y - applied.y);
     applied = scroll;
+    page.viewport_x = scroll.x;
+    page.viewport_y = scroll.y;
     // The sticky pass reads the styles' physical offsets against the
     // fragments, which is only right in the frame they were laid out in: a
     // page in a vertical mode has been turned since, and keeps what the

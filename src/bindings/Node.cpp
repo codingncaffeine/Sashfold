@@ -688,6 +688,7 @@ bool scrolls_the_page(Realm::Internals& in, dom::Element const& element)
 
 std::pair<double, double> page_scroll(Realm::Internals& in)
 {
+    snap_after_layout(in);
     if (!in.hooks.scroll_position)
         return { 0, 0 };
     std::pair<int, int> const at = in.hooks.scroll_position(*in.document);
@@ -702,23 +703,17 @@ std::pair<double, double> element_scroll_of(Realm::Internals& in, dom::Element c
         return page_scroll(in);
     if (!in.hooks.element_scroll)
         return { 0, 0 };
+    snap_after_layout(in);
     std::optional<ElementScroll> const at = in.hooks.element_scroll(element);
     return at ? std::pair<double, double> { at->x, at->y } : std::pair<double, double> { 0, 0 };
 }
 
-// Moves an element's content (a no-op for one that does not scroll); the
-// host holds it within reach and tells the realm it scrolled.
-void scroll_element_to(Realm::Internals& in, dom::Element const& element, double x, double y)
+// Moves an element's content (a no-op for one that does not scroll), a side
+// not given staying where it is.
+void scroll_element_to(Realm::Internals& in, dom::Element const& element, std::optional<double> x, std::optional<double> y,
+    ScrollMoves::Behavior behavior = ScrollMoves::Behavior::Auto, layout::SnapIntent intent = layout::SnapIntent::Place)
 {
-    x = std::isfinite(x) ? x : 0;
-    y = std::isfinite(y) ? y : 0;
-    if (scrolls_the_page(in, element)) {
-        if (in.hooks.scroll_to)
-            in.hooks.scroll_to(*in.document, static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)));
-        return;
-    }
-    if (in.hooks.scroll_element)
-        in.hooks.scroll_element(element, static_cast<float>(x), static_cast<float>(y));
+    scroll_to_place(in, scrolls_the_page(in, element) ? nullptr : &element, x, y, behavior, intent);
 }
 
 // ScrollToOptions or (x, y), as scrollTo/scroll/scrollBy take them: the
@@ -751,71 +746,6 @@ std::optional<std::pair<std::optional<double>, std::optional<double>>> scroll_ar
     return std::pair { left, top };
 }
 
-// scrollIntoView (CSSOM View §6.5): each box that scrolls around the element,
-// innermost first, and then the page, brought to show it — its start edges
-// at theirs for block "start" (the default) and "nearest" when it is out of
-// sight, centred for "center", its end edges at theirs for "end".
-void scroll_into_view(Realm::Internals& in, dom::Element& element, std::string const& block, std::string const& inline_side)
-{
-    auto const place = [](float box_start, float box_size, float port_start, float port_size, std::string const& how) -> double {
-        // How far the port must move for the box to stand where `how` says.
-        float moved = box_start - port_start;
-        if (how == "center") {
-            moved = (box_start + box_size / 2) - (port_start + port_size / 2);
-        } else if (how == "end") {
-            moved = (box_start + box_size) - (port_start + port_size);
-        } else if (how == "nearest") {
-            if (box_start >= port_start && box_start + box_size <= port_start + port_size)
-                moved = 0;
-            else if (box_start + box_size > port_start + port_size && box_size <= port_size)
-                moved = (box_start + box_size) - (port_start + port_size);
-        }
-        return static_cast<double>(moved);
-    };
-    for (dom::Node* node = element.parent(); node != nullptr && node->is_element(); node = node->parent()) {
-        auto& ancestor = static_cast<dom::Element&>(*node);
-        if (scrolls_the_page(in, ancestor) || !in.hooks.element_scroll)
-            break;
-        std::optional<ElementScroll> const at = in.hooks.element_scroll(ancestor);
-        if (!at || !at->scrolls || (at->range_x <= 0 && at->range_y <= 0))
-            continue;
-        std::optional<LayoutBox> const target = client_box(in, element);
-        std::optional<LayoutBox> const port = client_box(in, ancestor);
-        if (!target || !port)
-            return;
-        double const dy = place(target->y, target->height, port->y, port->height, block);
-        double const dx = place(target->x, target->width, port->x, port->width, inline_side);
-        if (dx != 0 || dy != 0)
-            scroll_element_to(in, ancestor, static_cast<double>(at->x) + dx, static_cast<double>(at->y) + dy);
-    }
-    std::optional<LayoutBox> const target = client_box(in, element);
-    if (!target || !in.hooks.scroll_to)
-        return;
-    // A box fixed to the viewport, and what is inside one, stays where it
-    // is however the page is scrolled: the page is not moved for it.
-    if (in.hooks.computed_style) {
-        for (dom::Node* node = &element; node != nullptr && node->is_element(); node = node->parent()) {
-            css::ComputedStyle const* const style = in.hooks.computed_style(static_cast<dom::Element&>(*node));
-            if (style && style->position == css::Position::Fixed)
-                return;
-        }
-    }
-    if (in.hooks.refresh_viewport)
-        in.hooks.refresh_viewport();
-    std::pair<double, double> const page = page_scroll(in);
-    double const dy = place(target->y, target->height, 0, in.hooks.viewport_height, block);
-    double const dx = place(target->x, target->width, 0, in.hooks.viewport_width, inline_side);
-    if (dx != 0 || dy != 0)
-        in.hooks.scroll_to(*in.document, static_cast<int>(std::lround(page.first + dx)), static_cast<int>(std::lround(page.second + dy)));
-}
-
-}
-
-// What focus() scrolls (HTML §6.6.6, "scroll into view" with block and
-// inline "nearest").
-void scroll_into_view_nearest(Realm::Internals& in, dom::Element& element)
-{
-    scroll_into_view(in, element, "nearest", "nearest");
 }
 
 // A DOMRectReadOnly or DOMRect: the four numbers in slots, read and written
@@ -1924,14 +1854,14 @@ void install_element(Realm::Internals& in, js::Object& element)
                 std::optional<double> const number = internals.interpreter.to_number(value);
                 if (!number)
                     return std::nullopt;
-                scroll_element_to(internals, e, element_scroll_of(internals, e).first, *number);
+                scroll_element_to(internals, e, std::nullopt, *number);
                 return js::Value::undefined();
             }
                      : +[](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
                            std::optional<double> const number = internals.interpreter.to_number(value);
                            if (!number)
                                return std::nullopt;
-                           scroll_element_to(internals, e, *number, element_scroll_of(internals, e).second);
+                           scroll_element_to(internals, e, *number, std::nullopt);
                            return js::Value::undefined();
                        });
     }
@@ -1943,16 +1873,22 @@ void install_element(Realm::Internals& in, js::Object& element)
                 std::optional<std::pair<std::optional<double>, std::optional<double>>> const asked = scroll_arguments(internals.interpreter, args);
                 if (!asked)
                     return std::nullopt;
+                std::optional<ScrollMoves::Behavior> const behavior = scroll_behavior_argument(internals, js::argument(args, 0));
+                if (!behavior)
+                    return std::nullopt;
                 std::pair<double, double> const at = element_scroll_of(internals, e);
-                scroll_element_to(internals, e, at.first + asked->first.value_or(0), at.second + asked->second.value_or(0));
+                scroll_element_to(internals, e, asked->first ? std::optional(at.first + *asked->first) : std::nullopt,
+                    asked->second ? std::optional(at.second + *asked->second) : std::nullopt, *behavior, layout::SnapIntent::Way);
                 return js::Value::undefined();
             }
                                : +[](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
                                      std::optional<std::pair<std::optional<double>, std::optional<double>>> const asked = scroll_arguments(internals.interpreter, args);
                                      if (!asked)
                                          return std::nullopt;
-                                     std::pair<double, double> const at = element_scroll_of(internals, e);
-                                     scroll_element_to(internals, e, asked->first.value_or(at.first), asked->second.value_or(at.second));
+                                     std::optional<ScrollMoves::Behavior> const behavior = scroll_behavior_argument(internals, js::argument(args, 0));
+                                     if (!behavior)
+                                         return std::nullopt;
+                                     scroll_element_to(internals, e, asked->first, asked->second, *behavior);
                                      return js::Value::undefined();
                                  });
     }
@@ -1962,10 +1898,14 @@ void install_element(Realm::Internals& in, js::Object& element)
         std::string block = "start";
         std::string inline_side = "nearest";
         js::Value const given = js::argument(args, 0);
+        std::optional<ScrollMoves::Behavior> const behavior = scroll_behavior_argument(internals, given);
+        if (!behavior)
+            return std::nullopt;
+        std::string container = "all";
         if (given.is_boolean()) {
             block = given.as_boolean() ? "start" : "end";
         } else if (given.is_object()) {
-            for (auto const& [name, out] : { std::pair { "block", &block }, std::pair { "inline", &inline_side } }) {
+            for (auto const& [name, out] : { std::pair { "block", &block }, std::pair { "container", &container }, std::pair { "inline", &inline_side } }) {
                 std::optional<js::Value> const value = internals.interpreter.get(given, name);
                 if (!value)
                     return std::nullopt;
@@ -1973,16 +1913,20 @@ void install_element(Realm::Internals& in, js::Object& element)
                     std::optional<std::string> text = internals.to_utf8(*value);
                     if (!text)
                         return std::nullopt;
+                    bool const known = out == &container ? *text == "all" || *text == "nearest"
+                                                         : *text == "start" || *text == "center" || *text == "end" || *text == "nearest";
+                    if (!known)
+                        return internals.interpreter.throw_type_error("The provided value '" + *text + "' is not one scrollIntoView takes.");
                     *out = std::move(*text);
                 }
             }
         }
-        scroll_into_view(internals, e, block, inline_side);
+        scroll_into_view(internals, e, block, inline_side, *behavior, container == "nearest");
         return js::Value::undefined();
     });
     element_method(in, element, "scrollIntoViewIfNeeded", 0, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
         bool const center = args.empty() || js::Interpreter::to_boolean(args[0]);
-        scroll_into_view(internals, e, center ? "center" : "nearest", "nearest");
+        scroll_into_view(internals, e, center ? "center" : "nearest", "nearest", ScrollMoves::Behavior::Auto, false);
         return js::Value::undefined();
     });
     element_method(in, element, "requestPointerLock", 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::undefined(); });

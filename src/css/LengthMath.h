@@ -10,6 +10,7 @@
 // have equal numbers, and reading one takes no lock.
 
 #include <cstdint>
+#include <optional>
 #include <functional>
 #include <optional>
 #include <string>
@@ -37,14 +38,54 @@ struct LengthExpression {
         Rem,
         Abs,
         Hypot,
+        // anchor() and anchor-size() (css-anchor-position-1 §2.2, §3.1):
+        // `query` names what is asked, the one argument (if any) the
+        // fallback when the anchor cannot answer.
+        Anchor,
+        AnchorSize,
     };
     Op op = Op::Leaf;
     float px = 0;
     float percent = 0;
     float factor = 1;
     std::vector<std::uint32_t> arguments = {};
+    std::uint32_t query = 0;
     bool operator==(LengthExpression const&) const = default;
 };
+
+// What an anchor() or anchor-size() asks: of which anchor (no name: the
+// box's default anchor), which side or which size.
+struct AnchorQuery {
+    enum class Side : std::uint8_t { Top, Right, Bottom, Left, Start, End, SelfStart, SelfEnd, Center, Inside, Outside, Percent };
+    enum class Size : std::uint8_t { None, Width, Height, Block, Inline, SelfBlock, SelfInline };
+    std::string name;
+    Side side = Side::Top;
+    float percent = 0;
+    Size size = Size::None;
+    bool operator==(AnchorQuery const&) const = default;
+};
+std::optional<std::uint32_t> keep_anchor_query(AnchorQuery query);
+AnchorQuery const& anchor_query(std::uint32_t id);
+// The query as CSS writes it, in the function's own name.
+std::string anchor_query_text(AnchorQuery const& query, bool size);
+
+// Who answers the queries while a box is placed (layout, per thread): the
+// distance in px, or nullopt when the anchor cannot answer. Unset, none can.
+class AnchorAnswers {
+public:
+    virtual ~AnchorAnswers() = default;
+    virtual std::optional<float> answer(AnchorQuery const& query, bool size) const = 0;
+};
+void set_anchor_answers(AnchorAnswers const* answers);
+AnchorAnswers const* anchor_answers();
+// Whether a query met since the last call had no answer and no fallback:
+// the property that asked is then invalid (an inset is auto). Clears it.
+bool anchor_failed();
+
+// Whether an expression asks an anchor anything.
+bool expression_reads_anchor(std::uint32_t expression);
+// The same expression with each query changed by `change` (a flip).
+std::uint32_t expression_with_queries(std::uint32_t expression, std::function<AnchorQuery(AnchorQuery)> const& change);
 
 // The number of an expression, never 0; nullopt when the table is full.
 std::optional<std::uint32_t> keep_expression(LengthExpression expression);

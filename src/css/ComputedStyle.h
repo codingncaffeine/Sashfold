@@ -5,6 +5,8 @@
 // a containing block stay as LengthPercent; everything else is resolved here.
 
 #include "css/LengthMath.h"
+#include "css/LengthPercent.h"
+#include "css/ScrollStyle.h"
 #include "core/Bitmap.h"
 #include "css/Transform.h"
 
@@ -26,6 +28,9 @@ namespace sashfold::css {
 struct ComponentValue;
 struct AnimationLists;
 struct TransitionLists;
+struct ShapeOutside;
+struct AnchorStyle;
+struct TimelineStyle;
 
 // One custom property (--name) as an element settled it: the component
 // values it was written as, with any var() inside them already substituted.
@@ -197,54 +202,6 @@ using QuotePairs = std::vector<std::pair<std::string, std::string>>;
 
 struct GeneratedContent;
 
-struct LengthPercent {
-    enum class Kind : std::uint8_t {
-        Auto,
-        Px,
-        Percent, // value holds 0-100
-        Calc, // value holds the pixels, percent the percentage: calc(100% - 20px)
-        Math, // an expression only layout can work: min(100%, 500px) (LengthMath.h)
-        // The content-based sizes of css-sizing-3 §5, written only on the
-        // size properties and flex-basis: the box at its narrowest, the box
-        // on one line however wide that is, and the larger of its narrowest
-        // and the room it has — but no wider than one line wants.
-        MinContent,
-        MaxContent,
-        FitContent,
-    };
-    Kind kind = Kind::Px;
-    float value = 0;
-    float percent = 0; // Calc only
-    std::uint32_t expression = 0; // Math only
-
-    static constexpr LengthPercent auto_value() { return { Kind::Auto, 0, 0 }; }
-    static constexpr LengthPercent math(std::uint32_t expression) { return { Kind::Math, 0, 0, expression }; }
-    static constexpr LengthPercent px(float value) { return { Kind::Px, value, 0 }; }
-    static constexpr LengthPercent percent_of(float value) { return { Kind::Percent, value, 0 }; }
-    static constexpr LengthPercent content(Kind kind) { return { kind, 0, 0 }; }
-    static constexpr LengthPercent calc(float px, float percent)
-    {
-        if (percent == 0)
-            return { Kind::Px, px, 0 };
-        if (px == 0)
-            return { Kind::Percent, percent, 0 };
-        return { Kind::Calc, px, percent };
-    }
-    bool is_content_size() const
-    {
-        return kind == Kind::MinContent || kind == Kind::MaxContent || kind == Kind::FitContent;
-    }
-    // Whether what it comes to depends on what percentages are taken of.
-    bool has_percent() const
-    {
-        return kind == Kind::Percent || kind == Kind::Math || (kind == Kind::Calc && percent != 0);
-    }
-    // A content keyword sizes a box from its own content, which only the
-    // places holding those measures can do. Everywhere else it reads as
-    // auto — which is what the engine did with the whole declaration before
-    // it read the keywords at all, so a site not yet taught loses nothing.
-    bool is_auto() const { return kind == Kind::Auto || is_content_size(); }
-};
 
 // clip-path (css-masking-1 §5.1): a basic shape, sized against one of the
 // element's boxes, outside of which nothing of the element is painted or
@@ -271,6 +228,7 @@ struct ClipPath {
     Radius radius_y;
     LengthPercent center_x = LengthPercent::percent_of(50);
     LengthPercent center_y = LengthPercent::percent_of(50);
+    bool center_given = false; // written, and so said back
     // Polygon: its corners. Path: SVG path data, in px from the box's
     // corner. Both: the rule that says what is inside.
     std::vector<std::pair<LengthPercent, LengthPercent>> points;
@@ -471,11 +429,12 @@ enum class AlignmentKeyword : std::uint8_t {
     SpaceBetween,
     SpaceAround,
     SpaceEvenly,
+    AnchorCenter, // a positioned box centred on its anchor (css-anchor-position-1 §5.1)
 };
 inline constexpr char const* alignment_keywords[] = { "normal", "auto", "stretch", "start", "end", "flex-start",
     "flex-end", "self-start", "self-end", "left", "right", "center", "baseline", "space-between", "space-around",
-    "space-evenly" };
-static_assert(std::size(alignment_keywords) == static_cast<std::size_t>(AlignmentKeyword::SpaceEvenly) + 1);
+    "space-evenly", "anchor-center" };
+static_assert(std::size(alignment_keywords) == static_cast<std::size_t>(AlignmentKeyword::AnchorCenter) + 1);
 
 enum class Float : std::uint8_t {
     None,
@@ -1264,6 +1223,10 @@ struct BackgroundRepeatPair {
     BackgroundRepeat y = BackgroundRepeat::Repeat;
 };
 
+// What a background layer stays put against (css-backgrounds-3 §2.5): the
+// box, the viewport, or what the box holds, which scrolls.
+enum class BackgroundAttachment : std::uint8_t { Scroll, Fixed, Local };
+
 enum class BackgroundBox : std::uint8_t {
     BorderBox,
     PaddingBox,
@@ -1682,6 +1645,17 @@ struct ComputedStyle {
     UserSelect user_select = UserSelect::Auto;
     UserSelect user_select_used = UserSelect::Text;
     bool selectable() const { return user_select_used != UserSelect::None; }
+    // The scrolling properties (css/ScrollStyle.h), null while every one is
+    // at its initial value; read through scroll_style_of.
+    std::shared_ptr<ScrollStyle const> scroll;
+    // shape-outside, shape-margin and shape-image-threshold
+    // (css/ShapeOutside.h), null while all three are initial.
+    std::shared_ptr<ShapeOutside const> shape_outside;
+    // Anchor positioning's properties (css/AnchorStyle.h), null while all
+    // are initial.
+    std::shared_ptr<AnchorStyle const> anchor;
+    // scroll-timeline-*, view-timeline-* and timeline-scope (css/Animation.h).
+    std::shared_ptr<TimelineStyle const> timelines;
     // text-overflow (css-overflow-3 §7.1): whether a line of a box that
     // clips, running out past the box's end edge, ends in an ellipsis
     // there instead of being cut mid-letter.
@@ -1856,6 +1830,13 @@ struct ComputedStyle {
     std::shared_ptr<std::vector<BackgroundPosition> const> background_positions;
     std::shared_ptr<std::vector<BackgroundSize> const> background_sizes;
     std::shared_ptr<std::vector<BackgroundBox> const> background_origins;
+    // background-attachment, one per layer; null for scroll throughout.
+    std::shared_ptr<std::vector<BackgroundAttachment> const> background_attachments;
+    bool background_attached(BackgroundAttachment how) const
+    {
+        return background_attachments
+            && std::find(background_attachments->begin(), background_attachments->end(), how) != background_attachments->end();
+    }
     std::shared_ptr<std::vector<BackgroundBox> const> background_clips;
     std::shared_ptr<std::vector<BlendMode> const> background_blends;
     std::shared_ptr<BorderImage const> border_image; // null: every part of it at its initial value

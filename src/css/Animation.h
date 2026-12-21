@@ -40,6 +40,45 @@ enum class ReplaceState : std::uint8_t { Active, Removed, Persisted };
 // of its generated boxes (the resolver's targets 1 and 2).
 enum class PseudoElement : std::uint8_t { None, Before, After, Marker, Other };
 
+// A place on a scroll or view timeline (scroll-animations-1 §4.1): a named
+// range of a view timeline, or the whole timeline, and how far into it.
+struct TimelineRange {
+    enum class Name : std::uint8_t { Normal, Cover, Contain, Entry, Exit, EntryCrossing, ExitCrossing, Scroll };
+    Name name = Name::Normal;
+    LengthPercent offset = LengthPercent::percent_of(0);
+    bool operator==(TimelineRange const&) const = default;
+};
+
+struct TimelineRef;
+// What animation-timeline names (scroll-animations-1 §3, §4): the
+// document's timeline, none, a named scroll or view timeline, or an
+// anonymous one made by scroll() or view().
+struct TimelineRef {
+    enum class Kind : std::uint8_t { Auto, None, Named, Scroll, View };
+    enum class Scroller : std::uint8_t { Nearest, Root, Self };
+    enum class Axis : std::uint8_t { Block, Inline, X, Y };
+    Kind kind = Kind::Auto;
+    std::string name;
+    Scroller scroller = Scroller::Nearest;
+    Axis axis = Axis::Block;
+    std::optional<LengthPercent> inset_start; // view(): auto when unset
+    std::optional<LengthPercent> inset_end;
+    bool operator==(TimelineRef const&) const = default;
+};
+
+// The scroll and view timelines a box declares, as their properties list
+// them (scroll-animations-1 §2.2, §3.2), and timeline-scope (§4.4).
+struct TimelineStyle {
+    std::vector<std::string> scroll_names;
+    std::vector<TimelineRef::Axis> scroll_axes = { TimelineRef::Axis::Block };
+    std::vector<std::string> view_names;
+    std::vector<TimelineRef::Axis> view_axes = { TimelineRef::Axis::Block };
+    std::vector<std::pair<std::optional<LengthPercent>, std::optional<LengthPercent>>> view_insets = { {} };
+    std::vector<std::string> scope;
+    bool scope_all = false;
+    bool operator==(TimelineStyle const&) const = default;
+};
+
 // The animation-* longhands (css-animations-1 §3, -2 §3), each a list as
 // written: a list shorter than the names repeats to meet them. A name unset
 // is `none`. A style holds none of this until one is written.
@@ -53,8 +92,19 @@ struct AnimationLists {
     std::vector<FillMode> fill_modes = { FillMode::None };
     std::vector<bool> paused = { false };
     std::vector<CompositeOperation> compositions = { CompositeOperation::Replace };
+    std::vector<TimelineRef> timelines = { TimelineRef {} };
+    std::vector<TimelineRange> range_starts = { TimelineRange {} };
+    std::vector<TimelineRange> range_ends = { TimelineRange { TimelineRange::Name::Normal, LengthPercent::percent_of(100) } };
     bool operator==(AnimationLists const&) const = default;
 };
+
+// The animation lists a style holds, the initial ones when it holds none.
+inline AnimationLists animation_lists_of(std::shared_ptr<AnimationLists const> const& held)
+{
+    if (held)
+        return *held;
+    return AnimationLists {};
+}
 
 // The transition-* longhands (css-transitions-1 §2, -2 §3): which
 // properties (`all`, names; an empty list is `none`), how long, how, after
@@ -143,11 +193,51 @@ struct KeyframesRule {
     std::uint64_t signature = 0;
 };
 
+// Where a scroll or view timeline's scroller stands, as the host measures
+// it, in px along the timeline's axis: how far it has scrolled and can, and
+// for a view timeline where its subject lies in the scrolled content and how
+// big the scrollport is.
+struct ScrollGeometry {
+    double offset = 0;
+    double range = 0;
+    bool view = false;
+    double subject_start = 0;
+    double subject_size = 0;
+    double port = 0;
+    double inset_start = 0;
+    double inset_end = 0;
+};
+
 // A timeline (§4.2): a document's, whose time is the document's frame time
 // less its origin. Unattached (no document) or the document not shown, it
-// is inactive and its time is null.
+// is inactive and its time is null. Or a scroll or view timeline
+// (scroll-animations-1 §2, §3): progress through a scroller's range, as a
+// percentage, which the host measures.
 class AnimationTimeline {
 public:
+    enum class Source : std::uint8_t { Document, Scroll, View };
+    Source source = Source::Document;
+    // A scroll timeline's scroller, or a view timeline's subject; with
+    // `find`, the box the scroller is found from.
+    dom::Element const* element = nullptr;
+    enum class Find : std::uint8_t { Given, Nearest, Root, Self };
+    Find find = Find::Given;
+    TimelineRef::Axis axis = TimelineRef::Axis::Block;
+    std::optional<LengthPercent> inset_start;
+    std::optional<LengthPercent> inset_end;
+    std::string name; // a named timeline, looked up from `element`
+    js::Object* view_wrapper = nullptr;
+    bool progress_based() const { return source != Source::Document; }
+    // The whole timeline, start and end in scroll offsets; nullopt while it
+    // is inactive (no scroller, nothing to scroll).
+    std::optional<std::pair<double, double>> span(TimelineRange const& start, TimelineRange const& end, ScrollGeometry const& at) const;
+    std::optional<ScrollGeometry> measure() const;
+    // What the last measure found: what styles are computed against, the
+    // page's layout not being there to ask while they are.
+    mutable std::optional<ScrollGeometry> measured;
+    // How far through a range it is, in percent.
+    std::optional<double> time_in(TimelineRange const& start, TimelineRange const& end) const;
+
     AnimationTimeline(DocumentAnimations* owner, double origin)
         : document(owner)
         , origin_time(origin)
@@ -287,6 +377,7 @@ public:
     // 64, easing 128), which animation-* no longer changes; and the phase
     // and iteration its events last said (css-animations-2 §4.2).
     std::uint64_t css_signature = 0;
+    TimelineRef css_timeline;
     bool css_play_state_overridden = false;
     bool css_keyframes_overridden = false;
     unsigned css_timing_overridden = 0;
@@ -308,12 +399,23 @@ public:
     bool was_in_effect = false;
 
     std::optional<double> current_time() const;
+    // The timeline's time as this animation sees it: a scroll or view
+    // timeline's through the animation's own range.
+    std::optional<double> timeline_time() const;
+    TimelineRange range_start;
+    TimelineRange range_end { TimelineRange::Name::Normal, LengthPercent::percent_of(100) };
+    // Started on a progress timeline: the start time is the range's start
+    // (web-animations-2, "auto-aligned start time").
+    bool auto_align = false;
+    // The effect's timing as it runs on this timeline: on a progress
+    // timeline, made a share of its 100%.
+    EffectTiming effective(EffectTiming const& timing) const;
     PlayState play_state() const;
     bool pending() const { return pending_play || pending_pause; }
     double effective_playback_rate() const { return pending_playback_rate.value_or(playback_rate); }
     // The associated effect's end (§4.4.3), zero with none.
     double effect_end() const;
-    bool timeline_active() const { return timeline && timeline->active(); }
+    bool timeline_active() const { return timeline && timeline_time().has_value(); }
 
     // The procedures of §4.4; a refusal names the DOMException.
     struct Refusal {
@@ -409,6 +511,9 @@ public:
     // changed outside a frame (a script set its time), so styles are owed.
     std::function<void(std::function<void()>)> queue_microtask;
     std::function<void()> on_change;
+    // Where a scroll or view timeline's scroller stands now (the host's
+    // layout); nothing for one that is inactive.
+    std::function<std::optional<ScrollGeometry>(AnimationTimeline const&)> measure;
 
     // Keeps an animation where the rendering step and the sampling see it.
     void track(Animation& animation);
@@ -509,6 +614,16 @@ private:
     template<typename Visit>
     void for_each_effect(Visit&& visit) const;
 };
+
+// Whether styles are being computed (per thread): a scroll timeline is then
+// read as last measured, the layout not to be asked in the middle of it.
+struct StylesBeingComputed {
+    StylesBeingComputed();
+    ~StylesBeingComputed();
+    StylesBeingComputed(StylesBeingComputed const&) = delete;
+    StylesBeingComputed& operator=(StylesBeingComputed const&) = delete;
+};
+bool styles_being_computed();
 
 // Whether the host is restyling at the end of a frame (per thread): what
 // starts then is ready at that frame's time.

@@ -7,6 +7,7 @@
 // requestAnimationFrame callbacks with one timestamp.
 
 #include "bindings/Internal.h"
+#include "bindings/NodeSupport.h"
 #include "core/Ascii.h"
 #include "css/Animation.h"
 #include "css/Easing.h"
@@ -147,6 +148,149 @@ public:
 // time the realm asks (the model may have made them already, for an effect
 // targeting one of its elements): the clock its timeline reads, and the
 // hooks the model calls. Any other document's timeline stays inactive.
+// Where a scroll or view timeline's scroller stands (scroll-animations-1
+// §2, §3), from the page's layout: its scroller found from the box it names,
+// the scroll along its axis, and for a view timeline its subject's place in
+// the scrolled content. CSS px.
+std::optional<css::ScrollGeometry> measure_timeline(Realm::Internals& in, css::AnimationTimeline const& timeline)
+{
+    using Axis = css::TimelineRef::Axis;
+    if (!timeline.element || !in.hooks.snap_container || !in.hooks.computed_style)
+        return std::nullopt;
+    dom::Element const* subject = nullptr;
+    dom::Element const* scroller = nullptr;
+    bool page = false;
+    bool view = timeline.source == css::AnimationTimeline::Source::View;
+    Axis axis = timeline.axis;
+    std::optional<css::LengthPercent> inset_start = timeline.inset_start;
+    std::optional<css::LengthPercent> inset_end = timeline.inset_end;
+    auto const is_root = [](dom::Element const& element) { return element.parent() && element.parent()->type() == dom::NodeType::Document; };
+    auto const scrolls = [&](dom::Element const& element) {
+        return is_root(element) || (in.hooks.element_scroll && in.hooks.element_scroll(element).value_or(ElementScroll { 0, 0, 0, 0, false }).scrolls);
+    };
+    auto const nearest_from = [&](dom::Element const& from) {
+        for (dom::Node* node = dom::flat_parent(from); node && node->is_element(); node = dom::flat_parent(*node)) {
+            auto const& ancestor = static_cast<dom::Element const&>(*node);
+            if (scrolls(ancestor))
+                return &ancestor;
+        }
+        return static_cast<dom::Element const*>(nullptr);
+    };
+    if (!timeline.name.empty()) {
+        // The declaring box nearest above (or the box itself), or one a
+        // timeline-scope above reaches (§4.4).
+        dom::Element const* declaring = nullptr;
+        std::function<bool(dom::Element const&)> const declares = [&](dom::Element const& element) {
+            css::ComputedStyle const* const style = in.hooks.computed_style(element);
+            if (!style || !style->timelines)
+                return false;
+            css::TimelineStyle const& t = *style->timelines;
+            for (std::size_t i = 0; i < t.scroll_names.size(); ++i) {
+                if (t.scroll_names[i] == timeline.name) {
+                    view = false;
+                    axis = t.scroll_axes[i % t.scroll_axes.size()];
+                    declaring = &element;
+                    return true;
+                }
+            }
+            for (std::size_t i = 0; i < t.view_names.size(); ++i) {
+                if (t.view_names[i] == timeline.name) {
+                    view = true;
+                    axis = t.view_axes[i % t.view_axes.size()];
+                    inset_start = t.view_insets[i % t.view_insets.size()].first;
+                    inset_end = t.view_insets[i % t.view_insets.size()].second;
+                    declaring = &element;
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::function<bool(dom::Node const&)> const search = [&](dom::Node const& under) {
+            for (dom::Node const* child : dom::flat_children(under)) {
+                if (child->is_element() && (declares(static_cast<dom::Element const&>(*child)) || search(*child)))
+                    return true;
+            }
+            return false;
+        };
+        for (dom::Node const* node = timeline.element; node && node->is_element() && !declaring; node = dom::flat_parent(*node)) {
+            auto const& element = static_cast<dom::Element const&>(*node);
+            if (declares(element))
+                break;
+            css::ComputedStyle const* const style = in.hooks.computed_style(element);
+            if (style && style->timelines
+                && (style->timelines->scope_all
+                    || std::find(style->timelines->scope.begin(), style->timelines->scope.end(), timeline.name) != style->timelines->scope.end()))
+                search(element);
+        }
+        if (!declaring)
+            return std::nullopt;
+        if (view) {
+            subject = declaring;
+            scroller = nearest_from(*declaring);
+        } else {
+            scroller = declaring;
+        }
+    } else if (view) {
+        subject = timeline.element;
+        scroller = nearest_from(*timeline.element);
+    } else {
+        switch (timeline.find) {
+        case css::AnimationTimeline::Find::Given:
+        case css::AnimationTimeline::Find::Self: scroller = timeline.element; break;
+        case css::AnimationTimeline::Find::Root: page = true; break;
+        case css::AnimationTimeline::Find::Nearest: scroller = nearest_from(*timeline.element); break;
+        }
+    }
+    if (scroller && is_root(*scroller) && in.document->quirks_mode != dom::QuirksMode::Yes)
+        page = true;
+    if (!page && !scroller)
+        return std::nullopt;
+    std::optional<layout::SnapContainer> const container = in.hooks.snap_container(*in.document, page ? nullptr : scroller);
+    if (!container)
+        return std::nullopt;
+    // The axis: block and inline are the scroller's own.
+    dom::Element const* const styled = page ? document_element(*in.document) : scroller;
+    css::ComputedStyle const* const scroller_style = styled ? in.hooks.computed_style(*styled) : nullptr;
+    bool const vertical_mode = scroller_style && css::is_vertical(scroller_style->writing_mode);
+    bool const across = axis == Axis::X || (axis == Axis::Inline && !vertical_mode) || (axis == Axis::Block && vertical_mode);
+    std::size_t const i = across ? 0 : 1;
+    css::ScrollGeometry at;
+    at.offset = static_cast<double>(across ? container->now.x : container->now.y);
+    at.range = static_cast<double>(container->range[i]);
+    // A right-to-left or bottom-up scroller counts from its far end.
+    if (scroller_style && across && scroller_style->direction == css::Direction::Rtl && !vertical_mode)
+        at.offset = std::fabs(at.offset);
+    if (!view)
+        return at;
+    at.view = true;
+    std::optional<LayoutBox> const box = subject ? client_box(in, *subject) : std::nullopt;
+    if (!box)
+        return std::nullopt;
+    double port_start = 0;
+    if (!page) {
+        std::optional<LayoutBox> const port = client_box(in, *scroller);
+        if (!port)
+            return std::nullopt;
+        float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
+        port_start = static_cast<double>(across ? port->x + scroller_style->border_left.width / per : port->y + scroller_style->border_top.width / per);
+    }
+    at.subject_start = static_cast<double>(across ? box->x : box->y) - port_start + at.offset;
+    at.subject_size = static_cast<double>(across ? box->width : box->height);
+    at.port = static_cast<double>(container->port[i]);
+    // auto insets are the scroller's scroll-padding (§3.1.2).
+    auto const inset = [&](std::optional<css::LengthPercent> const& given, bool start) {
+        if (!given)
+            return static_cast<double>(start ? container->inset_start[i] : container->inset_end[i]);
+        css::LengthPercent const& length = *given;
+        double const percent = length.kind == css::LengthPercent::Kind::Percent ? length.value : length.kind == css::LengthPercent::Kind::Calc ? length.percent : 0;
+        double const px = length.kind == css::LengthPercent::Kind::Percent ? 0 : length.value;
+        return px + at.port * percent / 100;
+    };
+    at.inset_start = inset(inset_start, true);
+    at.inset_end = inset(inset_end, false);
+    return at;
+}
+
 css::DocumentAnimations& animations_of(Realm::Internals& in, dom::Document& document)
 {
     css::DocumentAnimations& animations = css::DocumentAnimations::of(document);
@@ -166,6 +310,7 @@ css::DocumentAnimations& animations_of(Realm::Internals& in, dom::Document& docu
             owner->interpreter.enqueue_microtask(js::Value::object(job), {});
         };
         animations.on_change = [owner] { ++owner->mutations; };
+        animations.measure = [owner](css::AnimationTimeline const& timeline) { return measure_timeline(*owner, timeline); };
         wish_for_frames(in.agent, in.now());
         in.agent.animated_realms.emplace_back(in.alive, &in);
     }
@@ -221,6 +366,41 @@ std::optional<KeyframeEffectObject*> this_effect(js::Interpreter& interp, js::Va
 }
 
 js::Value time_value(std::optional<double> time) { return time ? js::Value::number(*time) : js::Value::null(); }
+
+// A time of an animation on a progress timeline is a percentage (CSSNumberish).
+js::Value time_value(Realm::Internals& in, std::shared_ptr<css::AnimationTimeline> const& timeline, std::optional<double> time)
+{
+    if (!time || !timeline || !timeline->progress_based())
+        return time_value(time);
+    return make_unit_value(in, *time, "percent");
+}
+
+// A CSSNumberish a script gives: a number of ms, or a percentage of a
+// progress timeline; nullopt having thrown, a null result for null.
+std::optional<std::optional<double>> numberish(Realm::Internals& in, js::Value const& value, bool progress, char const* what)
+{
+    if (value.is_null() || value.is_undefined())
+        return std::optional<double> {};
+    if (std::optional<std::pair<double, std::string>> const unit = unit_value_of(value)) {
+        if (!progress || unit->second != "percent") {
+            in.interpreter.throw_type_error(std::string("Failed to set the '") + what + "' property on 'Animation': CSSNumericValue must be a percentage for progress based animations.");
+            return std::nullopt;
+        }
+        return std::optional<double>(unit->first);
+    }
+    std::optional<double> const number = in.interpreter.to_number(value);
+    if (!number)
+        return std::nullopt;
+    if (progress) {
+        in.interpreter.throw_type_error(std::string("Failed to set the '") + what + "' property on 'Animation': CSSNumericValue must be a percentage for progress based animations.");
+        return std::nullopt;
+    }
+    if (!std::isfinite(*number)) {
+        in.interpreter.throw_type_error(std::string("Failed to set the '") + what + "' property on 'Animation': The provided double value is non-finite.");
+        return std::nullopt;
+    }
+    return std::optional<double>(*number);
+}
 
 Native refuse(Realm::Internals& in, css::Animation::Refusal const& refusal)
 {
@@ -1293,6 +1473,10 @@ bool frame_wanted(Agent const& agent)
 {
     if (!agent.animation_frame_callbacks.empty())
         return true;
+    for (auto const& [alive, owner] : agent.scrolling_realms) {
+        if (!alive.expired() && !owner->ended && scrolls_want_frame(*owner))
+            return true;
+    }
     for (auto const& [alive, owner] : agent.animated_realms) {
         if (alive.expired() || owner->ended)
             continue;
@@ -1401,6 +1585,11 @@ bool run_rendering_update(Realm::Internals& page, double now)
     agent.last_rendering_update = now;
     std::erase_if(agent.animated_realms, [](auto const& entry) { return entry.first.expired() || entry.second->ended; });
     std::erase_if(agent.animation_frame_callbacks, [](Agent::AnimationFrameCallback const& callback) { return callback.owner->ended; });
+    // The scrolls first ("run the scroll steps" come before the animations).
+    std::erase_if(agent.scrolling_realms, [](auto const& entry) { return entry.first.expired() || entry.second->ended; });
+    for (auto const& [alive, owner] : std::vector(agent.scrolling_realms))
+        advance_scrolls(*owner, now);
+    std::erase_if(agent.scrolling_realms, [](auto const& entry) { return !scrolls_want_frame(*entry.second); });
     std::vector<Realm::Internals*> realms;
     for (auto const& [alive, owner] : agent.animated_realms)
         realms.push_back(owner);
@@ -1462,6 +1651,13 @@ bool run_rendering_update(Realm::Internals& page, double now)
     return true;
 }
 
+void wish_for_scroll_frames(Realm::Internals& in)
+{
+    wish_for_frames(in.agent, in.now());
+    if (std::none_of(in.agent.scrolling_realms.begin(), in.agent.scrolling_realms.end(), [&](auto const& entry) { return entry.second == &in; }))
+        in.agent.scrolling_realms.emplace_back(in.alive, &in);
+}
+
 void animations_made(Realm::Internals& in)
 {
     animations_of(in, *in.document);
@@ -1514,14 +1710,144 @@ void install_animations(Realm::Internals& in)
         auto* const object = this_value.is_object() ? dynamic_cast<TimelineObject*>(this_value.as_object()) : nullptr;
         if (!object)
             return interp.throw_type_error("Illegal invocation");
-        return time_value(object->timeline->current_time());
+        return time_value(internals_of(interp), object->timeline, object->timeline->current_time());
     });
-    // web-animations-2: a document timeline has no duration.
+    // web-animations-2: a document timeline has no duration; a progress
+    // timeline's is 100%.
     define_getter(in, *timeline_proto, "duration", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-        if (!this_value.is_object() || !dynamic_cast<TimelineObject*>(this_value.as_object()))
+        auto* const object = this_value.is_object() ? dynamic_cast<TimelineObject*>(this_value.as_object()) : nullptr;
+        if (!object)
             return interp.throw_type_error("Illegal invocation");
+        if (object->timeline->progress_based())
+            return make_unit_value(internals_of(interp), 100, "percent");
         return js::Value::null();
     });
+    // ScrollTimeline and ViewTimeline (scroll-animations-1 §2.1, §3.1).
+    auto const axis_of = [](Realm::Internals& internals, js::Value const& options) -> std::optional<std::optional<css::TimelineRef::Axis>> {
+        if (!options.is_object())
+            return std::optional<css::TimelineRef::Axis> {};
+        std::optional<js::Value> const value = internals.interpreter.get(options, "axis");
+        if (!value)
+            return std::nullopt;
+        if (value->is_undefined())
+            return std::optional<css::TimelineRef::Axis> {};
+        std::optional<std::string> const word = internals.to_utf8(*value);
+        if (!word)
+            return std::nullopt;
+        if (*word == "block" || *word == "inline" || *word == "x" || *word == "y")
+            return std::optional(*word == "block" ? css::TimelineRef::Axis::Block : *word == "inline" ? css::TimelineRef::Axis::Inline
+                    : *word == "x"                ? css::TimelineRef::Axis::X
+                                                  : css::TimelineRef::Axis::Y);
+        internals.interpreter.throw_type_error("The provided value '" + *word + "' is not a valid enum value of type ScrollAxis.");
+        return std::nullopt;
+    };
+    js::Object* scroll_timeline = define_interface(in, "ScrollTimeline", timeline_proto,
+        [axis_of](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            js::Value const options = js::argument(args, 0);
+            css::DocumentAnimations& animations = animations_of(internals, *internals.document);
+            auto made = std::make_shared<css::AnimationTimeline>(&animations, 0);
+            made->source = css::AnimationTimeline::Source::Scroll;
+            made->element = document_element(*internals.document);
+            if (options.is_object()) {
+                std::optional<js::Value> const source = interp.get(options, "source");
+                if (!source)
+                    return std::nullopt;
+                if (source->is_null())
+                    made->element = nullptr;
+                else if (!source->is_undefined()) {
+                    NodeWrapper* const wrapper = internals.wrapper_of(*source);
+                    if (!wrapper || !wrapper->node().is_element())
+                        return interp.throw_type_error("Failed to construct 'ScrollTimeline': The source is not an Element.");
+                    made->element = static_cast<dom::Element const*>(&wrapper->node());
+                }
+            }
+            std::optional<std::optional<css::TimelineRef::Axis>> const axis = axis_of(internals, options);
+            if (!axis)
+                return std::nullopt;
+            made->axis = axis->value_or(css::TimelineRef::Axis::Block);
+            return js::Value::object(interp.heap().allocate<TimelineObject>(internals.prototype("ScrollTimeline"), std::move(made)));
+        });
+    static constexpr char const* axis_names[] = { "block", "inline", "x", "y" };
+    auto const this_timeline = [](js::Interpreter& interp, js::Value const& this_value) -> TimelineObject* {
+        auto* const object = this_value.is_object() ? dynamic_cast<TimelineObject*>(this_value.as_object()) : nullptr;
+        if (!object)
+            interp.throw_type_error("Illegal invocation");
+        return object;
+    };
+    define_getter(in, *scroll_timeline, "source", [this_timeline](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        TimelineObject* const object = this_timeline(interp, this_value);
+        if (!object)
+            return std::nullopt;
+        dom::Element const* const element = object->timeline->element;
+        return element ? js::Value::object(internals_of(interp).wrap(const_cast<dom::Element&>(*element))) : js::Value::null();
+    });
+    define_getter(in, *scroll_timeline, "axis", [this_timeline](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        TimelineObject* const object = this_timeline(interp, this_value);
+        if (!object)
+            return std::nullopt;
+        return internals_of(interp).string(axis_names[static_cast<std::size_t>(object->timeline->axis)]);
+    });
+    js::Object* view_timeline = define_interface(in, "ViewTimeline", scroll_timeline,
+        [axis_of](js::Interpreter& interp, Args args, js::Object*) -> Native {
+            Realm::Internals& internals = internals_of(interp);
+            js::Value const options = js::argument(args, 0);
+            css::DocumentAnimations& animations = animations_of(internals, *internals.document);
+            auto made = std::make_shared<css::AnimationTimeline>(&animations, 0);
+            made->source = css::AnimationTimeline::Source::View;
+            if (options.is_object()) {
+                std::optional<js::Value> const subject = interp.get(options, "subject");
+                if (!subject)
+                    return std::nullopt;
+                if (!subject->is_undefined() && !subject->is_null()) {
+                    NodeWrapper* const wrapper = internals.wrapper_of(*subject);
+                    if (!wrapper || !wrapper->node().is_element())
+                        return interp.throw_type_error("Failed to construct 'ViewTimeline': The subject is not an Element.");
+                    made->element = static_cast<dom::Element const*>(&wrapper->node());
+                }
+                std::optional<js::Value> const inset = interp.get(options, "inset");
+                if (!inset)
+                    return std::nullopt;
+                if (inset->is_string()) {
+                    std::vector<css::Declaration> const parsed = css::parse_declaration_list("view-timeline-inset: " + inset->as_string()->to_utf8());
+                    css::ComputedStyle scratch;
+                    if (!parsed.empty())
+                        css::apply_declaration_alone(scratch, parsed.front());
+                    if (!scratch.timelines)
+                        return interp.throw_type_error("Failed to construct 'ViewTimeline': Invalid inset");
+                    made->inset_start = scratch.timelines->view_insets.front().first;
+                    made->inset_end = scratch.timelines->view_insets.front().second;
+                }
+            }
+            std::optional<std::optional<css::TimelineRef::Axis>> const axis = axis_of(internals, options);
+            if (!axis)
+                return std::nullopt;
+            made->axis = axis->value_or(css::TimelineRef::Axis::Block);
+            return js::Value::object(interp.heap().allocate<TimelineObject>(internals.prototype("ViewTimeline"), std::move(made)));
+        });
+    define_getter(in, *view_timeline, "subject", [this_timeline](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        TimelineObject* const object = this_timeline(interp, this_value);
+        if (!object)
+            return std::nullopt;
+        dom::Element const* const element = object->timeline->element;
+        return element ? js::Value::object(internals_of(interp).wrap(const_cast<dom::Element&>(*element))) : js::Value::null();
+    });
+    for (bool const start : { true, false }) {
+        define_getter(in, *view_timeline, start ? "startOffset" : "endOffset", [this_timeline, start](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            TimelineObject* const object = this_timeline(interp, this_value);
+            if (!object)
+                return std::nullopt;
+            std::optional<css::ScrollGeometry> const at = object->timeline->measure();
+            if (!at)
+                return js::Value::null();
+            css::TimelineRange const from { css::TimelineRange::Name::Cover, css::LengthPercent::percent_of(0) };
+            css::TimelineRange const to { css::TimelineRange::Name::Cover, css::LengthPercent::percent_of(100) };
+            std::optional<std::pair<double, double>> const edges = object->timeline->span(from, to, *at);
+            if (!edges)
+                return js::Value::null();
+            return make_unit_value(internals_of(interp), start ? edges->first : edges->second, "px");
+        });
+    }
     define_interface(in, "DocumentTimeline", timeline_proto,
         [](js::Interpreter& interp, Args args, js::Object*) -> Native {
             Realm::Internals& internals = internals_of(interp);
@@ -1863,22 +2189,18 @@ void install_animations(Realm::Internals& in)
             std::optional<AnimationObject*> const object = this_animation(interp, this_value);
             if (!object)
                 return std::nullopt;
-            return time_value((*object)->animation->start_time);
+            return time_value(internals_of(interp), (*object)->animation->timeline, (*object)->animation->start_time);
         },
         [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
             std::optional<AnimationObject*> const object = this_animation(interp, this_value);
             if (!object)
                 return std::nullopt;
-            js::Value const value = js::argument(args, 0);
-            std::optional<double> time;
-            if (!value.is_null() && !value.is_undefined()) {
-                std::optional<double> const number = interp.to_number(value);
-                if (!number)
-                    return std::nullopt;
-                if (!std::isfinite(*number))
-                    return interp.throw_type_error("Failed to set the 'startTime' property on 'Animation': The provided double value is non-finite.");
-                time = number;
-            }
+            std::shared_ptr<css::AnimationTimeline> const& on = (*object)->animation->timeline;
+            std::optional<std::optional<double>> const given = numberish(internals_of(interp), js::argument(args, 0), on && on->progress_based(), "startTime");
+            if (!given)
+                return std::nullopt;
+            std::optional<double> const time = *given;
+            (*object)->animation->auto_align = false;
             (*object)->animation->css_play_state_overridden = true;
             (*object)->animation->set_start_time(time);
             return js::Value::undefined();
@@ -1888,22 +2210,17 @@ void install_animations(Realm::Internals& in)
             std::optional<AnimationObject*> const object = this_animation(interp, this_value);
             if (!object)
                 return std::nullopt;
-            return time_value((*object)->animation->current_time());
+            return time_value(internals_of(interp), (*object)->animation->timeline, (*object)->animation->current_time());
         },
         [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
             std::optional<AnimationObject*> const object = this_animation(interp, this_value);
             if (!object)
                 return std::nullopt;
-            js::Value const value = js::argument(args, 0);
-            std::optional<double> time;
-            if (!value.is_null() && !value.is_undefined()) {
-                std::optional<double> const number = interp.to_number(value);
-                if (!number)
-                    return std::nullopt;
-                if (!std::isfinite(*number))
-                    return interp.throw_type_error("Failed to set the 'currentTime' property on 'Animation': The provided double value is non-finite.");
-                time = number;
-            }
+            std::shared_ptr<css::AnimationTimeline> const& on = (*object)->animation->timeline;
+            std::optional<std::optional<double>> const given = numberish(internals_of(interp), js::argument(args, 0), on && on->progress_based(), "currentTime");
+            if (!given)
+                return std::nullopt;
+            std::optional<double> const time = *given;
             if (std::optional<css::Animation::Refusal> const refusal = (*object)->animation->set_current_time(time))
                 return refuse(internals_of(interp), *refusal);
             return js::Value::undefined();

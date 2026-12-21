@@ -1,4 +1,5 @@
 #include "ui/PageImages.h"
+#include "css/ShapeOutside.h"
 
 #include "ui/PdfViewer.h"
 
@@ -235,6 +236,8 @@ layout::BackgroundImages collect_background_images(css::StyleMap const& styles, 
         }
         if (style.border_image)
             take(style.border_image->source);
+        if (style.shape_outside)
+            take(style.shape_outside->image);
         if (style.mask) {
             for (css::BackgroundImage const& image : style.mask->images)
                 take(image);

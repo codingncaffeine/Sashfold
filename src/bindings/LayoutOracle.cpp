@@ -732,6 +732,18 @@ void LayoutOracle::install(HostHooks& hooks)
         if (&document == m_document)
             scroll_page(static_cast<float>(y));
     };
+    hooks.snap_container = [this](dom::Document const& document, dom::Element const* scroller) -> std::optional<layout::SnapContainer> {
+        if (&document != m_document)
+            return std::nullopt;
+        ensure();
+        return layout::snap_container(m_layout, scroller, m_media.width, m_media.height, m_page_applied, m_scrolls);
+    };
+    hooks.snapping_scrollers = [this](dom::Document const& document) {
+        if (&document != m_document)
+            return std::vector<dom::Element const*> {};
+        ensure();
+        return layout::snapping_scrollers(m_layout);
+    };
 }
 
 namespace {
@@ -847,8 +859,12 @@ void LayoutOracle::ensure()
     m_computed = true;
     m_mutations = mutations;
     m_style_mutations = style_mutations;
-    // A fresh layout stands at the top of the page.
+    // A fresh layout stands at the top of the page, and every box in it at
+    // the start of its contents.
     m_page_applied = {};
+    m_scrolls_applied.clear();
+    if (!m_scrolls.empty())
+        layout::apply_scroll(m_layout.root, m_scrolls, m_scrolls_applied);
     settle_page_scroll();
 }
 
@@ -860,7 +876,7 @@ void LayoutOracle::settle_page_scroll()
     layout::ScrollOffset const want { 0, std::clamp(m_page_scroll, 0.0f, reach) };
     if (want.y == m_page_applied.y)
         return;
-    layout::apply_page_scroll(m_layout, m_media.width, m_media.height, want, m_page_applied, nullptr);
+    layout::apply_page_scroll(m_layout, m_media.width, m_media.height, want, m_page_applied, &m_scrolls_applied);
 }
 
 float LayoutOracle::page_scroll()
@@ -984,6 +1000,8 @@ void LayoutOracle::scroll_element(dom::Element const& element, float x, float y)
     if (want.x == at->x && want.y == at->y)
         return;
     m_scrolls[&element] = want;
+    layout::apply_scroll(m_layout.root, m_scrolls, m_scrolls_applied);
+    layout::apply_page_scroll(m_layout, m_media.width, m_media.height, m_page_applied, m_page_applied, &m_scrolls_applied);
     if (m_realm != nullptr)
         m_realm->scrolled(&element);
 }

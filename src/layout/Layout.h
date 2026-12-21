@@ -364,6 +364,12 @@ struct LayoutResult {
     // so a pass that reads the styles' physical offsets against them — the
     // sticky pass — is only right before the turn.
     bool vertical = false;
+    // The viewport on the page, where its scroll has it: what a background
+    // that is `fixed` is placed against.
+    float viewport_x = 0;
+    float viewport_y = 0;
+    float viewport_width = 0;
+    float viewport_height = 0;
     // Device px per CSS px the page was laid out at: what the painter draws
     // its own built-in shapes (a control's check mark, a caret) with.
     float device_scale = 1;

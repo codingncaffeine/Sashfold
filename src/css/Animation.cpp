@@ -1,3 +1,4 @@
+#include "css/RegisteredProperties.h"
 #include "css/Animation.h"
 
 #include "css/StyleResolver.h"
@@ -173,9 +174,84 @@ ComputedTiming compute_timing(EffectTiming const& timing, std::optional<double> 
 
 std::optional<double> AnimationTimeline::current_time() const
 {
+    if (progress_based())
+        return time_in(TimelineRange { TimelineRange::Name::Normal, LengthPercent::percent_of(0) },
+            TimelineRange { TimelineRange::Name::Normal, LengthPercent::percent_of(100) });
     if (!document || !document->now)
         return std::nullopt;
     return *document->now - origin_time;
+}
+
+namespace {
+thread_local int t_styling = 0;
+}
+
+StylesBeingComputed::StylesBeingComputed() { ++t_styling; }
+StylesBeingComputed::~StylesBeingComputed() { --t_styling; }
+bool styles_being_computed() { return t_styling > 0; }
+
+std::optional<ScrollGeometry> AnimationTimeline::measure() const
+{
+    if (!document || !document->measure || styles_being_computed())
+        return measured;
+    measured = document->measure(*this);
+    return measured;
+}
+
+std::optional<std::pair<double, double>> AnimationTimeline::span(TimelineRange const& start, TimelineRange const& end, ScrollGeometry const& at) const
+{
+    // Each range in scroll offsets (scroll-animations-1 §4.2): the whole of
+    // a scroll timeline, and a view timeline's subject's passage through
+    // the scrollport (less the insets).
+    auto const range_of = [&](TimelineRange::Name range) -> std::pair<double, double> {
+        if (!at.view || range == TimelineRange::Name::Scroll)
+            return { 0, at.range };
+        double const port_end = at.port - at.inset_end;
+        double const cover_start = at.subject_start - port_end;
+        double const cover_end = at.subject_start + at.subject_size - at.inset_start;
+        double const room = at.port - at.inset_start - at.inset_end;
+        double const fits_start = at.subject_start + at.subject_size - port_end;
+        double const fits_end = at.subject_start - at.inset_start;
+        double const contain_start = at.subject_size <= room ? fits_start : fits_end;
+        double const contain_end = at.subject_size <= room ? fits_end : fits_start;
+        switch (range) {
+        case TimelineRange::Name::Contain: return { contain_start, contain_end };
+        case TimelineRange::Name::Entry: return { cover_start, contain_start };
+        case TimelineRange::Name::Exit: return { contain_end, cover_end };
+        case TimelineRange::Name::EntryCrossing: return { cover_start, cover_start + at.subject_size };
+        case TimelineRange::Name::ExitCrossing: return { cover_end - at.subject_size, cover_end };
+        default: return { cover_start, cover_end };
+        }
+    };
+    auto const place = [&](TimelineRange const& edge) {
+        auto const [from, to] = range_of(edge.name);
+        double const size = to - from;
+        LengthPercent const& offset = edge.offset;
+        double const px = offset.kind == LengthPercent::Kind::Percent ? 0 : static_cast<double>(offset.value);
+        double const percent = offset.kind == LengthPercent::Kind::Percent ? static_cast<double>(offset.value)
+            : offset.kind == LengthPercent::Kind::Calc                       ? static_cast<double>(offset.percent)
+                                                                             : 0.0;
+        return from + size * percent / 100 + px;
+    };
+    double const from = place(start);
+    double const to = place(end);
+    return std::pair { from, to };
+}
+
+std::optional<double> AnimationTimeline::time_in(TimelineRange const& start, TimelineRange const& end) const
+{
+    if (!progress_based())
+        return current_time();
+    std::optional<ScrollGeometry> const at = measure();
+    if (!at || (!at->view && at->range <= 0))
+        return std::nullopt;
+    std::optional<std::pair<double, double>> const edges = span(start, end, *at);
+    if (!edges)
+        return std::nullopt;
+    double const size = edges->second - edges->first;
+    if (size == 0)
+        return at->offset < edges->first ? 0.0 : 100.0;
+    return (at->offset - edges->first) / size * 100;
 }
 
 // --- Keyframe effects ---------------------------------------------------------------------------
@@ -247,7 +323,7 @@ std::optional<double> KeyframeEffect::local_time() const
 
 ComputedTiming KeyframeEffect::computed_timing() const
 {
-    return compute_timing(timing, local_time(), animation && animation->playback_rate < 0);
+    return compute_timing(animation ? animation->effective(timing) : timing, local_time(), animation && animation->playback_rate < 0);
 }
 
 bool KeyframeEffect::in_play() const
@@ -292,14 +368,48 @@ std::optional<double> Animation::current_time_with(std::optional<double> hold) c
     // Â§4.4.4.
     if (hold)
         return hold;
-    if (!timeline_active() || !start_time)
+    std::optional<double> const now = timeline ? timeline_time() : std::nullopt;
+    if (!now || !start_time)
         return std::nullopt;
-    return (*timeline->current_time() - *start_time) * playback_rate;
+    return (*now - *start_time) * playback_rate;
 }
 
 std::optional<double> Animation::current_time() const { return current_time_with(hold_time); }
 
-double Animation::effect_end() const { return effect ? end_time(effect->timing) : 0; }
+std::optional<double> Animation::timeline_time() const
+{
+    if (!timeline)
+        return std::nullopt;
+    if (timeline->progress_based())
+        return timeline->time_in(range_start, range_end);
+    return timeline->current_time();
+}
+
+EffectTiming Animation::effective(EffectTiming const& timing) const
+{
+    if (!timeline || !timeline->progress_based())
+        return timing;
+    // web-animations-2 §4.5 on a progress timeline: an auto duration fills
+    // what is left; times given are made shares of the 100% in proportion.
+    EffectTiming made = timing;
+    double const iterations = std::isfinite(timing.iterations) ? timing.iterations : 0;
+    if (!timing.duration) {
+        made.delay = 0;
+        made.end_delay = 0;
+        made.duration = iterations > 0 ? 100 / iterations : 0;
+        return made;
+    }
+    double const whole = timing.delay + timing.end_delay + *timing.duration * iterations;
+    if (whole <= 0 || !std::isfinite(whole))
+        return made;
+    double const scale = 100 / whole;
+    made.delay *= scale;
+    made.end_delay *= scale;
+    made.duration = *timing.duration * scale;
+    return made;
+}
+
+double Animation::effect_end() const { return effect ? end_time(effective(effect->timing)) : 0; }
 
 PlayState Animation::play_state() const
 {
@@ -394,7 +504,7 @@ void Animation::silently_set_current_time(std::optional<double> seek_time)
     if (hold_time || !start_time || !timeline_active() || playback_rate == 0)
         hold_time = seek_time;
     else
-        start_time = *timeline->current_time() - *seek_time / playback_rate;
+        start_time = *timeline_time() - *seek_time / playback_rate;
     if (!timeline_active())
         start_time.reset();
     previous_current_time.reset();
@@ -408,6 +518,7 @@ std::optional<Animation::Refusal> Animation::set_current_time(std::optional<doub
         return std::nullopt;
     }
     silently_set_current_time(seek_time);
+    auto_align = false;
     if (pending_pause) {
         hold_time = seek_time;
         apply_pending_playback_rate();
@@ -423,8 +534,8 @@ std::optional<Animation::Refusal> Animation::set_current_time(std::optional<doub
 void Animation::set_start_time(std::optional<double> new_start_time)
 {
     // Â§4.4.6.
-    std::optional<double> const timeline_time = timeline ? timeline->current_time() : std::nullopt;
-    if (!timeline_time && new_start_time)
+    std::optional<double> const timeline_now = timeline ? timeline_time() : std::nullopt;
+    if (!timeline_now && new_start_time)
         hold_time.reset();
     std::optional<double> const previous_current = current_time();
     apply_pending_playback_rate();
@@ -466,6 +577,8 @@ std::optional<Animation::Refusal> Animation::play(bool auto_rewind)
         seek_time = 0;
     if (seek_time)
         hold_time = seek_time;
+    // On a progress timeline a play from the start lines up with the range.
+    auto_align = timeline && timeline->progress_based() && (seek_time.has_value() || auto_align);
     if (hold_time)
         start_time.reset();
     if (pending()) {
@@ -519,6 +632,17 @@ std::optional<Animation::Refusal> Animation::pause()
 
 void Animation::run_pending_task(double ready_time)
 {
+    if (pending_play && auto_align && timeline && timeline->progress_based()) {
+        // Started on a progress timeline: from the start of its range, or
+        // its end when it plays backwards.
+        apply_pending_playback_rate();
+        start_time = playback_rate >= 0 ? 0.0 : 100.0;
+        hold_time.reset();
+        pending_play = false;
+        resolve_ready();
+        update_finished_state(false, false);
+        return;
+    }
     if (pending_play) {
         // Â§4.4.8, the pending play task.
         if (hold_time) {
@@ -572,7 +696,7 @@ void Animation::update_finished_state(bool did_seek, bool synchronously_notify)
                 hold_time = previous_current_time ? std::min(*previous_current_time, 0.0) : 0.0;
         } else if (playback_rate != 0 && timeline_active()) {
             if (did_seek && hold_time)
-                start_time = *timeline->current_time() - *hold_time / playback_rate;
+                start_time = *timeline_time() - *hold_time / playback_rate;
             hold_time.reset();
         }
     }
@@ -635,7 +759,7 @@ std::optional<Animation::Refusal> Animation::finish()
     double const limit = playback_rate > 0 ? effect_end() : 0;
     silently_set_current_time(limit);
     if (!start_time && timeline_active())
-        start_time = *timeline->current_time() - limit / playback_rate;
+        start_time = *timeline_time() - limit / playback_rate;
     if (pending_pause && start_time) {
         hold_time.reset();
         pending_pause = false;
@@ -916,8 +1040,8 @@ bool DocumentAnimations::update(double frame_time, std::function<bool(dom::Eleme
     for (std::shared_ptr<Animation> const& animation : animations) {
         if (!animation->pending() || !animation->timeline_active())
             continue;
-        double ready = *animation->timeline->current_time();
-        if (animation->pending_in_flush)
+        double ready = *animation->timeline_time();
+        if (animation->pending_in_flush && !animation->timeline->progress_based())
             ready = std::min(ready, prior - animation->timeline->origin_time);
         animation->pending_in_flush = false;
         animation->run_pending_task(ready);
@@ -1245,12 +1369,35 @@ void DocumentAnimations::update_css_animations(dom::Element& element, PseudoElem
                 }
             }
             bool const created = !animation;
+            // The timeline animation-timeline names (scroll-animations-1 §4):
+            // the document's, none, or a scroll or view timeline found
+            // from this box, which the host measures.
+            TimelineRef const& ref = item_at(lists.timelines, i);
+            auto const timeline_of = [&]() -> std::shared_ptr<AnimationTimeline> {
+                if (ref.kind == TimelineRef::Kind::Auto)
+                    return timeline;
+                if (ref.kind == TimelineRef::Kind::None)
+                    return nullptr;
+                auto made = std::make_shared<AnimationTimeline>(this, 0);
+                made->source = ref.kind == TimelineRef::Kind::View ? AnimationTimeline::Source::View : AnimationTimeline::Source::Scroll;
+                made->element = &element;
+                made->find = ref.kind == TimelineRef::Kind::Named ? AnimationTimeline::Find::Given
+                    : ref.scroller == TimelineRef::Scroller::Root   ? AnimationTimeline::Find::Root
+                    : ref.scroller == TimelineRef::Scroller::Self   ? AnimationTimeline::Find::Self
+                                                                    : AnimationTimeline::Find::Nearest;
+                made->axis = ref.axis;
+                made->inset_start = ref.inset_start;
+                made->inset_end = ref.inset_end;
+                made->name = ref.name;
+                return made;
+            };
             if (created) {
                 animation = std::make_shared<Animation>(*this, Animation::Kind::CssAnimation);
                 animation->owning_element = &element;
                 animation->owning_pseudo = pseudo;
                 animation->css_name = name;
-                animation->timeline = timeline;
+                animation->timeline = timeline_of();
+                animation->css_timeline = ref;
                 auto effect = std::make_shared<KeyframeEffect>();
                 effect->set_target(&element);
                 effect->pseudo = pseudo;
@@ -1259,6 +1406,12 @@ void DocumentAnimations::update_css_animations(dom::Element& element, PseudoElem
                 animation->effect = std::move(effect);
             }
             animation->css_index = i;
+            if (!created && !(animation->css_timeline == ref)) {
+                animation->css_timeline = ref;
+                animation->set_timeline(timeline_of());
+            }
+            animation->range_start = item_at(lists.range_starts, i);
+            animation->range_end = item_at(lists.range_ends, i);
             if (!animation->effect) {
                 // A script took its effect away: only its place in the list
                 // is the style's now.
@@ -1271,7 +1424,9 @@ void DocumentAnimations::update_css_animations(dom::Element& element, PseudoElem
             unsigned const own = animation->css_timing_overridden;
             if (!(own & 1)) {
                 std::optional<double> const duration = item_at(lists.durations, i);
-                timing.duration = duration.value_or(0);
+                // auto: nothing on a time timeline, all of a progress one.
+                bool const progress = animation->timeline && animation->timeline->progress_based();
+                timing.duration = progress ? duration : std::optional(duration.value_or(0));
             }
             if (!(own & 2))
                 timing.delay = item_at(lists.delays, i);
@@ -1863,6 +2018,23 @@ StackValue keyframe_value(KeyframeValues& values, Keyframe::Value const& value, 
 StackValue combine(AnimatableProperty const* property, StackValue const& underlying, StackValue const& value,
     CompositeOperation operation)
 {
+    if (operation != CompositeOperation::Replace && underlying.custom && value.custom) {
+        // A registered custom property adds as its syntax does.
+        if (std::shared_ptr<Registrations const> const& registered = registrations_in_force()) {
+            if (auto const found = registered->find(value.custom->name); found != registered->end()) {
+                std::optional<std::vector<ComponentValue>> const a = compute_registered(found->second.syntax, underlying.custom->value, plain_value_readers());
+                std::optional<std::vector<ComponentValue>> const b = compute_registered(found->second.syntax, value.custom->value, plain_value_readers());
+                if (a && b) {
+                    if (std::optional<std::vector<ComponentValue>> sum = add_registered(found->second.syntax, *a, *b)) {
+                        StackValue out = value;
+                        out.custom->value = std::move(*sum);
+                        return out;
+                    }
+                }
+            }
+        }
+        return value;
+    }
     if (operation == CompositeOperation::Replace || !property || !underlying.typed || !value.typed)
         return value;
     std::optional<AnimatedValue> const combined = operation == CompositeOperation::Add
@@ -1983,6 +2155,22 @@ StackValue effect_value(KeyframeEffect const& effect, ComputedTiming const& timi
             StackValue out = eased < 0.5 ? from.value : to.value;
             out.typed = between;
             return out;
+        }
+    }
+    // A registered custom property mixes as its syntax does.
+    if (longhand.starts_with("--") && from.value.custom && to.value.custom) {
+        if (std::shared_ptr<Registrations const> const& registered = registrations_in_force()) {
+            if (auto const found = registered->find(longhand); found != registered->end()) {
+                std::optional<std::vector<ComponentValue>> const a = compute_registered(found->second.syntax, from.value.custom->value, plain_value_readers());
+                std::optional<std::vector<ComponentValue>> const b = compute_registered(found->second.syntax, to.value.custom->value, plain_value_readers());
+                if (a && b) {
+                    if (std::optional<std::vector<ComponentValue>> between = interpolate_registered(found->second.syntax, *a, *b, eased)) {
+                        StackValue out = eased < 0.5 ? from.value : to.value;
+                        out.custom->value = std::move(*between);
+                        return out;
+                    }
+                }
+            }
         }
     }
     // display: between none and a box, the box throughout the interval

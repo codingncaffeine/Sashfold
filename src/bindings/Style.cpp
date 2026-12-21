@@ -11,6 +11,9 @@
 #include "css/Animation.h"
 #include "css/FontFeatures.h"
 #include "css/Parser.h"
+#include "css/AnchorStyle.h"
+#include "css/RegisteredProperties.h"
+#include "css/ShapeOutside.h"
 #include "css/StyleResolver.h"
 #include "css/Stylesheets.h"
 #include "css/Token.h"
@@ -265,10 +268,19 @@ bool edit_declaration(std::vector<css::Declaration>& declarations, std::string c
         || !css::declaration_is_supported(parsed.front().name, parsed.front().value))
         return false;
     parsed.front().important = important;
-    if (existing != declarations.end())
+    // In its place, unless a shorthand written since says otherwise: then
+    // after it, where it has the last word.
+    bool const covered = existing != declarations.end() && std::any_of(existing, declarations.end(), [&lower](css::Declaration const& later) {
+        std::vector<std::string_view> const* const longhands = css::shorthand_longhands(later.name);
+        return longhands && std::find(longhands->begin(), longhands->end(), lower) != longhands->end();
+    });
+    if (existing != declarations.end() && !covered) {
         *existing = parsed.front();
-    else
+    } else {
+        if (covered)
+            declarations.erase(existing);
         declarations.push_back(parsed.front());
+    }
     return true;
 }
 
@@ -298,6 +310,170 @@ void set_declaration(Realm::Internals& in, StyleDeclarationObject& style, std::s
         write_declarations(in, style, declarations);
 }
 
+// The shorthands that share their values out plainly — one to four sides, or
+// a start and an end — by their parts in the order written.
+std::optional<std::vector<std::string>> shorthand_parts(std::string const& name)
+{
+    for (std::string_view const box : { "margin", "padding", "scroll-margin", "scroll-padding" }) {
+        if (!name.starts_with(box))
+            continue;
+        std::string const own(box);
+        if (name == own)
+            return std::vector { own + "-top", own + "-right", own + "-bottom", own + "-left" };
+        if (name == own + "-block" || name == own + "-inline")
+            return std::vector { name + "-start", name + "-end" };
+    }
+    if (name == "inset")
+        return std::vector<std::string> { "top", "right", "bottom", "left" };
+    if (name == "inset-block" || name == "inset-inline")
+        return std::vector { name + "-start", name + "-end" };
+    if (name == "border-width" || name == "border-style" || name == "border-color") {
+        std::string const part = name.substr(6);
+        return std::vector { "border-top" + part, "border-right" + part, "border-bottom" + part, "border-left" + part };
+    }
+    if (name == "overflow" || name == "overscroll-behavior")
+        return std::vector { name + "-x", name + "-y" };
+    if (name == "gap")
+        return std::vector<std::string> { "row-gap", "column-gap" };
+    return std::nullopt;
+}
+
+std::string length_text(css::LengthPercent const& length);
+std::string animation_property_text(css::ComputedStyle const& style, std::string const& name);
+std::string sides_text(std::string const& top, std::string const& right, std::string const& bottom, std::string const& left);
+
+// A specified value in its canonical form where that is what it computes to
+// — keywords, px and percentages, for the properties of the modules whose
+// values are kept in files of their own — and as written otherwise.
+std::string specified_text(css::Declaration const& declaration)
+{
+    using Type = css::Token::Type;
+    std::string const& name = declaration.name;
+    // A length that asks an anchor: as the length is written back, its
+    // query in canonical order (css-anchor-position-1 §2.2).
+    auto const asks_anchor = [](auto const& self, std::vector<css::ComponentValue> const& values) -> bool {
+        return std::any_of(values.begin(), values.end(), [&](css::ComponentValue const& value) {
+            return value.is_function()
+                && (ascii_ci_equals(value.function().name, "anchor") || ascii_ci_equals(value.function().name, "anchor-size") || self(self, value.function().values));
+        });
+    };
+    if (declaration.value.size() <= 3) {
+        for (css::ComponentValue const& value : declaration.value) {
+            if (!value.is_token(css::Token::Type::Ident))
+                continue;
+            for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" }) {
+                if (ascii_ci_equals(value.token().value, wide))
+                    return value_text(declaration);
+            }
+        }
+    }
+    if (asks_anchor(asks_anchor, declaration.value)) {
+        std::string physical = name;
+        for (auto const& [logical, side] : { std::pair { "inset-block-start", "top" }, std::pair { "inset-block-end", "bottom" },
+                 std::pair { "inset-inline-start", "left" }, std::pair { "inset-inline-end", "right" }, std::pair { "inline-size", "width" },
+                 std::pair { "block-size", "height" }, std::pair { "min-inline-size", "min-width" }, std::pair { "min-block-size", "min-height" },
+                 std::pair { "max-inline-size", "max-width" }, std::pair { "max-block-size", "max-height" },
+                 std::pair { "margin-block-start", "margin-top" }, std::pair { "margin-block-end", "margin-bottom" },
+                 std::pair { "margin-inline-start", "margin-left" }, std::pair { "margin-inline-end", "margin-right" } }) {
+            if (name == logical)
+                physical = side;
+        }
+        using L = css::LengthPercent css::ComputedStyle::*;
+        static constexpr std::pair<std::string_view, L> fields[] = { { "top", &css::ComputedStyle::top }, { "right", &css::ComputedStyle::right },
+            { "bottom", &css::ComputedStyle::bottom }, { "left", &css::ComputedStyle::left }, { "width", &css::ComputedStyle::width },
+            { "height", &css::ComputedStyle::height }, { "min-width", &css::ComputedStyle::min_width }, { "min-height", &css::ComputedStyle::min_height },
+            { "max-width", &css::ComputedStyle::max_width }, { "max-height", &css::ComputedStyle::max_height },
+            { "margin-top", &css::ComputedStyle::margin_top }, { "margin-right", &css::ComputedStyle::margin_right },
+            { "margin-bottom", &css::ComputedStyle::margin_bottom }, { "margin-left", &css::ComputedStyle::margin_left } };
+        for (auto const& [field_name, field] : fields) {
+            if (field_name != physical)
+                continue;
+            css::ComputedStyle style;
+            css::LengthPercent const before = style.*field;
+            css::Declaration one = declaration;
+            one.name = physical;
+            css::apply_declaration_alone(style, one);
+            if (!(style.*field == before) || physical == "width")
+                return length_text(style.*field);
+        }
+        return value_text(declaration);
+    }
+    if (name.starts_with("position-") || name.starts_with("anchor-")) {
+        css::ComputedStyle style;
+        css::apply_declaration_alone(style, declaration);
+        if (std::optional<std::string> const text = css::anchor_property_text(style, name))
+            return *text;
+        return value_text(declaration);
+    }
+    if (name.starts_with("scroll-timeline") || name.starts_with("view-timeline") || name == "timeline-scope") {
+        css::ComputedStyle style;
+        css::apply_declaration_alone(style, declaration);
+        return style.timelines || value_text(declaration) == "none" ? animation_property_text(style, name) : value_text(declaration);
+    }
+    if (!name.starts_with("scroll-") && !name.starts_with("overscroll-"))
+        return value_text(declaration);
+    for (css::ComponentValue const& value : declaration.value) {
+        if (!value.is_token())
+            return value_text(declaration);
+        css::Token const& token = value.token();
+        if (token.type == Type::Ident) {
+            for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" }) {
+                if (ascii_ci_equals(token.value, wide))
+                    return ascii_lower(token.value);
+            }
+        } else if (token.type == Type::Dimension && !ascii_ci_equals(token.unit, "px")) {
+            return value_text(declaration);
+        }
+    }
+    css::ComputedStyle style;
+    css::apply_declaration_alone(style, declaration);
+    auto const text = [&](std::string const& one) { return css::scroll_property_text(style, one, length_text).value_or(std::string()); };
+    std::string physical = name;
+    if (name.ends_with("-block") || name.ends_with("-inline")) {
+        bool const block = name.ends_with("-block");
+        std::string const stem = name.substr(0, name.size() - (block ? 6 : 7));
+        if (stem == "overscroll-behavior")
+            return text(stem + (block ? "-y" : "-x"));
+        std::string const start = text(stem + (block ? "-top" : "-left"));
+        std::string const end = text(stem + (block ? "-bottom" : "-right"));
+        return start == end ? start : start + " " + end;
+    }
+    for (auto const& [logical, side] : { std::pair { "-block-start", "-top" }, std::pair { "-block-end", "-bottom" },
+             std::pair { "-inline-start", "-left" }, std::pair { "-inline-end", "-right" } }) {
+        if (name.ends_with(logical))
+            physical = name.substr(0, name.size() - std::string_view(logical).size()) + side;
+    }
+    std::string const canonical = text(physical);
+    return canonical.empty() ? value_text(declaration) : canonical;
+}
+
+// What a shorthand's declaration says of one of its parts; nullopt when
+// `part` is not one of them.
+std::optional<std::string> part_of_shorthand(css::Declaration const& declaration, std::string const& part)
+{
+    std::optional<std::vector<std::string>> const parts = shorthand_parts(declaration.name);
+    if (!parts)
+        return std::nullopt;
+    auto const found = std::find(parts->begin(), parts->end(), part);
+    if (found == parts->end())
+        return std::nullopt;
+    std::vector<css::ComponentValue> values;
+    for (css::ComponentValue const& value : declaration.value) {
+        if (value.is_function() && ascii_ci_equals(value.function().name, "var"))
+            return std::string(); // a pending substitution reads as nothing (css-variables-1 §3)
+        if (!value.is_token(css::Token::Type::Whitespace))
+            values.push_back(value);
+    }
+    if (values.empty() || values.size() > parts->size())
+        return std::nullopt;
+    std::size_t const i = static_cast<std::size_t>(found - parts->begin());
+    std::size_t const pick = i < values.size() ? i : i == 3 && values.size() > 1 ? 1 : 0;
+    css::Declaration one;
+    one.name = part;
+    one.value = { values[pick] };
+    return specified_text(one);
+}
+
 std::string declaration_value(StyleDeclarationObject const& style, std::string const& name)
 {
     std::string const lower = declaration_key(name);
@@ -315,9 +491,36 @@ std::string declaration_value(StyleDeclarationObject const& style, std::string c
             return value;
         return "";
     }
-    for (css::Declaration const& declaration : declarations_of(style)) {
-        if (declaration.name == lower)
-            return value_text(declaration);
+    std::vector<css::Declaration> const declarations = declarations_of(style);
+    // The last word on it: its own declaration, or the part of a shorthand
+    // written since that falls to it.
+    for (std::size_t i = declarations.size(); i-- > 0;) {
+        if (declarations[i].name == lower)
+            return specified_text(declarations[i]);
+        if (std::optional<std::string> const part = part_of_shorthand(declarations[i], lower))
+            return *part;
+    }
+    // A shorthand whose every part was written by itself.
+    if (std::optional<std::vector<std::string>> const parts = shorthand_parts(lower)) {
+        std::vector<std::string> values;
+        std::optional<bool> important;
+        for (std::string const& part : *parts) {
+            values.push_back(declaration_value(style, part));
+            if (values.back().empty())
+                return "";
+            // A shorthand says nothing of parts some of which are !important and some not.
+            for (std::size_t i = declarations.size(); i-- > 0;) {
+                if (declarations[i].name == part || part_of_shorthand(declarations[i], part)) {
+                    if (important && *important != declarations[i].important)
+                        return "";
+                    important = declarations[i].important;
+                    break;
+                }
+            }
+        }
+        if (parts->size() == 4)
+            return sides_text(values[0], values[1], values[2], values[3]);
+        return values[0] == values[1] ? values[0] : values[0] + " " + values[1];
     }
     return "";
 }
@@ -942,7 +1145,7 @@ std::string count_text(double count) { return std::isinf(count) ? "infinite" : c
 
 std::string animation_property_text(css::ComputedStyle const& style, std::string const& name)
 {
-    css::AnimationLists const animation = style.animation ? *style.animation : css::AnimationLists {};
+    css::AnimationLists const animation = css::animation_lists_of(style.animation);
     css::TransitionLists const transition = style.transition ? *style.transition : css::TransitionLists {};
     auto const duration = [](std::optional<double> const& ms) { return seconds_text(ms.value_or(0)); };
     auto const easing = [](css::Easing const& e) { return e.serialize(); };
@@ -964,8 +1167,112 @@ std::string animation_property_text(css::ComputedStyle const& style, std::string
         return list_text(animation.paused, [](bool paused) { return std::string(paused ? "paused" : "running"); });
     if (name == "animation-composition")
         return list_text(animation.compositions, [](css::CompositeOperation c) { return std::string(composition_text(c)); });
-    if (name == "animation-timeline")
-        return list_text(animation.names, [](auto const&) { return std::string("auto"); });
+    if (name == "animation-timeline" || name.starts_with("animation-range")) {
+        // One per animation-name, the lists repeated to meet them.
+        auto const axis_text = [](css::TimelineRef::Axis axis) {
+            return std::string(axis == css::TimelineRef::Axis::Inline ? "inline" : axis == css::TimelineRef::Axis::X ? "x" : axis == css::TimelineRef::Axis::Y ? "y" : "block");
+        };
+        auto const ref_text = [&](css::TimelineRef const& ref) -> std::string {
+            switch (ref.kind) {
+            case css::TimelineRef::Kind::Auto: return "auto";
+            case css::TimelineRef::Kind::None: return "none";
+            case css::TimelineRef::Kind::Named: return ref.name;
+            case css::TimelineRef::Kind::Scroll: {
+                std::string out = "scroll(";
+                if (ref.scroller != css::TimelineRef::Scroller::Nearest)
+                    out += ref.scroller == css::TimelineRef::Scroller::Root ? "root" : "self";
+                if (ref.axis != css::TimelineRef::Axis::Block)
+                    out += (out.back() == '(' ? "" : " ") + axis_text(ref.axis);
+                return out + ")";
+            }
+            case css::TimelineRef::Kind::View: {
+                std::string out = "view(";
+                if (ref.axis != css::TimelineRef::Axis::Block)
+                    out += axis_text(ref.axis);
+                if (ref.inset_start || ref.inset_end) {
+                    std::string const start = ref.inset_start ? length_text(*ref.inset_start) : "auto";
+                    std::string const end = ref.inset_end ? length_text(*ref.inset_end) : "auto";
+                    out += (out.back() == '(' ? "" : " ") + start + (end != start ? " " + end : "");
+                }
+                return out + ")";
+            }
+            }
+            return "auto";
+        };
+        static constexpr char const* range_names[] = { "normal", "cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing", "scroll" };
+        auto const edge_text = [&](css::TimelineRange const& edge, float usual) -> std::string {
+            bool const plain = edge.offset.kind == css::LengthPercent::Kind::Percent && edge.offset.value == usual;
+            if (edge.name == css::TimelineRange::Name::Normal)
+                return plain && usual == 0 ? "normal" : plain && usual == 100 ? "normal" : length_text(edge.offset);
+            std::string const named = range_names[static_cast<std::size_t>(edge.name)];
+            return plain ? named : named + " " + length_text(edge.offset);
+        };
+        std::string out;
+        for (std::size_t i = 0; i < animation.names.size(); ++i) {
+            if (i)
+                out += ", ";
+            auto const pick = [i](auto const& list) { return list[i % list.size()]; };
+            if (name == "animation-timeline")
+                out += ref_text(pick(animation.timelines));
+            else if (name == "animation-range-start")
+                out += edge_text(pick(animation.range_starts), 0);
+            else if (name == "animation-range-end")
+                out += edge_text(pick(animation.range_ends), 100);
+            else {
+                css::TimelineRange const start = pick(animation.range_starts);
+                css::TimelineRange const end = pick(animation.range_ends);
+                std::string const from = edge_text(start, 0);
+                std::string const to = edge_text(end, 100);
+                // A range name alone says both ends of it.
+                bool const same_name = start.name == end.name && start.name != css::TimelineRange::Name::Normal
+                    && start.offset == css::LengthPercent::percent_of(0) && end.offset == css::LengthPercent::percent_of(100);
+                out += same_name ? std::string(range_names[static_cast<std::size_t>(start.name)]) : to == "normal" ? from : from + " " + to;
+            }
+        }
+        return out;
+    }
+    if (name.starts_with("scroll-timeline") || name.starts_with("view-timeline") || name == "timeline-scope") {
+        css::TimelineStyle const initial;
+        css::TimelineStyle const& t = style.timelines ? *style.timelines : initial;
+        auto const axis_text = [](css::TimelineRef::Axis axis) {
+            return std::string(axis == css::TimelineRef::Axis::Inline ? "inline" : axis == css::TimelineRef::Axis::X ? "x" : axis == css::TimelineRef::Axis::Y ? "y" : "block");
+        };
+        auto const names = [](std::vector<std::string> const& list) {
+            if (list.empty())
+                return std::string("none");
+            std::string out;
+            for (std::string const& one : list)
+                out += (out.empty() ? "" : ", ") + (one.empty() ? std::string("none") : one);
+            return out;
+        };
+        if (name == "timeline-scope")
+            return t.scope_all ? "all" : names(t.scope);
+        bool const scroll = name.starts_with("scroll");
+        std::vector<std::string> const& list = scroll ? t.scroll_names : t.view_names;
+        std::vector<css::TimelineRef::Axis> const& axes = scroll ? t.scroll_axes : t.view_axes;
+        if (name.ends_with("-name"))
+            return names(list);
+        std::size_t const count = std::max<std::size_t>(1, list.size());
+        std::string out;
+        for (std::size_t i = 0; i < count; ++i) {
+            std::string one;
+            css::TimelineRef::Axis const axis = axes[i % axes.size()];
+            if (name.ends_with("-axis")) {
+                one = axis_text(axis);
+            } else if (name.ends_with("-inset")) {
+                auto const& inset = t.view_insets[i % t.view_insets.size()];
+                std::string const start = inset.first ? length_text(*inset.first) : "auto";
+                std::string const end = inset.second ? length_text(*inset.second) : "auto";
+                one = start == end ? start : start + " " + end;
+            } else {
+                one = i < list.size() && !list[i].empty() ? list[i] : "none";
+                if (axis != css::TimelineRef::Axis::Block)
+                    one += " " + axis_text(axis);
+            }
+            out += (i ? ", " : "") + one;
+        }
+        return out;
+    }
     if (name == "animation") {
         // Each animation's parts in the shorthand's order, the initial ones
         // left out; nothing when a longhand's list does not match the
@@ -1136,7 +1443,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     // Laying the page out may restyle it, which rewrites `style` in place and
     // frees what its pointers held: the properties that read the box have it
     // before anything is read from the style.
-    if (name == "width" || name == "height" || name == "transform" || name == "-webkit-transform"
+    if (name == "width" || name == "height" || name == "transform" || name == "-webkit-transform" || name == "top" || name == "right"
+        || name == "bottom" || name == "left"
         || name.ends_with("transform-origin") || name.ends_with("perspective-origin"))
         box_of();
     if (name == "display") {
@@ -1218,10 +1526,60 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "padding-right") return length_text(style.padding_right);
     if (name == "padding-bottom") return length_text(style.padding_bottom);
     if (name == "padding-left") return length_text(style.padding_left);
-    if (name == "top") return length_text(style.top);
-    if (name == "right") return length_text(style.right);
-    if (name == "bottom") return length_text(style.bottom);
-    if (name == "left") return length_text(style.left);
+    if (name == "top" || name == "right" || name == "bottom" || name == "left") {
+        int const side = name == "top" ? 0 : name == "right" ? 1 : name == "bottom" ? 2 : 3;
+        LengthPercent const& inset = side == 0 ? style.top : side == 1 ? style.right : side == 2 ? style.bottom : style.left;
+        // A positioned box placed by its anchor reads as where it went
+        // (css-anchor-position-1 §2.2: the resolved value is the used one);
+        // in a position area an auto inset is none at all.
+        bool const anchored = (inset.kind == LengthPercent::Kind::Math && css::expression_reads_anchor(inset.expression))
+            || (inset.is_auto() && style.anchor && !style.anchor->area.none());
+        if (resolved && anchored && style.out_of_flow() && in.hooks.layout_box && in.hooks.computed_style) {
+            if (inset.is_auto())
+                return "0px";
+            std::optional<LayoutBox> const own = box_of();
+            dom::Element const* holder = nullptr;
+            css::ComputedStyle const* holder_style = nullptr;
+            for (dom::Node* node = dom::flat_parent(element); node && node->is_element(); node = dom::flat_parent(*node)) {
+                auto const& ancestor = static_cast<dom::Element const&>(*node);
+                css::ComputedStyle const* const s = in.hooks.computed_style(ancestor);
+                if (s && (style.position == Position::Fixed ? s->contains_fixed() : s->contains_absolute())) {
+                    holder = &ancestor;
+                    holder_style = s;
+                    break;
+                }
+            }
+            float const per = in.hooks.device_scale > 0 ? in.hooks.device_scale : 1.0f;
+            float cb_x = 0;
+            float cb_y = 0;
+            float cb_w = in.hooks.viewport_width;
+            float cb_h = in.hooks.viewport_height;
+            if (holder) {
+                std::optional<LayoutBox> const outer = in.hooks.layout_box(*holder);
+                if (outer) {
+                    cb_x = outer->x + holder_style->border_left.width / per;
+                    cb_y = outer->y + holder_style->border_top.width / per;
+                    cb_w = outer->width - (holder_style->border_left.width + holder_style->border_right.width) / per;
+                    cb_h = outer->height - (holder_style->border_top.width + holder_style->border_bottom.width) / per;
+                }
+            } else if (in.hooks.scroll_position && style.position == Position::Fixed) {
+                std::pair<int, int> const at = in.hooks.scroll_position(*in.document);
+                cb_x = static_cast<float>(at.first);
+                cb_y = static_cast<float>(at.second);
+            }
+            if (own) {
+                auto const margin = [&](LengthPercent const& m) {
+                    return m.is_auto() ? 0.0f : (m.kind == LengthPercent::Kind::Percent ? m.value * cb_w / 100 : m.value / per);
+                };
+                float const value = side == 0 ? own->y - margin(style.margin_top) - cb_y
+                    : side == 1               ? cb_x + cb_w - (own->x + own->width + margin(style.margin_right))
+                    : side == 2               ? cb_y + cb_h - (own->y + own->height + margin(style.margin_bottom))
+                                              : own->x - margin(style.margin_left) - cb_x;
+                return px(value);
+            }
+        }
+        return length_text(inset);
+    }
     if (name == "z-index")
         return style.z_index ? std::to_string(*style.z_index) : "auto";
     if (name == "box-sizing")
@@ -1375,7 +1733,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         auto const physical = [&](std::string_view logical) -> std::optional<std::string> {
             std::string_view const sides[4] = { block_start, block_end, inline_start, inline_end };
             static constexpr std::string_view suffixes[4] = { "block-start", "block-end", "inline-start", "inline-end" };
-            for (std::string_view const prefix : { std::string_view("inset-"), std::string_view("margin-"), std::string_view("padding-") }) {
+            for (std::string_view const prefix : { std::string_view("inset-"), std::string_view("margin-"), std::string_view("padding-"),
+                     std::string_view("scroll-margin-"), std::string_view("scroll-padding-") }) {
                 if (!logical.starts_with(prefix))
                     continue;
                 for (int i = 0; i < 4; ++i) {
@@ -1392,6 +1751,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             }
             std::string_view const inline_size = vertical ? "height" : "width";
             std::string_view const block_size = vertical ? "width" : "height";
+            if (logical == "overscroll-behavior-inline") return vertical ? "overscroll-behavior-y" : "overscroll-behavior-x";
+            if (logical == "overscroll-behavior-block") return vertical ? "overscroll-behavior-x" : "overscroll-behavior-y";
             if (logical == "inline-size") return std::string(inline_size);
             if (logical == "block-size") return std::string(block_size);
             if (logical == "min-inline-size") return "min-" + std::string(inline_size);
@@ -1402,6 +1763,12 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         };
         if (std::optional<std::string> const mapped = physical(name))
             return computed_property(in, element, style, *mapped, resolved);
+        // The shorthand of one axis: its start and its end, one value when they agree.
+        if ((name.ends_with("-inline") || name.ends_with("-block")) && physical(name + "-start")) {
+            std::string const start = computed_property(in, element, style, name + "-start", resolved);
+            std::string const end = computed_property(in, element, style, name + "-end", resolved);
+            return start == end ? start : start + " " + end;
+        }
     }
     if (name == "vertical-align") {
         switch (style.vertical_align.kind) {
@@ -2008,70 +2375,17 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "clip-path" || name == "-webkit-clip-path") {
         if (!style.clip_path)
             return "none";
-        css::ClipPath const& clip = *style.clip_path;
-        using Shape = css::ClipPath::Shape;
-        auto const radius = [](css::ClipPath::Radius const& r) {
-            return r.kind == css::ClipPath::Radius::Kind::ClosestSide ? std::string("closest-side")
-                : r.kind == css::ClipPath::Radius::Kind::FarthestSide ? std::string("farthest-side") : length_text(r.length);
-        };
-        std::string out;
-        switch (clip.shape) {
-        case Shape::Box: break;
-        case Shape::Inset: {
-            // The offsets in their shortest form, as the sides of a margin are.
-            std::string const side[4] = { length_text(clip.inset[0]), length_text(clip.inset[1]), length_text(clip.inset[2]), length_text(clip.inset[3]) };
-            out = "inset(" + side[0];
-            if (side[3] != side[1])
-                out += " " + side[1] + " " + side[2] + " " + side[3];
-            else if (side[2] != side[0])
-                out += " " + side[1] + " " + side[2];
-            else if (side[1] != side[0])
-                out += " " + side[1];
-            bool round = false;
-            bool elliptical = false;
-            for (std::size_t i = 0; i < 8; ++i)
-                round = round || clip.radii[i].value != 0 || clip.radii[i].percent != 0;
-            for (std::size_t i = 0; i < 4; ++i)
-                elliptical = elliptical || length_text(clip.radii[i * 2]) != length_text(clip.radii[i * 2 + 1]);
-            if (round) {
-                auto const four = [&](std::size_t from) {
-                    std::string const c[4] = { length_text(clip.radii[from]), length_text(clip.radii[from + 2]), length_text(clip.radii[from + 4]), length_text(clip.radii[from + 6]) };
-                    std::string text = c[0];
-                    if (c[3] != c[1])
-                        text += " " + c[1] + " " + c[2] + " " + c[3];
-                    else if (c[2] != c[0])
-                        text += " " + c[1] + " " + c[2];
-                    else if (c[1] != c[0])
-                        text += " " + c[1];
-                    return text;
-                };
-                out += " round " + four(0);
-                if (elliptical)
-                    out += " / " + four(1);
-            }
-            out += ")";
-            break;
-        }
-        case Shape::Circle:
-            out = "circle(" + radius(clip.radius_x) + " at " + length_text(clip.center_x) + " " + length_text(clip.center_y) + ")";
-            break;
-        case Shape::Ellipse:
-            out = "ellipse(" + radius(clip.radius_x) + " " + radius(clip.radius_y) + " at " + length_text(clip.center_x) + " " + length_text(clip.center_y) + ")";
-            break;
-        case Shape::Polygon:
-            out = clip.even_odd ? "polygon(evenodd, " : "polygon(";
-            for (std::size_t i = 0; i < clip.points.size(); ++i)
-                out += (i == 0 ? "" : ", ") + length_text(clip.points[i].first) + " " + length_text(clip.points[i].second);
-            out += ")";
-            break;
-        case Shape::Path:
-            out = std::string(clip.even_odd ? "path(evenodd, \"" : "path(\"") + clip.path + "\")";
-            break;
-        }
-        static constexpr char const* boxes[] = { "border-box", "padding-box", "content-box", "margin-box" };
-        if (clip.shape == Shape::Box || clip.box != css::ClipPath::Box::Border)
-            out += (out.empty() ? "" : " ") + std::string(boxes[static_cast<std::size_t>(clip.box)]);
-        return out;
+        return css::clip_path_text(*style.clip_path, css::ClipPath::Box::Border, length_text);
+    }
+    if (name.starts_with("shape-")) {
+        css::ShapeOutside const initial;
+        css::ShapeOutside const& shape = style.shape_outside ? *style.shape_outside : initial;
+        if (name == "shape-margin")
+            return length_text(shape.margin);
+        if (name == "shape-image-threshold")
+            return js::number_to_utf8(std::round(static_cast<double>(shape.threshold) * 1e6) / 1e6);
+        if (name == "shape-outside")
+            return shape.shape ? css::clip_path_text(*shape.shape, css::ClipPath::Box::Margin, length_text) : image_text(shape.image);
     }
     if (name == "text-overflow")
         return style.text_overflow_ellipsis ? "ellipsis" : "clip";
@@ -2134,6 +2448,14 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         return length_text(css::LengthPercent::px(style.text_stroke_width));
     if (name == "-webkit-text-stroke")
         return length_text(css::LengthPercent::px(style.text_stroke_width)) + " " + color_text(style.text_stroke_ink());
+    if (name.starts_with("scroll-") || name.starts_with("overscroll-")) {
+        if (std::optional<std::string> const text = css::scroll_property_text(style, name, length_text))
+            return *text;
+    }
+    if (name.starts_with("anchor-") || name.starts_with("position-")) {
+        if (std::optional<std::string> const text = css::anchor_property_text(style, name, true))
+            return *text;
+    }
     if (name == "isolation")
         return style.isolate ? "isolate" : "auto";
     if (name == "perspective")
@@ -2211,7 +2533,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     }
     if (name == "content")
         return content_text(style.content, element);
-    if (name.starts_with("animation") || name.starts_with("transition"))
+    if (name.starts_with("scroll-timeline") || name.starts_with("view-timeline") || name == "timeline-scope" || name.starts_with("animation") || name.starts_with("transition"))
         return animation_property_text(style, name);
     if (name.starts_with("background-") && name != "background-color") {
         std::vector<css::BackgroundImage> const none_layer { css::BackgroundImage {} };
@@ -2234,6 +2556,10 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             return layers_text(layers, of(style.background_origins), css::BackgroundBox::PaddingBox, box_text);
         if (name == "background-clip")
             return layers_text(layers, of(style.background_clips), css::BackgroundBox::BorderBox, box_text);
+        if (name == "background-attachment")
+            return layers_text(layers, of(style.background_attachments), css::BackgroundAttachment::Scroll, [](css::BackgroundAttachment how) {
+                return std::string(how == css::BackgroundAttachment::Fixed ? "fixed" : how == css::BackgroundAttachment::Local ? "local" : "scroll");
+            });
         if (name == "background-blend-mode")
             return layers_text(layers, of(style.background_blends), css::BlendMode::Normal,
                 [](css::BlendMode mode) { return std::string(css::blend_mode_keywords[static_cast<std::size_t>(mode)]); });
@@ -2349,10 +2675,10 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
 // shipping engines list theirs in: what its length counts and item() names,
 // before the custom properties in force.
 constexpr std::string_view computed_longhands[] = {
-    "align-content", "align-items", "align-self", "animation-composition", "animation-delay", "animation-direction",
+    "align-content", "align-items", "align-self", "anchor-name", "anchor-scope", "animation-composition", "animation-delay", "animation-direction",
     "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
-    "animation-play-state", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio",
-    "backdrop-filter", "backface-visibility", "background-blend-mode", "background-clip", "background-color", "background-image",
+    "animation-play-state", "animation-range-end", "animation-range-start", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio",
+    "backdrop-filter", "backface-visibility", "background-attachment", "background-blend-mode", "background-clip", "background-color", "background-image",
     "background-origin", "background-position", "background-repeat", "background-size", "block-size",
     "border-block-end-color", "border-block-end-style", "border-block-end-width", "border-block-start-color",
     "border-block-start-style", "border-block-start-width", "border-bottom-color", "border-bottom-left-radius",
@@ -2383,16 +2709,22 @@ constexpr std::string_view computed_longhands[] = {
     "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-width", "min-block-size",
     "min-height", "min-inline-size", "min-width", "mix-blend-mode", "object-fit", "object-position", "opacity", "order",
     "orphans", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap", "overflow-x", "overflow-y",
+    "overscroll-behavior-block", "overscroll-behavior-inline", "overscroll-behavior-x", "overscroll-behavior-y",
     "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
     "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events",
-    "position", "quotes", "right", "rotate", "row-gap", "scale", "stop-color", "stop-opacity", "stroke",
+    "position", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "quotes", "right", "rotate", "row-gap", "scale", "scroll-behavior",
+    "scroll-margin-block-end", "scroll-margin-block-start", "scroll-margin-bottom", "scroll-margin-inline-end",
+    "scroll-margin-inline-start", "scroll-margin-left", "scroll-margin-right", "scroll-margin-top", "scroll-padding-block-end",
+    "scroll-padding-block-start", "scroll-padding-bottom", "scroll-padding-inline-end", "scroll-padding-inline-start",
+    "scroll-padding-left", "scroll-padding-right", "scroll-padding-top", "scroll-snap-align", "scroll-snap-stop",
+    "scroll-snap-type", "scroll-timeline-axis", "scroll-timeline-name", "shape-image-threshold", "shape-margin", "shape-outside", "stop-color", "stop-opacity", "stroke",
     "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
     "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-decoration-color",
     "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness",
     "text-indent", "text-justify", "text-orientation", "text-overflow", "text-shadow", "text-transform",
-    "text-underline-offset", "text-underline-position", "text-wrap-mode", "text-wrap-style", "top", "transform", "transform-box", "transform-origin",
+    "text-underline-offset", "text-underline-position", "text-wrap-mode", "text-wrap-style", "timeline-scope", "top", "transform", "transform-box", "transform-origin",
     "transform-style", "transition-behavior", "transition-delay", "transition-duration", "transition-property",
-    "transition-timing-function", "translate", "unicode-bidi", "user-select", "vertical-align", "visibility",
+    "transition-timing-function", "translate", "unicode-bidi", "user-select", "vertical-align", "view-timeline-axis", "view-timeline-inset", "view-timeline-name", "visibility",
     "white-space", "widows", "width", "will-change", "word-break", "word-spacing", "writing-mode", "z-index", "-webkit-text-fill-color", "-webkit-text-stroke-color",
     "-webkit-text-stroke-width" };
 
@@ -3195,6 +3527,89 @@ void install_style(Realm::Internals& in)
         }
         return js::Value::boolean(css::supports_condition_text_matches(condition_text));
     });
+    // CSS.registerProperty (css-properties-values-api-1 §4.1).
+    define_operation(interpreter, *css, "registerProperty", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
+        Realm::Internals& internals = internals_of(interp);
+        js::Value const definition = js::argument(args, 0);
+        if (!definition.is_object())
+            return interp.throw_type_error("Failed to execute 'registerProperty' on 'CSS': parameter 1 is not of type 'PropertyDefinition'.");
+        auto const member = [&](char const* name) -> std::optional<js::Value> { return interp.get(definition, name); };
+        std::optional<js::Value> const name_value = member("name");
+        if (!name_value)
+            return std::nullopt;
+        if (name_value->is_undefined())
+            return interp.throw_type_error("Failed to execute 'registerProperty' on 'CSS': required member name is undefined.");
+        std::optional<std::string> const name = internals.to_utf8(*name_value);
+        if (!name)
+            return std::nullopt;
+        std::optional<js::Value> const inherits_value = member("inherits");
+        if (!inherits_value)
+            return std::nullopt;
+        if (inherits_value->is_undefined())
+            return interp.throw_type_error("Failed to execute 'registerProperty' on 'CSS': required member inherits is undefined.");
+        bool const inherits = js::Interpreter::to_boolean(*inherits_value);
+        std::optional<js::Value> const initial_value = member("initialValue");
+        if (!initial_value)
+            return std::nullopt;
+        std::optional<std::string> initial;
+        if (!initial_value->is_undefined()) {
+            initial = internals.to_utf8(*initial_value);
+            if (!initial)
+                return std::nullopt;
+        }
+        std::optional<js::Value> const syntax_value = member("syntax");
+        if (!syntax_value)
+            return std::nullopt;
+        std::string syntax_text = "*";
+        if (!syntax_value->is_undefined()) {
+            std::optional<std::string> text = internals.to_utf8(*syntax_value);
+            if (!text)
+                return std::nullopt;
+            syntax_text = std::move(*text);
+        }
+        if (!name->starts_with("--") || name->size() < 3) {
+            internals.throw_dom_exception("SyntaxError", "The name provided is not a custom property name.");
+            return std::nullopt;
+        }
+        std::optional<css::PropertySyntax> syntax = css::parse_property_syntax(syntax_text);
+        if (!syntax) {
+            internals.throw_dom_exception("SyntaxError", "The syntax provided is not a valid custom property syntax.");
+            return std::nullopt;
+        }
+        // The rule's own reading of its descriptors decides the rest.
+        std::vector<css::Declaration> descriptors = css::parse_declaration_list(
+            "syntax: \"" + std::string() + "\"; inherits: " + (inherits ? "true" : "false") + ";" + (initial ? " initial-value: " + *initial + ";" : std::string()));
+        descriptors.erase(descriptors.begin());
+        css::Declaration syntax_descriptor;
+        syntax_descriptor.name = "syntax";
+        css::ComponentValue quoted;
+        css::Token token;
+        token.type = css::Token::Type::String;
+        token.value = syntax_text;
+        quoted.value = std::move(token);
+        syntax_descriptor.value = { quoted };
+        descriptors.insert(descriptors.begin(), std::move(syntax_descriptor));
+        bool const initial_given = initial && std::any_of(descriptors.begin(), descriptors.end(), [](css::Declaration const& d) { return d.name == "initial-value"; });
+        if (initial && !initial_given && !syntax->universal) {
+            internals.throw_dom_exception("SyntaxError", "The initial value provided does not parse for the given syntax.");
+            return std::nullopt;
+        }
+        std::optional<css::Registration> made = css::property_rule_registration(*name, descriptors, css::plain_value_readers());
+        if (!made) {
+            internals.throw_dom_exception("SyntaxError",
+                initial ? "The initial value provided does not parse, or is not computationally independent, for the given syntax."
+                        : "An initial value is required for a syntax other than '*'.");
+            return std::nullopt;
+        }
+        if (!css::register_property(*internals.document, std::move(*made))) {
+            internals.throw_dom_exception("InvalidModificationError", "The name provided has already been registered.");
+            return std::nullopt;
+        }
+        // Every style may read it now.
+        internals.document->mark_style_everything();
+        ++internals.mutations;
+        return js::Value::undefined();
+    });
     define_operation(interpreter, *css, "escape", 1, [](js::Interpreter& interp, js::Value const&, Args args) -> Native {
         Realm::Internals& internals = internals_of(interp);
         std::optional<std::string> const text = internals.to_utf8(js::argument(args, 0));
@@ -3220,19 +3635,7 @@ void install_style(Realm::Internals& in)
         }
         return internals.string(out);
     });
-    for (std::string_view const name : { "px", "em", "rem", "percent", "vw", "vh", "number" }) {
-        std::string const unit(name == "percent" ? "percent" : name);
-        define_operation(interpreter, *css, name, 1, [unit](js::Interpreter& interp, js::Value const&, Args args) -> Native {
-            std::optional<double> const number = interp.to_number(js::argument(args, 0));
-            if (!number)
-                return std::nullopt;
-            js::Heap::NoCollect const no_collect(interp.heap());
-            js::Object* value = interp.new_object();
-            value->put(interp.key("value"), js::Value::number(*number));
-            value->put(interp.key("unit"), internals_of(interp).string(unit));
-            return js::Value::object(value);
-        });
-    }
+    install_typed_om(in);
 }
 
 }

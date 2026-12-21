@@ -255,6 +255,48 @@ Area box_of(Context const& context, Fragment const& fragment, css::BackgroundBox
     return area;
 }
 
+// The viewport on the page being painted, for backgrounds that are fixed
+// (css-backgrounds-3 §2.5); none while painting what a transform turns or a
+// compositor moves, where one scrolls with its box as every engine has it.
+thread_local std::optional<Area> t_viewport;
+
+struct ViewportFor {
+    std::optional<Area> before = t_viewport;
+    explicit ViewportFor(std::optional<Area> now) { t_viewport = now; }
+    explicit ViewportFor(layout::LayoutResult const& page)
+    {
+        float const height = page.viewport_height > 0 ? page.viewport_height : page.page_height;
+        t_viewport = Area { page.viewport_x, page.viewport_y, page.viewport_width, height };
+    }
+    ~ViewportFor() { t_viewport = before; }
+    ViewportFor(ViewportFor const&) = delete;
+    ViewportFor& operator=(ViewportFor const&) = delete;
+};
+
+// How the background layer `n` is attached; `local` where the box scrolls.
+css::BackgroundAttachment attachment_of(ComputedStyle const& style, Fragment const& fragment, std::size_t n)
+{
+    if (!style.background_attachments || style.background_attachments->empty())
+        return css::BackgroundAttachment::Scroll;
+    css::BackgroundAttachment const how = (*style.background_attachments)[n % style.background_attachments->size()];
+    return how == css::BackgroundAttachment::Local && !layout::is_scroll_container(fragment) ? css::BackgroundAttachment::Scroll : how;
+}
+
+// A box of a scroller as its contents have it: that box grown by how far the
+// contents go, and moved with them.
+Area scrolled_box(Context const& context, Fragment const& fragment, css::BackgroundBox box)
+{
+    if (box == css::BackgroundBox::BorderBox || box == css::BackgroundBox::Text)
+        box = css::BackgroundBox::PaddingBox;
+    Area area = box_of(context, fragment, box);
+    layout::ScrollOffset const at = layout::scroll_of(fragment, context.scrolls);
+    area.x -= at.x;
+    area.y -= at.y;
+    area.width += fragment.scroll_range_x;
+    area.height += fragment.scroll_range_y;
+    return area;
+}
+
 Rect intersect(Rect const& a, Rect const& b);
 
 // --- Rounded corners --------------------------------------------------------------
@@ -860,13 +902,24 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
         css::BackgroundSize const size = pick(style.background_sizes.get(), n, css::BackgroundSize {});
         css::BackgroundBox const origin = pick(style.background_origins.get(), n, css::BackgroundBox::PaddingBox);
         css::BackgroundBox const clip = pick(style.background_clips.get(), n, css::BackgroundBox::BorderBox);
-        Area const area = box_of(context, fragment, origin);
+        css::BackgroundAttachment const attached = attachment_of(style, fragment, n);
+        bool const local = attached == css::BackgroundAttachment::Local && !over;
+        Area area = box_of(context, fragment, origin);
+        if (attached == css::BackgroundAttachment::Fixed && t_viewport)
+            area = Area { t_viewport->x + context.dx, t_viewport->y + context.dy, t_viewport->width, t_viewport->height };
+        else if (local)
+            area = scrolled_box(context, fragment, origin);
         // The canvas takes the root's picture over the whole surface,
         // laid out from where the root's own box would have started it.
         Area const painting = over ? Area { static_cast<float>(over->x), static_cast<float>(over->y),
                                         static_cast<float>(over->width), static_cast<float>(over->height) }
-                                   : box_of(context, fragment, clip);
+            : local                    ? scrolled_box(context, fragment, clip)
+                                       : box_of(context, fragment, clip);
         Rect clip_rect = snap(painting.x, painting.y, painting.width, painting.height);
+        if (local) {
+            Area const port = box_of(context, fragment, css::BackgroundBox::PaddingBox);
+            clip_rect = intersect(clip_rect, snap(port.x, port.y, port.width, port.height));
+        }
         if (saved)
             clip_rect = intersect(clip_rect, *saved);
         if (clip_rect.width <= 0 || clip_rect.height <= 0)
@@ -874,7 +927,7 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
         context.target.set_clip(clip_rect);
         std::size_t const rounds = context.target.round_clip_depth();
         if (!over && style.rounded()) {
-            RoundedRect const curve = rounded_area(context, fragment, clip);
+            RoundedRect const curve = rounded_area(context, fragment, local && clip == css::BackgroundBox::BorderBox ? css::BackgroundBox::PaddingBox : clip);
             if (!curve.is_rectangular())
                 context.target.push_round_clip(curve);
         }
@@ -1494,12 +1547,22 @@ void paint_background_color(Context& context, Fragment const& fragment)
     css::BackgroundBox clip = css::BackgroundBox::BorderBox;
     if (style.background_clips && !style.background_clips->empty())
         clip = style.background_clips->back();
+    // Under a last layer that scrolls with the contents the color does too.
+    std::size_t const last = style.background_images && !style.background_images->empty() ? style.background_images->size() - 1 : 0;
+    bool const local = attachment_of(style, fragment, last) == css::BackgroundAttachment::Local;
+    if (local && clip == css::BackgroundBox::BorderBox)
+        clip = css::BackgroundBox::PaddingBox;
     if (style.rounded() && !rounded_box(context, fragment).is_rectangular()) {
         context.target.fill_rounded(rounded_area(context, fragment, clip), style.background_color);
         return;
     }
-    Area const area = box_of(context, fragment, clip);
-    context.target.fill_rect(snap(area.x, area.y, area.width, area.height), style.background_color);
+    Area const area = local ? scrolled_box(context, fragment, clip) : box_of(context, fragment, clip);
+    Rect shown = snap(area.x, area.y, area.width, area.height);
+    if (local) {
+        Area const port = box_of(context, fragment, css::BackgroundBox::PaddingBox);
+        shown = intersect(shown, snap(port.x, port.y, port.width, port.height));
+    }
+    context.target.fill_rect(shown, style.background_color);
 }
 
 // A background whose layers are mixed with one another, or cut to the text
@@ -4365,6 +4428,7 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
     recorded.blend = root.style ? root.style->mix_blend : css::BlendMode::Normal;
     context.target.begin_group(DisplayList::Kind::Transform, std::move(recorded));
     {
+        ViewportFor const turned(std::optional<Area> {});
         Context inside { context.target, -static_cast<float>(area.x), -static_cast<float>(area.y), context.backgrounds, context.canvas_owner,
             context.scrolls };
         inside.device_scale = context.device_scale;
@@ -5378,9 +5442,23 @@ bool moves_as_one(Fragment const& box, bool held)
 
 }
 
+namespace {
+
+// Whether a box here has a background that stays put on the screen, which
+// moves against everything else as the page scrolls.
+bool any_fixed_background(Fragment const& box)
+{
+    if (box.style && box.style->background_images && box.style->background_attached(css::BackgroundAttachment::Fixed))
+        return true;
+    return std::any_of(box.children.begin(), box.children.end(), [](Fragment const& child) { return any_fixed_background(child); });
+}
+
+}
+
 bool can_scroll_apart(layout::Fragment const& box)
 {
-    if (box.style == nullptr || !layout::is_scroll_container(box) || box.style->rounded() || any_blend(box))
+    if (box.style == nullptr || !layout::is_scroll_container(box) || box.style->rounded() || any_blend(box)
+        || box.style->background_attached(css::BackgroundAttachment::Local) || any_fixed_background(box))
         return false;
     // A box that turns or scales its contents, or filters them, paints
     // them as a group with itself.
@@ -5622,6 +5700,7 @@ void paint_page_over(Recorder& target, layout::LayoutResult const& page, float o
     layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls, std::vector<PaintedPicture>* pictures,
     std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart)
 {
+    ViewportFor const viewport(page);
     bool const alone = fixed_boxes == FixedBoxes::Only;
     // The html fragment's own background became the canvas, so it skips
     // itself. A promoted opaque body background repaints the same color over
@@ -6077,6 +6156,8 @@ FixedApart fixed_apart(layout::LayoutResult const& page)
 {
     if (!page.root.style)
         return FixedApart::None;
+    if (any_fixed_background(page.root))
+        return FixedApart::Tangled;
     // The root's positioned layers in the order they paint, as
     // paint_opaque_context gathers them.
     DisplayList unused;
@@ -6155,6 +6236,11 @@ CaretsShown::CaretsShown(bool shown)
 CaretsShown::~CaretsShown()
 {
     g_carets_shown = m_was;
+}
+
+void draw_gradient(Bitmap& target, css::Gradient const& gradient, float width, float height)
+{
+    paint_gradient(target, gradient, Area { 0, 0, width, height }, Rect { 0, 0, target.width(), target.height() });
 }
 
 }

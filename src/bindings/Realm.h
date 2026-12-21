@@ -20,6 +20,7 @@
 #include "dom/Forms.h"
 #include "html/TreeBuilder.h"
 #include "js/Interpreter.h"
+#include "layout/ScrollSnap.h"
 #include "net/Csp.h"
 #include "net/Http.h"
 #include "net/Url.h"
@@ -337,6 +338,11 @@ struct HostHooks {
     // CSS px.
     std::function<std::optional<ElementScroll>(dom::Element const& element)> element_scroll;
     std::function<void(dom::Element const& element, float x, float y)> scroll_element;
+    // What a scroller of the document — an element, or null for the page —
+    // has to snap to (layout/ScrollSnap.h), in CSS px, nothing for one that
+    // does not scroll; and the document's scrollers that snap.
+    std::function<std::optional<layout::SnapContainer>(dom::Document const& document, dom::Element const* scroller)> snap_container;
+    std::function<std::vector<dom::Element const*>(dom::Document const& document)> snapping_scrollers;
     // document.cookie, read and written; without these the realm keeps its
     // own list, so a page that sets and reads a cookie sees what it set.
     std::function<std::string()> cookie_get;
@@ -795,6 +801,9 @@ public:
     // (CSSOM View §13.1); the page's goes to the document and bubbles to the
     // window.
     void scrolled(dom::Element const* element);
+    // Brings an element into view as a link to it does: its block start at
+    // the top (HTML §7.4.6.3 "scroll to the fragment").
+    void show_element(dom::Element& element);
     // A form the reader submits (a submit button pressed, Enter in a field):
     // its constraints checked interactively unless it or the submitter says
     // novalidate, then a SubmitEvent the page may cancel. False when the

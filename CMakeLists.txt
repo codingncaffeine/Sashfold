@@ -101,6 +101,8 @@ add_library(sashfold_core STATIC
   src/bindings/Mutations.cpp
   src/bindings/Navigator.cpp
   src/bindings/Node.cpp
+  src/bindings/Scrolling.cpp
+  src/bindings/TypedOm.cpp
   src/bindings/Origin.cpp
   src/bindings/WebCrypto.cpp
   src/bindings/WebAuthn.cpp
@@ -170,6 +172,7 @@ add_library(sashfold_core STATIC
   src/crypto/Sha3.cpp
   src/crypto/MlKem.cpp
   src/crypto/X25519.cpp
+  src/css/AnchorStyle.cpp
   src/css/Animation.cpp
   src/css/ColorSpaces.cpp
   src/css/ContainerQueries.cpp
@@ -182,6 +185,9 @@ add_library(sashfold_core STATIC
   src/css/Transform.cpp
   src/css/Parser.cpp
   src/css/PropertyAliases.cpp
+  src/css/RegisteredProperties.cpp
+  src/css/ScrollStyle.cpp
+  src/css/ShapeOutside.cpp
   src/css/Selector.cpp
   src/css/StyleDifference.cpp
   src/css/StyleResolver.cpp
@@ -197,6 +203,8 @@ add_library(sashfold_core STATIC
   src/a11y/Tree.cpp
   src/bindings/Aria.cpp
   src/layout/Columns.cpp
+  src/layout/FloatOutline.cpp
+  src/layout/ScrollSnap.cpp
   src/layout/Controls.cpp
   src/layout/GridAlgorithm.cpp
   src/layout/Layout.cpp

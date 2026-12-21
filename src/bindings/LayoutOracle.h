@@ -138,6 +138,7 @@ private:
     css::StyleRecord m_style_record; // what the next update needs to compute only what changed
     layout::LayoutResult m_layout;
     layout::ScrollOffsets m_scrolls;
+    layout::ScrollOffsets m_scrolls_applied; // what of them is on `m_layout`
     float m_page_scroll = 0; // as last asked for
     layout::ScrollOffset m_page_applied; // what `m_layout` carries of it
     // Puts the page's scroll on `m_layout`, held within its reach.

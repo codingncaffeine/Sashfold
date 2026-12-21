@@ -118,6 +118,9 @@ dom::Element const* element_at(dom::Element const& root, float width, float heig
 // list (§8.5). An error in path data keeps what came before it, as the
 // specification asks.
 Path parse_path_data(std::string_view data);
+// Whether path data is whole: a moveto first, each command with the
+// numbers it takes, nothing left over — what CSS's path() asks of its string.
+bool path_data_valid(std::string_view data);
 Matrix parse_transform(std::string_view text);
 
 }

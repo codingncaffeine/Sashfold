@@ -1,3 +1,7 @@
+#include "svg/Svg.h"
+#include "css/AnchorStyle.h"
+#include "css/RegisteredProperties.h"
+#include "css/ShapeOutside.h"
 #include "css/StyleResolver.h"
 
 #include "css/ColorSpaces.h"
@@ -1696,6 +1700,17 @@ struct CalcValue {
     std::uint32_t expression = 0; // when set, the length is this alone
 };
 
+// Which anchor functions the property being read takes (css-anchor-position-1
+// §2.2, §3.1): 1 anchor() (the insets), 2 anchor-size() (sizes, insets,
+// margins). Set by the cascade around each declaration.
+thread_local unsigned t_anchor_functions = 0;
+
+bool is_anchor_function(std::string_view name)
+{
+    return (t_anchor_functions & 1u) != 0 && ascii_ci_equals(name, "anchor") ? true
+        : (t_anchor_functions & 2u) != 0 && ascii_ci_equals(name, "anchor-size");
+}
+
 class CalcEvaluator {
 public:
     CalcEvaluator(std::vector<ComponentValue const*> items, LengthContext const& context, bool allow_percent,
@@ -1882,6 +1897,91 @@ private:
         return result;
     }
 
+    // anchor( <anchor-name>? && <anchor-side>, <length-percentage>? ) and
+    // anchor-size( [ <anchor-name> || <anchor-size> ]? , <length-percentage>? ).
+    std::optional<CalcValue> anchor_function(bool size, std::vector<std::vector<ComponentValue const*>> const& arguments)
+    {
+        if (arguments.size() > 2 || (arguments.size() == 2 && arguments[1].empty()))
+            return std::nullopt;
+        AnchorQuery query;
+        bool named = false;
+        bool chosen = false;
+        for (ComponentValue const* word : arguments[0]) {
+            if (word->is_token(Token::Type::Ident) && word->token().value.starts_with("--") && word->token().value.size() > 2) {
+                if (named)
+                    return std::nullopt;
+                query.name = word->token().value;
+                named = true;
+                continue;
+            }
+            if (chosen)
+                return std::nullopt;
+            chosen = true;
+            if (!size && word->is_token(Token::Type::Percentage)) {
+                query.side = AnchorQuery::Side::Percent;
+                query.percent = static_cast<float>(word->token().numeric_value);
+                continue;
+            }
+            if (!size && word->is_function()) {
+                CalcEvaluator inner({ word }, m_context, true);
+                std::optional<CalcValue> const percent = inner.whole();
+                if (!percent || percent->number || percent->expression != 0 || percent->px != 0)
+                    return std::nullopt;
+                query.side = AnchorQuery::Side::Percent;
+                query.percent = percent->percent;
+                continue;
+            }
+            if (!word->is_token(Token::Type::Ident))
+                return std::nullopt;
+            std::string const keyword = lowercase_name(word->token().value);
+            if (size) {
+                static constexpr std::pair<std::string_view, AnchorQuery::Size> sizes[] = { { "width", AnchorQuery::Size::Width },
+                    { "height", AnchorQuery::Size::Height }, { "block", AnchorQuery::Size::Block }, { "inline", AnchorQuery::Size::Inline },
+                    { "self-block", AnchorQuery::Size::SelfBlock }, { "self-inline", AnchorQuery::Size::SelfInline } };
+                auto const found = std::find_if(std::begin(sizes), std::end(sizes), [&](auto const& entry) { return entry.first == keyword; });
+                if (found == std::end(sizes))
+                    return std::nullopt;
+                query.size = found->second;
+                continue;
+            }
+            static constexpr std::pair<std::string_view, AnchorQuery::Side> sides[] = { { "top", AnchorQuery::Side::Top },
+                { "right", AnchorQuery::Side::Right }, { "bottom", AnchorQuery::Side::Bottom }, { "left", AnchorQuery::Side::Left },
+                { "start", AnchorQuery::Side::Start }, { "end", AnchorQuery::Side::End }, { "self-start", AnchorQuery::Side::SelfStart },
+                { "self-end", AnchorQuery::Side::SelfEnd }, { "center", AnchorQuery::Side::Center }, { "inside", AnchorQuery::Side::Inside },
+                { "outside", AnchorQuery::Side::Outside } };
+            auto const found = std::find_if(std::begin(sides), std::end(sides), [&](auto const& entry) { return entry.first == keyword; });
+            if (found == std::end(sides))
+                return std::nullopt;
+            query.side = found->second;
+        }
+        if (!size && !chosen)
+            return std::nullopt;
+        if (size && !named && !chosen && arguments.size() == 2)
+            return std::nullopt; // the fallback needs something before its comma
+        LengthExpression expression;
+        expression.op = size ? LengthExpression::Op::AnchorSize : LengthExpression::Op::Anchor;
+        std::optional<std::uint32_t> const kept_query = keep_anchor_query(std::move(query));
+        if (!kept_query)
+            return std::nullopt;
+        expression.query = *kept_query;
+        if (arguments.size() == 2) {
+            CalcEvaluator fallback(arguments[1], m_context, true);
+            std::optional<CalcValue> const value = fallback.whole();
+            if (!value || value->number)
+                return std::nullopt;
+            std::optional<std::uint32_t> const argument = as_expression(*value);
+            if (!argument)
+                return std::nullopt;
+            expression.arguments.push_back(*argument);
+        }
+        std::optional<std::uint32_t> const kept = keep_expression(std::move(expression));
+        if (!kept)
+            return std::nullopt;
+        CalcValue result;
+        result.expression = *kept;
+        return result;
+    }
+
     std::optional<CalcValue> function(FunctionValue const& call)
     {
         std::string const name = lowercase_name(call.name);
@@ -1892,6 +1992,8 @@ private:
             else
                 arguments.back().push_back(item);
         }
+        if (is_anchor_function(name))
+            return anchor_function(name == "anchor-size", arguments);
         // round() may name how it rounds first.
         LengthExpression::Op rounding = LengthExpression::Op::RoundNearest;
         if (name == "round" && arguments.size() > 1 && arguments[0].size() == 1 && arguments[0][0]->is_token(Token::Type::Ident)) {
@@ -2082,7 +2184,7 @@ std::optional<LengthPercent> parse_length_percent(ComponentValue const& value,
     LengthContext const& context, bool allow_auto, bool allow_percent)
 {
     if (value.is_function()) {
-        if (!is_math_function(value.function().name))
+        if (!is_math_function(value.function().name) && !is_anchor_function(value.function().name))
             return std::nullopt;
         CalcEvaluator evaluator({ &value }, context, allow_percent);
         std::optional<CalcValue> const result = evaluator.whole();
@@ -2383,7 +2485,7 @@ std::optional<LogicalMap> logical_mapping(std::string_view name, bool rtl, Writi
     std::string const block_end
         = vertical ? (blocks_run_left(mode) ? "left" : "right") : "bottom";
     // margin-inline-start is margin-left where the content starts left.
-    for (std::string_view const group : { "margin-", "padding-" }) {
+    for (std::string_view const group : { "margin-", "padding-", "scroll-margin-", "scroll-padding-" }) {
         if (!name.starts_with(group))
             continue;
         std::string const prefix(group);
@@ -2454,6 +2556,10 @@ std::optional<LogicalMap> logical_mapping(std::string_view name, bool rtl, Writi
         return LogicalMap { { "max-" + across } };
     if (name == "max-block-size")
         return LogicalMap { { "max-" + along } };
+    if (name == "overscroll-behavior-inline")
+        return LogicalMap { { vertical ? "overscroll-behavior-y" : "overscroll-behavior-x" } };
+    if (name == "overscroll-behavior-block")
+        return LogicalMap { { vertical ? "overscroll-behavior-x" : "overscroll-behavior-y" } };
     if (name == "contain-intrinsic-inline-size")
         return LogicalMap { { "contain-intrinsic-" + across } };
     if (name == "contain-intrinsic-block-size")
@@ -2711,11 +2817,13 @@ std::optional<FilterList> parse_filter_list(Values const& values, LengthContext 
 // §3 with or without the box it is sized against, or that box alone.
 // Nullopt when the declaration is not one — a reference to an SVG clipPath
 // element among them, which nothing here draws; a null pointer for none.
-std::optional<std::shared_ptr<ClipPath const>> parse_clip_path(Values const& values, LengthContext const& context)
+std::optional<std::shared_ptr<ClipPath const>> parse_clip_path(Values const& values, LengthContext const& context,
+    ClipPath::Box usual = ClipPath::Box::Border)
 {
     if (values.size() == 1 && is_ident(values[0], "none"))
         return std::shared_ptr<ClipPath const> {};
     ClipPath clip;
+    clip.box = usual;
     bool shape_seen = false;
     bool box_seen = false;
     auto const length = [&](ComponentValue const& value) -> std::optional<LengthPercent> {
@@ -2737,10 +2845,12 @@ std::optional<std::shared_ptr<ClipPath const>> parse_clip_path(Values const& val
             return false;
         std::size_t taken = 0;
         std::optional<BackgroundPosition> const position = parse_background_position(arguments, at + 1, context, taken);
-        if (!position || at + 1 + taken != arguments.size())
+        // A basic shape's <position> has no three-value form (css-values-4 §9.1).
+        if (!position || at + 1 + taken != arguments.size() || taken == 3)
             return false;
         clip.center_x = position->x;
         clip.center_y = position->y;
+        clip.center_given = true;
         return true;
     };
     auto const radius = [&](ComponentValue const& value) -> std::optional<ClipPath::Radius> {
@@ -2827,9 +2937,13 @@ std::optional<std::shared_ptr<ClipPath const>> parse_clip_path(Values const& val
                 clip.inset[2] = automatic[2] ? LengthPercent::px(0) : from_far_edge(offsets[2]);
                 clip.inset[3] = offsets[3];
             } else {
-                // x, y, width, height.
+                // x, y, width, height, the size not below zero.
                 if (offsets.size() != 4)
                     return std::nullopt;
+                for (std::size_t i = 2; i < 4; ++i) {
+                    if (!arguments[i]->is_function() && (offsets[i].value < 0 || offsets[i].percent < 0))
+                        return std::nullopt;
+                }
                 clip.inset[0] = offsets[1];
                 clip.inset[3] = offsets[0];
                 clip.inset[1] = from_far_edge(sum(offsets[0], offsets[2]));
@@ -2926,7 +3040,7 @@ std::optional<std::shared_ptr<ClipPath const>> parse_clip_path(Values const& val
             clip.shape = ClipPath::Shape::Path;
             std::size_t at = 0;
             fill_rule(arguments, at);
-            if (at + 1 != arguments.size() || !arguments[at]->is_token(Token::Type::String))
+            if (at + 1 != arguments.size() || !arguments[at]->is_token(Token::Type::String) || !svg::path_data_valid(arguments[at]->token().value))
                 return std::nullopt;
             clip.path = arguments[at]->token().value;
             clip.path_scale = context.device_scale;
@@ -3601,6 +3715,17 @@ std::optional<MaskComposite> parse_mask_composite(ComponentValue const& value, b
     return std::nullopt;
 }
 
+std::optional<BackgroundAttachment> parse_background_attachment(ComponentValue const* value)
+{
+    if (is_ident(value, "scroll"))
+        return BackgroundAttachment::Scroll;
+    if (is_ident(value, "fixed"))
+        return BackgroundAttachment::Fixed;
+    if (is_ident(value, "local"))
+        return BackgroundAttachment::Local;
+    return std::nullopt;
+}
+
 std::optional<BackgroundBox> parse_background_box(ComponentValue const& value)
 {
     if (is_ident(&value, "border-box"))
@@ -4077,6 +4202,33 @@ struct ShadowSheetMark {
     bool operator==(ShadowSheetMark const&) const = default;
 };
 
+// How an initial value's parts are read: nothing of an element in it, so
+// against no element at all.
+ValueReaders initial_value_readers(MediaContext const& media)
+{
+    ValueReaders readers;
+    readers.device_scale = media.device_scale;
+    LengthContext context;
+    context.device_scale = media.device_scale;
+    context.viewport_width = media.width;
+    context.viewport_height = media.height;
+    readers.length = [context](ComponentValue const& value, bool percent_too) { return parse_length_percent(value, context, false, percent_too); };
+    readers.number = [](ComponentValue const& value) { return parse_number_value(value); };
+    readers.percentage = [](ComponentValue const& value) { return parse_percentage_value(value); };
+    readers.color = [](ComponentValue const& value) { return parse_color_component(value, Color::rgb(0, 0, 0)); };
+    readers.angle = [](ComponentValue const& value) -> std::optional<double> {
+        std::optional<float> const degrees = parse_angle(value);
+        return degrees ? std::optional(static_cast<double>(*degrees)) : std::nullopt;
+    };
+    return readers;
+}
+
+ValueReaders const& plain_value_readers()
+{
+    static ValueReaders const readers = initial_value_readers(MediaContext {});
+    return readers;
+}
+
 struct RuleSet {
     std::vector<CompiledRule> rules;
 
@@ -4090,6 +4242,13 @@ struct RuleSet {
         int order = 0;
     };
     std::unordered_map<std::string, std::vector<KeyframesEntry>> keyframes;
+    // The @property rules (css-properties-values-api-1 §3), the last of a
+    // name in the sheets' order winning; null while there are none.
+    std::shared_ptr<Registrations const> property_rules;
+    Registrations property_rules_read;
+    // The @position-try rules by name, their declarations those a rule of
+    // its kind may hold (css-anchor-position-1 §4.3); the last of a name wins.
+    std::unordered_map<std::string, std::vector<Declaration>> position_tries;
     std::shared_ptr<KeyframesRule const> find_keyframes(std::string const& name) const
     {
         auto const found = keyframes.find(name);
@@ -5085,6 +5244,36 @@ struct RuleSet {
                     Context inner = context;
                     inner.layer = names->empty() ? anonymous_layer(context.layer) : layer_path(context.layer, names->front());
                     compile_rules(prepared, at.child_rules, inner, order);
+                } else if (ascii_ci_equals(at.name, "position-try")) {
+                    std::vector<ComponentValue const*> const prelude = significant(at.prelude);
+                    if (prelude.size() != 1 || !prelude[0]->is_token(Token::Type::Ident) || !prelude[0]->token().value.starts_with("--") || !at.has_block)
+                        continue;
+                    std::vector<Declaration> kept;
+                    for (Rule const& inside : at.child_rules) {
+                        if (!inside.is_nested_declarations())
+                            continue;
+                        for (Declaration const& declaration : inside.nested_declarations().declarations) {
+                            if (!declaration.important && position_try_property(lowercase_copy(declaration.name)))
+                                kept.push_back(declaration);
+                        }
+                    }
+                    position_tries[prelude[0]->token().value] = std::move(kept);
+                } else if (ascii_ci_equals(at.name, "property")) {
+                    std::vector<ComponentValue const*> const prelude = significant(at.prelude);
+                    if (prelude.size() != 1 || !prelude[0]->is_token(Token::Type::Ident) || !prelude[0]->token().value.starts_with("--")
+                        || prelude[0]->token().value.size() < 3 || !at.has_block)
+                        continue;
+                    std::vector<Declaration> descriptors;
+                    for (Rule const& inside : at.child_rules) {
+                        if (inside.is_nested_declarations())
+                            descriptors.insert(descriptors.end(), inside.nested_declarations().declarations.begin(),
+                                inside.nested_declarations().declarations.end());
+                    }
+                    if (std::optional<Registration> made = property_rule_registration(prelude[0]->token().value, descriptors, initial_value_readers(media))) {
+                        std::string const name = made->name;
+                        property_rules_read.insert_or_assign(name, std::move(*made));
+                        property_rules = std::make_shared<Registrations const>(property_rules_read);
+                    }
                 } else if (ascii_ci_equals(at.name, "keyframes") || ascii_ci_equals(at.name, "-webkit-keyframes")) {
                     if (std::shared_ptr<KeyframesRule const> made = keyframes_rule(at))
                         keyframes[made->name].push_back({ std::move(made), context.layer, order++ });
@@ -6394,8 +6583,8 @@ struct Resolver {
     template<auto Member>
     static void copy_animation_list(ComputedStyle& to, ComputedStyle const& from)
     {
-        AnimationLists lists = to.animation ? *to.animation : AnimationLists {};
-        lists.*Member = (from.animation ? *from.animation : AnimationLists {}).*Member;
+        AnimationLists lists = animation_lists_of(to.animation);
+        lists.*Member = animation_lists_of(from.animation).*Member;
         to.animation = std::make_shared<AnimationLists const>(std::move(lists));
     }
     template<auto Member>
@@ -6406,10 +6595,24 @@ struct Resolver {
         to.transition = std::make_shared<TransitionLists const>(std::move(lists));
     }
 
+    // The properties kept in files of their own beside the table's.
+    static std::vector<PropertyCopy> with_modules(std::vector<PropertyCopy> table)
+    {
+        for (ScrollPropertyCopy const& property : scroll_property_copies())
+            table.push_back({ property.name, false, property.copy, 0 });
+        for (AnchorPropertyCopy const& property : anchor_property_copies())
+            table.push_back({ property.name, property.inherited, property.copy, 0 });
+        auto const timeline_copy = +[](ComputedStyle& to, ComputedStyle const& from) { to.timelines = from.timelines; };
+        for (std::string_view const name : { "scroll-timeline-name", "scroll-timeline-axis", "scroll-timeline", "view-timeline-name",
+                 "view-timeline-axis", "view-timeline-inset", "view-timeline", "timeline-scope" })
+            table.push_back({ name, false, timeline_copy, 0 });
+        return table;
+    }
+
     static std::vector<PropertyCopy> const& property_copies()
     {
         using S = ComputedStyle;
-        static std::vector<PropertyCopy> const table = {
+        static std::vector<PropertyCopy> const table = with_modules({
             { "display", false,
                 [](S& to, S const& from) {
                     to.display = from.display;
@@ -6589,6 +6792,28 @@ struct Resolver {
             { "-webkit-mask", false, [](S& to, S const& from) { to.mask = from.mask; }, 0 },
             { "text-overflow", false, [](S& to, S const& from) { to.text_overflow_ellipsis = from.text_overflow_ellipsis; }, 0 },
             { "isolation", false, [](S& to, S const& from) { to.isolate = from.isolate; }, 0 },
+            { "shape-outside", false,
+                [](S& to, S const& from) {
+                    ShapeOutside const initial;
+                    ShapeOutside const& given = from.shape_outside ? *from.shape_outside : initial;
+                    edit_shape_outside(to, [&](ShapeOutside& s) {
+                        s.shape = given.shape;
+                        s.image = given.image;
+                    });
+                },
+                0 },
+            { "shape-margin", false,
+                [](S& to, S const& from) {
+                    LengthPercent const margin = from.shape_outside ? from.shape_outside->margin : LengthPercent::px(0);
+                    edit_shape_outside(to, [&](ShapeOutside& s) { s.margin = margin; });
+                },
+                0 },
+            { "shape-image-threshold", false,
+                [](S& to, S const& from) {
+                    float const threshold = from.shape_outside ? from.shape_outside->threshold : 0;
+                    edit_shape_outside(to, [&](ShapeOutside& s) { s.threshold = threshold; });
+                },
+                0 },
             { "mix-blend-mode", false, [](S& to, S const& from) { to.mix_blend = from.mix_blend; }, 0 },
             { "background-blend-mode", false, [](S& to, S const& from) { to.background_blends = from.background_blends; }, 0 },
             { "-webkit-text-fill-color", true, [](S& to, S const& from) { to.text_fill_color = from.text_fill_color; }, 0 },
@@ -6933,6 +7158,7 @@ struct Resolver {
             { "background-repeat", false, [](S& to, S const& from) { to.background_repeats = from.background_repeats; }, 0 },
             { "background-position", false,
                 [](S& to, S const& from) { to.background_positions = from.background_positions; }, 0 },
+            { "background-attachment", false, [](S& to, S const& from) { to.background_attachments = from.background_attachments; }, 0 },
             { "background-size", false, [](S& to, S const& from) { to.background_sizes = from.background_sizes; }, 0 },
             { "background-origin", false, [](S& to, S const& from) { to.background_origins = from.background_origins; }, 0 },
             { "background-clip", false, [](S& to, S const& from) { to.background_clips = from.background_clips; }, 0 },
@@ -6946,6 +7172,7 @@ struct Resolver {
                     to.background_origins = from.background_origins;
                     to.background_clips = from.background_clips;
                     to.background_blends = from.background_blends;
+                    to.background_attachments = from.background_attachments;
                 },
                 0 },
             { "font-size", true, [](S& to, S const& from) { to.font_size = from.font_size; }, 0 },
@@ -7093,7 +7320,7 @@ struct Resolver {
             { "counter-increment", false,
                 [](S& to, S const& from) { to.counter_increment = from.counter_increment; }, 0 },
             { "counter-set", false, [](S& to, S const& from) { to.counter_set = from.counter_set; }, 0 },
-        };
+        });
         return table;
     }
 
@@ -7318,6 +7545,105 @@ struct Resolver {
     // never a copy of its name or its tokens.
     static CustomProperties::Entry carry(CustomProperties::Entry const& entry) { return entry; }
 
+    // The registrations in force for a document: its @property rules under
+    // its scripts' own; null for none. Kept while neither changes.
+    std::shared_ptr<Registrations const> registry;
+    dom::Document const* registry_document = nullptr;
+    std::uint64_t registry_version = 0;
+    Registrations const* registrations_for(dom::Document const& document)
+    {
+        Registrations const* const scripts = script_registrations(document);
+        if (!scripts) {
+            set_registrations_in_force(set.property_rules);
+            return set.property_rules.get();
+        }
+        std::uint64_t const version = script_registrations_version(document);
+        if (!registry || registry_document != &document || registry_version != version) {
+            Registrations merged = set.property_rules ? *set.property_rules : Registrations {};
+            for (auto const& [name, registration] : *scripts)
+                merged.insert_or_assign(name, registration);
+            registry = std::make_shared<Registrations const>(std::move(merged));
+            registry_document = &document;
+            registry_version = version;
+        }
+        set_registrations_in_force(registry);
+        return registry.get();
+    }
+
+    // A registered custom property's value as the element has it (§2.4):
+    // what it declared, computed to its syntax, else (invalid at
+    // computed-value time, or not declared) what it inherits or its initial
+    // value. The font is settled by now: a length in em is the element's.
+    void settle_registered(ComputedStyle& style, ComputedStyle const& parent, Registrations const& registered,
+        std::vector<std::pair<std::string const*, char>> const& said)
+    {
+        ValueReaders readers;
+        LengthContext const context = length_context(style, own_ratios);
+        readers.device_scale = context.device_scale;
+        readers.length = [context](ComponentValue const& value, bool percent_too) { return parse_length_percent(value, context, false, percent_too); };
+        readers.number = [](ComponentValue const& value) { return parse_number_value(value); };
+        readers.percentage = [](ComponentValue const& value) { return parse_percentage_value(value); };
+        Color const current = style.color;
+        readers.color = [current](ComponentValue const& value) { return parse_color_component(value, current); };
+        readers.angle = [](ComponentValue const& value) -> std::optional<double> {
+            std::optional<float> const degrees = parse_angle(value);
+            return degrees ? std::optional(static_cast<double>(*degrees)) : std::nullopt;
+        };
+        readers.time = [](ComponentValue const& value) { return parse_time(value); };
+        std::vector<std::pair<std::string const*, std::optional<std::vector<ComponentValue>>>> changes;
+        for (auto const& [name, registration] : registered) {
+            char how = 0;
+            for (auto const& [declared, word] : said) {
+                if (*declared == name)
+                    how = word;
+            }
+            std::vector<ComponentValue> const* const inherited = parent.custom ? parent.custom->find(name) : nullptr;
+            std::vector<ComponentValue> const* const now = style.custom ? style.custom->find(name) : nullptr;
+            std::optional<std::vector<ComponentValue>> const& initial = registration.initial;
+            auto const from_parent = [&]() -> std::optional<std::vector<ComponentValue>> { return inherited ? std::optional(*inherited) : initial; };
+            std::optional<std::vector<ComponentValue>> value;
+            if (how == 'v') {
+                if (now)
+                    value = compute_registered(registration.syntax, *now, readers);
+                if (!value)
+                    value = registration.inherits ? from_parent() : initial;
+            } else if (how == 'i') {
+                value = initial;
+            } else if (how == 'h' || registration.inherits) {
+                value = from_parent();
+            } else {
+                value = initial;
+            }
+            bool const unchanged = value ? now && same_values(*now, *value) : !now;
+            if (!unchanged)
+                changes.emplace_back(&name, std::move(value));
+        }
+        if (changes.empty())
+            return;
+        auto made = std::make_shared<CustomProperties>();
+        std::shared_ptr<CustomProperties const> const& custom = style.custom;
+        if (custom) {
+            made->base = custom->base ? custom->base : custom;
+            if (custom->base)
+                made->entries = custom->entries;
+        }
+        for (auto& [name, value] : changes) {
+            auto const at = std::lower_bound(made->entries.begin(), made->entries.end(), *name,
+                [](CustomProperties::Entry const& entry, std::string const& key) { return entry->name < key; });
+            CustomProperties::Entry entry = std::make_shared<CustomProperty const>(*name, value ? std::move(*value) : std::vector<ComponentValue> {}, value.has_value());
+            if (at != made->entries.end() && (*at)->name == *name)
+                *at = std::move(entry);
+            else
+                made->entries.insert(at, std::move(entry));
+        }
+        if (!made->base) {
+            std::erase_if(made->entries, [](CustomProperties::Entry const& entry) { return !entry->valid; });
+            style.custom = made->entries.empty() ? nullptr : made;
+            return;
+        }
+        style.custom = std::move(made);
+    }
+
     // The custom properties an element declares (`own`, sorted by name, one
     // per name), over the inherited set: each declared value's var()
     // references resolved against the element's other declared values
@@ -7469,7 +7795,34 @@ struct Resolver {
         matching_rules(element);
         ComputedStyle style = cascade(0, element, parent, true);
         style.selector_features = selector_features(element);
+        give_position_tries(style, parent);
         return style;
+    }
+
+    // The styles of the @position-try rules a box's fallbacks name
+    // (css-anchor-position-1 §4.3): its own with the rule's declarations
+    // over it, as an origin above the author's normal ones.
+    void give_position_tries(ComputedStyle& style, ComputedStyle const& parent)
+    {
+        if (!style.anchor || style.anchor->fallbacks.empty() || set.position_tries.empty() || !style.out_of_flow())
+            return;
+        std::vector<std::shared_ptr<ComputedStyle const>> tries;
+        bool any = false;
+        for (AnchorStyle::Fallback const& fallback : style.anchor->fallbacks) {
+            auto const found = fallback.name.empty() ? set.position_tries.end() : set.position_tries.find(fallback.name);
+            if (found == set.position_tries.end()) {
+                tries.push_back(nullptr);
+                continue;
+            }
+            ComputedStyle tried = style;
+            tried.anchor = nullptr;
+            for (Declaration const& declaration : found->second)
+                tried = compute_declaration(tried, parent, declaration);
+            tries.push_back(std::make_shared<ComputedStyle const>(std::move(tried)));
+            any = true;
+        }
+        if (any)
+            edit_anchor_style(style, [&](AnchorStyle& s) { s.tries = std::move(tries); });
     }
 
     // The words of a class attribute, as the tokenizer splits them.
@@ -7884,6 +8237,8 @@ struct Resolver {
         // var() references in everything else read the settled set.
         // `initial` is the guaranteed-invalid value, hiding the inherited
         // one; `inherit` and `unset` keep the inherited.
+        Registrations const* const registered = registrations_for(element.document());
+        std::vector<std::pair<std::string const*, char>> registered_said; // a registered name and how its last declaration ended
         {
             std::vector<DeclaredCustom> declarations;
             for (MatchedDeclaration const& entry : matched) {
@@ -7911,6 +8266,14 @@ struct Resolver {
             for (std::size_t i = 0; i < declarations.size(); ++i) {
                 if (i + 1 < declarations.size() && *declarations[i + 1].name == *declarations[i].name)
                     continue;
+                if (registered && registered->contains(*declarations[i].name)) {
+                    char said = 'v';
+                    if (!declarations[i].valid)
+                        said = 'i';
+                    else if (declarations[i].keeps_inherited)
+                        said = ascii_ci_equals(declarations[i].value[0].token().value, "inherit") ? 'h' : 'u';
+                    registered_said.emplace_back(declarations[i].name, said);
+                }
                 if (!declarations[i].keeps_inherited)
                     own.push_back(std::move(declarations[i]));
             }
@@ -8005,6 +8368,8 @@ struct Resolver {
             });
         }
         own_ratios = FontRatios(style);
+        if (registered)
+            settle_registered(style, parent, *registered, registered_said);
         // `direction` goes next, before anything that depends on it: a
         // flow-relative property is the physical one this element's own
         // direction names, so the direction has to be settled first
@@ -8515,6 +8880,18 @@ struct Resolver {
             return;
         }
         LengthContext const context = length_context(style, own_ratios);
+        // The anchor functions, where the property takes them.
+        struct AnchorFunctions {
+            unsigned before = t_anchor_functions;
+            explicit AnchorFunctions(std::string const& property)
+            {
+                bool const inset = property == "top" || property == "right" || property == "bottom" || property == "left" || property == "inset";
+                bool const sized = property == "width" || property == "height" || property.starts_with("min-") || property.starts_with("max-")
+                    || property.starts_with("margin");
+                t_anchor_functions = (inset ? 3u : 0u) | (sized ? 2u : 0u);
+            }
+            ~AnchorFunctions() { t_anchor_functions = before; }
+        } const anchor_functions(name);
 
         auto const one_length = [&](LengthPercent& out, bool allow_auto) {
             if (values.size() != 1)
@@ -9144,6 +9521,61 @@ struct Resolver {
         if (name == "clip-path" || name == "-webkit-clip-path") {
             if (std::optional<std::shared_ptr<ClipPath const>> clip = parse_clip_path(values, context))
                 style.clip_path = std::move(*clip);
+            return;
+        }
+        if (name == "shape-outside") {
+            // none | [ <basic-shape> || <shape-box> ] | <image> (css-shapes-1 §6.1)
+            ShapeOutside next;
+            if (values.size() == 1 && (values[0]->is_token(Token::Type::Url) || values[0]->is_function())) {
+                if (std::optional<BackgroundImage> image = parse_background_image(*values[0], context, style.color, base))
+                    next.image = std::move(*image);
+            }
+            if (next.image.none()) {
+                // The boxes of clip-path that are SVG's are not a float's.
+                for (ComponentValue const* value : values) {
+                    for (std::string_view const word : { "fill-box", "stroke-box", "view-box" }) {
+                        if (is_ident(value, word))
+                            return;
+                    }
+                }
+                std::optional<std::shared_ptr<ClipPath const>> shape = parse_clip_path(values, context, ClipPath::Box::Margin);
+                if (!shape)
+                    return;
+                next.shape = std::move(*shape);
+            }
+            edit_shape_outside(style, [&](ShapeOutside& s) {
+                s.shape = next.shape;
+                s.image = next.image;
+            });
+            return;
+        }
+        if (name == "shape-margin") {
+            LengthPercent margin;
+            if (values.size() != 1)
+                return;
+            std::optional<LengthPercent> const length = parse_length_percent(*values[0], context, false);
+            if (!length || length->is_content_size())
+                return;
+            margin = *length;
+            if (margin.kind != LengthPercent::Kind::Calc && margin.kind != LengthPercent::Kind::Math && margin.value < 0) {
+                if (!values[0]->is_function())
+                    return;
+                margin.value = 0;
+            }
+            edit_shape_outside(style, [&](ShapeOutside& s) { s.margin = margin; });
+            return;
+        }
+        if (name == "shape-image-threshold") {
+            if (values.size() != 1)
+                return;
+            std::optional<double> amount = parse_number_value(*values[0]);
+            if (!amount) {
+                amount = parse_percentage_value(*values[0]);
+                if (!amount)
+                    return;
+                *amount /= 100;
+            }
+            edit_shape_outside(style, [&](ShapeOutside& s) { s.threshold = static_cast<float>(std::clamp(*amount, 0.0, 1.0)); });
             return;
         }
         if (name == "user-select" || name == "-webkit-user-select") {
@@ -10044,6 +10476,9 @@ struct Resolver {
         auto const self_of = [&](std::string_view keyword, bool inline_axis) -> std::optional<AlignItems> {
             if (ascii_ci_equals(keyword, "auto"))
                 return AlignItems::Auto;
+            // Centred over the anchor where there is one; else centred.
+            if (ascii_ci_equals(keyword, "anchor-center"))
+                return AlignItems::Center;
             return alignment_of(keyword, inline_axis);
         };
         if (name == "align-items" || name == "justify-items" || name == "align-self"
@@ -10834,6 +11269,17 @@ struct Resolver {
             style.background_sizes = std::make_shared<std::vector<BackgroundSize> const>(std::move(sizes));
             return;
         }
+        if (name == "background-attachment") {
+            std::vector<BackgroundAttachment> list;
+            for (std::vector<ComponentValue const*> const& layer : split_commas(values)) {
+                std::optional<BackgroundAttachment> const how = layer.size() == 1 ? parse_background_attachment(layer[0]) : std::nullopt;
+                if (!how)
+                    return;
+                list.push_back(*how);
+            }
+            style.background_attachments = std::make_shared<std::vector<BackgroundAttachment> const>(std::move(list));
+            return;
+        }
         if (name == "background-origin" || name == "background-clip") {
             std::vector<BackgroundBox> boxes;
             for (std::vector<ComponentValue const*> const& layer : split_commas(values)) {
@@ -11046,6 +11492,7 @@ struct Resolver {
             std::vector<BackgroundSize> sizes;
             std::vector<BackgroundBox> origins;
             std::vector<BackgroundBox> clips;
+            std::vector<BackgroundAttachment> attachments;
             Color color = Color::rgba(0, 0, 0, 0);
             std::vector<std::vector<ComponentValue const*>> const layers = split_commas(values);
             for (std::size_t l = 0; l < layers.size(); ++l) {
@@ -11056,6 +11503,7 @@ struct Resolver {
                 BackgroundSize size;
                 std::optional<BackgroundBox> origin;
                 std::optional<BackgroundBox> clip;
+                std::optional<BackgroundAttachment> attachment;
                 bool seen_image = false;
                 bool seen_position = false;
                 bool seen_repeat = false;
@@ -11075,7 +11523,10 @@ struct Resolver {
                         i += 1 + taken;
                         continue;
                     }
-                    if (is_ident(&value, "scroll") || is_ident(&value, "fixed") || is_ident(&value, "local")) {
+                    if (std::optional<BackgroundAttachment> const how = parse_background_attachment(&value)) {
+                        if (attachment)
+                            return;
+                        attachment = how;
                         ++i;
                         continue;
                     }
@@ -11138,7 +11589,11 @@ struct Resolver {
                 sizes.push_back(size);
                 origins.push_back(origin.value_or(BackgroundBox::PaddingBox));
                 clips.push_back(clip.value_or(BackgroundBox::BorderBox));
+                attachments.push_back(attachment.value_or(BackgroundAttachment::Scroll));
             }
+            style.background_attachments = std::all_of(attachments.begin(), attachments.end(), [](BackgroundAttachment how) { return how == BackgroundAttachment::Scroll; })
+                ? nullptr
+                : std::make_shared<std::vector<BackgroundAttachment> const>(std::move(attachments));
             style.background_color = color;
             style.background_images = all_none(images)
                 ? nullptr
@@ -12348,6 +12803,19 @@ struct Resolver {
             if (apply_animation_property(style, name, values))
                 return;
         }
+        if (name.starts_with("anchor-") || name.starts_with("position-")) {
+            if (apply_anchor_property(style, name, values))
+                return;
+        }
+        if (name.ends_with("timeline") || name.find("timeline-") != std::string::npos) {
+            if (apply_timeline_property(style, name, values))
+                return;
+        }
+        if (name.starts_with("scroll-") || name.starts_with("overscroll-")) {
+            if (apply_scroll_property(style, name, values,
+                    [&](ComponentValue const& value, bool allow_auto) { return parse_length_percent(value, context, allow_auto); }))
+                return;
+        }
         // Unknown properties fall on the floor, by design.
         note_gap("css property", name);
     }
@@ -12417,6 +12885,237 @@ struct Resolver {
             if (ascii_ci_equals(text, keyword))
                 return false;
         }
+        return true;
+    }
+
+    // One item of animation-timeline (scroll-animations-1 §4.1).
+    std::optional<TimelineRef> parse_timeline_ref(Values const& item) const
+    {
+        TimelineRef ref;
+        if (item.size() != 1)
+            return std::nullopt;
+        ComponentValue const& value = *item[0];
+        if (is_ident(&value, "auto"))
+            return ref;
+        if (is_ident(&value, "none")) {
+            ref.kind = TimelineRef::Kind::None;
+            return ref;
+        }
+        if (value.is_token(Token::Type::Ident) && value.token().value.starts_with("--")) {
+            ref.kind = TimelineRef::Kind::Named;
+            ref.name = value.token().value;
+            return ref;
+        }
+        if (!value.is_function())
+            return std::nullopt;
+        std::string const function = lowercase_name(value.function().name);
+        Values const arguments = significant(value.function().values);
+        bool axis_seen = false;
+        auto const axis_of = [&](ComponentValue const* word) -> bool {
+            static constexpr std::pair<std::string_view, TimelineRef::Axis> axes[] = { { "block", TimelineRef::Axis::Block },
+                { "inline", TimelineRef::Axis::Inline }, { "x", TimelineRef::Axis::X }, { "y", TimelineRef::Axis::Y } };
+            for (auto const& [text, axis] : axes) {
+                if (!axis_seen && is_ident(word, text)) {
+                    ref.axis = axis;
+                    axis_seen = true;
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (function == "scroll") {
+            ref.kind = TimelineRef::Kind::Scroll;
+            bool scroller_seen = false;
+            for (ComponentValue const* word : arguments) {
+                if (axis_of(word))
+                    continue;
+                if (!scroller_seen && (is_ident(word, "nearest") || is_ident(word, "root") || is_ident(word, "self"))) {
+                    ref.scroller = is_ident(word, "root") ? TimelineRef::Scroller::Root
+                        : is_ident(word, "self")          ? TimelineRef::Scroller::Self
+                                                          : TimelineRef::Scroller::Nearest;
+                    scroller_seen = true;
+                    continue;
+                }
+                return std::nullopt;
+            }
+            return ref;
+        }
+        if (function == "view") {
+            ref.kind = TimelineRef::Kind::View;
+            std::vector<std::optional<LengthPercent>> insets;
+            bool insets_done = false;
+            for (std::size_t i = 0; i < arguments.size(); ++i) {
+                if (axis_of(arguments[i])) {
+                    insets_done = !insets.empty();
+                    continue;
+                }
+                if (insets_done || insets.size() == 2)
+                    return std::nullopt;
+                if (is_ident(arguments[i], "auto")) {
+                    insets.push_back(std::nullopt);
+                    continue;
+                }
+                std::optional<LengthPercent> const length = parse_length_percent(*arguments[i], LengthContext {}, false);
+                if (!length)
+                    return std::nullopt;
+                insets.push_back(length);
+            }
+            if (!insets.empty()) {
+                ref.inset_start = insets[0];
+                ref.inset_end = insets.size() > 1 ? insets[1] : insets[0];
+                if (!insets[0])
+                    ref.inset_start.reset();
+            }
+            return ref;
+        }
+        return std::nullopt;
+    }
+
+    // animation-range-start or -end (scroll-animations-1 §4.3): normal, a
+    // length or percentage, or a range name with one after it.
+    std::optional<TimelineRange> parse_range_edge(Values const& item, float usual) const
+    {
+        static constexpr std::pair<std::string_view, TimelineRange::Name> names[] = { { "cover", TimelineRange::Name::Cover },
+            { "contain", TimelineRange::Name::Contain }, { "entry", TimelineRange::Name::Entry }, { "exit", TimelineRange::Name::Exit },
+            { "entry-crossing", TimelineRange::Name::EntryCrossing }, { "exit-crossing", TimelineRange::Name::ExitCrossing },
+            { "scroll", TimelineRange::Name::Scroll } };
+        TimelineRange edge { TimelineRange::Name::Normal, LengthPercent::percent_of(usual) };
+        if (item.size() == 1 && is_ident(item[0], "normal"))
+            return edge;
+        std::size_t at = 0;
+        if (at < item.size() && item[at]->is_token(Token::Type::Ident)) {
+            bool found = false;
+            for (auto const& [text, name] : names) {
+                if (is_ident(item[at], text)) {
+                    edge.name = name;
+                    found = true;
+                }
+            }
+            if (!found)
+                return std::nullopt;
+            ++at;
+        }
+        if (at < item.size()) {
+            std::optional<LengthPercent> const offset = parse_length_percent(*item[at], LengthContext {}, false);
+            if (!offset)
+                return std::nullopt;
+            edge.offset = *offset;
+            ++at;
+        }
+        if (at != item.size() || item.empty())
+            return std::nullopt;
+        return edge;
+    }
+
+    // scroll-timeline-*, view-timeline-*, timeline-scope (scroll-animations-1
+    // §2.2, §3.2, §4.4). Whether `name` was one of them.
+    bool apply_timeline_property(ComputedStyle& style, std::string const& name, Values const& values)
+    {
+        bool const scroll = name.starts_with("scroll-timeline");
+        bool const view = name.starts_with("view-timeline");
+        if (!scroll && !view && name != "timeline-scope")
+            return false;
+        TimelineStyle next = style.timelines ? *style.timelines : TimelineStyle {};
+        std::vector<Values> const items = split_commas(values);
+        auto const names_of = [&](std::vector<std::string>& into) {
+            std::vector<std::string> names;
+            for (Values const& item : items) {
+                if (item.size() != 1 || !(is_ident(item[0], "none") || (item[0]->is_token(Token::Type::Ident) && item[0]->token().value.starts_with("--"))))
+                    return false;
+                names.push_back(is_ident(item[0], "none") ? std::string() : item[0]->token().value);
+            }
+            into = std::move(names);
+            return true;
+        };
+        auto const axis_of = [](ComponentValue const* word) -> std::optional<TimelineRef::Axis> {
+            if (is_ident(word, "block"))
+                return TimelineRef::Axis::Block;
+            if (is_ident(word, "inline"))
+                return TimelineRef::Axis::Inline;
+            if (is_ident(word, "x"))
+                return TimelineRef::Axis::X;
+            if (is_ident(word, "y"))
+                return TimelineRef::Axis::Y;
+            return std::nullopt;
+        };
+        auto const axes_of = [&](std::vector<TimelineRef::Axis>& into) {
+            std::vector<TimelineRef::Axis> axes;
+            for (Values const& item : items) {
+                std::optional<TimelineRef::Axis> const axis = item.size() == 1 ? axis_of(item[0]) : std::nullopt;
+                if (!axis)
+                    return false;
+                axes.push_back(*axis);
+            }
+            into = std::move(axes);
+            return true;
+        };
+        bool ok = false;
+        if (name == "scroll-timeline-name")
+            ok = names_of(next.scroll_names);
+        else if (name == "view-timeline-name")
+            ok = names_of(next.view_names);
+        else if (name == "scroll-timeline-axis")
+            ok = axes_of(next.scroll_axes);
+        else if (name == "view-timeline-axis")
+            ok = axes_of(next.view_axes);
+        else if (name == "view-timeline-inset") {
+            std::vector<std::pair<std::optional<LengthPercent>, std::optional<LengthPercent>>> insets;
+            ok = true;
+            for (Values const& item : items) {
+                if (item.empty() || item.size() > 2) {
+                    ok = false;
+                    break;
+                }
+                std::optional<LengthPercent> both[2];
+                for (std::size_t i = 0; i < item.size(); ++i) {
+                    if (is_ident(item[i], "auto"))
+                        continue;
+                    std::optional<LengthPercent> const length = parse_length_percent(*item[i], LengthContext {}, false);
+                    if (!length)
+                        ok = false;
+                    both[i] = length;
+                }
+                insets.emplace_back(both[0], item.size() > 1 ? both[1] : both[0]);
+            }
+            if (ok)
+                next.view_insets = std::move(insets);
+        } else if (name == "scroll-timeline" || name == "view-timeline") {
+            // [ <name> <axis>? ]#
+            std::vector<std::string> names;
+            std::vector<TimelineRef::Axis> axes;
+            ok = true;
+            for (Values const& item : items) {
+                if (item.empty() || item.size() > 2 || !(is_ident(item[0], "none") || (item[0]->is_token(Token::Type::Ident) && item[0]->token().value.starts_with("--")))) {
+                    ok = false;
+                    break;
+                }
+                names.push_back(is_ident(item[0], "none") ? std::string() : item[0]->token().value);
+                std::optional<TimelineRef::Axis> const axis = item.size() == 2 ? axis_of(item[1]) : std::optional(TimelineRef::Axis::Block);
+                if (!axis) {
+                    ok = false;
+                    break;
+                }
+                axes.push_back(*axis);
+            }
+            if (ok) {
+                (scroll ? next.scroll_names : next.view_names) = std::move(names);
+                (scroll ? next.scroll_axes : next.view_axes) = std::move(axes);
+                if (view)
+                    next.view_insets = { {} };
+            }
+        } else if (name == "timeline-scope") {
+            if (values.size() == 1 && (is_ident(values[0], "none") || is_ident(values[0], "all"))) {
+                next.scope.clear();
+                next.scope_all = is_ident(values[0], "all");
+                ok = true;
+            } else {
+                ok = names_of(next.scope);
+                next.scope_all = false;
+            }
+        }
+        if (!ok)
+            return true;
+        style.timelines = next == TimelineStyle {} ? nullptr : std::make_shared<TimelineStyle const>(std::move(next));
         return true;
     }
 
@@ -12518,7 +13217,7 @@ struct Resolver {
                     return;
                 list.push_back(std::move(*parsed));
             }
-            AnimationLists lists = style.animation ? *style.animation : AnimationLists {};
+            AnimationLists lists = animation_lists_of(style.animation);
             lists.*member = std::move(list);
             style.animation = std::make_shared<AnimationLists const>(std::move(lists));
         };
@@ -12593,8 +13292,46 @@ struct Resolver {
             return true;
         }
         if (name == "animation-timeline") {
-            // Only the document's timeline is here: `auto` takes it, a
-            // scroll or view timeline is not one this engine can give.
+            animation_list(&AnimationLists::timelines, [&](Values const& item) { return parse_timeline_ref(item); });
+            return true;
+        }
+        if (name == "animation-range-start" || name == "animation-range-end") {
+            bool const start = name == "animation-range-start";
+            animation_list(start ? &AnimationLists::range_starts : &AnimationLists::range_ends,
+                [&](Values const& item) { return parse_range_edge(item, start ? 0.0f : 100.0f); });
+            return true;
+        }
+        if (name == "animation-range") {
+            // [ <'animation-range-start'> <'animation-range-end'>? ]#: a range
+            // name alone stands for both ends of it.
+            std::vector<TimelineRange> starts;
+            std::vector<TimelineRange> ends;
+            for (Values const& item : items) {
+                std::optional<std::pair<TimelineRange, TimelineRange>> found;
+                for (std::size_t split = 1; split <= item.size() && !found; ++split) {
+                    Values const first(item.begin(), item.begin() + static_cast<std::ptrdiff_t>(split));
+                    Values const second(item.begin() + static_cast<std::ptrdiff_t>(split), item.end());
+                    std::optional<TimelineRange> const from = parse_range_edge(first, 0);
+                    if (!from)
+                        continue;
+                    if (second.empty()) {
+                        TimelineRange to { from->name, LengthPercent::percent_of(100) };
+                        if (from->name == TimelineRange::Name::Normal && first.size() == 1 && !is_ident(first[0], "normal"))
+                            to = TimelineRange { TimelineRange::Name::Normal, LengthPercent::percent_of(100) };
+                        found = std::pair { *from, to };
+                    } else if (std::optional<TimelineRange> const to = parse_range_edge(second, 100)) {
+                        found = std::pair { *from, *to };
+                    }
+                }
+                if (!found)
+                    return true;
+                starts.push_back(found->first);
+                ends.push_back(found->second);
+            }
+            AnimationLists lists = animation_lists_of(style.animation);
+            lists.range_starts = std::move(starts);
+            lists.range_ends = std::move(ends);
+            style.animation = std::make_shared<AnimationLists const>(std::move(lists));
             return true;
         }
         if (name == "animation") {
@@ -13554,11 +14291,11 @@ struct Updater {
         static constexpr std::string_view painted[] = {
             "opacity", "transforms", "filter", "backdrop_filter", "clip_path", "mask", "box_shadow", "outline",
             "background_color", "background_color_current", "background_repeats", "background_positions",
-            "background_sizes", "background_origins", "background_clips", "background_blends", "mix_blend",
+            "background_sizes", "background_origins", "background_clips", "background_blends", "background_attachments", "mix_blend",
             "text_fill_color", "text_stroke_color", "text_stroke_width", "border_image", "fill", "stroke", "fill_opacity",
             "stroke_opacity", "stroke_width", "fill_rule", "stroke_linecap", "stroke_linejoin", "stroke_miterlimit",
             "stroke_dasharray", "stroke_dashoffset", "stop_color", "stop_opacity", "custom", "animation",
-            "transition", "cursor", "selector_features",
+            "transition", "cursor", "selector_features", "scroll",
         };
         return painted;
     }
@@ -13881,6 +14618,7 @@ struct Restyler {
 
 RestyleOutcome update_styles(dom::Document const& document, StyleSet const& set, StyleMap& styles, StyleRecord& record)
 {
+    StylesBeingComputed const computing;
     return Restyler::update(document, set, styles, record);
 }
 
@@ -14053,7 +14791,7 @@ ComputedStyle const& perturbed_style_baseline()
                  "font-feature-settings: \"zero\" 3; font-language-override: \"TRK\"; font-family: monospace; quotes: none; counter-reset: x; "
                  "counter-increment: x; background-repeat: no-repeat; background-clip: content-box; "
                  "background-origin: content-box; background-size: cover; background-position: 1px 2px; "
-                 "background-image: linear-gradient(red, blue); "
+                 "background-image: linear-gradient(red, blue); background-attachment: local; "
                  "animation-timeline: scroll(); backdrop-filter: blur(1px); clip: rect(1px, 2px, 3px, 4px); "
                  "clip-path: circle(5px); contain: paint; cursor: pointer; filter: blur(1px); "
                  "grid-auto-columns: 10px; grid-auto-rows: 11px; grid-row-start: 2; grid-row-end: 3; "
@@ -14069,7 +14807,12 @@ ComputedStyle const& perturbed_style_baseline()
                  "column-span: all; column-fill: auto; break-before: column; break-after: column; "
                  "break-inside: avoid; orphans: 3; widows: 3; box-decoration-break: clone; writing-mode: vertical-rl; "
                  "-webkit-box-orient: vertical; line-clamp: 3; grid-lanes-direction: row track-reverse; "
-                 "grid-lanes-pack: dense; flow-tolerance: 3px;"))
+                 "grid-lanes-pack: dense; flow-tolerance: 3px; "
+                 "scroll-margin: 1px 2px 3px 4px; scroll-padding: 1px 2px 3px 4px; scroll-snap-type: x mandatory; "
+                 "shape-outside: circle(3px); shape-margin: 7px; shape-image-threshold: 0.3; "
+                 "anchor-name: --perturbed; anchor-scope: all; position-anchor: --perturbed; position-area: top left; "
+                 "position-try-fallbacks: flip-block; position-try-order: most-width; position-visibility: no-overflow; "
+                 "scroll-snap-align: start end; scroll-snap-stop: always; scroll-behavior: smooth; overscroll-behavior: contain none;"))
             resolver.apply(style, declaration, nullptr, a, b, c, d);
         return style;
     }();
@@ -14193,6 +14936,14 @@ std::vector<std::string_view> const& copied_longhands()
         return list;
     }();
     return names;
+}
+
+void apply_declaration_alone(ComputedStyle& style, Declaration const& declaration)
+{
+    RuleSet const scratch;
+    Resolver resolver(scratch);
+    bool a = false, b = false, c = false, d = false;
+    resolver.apply(style, declaration, nullptr, a, b, c, d);
 }
 
 bool declaration_is_supported(std::string_view property, std::vector<ComponentValue> const& value)
@@ -14513,6 +15264,7 @@ bool StyleSet::viewport_height_lengths() const { return (m_rules->viewport_lengt
 
 StyleMap resolve_styles(dom::Document const& document, StyleSet const& set)
 {
+    StylesBeingComputed const computing;
     return Restyler::resolve_whole(document, set, nullptr);
 }
 
@@ -14535,6 +15287,7 @@ ComputedStyle inherited_style(ComputedStyle const& parent)
 std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, StyleSet const& set,
     StyleMap const& styles, std::string_view pseudo)
 {
+    StylesBeingComputed const computing;
     auto const own = styles.find(&element);
     if (own == styles.end())
         return std::nullopt;
@@ -14591,6 +15344,7 @@ std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, S
 std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, StyleSet const& set, StyleMap const& styles,
     std::span<double const> times)
 {
+    StylesBeingComputed const computing;
     std::vector<ComputedStyle> out;
     DocumentAnimations* const animations = DocumentAnimations::find(element.document());
     dom::Node const* const above = dom::flat_parent(element);

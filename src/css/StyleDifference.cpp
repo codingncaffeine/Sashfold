@@ -3,6 +3,8 @@
 #include "css/Animation.h"
 
 #include "css/Parser.h"
+#include "css/ShapeOutside.h"
+#include "css/AnchorStyle.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -49,6 +51,8 @@ bool same(BackgroundPosition const& a, BackgroundPosition const& b);
 bool same(BackgroundSize const& a, BackgroundSize const& b);
 bool same(CounterOp const& a, CounterOp const& b);
 bool same(Shadow const& a, Shadow const& b) { return a == b; }
+bool same(ScrollStyle const& a, ScrollStyle const& b) { return a == b; }
+bool same(AnchorStyle const& a, AnchorStyle const& b);
 bool same(DecorationLength const& a, DecorationLength const& b) { return a == b; }
 bool same(Decoration const& a, Decoration const& b) { return a == b; }
 bool same(FontFeature const& a, FontFeature const& b) { return a == b; }
@@ -57,6 +61,7 @@ bool same(FilterFunction const& a, FilterFunction const& b) { return a == b; }
 bool same(Transforms const& a, Transforms const& b) { return a == b; }
 bool same(ClipPath const& a, ClipPath const& b);
 bool same(Masks const& a, Masks const& b);
+bool same(ShapeOutside const& a, ShapeOutside const& b);
 bool same(ContentItem const& a, ContentItem const& b);
 bool same(ComponentValue const& a, ComponentValue const& b);
 bool same(GeneratedBox const& a, GeneratedBox const& b);
@@ -67,6 +72,7 @@ bool same(BorderImage const& a, BorderImage const& b);
 bool same(Content const& a, Content const& b);
 bool same(CustomProperties const& a, CustomProperties const& b);
 bool same(AnimationLists const& a, AnimationLists const& b) { return a == b; }
+bool same(TimelineStyle const& a, TimelineStyle const& b) { return a == b; }
 bool same(TransitionLists const& a, TransitionLists const& b) { return a == b; }
 bool same(GeneratedContent const& a, GeneratedContent const& b);
 bool same(ComputedStyle const& a, ComputedStyle const& b);
@@ -99,7 +105,7 @@ bool same(CornerRadius const& a, CornerRadius const& b) { return same(a.x, b.x) 
 
 bool same(ClipPath const& a, ClipPath const& b)
 {
-    if (a.shape != b.shape || a.box != b.box || a.even_odd != b.even_odd || a.path != b.path || a.points.size() != b.points.size())
+    if (a.shape != b.shape || a.box != b.box || a.center_given != b.center_given || a.even_odd != b.even_odd || a.path != b.path || a.points.size() != b.points.size())
         return false;
     for (std::size_t i = 0; i < 4; ++i) {
         if (!same(a.inset[i], b.inset[i]))
@@ -225,6 +231,11 @@ bool same(BackgroundSize const& a, BackgroundSize const& b)
 
 bool same(CounterOp const& a, CounterOp const& b) { return a == b; }
 
+bool same(ShapeOutside const& a, ShapeOutside const& b)
+{
+    return same(a.shape, b.shape) && same(a.image, b.image) && same(a.margin, b.margin) && same(a.threshold, b.threshold);
+}
+
 bool same(Masks const& a, Masks const& b)
 {
     return same(a.images, b.images) && same(a.modes, b.modes) && same(a.repeats, b.repeats)
@@ -312,6 +323,20 @@ bool same(GeneratedContent const& a, GeneratedContent const& b)
 }
 
 bool same(ComputedStyle const& a, ComputedStyle const& b) { return !first_style_difference(a, b); }
+
+template<typename T>
+bool same(std::shared_ptr<T const> const& a, std::shared_ptr<T const> const& b);
+
+bool same(AnchorStyle const& a, AnchorStyle const& b)
+{
+    if (!(a == b))
+        return false;
+    for (std::size_t i = 0; i < a.tries.size(); ++i) {
+        if (!same(a.tries[i], b.tries[i]))
+            return false;
+    }
+    return true;
+}
 
 template<typename T>
 bool same(std::shared_ptr<T const> const& a, std::shared_ptr<T const> const& b)
@@ -419,6 +444,10 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("backdrop_filter", a.backdrop_filter, b.backdrop_filter);
     field("clip_path", a.clip_path, b.clip_path);
     field("mask", a.mask, b.mask);
+    field("scroll", a.scroll, b.scroll);
+    field("shape_outside", a.shape_outside, b.shape_outside);
+    field("anchor", a.anchor, b.anchor);
+    field("timelines", a.timelines, b.timelines);
     field("text_overflow_ellipsis", a.text_overflow_ellipsis, b.text_overflow_ellipsis);
     field("flex_direction", a.flex_direction, b.flex_direction);
     field("webkit_box", a.webkit_box, b.webkit_box);
@@ -485,6 +514,7 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("background_origins", a.background_origins, b.background_origins);
     field("background_clips", a.background_clips, b.background_clips);
     field("background_blends", a.background_blends, b.background_blends);
+    field("background_attachments", a.background_attachments, b.background_attachments);
     field("border_image", a.border_image, b.border_image);
     field("font_size", a.font_size, b.font_size);
     field("font_weight", a.font_weight, b.font_weight);

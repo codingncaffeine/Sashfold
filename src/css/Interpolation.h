@@ -44,6 +44,7 @@ struct AnimatedValue {
         Visibility,
         ShadowList, // box-shadow and text-shadow
         Transform, // a transform function list; null for none
+        Shape, // a basic shape
     };
     Kind kind = Kind::Number;
     double number = 0;
@@ -55,6 +56,7 @@ struct AnimatedValue {
     bool visible = true;
     std::vector<AnimatedShadow> shadows;
     std::shared_ptr<TransformList const> transform;
+    std::shared_ptr<ClipPath const> shape;
 };
 
 // The longhands a style can animate, by name. Null for a name that is not

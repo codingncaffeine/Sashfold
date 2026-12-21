@@ -11,6 +11,7 @@
 #include "core/Ascii.h"
 #include "css/ContainerQueries.h"
 #include "css/Parser.h"
+#include "css/AnchorStyle.h"
 #include "css/Selector.h"
 #include "dom/Dom.h"
 
@@ -57,6 +58,7 @@ enum class RuleKind : std::uint8_t {
     Property,
     NestedDeclarations,
     FontPaletteValues,
+    PositionTry,
 };
 
 // CSSRule.type (CSSOM §6.4.1): the legacy numbers, 0 for the kinds made
@@ -101,8 +103,20 @@ std::string_view interface_of(RuleKind kind)
     case RuleKind::Property: return "CSSPropertyRule";
     case RuleKind::NestedDeclarations: return "CSSNestedDeclarations";
     case RuleKind::FontPaletteValues: return "CSSFontPaletteValuesRule";
+    case RuleKind::PositionTry: return "CSSPositionTryRule";
     }
     return "CSSRule";
+}
+
+// Component values without the whitespace between them.
+std::vector<css::ComponentValue> significant_values(std::vector<css::ComponentValue> const& values)
+{
+    std::vector<css::ComponentValue> out;
+    for (css::ComponentValue const& value : values) {
+        if (!value.is_token(css::Token::Type::Whitespace))
+            out.push_back(value);
+    }
+    return out;
 }
 
 // The kinds that hold declarations.
@@ -117,6 +131,7 @@ bool holds_declarations(RuleKind kind)
     case RuleKind::Property:
     case RuleKind::NestedDeclarations:
     case RuleKind::FontPaletteValues:
+    case RuleKind::PositionTry:
         return true;
     default:
         return false;
@@ -227,6 +242,7 @@ void write_rule(CssomRule const& rule, std::string& out, int depth)
     case RuleKind::CounterStyle:
     case RuleKind::Property:
     case RuleKind::FontPaletteValues:
+    case RuleKind::PositionTry:
         declarations_block("@" + rule.name + (rule.prelude.empty() ? "" : " " + rule.prelude));
         break;
     case RuleKind::Import:
@@ -380,6 +396,19 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
             made->declarations = block_declarations(at);
             return made;
         }
+    }
+    // @position-try --name { … } (css-anchor-position-1 §4.3): the
+    // declarations a fallback may set, none of them !important.
+    if (name == "position-try") {
+        std::vector<css::ComponentValue> const prelude = significant_values(at.prelude);
+        if (!at.has_block || prelude.size() != 1 || !prelude[0].is_token(css::Token::Type::Ident) || !prelude[0].token().value.starts_with("--"))
+            return nullptr;
+        made->kind = RuleKind::PositionTry;
+        for (css::Declaration& declaration : block_declarations(at)) {
+            if (!declaration.important && css::position_try_property(declaration.name))
+                made->declarations.push_back(std::move(declaration));
+        }
+        return made;
     }
     if (!in_style && !at.has_block && (name == "import" || name == "namespace")) {
         made->kind = name == "import" ? RuleKind::Import : RuleKind::Namespace;
@@ -1848,6 +1877,44 @@ void install_cssom(Realm::Internals& in)
     prelude_text(*counter_style_rule, "name", false);
     js::Object* property_rule = define_interface(in, "CSSPropertyRule", css_rule);
     prelude_text(*property_rule, "name", false);
+    // Its descriptors as the rule says them (css-properties-values-api-1 §3.4).
+    auto const descriptor = [](CssomRule const& rule, std::string_view name) -> css::Declaration const* {
+        for (auto it = rule.declarations.rbegin(); it != rule.declarations.rend(); ++it) {
+            if (it->name == name)
+                return &*it;
+        }
+        return nullptr;
+    };
+    define_getter(in, *property_rule, "syntax", [descriptor](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+        if (!rule)
+            return std::nullopt;
+        css::Declaration const* const given = descriptor(*(*rule)->rule, "syntax");
+        for (css::ComponentValue const& value : given ? given->value : std::vector<css::ComponentValue> {}) {
+            if (value.is_token(css::Token::Type::String))
+                return internals_of(interp).string(value.token().value);
+        }
+        return internals_of(interp).string("");
+    });
+    define_getter(in, *property_rule, "inherits", [descriptor](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+        if (!rule)
+            return std::nullopt;
+        css::Declaration const* const given = descriptor(*(*rule)->rule, "inherits");
+        return js::Value::boolean(given && tidy(given->value) == "true");
+    });
+    define_getter(in, *property_rule, "initialValue", [descriptor](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+        if (!rule)
+            return std::nullopt;
+        css::Declaration const* const given = descriptor(*(*rule)->rule, "initial-value");
+        if (!given)
+            return js::Value::null();
+        return internals_of(interp).string(tidy(given->value));
+    });
+    js::Object* position_try_rule = define_interface(in, "CSSPositionTryRule", css_rule);
+    prelude_text(*position_try_rule, "name", false);
+    declared(*position_try_rule);
     js::Object* nested_declarations = define_interface(in, "CSSNestedDeclarations", css_rule);
     declared(*nested_declarations);
     define_interface(in, "CSSFontFeatureValuesRule", css_rule);

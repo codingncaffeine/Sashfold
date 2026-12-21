@@ -2249,7 +2249,23 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 return js::Value::number(0);
             float x = box->x;
             float y = box->y;
-            if (dom::Element* const parent = offset_parent_of(internals, e)) {
+            dom::Element* const offset_parent = offset_parent_of(internals, e);
+            // As laid out: what the boxes between the two have scrolled by is
+            // no part of it.
+            if (internals.hooks.element_scroll) {
+                for (dom::Node* node = dom::flat_parent(e); node != nullptr && node->is_element(); node = dom::flat_parent(*node)) {
+                    auto& ancestor = static_cast<dom::Element&>(*node);
+                    if (ancestor.parent() && ancestor.parent()->type() == dom::NodeType::Document)
+                        break;
+                    if (std::optional<ElementScroll> const at = internals.hooks.element_scroll(ancestor); at && at->scrolls) {
+                        x += at->x;
+                        y += at->y;
+                    }
+                    if (&ancestor == offset_parent)
+                        break;
+                }
+            }
+            if (dom::Element* const parent = offset_parent) {
                 css::ComputedStyle const* const style = internals.hooks.computed_style ? internals.hooks.computed_style(*parent) : nullptr;
                 std::optional<LayoutBox> const outer
                     = parent == body && (style == nullptr || !style->contains_absolute()) ? std::nullopt : internals.hooks.layout_box(*parent);

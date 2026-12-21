@@ -1,6 +1,7 @@
 #include "css/Interpolation.h"
 
 #include "css/Parser.h"
+#include "css/ShapeOutside.h"
 
 #include <algorithm>
 #include <cmath>
@@ -118,6 +119,17 @@ Color to_color(V const& v)
     return Color { channel(v.r), channel(v.g), channel(v.b), channel(v.a) };
 }
 
+// A basic shape as it animates; none and a box alone do not.
+std::optional<V> shape_value(std::shared_ptr<ClipPath const> const& shape)
+{
+    if (!shape || shape->shape == ClipPath::Shape::Box)
+        return std::nullopt;
+    V value;
+    value.kind = V::Kind::Shape;
+    value.shape = shape;
+    return value;
+}
+
 // A shadow list as it animates: currentcolor taken as the element's color.
 std::optional<V> shadows_of(std::shared_ptr<Shadows const> const& list, Color current)
 {
@@ -166,6 +178,26 @@ void write_shadows(V const& v, std::shared_ptr<Shadows const>& to)
     {                                                                                                                 \
         css, false, V::Kind::Length, range, false, [](S const& s) { return length(s.member); },                      \
             [](V const& v, S& s, unsigned&) { s.member = to_length(v.px, v.percent, range); }                          \
+    }
+
+#define SCROLL_MARGIN(css, side)                                                                                      \
+    AnimatableProperty                                                                                                \
+    {                                                                                                                 \
+        css, false, V::Kind::Length, Any, false,                                                                      \
+            [](S const& s) { return length(LengthPercent::px(scroll_style_of(s).margin[side])); },                    \
+            [](V const& v, S& s, unsigned&) {                                                                         \
+                edit_scroll_style(s, [&](ScrollStyle& to) { to.margin[side] = static_cast<float>(v.px); });            \
+            }                                                                                                         \
+    }
+
+#define SCROLL_PADDING(css, side)                                                                                     \
+    AnimatableProperty                                                                                                \
+    {                                                                                                                 \
+        css, false, V::Kind::Length, NonNegative, false,                                                              \
+            [](S const& s) { return length(scroll_style_of(s).padding[side]); },                                      \
+            [](V const& v, S& s, unsigned&) {                                                                         \
+                edit_scroll_style(s, [&](ScrollStyle& to) { to.padding[side] = to_length(v.px, v.percent, NonNegative); }); \
+            }                                                                                                         \
     }
 
 #define PX(css, inherited, member, range)                                                                             \
@@ -562,6 +594,34 @@ std::vector<AnimatableProperty> const& property_table()
                     dashes.push_back(static_cast<float>(std::max(0.0, dash)));
                 s.stroke_dasharray = std::make_shared<std::vector<float> const>(std::move(dashes));
             } },
+        AnimatableProperty { "clip-path", false, V::Kind::Shape, Any, false, [](S const& s) { return shape_value(s.clip_path); },
+            [](V const& v, S& s, unsigned&) { s.clip_path = v.shape; } },
+        AnimatableProperty { "shape-outside", false, V::Kind::Shape, Any, false,
+            [](S const& s) { return shape_value(s.shape_outside ? s.shape_outside->shape : nullptr); },
+            [](V const& v, S& s, unsigned&) {
+                edit_shape_outside(s, [&](ShapeOutside& to) {
+                    to.shape = v.shape;
+                    to.image = {};
+                });
+            } },
+        AnimatableProperty { "shape-margin", false, V::Kind::Length, NonNegative, false,
+            [](S const& s) { return length(s.shape_outside ? s.shape_outside->margin : LengthPercent::px(0)); },
+            [](V const& v, S& s, unsigned&) {
+                edit_shape_outside(s, [&](ShapeOutside& to) { to.margin = to_length(v.px, v.percent, NonNegative); });
+            } },
+        AnimatableProperty { "shape-image-threshold", false, V::Kind::Number, Unit, false,
+            [](S const& s) { return std::optional(number(s.shape_outside ? static_cast<double>(s.shape_outside->threshold) : 0.0)); },
+            [](V const& v, S& s, unsigned&) {
+                edit_shape_outside(s, [&](ShapeOutside& to) { to.threshold = static_cast<float>(std::clamp(v.number, 0.0, 1.0)); });
+            } },
+        SCROLL_MARGIN("scroll-margin-top", 0),
+        SCROLL_MARGIN("scroll-margin-right", 1),
+        SCROLL_MARGIN("scroll-margin-bottom", 2),
+        SCROLL_MARGIN("scroll-margin-left", 3),
+        SCROLL_PADDING("scroll-padding-top", 0),
+        SCROLL_PADDING("scroll-padding-right", 1),
+        SCROLL_PADDING("scroll-padding-bottom", 2),
+        SCROLL_PADDING("scroll-padding-left", 3),
         AnimatableProperty { "visibility", true, V::Kind::Visibility, Any, false,
             [](S const& s) -> std::optional<V> {
                 V value;
@@ -630,6 +690,9 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
         { "margin", { "margin-top", "margin-right", "margin-bottom", "margin-left" } },
         { "padding", { "padding-top", "padding-right", "padding-bottom", "padding-left" } },
         { "inset", { "top", "right", "bottom", "left" } },
+        { "scroll-margin", { "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left" } },
+        { "scroll-padding", { "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left" } },
+        { "overscroll-behavior", { "overscroll-behavior-x", "overscroll-behavior-y" } },
         { "border-width", { "border-top-width", "border-right-width", "border-bottom-width", "border-left-width" } },
         { "border-color", { "border-top-color", "border-right-color", "border-bottom-color", "border-left-color" } },
         { "border-style", { "border-top-style", "border-right-style", "border-bottom-style", "border-left-style" } },
@@ -658,7 +721,7 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
         { "overflow", { "overflow-x", "overflow-y" } },
         { "background",
             { "background-color", "background-image", "background-position", "background-size", "background-repeat",
-                "background-origin", "background-clip" } },
+                "background-origin", "background-clip", "background-attachment" } },
         { "font", { "font-style", "font-weight", "font-stretch", "font-size", "line-height", "font-family" } },
         { "mask",
             { "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-size", "mask-origin", "mask-clip",
@@ -777,6 +840,9 @@ std::optional<AnimatedValue> interpolate_animated(AnimatableProperty const& prop
     case V::Kind::Transform:
         out.transform = interpolate(a.transform, b.transform, p);
         return out;
+    case V::Kind::Shape:
+        out.shape = interpolate_shapes(*a.shape, *b.shape, p);
+        return out.shape ? std::optional(out) : std::nullopt;
     case V::Kind::Number:
         out.number = mix(a.number, b.number, p);
         if (property.integer)
@@ -895,7 +961,8 @@ std::optional<AnimatedValue> accumulate_animated(AnimatableProperty const& prope
             out.shadows.push_back(weighted_shadow(lists->first[i], 1, lists->second[i], count));
         return out;
     }
-    case V::Kind::Visibility: return std::nullopt;
+    case V::Kind::Visibility:
+    case V::Kind::Shape: return std::nullopt;
     case V::Kind::Transform:
         out.transform = accumulate(a.transform, b.transform, count);
         return out;
@@ -941,6 +1008,14 @@ bool same_animated(AnimatedValue const& a, AnimatedValue const& b)
     case V::Kind::Numbers: return a.numbers == b.numbers;
     case V::Kind::Visibility: return a.visible == b.visible;
     case V::Kind::ShadowList: return a.shadows == b.shadows;
+    case V::Kind::Shape: {
+        // Equal when they are written alike.
+        auto const text = [](V const& v) {
+            return clip_path_text(*v.shape, ClipPath::Box::Border,
+                [](LengthPercent const& l) { return std::to_string(l.value) + "/" + std::to_string(l.percent) + "/" + std::to_string(static_cast<int>(l.kind)); });
+        };
+        return a.shape == b.shape || text(a) == text(b);
+    }
     case V::Kind::Transform: return a.transform == b.transform || (a.transform && b.transform && *a.transform == *b.transform);
     }
     return false;
@@ -1025,6 +1100,14 @@ std::string serialize_animated(AnimatableProperty const& property, AnimatedValue
     }
     case V::Kind::Visibility: return value.visible ? "visible" : "hidden";
     case V::Kind::Transform: return value.transform ? serialize(*value.transform) : "none";
+    case V::Kind::Shape:
+        return clip_path_text(*value.shape, property.name == "shape-outside" ? ClipPath::Box::Margin : ClipPath::Box::Border, [](LengthPercent const& l) {
+            V one;
+            one.kind = V::Kind::Length;
+            one.px = l.kind == LengthPercent::Kind::Percent ? 0 : static_cast<double>(l.value);
+            one.percent = static_cast<double>(l.kind == LengthPercent::Kind::Percent ? l.value : l.percent);
+            return serialize_animated(*animatable_property("shape-margin"), one);
+        });
     case V::Kind::ShadowList: {
         if (value.shadows.empty())
             return "none";

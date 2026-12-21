@@ -260,6 +260,72 @@ Matrix parse_transform(std::string_view text)
     return result;
 }
 
+bool path_data_valid(std::string_view data)
+{
+    std::size_t at = 0;
+    auto const space = [&] {
+        while (at < data.size() && (data[at] == ' ' || data[at] == '\t' || data[at] == '\n' || data[at] == '\r' || data[at] == '\f' || data[at] == ','))
+            ++at;
+    };
+    auto const number = [&] {
+        space();
+        std::size_t const from = at;
+        if (at < data.size() && (data[at] == '+' || data[at] == '-'))
+            ++at;
+        bool digits = false;
+        while (at < data.size() && data[at] >= '0' && data[at] <= '9') {
+            ++at;
+            digits = true;
+        }
+        if (at < data.size() && data[at] == '.') {
+            ++at;
+            while (at < data.size() && data[at] >= '0' && data[at] <= '9') {
+                ++at;
+                digits = true;
+            }
+        }
+        if (digits && at < data.size() && (data[at] == 'e' || data[at] == 'E')) {
+            std::size_t const mark = at++;
+            if (at < data.size() && (data[at] == '+' || data[at] == '-'))
+                ++at;
+            if (at >= data.size() || data[at] < '0' || data[at] > '9')
+                at = mark;
+            while (at < data.size() && data[at] >= '0' && data[at] <= '9')
+                ++at;
+        }
+        if (!digits)
+            at = from;
+        return digits;
+    };
+    constexpr std::string_view commands = "MmLlHhVvCcSsQqTtAaZz";
+    constexpr int counts[] = { 2, 2, 2, 2, 1, 1, 1, 1, 6, 6, 4, 4, 4, 4, 2, 2, 7, 7, 0, 0 };
+    space();
+    if (at >= data.size() || (data[at] != 'M' && data[at] != 'm'))
+        return false;
+    while (true) {
+        space();
+        if (at >= data.size())
+            return true;
+        std::size_t const which = commands.find(data[at]);
+        if (which == std::string_view::npos)
+            return false;
+        ++at;
+        int const count = counts[which];
+        if (count == 0)
+            continue;
+        // At least one set, then as many more as follow.
+        for (bool first = true;; first = false) {
+            space();
+            if (!first && (at >= data.size() || commands.find(data[at]) != std::string_view::npos))
+                break;
+            for (int i = 0; i < count; ++i) {
+                if (!number())
+                    return false;
+            }
+        }
+    }
+}
+
 Path parse_path_data(std::string_view data)
 {
     Path path;

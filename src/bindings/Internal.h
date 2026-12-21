@@ -10,6 +10,7 @@
 #include "js/Object.h"
 #include "js/Runtime.h"
 #include "js/Strings.h"
+#include "layout/ScrollSnap.h"
 
 #include <array>
 #include <cstdint>
@@ -613,6 +614,40 @@ void trace_transferred_ports(js::Tracer&, SerializedMessage const&);
 
 struct Agent;
 
+// The scrolls under way in a document (Scrolling.cpp): those gliding, those
+// the reader is making, and what each snapping scroller last came to rest
+// on. A null scroller is the page.
+struct ScrollMoves {
+    enum class Behavior : std::uint8_t { Auto, Instant, Smooth };
+    struct Ride {
+        dom::Element const* scroller = nullptr;
+        double from_x = 0, from_y = 0;
+        double to_x = 0, to_y = 0;
+        double last_x = 0, last_y = 0; // where the last frame left it
+        double started = 0;
+        double lasts = 0; // ms
+    };
+    struct Push {
+        dom::Element const* scroller = nullptr;
+        double last = 0; // when the reader last moved it
+    };
+    struct Rest {
+        dom::Element const* to[2] = { nullptr, nullptr }; // the boxes it is snapped to, across and down
+        double x = 0;
+        double y = 0;
+        // What scrollsnapchange, and scrollsnapchanging, last named.
+        dom::Element const* told[2] = { nullptr, nullptr };
+        dom::Element const* changing[2] = { nullptr, nullptr };
+        bool block_across = false;
+    };
+    std::vector<Ride> rides;
+    std::vector<Push> pushed;
+    std::unordered_map<dom::Element const*, Rest> rests;
+    std::vector<dom::Element const*> over; // owed a scrollend
+    bool by_script = false; // the host is moving one because this asked it to
+    std::uint64_t looked_at = 0; // the realm's mutations, plus one, when the snapping scrollers were last put right
+};
+
 // What entangles two MessagePorts that are in two agents — a document's and
 // its worker's, each with a heap and perhaps a thread of its own (Tasks.cpp):
 // for each end, the messages sent to it that its agent has not taken yet, in
@@ -973,6 +1008,8 @@ struct Agent {
     };
     std::vector<AnimationFrameCallback> animation_frame_callbacks;
     std::vector<std::pair<std::weak_ptr<bool>, Realm::Internals*>> animated_realms;
+    // The realms with a scroll under way (Scrolling.cpp).
+    std::vector<std::pair<std::weak_ptr<bool>, Realm::Internals*>> scrolling_realms;
     double last_rendering_update = -std::numeric_limits<double>::infinity();
     // Run before the timers at the next pump, oldest first, each holding what
     // it needs through Persistents.
@@ -1247,6 +1284,7 @@ struct Realm::Internals {
     std::vector<dom::Element const*> scrolled_elements;
     bool page_scrolled = false;
     bool scroll_task_queued = false;
+    ScrollMoves scrolling;
     // What each form-associated custom element was last told (ElementInternals
     // .cpp): its form owner and whether it was disabled, so that a change
     // reaches its formAssociatedCallback and formDisabledCallback once.
@@ -2352,8 +2390,36 @@ bool document_has_focus(Realm::Internals&);
 bool focus_fixup(Realm::Internals&);
 // Tab where the host has no window of its own (Realm::sequential_focus).
 void sequential_focus(Realm::Internals&, bool backward);
-// scrollIntoView({block: "nearest", inline: "nearest"}) (Node.cpp).
+// Scrolling.cpp. A scroller is its element, or null for the page.
+// A scroll a script asks for, in CSS px, a side not given staying where it
+// is: held within reach, brought to rest on a snap point, and made at once
+// or gliding, as `behavior` or the scroller's scroll-behavior says.
+void scroll_to_place(Realm::Internals&, dom::Element const* scroller, std::optional<double> x, std::optional<double> y,
+    ScrollMoves::Behavior, layout::SnapIntent);
+// The `behavior` of a ScrollOptions; nullopt having thrown.
+std::optional<ScrollMoves::Behavior> scroll_behavior_argument(Realm::Internals&, js::Value const& options);
+// scrollIntoView (CSSOM View §6.5): each box that scrolls around the element,
+// innermost first, and then the page, brought to show it, its scroll-margin
+// with it, in the part scroll-padding leaves; the innermost alone with
+// `nearest_container`.
+void scroll_into_view(Realm::Internals&, dom::Element&, std::string const& block, std::string const& inline_side,
+    ScrollMoves::Behavior, bool nearest_container);
 void scroll_into_view_nearest(Realm::Internals&, dom::Element&);
+// scroll at what moved and scrollend where a scroll is over, in one task.
+void queue_scroll_events(Realm::Internals&);
+// The rendering update's part: the glides moved on, and the reader's
+// scrolls brought to rest; whether a frame is wanted for either.
+void advance_scrolls(Realm::Internals&, double now);
+bool scrolls_want_frame(Realm::Internals const&);
+void wish_for_scroll_frames(Realm::Internals&); // Animations.cpp
+// The scrollers that snap put back on their snap points when a layout moved
+// them (css-scroll-snap-1 §6.3); whether any was.
+bool snap_after_layout(Realm::Internals&);
+// TypedOm.cpp: CSSUnitValue, CSS.px() and the rest.
+void install_typed_om(Realm::Internals&);
+js::Value make_unit_value(Realm::Internals&, double value, std::string unit);
+std::optional<std::pair<double, std::string>> unit_value_of(js::Value const& value);
+std::optional<LayoutBox> client_box(Realm::Internals&, dom::Element const&); // Node.cpp
 // Autofocus (HTML §6.6.7): an inserted tree with [autofocus] in it is a
 // candidate; the candidates are flushed at the end of a turn.
 void note_autofocus_candidates(Realm::Internals&, dom::Node const& inserted);

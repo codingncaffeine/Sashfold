@@ -447,6 +447,12 @@ struct DocumentAnimationsBase {
     virtual ~DocumentAnimationsBase() = default;
 };
 
+// What a document's scripts registered with CSS.registerProperty hangs on
+// (css::RegisteredProperties.h).
+struct DocumentRegistrationsBase {
+    virtual ~DocumentRegistrationsBase() = default;
+};
+
 class Document : public Node {
 public:
     Document()
@@ -468,6 +474,7 @@ public:
     std::uint64_t script_font_faces_version = 0;
     // The document's animations, made when something first animates here.
     std::unique_ptr<DocumentAnimationsBase> animations;
+    std::unique_ptr<DocumentRegistrationsBase> registered_properties;
     // Told when they are made, by a style or a script: what a realm hears to
     // give them its clock and run their frames.
     std::function<void()> on_animations_made;

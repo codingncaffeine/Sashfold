@@ -344,6 +344,10 @@ std::vector<std::string> physical_property_names(std::string_view name, Computed
 // CSS.supports(property, value) answers.
 bool declaration_is_supported(std::string_view property, std::vector<ComponentValue> const& value);
 
+// One declaration applied to a style by itself, as the cascade would apply
+// it; one it would drop changes nothing.
+void apply_declaration_alone(ComputedStyle& style, Declaration const& declaration);
+
 // One property's computed value copied from `from` into `to`; false for a
 // name the cascade does not know. And the longhands it knows.
 bool copy_longhand(std::string_view name, ComputedStyle& to, ComputedStyle const& from);

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <cstdio>
 #include <unordered_map>
 
 namespace sashfold::css {
@@ -47,6 +48,7 @@ std::size_t hash_of(LengthExpression const& e)
         add(std::bit_cast<std::uint32_t>(value));
     for (std::uint32_t const argument : e.arguments)
         add(argument);
+    add(e.query);
     return seed;
 }
 
@@ -105,6 +107,100 @@ float apply_rounding(Op op, float value, float step)
     }
 }
 
+namespace {
+
+struct Queries {
+    std::mutex mutex;
+    std::vector<AnchorQuery> kept;
+};
+
+Queries& queries()
+{
+    static Queries* const made = new Queries;
+    return *made;
+}
+
+thread_local AnchorAnswers const* t_answers = nullptr;
+thread_local bool t_failed = false;
+
+}
+
+std::optional<std::uint32_t> keep_anchor_query(AnchorQuery query)
+{
+    Queries& all = queries();
+    std::lock_guard const lock(all.mutex);
+    for (std::size_t i = 0; i < all.kept.size(); ++i) {
+        if (all.kept[i] == query)
+            return static_cast<std::uint32_t>(i);
+    }
+    if (all.kept.size() >= 1u << 20)
+        return std::nullopt;
+    all.kept.push_back(std::move(query));
+    return static_cast<std::uint32_t>(all.kept.size() - 1);
+}
+
+AnchorQuery const& anchor_query(std::uint32_t id)
+{
+    Queries& all = queries();
+    std::lock_guard const lock(all.mutex);
+    return all.kept[id];
+}
+
+std::string anchor_query_text(AnchorQuery const& query, bool size)
+{
+    std::string out = query.name;
+    auto const add = [&out](std::string const& word) { out += (out.empty() ? "" : " ") + word; };
+    if (size) {
+        static constexpr char const* sizes[] = { "", "width", "height", "block", "inline", "self-block", "self-inline" };
+        if (query.size != AnchorQuery::Size::None)
+            add(sizes[static_cast<std::size_t>(query.size)]);
+        return out;
+    }
+    static constexpr char const* sides[] = { "top", "right", "bottom", "left", "start", "end", "self-start", "self-end", "center", "inside", "outside" };
+    if (query.side == AnchorQuery::Side::Percent) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%g%%", static_cast<double>(query.percent));
+        add(text);
+    } else {
+        add(sides[static_cast<std::size_t>(query.side)]);
+    }
+    return out;
+}
+
+void set_anchor_answers(AnchorAnswers const* answers) { t_answers = answers; }
+AnchorAnswers const* anchor_answers() { return t_answers; }
+
+bool anchor_failed()
+{
+    bool const failed = t_failed;
+    t_failed = false;
+    return failed;
+}
+
+bool expression_reads_anchor(std::uint32_t id)
+{
+    if (id == 0)
+        return false;
+    LengthExpression const& e = expression_at(id);
+    if (e.op == Op::Anchor || e.op == Op::AnchorSize)
+        return true;
+    return std::any_of(e.arguments.begin(), e.arguments.end(), [](std::uint32_t argument) { return expression_reads_anchor(argument); });
+}
+
+std::uint32_t expression_with_queries(std::uint32_t id, std::function<AnchorQuery(AnchorQuery)> const& change)
+{
+    if (id == 0 || !expression_reads_anchor(id))
+        return id;
+    LengthExpression e = expression_at(id);
+    for (std::uint32_t& argument : e.arguments)
+        argument = expression_with_queries(argument, change);
+    if (e.op == Op::Anchor || e.op == Op::AnchorSize) {
+        if (std::optional<std::uint32_t> const query = keep_anchor_query(change(anchor_query(e.query))))
+            e.query = *query;
+    }
+    return keep_expression(std::move(e)).value_or(id);
+}
+
 float resolve_expression(std::uint32_t id, float base)
 {
     if (id == 0)
@@ -112,6 +208,17 @@ float resolve_expression(std::uint32_t id, float base)
     LengthExpression const& e = expression_at(id);
     auto const argument = [&](std::size_t i) { return resolve_expression(e.arguments[i], base); };
     switch (e.op) {
+    case Op::Anchor:
+    case Op::AnchorSize: {
+        if (t_answers) {
+            if (std::optional<float> const answer = t_answers->answer(anchor_query(e.query), e.op == Op::AnchorSize))
+                return *answer;
+        }
+        if (!e.arguments.empty())
+            return argument(0);
+        t_failed = true;
+        return 0;
+    }
     case Op::Leaf: return e.px + base * e.percent / 100.0f;
     case Op::Sum: {
         float sum = 0;
@@ -192,6 +299,13 @@ std::string expression_text(std::uint32_t id, std::function<std::string(float)> 
         case Op::Rem: return call("rem(");
         case Op::Abs: return call("abs(");
         case Op::Hypot: return call("hypot(");
+        case Op::Anchor:
+        case Op::AnchorSize: {
+            std::string out = std::string(e.op == Op::Anchor ? "anchor(" : "anchor-size(") + anchor_query_text(anchor_query(e.query), e.op == Op::AnchorSize);
+            if (!e.arguments.empty())
+                out += std::string(out.back() == '(' ? "" : ", ") + write(e.arguments[0], false);
+            return out + ")";
+        }
         }
         return {};
     };

@@ -1008,6 +1008,7 @@ struct Browser::Impl {
         // has it, and how far it goes.
         int offset_x = 0;
         int max_x = 0;
+        bool holds_push = false; // its overscroll-behavior keeps a wheel it has no room for
         std::vector<std::pair<int, std::shared_ptr<Bitmap const>>> bands;
         // Its bar, drawn over the contents: the track (empty: it shows
         // none), and the thumb as a picture, where it stands now, with the
@@ -4318,19 +4319,32 @@ struct Browser::Impl {
     // whose scrollport holds the point and that has room left to take it. A
     // box with none passes the notch on to the box around it, and the page
     // answers when none of them can — the chaining every browser does.
+    // One whose overscroll-behavior keeps the push (css-overscroll-behavior-1)
+    // sets `held`: nothing around it moves either.
+    static bool holds_push(layout::Fragment const& box)
+    {
+        css::ScrollStyle::Overscroll const past = css::scroll_style_of(*box.style).overscroll_y;
+        return past == css::ScrollStyle::Overscroll::Contain || past == css::ScrollStyle::Overscroll::None;
+    }
+
     static layout::Fragment const* scroller_at(
-        layout::Fragment const& box, float px, float py, float delta, layout::ScrollOffsets const& at)
+        layout::Fragment const& box, float px, float py, float delta, layout::ScrollOffsets const& at, bool& held)
     {
         bool const clips = layout::is_scroll_container(box);
         if (clips && !in_scrollport(box, px, py))
             return nullptr; // what is inside it is out of sight here
         for (layout::Fragment const& child : box.children) {
-            if (layout::Fragment const* const found = scroller_at(child, px, py, delta, at))
+            if (layout::Fragment const* const found = scroller_at(child, px, py, delta, at, held))
                 return found;
+            if (held)
+                return nullptr;
         }
         if (!clips || !reader_can_scroll(box))
             return nullptr;
-        return wheel_delta(box, delta, at) ? &box : nullptr;
+        if (wheel_delta(box, delta, at))
+            return &box;
+        held = holds_push(box);
+        return nullptr;
     }
 
     // Moves one box's content, and the fragments with it. False when the
@@ -5606,7 +5620,7 @@ struct Browser::Impl {
             int const at = inner_scrolled_to(scroller);
             if (std::clamp(at + delta, 0, scroller.max_y) != at)
                 return &scroller;
-            pages_own = (delta > 0 && scroller.offset_x < scroller.max_x) || (delta < 0 && scroller.offset_x > 0);
+            pages_own = scroller.holds_push || (delta > 0 && scroller.offset_x < scroller.max_x) || (delta < 0 && scroller.offset_x > 0);
             return nullptr;
         }
         return nullptr;
@@ -6952,11 +6966,49 @@ struct Browser::Impl {
         };
         hooks.scroll_element = [this, document](dom::Element const& element, float x, float y) {
             Tab* const owner = tab_of(document);
-            if (!owner || &element.document() != owner->document.get())
+            if (!owner)
                 return;
             ensure_fresh(*owner);
+            if (dom::Element const* const frame_container = frame_holding_in(owner->frames, element.document())) {
+                std::vector<FrameStep> const chain = frames_to(*owner, frame_container);
+                layout::Fragment const* const inside = chain.empty() ? nullptr : bindings::find_element_fragment(chain.back().view->layout.root, element);
+                if (inside && layout::is_scroll_container(*inside)) {
+                    layout::ScrollOffset const at = layout::scroll_of(*inside, &chain.back().view->scrolls);
+                    scroll_frame_box_by(*owner, chain, *inside, static_cast<float>(to_device_px(static_cast<double>(x))) - at.x,
+                        static_cast<float>(to_device_px(static_cast<double>(y))) - at.y);
+                }
+                return;
+            }
+            if (&element.document() != owner->document.get())
+                return;
             if (layout::Fragment const* const box = bindings::find_element_fragment(owner->layout.root, element))
                 scroll_box_to(*owner, *box, layout::ScrollOffset { static_cast<float>(to_device_px(static_cast<double>(x))), static_cast<float>(to_device_px(static_cast<double>(y))) });
+        };
+        hooks.snap_container = [this, document](dom::Document const& from, dom::Element const* scroller) -> std::optional<layout::SnapContainer> {
+            Tab* const owner = tab_of(document);
+            if (!owner)
+                return std::nullopt;
+            ensure_fresh(*owner);
+            FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, from));
+            if (!view && &from != owner->document.get())
+                return std::nullopt;
+            ChromeLayout const c = layout_chrome();
+            std::optional<layout::SnapContainer> found = view
+                ? layout::snap_container(view->layout, scroller, static_cast<float>(view->width), static_cast<float>(view->height),
+                      layout::ScrollOffset { 0, static_cast<float>(view->scroll_y) }, view->scrolls)
+                : layout::snap_container(owner->layout, scroller, static_cast<float>(c.content.width), static_cast<float>(c.content.height),
+                      layout::ScrollOffset { 0, static_cast<float>(owner->scroll_y) }, owner->scrolls);
+            return found ? std::optional(layout::divided(std::move(*found), scale > 0 ? static_cast<float>(scale) : 1.0f)) : std::nullopt;
+        };
+        hooks.snapping_scrollers = [this, document](dom::Document const& from) -> std::vector<dom::Element const*> {
+            Tab* const owner = tab_of(document);
+            if (!owner)
+                return {};
+            ensure_fresh(*owner);
+            FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, from));
+            if (!view && &from != owner->document.get())
+                return {};
+            return layout::snapping_scrollers(view ? view->layout : owner->layout);
         };
         hooks.scroll_position = [this, document](dom::Document const& from) -> std::pair<int, int> {
             Tab* const owner = tab_of(document);
@@ -7699,6 +7751,12 @@ struct Browser::Impl {
         // target with no box of its own — an anchor that is only a name —
         // still moves the page below.
         if (layout::Fragment const* const box = fragment_for(tab.layout.root, target)) {
+            // As scrollIntoView has it: the target's scroll-margin, the
+            // scrollers' scroll-padding, scroll-behavior and snap points.
+            if (tab.realm) {
+                tab.realm->show_element(const_cast<dom::Element&>(*target));
+                return;
+            }
             auto const box_of_target = [box] {
                 return Rect { static_cast<int>(box->x), static_cast<int>(box->y),
                     static_cast<int>(box->width) + 1, static_cast<int>(box->height) + 1 };
@@ -17000,7 +17058,8 @@ struct Browser::Impl {
             bool const windows_own = box.element && std::any_of(kept_scrollers.begin(), kept_scrollers.end(),
                 [&](KeptScroller const& one) { return one.apart && one.element == box.element; });
             bool const scrolls = box.element && box.element != root && box.element->parent() != root && !windows_own
-                && layout::is_scroll_container(box) && reader_can_scroll(box) && (box.scroll_range_y > 0 || box.scroll_range_x > 0);
+                && layout::is_scroll_container(box) && reader_can_scroll(box)
+                && (box.scroll_range_y > 0 || box.scroll_range_x > 0 || holds_push(box));
             if (listened || scrolls) {
                 out.push_back(Rect { static_cast<int>(std::floor(box.x)), static_cast<int>(std::floor(box.y)),
                     static_cast<int>(std::ceil(box.width)) + 1, static_cast<int>(std::ceil(box.height)) + 1 });
@@ -17034,8 +17093,11 @@ struct Browser::Impl {
             std::vector<FrameStep> chain = frames_at(*tab, point->first, point->second);
             while (!chain.empty()) {
                 FrameStep const& step = chain.back();
+                bool held = false;
                 layout::Fragment const* const inner = scroller_at(
-                    step.view->layout.root, step.x, step.y, static_cast<float>(delta), step.view->scrolls);
+                    step.view->layout.root, step.x, step.y, static_cast<float>(delta), step.view->scrolls, held);
+                if (held)
+                    return;
                 std::optional<layout::ScrollOffset> const push
                     = inner ? wheel_delta(*inner, static_cast<float>(delta), step.view->scrolls) : std::nullopt;
                 dom::Element const* const container = step.container;
@@ -17045,11 +17107,16 @@ struct Browser::Impl {
                     tab->scroller_frame = container;
                     return;
                 }
+                if (step.view->layout.root.style && holds_push(step.view->layout.root))
+                    return;
                 chain.pop_back();
             }
             tab->scroller_frame = nullptr;
+            bool held = false;
             layout::Fragment const* const box = scroller_at(
-                tab->layout.root, point->first, point->second, static_cast<float>(delta), tab->scrolls);
+                tab->layout.root, point->first, point->second, static_cast<float>(delta), tab->scrolls, held);
+            if (held)
+                return;
             std::optional<layout::ScrollOffset> const step
                 = box ? wheel_delta(*box, static_cast<float>(delta), tab->scrolls) : std::nullopt;
             if (box && step) {
@@ -18514,6 +18581,7 @@ struct Browser::Impl {
         int offset_x = 0;
         int offset_y = 0;
         int max_x = 0;
+        bool holds_push = false; // ShownScroller::holds_push
         int max_y = 0;
         int rows = 0; // of its contents
         int columns = 0;
@@ -18581,6 +18649,7 @@ struct Browser::Impl {
                 found.offset_y = offset;
                 found.max_x = most_across;
                 found.max_y = most;
+                found.holds_push = holds_push(box);
                 found.rows = port.height + most;
                 found.columns = port.width + most_across;
                 candidates.push_back({ found, {} });
@@ -18998,6 +19067,7 @@ struct Browser::Impl {
             shown.max_y = one.max_y;
             shown.offset_x = one.offset_x;
             shown.max_x = one.max_x;
+            shown.holds_push = one.holds_push;
             for (auto const& [index, band] : kept.bands) {
                 if (on_gpu == nullptr)
                     content.draw(*band.picture.bitmap, one.origin_x, one.origin_y + index * tall_band_rows - tab.scroll_y);

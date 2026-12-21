@@ -784,6 +784,14 @@ js::NativeFunction::ConstructCallback event_constructor(std::string interface)
             event->elapsed_time = *elapsed;
             event->pseudo_element = std::move(*pseudo);
         }
+        if (interface == "SnapEvent") {
+            for (auto const& [name, slot] : { std::pair { "snapTargetBlock", &event->detail_value }, std::pair { "snapTargetInline", &event->source_value } }) {
+                std::optional<js::Value> const node = init_value(interpreter, init, name);
+                if (!node)
+                    return std::nullopt;
+                *slot = node->is_undefined() ? js::Value::null() : *node;
+            }
+        }
         if (interface == "ToggleEvent") {
             std::optional<std::string> old_state = init_string(interpreter, init, "oldState");
             std::optional<std::string> new_state = init_string(interpreter, init, "newState");
@@ -2424,6 +2432,9 @@ void install_events(Realm::Internals& in)
     event_getter(in, *rejection_event, "reason", [](Realm::Internals&, EventObject& e) { return e.detail_value; });
 
     // ToggleEvent (HTML §2.6.6): a details element opened or closed.
+    js::Object* snap_event = define_interface(in, "SnapEvent", event, event_constructor("SnapEvent"), 1);
+    event_getter(in, *snap_event, "snapTargetBlock", [](Realm::Internals&, EventObject& e) { return e.detail_value.is_undefined() ? js::Value::null() : e.detail_value; });
+    event_getter(in, *snap_event, "snapTargetInline", [](Realm::Internals&, EventObject& e) { return e.source_value.is_undefined() ? js::Value::null() : e.source_value; });
     js::Object* toggle_event = define_interface(in, "ToggleEvent", event, event_constructor("ToggleEvent"), 1);
     event_getter(in, *toggle_event, "oldState", [](Realm::Internals& internals, EventObject& e) { return internals.string(e.old_state); });
     event_getter(in, *toggle_event, "newState", [](Realm::Internals& internals, EventObject& e) { return internals.string(e.new_state); });

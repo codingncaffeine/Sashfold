@@ -1362,9 +1362,12 @@ void install_window(Realm::Internals& in)
     auto const scroll = [](bool relative) {
         return [relative](js::Interpreter& interp, js::Value const&, Args args) -> Native {
             Realm::Internals& internals = internals_of(interp);
-            double x = 0;
-            double y = 0;
+            std::optional<double> x;
+            std::optional<double> y;
             js::Value const first = js::argument(args, 0);
+            std::optional<ScrollMoves::Behavior> const behavior = scroll_behavior_argument(internals, first);
+            if (!behavior)
+                return std::nullopt;
             if (first.is_object()) {
                 for (auto const& [name, out] : { std::pair { "left", &x }, std::pair { "top", &y } }) {
                     std::optional<js::Value> const value = interp.get(first, name);
@@ -1374,24 +1377,25 @@ void install_window(Realm::Internals& in)
                         std::optional<double> const number = interp.to_number(*value);
                         if (!number)
                             return std::nullopt;
-                        *out = *number;
+                        *out = std::isfinite(*number) ? *number : 0;
                     }
                 }
-            } else {
+            } else if (!args.empty()) {
                 std::optional<double> const nx = interp.to_number(first);
                 std::optional<double> const ny = interp.to_number(js::argument(args, 1));
                 if (!nx || !ny)
                     return std::nullopt;
-                x = std::isnan(*nx) ? 0 : *nx;
-                y = std::isnan(*ny) ? 0 : *ny;
+                x = std::isfinite(*nx) ? *nx : 0;
+                y = std::isfinite(*ny) ? *ny : 0;
             }
             if (relative && internals.hooks.scroll_position) {
                 std::pair<int, int> const current = internals.hooks.scroll_position(*internals.document);
-                x += current.first;
-                y += current.second;
+                if (x)
+                    *x += current.first;
+                if (y)
+                    *y += current.second;
             }
-            if (internals.hooks.scroll_to)
-                internals.hooks.scroll_to(*internals.document, static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)));
+            scroll_to_place(internals, nullptr, x, y, *behavior, relative ? layout::SnapIntent::Way : layout::SnapIntent::Place);
             return js::Value::undefined();
         };
     };
@@ -2369,33 +2373,6 @@ void install_window(Realm::Internals& in)
     for (std::string_view const method : { "AddSearchProvider", "IsSearchProviderInstalled" })
         define_operation(interpreter, *external_proto, method, 0, [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::undefined(); });
     global->put(interpreter.key("external"), js::Value::object(interpreter.new_object(external_proto)), js::builtin_attributes);
-}
-
-void Realm::scrolled(dom::Element const* element)
-{
-    Internals& in = *m_internals;
-    if (in.ended)
-        return;
-    if (element == nullptr)
-        in.page_scrolled = true;
-    else if (std::find(in.scrolled_elements.begin(), in.scrolled_elements.end(), element) == in.scrolled_elements.end())
-        in.scrolled_elements.push_back(element);
-    if (in.scroll_task_queued)
-        return;
-    in.scroll_task_queued = true;
-    in.post_task([&in] {
-        in.scroll_task_queued = false;
-        std::vector<dom::Element const*> const elements = std::move(in.scrolled_elements);
-        in.scrolled_elements.clear();
-        bool const page = in.page_scrolled;
-        in.page_scrolled = false;
-        if (page)
-            in.realm.dispatch_event(in.document, "scroll", EventInit { true, false, false });
-        for (dom::Element const* const moved : elements) {
-            if (moved->is_connected() && &moved->document() == in.document)
-                in.realm.dispatch_event(const_cast<dom::Element*>(moved), "scroll");
-        }
-    });
 }
 
 void Realm::viewport_changed(float width, float height)
