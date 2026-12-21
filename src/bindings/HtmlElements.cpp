@@ -710,6 +710,10 @@ void install_url_parts(Realm::Internals& in, js::Object& proto)
                 return internals.string("");
             if (which == "protocol")
                 return internals.string(url->protocol());
+            if (which == "username")
+                return internals.string(url->username);
+            if (which == "password")
+                return internals.string(url->password);
             if (which == "host")
                 return internals.string(url->host_with_port());
             if (which == "hostname")
@@ -730,7 +734,7 @@ void install_url_parts(Realm::Internals& in, js::Object& proto)
     // Setting a part (HTML §4.6.3 HTMLHyperlinkElementUtils) sets it on the
     // href's URL and writes the URL back to the attribute; an href that is
     // missing or no URL takes nothing.
-    for (std::string_view const name : { "protocol", "host", "hostname", "port", "pathname", "search", "hash" }) {
+    for (std::string_view const name : { "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash" }) {
         element_accessor(
             in, proto, name, part(name), [name = std::string(name)](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
                 std::optional<std::string> const text = internals.to_utf8(value);

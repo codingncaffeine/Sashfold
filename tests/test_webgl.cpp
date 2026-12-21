@@ -2,6 +2,7 @@
 
 #include "gpu/gl/Context.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
