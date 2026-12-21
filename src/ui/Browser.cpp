@@ -6470,12 +6470,13 @@ struct Browser::Impl {
 
     // The page's hooks: what its scripts ask of the shell. Each keeps the
     // document, never the Tab, and looks the tab up when called.
-    std::unique_ptr<bindings::Realm> make_realm(Tab& tab, net::Url const& url)
+    std::unique_ptr<bindings::Realm> make_realm(Tab& tab, net::Url const& url, bool media_document = false)
     {
         dom::Document* const document = tab.document.get();
         net::Url const page_url = url;
         std::string const container = tab.container;
         bindings::HostHooks hooks;
+        hooks.media_document = media_document;
         hooks.policy = tab.policy.get();
         if (tab.policy)
             hooks.cross_origin_isolated = net::cross_origin_isolated(tab.policy->opener_policy(), tab.policy->embedder_policy(), tab.policy->document_url());
@@ -7461,7 +7462,7 @@ struct Browser::Impl {
         // waits for each script where it stands.
         if (html)
             ask_ahead_for_markup(tab, entry->final_url, source, tab.policy.get());
-        tab.realm = make_realm(tab, entry->final_url);
+        tab.realm = make_realm(tab, entry->final_url, shown_as == DocumentKind::Media);
         script_started = std::chrono::steady_clock::now();
         html::parse_document_bytes_into(*tab.document, source,
             tab.policy->sandbox_allows_scripts() ? tab.realm.get() : nullptr);

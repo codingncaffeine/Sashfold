@@ -501,13 +501,15 @@ TimeRanges StreamBuffer::ranges_of(Track const& track)
     return out;
 }
 
-TimeRanges StreamBuffer::buffered(bool ended) const
+TimeRanges StreamBuffer::buffered(bool ended, bool whole) const
 {
     if (m_tracks.empty())
         return {};
     double const highest = highest_end();
     std::optional<TimeRanges> all;
     for (Track const& track : m_tracks) {
+        if (whole && track.frames.empty())
+            continue;
         TimeRanges ranges = ranges_of(track);
         if (ended && !ranges.empty())
             ranges.back().end = std::max(ranges.back().end, highest);

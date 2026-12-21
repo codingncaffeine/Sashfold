@@ -398,6 +398,8 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
             image_source_changed(in, element);
         else if (local_name == "src")
             media_src_changed(in, element);
+        else if (local_name == "preload" || local_name == "autoplay")
+            media_preload_changed(in, element);
         else if ((local_name == "width" || local_name == "height") && element.is_html("canvas"))
             canvas_size_changed(in, element);
         return;
@@ -3065,6 +3067,7 @@ void Realm::document_parsed()
     }
     // The window's load waits for the scripts that scripts inserted.
     in.run_inserted_scripts();
+    settle_media_choices(in);
     in.ready_state = "complete";
     dispatch_event(in.document, "readystatechange");
     in.navigation_timing.dom_complete = in.now() - in.time_origin;
@@ -3691,6 +3694,11 @@ void Realm::Internals::frames_removed(dom::Node& subtree)
     std::vector<dom::Node*> nodes;
     walk_subtree(subtree, nodes);
     for (dom::Node* const node : nodes) {
+        if (node->is_element() && is_media_tag(*static_cast<dom::Element*>(node))) {
+            if (Internals* const owner = realm_of(node->document()))
+                media_removed(*owner, *static_cast<dom::Element*>(node));
+            continue;
+        }
         if (!node->is_element() || !is_navigable_container(*static_cast<dom::Element*>(node)))
             continue;
         if (Internals* const owner = realm_of(node->document()))
@@ -3703,6 +3711,11 @@ void Realm::Internals::frames_inserted(dom::Node& subtree)
     std::vector<dom::Node*> nodes;
     walk_subtree(subtree, nodes);
     for (dom::Node* const node : nodes) {
+        if (node->is_element() && is_media_tag(*static_cast<dom::Element*>(node))) {
+            if (Internals* const owner = realm_of(node->document()))
+                bindings::media_inserted(*owner, *static_cast<dom::Element*>(node));
+            continue;
+        }
         if (!node->is_element() || !is_navigable_container(*static_cast<dom::Element*>(node)))
             continue;
         dom::Element& iframe = *static_cast<dom::Element*>(node);
@@ -3780,6 +3793,14 @@ void Realm::custom_element_inserted(dom::Element& element)
     custom_element_parsed(in, element);
     // The callbacks were called from no script: what they queued runs now.
     perform_microtask_checkpoint();
+}
+
+void Realm::media_inserted(dom::Element& element)
+{
+    Internals& in = *m_internals;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    bindings::media_inserted(in, element);
 }
 
 void Realm::frame_inserted(dom::Element& iframe)

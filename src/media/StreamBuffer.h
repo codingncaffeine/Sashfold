@@ -139,7 +139,9 @@ public:
 
     // Where every track has frames. With `ended`, each track counts as
     // reaching the furthest end of any (MSE §3.1, the buffered attribute).
-    TimeRanges buffered(bool ended = false) const;
+    // `whole`: every byte of a file is here, so a track it names and gives no
+    // frame of holds nothing back.
+    TimeRanges buffered(bool ended = false, bool whole = false) const;
     double highest_end() const; // seconds; 0 when empty
     double highest_start() const; // seconds; where the latest frame begins, 0 when empty
     // How far apart two of a track's frames may be and still count as one

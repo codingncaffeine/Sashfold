@@ -301,6 +301,15 @@ void test_textures_from_the_page()
                "gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, data); gl.drawArrays(gl.TRIANGLES, 0, 6);");
     CHECK_EQ(page->string("px(gl, 4, 4)"), "40,20,10,51");
     page->eval("gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);");
+    // In Display P3 when the page asks for it, and no longer when it does
+    // not; a space there is none of changes nothing. sRGB's red is
+    // (234, 51, 35) there and its green (117, 251, 76).
+    page->eval("var show = function (space, bytes) { gl.unpackColorSpace = space;"
+               " gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, new ImageData(new Uint8ClampedArray(bytes), 1, 1));"
+               " gl.drawArrays(gl.TRIANGLES, 0, 6); return gl.unpackColorSpace + ' ' + px(gl, 4, 4); };");
+    CHECK_EQ(page->string("show('display-p3', [255, 0, 0, 255])"), "display-p3 234,51,35,255");
+    CHECK_EQ(page->string("show('nothing', [0, 255, 0, 255])"), "display-p3 117,251,76,255");
+    CHECK_EQ(page->string("show('srgb', [0, 255, 0, 255])"), "srgb 0,255,0,255");
     // A typed array, and a part of the level written over.
     page->eval("gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([9, 8, 7, 255, 1, 2, 3, 255]));"
                "gl.texSubImage2D(gl.TEXTURE_2D, 0, 1, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([4, 5, 6, 255])); gl.drawArrays(gl.TRIANGLES, 0, 6);");

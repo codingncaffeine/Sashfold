@@ -301,6 +301,8 @@ void insert_one(Realm::Internals& in, dom::Node& parent, dom::Node& node, dom::N
         in.frames_inserted(node);
         custom_elements_inserted(in, node);
         note_autofocus_candidates(in, node);
+    } else if (node.is_element() && static_cast<dom::Element&>(node).is_html("source")) {
+        media_inserted(in, static_cast<dom::Element&>(node));
     }
     // An <img> put into a <picture> chooses its picture again (HTML
     // §4.8.4.3.5, a relevant mutation).

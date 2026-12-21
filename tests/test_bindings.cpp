@@ -6516,6 +6516,210 @@ void test_media_source_plays_its_sound()
     CHECK_EQ(page->realm->stats().uncaught_errors, 0);
 }
 
+// A video as pages write one: nothing but markup. The parser puts it in, and
+// it chooses its file, loads it and plays, with no script asking anything of
+// it (HTML §4.8.11.5). What was asked of the host is the evidence.
+void test_media_loads_from_markup()
+{
+    std::filesystem::path const fixture = std::filesystem::path(__FILE__).parent_path() / "fixtures" / "media" / "vp9-144p.webm";
+    std::ifstream in(fixture, std::ios::binary);
+    std::vector<std::uint8_t> const film { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    std::filesystem::path const sound_fixture = std::filesystem::path(__FILE__).parent_path() / "fixtures" / "media" / "tiny-opus.webm";
+    std::ifstream sound_in(sound_fixture, std::ios::binary);
+    std::vector<std::uint8_t> const sound { std::istreambuf_iterator<char>(sound_in), std::istreambuf_iterator<char>() };
+    CHECK(film.size() > 1000 && sound.size() > 100);
+    auto const made = [&](std::string_view markup, bindings::HostHooks hooks = {}) {
+        hooks.open_video = [](std::string const&, std::span<std::uint8_t const>, std::string&) {
+            return std::make_shared<media::VideoPipeline>(std::make_unique<test::TestAccelerator>());
+        };
+        hooks.open_audio = [](platform::AudioFormat const&, std::string& why) -> std::unique_ptr<platform::AudioDevice> {
+            why = "none here";
+            return nullptr;
+        };
+        auto page = std::make_unique<Page>(markup, "https://example.test/dir/page.html", std::move(hooks));
+        net::FetchResponse served;
+        served.status = 200;
+        served.body = film;
+        page->responses["https://example.test/dir/film.webm"] = served;
+        served.body = sound;
+        page->responses["https://example.test/dir/sound.webm"] = served;
+        return page;
+    };
+    auto const pump = [](Page& page) {
+        for (int i = 0; i < 200 && page.realm->run_pending(); ++i) { }
+    };
+    auto const asked = [](Page const& page) {
+        std::string all;
+        for (std::string const& line : page.requests)
+            all += line.substr(line.rfind('/') + 1) + ";";
+        return all;
+    };
+    constexpr std::string_view log_script = "<script>var log = [];"
+                                            "['loadstart', 'loadedmetadata', 'play', 'suspend', 'error', 'pause'].forEach(function (t) {"
+                                            " document.addEventListener(t, function (e) { log.push((e.target.id || e.target.localName) + '.' + t); }, true); });</script>";
+
+    // A src, and nothing said by a script after it.
+    {
+        auto page = made("<!DOCTYPE html><video id=v src=film.webm autoplay muted></video>");
+        page->load();
+        pump(*page);
+        CHECK_EQ(asked(*page), "film.webm;");
+        CHECK_EQ(page->string("v.readyState + ' ' + v.paused + ' ' + v.videoWidth"), "4 false 256");
+    }
+    // <source> children: one of a type nothing here plays and one whose media
+    // query does not match are never asked for, one that is not there fails,
+    // each with an error of its own; the next plays.
+    {
+        auto page = made(std::string("<!DOCTYPE html>") + std::string(log_script)
+            + "<video id=v autoplay muted>\n<source id=a src=a.ogv type='video/ogg'><source id=b src=b.webm media='(max-width: 1px)'>"
+              "<source id=c src=gone.webm><source id=d src=film.webm type='video/webm; codecs=\"vp9\"'><source id=e src=never.webm>text</video>");
+        page->load();
+        pump(*page);
+        CHECK_EQ(asked(*page), "gone.webm;film.webm;");
+        CHECK_EQ(page->string("log.join(' ')"), "v.loadstart a.error b.error c.error v.loadedmetadata v.play");
+        CHECK_EQ(page->string("v.currentSrc + ' ' + v.error + ' ' + v.paused"), "https://example.test/dir/film.webm null false");
+    }
+    // All fail: the element waits, and one put in after them is loaded.
+    {
+        auto page = made("<!DOCTYPE html><video id=v><source src=gone.webm></video>");
+        page->load();
+        pump(*page);
+        CHECK_EQ(page->string("v.networkState + ' ' + v.readyState"), "3 0");
+        page->eval("var s = document.createElement('source'); s.src = 'film.webm'; v.appendChild(s);");
+        pump(*page);
+        CHECK_EQ(asked(*page), "gone.webm;film.webm;");
+        CHECK_EQ(page->number("v.readyState"), 4);
+    }
+    // Put in by a script's markup; in a document that is not shown, nothing
+    // is loaded.
+    {
+        auto page = made("<!DOCTYPE html><div id=d></div>");
+        page->load();
+        page->eval("new DOMParser().parseFromString('<video src=hidden.webm></video>', 'text/html');"
+                   "d.innerHTML = '<p><video id=v><source src=film.webm></video></p>';");
+        pump(*page);
+        CHECK_EQ(asked(*page), "film.webm;");
+    }
+    // preload="none" asks for nothing until it is played.
+    {
+        auto page = made(std::string("<!DOCTYPE html>") + std::string(log_script) + "<video id=v src=film.webm preload=none muted></video>");
+        page->load();
+        pump(*page);
+        CHECK_EQ(asked(*page), "");
+        CHECK_EQ(page->string("log.join(' ') + ' ' + v.networkState"), "v.loadstart v.suspend 1");
+        page->eval("v.play();");
+        pump(*page);
+        CHECK_EQ(asked(*page), "film.webm;");
+        CHECK_EQ(page->string("v.readyState + ' ' + v.paused"), "4 false");
+    }
+    // Sound does not start itself before the reader has acted on the page;
+    // muted, or in a tab opened on the file, it does.
+    for (int which = 0; which < 4; ++which) {
+        bindings::HostHooks hooks;
+        hooks.user_activation = [which] { return which == 1; };
+        hooks.media_document = which == 2;
+        auto page = made(which == 3 ? "<!DOCTYPE html><audio id=a src=sound.webm autoplay muted></audio>" : "<!DOCTYPE html><audio id=a src=sound.webm autoplay></audio>",
+            std::move(hooks));
+        page->load();
+        pump(*page);
+        CHECK_EQ(page->string("a.readyState + ' ' + a.paused"), which == 0 ? "4 true" : "4 false");
+    }
+    // A file whose first frame is stamped after nought is there from its
+    // beginning all the same: it starts, and plays past the gap.
+    {
+        auto page = made("<!DOCTYPE html><video id=v src=late.webm autoplay muted></video>");
+        net::FetchResponse late;
+        late.status = 200;
+        late.body = film;
+        // The first cluster's time (EBML 0xE7, one byte or two) moved on by
+        // 120 of the file's milliseconds.
+        std::uint8_t const cluster[] = { 0x1F, 0x43, 0xB6, 0x75 };
+        auto at = std::search(late.body.begin(), late.body.end(), std::begin(cluster), std::end(cluster));
+        at = std::find(at, late.body.end(), std::uint8_t { 0xE7 });
+        CHECK(at != late.body.end() && at + 2 < late.body.end());
+        if (at == late.body.end())
+            return;
+        *(at + 1 + (*(at + 1) & 0x7F)) = 120;
+        page->responses["https://example.test/dir/late.webm"] = late;
+        page->load();
+        pump(*page);
+        CHECK_EQ(page->string("v.readyState + ' ' + v.paused + ' ' + (v.buffered.length && v.buffered.start(0))"), "4 false 0");
+        page->clock += 60;
+        pump(*page);
+        CHECK(page->number("v.currentTime") > 0.04);
+    }
+    // Taken out of the document it is paused; moved within it, it plays on.
+    {
+        auto page = made(std::string("<!DOCTYPE html>") + std::string(log_script) + "<div id=one><video id=v src=film.webm autoplay muted></video></div><div id=two></div>");
+        page->load();
+        pump(*page);
+        page->eval("two.appendChild(v);");
+        pump(*page);
+        CHECK_EQ(page->string("String(v.paused)"), "false");
+        page->eval("var kept = v; kept.remove();");
+        pump(*page);
+        CHECK_EQ(page->string("String(kept.paused)"), "true");
+    }
+    // A long file on a server that gives it in parts: with enough to begin
+    // the element holds, and it fetches on once played.
+    {
+        std::vector<std::string> ranges;
+        std::vector<std::function<void()>> answers;
+        std::uint64_t const total = std::uint64_t { 64 } << 20;
+        bindings::HostHooks hooks;
+        hooks.fetch_in_background = [&](net::Url const&, net::ResourceRequest const& request, net::RequestGuard const&, std::function<void(net::FetchResult const&)> done) {
+            std::string range;
+            for (net::Header const& header : request.headers) {
+                if (header.name == "Range")
+                    range = header.value.substr(6);
+            }
+            ranges.push_back(range);
+            answers.push_back([&film, range, total, done = std::move(done)] {
+                std::uint64_t const from = std::stoull(range);
+                std::uint64_t const to = std::stoull(range.substr(range.find('-') + 1));
+                net::FetchResponse response;
+                response.status = 206;
+                response.headers.push_back({ "Content-Range", "bytes " + range + "/" + std::to_string(total) });
+                // The film, then an element readers skip (EBML Void) for the
+                // rest of the file.
+                response.body.assign(static_cast<std::size_t>(to - from + 1), 0);
+                if (from == 0) {
+                    std::copy(film.begin(), film.end(), response.body.begin());
+                    std::uint8_t const skipped[] = { 0xEC, 0x08, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF };
+                    std::copy(std::begin(skipped), std::end(skipped), response.body.begin() + static_cast<std::ptrdiff_t>(film.size()));
+                    response.body[film.size() + 1] = 0x01; // an eight-byte length
+                    for (int i = 0; i < 7; ++i)
+                        response.body[film.size() + 2 + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>((total - film.size() - 9) >> (8 * (6 - i)));
+                }
+                done(net::FetchResult { std::move(response), "" });
+            });
+            return true;
+        };
+        auto page = made("<!DOCTYPE html><video id=v src=film.webm muted></video>", std::move(hooks));
+        page->load();
+        auto const turn = [&] {
+            pump(*page);
+            std::vector<std::function<void()>> const now = std::exchange(answers, {});
+            for (std::function<void()> const& answer : now)
+                answer();
+            pump(*page);
+        };
+        for (int i = 0; i < 6; ++i)
+            turn();
+        std::size_t const before = ranges.size();
+        CHECK(before >= 1 && before <= 3);
+        CHECK(page->number("v.readyState") >= 3);
+        CHECK_EQ(page->number("v.networkState"), 1);
+        page->eval("v.play();");
+        for (int i = 0; i < 3; ++i)
+            turn();
+        CHECK(ranges.size() >= before + 2);
+        // (Each part begins where the last ended.)
+        for (std::size_t i = 1; i < ranges.size(); ++i)
+            CHECK_EQ(std::stoull(ranges[i]), std::stoull(ranges[i - 1].substr(ranges[i - 1].find('-') + 1)) + 1);
+    }
+}
+
 // A MediaSource's video, shown as it plays: the element's picture is the
 // frame due at its position, one bitmap written again as the frames come
 // (on the machine's video hardware; without it there is no picture, and
@@ -6890,8 +7094,10 @@ void test_a_sound_file_plays()
         var updates = 0;
         a.addEventListener('timeupdate', function () { updates++; });
         a.src = 'tone.wav';
+        var at_once = a.networkState + ' ' + a.readyState;
     )JS");
-    CHECK_EQ(page->string("a.networkState + ' ' + a.readyState"), "3 0"); // no source chosen yet, nothing known
+    CHECK_EQ(page->string("at_once"), "3 0"); // no source chosen yet, nothing known
+    CHECK_EQ(page->string("a.networkState + ' ' + a.readyState"), "2 0"); // chosen as the script ended, and on its way
     pump();
     CHECK_EQ(page->string("take()"), "loadstart loadedmetadata durationchange loadeddata canplay canplaythrough");
     CHECK_EQ(page->string("a.duration + ' ' + a.readyState + ' ' + a.networkState + ' ' + a.paused"), "0.5 4 1 true");
@@ -7233,11 +7439,11 @@ void test_media_source_and_the_media_element()
         }, { once: true });
     )JS");
     CHECK_EQ(page->string("ms.readyState + ' ' + ms.duration + ' ' + v.readyState + ' ' + v.networkState + ' ' + v.duration + ' ' + v.paused"), "closed NaN 0 0 NaN true");
-    page->eval("v.src = URL.createObjectURL(ms);");
-    // The source is attached when the resource selection runs, a task
-    // later: until then the element has no source and the MediaSource is
-    // still closed (HTML §4.8.11.5 awaits a stable state first).
-    CHECK_EQ(page->string("ms.readyState + ' ' + v.networkState + ' ' + v.currentSrc"), "closed 3 ");
+    // The source is attached when the resource selection runs, once the
+    // script is done: until then the element has no source and the
+    // MediaSource is still closed (HTML §4.8.11.5 awaits a stable state).
+    page->eval("v.src = URL.createObjectURL(ms); var at_once = ms.readyState + ' ' + v.networkState + ' ' + v.currentSrc;");
+    CHECK_EQ(page->string("at_once"), "closed 3 ");
     pump();
     CHECK_EQ(page->string("ms.readyState + ' ' + (v.currentSrc === v.src)"), "open true");
     CHECK_EQ(page->string("take()"), "loadstart sourceopen durationchange resize loadedmetadata appended loadeddata canplay");
@@ -7466,6 +7672,7 @@ int main()
     test_media_element_extras();
     test_media_source_rules();
     test_media_source_plays_its_sound();
+    test_media_loads_from_markup();
     test_media_source_shows_its_video();
     test_a_video_the_host_shows();
     test_playback_waits_for_the_first_picture();

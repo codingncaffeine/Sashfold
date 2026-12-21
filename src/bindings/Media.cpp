@@ -198,6 +198,17 @@ public:
     std::vector<std::pair<js::Value, js::Value>> play_promises; // resolve, reject
     bool timer_armed = false;
     bool load_considered = false; // the src the parser gave it has been looked at
+    // The <source> child being tried, or tried last (its wrapper), while the
+    // element has no src; and whether every one has failed, so that the next
+    // one put in is tried (HTML §4.8.11.5, mode "children").
+    js::Value candidate = js::Value::undefined();
+    bool awaiting_source = false;
+    // A file preload="none" keeps from being fetched until it is played.
+    std::optional<net::Url> deferred;
+    // HTML's can autoplay flag: the autoplay attribute starts the element
+    // once a load, until the page or the reader plays or pauses it.
+    bool can_autoplay = true;
+    bool leaving = false; // taken out of its document: looked at in a task
     std::uint64_t generation = 0;
 
     // A file the element fetched whole, and the way out to the speakers it
@@ -355,6 +366,7 @@ void MediaStateObject::trace(js::Tracer& tracer)
     tracer.visit(static_cast<js::Object*>(wrapper));
     tracer.visit(static_cast<js::Object*>(source));
     tracer.visit(error);
+    tracer.visit(candidate);
     for (auto const& [resolve, reject] : play_promises) {
         tracer.visit(resolve);
         tracer.visit(reject);
@@ -679,6 +691,9 @@ js::Value make_media_error(Realm::Internals& in, int code, std::string_view mess
 void run_load(Realm::Internals& in, MediaStateObject& state);
 void schedule_selection(Realm::Internals& in, MediaStateObject& state);
 void select_resource(Realm::Internals& in, MediaStateObject& state);
+void resume_load(Realm::Internals& in, MediaStateObject& state);
+bool holds_back(MediaStateObject const& state);
+bool may_autoplay(Realm::Internals& in, MediaStateObject const& state);
 void update_media(Realm::Internals& in, MediaStateObject& state);
 void begin_seek(Realm::Internals& in, MediaStateObject& state, double time);
 void update_sound(Realm::Internals& in, MediaStateObject& state);
@@ -703,6 +718,15 @@ bool is_media_element(dom::Element const& element)
     return element.is_html("video") || element.is_html("audio");
 }
 
+bool has_source_child(dom::Element const& element)
+{
+    for (dom::Node const* const child : element.children()) {
+        if (child->is_element() && static_cast<dom::Element const*>(child)->is_html("source"))
+            return true;
+    }
+    return false;
+}
+
 MediaStateObject& state_of(Realm::Internals& in, dom::Element& element)
 {
     NodeWrapper& wrapper = wrapper_for(in, element);
@@ -720,14 +744,14 @@ MediaStateObject& state_of(Realm::Internals& in, dom::Element& element)
     return *made;
 }
 
-// The state, the element's markup looked at once: a src the parser gave it
-// is loaded from the first time a script asks anything of the element.
+// The state, the element's markup looked at once: a src or <source> children
+// it came with are loaded from, whoever asks about it first.
 MediaStateObject& live_state_of(Realm::Internals& in, dom::Element& element)
 {
     MediaStateObject& state = state_of(in, element);
     if (!state.load_considered) {
         state.load_considered = true;
-        if (element.find_attribute("src") != nullptr)
+        if (element.find_attribute("src") != nullptr || has_source_child(element))
             run_load(in, state);
     }
     return state;
@@ -761,8 +785,14 @@ TimeRanges element_buffered(MediaStateObject const& state)
     // A file the element holds whole is buffered from end to end.
     if (state.sound)
         return sound_buffered(state);
-    if (state.file_buffer)
-        return state.file_buffer->buffered(true);
+    if (state.file_buffer) {
+        // Its first frame may be stamped a little after nought (a camera's,
+        // or a cut's); the file is no less there from its beginning.
+        TimeRanges ranges = state.file_buffer->buffered(true, state.file_complete);
+        if (!ranges.empty())
+            ranges.front().start = 0;
+        return ranges;
+    }
     if (state.source == nullptr || state.source->buffers == nullptr)
         return {};
     bool const ended = state.source->ready == MediaSourceObject::Ended;
@@ -777,6 +807,18 @@ TimeRanges element_buffered(MediaStateObject const& state)
         all = all ? media::intersect(*all, ranges) : std::move(ranges);
     }
     return all.value_or(TimeRanges {});
+}
+
+// Where the pictures stand: the playback position, but for a file whose
+// first frame comes later than that, which shows it until it plays.
+double picture_position(MediaStateObject const& state)
+{
+    if (!state.file_buffer || state.advancing)
+        return state.position;
+    StreamBuffer::Track const* const track = video_track(state);
+    if (track == nullptr || track->frames.empty())
+        return state.position;
+    return std::max(state.position, static_cast<double>(track->frames.begin()->first) / static_cast<double>(nanoseconds));
 }
 
 void note_played(MediaStateObject& state, double from, double to)
@@ -841,7 +883,8 @@ void set_ready_state(Realm::Internals& in, MediaStateObject& state, int next)
     if (next == HaveEnoughData) {
         queue_element_event(in, state, "canplaythrough");
         dom::Node& node = state.wrapper->node();
-        if (state.paused && node.is_element() && static_cast<dom::Element&>(node).find_attribute("autoplay") != nullptr) {
+        if (state.paused && state.can_autoplay && node.is_element() && static_cast<dom::Element&>(node).find_attribute("autoplay") != nullptr
+            && may_autoplay(in, state)) {
             state.paused = false;
             queue_element_event(in, state, "play");
             queue_element_event(in, state, "playing");
@@ -1066,6 +1109,7 @@ void seek(Realm::Internals& in, MediaStateObject& state, double time)
         state.position = std::max(time, 0.0);
         return;
     }
+    resume_load(in, state);
     update_media(in, state);
     if (!std::isnan(state.duration))
         time = std::min(time, state.duration);
@@ -1077,8 +1121,10 @@ void seek(Realm::Internals& in, MediaStateObject& state, double time)
 // on settles with them.
 void internal_play(Realm::Internals& in, MediaStateObject& state)
 {
+    state.can_autoplay = false;
     if (state.network_state == NetworkEmpty)
         schedule_selection(in, state);
+    resume_load(in, state);
     update_media(in, state);
     if (state.ended_fired)
         seek(in, state, 0);
@@ -1100,6 +1146,7 @@ void internal_play(Realm::Internals& in, MediaStateObject& state)
 // And its internal pause steps.
 void internal_pause(Realm::Internals& in, MediaStateObject& state)
 {
+    state.can_autoplay = false;
     update_media(in, state);
     if (!state.paused) {
         state.paused = true;
@@ -1359,12 +1406,25 @@ StreamBuffer::Track const* audio_track(MediaStateObject const& state)
 {
     for (StreamBuffer const* buffer : buffers_of(state)) {
         for (StreamBuffer::Track const& track : buffer->tracks()) {
-            if (track.description.kind == media::WebmTrack::Kind::Audio
+            // (A whole file may name a track and hold nothing of it.)
+            if (track.description.kind == media::WebmTrack::Kind::Audio && !(state.file_buffer && state.file_complete && track.frames.empty())
                 && media::audio_codec_supported(track.description.codec_id))
                 return &track;
         }
     }
     return nullptr;
+}
+
+// Whether the autoplay attribute may start it unasked (the rule browsers
+// share): silent media always; sound only once the reader has acted on the
+// page, or in a tab opened on the file itself.
+bool may_autoplay(Realm::Internals& in, MediaStateObject const& state)
+{
+    if (state.muted || state.volume == 0 || in.hooks.media_document)
+        return true;
+    if (!state.sound && audio_track(state) == nullptr)
+        return true;
+    return !in.hooks.user_activation || in.hooks.user_activation();
 }
 
 constexpr unsigned stream_rate = 48000;
@@ -1622,7 +1682,7 @@ void present_video(Realm::Internals& in, MediaStateObject& state)
         in.presenting_media.push_back(&state);
         state.presenting = true;
     }
-    auto const position_ns = static_cast<std::int64_t>(state.position * static_cast<double>(nanoseconds));
+    auto const position_ns = static_cast<std::int64_t>(picture_position(state) * static_cast<double>(nanoseconds));
     // Frames already handed over that the page has since replaced — a
     // change of quality appends another stream over what was buffered.
     // Those not yet decoded are taken back, and what replaced them is
@@ -1770,7 +1830,7 @@ void publish_clock(Realm::Internals& in, MediaStateObject& state)
         return;
     media::PlaybackClock::State said;
     said.advancing = state.advancing;
-    said.position = state.position;
+    said.position = picture_position(state);
     said.preroll = state.preroll_asked;
     said.preroll_alone = audio_track(state) == nullptr; // with sound, the element starts both
     said.preroll_generation = state.preroll_generation;
@@ -1784,7 +1844,7 @@ void publish_clock(Realm::Internals& in, MediaStateObject& state)
     said.limit = range != nullptr ? range->end : state.position;
     if (!std::isnan(state.duration))
         said.limit = std::min(said.limit, state.duration);
-    said.limit = std::max(said.limit, state.position);
+    said.limit = std::max(said.limit, said.position);
     // A device the host gave hears on the page's own clock, which only the
     // page's thread may ask.
     if (heard_position(state) && !in.hooks.open_audio) {
@@ -1914,6 +1974,10 @@ struct MediaFetch {
     std::uint64_t received = 0;
     std::uint64_t total = 0; // the file's size once the server said; 0 until then
     bool finished = false;
+    // The element has enough to begin with and nobody has played it: no part
+    // is asked for, and the next one's start is kept, until it is played.
+    bool hold = false;
+    std::optional<std::uint64_t> held_from;
     std::string error; // set: the fetch failed, and `finished`
     int parts = 0;
     // The page's side: a WAVE file's parts, kept until it is whole.
@@ -2004,6 +2068,10 @@ void request_media_part(std::shared_ptr<MediaFetch> const& fetch, std::uint64_t 
                     fetch->error = "the server answered " + std::to_string(response.status);
                     fetch->finished = true;
                 }
+            }
+            if (more && fetch->hold) {
+                fetch->held_from = next;
+                more = false;
             }
         }
         fetch->post(fetch, [](Realm::Internals& in, MediaStateObject& state) { take_media_parts(in, state); });
@@ -2168,6 +2236,64 @@ void take_media_parts(Realm::Internals& in, MediaStateObject& state)
     }
     if (state.file_buffer && state.metadata_seen)
         update_media(in, state);
+    if (state.fetch == fetch && !finished) {
+        bool const hold = state.ready_state >= HaveFutureData && holds_back(state);
+        std::lock_guard<std::mutex> const lock(fetch->mutex);
+        if (hold && !fetch->hold) {
+            state.network_state = NetworkIdle;
+            queue_element_event(in, state, "suspend");
+            trace("held at " + std::to_string(received) + " bytes until it is played");
+        }
+        fetch->hold = hold;
+    }
+}
+
+// The element's preload attribute (HTML §4.8.11.5): "none", "metadata" (also
+// when it is missing or says something unknown) or "auto" (also when empty).
+std::string_view preload_of(MediaStateObject const& state)
+{
+    dom::Node& node = state.wrapper->node();
+    dom::Attr const* const preload = node.is_element() ? static_cast<dom::Element&>(node).find_attribute("preload") : nullptr;
+    if (preload == nullptr)
+        return "metadata";
+    std::string const said = ascii_lowered(preload->value);
+    return said == "none" ? "none" : said.empty() || said == "auto" ? "auto" : "metadata";
+}
+
+// Whether the element waits to be played before it fetches more of its file
+// than it needs to begin.
+bool holds_back(MediaStateObject const& state)
+{
+    dom::Node& node = state.wrapper->node();
+    bool const starts_itself = state.can_autoplay && node.is_element() && static_cast<dom::Element&>(node).find_attribute("autoplay") != nullptr;
+    return state.paused && !state.seeking && !starts_itself && preload_of(state) != "auto";
+}
+
+// It is played, sought in, or its preload changed: the file put off is
+// fetched, and one held is fetched on.
+void resume_load(Realm::Internals& in, MediaStateObject& state)
+{
+    if (state.deferred) {
+        net::Url const url = *std::exchange(state.deferred, std::nullopt);
+        state.network_state = NetworkLoading;
+        fetch_media(in, state, url);
+        return;
+    }
+    std::shared_ptr<MediaFetch> const fetch = state.fetch;
+    if (!fetch)
+        return;
+    std::optional<std::uint64_t> from;
+    {
+        std::lock_guard<std::mutex> const lock(fetch->mutex);
+        if (!fetch->hold)
+            return;
+        fetch->hold = false;
+        from = std::exchange(fetch->held_from, std::nullopt);
+        if (!fetch->finished)
+            state.network_state = NetworkLoading;
+    }
+    if (from)
+        request_media_part(fetch, *from, range_bytes);
 }
 
 // Fetches a src that names no MediaSource and reads what came back. Only
@@ -2280,9 +2406,31 @@ void detach_source(Realm::Internals& in, MediaStateObject& state)
     queue_fire(in, source, "sourceclose");
 }
 
+void try_sources(Realm::Internals& in, MediaStateObject& state);
+
+// The next <source> is tried in a task, as the algorithm awaits a stable
+// state between them.
+void schedule_next_source(Realm::Internals& in, MediaStateObject& state)
+{
+    std::uint64_t const generation = ++state.generation;
+    auto held = std::make_shared<js::Persistent>(in.interpreter.heap(), js::Value::object(&state));
+    in.post_task([&in, held, generation] {
+        Realm::Internals::Entry const entry(in);
+        auto& chosen = *static_cast<MediaStateObject*>(held->value().as_object());
+        if (chosen.generation == generation && !chosen.wrapper->detached())
+            try_sources(in, chosen);
+    });
+}
+
 void fail_load(Realm::Internals& in, MediaStateObject& state, std::string_view message)
 {
     trace("load failed: " + std::string(message));
+    // A <source> that fails is the <source>'s error, and the next is tried.
+    if (state.candidate.is_object() && state.ready_state == HaveNothing) {
+        queue_fire(in, state.candidate.as_object(), "error");
+        schedule_next_source(in, state);
+        return;
+    }
     state.error = make_media_error(in, 4, message);
     state.network_state = NetworkNoSource;
     queue_element_event(in, state, "error");
@@ -2294,6 +2442,10 @@ void fail_load(Realm::Internals& in, MediaStateObject& state, std::string_view m
 void run_load(Realm::Internals& in, MediaStateObject& state)
 {
     state.load_considered = true;
+    state.candidate = js::Value::undefined();
+    state.awaiting_source = false;
+    state.deferred.reset();
+    state.can_autoplay = true;
     ++state.generation;
     settle_play_promises(in, state, false, "AbortError", "The play() request was interrupted by a new load request.");
     detach_source(in, state);
@@ -2360,13 +2512,107 @@ void schedule_selection(Realm::Internals& in, MediaStateObject& state)
     state.network_state = NetworkNoSource;
     std::uint64_t const generation = state.generation;
     auto held = std::make_shared<js::Persistent>(in.interpreter.heap(), js::Value::object(&state));
-    in.post_task([&in, held, generation] {
+    auto const choose = [&in, held, generation, made = std::make_shared<bool>(false)] {
+        if (std::exchange(*made, true))
+            return;
         Realm::Internals::Entry const entry(in);
         auto& chosen = *static_cast<MediaStateObject*>(held->value().as_object());
         if (chosen.generation != generation || chosen.wrapper->detached())
             return;
         select_resource(in, chosen);
-    });
+    };
+    // A stable state is a microtask (HTML §8.1.7.3): the choice is made as
+    // the script that asked for it ends. Asked for by the parser, with no
+    // script to end, it is made in a task; and the document's load event
+    // waits for it, so one still open then is made first.
+    js::NativeFunction* const job = in.interpreter.new_native("", 0,
+        [choose, alive = std::weak_ptr<bool>(in.alive)](js::Interpreter&, js::Value const&, Args) -> Native {
+            if (!alive.expired())
+                choose();
+            return js::Value::undefined();
+        });
+    in.interpreter.enqueue_microtask(js::Value::object(job), {});
+    in.post_task(choose);
+    if (in.ready_state != "complete")
+        in.media_choices.push_back(choose);
+}
+
+// The resource fetch algorithm: a MediaSource by its object URL is attached,
+// anything else is a file to fetch and read.
+void load_resource(Realm::Internals& in, MediaStateObject& state, net::Url const& url)
+{
+    auto const named = in.media_source_urls.find(url.serialize(true));
+    auto* const source = named != in.media_source_urls.end() ? dynamic_cast<MediaSourceObject*>(named->second) : nullptr;
+    if (source != nullptr && (source->ready != MediaSourceObject::Closed || source->attached != nullptr)) {
+        fail_load(in, state, "The MediaSource is already in use.");
+        return;
+    }
+    if (source == nullptr) {
+        // preload="none": nothing is asked for until it is played.
+        if (preload_of(state) == "none" && holds_back(state)) {
+            state.deferred = url;
+            state.network_state = NetworkIdle;
+            queue_element_event(in, state, "suspend");
+            return;
+        }
+        fetch_media(in, state, url);
+        return;
+    }
+    state.source = source;
+    source->attached = &state;
+    source->ready = MediaSourceObject::Open;
+    queue_fire(in, source, "sourceopen");
+    trace("MediaSource attached");
+}
+
+// The <source> children in turn, from the one after the last tried: one with
+// no address, a type nothing here plays or a media query that does not match
+// fails at once with an error of its own; the first left is loaded. With none
+// left the element waits for another to be put in.
+void try_sources(Realm::Internals& in, MediaStateObject& state)
+{
+    dom::Node& node = state.wrapper->node();
+    if (!node.is_element())
+        return;
+    auto& element = static_cast<dom::Element&>(node);
+    dom::Node const* tried = nullptr;
+    if (state.candidate.is_object()) {
+        dom::Node const& last = static_cast<NodeWrapper*>(state.candidate.as_object())->node();
+        if (last.parent() == &element)
+            tried = &last;
+    }
+    state.awaiting_source = false;
+    state.network_state = NetworkLoading;
+    std::vector<dom::Node*> const children = element.children();
+    for (dom::Node* const child : children) {
+        if (tried != nullptr) {
+            if (child == tried)
+                tried = nullptr;
+            continue;
+        }
+        if (!child->is_element() || !static_cast<dom::Element*>(child)->is_html("source"))
+            continue;
+        auto const& offered = static_cast<dom::Element&>(*child);
+        js::Value const wrapped = js::Value::object(&wrapper_for(in, *child));
+        state.candidate = wrapped;
+        dom::Attr const* const src = offered.find_attribute("src");
+        dom::Attr const* const type = offered.find_attribute("type");
+        dom::Attr const* const query = offered.find_attribute("media");
+        std::optional<net::Url> const url = src != nullptr && !src->value.empty() ? net::parse_url(src->value, &in.base_url()) : std::nullopt;
+        if (url)
+            state.current_src = url->serialize();
+        if (!url || (type != nullptr && !type->value.empty() && type_support(type->value) == 0)
+            || (query != nullptr && !css::media_query_matches(query->value, media_context(in)))) {
+            queue_fire(in, wrapped.as_object(), "error");
+            continue;
+        }
+        load_resource(in, state, *url);
+        return;
+    }
+    state.network_state = NetworkNoSource;
+    state.awaiting_source = true;
+    // A play() waiting on the choice hears that nothing can be played.
+    settle_play_promises(in, state, false, "NotSupportedError", "The element has no supported sources.");
 }
 
 // The resource selection algorithm, from step 6: the src attribute, else
@@ -2379,25 +2625,14 @@ void select_resource(Realm::Internals& in, MediaStateObject& state)
     auto& element = static_cast<dom::Element&>(node);
     dom::Attr const* const src = element.find_attribute("src");
     if (src == nullptr) {
-        // With <source> children each is tried and each fails, at the
-        // <source>; with none there is nothing to load.
-        bool any = false;
-        for (dom::Node* child : element.children()) {
-            if (child->is_element() && static_cast<dom::Element*>(child)->is_html("source")) {
-                any = true;
-                if (dom::Attr const* const candidate = static_cast<dom::Element*>(child)->find_attribute("src")) {
-                    std::optional<net::Url> const url = net::parse_url(candidate->value, &in.base_url());
-                    state.current_src = url ? url->serialize() : std::string(candidate->value);
-                }
-                queue_fire(in, in.wrap(*child), "error");
-            }
+        if (!has_source_child(element)) {
+            // Nothing to load: a play() waiting on the choice hears so.
+            state.network_state = NetworkEmpty;
+            settle_play_promises(in, state, false, "NotSupportedError", "The element has no supported sources.");
+            return;
         }
-        state.network_state = any ? NetworkNoSource : NetworkEmpty;
-        if (any)
-            queue_element_event(in, state, "loadstart");
-        // Nothing it can play, whether no source was named or none of those
-        // named is one it reads: a play() waiting on the choice hears so.
-        settle_play_promises(in, state, false, "NotSupportedError", "The element has no supported sources.");
+        queue_element_event(in, state, "loadstart");
+        try_sources(in, state);
         return;
     }
     state.network_state = NetworkLoading;
@@ -2408,26 +2643,10 @@ void select_resource(Realm::Internals& in, MediaStateObject& state)
     }
     std::optional<net::Url> const url = net::parse_url(src->value, &in.base_url());
     state.current_src = url ? url->serialize() : std::string(src->value);
-    auto const named = url ? in.media_source_urls.find(url->serialize(true)) : in.media_source_urls.end();
-    auto* const source = named != in.media_source_urls.end() ? dynamic_cast<MediaSourceObject*>(named->second) : nullptr;
-    if (source != nullptr && (source->ready != MediaSourceObject::Closed || source->attached != nullptr)) {
-        fail_load(in, state, "The MediaSource is already in use.");
-        return;
-    }
-    if (source == nullptr) {
-        // Anything else is a file to fetch and read.
-        if (!url) {
-            fail_load(in, state, "That is not an address a media element can load.");
-            return;
-        }
-        fetch_media(in, state, *url);
-        return;
-    }
-    state.source = source;
-    source->attached = &state;
-    source->ready = MediaSourceObject::Open;
-    queue_fire(in, source, "sourceopen");
-    trace("MediaSource attached");
+    if (url)
+        load_resource(in, state, *url);
+    else
+        fail_load(in, state, "That is not an address a media element can load.");
 }
 
 // A fault in the stream, or endOfStream() with an error (MSE §3.5.6): a
@@ -3963,6 +4182,75 @@ void install_media(Realm::Internals& in)
     }
 }
 
+bool is_media_tag(dom::Element const& element)
+{
+    return is_media_element(element) || element.is_html("source");
+}
+
+void media_inserted(Realm::Internals& in, dom::Element& element)
+{
+    // Only a document that is shown loads media: one a script parsed or
+    // made has no browsing context.
+    if (&element.document() != in.document)
+        return;
+    if (is_media_element(element)) {
+        if (element.find_attribute("src") != nullptr || has_source_child(element))
+            live_state_of(in, element);
+        return;
+    }
+    // A <source> put into a media element without a src (HTML §4.8.9, the
+    // insertion steps): the element chooses, or goes on choosing.
+    dom::Node* const parent = element.parent();
+    if (!element.is_html("source") || parent == nullptr || !parent->is_element() || !is_media_element(static_cast<dom::Element&>(*parent)))
+        return;
+    auto& media = static_cast<dom::Element&>(*parent);
+    if (media.find_attribute("src") != nullptr)
+        return;
+    MediaStateObject& state = state_of(in, media);
+    if (!state.load_considered || state.network_state == NetworkEmpty)
+        run_load(in, state);
+    else if (state.awaiting_source)
+        schedule_next_source(in, state);
+}
+
+void media_removed(Realm::Internals& in, dom::Element& element)
+{
+    // Out of its document, and still out once the script is done, it is
+    // paused (HTML §4.8.11.8, the removing steps); moved, it plays on.
+    if (element.wrapper == nullptr || &element.document() != in.document || !is_media_element(element))
+        return;
+    MediaStateObject& state = state_of(in, element);
+    if (state.leaving)
+        return;
+    state.leaving = true;
+    auto held = std::make_shared<js::Persistent>(in.interpreter.heap(), js::Value::object(&state));
+    in.post_task([&in, held] {
+        Realm::Internals::Entry const entry(in);
+        auto& left = *static_cast<MediaStateObject*>(held->value().as_object());
+        left.leaving = false;
+        if (!left.wrapper->detached() && !left.wrapper->node().is_connected())
+            internal_pause(in, left);
+    });
+}
+
+void media_preload_changed(Realm::Internals& in, dom::Element& element)
+{
+    if (!is_media_element(element))
+        return;
+    MediaStateObject& state = state_of(in, element);
+    if (preload_of(state) != "none" || !holds_back(state))
+        resume_load(in, state);
+}
+
+void settle_media_choices(Realm::Internals& in)
+{
+    while (!in.media_choices.empty()) {
+        std::vector<std::function<void()>> const open = std::exchange(in.media_choices, {});
+        for (std::function<void()> const& choose : open)
+            choose();
+    }
+}
+
 void media_src_changed(Realm::Internals& in, dom::Element& element)
 {
     // Set or changed, the element loads again; removed, it does not (HTML
@@ -4032,7 +4320,7 @@ std::size_t media_settle_video(Realm::Internals& in, double timeout_ms)
         for (;;) {
             // Asked before the picture is taken, so that the one made last
             // is taken on the way out.
-            auto const position_ns = static_cast<std::int64_t>(state.position * static_cast<double>(nanoseconds));
+            auto const position_ns = static_cast<std::int64_t>(picture_position(state) * static_cast<double>(nanoseconds));
             bool const done = state.video_started && state.video->caught_up(position_ns);
             present_video(in, state);
             if (done) {

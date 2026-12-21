@@ -373,6 +373,9 @@ PageResult run_page(std::filesystem::path const& root, std::string const& path, 
         }
         if (ran)
             continue;
+        // Pictures are decoded on threads of their own, in real time: those
+        // due are waited for before the page's clock jumps past them.
+        realm->settle_video(2000);
         std::optional<double> const due = realm->next_timer_due();
         if (!due)
             break;

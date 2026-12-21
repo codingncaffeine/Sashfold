@@ -676,7 +676,27 @@ void install_context_members(Realm::Internals& in, js::Object& prototype)
     });
     attribute(in, prototype, "drawingBufferColorSpace",
         [](Realm::Internals& internals, ContextObject&, Args) -> Native { return internals.string("srgb"); });
-    attribute(in, prototype, "unpackColorSpace", [](Realm::Internals& internals, ContextObject&, Args) -> Native { return internals.string("srgb"); });
+    define_attribute(
+        in.interpreter, prototype, "unpackColorSpace",
+        [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            auto* const self = object_as<ContextObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            return internals_of(interp).string(self->unpack_display_p3 ? "display-p3" : "srgb");
+        },
+        [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            auto* const self = object_as<ContextObject>(this_value);
+            if (!self)
+                return interp.throw_type_error("Illegal invocation");
+            std::optional<std::string> const space = internals_of(interp).to_utf8(js::argument(args, 0));
+            if (!space)
+                return std::nullopt;
+            // (A value the enumeration does not have is ignored, as Web IDL
+            // has it for an attribute.)
+            if (*space == "srgb" || *space == "display-p3")
+                self->unpack_display_p3 = *space == "display-p3";
+            return js::Value::undefined();
+        });
     always(in, prototype, "isContextLost", 0, [](Realm::Internals&, ContextObject& self, Args) -> Native { return js::Value::boolean(self.is_lost()); });
     always(in, prototype, "getError", 0, [](Realm::Internals& internals, ContextObject& self, Args) -> Native {
         // The bindings' own errors come first: that the context was lost

@@ -1,6 +1,7 @@
 #include "bindings/WebGL.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 // The methods of WebGLRenderingContext, which WebGL2RenderingContext has
@@ -46,6 +47,54 @@ bool pixel_view_matches(std::uint32_t type, View const& view, bool webgl2)
     }
 }
 
+namespace {
+
+// sRGB colors as the same colors in Display P3: through linear light and the
+// matrix between the two sets of primaries, which share a white point and a
+// transfer curve (CSS Color 4 §10.2, §10.4).
+std::vector<std::uint8_t> in_display_p3(std::vector<std::uint8_t> const& pixels, bool premultiplied)
+{
+    static std::array<float, 256> const linear = [] {
+        std::array<float, 256> table {};
+        for (std::size_t i = 0; i < table.size(); ++i) {
+            float const v = static_cast<float>(i) / 255.0f;
+            table[i] = v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+        }
+        return table;
+    }();
+    static std::vector<std::uint8_t> const encoded = [] {
+        std::vector<std::uint8_t> table(16385);
+        for (std::size_t i = 0; i < table.size(); ++i) {
+            float const v = static_cast<float>(i) / 16384.0f;
+            float const e = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+            table[i] = static_cast<std::uint8_t>(std::lround(std::clamp(e, 0.0f, 1.0f) * 255.0f));
+        }
+        return table;
+    }();
+    auto const encode = [](float v) { return encoded[static_cast<std::size_t>(std::clamp(v, 0.0f, 1.0f) * 16384.0f + 0.5f)]; };
+    std::vector<std::uint8_t> out(pixels.size());
+    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4) {
+        unsigned const a = pixels[i + 3];
+        std::array<std::uint8_t, 3> color { pixels[i], pixels[i + 1], pixels[i + 2] };
+        bool const divided = premultiplied && a != 0 && a != 255;
+        if (divided) {
+            for (std::uint8_t& one : color)
+                one = static_cast<std::uint8_t>(std::min(255u, (one * 255u + a / 2) / a));
+        }
+        float const r = linear[color[0]];
+        float const g = linear[color[1]];
+        float const b = linear[color[2]];
+        color = { encode(0.8224620f * r + 0.1775380f * g), encode(0.0331942f * r + 0.9668058f * g),
+            encode(0.0170826f * r + 0.0723974f * g + 0.9105199f * b) };
+        for (std::size_t j = 0; j < 3; ++j)
+            out[i + j] = divided ? static_cast<std::uint8_t>((color[j] * a + 127u) / 255u) : color[j];
+        out[i + 3] = pixels[i + 3];
+    }
+    return out;
+}
+
+}
+
 bool source_picture_of(Call& c, js::Value const& source, TexturePicture& out)
 {
     if (!texture_picture(c.in, source, out, c.name, c.self.version == 2 ? "WebGL2RenderingContext" : "WebGLRenderingContext")) {
@@ -61,6 +110,8 @@ bool source_picture_of(Call& c, js::Value const& source, TexturePicture& out)
         c.error(GL_INVALID_VALUE, "the source has no picture");
         return false;
     }
+    if (c.self.unpack_display_p3 && !out.as_is)
+        out.pixels = std::make_shared<std::vector<std::uint8_t> const>(in_display_p3(*out.pixels, out.premultiplied));
     return true;
 }
 

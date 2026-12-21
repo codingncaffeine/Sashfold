@@ -42,6 +42,10 @@ public:
     // A form is told of too: a form-associated custom element parsed before
     // it may name it as its form.
     virtual void custom_element_inserted(dom::Element&) { }
+    // A video, audio or source element the parser has just put in the tree:
+    // its insertion steps choose what to load, in a task, so the children it
+    // has not been given yet are there by then.
+    virtual void media_inserted(dom::Element&) { }
 };
 
 class TreeBuilder {

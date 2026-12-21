@@ -148,6 +148,9 @@ public:
     NodeWrapper* canvas;
     int version;
     gl::ContextAttributes asked; // what getContext was given
+    // unpackColorSpace is display-p3: a picture's colors, sRGB as all here
+    // are, are put into that space on their way into a texture.
+    bool unpack_display_p3 = false;
     // The GL state; none while the context is lost.
     std::unique_ptr<gl::Context> context;
     std::shared_ptr<Registry> registry;

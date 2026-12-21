@@ -2293,6 +2293,9 @@ Element* TreeBuilder::insert_foreign_element(Token const& token, std::string_vie
     if (m_runner != nullptr && namespace_uri == dom::ns::html
         && (element->local_name().find('-') != std::string::npos || element->local_name() == "form"))
         m_runner->custom_element_inserted(*element);
+    if (m_runner != nullptr && namespace_uri == dom::ns::html
+        && (element->local_name() == "video" || element->local_name() == "audio" || element->local_name() == "source"))
+        m_runner->media_inserted(*element);
     return element;
 }
 

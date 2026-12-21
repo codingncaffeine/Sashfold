@@ -435,6 +435,10 @@ struct HostHooks {
     // within the last seconds (HTML §6.4.2, transient activation): a new
     // window opens only then. Without it every ask counts as a gesture.
     std::function<bool()> user_activation;
+    // The document is the page made around a media file a tab was opened
+    // on: it plays with its sound unasked, as nothing else does before the
+    // reader acts.
+    bool media_document = false;
     // navigator.clipboard's write, once the reader's act has allowed it.
     // Unset, no script writes the clipboard.
     std::function<void(ClipboardItems const&)> write_clipboard;
@@ -693,6 +697,8 @@ public:
     void frame_inserted(dom::Element& iframe) override;
     bool shadow_root_refused(dom::Element& host) override;
     void custom_element_inserted(dom::Element& element) override;
+    // And a video, audio or source element it inserted.
+    void media_inserted(dom::Element& element) override;
     // Runs a <script> element inserted by a script (§4.12.1.1 step 1 of the
     // insertion steps): the same preparation, no parser.
     void run_inserted_script(dom::Element& script);

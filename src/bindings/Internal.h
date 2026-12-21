@@ -1239,6 +1239,9 @@ struct Realm::Internals {
     // compared after a change of the media: those with no listener left go
     // when the list is long.
     std::vector<EventTargetObject*> media_query_lists;
+    // The media elements' choices of what to load, asked for before the
+    // document loaded and maybe still open (Media.cpp).
+    std::vector<std::function<void()>> media_choices;
     // What has scrolled since the scroll task last ran (Realm::scrolled): the
     // elements in the order they first moved, and whether the page did.
     std::vector<dom::Element const*> scrolled_elements;
@@ -2189,6 +2192,16 @@ std::string data_transfer_effect(js::Object const&, bool allowed);
 void set_data_transfer_effect(js::Object&, bool allowed, std::string value);
 // A media element's src attribute was set, changed or removed: it loads again.
 void media_src_changed(Realm::Internals&, dom::Element&);
+// A media element or a <source> put into a tree, by the parser or a script:
+// what it came with is loaded. And a media element taken out of one: paused.
+bool is_media_tag(dom::Element const&);
+void media_inserted(Realm::Internals&, dom::Element&);
+void media_removed(Realm::Internals&, dom::Element&);
+// Its preload or autoplay attribute changed: a file put off may be wanted.
+void media_preload_changed(Realm::Internals&, dom::Element&);
+// What media elements have still to choose is chosen: the document is about to
+// say it has loaded.
+void settle_media_choices(Realm::Internals&);
 // The video elements' pictures now (Realm::video_frames), and the states
 // behind them kept for the garbage collector.
 std::vector<VideoFrame> media_video_frames(Realm::Internals&);

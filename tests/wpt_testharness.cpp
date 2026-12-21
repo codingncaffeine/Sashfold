@@ -1288,6 +1288,8 @@ TestResult run_test(Server const& server, std::string const& id)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
+        // So are a video's pictures, decoded on threads of their own.
+        realm->settle_video(2000);
         std::optional<double> const due = realm->next_timer_due();
         if (!due)
             break;
