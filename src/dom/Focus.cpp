@@ -267,9 +267,12 @@ std::optional<long> tabindex_value(Element const& element)
         return std::nullopt;
     long long value = 0;
     while (i < text.size() && is_ascii_digit(static_cast<unsigned char>(text[i]))) {
-        // Held at the largest long: more digits must not overflow the sum.
+        // Held just past the range of 32 bits, whatever a long is here
+        // (32 bits on Windows): more digits must not overflow the sum, and
+        // a number past the range must still read as past it.
+        constexpr long long held = 4000000000LL;
         long long const digit = text[i] - '0';
-        value = value > (static_cast<long long>(LONG_MAX) - digit) / 10 ? static_cast<long long>(LONG_MAX) : value * 10 + digit;
+        value = value >= held ? held : value * 10 + digit;
         ++i;
     }
     // What the attribute reflects is a long of 32 bits: a number outside
