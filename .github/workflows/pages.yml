@@ -1,13 +1,18 @@
 name: Pages
 
 # sashfold.com: the hand-written pages in docs/ plus the Sashfold 100
-# dashboard, which is rendered here — every night, on every push to main,
-# and on request — and never committed. The hundred are rendered twice:
-# by the Windows build, whose HTTPS goes through the platform's secure
-# channel, and by the Linux build, whose HTTPS goes through the engine's
-# own TLS client. The two dashboards are published side by side and point
-# at each other, so a page that one build renders and the other does not
-# is visible as such.
+# dashboard, which is rendered here — every night, on every push to main
+# that changes the engine, and on request — and never committed. The hundred
+# are rendered twice: by the Windows build, whose HTTPS goes through the
+# platform's secure channel, and by the Linux build, whose HTTPS goes through
+# the engine's own TLS client. The two dashboards are published side by side
+# and point at each other, so a page that one build renders and the other
+# does not is visible as such.
+#
+# A push that changes only docs/ or a Markdown file has no new engine to
+# render the hundred with. It publishes docs/ with the dashboards the last
+# rendering run left behind, which takes about a minute (tools/pages-plan.sh
+# decides). A run started by hand can ask for the same.
 
 on:
   push:
@@ -15,19 +20,49 @@ on:
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
+    inputs:
+      render:
+        description: Render the Sashfold 100 again (off publishes docs/ with the last dashboards)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      render: ${{ steps.plan.outputs.render }}
+      windows_run: ${{ steps.plan.outputs.windows_run }}
+      linux_run: ${{ steps.plan.outputs.linux_run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          ASKED: ${{ inputs.render }}
+        run: bash tools/pages-plan.sh
+
   sashfold100:
+    needs: plan
+    if: needs.plan.outputs.render == 'true'
     runs-on: windows-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPILERCHECK: content
     defaults:
       run:
         shell: msys2 {0}
@@ -41,8 +76,15 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-ninja
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+            mingw-w64-x86_64-ccache
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --target sashfold sashfold100
+      - run: ccache --show-stats
       - run: bash tools/sashfold100.sh build/sashfold.exe site/sashfold100 --jobs 4 --timeout 90 --rendered-on "a Windows runner" --twin "the Linux render" linux/
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -52,12 +94,24 @@ jobs:
           retention-days: 14
 
   sashfold100-linux:
+    needs: plan
+    if: needs.plan.outputs.render == 'true'
     runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build fonts-dejavu-core fonts-liberation fonts-noto-core
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache fonts-dejavu-core fonts-liberation fonts-noto-core
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --target sashfold sashfold100
+      - run: ccache --show-stats
       - run: bash tools/sashfold100.sh build/sashfold site/sashfold100-linux --jobs 4 --timeout 90 --at sashfold100/linux --rendered-on "a Linux runner" --twin "the Windows render" ../
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -66,8 +120,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Publishes when both renders succeeded, or when the plan found nothing to
+  # render; a render that failed publishes nothing.
   deploy:
-    needs: [sashfold100, sashfold100-linux]
+    needs: [plan, sashfold100, sashfold100-linux]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.plan.outputs.render == 'false' || (needs.sashfold100.result == 'success' && needs.sashfold100-linux.result == 'success')) }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -75,14 +132,26 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: mkdir -p _site && cp -R docs/. _site/
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - if: needs.plan.outputs.render == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: sashfold100
           path: _site/sashfold100
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - if: needs.plan.outputs.render == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: sashfold100-linux
           path: _site/sashfold100/linux
+      # The dashboards of the runs the plan named, when this run rendered none.
+      - if: needs.plan.outputs.render == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WINDOWS_RUN: ${{ needs.plan.outputs.windows_run }}
+          LINUX_RUN: ${{ needs.plan.outputs.linux_run }}
+        run: |
+          gh run download "$WINDOWS_RUN" -n sashfold100 -D _site/sashfold100
+          gh run download "$LINUX_RUN" -n sashfold100-linux -D _site/sashfold100/linux
       - run: test -f _site/sashfold100/index.html && test -f _site/sashfold100/linux/index.html
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
