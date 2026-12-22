@@ -856,12 +856,14 @@ js::NativeFunction::ConstructCallback event_constructor(std::string interface)
             std::optional<std::string> key = init_string(interpreter, init, "key");
             std::optional<std::string> code = init_string(interpreter, init, "code");
             std::optional<double> const key_code = init_number(interpreter, init, "keyCode", 0);
+            std::optional<double> const location = init_number(interpreter, init, "location", 0);
             std::optional<bool> const repeat = init_flag(interpreter, init, "repeat", false);
-            if (!key || !code || !key_code || !repeat)
+            if (!key || !code || !key_code || !location || !repeat)
                 return std::nullopt;
             event->key = std::move(*key);
             event->code = std::move(*code);
             event->key_code = static_cast<int>(*key_code);
+            event->key_location = static_cast<int>(*location);
             event->repeat = *repeat;
         }
         if (interface == "InputEvent") {
@@ -875,6 +877,42 @@ js::NativeFunction::ConstructCallback event_constructor(std::string interface)
             if (!composing)
                 return std::nullopt;
             event->is_composing = js::Interpreter::to_boolean(*composing);
+            // targetRanges: kept as live ranges, so that they follow what
+            // happens to the tree, as a dispatched edit's do; a range that
+            // is not one of this tree throws now (IndexSizeError).
+            std::optional<js::Value> const ranges = init_value(interpreter, init, "targetRanges");
+            if (!ranges)
+                return std::nullopt;
+            if (ranges->is_object()) {
+                Realm::Internals& internals = internals_of(interpreter);
+                std::optional<js::Value> const length = interpreter.get(*ranges, "length");
+                std::optional<double> const count = length ? interpreter.to_number(*length) : std::nullopt;
+                if (!count)
+                    return std::nullopt;
+                js::ArrayObject* const kept = interpreter.new_array();
+                event->target_ranges = js::Value::object(kept);
+                event->target_ranges_given = true;
+                for (int i = 0; i < static_cast<int>(*count); ++i) {
+                    std::optional<js::Value> const range = interpreter.get(*ranges, std::to_string(i));
+                    if (!range)
+                        return std::nullopt;
+                    std::optional<js::Value> const start = interpreter.get(*range, "startContainer");
+                    std::optional<js::Value> const start_offset = start ? interpreter.get(*range, "startOffset") : std::nullopt;
+                    std::optional<js::Value> const end = start_offset ? interpreter.get(*range, "endContainer") : std::nullopt;
+                    std::optional<js::Value> const end_offset = end ? interpreter.get(*range, "endOffset") : std::nullopt;
+                    std::optional<double> const from = end_offset ? interpreter.to_number(*start_offset) : std::nullopt;
+                    std::optional<double> const to = from ? interpreter.to_number(*end_offset) : std::nullopt;
+                    if (!to)
+                        return std::nullopt;
+                    dom::Node* const start_node = internals.realm.node_of(*start);
+                    dom::Node* const end_node = internals.realm.node_of(*end);
+                    if (!start_node || !end_node)
+                        return interpreter.throw_type_error("Failed to construct 'InputEvent': a target range is not a range.");
+                    if (*from < 0 || *to < 0 || *from > boundary_length(*start_node) || *to > boundary_length(*end_node))
+                        return internals.throw_dom_exception("IndexSizeError", "A target range's offset is past the end of its node.");
+                    kept->push(js::Value::object(make_live_range(internals, *start_node, static_cast<std::uint32_t>(*from), *end_node, static_cast<std::uint32_t>(*to))));
+                }
+            }
         }
         if (interface == "FocusEvent") {
             std::optional<js::Value> const related = init_value(interpreter, init, "relatedTarget");
@@ -2341,7 +2379,7 @@ void install_events(Realm::Internals& in)
         std::u16string const units = js::utf16_from_utf8(e.key);
         return js::Value::number(units.size() == 1 ? units[0] : 0);
     });
-    event_getter(in, *keyboard_event, "location", [](Realm::Internals&, EventObject&) { return js::Value::number(0); });
+    event_getter(in, *keyboard_event, "location", [](Realm::Internals&, EventObject& e) { return js::Value::number(e.key_location); });
     event_getter(in, *keyboard_event, "repeat", [](Realm::Internals&, EventObject& e) { return js::Value::boolean(e.repeat); });
     event_getter(in, *keyboard_event, "isComposing", [](Realm::Internals&, EventObject& e) { return js::Value::boolean(e.is_composing); });
     event_getter(in, *keyboard_event, "ctrlKey", [](Realm::Internals&, EventObject& e) { return js::Value::boolean(e.ctrl_key); });
@@ -2364,6 +2402,19 @@ void install_events(Realm::Internals& in)
         if (!input)
             return std::nullopt;
         js::ArrayObject* const array = interp.new_array();
+        if ((*input)->target_ranges.is_object() && (*input)->target_ranges_given) {
+            // A script's own event: its ranges as they stand now.
+            Realm::Internals& internals = internals_of(interp);
+            js::Value const kept = (*input)->target_ranges;
+            std::optional<js::Value> const length = interp.get(kept, "length");
+            std::optional<double> const count = length ? interp.to_number(*length) : std::nullopt;
+            for (int i = 0; count && i < static_cast<int>(*count); ++i) {
+                std::optional<js::Value> const item = interp.get(kept, std::to_string(i));
+                if (dom::Range const* const range = item ? live_range_of(*item) : nullptr)
+                    array->push(js::Value::object(make_static_range(internals, *range->start_node, range->start_offset, *range->end_node, range->end_offset)));
+            }
+            return js::Value::object(array);
+        }
         if ((*input)->target_ranges.is_object() && (*input)->dispatching) {
             js::Value const kept = (*input)->target_ranges;
             std::optional<js::Value> const length = interp.get(kept, "length");

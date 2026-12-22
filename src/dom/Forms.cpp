@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <vector>
 
@@ -853,6 +854,85 @@ Validity validity_state(dom::Element const& element)
         v.value_missing = required && mutable_control && control_value(element).empty();
     }
     return v;
+}
+
+Stepped stepped_value(Element const& element, std::string_view value, double count)
+{
+    Stepped result;
+    if (!element.is_html("input"))
+        return result;
+    std::string const type = input_type(element);
+    // (A date or a time steps too; until their values are written back
+    // from a number here, they stay as they are.)
+    if (type == "date" || type == "month" || type == "week" || type == "time" || type == "datetime-local") {
+        result.outcome = attribute_lower(element, "step") == "any" ? Stepped::Outcome::NoStep : Stepped::Outcome::Unchanged;
+        return result;
+    }
+    if (type != "number" && type != "range")
+        return result;
+    std::string const step_text = attribute_lower(element, "step");
+    if (step_text == "any") {
+        result.outcome = Stepped::Outcome::NoStep;
+        return result;
+    }
+    result.outcome = Stepped::Outcome::Unchanged;
+    double step = 1;
+    if (double written = 0; !step_text.empty() && parse_number(step_text, written) && written > 0)
+        step = written;
+    auto const bound = [&](std::string_view name) -> std::optional<double> {
+        dom::Attr const* const attribute = element.find_attribute(name);
+        double parsed = 0;
+        return attribute && parse_number(attribute->value, parsed) ? std::optional<double>(parsed) : std::nullopt;
+    };
+    std::optional<double> min = bound("min");
+    std::optional<double> max = bound("max");
+    // A range has both ends whatever its attributes say (§4.10.5.1.13).
+    if (type == "range") {
+        if (!min)
+            min = 0;
+        if (!max)
+            max = std::max(100.0, *min);
+    }
+    double const base = min ? *min : bound("value").value_or(0);
+    if (min && max && *min > *max)
+        return result;
+    // The step-aligned value nearest a number from below, or from above.
+    auto const aligned_below = [&](double number) { return base + std::floor((number - base) / step + 1e-9) * step; };
+    auto const aligned_above = [&](double number) { return base + std::ceil((number - base) / step - 1e-9) * step; };
+    if (min && max && aligned_above(*min) > *max)
+        return result;
+    double number = 0;
+    if (!parse_number(value, number))
+        number = 0;
+    double const before = number;
+    double const steps_from_base = (number - base) / step;
+    if (std::fabs(steps_from_base - std::round(steps_from_base)) * step > std::fabs(step) * 1e-9 * std::max(1.0, std::fabs(steps_from_base)))
+        number = count < 0 ? aligned_below(number) : aligned_above(number);
+    else
+        number += count * step;
+    if (min && number < *min)
+        number = aligned_above(*min);
+    if (max && number > *max)
+        number = aligned_below(*max);
+    if ((count < 0 && number > before) || (count > 0 && number < before))
+        return result;
+    // Written as the shortest decimal that reads back as it, the sums' dust
+    // (0.1 three times) rounded away at the step's own precision.
+    double const rounded = std::round(number / step) * step;
+    if (std::fabs(rounded - number) <= std::fabs(step) * 1e-9)
+        number = rounded;
+    char text[64];
+    for (int digits = 1; digits <= 17; ++digits) {
+        std::snprintf(text, sizeof text, "%.*g", digits, number);
+        if (std::strtod(text, nullptr) == number)
+            break;
+    }
+    std::string written = text;
+    if (written == value)
+        return result;
+    result.outcome = Stepped::Outcome::Moved;
+    result.value = std::move(written);
+    return result;
 }
 
 std::string validation_message(dom::Element const& element)

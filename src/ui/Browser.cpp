@@ -15216,7 +15216,7 @@ struct Browser::Impl {
         bindings::Realm* const realm = tab.realm ? realm_for(tab, control) : nullptr;
         bindings::InputInit init;
         init.input_type = std::string(input_type);
-        if (input_type.starts_with("insert"))
+        if (input_type.starts_with("insert") && input_type != "insertLineBreak")
             init.data = utf8_of(with);
         dom::Element& target = const_cast<dom::Element&>(control);
         if (realm) {

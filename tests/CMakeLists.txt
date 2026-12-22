@@ -211,6 +211,8 @@ sashfold_test(test_auth_credmgmt)
 # Web Authentication's script interface on those keys (bindings/WebAuthn.cpp).
 sashfold_test(test_webauthn)
 sashfold_test(test_bindings)
+# A reader's keys on a page with no window (bindings/Driver.cpp).
+sashfold_test(test_input_driver)
 sashfold_test(test_realm_lazy)
 sashfold_test(test_canvas)
 sashfold_test(test_workers)

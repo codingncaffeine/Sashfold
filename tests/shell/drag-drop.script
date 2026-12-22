@@ -45,13 +45,15 @@ assert-cursor move
 # Where the drop would go: a caret in B after "end".
 assert-pixel 43 139 #000000
 release
-assert-title one three | endtwo / a:deleteByDrag,b:insertFromDrop:two
+# (The two spaces the word leaves in A both stay seen: the first becomes a
+# no-break space, as a deleted word's do in Chrome and Firefox.)
+assert-title one&nbsp; three | endtwo / a:deleteByDrag,b:insertFromDrop:two
 press 40 180
 move 45 175
 move 200 139
 assert-cursor copy
 release
-assert-title one three | endtwo<a href="https://example.com/x">a link</a> / a:deleteByDrag,b:insertFromDrop:two,b:insertFromDrop:https://example.com/x
+assert-title one&nbsp; three | endtwo<a href="https://example.com/x">a link</a> / a:deleteByDrag,b:insertFromDrop:two,b:insertFromDrop:https://example.com/x
 key ctrl+z
 assert-text endtwo
 assert-no-text endtwoa link

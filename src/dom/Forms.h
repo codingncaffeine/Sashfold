@@ -144,6 +144,17 @@ std::string sanitize_value(std::string const& type, std::string value);
 // valueAsNumber of an input's value: a number, range, date, month, week,
 // time or datetime-local as the number it means, else NaN.
 double value_as_number(std::string const& type, std::string_view value);
+// stepUp(n) and stepDown(n) of a number or range input (§4.10.5.4), `steps`
+// negative for down: the value it has after, as the type writes a number.
+// NotApplicable for another type, NoStep for step="any" (both are the
+// method's InvalidStateError); Unchanged when the algorithm ends without a
+// new value. `value` is the control's value now.
+struct Stepped {
+    enum class Outcome { NotApplicable, NoStep, Unchanged, Moved };
+    Outcome outcome = Outcome::NotApplicable;
+    std::string value;
+};
+Stepped stepped_value(Element const& element, std::string_view value, double steps);
 // A textarea's API value from its raw value: CR LF and CR become LF.
 std::string normalize_newlines(std::string value);
 

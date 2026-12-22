@@ -9,6 +9,7 @@
 // controls read their live value through the host.
 
 #include "html/Serializer.h"
+#include "ui/FieldEdit.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -251,7 +252,26 @@ void record_focus(Realm::Internals& in, dom::Element const* element)
     each_realm_in_tree(top_internals(in), [](Realm::Internals& realm) { realm.fallback_focus = nullptr; });
     if (element) {
         Realm::Internals* const owner = realm_of_document(in, element->document());
-        (owner ? *owner : in).fallback_focus = element;
+        Realm::Internals& realm = owner ? *owner : in;
+        realm.fallback_focus = element;
+        // An editing host that takes the focus has the caret: at the start
+        // of its text when the selection is not in it already (what the
+        // window does for its own, HTML §6.6.3's focusing steps).
+        auto& host = const_cast<dom::Element&>(*element);
+        if (realm.realm.editing_host(host) == &host && !realm.design_mode) {
+            std::optional<Realm::SelectionPoints> const points = realm.realm.selection();
+            bool inside = false;
+            for (dom::Node const* at = points ? points->focus : nullptr; at; at = at->parent())
+                inside = inside || at == &host;
+            if (!inside) {
+                dom::Node* first = &host;
+                while (!first->children().empty() && !first->is_text())
+                    first = first->children().front();
+                if (!first->is_text())
+                    first = &host;
+                realm.realm.set_selection(*first, 0, *first, 0);
+            }
+        }
     }
 }
 
@@ -454,6 +474,13 @@ void move_focus(Realm::Internals& in, dom::Element const* element, FocusOptions 
     // that moves the focus in between has the last word.
     top_internals(in).focus_start = nullptr;
     if (previous) {
+        // A field the reader typed into is committed as it loses the focus:
+        // its change comes before its blur (HTML §6.6.4 "unfocusing steps").
+        if (Realm::Internals* const typed = realm_of_document(in, previous->document()); (typed ? typed : &in)->typed_control == previous) {
+            (typed ? typed : &in)->realm.commit_text_control();
+            if (focused_element(in) != previous)
+                return;
+        }
         record_focus(in, nullptr);
         set_focus_chain(in, previous, nullptr, false);
         if (in.document)
@@ -1034,6 +1061,164 @@ void Realm::text_control_selection_changed(dom::Element& control, bool selected)
         event->is_trusted = true;
         in.dispatch(*event, held->value().as_object());
     });
+}
+
+// --- A reader's edits of a text control, for a host with no control state ----------
+
+namespace {
+
+// The inputs a reader types into: the text kinds, and a number.
+bool typed_into(dom::Element const& element)
+{
+    if (element.is_html("textarea"))
+        return true;
+    if (!element.is_html("input"))
+        return false;
+    std::string const type = dom::forms::input_type(element);
+    return type == "text" || type == "search" || type == "tel" || type == "url" || type == "email" || type == "password" || type == "number";
+}
+
+// The maxlength a reader's typing stops at, in UTF-16 code units.
+std::optional<std::size_t> typing_limit(dom::Element const& control)
+{
+    dom::Attr const* const limit = control.find_attribute("maxlength");
+    if (!limit)
+        return std::nullopt;
+    char* end = nullptr;
+    long const value = std::strtol(limit->value.c_str(), &end, 10);
+    if (end == limit->value.c_str() || value < 0)
+        return std::nullopt;
+    return static_cast<std::size_t>(value);
+}
+
+// The first edit since the value was committed: what it was is kept, for
+// the change owed when the reader is done.
+void note_typed(Realm::Internals& in, dom::Element const& control)
+{
+    if (in.typed_control == &control)
+        return;
+    in.realm.commit_text_control();
+    in.typed_control = &control;
+    in.typed_value_before = control_value_of(in, control);
+}
+
+}
+
+std::optional<Realm::TextControl> Realm::text_control(dom::Element const& control)
+{
+    Internals& in = *m_internals;
+    if (!typed_into(control))
+        return std::nullopt;
+    TextControl state;
+    state.text = decode_utf8(control_value_of(in, control), true);
+    state.selection = text_selection_of(in, control, state.text);
+    return state;
+}
+
+bool Realm::edit_text_control(dom::Element& control, std::string_view input_type, std::size_t start, std::size_t end, std::u32string with)
+{
+    Internals& in = *m_internals;
+    if (!typed_into(control) || dom::forms::actually_disabled(control) || control.has_attribute("readonly"))
+        return false;
+    std::u32string text = decode_utf8(control_value_of(in, control), true);
+    start = std::min(start, text.size());
+    end = std::clamp(end, start, text.size());
+    if (!with.empty())
+        with = std::u32string(ui::field_edit::within_max_length(text, start, end, with, typing_limit(control)));
+    InputInit init;
+    init.input_type = std::string(input_type);
+    if (input_type.starts_with("insert") && input_type != "insertLineBreak" && input_type != "insertParagraph") {
+        std::string data;
+        for (char32_t const c : with)
+            append_utf8(data, c);
+        init.data = std::move(data);
+    }
+    // (The entry: a listener that takes this document's frame away ends the
+    // realm only once the edit has returned.)
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::Roots const roots(in.interpreter);
+    in.interpreter.root(js::Value::object(in.wrap(control)));
+    // beforeinput is told whether or not there is something to change, as
+    // Chrome tells it; a page that cancels it has the edit as its own.
+    if (!dispatch_input_event(control, "beforeinput", init) || in.ended || !control.is_connected()
+        || (in.frame_element && !in.frame_element->is_connected()))
+        return false;
+    // The page may have moved the value under the edit: it is made to the
+    // value as it stands, held within it.
+    text = decode_utf8(control_value_of(in, control), true);
+    start = std::min(start, text.size());
+    end = std::clamp(end, start, text.size());
+    if (start == end && with.empty())
+        return false;
+    note_typed(in, control);
+    ui::field_edit::Edit const edit = ui::field_edit::replace(text, start, end, with);
+    std::string value;
+    for (char32_t const c : edit.text)
+        append_utf8(value, c);
+    set_control_value_of(in, control, std::move(value));
+    dom::forms::TextSelection caret;
+    caret.start = caret.end = edit.caret;
+    record_selection(in, control, caret);
+    control.mark_style_self();
+    note_mutation();
+    dispatch_input_event(control, "input", init);
+    if (!in.ended)
+        text_control_selection_changed(control, false);
+    return true;
+}
+
+void Realm::select_in_text_control(dom::Element& control, dom::forms::TextSelection const& selection)
+{
+    Internals& in = *m_internals;
+    if (!typed_into(control))
+        return;
+    std::u32string const text = decode_utf8(control_value_of(in, control), true);
+    dom::forms::TextSelection const before = text_selection_of(in, control, text);
+    dom::forms::TextSelection const next = selection.clamped(text.size());
+    record_selection(in, control, next);
+    if (before.same_range(next))
+        return;
+    control.mark_style_self();
+    note_mutation();
+    text_control_selection_changed(control, !next.collapsed() && !before.same_range(next));
+}
+
+void Realm::commit_text_control()
+{
+    Internals& in = *m_internals;
+    dom::Element const* const control = std::exchange(in.typed_control, nullptr);
+    std::string const before = std::move(in.typed_value_before);
+    in.typed_value_before.clear();
+    if (!control || !control->is_connected() || control_value_of(in, *control) == before)
+        return;
+    Internals* const owner = in.realm_of(control->document());
+    (owner ? owner->realm : *this).dispatch_event(const_cast<dom::Element*>(control), "change", EventInit { true, false, false });
+}
+
+bool Realm::step_number_control(dom::Element& control, int steps)
+{
+    Internals& in = *m_internals;
+    if (dom::forms::actually_disabled(control) || control.has_attribute("readonly"))
+        return false;
+    dom::forms::Stepped const stepped = dom::forms::stepped_value(control, control_value_of(in, control), steps);
+    if (stepped.outcome != dom::forms::Stepped::Outcome::Moved)
+        return false;
+    InputInit init;
+    init.input_type = "insertReplacementText";
+    init.data = stepped.value;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::Roots const roots(in.interpreter);
+    in.interpreter.root(js::Value::object(in.wrap(control)));
+    if (!dispatch_input_event(control, "beforeinput", init) || in.ended || !control.is_connected()
+        || (in.frame_element && !in.frame_element->is_connected()))
+        return false;
+    set_control_value_of(in, control, stepped.value);
+    control.mark_style_self();
+    note_mutation();
+    dispatch_input_event(control, "input", init);
+    if (!in.ended && control.is_connected())
+        dispatch_event(&control, "change", EventInit { true, false, false });
+    return true;
 }
 
 namespace {
@@ -2076,6 +2261,46 @@ bool Realm::submit_requested(dom::Element& form, dom::Element* submitter)
     return request_submission(in, form, submitter);
 }
 
+bool Realm::implicit_submission(dom::Element& field)
+{
+    Internals& in = *m_internals;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    dom::Element* const form = form_owner_of(in, field);
+    if (!form)
+        return false;
+    js::Interpreter::Roots const roots(in.interpreter);
+    in.interpreter.root(js::Value::object(in.wrap(*form)));
+    // The default button: the form's first submit button in tree order.
+    int blocking = 0;
+    for (dom::Node* const node : form_controls(in, *form)) {
+        if (!node->is_element())
+            continue;
+        auto& control = static_cast<dom::Element&>(*node);
+        std::string const type = dom::forms::attribute_lower(control, "type");
+        bool const submit_button = (control.is_html("button") && (type.empty() || type == "submit" || (type != "reset" && type != "button")))
+            || (control.is_html("input") && (type == "submit" || type == "image"));
+        if (submit_button) {
+            if (!dom::forms::actually_disabled(control))
+                keyboard_click(control, KeyInit {});
+            return true;
+        }
+        // The fields that block implicit submission: the inputs a reader
+        // types a value into.
+        if (control.is_html("input")) {
+            std::string const kind = dom::forms::input_type(control);
+            if (kind == "text" || kind == "search" || kind == "tel" || kind == "url" || kind == "email" || kind == "password"
+                || kind == "date" || kind == "month" || kind == "week" || kind == "time" || kind == "datetime-local" || kind == "number")
+                ++blocking;
+        }
+    }
+    if (blocking > 1)
+        return true;
+    if (request_submission(in, *form, nullptr) && in.hooks.submit_form)
+        in.hooks.submit_form(*form, nullptr);
+    return true;
+}
+
 // --- HTMLOrSVGElement -------------------------------------------------------------------
 
 // The mixin HTMLElement, SVGElement and MathMLElement include (HTML §3.2.7):
@@ -2602,8 +2827,25 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                 internals.hooks.choose_files(e);
             return js::Value::undefined();
         });
-        for (auto const& [name, length] : { std::pair { "stepUp", 0 }, std::pair { "stepDown", 0 } })
-            element_method(in, proto, name, length, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::undefined(); });
+        // stepUp(n) and stepDown(n) (§4.10.5.4): the value moved by n of the
+        // control's steps, with no event (a script's change).
+        for (bool const up : { true, false }) {
+            element_method(in, proto, up ? "stepUp" : "stepDown", 0, [up](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+                double count = 1;
+                if (!js::argument(args, 0).is_undefined()) {
+                    std::optional<double> const given = internals.interpreter.to_number(js::argument(args, 0));
+                    if (!given)
+                        return std::nullopt;
+                    count = std::isfinite(*given) ? std::trunc(*given) : 0;
+                }
+                dom::forms::Stepped const stepped = dom::forms::stepped_value(e, control_value_of(internals, e), up ? count : -count);
+                if (stepped.outcome == dom::forms::Stepped::Outcome::NotApplicable || stepped.outcome == dom::forms::Stepped::Outcome::NoStep)
+                    return internals.throw_dom_exception("InvalidStateError", "The control has no step to move by.");
+                if (stepped.outcome == dom::forms::Stepped::Outcome::Moved)
+                    set_control_value_of(internals, e, stepped.value);
+                return js::Value::undefined();
+            });
+        }
     }
 
     // Text areas.

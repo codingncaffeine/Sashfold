@@ -27,7 +27,8 @@ move 74 99
 move 74 -40
 assert-drag-out text/plain+text/html copy+move
 drag-out-end move
-assert-title deleteByDrag:one three
+# (A no-break space, then a space: the two the word left behind.)
+assert-title deleteByDrag:one  three
 release
 # Refused everywhere: nothing done, nothing taken out.
 open data:text/html,<title>Ed</title><style>body{margin:8px;font-family:"Sashfold Mono";font-size:16px;line-height:20px}[contenteditable]{border:1px solid;padding:4px;height:20px;outline:none}</style><div id=a contenteditable>one two three</div><script>var ends=[];a.addEventListener('dragend',function(e){ends.push('end:'+e.dataTransfer.dropEffect+':'+a.textContent);document.title=ends.join(',')})</script>

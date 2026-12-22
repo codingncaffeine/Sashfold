@@ -1042,6 +1042,102 @@ void LayoutOracle::scroll_element(dom::Element const& element, float x, float y)
         m_realm->scrolled(&element);
 }
 
+namespace {
+
+void gather_runs(layout::Fragment const& fragment, std::vector<layout::TextRun const*>& out)
+{
+    for (layout::TextRun const& run : fragment.runs)
+        out.push_back(&run);
+    for (layout::Fragment const& child : fragment.children)
+        gather_runs(child, out);
+}
+
+}
+
+std::optional<std::pair<dom::Node*, std::uint32_t>> LayoutOracle::caret_at(float x, float y, dom::Node const* within)
+{
+    ensure();
+    std::vector<layout::TextRun const*> all;
+    gather_runs(m_layout.root, all);
+    layout::TextRun const* hit = nullptr;
+    std::size_t hit_offset = 0;
+    layout::TextRun const* same_line = nullptr;
+    float same_line_distance = 0;
+    layout::TextRun const* above = nullptr;
+    float above_bottom = 0;
+    layout::TextRun const* first = nullptr;
+    for (layout::TextRun const* candidate : all) {
+        layout::TextRun const& run = *candidate;
+        if (run.text.empty() || !run.source || !run.source->is_text() || !run.style || run.style->inert)
+            continue;
+        if (within) {
+            bool inside = false;
+            for (dom::Node const* at = run.source; at && !inside; at = at->parent())
+                inside = at == within;
+            if (!inside)
+                continue;
+        }
+        if (!first)
+            first = &run;
+        float const size = run.style->font_size;
+        text::FaceMetrics const metrics = run.fonts ? run.fonts->primary().metrics(size) : text::FaceMetrics { size * 0.8f, size * 0.2f, 0 };
+        float const top = run.baseline_y - metrics.ascent;
+        float const bottom = run.baseline_y + metrics.descent;
+        if (y >= top && y < bottom) {
+            if (x >= run.x && x < run.x + run.width) {
+                hit = &run;
+                float best = std::fabs(run.x - x);
+                for (std::size_t i = 1; i <= run.text.size(); ++i) {
+                    float const distance = std::fabs(run.x + run_prefix(run, i) - x);
+                    if (distance < best) {
+                        best = distance;
+                        hit_offset = i;
+                    }
+                }
+                break;
+            }
+            float const distance = x < run.x ? run.x - x : x - (run.x + run.width);
+            if (!same_line || distance < same_line_distance) {
+                same_line = &run;
+                same_line_distance = distance;
+            }
+        } else if (bottom <= y && (!above || bottom >= above_bottom)) {
+            above = &run;
+            above_bottom = bottom;
+        }
+    }
+    if (!hit && same_line) {
+        hit = same_line;
+        hit_offset = x < same_line->x ? 0 : same_line->text.size();
+    }
+    if (!hit && above) {
+        hit = above;
+        hit_offset = above->text.size();
+    }
+    if (!hit && first) {
+        hit = first;
+        hit_offset = 0;
+    }
+    if (!hit)
+        return std::nullopt;
+    // The run's character as a place in its node: code points to the
+    // node's UTF-16 code units.
+    std::uint32_t const length = static_cast<std::uint32_t>(hit->text.size());
+    std::uint32_t const within_run = std::min<std::uint32_t>(static_cast<std::uint32_t>(hit_offset), length);
+    std::uint32_t const point = hit->source_reversed ? hit->source_from + (length - within_run) : hit->source_from + within_run;
+    std::string const& data = static_cast<dom::Text const&>(*hit->source).data;
+    std::uint32_t seen = 0;
+    std::uint32_t units = 0;
+    for (std::size_t i = 0; i < data.size() && seen < point; ++i) {
+        auto const byte = static_cast<unsigned char>(data[i]);
+        if ((byte & 0xC0) == 0x80)
+            continue;
+        units += byte >= 0xF0 ? 2 : 1;
+        ++seen;
+    }
+    return std::pair<dom::Node*, std::uint32_t> { const_cast<dom::Node*>(hit->source), units };
+}
+
 dom::Element const* LayoutOracle::element_at(float x, float y)
 {
     ensure();

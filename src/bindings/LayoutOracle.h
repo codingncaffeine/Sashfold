@@ -86,6 +86,12 @@ public:
     std::optional<LayoutBox> pseudo_box(dom::Element const& element, std::string_view pseudo);
     // The element uppermost at a page point (elementFromPoint).
     dom::Element const* element_at(float x, float y);
+    // The place in the document's text nearest a point of the viewport, as
+    // a press there puts the caret: in the run under it, else at the near
+    // end of the nearest run on its line, else at the end of the last line
+    // above. `within`: only the text inside that element counts. Nothing
+    // when no text is laid out there.
+    std::optional<std::pair<dom::Node*, std::uint32_t>> caret_at(float x, float y, dom::Node const* within = nullptr);
     // A box that scrolls, as a script moves it: the offsets are kept here,
     // held within the box's reach as laid out now.
     std::optional<ElementScroll> element_scroll(dom::Element const& element);

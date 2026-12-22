@@ -237,6 +237,7 @@ public:
     std::string key;
     std::string code;
     int key_code = 0;
+    int key_location = 0;
     bool repeat = false;
     // InputEvent: data is null for an edit with none (a deletion, a new
     // paragraph); getTargetRanges() hands out copies of target_ranges, an
@@ -246,6 +247,7 @@ public:
     bool data_null = false;
     bool is_composing = false; // InputEvent, KeyboardEvent: inside an input method's composition
     js::Value target_ranges;
+    bool target_ranges_given = false; // a script's own, from the constructor: live ranges, never cleared
     // WheelEvent.
     double delta_x = 0;
     double delta_y = 0;
@@ -1655,6 +1657,12 @@ struct Realm::Internals {
     // the attribute as the specification keeps it.
     std::unordered_map<dom::Element const*, std::string> fallback_values;
     std::unordered_map<dom::Element const*, dom::forms::TextSelection> fallback_selections;
+    // A text control the reader has edited since its value was last
+    // committed (Realm::edit_text_control), and the value it had before the
+    // first of those edits: whether a change event is owed when it loses
+    // the focus or Enter is pressed in it.
+    dom::Element const* typed_control = nullptr;
+    std::string typed_value_before;
     std::unordered_map<dom::Element const*, std::pair<std::vector<dom::forms::ChosenFile>, std::uint64_t>> fallback_files;
     // Which version of a file input's files its kept FileList holds.
     std::unordered_map<dom::Element const*, std::uint64_t> files_list_version;

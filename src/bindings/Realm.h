@@ -594,6 +594,7 @@ struct KeyInit {
     std::string key; // "a", "Enter", "ArrowLeft"
     std::string code; // "KeyA", "Enter", "ArrowLeft"
     int key_code = 0;
+    int location = 0; // KeyboardEvent's DOM_KEY_LOCATION_*: 1 left, 2 right, 3 the numeric pad
     bool ctrl = false;
     bool shift = false;
     bool alt = false;
@@ -812,6 +813,11 @@ public:
     // novalidate, then a SubmitEvent the page may cancel. False when the
     // host must not submit (HTML §4.10.21.3).
     bool submit_requested(dom::Element& form, dom::Element* submitter);
+    // Enter in a field of a form (HTML §4.10.21.2 "implicit submission"):
+    // the form's default button clicked, or, with none, the form submitted
+    // when at most one of its fields blocks that. False when the field has
+    // no form.
+    bool implicit_submission(dom::Element& field);
     bool dispatch_mouse_event(dom::Node& target, std::string_view type, MouseInit const&);
     // The reader's wheel over an element (UI Events §5.4): a trusted wheel
     // event, its deltas in px (deltaMode 0), bubbling and cancelable. False
@@ -843,7 +849,10 @@ public:
     // click at the nearest common ancestor of the pressed and the released
     // element — auxclick for a button other than the first; dblclick after
     // a second click within half a second and a few pixels.
-    PointerRelease pointer_released(dom::Element* target, MouseInit const&);
+    // `activate`: the click's activation behavior runs here too, as a
+    // script's click() has it — for a host with no window to act on the
+    // click itself (the test runners).
+    PointerRelease pointer_released(dom::Element* target, MouseInit const&, bool activate = false);
     bool dispatch_key_event(dom::Node* target, std::string_view type, KeyInit const&);
     bool dispatch_input_event(dom::Node& target, std::string_view type, InputInit const& init = {});
     // The reader changed a text control's selection (the window's caret
@@ -851,6 +860,30 @@ public:
     // select when text is selected now (HTML §4.10.18.6, "when the user
     // changes the element's selection").
     void text_control_selection_changed(dom::Element& control, bool selected);
+    // A reader's edits of a text control where the host keeps no control
+    // state of its own (the test runners; the window has its fields'): a
+    // text, search, tel, url, email, password or number input, or a textarea.
+    // text_control() is its value and selection in code points, nothing for
+    // another element. edit_text_control() is one edit (Input Events §4):
+    // beforeinput at the control, which the page may cancel; [start, end) of
+    // the value replaced by `with`, an insertion cut to the maxlength, the
+    // caret after it; then input. False when the value did not change.
+    // select_in_text_control() moves its caret or selection as a key or a
+    // drag does. commit_text_control() fires the change owed since the
+    // reader's first edit (HTML §4.10.5.5): at Enter, and when the control
+    // loses the focus, which the realm does itself.
+    struct TextControl {
+        std::u32string text;
+        dom::forms::TextSelection selection;
+    };
+    std::optional<TextControl> text_control(dom::Element const& control);
+    bool edit_text_control(dom::Element& control, std::string_view input_type, std::size_t start, std::size_t end, std::u32string with);
+    void select_in_text_control(dom::Element& control, dom::forms::TextSelection const& selection);
+    void commit_text_control();
+    // The reader stepped a number input (an arrow key, its spin button):
+    // beforeinput, the value moved by `steps` of its step as stepUp() moves
+    // it, input and change. False when nothing moved.
+    bool step_number_control(dom::Element& control, int steps);
     // The document's selection (Selection.cpp): its anchor and focus, none
     // when it has no range; set by the window between two points (each in
     // this document, an offset past a node's length clamped); taken away.
@@ -864,6 +897,10 @@ public:
     std::optional<SelectionPoints> selection() const;
     void set_selection(dom::Node& anchor, std::uint32_t anchor_offset, dom::Node& focus, std::uint32_t focus_offset);
     void clear_selection();
+    // The caret moved by a character or a word as an arrow key moves it
+    // (Shift: the selection's focus alone), not past `within` when given —
+    // the editing host. False when there was nowhere to go.
+    bool move_selection(bool extend, bool forward, bool word, dom::Node const* within = nullptr);
     std::uint64_t selection_version() const;
     // A reader's edit of rich text (Editing.cpp), named by its inputType
     // ("insertText", "deleteContentBackward", "insertParagraph", ...):
@@ -887,6 +924,8 @@ public:
     // The document's selection as markup for the clipboard's text/html
     // (empty when nothing is selected).
     std::string selection_markup();
+    // The same as text: what the selection's range holds.
+    std::string selection_text();
     // A paste into the editing host the selection is in: the markup when
     // there is some and the host takes it, else the text, as
     // insertFromPaste with the data on beforeinput's dataTransfer.

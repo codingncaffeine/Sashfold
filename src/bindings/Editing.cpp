@@ -22,6 +22,8 @@
 #include "html/Serializer.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <functional>
 #include <optional>
 #include <chrono>
 #include <string>
@@ -88,6 +90,19 @@ bool is_atomic(dom::Node const& node)
 bool is_br(dom::Node const& node)
 {
     return node.is_element() && static_cast<dom::Element const&>(node).is_html("br");
+}
+
+bool is_list(dom::Node const& node)
+{
+    return node.is_element() && (static_cast<dom::Element const&>(node).is_html("ul") || static_cast<dom::Element const&>(node).is_html("ol"));
+}
+
+bool is_list_item(dom::Node const& node)
+{
+    if (!node.is_element())
+        return false;
+    auto const& element = static_cast<dom::Element const&>(node);
+    return element.is_html("li") || element.is_html("dt") || element.is_html("dd");
 }
 
 // Whether a node may be changed by an edit: in designMode every node of
@@ -196,6 +211,11 @@ void keep_line(Realm::Internals& in, dom::Element& block)
     collect_leaves(block, leaves, block);
     if (!leaves.empty())
         return;
+    // A block that holds blocks has their lines, and none of its own.
+    for (dom::Node* child : block.children()) {
+        if (is_block(*child))
+            return;
+    }
     pre_insert(in, block, *make_element(in, "br"), nullptr);
 }
 
@@ -260,97 +280,112 @@ bool collapsed(dom::Range const& range)
     return range.start_node == range.end_node && range.start_offset == range.end_offset;
 }
 
-// Two blocks made one: what follows `second` is moved to the end of
-// `first`, which loses a <br> it ended with, and `second` is gone, with any
-// ancestor it leaves empty inside the host. The caret goes to the join.
-Point join_blocks(Realm::Internals& in, dom::Element& first, dom::Element& second, dom::Element& host)
+// The child of `ancestor` that holds `node` (the node itself when it is one).
+dom::Node* child_holding(dom::Node& ancestor, dom::Node& node)
 {
-    // A <br> keeping an empty block's line, or ending one, is not wanted
-    // once more follows.
-    std::vector<dom::Node*> first_leaves;
-    collect_leaves(first, first_leaves, first);
-    if (!first_leaves.empty() && is_br(*first_leaves.back()))
-        remove_node(in, *first_leaves.back());
+    dom::Node* at = &node;
+    while (at->parent() && at->parent() != &ancestor)
+        at = at->parent();
+    return at;
+}
+
+// Takes a block out when nothing is left in it, and the blocks around it
+// that it leaves empty, below `stop`.
+void remove_emptied(Realm::Internals& in, dom::Node& block, dom::Node const& stop, dom::Element const& keep)
+{
+    dom::Node* gone = &block;
+    while (gone->parent() && gone->parent() != &stop && gone->parent()->children().size() == 1 && !is_inclusive_ancestor(*gone->parent(), keep))
+        gone = gone->parent();
+    if (gone->parent() && gone != &stop && !is_inclusive_ancestor(*gone, keep))
+        remove_node(in, *gone);
+}
+
+// Two lines made one, where a delete ran from a block into another: what
+// the second line holds comes to the end of the first. Two blocks apart
+// become one — all that `second` holds moves to the end of `first`, and
+// `second` is gone with any ancestor it leaves empty inside the host. A
+// block inside the one its line follows gives up its first line alone, and
+// stays when more is left in it; a line that follows a block it is not in
+// moves into that block.
+Point join_blocks(Realm::Internals& in, dom::Element& first, dom::Element& second, dom::Element& host,
+    std::function<void(Point const&, bool)> const& unseen_spaces = {})
+{
+    // A <br> that only kept the second block's line is not wanted.
     std::vector<dom::Node*> second_leaves;
     collect_leaves(second, second_leaves, second);
     if (second_leaves.size() == 1 && is_br(*second_leaves.front()))
         remove_node(in, *second_leaves.front());
     Point join { &first, static_cast<std::uint32_t>(first.children().size()) };
-    if (is_inclusive_ancestor(first, second)) {
-        // A block inside the run of text it follows (`text<div>more</div>`
-        // in the host): its children take its place.
-        join = { second.parent(), second.index() };
-        std::vector<dom::Node*> const children = second.children();
-        for (dom::Node* child : children)
-            pre_insert(in, *second.parent(), *child, &second);
-    } else if (is_inclusive_ancestor(second, first)) {
-        // The other way round (`<div>text</div>more`): what follows is moved in.
-        dom::Node* after = next_sibling_of(first);
-        while (after && !is_block(*after)) {
-            dom::Node* const next = next_sibling_of(*after);
-            pre_insert(in, first, *after, nullptr);
-            after = next;
+    // One line's nodes, from a node on: up to a line break, which goes, or
+    // a block.
+    auto const move_line = [&](dom::Node* from, dom::Node& into, dom::Node* before) {
+        while (from && !is_block(*from)) {
+            dom::Node* const next = next_sibling_of(*from);
+            if (is_br(*from)) {
+                remove_node(in, *from);
+                break;
+            }
+            pre_insert(in, into, *from, before);
+            from = next;
         }
+    };
+    if (is_inclusive_ancestor(first, second)) {
+        // A block inside the run of text it follows (`text<div>more</div>`):
+        // its first line comes out, before what holds it.
+        dom::Node* const holder = child_holding(first, second);
+        join = { &first, holder->index() };
+        // A block of one line goes altogether, and what follows it comes
+        // onto the line: the spaces its edges hid are not to show there.
+        bool one_line = true;
+        for (dom::Node* child : second.children()) {
+            if (is_block(*child) || (is_br(*child) && next_sibling_of(*child)))
+                one_line = false;
+        }
+        if (one_line && unseen_spaces) {
+            unseen_spaces(Point { &second, static_cast<std::uint32_t>(second.children().size()) }, false);
+            unseen_spaces(Point { holder->parent(), holder->index() + 1 }, true);
+        }
+        move_line(second.children().empty() ? nullptr : second.children().front(), first, holder);
+        bool empty = true;
+        for (dom::Node* child : second.children()) {
+            if (!(child->is_text() && character_data(*child).empty()))
+                empty = false;
+        }
+        if (empty)
+            remove_emptied(in, second, first, first);
+        return join;
+    }
+    if (is_inclusive_ancestor(second, first)) {
+        // The other way round (`<div>text</div>more`): the line that follows
+        // is moved in.
+        move_line(next_sibling_of(*child_holding(second, first)), first, nullptr);
         keep_line(in, first);
         return join;
-    } else {
-        std::vector<dom::Node*> const children = second.children();
-        for (dom::Node* child : children)
-            pre_insert(in, first, *child, nullptr);
     }
-    dom::Node* gone = &second;
-    while (gone->parent() && gone->parent() != &host && gone->parent()->children().size() == 1 && !is_inclusive_ancestor(*gone->parent(), first))
-        gone = gone->parent();
-    if (gone->parent() && gone != &host && !is_inclusive_ancestor(*gone, first))
-        remove_node(in, *gone);
-    keep_line(in, first);
-    return join;
-}
-
-// The block before or after one, in the host: the block holding the leaf
-// next to its edge.
-dom::Element* neighbor_block(dom::Element& block, dom::Element& host, bool before)
-{
-    std::vector<dom::Node*> all;
-    collect_descendants(host, all);
-    std::uint32_t const length = boundary_length(block);
-    dom::Node* found = nullptr;
-    for (dom::Node* node : all) {
-        if (is_inclusive_ancestor(block, *node))
-            continue;
-        bool const leaf = (node->is_text() && !character_data(*node).empty()) || is_atomic(*node) || (is_block(*node) && node->children().empty());
-        if (!leaf)
-            continue;
-        if (before) {
-            if (compare_points(*node, 0, block, 0) < 0)
-                found = node;
-        } else if (compare_points(*node, 0, block, length) > 0) {
-            found = node;
-            break;
+    // A list item of several lines gives its first line, and stays an item
+    // with the rest.
+    if (is_list_item(second)) {
+        dom::Node* broken = nullptr;
+        for (dom::Node* child : second.children()) {
+            if (is_br(*child) && next_sibling_of(*child)) {
+                broken = child;
+                break;
+            }
+            if (is_block(*child))
+                break;
+        }
+        if (broken) {
+            move_line(second.children().front(), first, nullptr);
+            keep_line(in, first);
+            return join;
         }
     }
-    if (!found)
-        return nullptr;
-    return block_of(*found, host);
-}
-
-// Deletes what the range holds, and joins the blocks it ran across: the
-// caret is where it began.
-Point delete_range(Realm::Internals& in, dom::Range& range, dom::Element& host)
-{
-    dom::Element* const start_block = block_of(*range.start_node, host);
-    dom::Element* const end_block = block_of(*range.end_node, host);
-    delete_range_contents(in, range);
-    Point caret { range.start_node, range.start_offset };
-    if (start_block != end_block && end_block->parent() && is_inclusive_ancestor(host, *end_block)) {
-        caret = join_blocks(in, *start_block, *end_block, host);
-        // The join point moved with the start: the range's start is kept
-        // live through the moves.
-        caret = { range.start_node, range.start_offset };
-    }
-    if (dom::Element* const block = block_of(*caret.node, host); block->parent() || block == &host)
-        keep_line(in, *block);
-    return caret;
+    std::vector<dom::Node*> const children = second.children();
+    for (dom::Node* child : children)
+        pre_insert(in, first, *child, nullptr);
+    remove_emptied(in, second, host, first);
+    keep_line(in, first);
+    return join;
 }
 
 // --- Typing ---------------------------------------------------------------------
@@ -482,101 +517,938 @@ bool is_word_unit(char16_t unit)
         || unit == u'\'' || (unit >= 0x00C0 && unit != 0x00D7 && unit != 0x00F7 && !(unit >= 0x2000 && unit <= 0x206F) && unit != 0x3000);
 }
 
-// Deletes a character or a word before (or after) a collapsed point in its
-// block; at the block's edge the block is joined with the one before (or
-// after) it. Returns where the caret goes.
-Point delete_from(Realm::Internals& in, Point at, dom::Element& host, bool forward, bool word)
+// --- What a delete takes --------------------------------------------------------
+
+// The range a Backspace or a Delete with nothing selected takes away, found
+// before anything changes so that beforeinput can name it (Input Events
+// §4.1 getTargetRanges): a character, a picture or a line break next to the
+// caret, or the edge between two blocks, which joins them. What is not
+// seen between the caret and the thing deleted is part of the range — the
+// spaces a line's edge collapses away, the <br> that only keeps a block's
+// last line — so that none of it shows up once its line is gone.
+
+// How a text's white space is laid out (css-text-3 §4.1).
+enum class Spaces { Collapse, KeepNewlines, Keep };
+
+Spaces spaces_of(Realm::Internals& in, dom::Node const& text)
 {
-    dom::Element* const block = block_of(*at.node, host);
-    std::vector<dom::Node*> leaves;
-    collect_leaves(*block, leaves, *block);
-    // The leaf next to the point, in the direction deleted.
-    dom::Node* leaf = nullptr;
-    std::uint32_t leaf_offset = 0; // inside a Text leaf: where the point is
-    if (forward) {
-        for (dom::Node* candidate : leaves) {
-            if (candidate->is_text()) {
-                std::uint32_t const length = units_length(*candidate);
-                if (compare_points(*candidate, length, *at.node, at.offset) <= 0)
-                    continue;
-                leaf = candidate;
-                leaf_offset = candidate == at.node ? at.offset : 0;
-                if (leaf_offset == length) {
-                    leaf = nullptr;
-                    continue;
-                }
-                break;
+    dom::Element const* const element = parent_element_of(text);
+    if (!element)
+        return Spaces::Collapse;
+    if (in.hooks.computed_style) {
+        if (css::ComputedStyle const* const style = in.hooks.computed_style(*element)) {
+            switch (style->white_space) {
+            case css::WhiteSpace::Normal:
+            case css::WhiteSpace::NoWrap: return Spaces::Collapse;
+            case css::WhiteSpace::PreLine: return Spaces::KeepNewlines;
+            default: return Spaces::Keep;
             }
-            if (compare_points(*candidate->parent(), candidate->index() + 1, *at.node, at.offset) <= 0)
-                continue;
-            leaf = candidate;
-            break;
-        }
-    } else {
-        for (auto it = leaves.rbegin(); it != leaves.rend(); ++it) {
-            dom::Node* const candidate = *it;
-            if (candidate->is_text()) {
-                if (compare_points(*candidate, 0, *at.node, at.offset) >= 0)
-                    continue;
-                leaf = candidate;
-                leaf_offset = candidate == at.node ? at.offset : units_length(*candidate);
-                if (leaf_offset == 0) {
-                    leaf = nullptr;
-                    continue;
-                }
-                break;
-            }
-            if (compare_points(*candidate->parent(), candidate->index(), *at.node, at.offset) >= 0)
-                continue;
-            leaf = candidate;
-            break;
         }
     }
-    // A <br> at a block's very end only ends it: nothing to delete forward.
-    if (forward && leaf && is_br(*leaf) && leaf == leaves.back() && leaves.size() > 1)
-        leaf = nullptr;
-    if (!leaf) {
-        dom::Element* const other = neighbor_block(*block, host, !forward);
-        if (!other || !is_editable(in, *other))
+    for (dom::Node const* at = element; at && at->is_element(); at = at->parent()) {
+        auto const& around = static_cast<dom::Element const&>(*at);
+        if (around.is_html("pre") || around.is_html("textarea") || around.is_html("listing") || around.is_html("xmp"))
+            return Spaces::Keep;
+    }
+    return Spaces::Collapse;
+}
+
+// One thing met while walking the host's content from a point.
+struct Item {
+    enum class Kind {
+        Edge, // the host's own edge: nothing further
+        Unit, // a character of a Text node (a surrogate pair together)
+        Atom, // a node taken whole: a picture, a rule, a line break, anything not editable
+        Open, // a block's start edge
+        Close, // a block's end edge
+    };
+    Kind kind = Kind::Edge;
+    dom::Node* node = nullptr;
+    std::uint32_t offset = 0; // a Unit: where it starts in its node
+    std::uint32_t size = 0; // a Unit: its code units
+    char16_t unit = 0; // a Unit: its first code unit
+    Spaces spaces = Spaces::Collapse; // a Unit: its text's white space
+};
+
+bool taken_whole(dom::Node const& node)
+{
+    if (!node.is_element())
+        return false;
+    return is_atomic(node) || !dom::forms::editing_host_editable(static_cast<dom::Element const&>(node));
+}
+
+// The item before a point, the point moved to before it; and after.
+Item item_before(Realm::Internals& in, Point& at, dom::Element& host)
+{
+    while (true) {
+        if (at.node->is_text()) {
+            if (at.offset > 0) {
+                std::u16string const units = units_of(*at.node);
+                at.offset = std::min<std::uint32_t>(at.offset, static_cast<std::uint32_t>(units.size()));
+                if (at.offset > 0) {
+                    std::uint32_t const size = at.offset >= 2 && units[at.offset - 1] >= 0xDC00 && units[at.offset - 1] <= 0xDFFF ? 2 : 1;
+                    at.offset -= size;
+                    return { Item::Kind::Unit, at.node, at.offset, size, units[at.offset], spaces_of(in, *at.node) };
+                }
+            }
+            at = { at.node->parent(), at.node->index() };
+            continue;
+        }
+        if (at.offset == 0) {
+            if (at.node == &host || !at.node->parent())
+                return {};
+            dom::Node* const left = at.node;
+            at = { left->parent(), left->index() };
+            if (is_block(*left))
+                return { Item::Kind::Open, left };
+            continue;
+        }
+        dom::Node* const child = at.node->children()[at.offset - 1];
+        if (child->is_text()) {
+            at = { child, units_length(*child) };
+            if (at.offset == 0)
+                at = { child->parent(), child->index() };
+            continue;
+        }
+        if (!child->is_element()) {
+            --at.offset;
+            continue;
+        }
+        if (taken_whole(*child)) {
+            --at.offset;
+            return { Item::Kind::Atom, child };
+        }
+        at = { child, static_cast<std::uint32_t>(child->children().size()) };
+        if (is_block(*child))
+            return { Item::Kind::Close, child };
+    }
+}
+
+Item item_after(Realm::Internals& in, Point& at, dom::Element& host)
+{
+    while (true) {
+        if (at.node->is_text()) {
+            std::u16string const units = units_of(*at.node);
+            if (at.offset < units.size()) {
+                std::uint32_t const size = at.offset + 1 < units.size() && units[at.offset] >= 0xD800 && units[at.offset] <= 0xDBFF ? 2 : 1;
+                Item const item { Item::Kind::Unit, at.node, at.offset, size, units[at.offset], spaces_of(in, *at.node) };
+                at.offset += size;
+                return item;
+            }
+            at = { at.node->parent(), at.node->index() + 1 };
+            continue;
+        }
+        if (at.offset >= at.node->children().size()) {
+            if (at.node == &host || !at.node->parent())
+                return {};
+            dom::Node* const left = at.node;
+            at = { left->parent(), left->index() + 1 };
+            if (is_block(*left))
+                return { Item::Kind::Close, left };
+            continue;
+        }
+        dom::Node* const child = at.node->children()[at.offset];
+        if (child->is_text()) {
+            at = { child, 0 };
+            if (units_length(*child) == 0)
+                at = { child->parent(), child->index() + 1 };
+            continue;
+        }
+        if (!child->is_element()) {
+            ++at.offset;
+            continue;
+        }
+        if (taken_whole(*child)) {
+            ++at.offset;
+            return { Item::Kind::Atom, child };
+        }
+        at = { child, 0 };
+        if (is_block(*child))
+            return { Item::Kind::Open, child };
+    }
+}
+
+// White space that collapses, and a newline that is kept and breaks its line.
+bool collapses(Item const& item)
+{
+    if (item.kind != Item::Kind::Unit || item.spaces == Spaces::Keep)
+        return false;
+    if (item.unit == u' ' || item.unit == u'\t' || item.unit == u'\r')
+        return true;
+    return item.unit == u'\n' && item.spaces == Spaces::Collapse;
+}
+
+bool kept_newline(Item const& item)
+{
+    return item.kind == Item::Kind::Unit && item.unit == u'\n' && item.spaces != Spaces::Collapse;
+}
+
+// An atom that ends the line it is on: a line break, a rule, a block that
+// is not editable.
+bool breaks_line(Item const& item)
+{
+    return item.kind == Item::Kind::Atom && (is_br(*item.node) || is_block(*item.node));
+}
+
+// Whether nothing more is on the line after a point: only white space that
+// collapses before the line's end.
+bool line_ends_after(Realm::Internals& in, Point at, dom::Element& host)
+{
+    while (true) {
+        Item const item = item_after(in, at, host);
+        if (collapses(item))
+            continue;
+        if (item.kind == Item::Kind::Unit)
+            return kept_newline(item);
+        if (item.kind == Item::Kind::Atom)
+            return breaks_line(item);
+        return true;
+    }
+}
+
+// The same for a <br>: one with nothing after it in its block breaks no
+// line, it only keeps the block's last line open.
+bool block_ends_after(Realm::Internals& in, Point at, dom::Element& host)
+{
+    while (true) {
+        Item const item = item_after(in, at, host);
+        if (collapses(item))
+            continue;
+        if (item.kind == Item::Kind::Unit)
+            return false;
+        if (item.kind == Item::Kind::Atom)
+            return !is_br(*item.node) && is_block(*item.node);
+        return true;
+    }
+}
+
+// Whether a collapsible white space is seen: not after another, and not at
+// either end of its line.
+bool space_shows(Realm::Internals& in, Item const& space, dom::Element& host)
+{
+    Point before { space.node, space.offset };
+    Item const previous = item_before(in, before, host);
+    if (previous.kind == Item::Kind::Unit) {
+        if (collapses(previous) || kept_newline(previous))
+            return false;
+    } else if (previous.kind != Item::Kind::Atom || breaks_line(previous)) {
+        return false;
+    }
+    return !line_ends_after(in, { space.node, space.offset + space.size }, host);
+}
+
+bool shows(Realm::Internals& in, Item const& item, dom::Element& host)
+{
+    if (collapses(item))
+        return space_shows(in, item, host);
+    if (item.kind == Item::Kind::Atom && is_br(*item.node))
+        return !block_ends_after(in, { item.node->parent(), item.node->index() + 1 }, host);
+    return true;
+}
+
+// A point moved back, or on, over what is not seen next to it.
+Point back_over_unseen_spaces(Realm::Internals& in, Point at, dom::Element& host)
+{
+    while (true) {
+        Point next = at;
+        Item const item = item_before(in, next, host);
+        if (!collapses(item) || space_shows(in, item, host))
             return at;
-        if (forward)
-            return join_blocks(in, *block, *other, host);
-        // Backward: this block joins the end of the one before.
-        Point const join = join_blocks(in, *other, *block, host);
-        return join;
+        at = next;
     }
-    if (!leaf->is_text()) {
-        Point const caret { leaf->parent(), leaf->index() };
-        remove_node(in, *leaf);
-        keep_line(in, *block);
+}
+
+// The same, over a <br> that breaks no line as well.
+Point back_over_unseen(Realm::Internals& in, Point at, dom::Element& host)
+{
+    while (true) {
+        Point next = at;
+        Item const item = item_before(in, next, host);
+        if (item.kind == Item::Kind::Edge || item.kind == Item::Kind::Open || item.kind == Item::Kind::Close || shows(in, item, host))
+            return at;
+        at = next;
+    }
+}
+
+Point on_over_unseen_spaces(Realm::Internals& in, Point at, dom::Element& host)
+{
+    while (true) {
+        Point next = at;
+        Item const item = item_after(in, next, host);
+        if (!collapses(item) || space_shows(in, item, host))
+            return at;
+        at = next;
+    }
+}
+
+struct DeletePlan {
+    Point start;
+    Point end;
+    bool nothing = true; // nothing to delete: the range is the caret
+    bool with_unseen_spaces = false; // the spaces not seen at either end are deleted as well
+    dom::Element* emptied_list = nullptr; // a list whose one item held nothing: the list is what goes
+};
+
+
+// A range inside one Text node that takes all its text: the inline
+// elements that would be left empty go with it — the start out to before
+// the outermost of them, the end to after it when the caret was inside.
+void take_emptied_inlines(DeletePlan& plan, Point const& caret, dom::Element& host, bool forward)
+{
+    if (plan.start.node != plan.end.node || !plan.start.node->is_text() || plan.start.offset != 0
+        || plan.end.offset != units_length(*plan.end.node))
+        return;
+    dom::Node* outer = plan.start.node;
+    while (true) {
+        dom::Node* const parent = outer->parent();
+        if (!parent || parent == &host || is_block(*parent) || !parent->is_element())
+            break;
+        bool alone = true;
+        for (dom::Node* sibling : parent->children()) {
+            if (sibling != outer && !(sibling->is_text() && character_data(*sibling).empty()))
+                alone = false;
+        }
+        if (!alone)
+            break;
+        outer = parent;
+    }
+    if (outer == plan.start.node)
+        return;
+    bool const caret_inside = is_inclusive_ancestor(*outer, *caret.node);
+    plan.start = forward && !caret_inside ? caret : Point { outer->parent(), outer->index() };
+    plan.end = !forward && !caret_inside ? caret : Point { outer->parent(), outer->index() + 1 };
+}
+
+bool is_table_part(dom::Node const& node)
+{
+    if (!node.is_element())
+        return false;
+    auto const& element = static_cast<dom::Element const&>(node);
+    for (std::string_view const name : { "table", "caption", "colgroup", "thead", "tbody", "tfoot", "tr", "td", "th" }) {
+        if (element.is_html(name))
+            return true;
+    }
+    return false;
+}
+
+// Whether a line starts at a point: a block's edge or a line break is the
+// last thing before it, past spaces that are not seen.
+bool line_starts_before(Realm::Internals& in, Point at, dom::Element& host)
+{
+    while (true) {
+        Item const item = item_before(in, at, host);
+        if (collapses(item))
+            continue;
+        if (item.kind == Item::Kind::Unit)
+            return kept_newline(item);
+        if (item.kind == Item::Kind::Atom)
+            return breaks_line(item);
+        return true;
+    }
+}
+
+// Whether nothing between two points of the host is seen.
+bool shows_nothing_between(Realm::Internals& in, Point at, Point const& end, dom::Element& host)
+{
+    while (compare_points(*at.node, at.offset, *end.node, end.offset) < 0) {
+        Item const item = item_after(in, at, host);
+        if (item.kind == Item::Kind::Edge)
+            return true;
+        if (item.kind == Item::Kind::Unit || item.kind == Item::Kind::Atom) {
+            Point const after = item.kind == Item::Kind::Unit ? Point { item.node, item.offset + item.size } : Point { item.node->parent(), item.node->index() + 1 };
+            if (compare_points(*after.node, after.offset, *end.node, end.offset) <= 0 && shows(in, item, host))
+                return false;
+        }
+    }
+    return true;
+}
+
+// The list an item is the only one of, when the item holds nothing seen:
+// a delete there takes the list away.
+dom::Element* list_of_empty_only_item(Realm::Internals& in, dom::Node& inside, dom::Element& host)
+{
+    dom::Element* const item = block_of(inside, host);
+    if (item == &host || !item->is_html("li") || !item->parent() || !is_list(*item->parent()) || item->parent() == &host)
+        return nullptr;
+    for (dom::Node* sibling : item->parent()->children()) {
+        if (sibling != item && sibling->is_element())
+            return nullptr;
+    }
+    if (!shows_nothing_between(in, { item, 0 }, { item, static_cast<std::uint32_t>(item->children().size()) }, host))
+        return nullptr;
+    for (dom::Node* child : item->children()) {
+        if (is_block(*child))
+            return nullptr;
+    }
+    return static_cast<dom::Element*>(item->parent());
+}
+
+DeletePlan plan_delete(Realm::Internals& in, Point const& caret, dom::Element& host, bool forward, bool word)
+{
+    DeletePlan plan { caret, caret, true };
+    // In the one item of a list, the item holding nothing: the list goes.
+    // (Delete: a list inside a list; one that stands in the host is joined
+    // with what follows it, when something does.)
+    dom::Element* const emptied_list = list_of_empty_only_item(in, *caret.node, host);
+    auto const take_list = [&] {
+        plan.nothing = false;
+        plan.emptied_list = emptied_list;
+        plan.start = { emptied_list->parent(), emptied_list->index() };
+        plan.end = { emptied_list->parent(), emptied_list->index() + 1 };
+        return plan;
+    };
+    if (emptied_list && (!forward || is_list(*emptied_list->parent()) || is_list_item(*emptied_list->parent())))
+        return take_list();
+    Point at = caret;
+    bool crossed = false; // a block's edge lies between the caret and here
+    std::vector<dom::Node*> entered; // the blocks walked into since
+    // Two blocks joined: from the end of what the one shows to the start of
+    // what the other shows.
+    std::optional<Point> near_break; // Delete: such a <br> before the caret's block ends
+    auto const join = [&](Point const& far) {
+        // (Delete at a <br> that broke no line begins before the <br> when
+        // one of the two blocks holds the other, and at the caret when they
+        // stand apart: what the browsers the tests were written against do.)
+        dom::Element* const near_block = block_of(*caret.node, host);
+        dom::Element* const far_block = block_of(*far.node, host);
+        bool const nested = is_inclusive_ancestor(*near_block, *far_block) || is_inclusive_ancestor(*far_block, *near_block);
+        Point near = forward ? back_over_unseen_spaces(in, near_break && nested ? *near_break : caret, host) : on_over_unseen_spaces(in, caret, host);
+        // An inline element the range would begin at the start of goes
+        // with what it holds: the range begins before it.
+        while (forward && !near.node->is_text() && near.offset == 0 && near.node != &host && !is_block(*near.node) && near.node->parent())
+            near = { near.node->parent(), near.node->index() };
+        // The caret on a line of its own that a <br> keeps: the <br> goes too.
+        if (!forward) {
+            Point after = near;
+            Item const next = item_after(in, after, host);
+            if (next.kind == Item::Kind::Atom && is_br(*next.node) && !shows(in, next, host) && line_starts_before(in, caret, host))
+                near = after;
+        }
+        plan.nothing = false;
+        plan.start = forward ? near : far;
+        plan.end = forward ? far : near;
+        return plan;
+    };
+    // A <br> that broke no line, passed on the way to what the other block
+    // shows: the range begins before it.
+    std::optional<Point> passed_break;
+    // The edge of what an item shows that faces the caret.
+    auto const facing = [&](Item const& item) {
+        if (item.kind == Item::Kind::Unit)
+            return Point { item.node, forward ? item.offset : item.offset + item.size };
+        return Point { item.node->parent(), item.node->index() + (forward ? 0 : 1) };
+    };
+    while (true) {
+        Point next = at;
+        Item const item = forward ? item_after(in, next, host) : item_before(in, next, host);
+        if (item.kind == Item::Kind::Edge)
+            return emptied_list ? take_list() : plan;
+        if (item.kind == Item::Kind::Open || item.kind == Item::Kind::Close) {
+            bool const into = forward ? item.kind == Item::Kind::Open : item.kind == Item::Kind::Close;
+            // A table and its parts are joined to nothing: the caret's own
+            // line goes when it is empty and stands outside the table, and
+            // nothing else does.
+            if (is_table_part(*item.node)) {
+                if (forward && near_break && !line_starts_before(in, caret, host)) {
+                    // Delete before a <br> that only ended a line with
+                    // something on it: it goes.
+                    plan.nothing = false;
+                    plan.start = *near_break;
+                    plan.end = { near_break->node, near_break->offset + 1 };
+                    return plan;
+                }
+                if (!into || !crossed || forward)
+                    return plan;
+                Point after = on_over_unseen_spaces(in, caret, host);
+                Item const kept = item_after(in, after, host);
+                bool const empty_line = line_starts_before(in, caret, host)
+                    && (kept.kind != Item::Kind::Unit && (kept.kind != Item::Kind::Atom || (is_br(*kept.node) && !shows(in, kept, host))));
+                return empty_line ? join(at) : plan;
+            }
+            if (into) {
+                entered.push_back(item.node);
+            } else if (!entered.empty() && entered.back() == item.node) {
+                // Through a block with nothing in it: that block is what the
+                // caret's is joined to.
+                return join(at);
+            }
+            crossed = true;
+            at = next;
+            continue;
+        }
+        if (!shows(in, item, host)) {
+            // A <br> alone on its line, in another block: an empty line,
+            // which is what goes.
+            if (crossed && item.kind == Item::Kind::Atom && is_br(*item.node)
+                && line_starts_before(in, { item.node->parent(), item.node->index() }, host))
+                return join(next);
+            if (crossed && !forward && item.kind == Item::Kind::Atom && is_br(*item.node) && !passed_break)
+                passed_break = back_over_unseen_spaces(in, next, host);
+            if (!crossed && forward && item.kind == Item::Kind::Atom && is_br(*item.node) && !near_break)
+                near_break = Point { item.node->parent(), item.node->index() };
+            at = next;
+            continue;
+        }
+        plan.nothing = false;
+        bool const rule_ahead = item.kind == Item::Kind::Atom && item.node->is_element() && static_cast<dom::Element&>(*item.node).is_html("hr");
+        if (crossed && !rule_ahead)
+            return join(passed_break ? *passed_break : facing(item));
+        if (item.kind == Item::Kind::Atom) {
+            Point const before { item.node->parent(), item.node->index() };
+            Point const after { item.node->parent(), item.node->index() + 1 };
+            // A line break leaves the spaces before it, which are seen once
+            // it is gone; a rule or a block takes what its line's end hid.
+            // (Delete takes a rule alone, as the browsers the tests were
+            // written against do.)
+            bool const rule = breaks_line(item) && !is_br(*item.node);
+            plan.start = !rule || forward ? before : back_over_unseen(in, before, host);
+            plan.end = breaks_line(item) && !(rule && forward) ? on_over_unseen_spaces(in, after, host) : after;
+            if (forward && rule) {
+                // A <br> that broke no line before the rule goes with it; the
+                // spaces its line's ends hid go too, though the range does
+                // not name them.
+                if (near_break)
+                    plan.start = *near_break;
+                plan.with_unseen_spaces = true;
+            }
+            return plan;
+        }
+        // A character. Backspace takes one code point, a mark without the
+        // letter it sits on; Delete the letter with its marks.
+        std::u16string const units = units_of(*item.node);
+        std::uint32_t from = item.offset;
+        std::uint32_t to = item.offset + item.size;
+        if (forward)
+            to = item.offset + character_extent(units, item.offset, true);
+        if (collapses(item)) {
+            // The spaces a line shows as one go together.
+            while (to < units.size() && (units[to] == u' ' || units[to] == u'\t' || units[to] == u'\r' || (units[to] == u'\n' && item.spaces == Spaces::Collapse)))
+                ++to;
+        }
+        plan.start = { item.node, from };
+        plan.end = { item.node, to };
+        if (word) {
+            // A word: what is not a letter next to the point, then the
+            // word's letters, through the inline elements they are in.
+            Point edge = forward ? plan.end : plan.start;
+            bool in_word = is_word_unit(item.unit);
+            while (true) {
+                Point further = edge;
+                Item const beyond = forward ? item_after(in, further, host) : item_before(in, further, host);
+                if (beyond.kind != Item::Kind::Unit || kept_newline(beyond))
+                    break;
+                bool const letter = is_word_unit(beyond.unit);
+                if (in_word && !letter)
+                    break;
+                in_word = in_word || letter;
+                edge = forward ? Point { beyond.node, beyond.offset + beyond.size } : Point { beyond.node, beyond.offset };
+            }
+            (forward ? plan.end : plan.start) = edge;
+        }
+        if (kept_newline(item)) {
+            // A line break written as a newline: the spaces its line's
+            // edges hid go with it.
+            plan.start = back_over_unseen_spaces(in, plan.start, host);
+            plan.end = on_over_unseen_spaces(in, plan.end, host);
+        }
+        // The caret's side of the range is the caret, past what was not
+        // seen between the two.
+        if (forward) {
+            if (compare_points(*caret.node, caret.offset, *plan.start.node, plan.start.offset) < 0 && caret.node == plan.start.node)
+                plan.start = caret;
+        } else if (compare_points(*caret.node, caret.offset, *plan.end.node, plan.end.offset) > 0 && caret.node == plan.end.node) {
+            plan.end = caret;
+        }
+        // (Not where only text may change: the elements stay as they are.)
+        if (!plaintext_only(host))
+            take_emptied_inlines(plan, caret, host, forward);
+        return plan;
+    }
+}
+
+// Deletes what the range holds, and joins the blocks it ran across: the
+// caret is where it began.
+Point delete_range(Realm::Internals& in, dom::Range& range, dom::Element& host, Point const* place = nullptr, bool backward = false)
+{
+    // Whole cells of a table row selected: the cells stay, emptied.
+    if (range.start_node == range.end_node && range.start_node->is_element() && static_cast<dom::Element&>(*range.start_node).is_html("tr")
+        && range.start_offset < range.end_offset) {
+        Point caret { range.start_node, range.start_offset };
+        std::vector<dom::Node*> const cells(range.start_node->children().begin() + range.start_offset, range.start_node->children().begin() + range.end_offset);
+        bool first = true;
+        for (dom::Node* cell : cells) {
+            std::vector<dom::Node*> const inside = cell->children();
+            for (dom::Node* child : inside)
+                remove_node(in, *child);
+            if (cell->is_element() && std::exchange(first, false)) {
+                pre_insert(in, *cell, *make_element(in, "br"), nullptr);
+                caret = { cell, 0 };
+            }
+        }
         return caret;
     }
-    std::u16string const units = units_of(*leaf);
-    std::uint32_t extent = character_extent(units, leaf_offset, forward);
-    if (word) {
-        // A word: the spaces next to the point, then the word's letters.
-        extent = 0;
-        auto const unit = [&](std::uint32_t k) { return forward ? units[leaf_offset + k] : units[leaf_offset - 1 - k]; };
-        std::uint32_t const room = forward ? static_cast<std::uint32_t>(units.size()) - leaf_offset : leaf_offset;
-        while (extent < room && !is_word_unit(unit(extent)))
-            ++extent;
-        while (extent < room && is_word_unit(unit(extent)))
-            ++extent;
-        extent = std::max<std::uint32_t>(extent, 1);
+    // From one cell of a table into another: each cell keeps what the range
+    // left of it, the cells between are emptied, and nothing is joined.
+    auto const cell_of = [&](dom::Node& node) -> dom::Node* {
+        for (dom::Node* at = &node; at && at != &host; at = at->parent()) {
+            if (at->is_element() && (static_cast<dom::Element&>(*at).is_html("td") || static_cast<dom::Element&>(*at).is_html("th")))
+                return at;
+        }
+        return nullptr;
+    };
+    if (dom::Node* const first_cell = cell_of(*range.start_node), *const last_cell = cell_of(*range.end_node);
+        first_cell != last_cell && (first_cell || last_cell)) {
+        Point const start { range.start_node, range.start_offset };
+        Point const end { range.end_node, range.end_offset };
+        std::vector<dom::Node*> all;
+        collect_descendants(host, all);
+        std::vector<dom::Node*> whole;
+        for (dom::Node* node : all) {
+            bool const inside = compare_points(*node->parent(), node->index(), *start.node, start.offset) >= 0
+                && compare_points(*node->parent(), node->index() + 1, *end.node, end.offset) <= 0;
+            if (!inside)
+                continue;
+            // What is wholly in the range goes, but for a table's own parts,
+            // which stay and are emptied.
+            bool const kept = is_table_part(*node);
+            bool under_taken = false;
+            for (dom::Node* taken : whole)
+                under_taken = under_taken || is_inclusive_ancestor(*taken, *node);
+            if (!kept && !under_taken)
+                whole.push_back(node);
+        }
+        js::Object* const head = first_cell ? make_live_range(in, *start.node, start.offset, *first_cell, boundary_length(*first_cell)) : nullptr;
+        js::Object* const tail = last_cell ? make_live_range(in, *last_cell, 0, *end.node, end.offset) : nullptr;
+        for (dom::Node* node : whole) {
+            if (node->parent() && !(first_cell && is_inclusive_ancestor(*first_cell, *node)) && !(last_cell && is_inclusive_ancestor(*last_cell, *node)))
+                remove_node(in, *node);
+        }
+        if (head)
+            delete_range_contents(in, *live_range_of(js::Value::object(head)));
+        if (tail)
+            delete_range_contents(in, *live_range_of(js::Value::object(tail)));
+        return is_inclusive_ancestor(host, *start.node) ? Point { start.node, std::min(start.offset, boundary_length(*start.node)) } : Point { &host, 0 };
     }
-    std::uint32_t const from = forward ? leaf_offset : leaf_offset - extent;
-    replace_data(in, *leaf, from, extent, u"");
-    Point caret { leaf, from };
-    // A space left at the edge of the text would collapse away: it is a
-    // no-break one.
-    std::u16string const left = units_of(*leaf);
-    if (from > 0 && left[from - 1] == u' ' && (from == left.size() || is_space_unit(left[from])))
-        replace_data(in, *leaf, from - 1, 1, std::u16string(1, no_break_space));
-    if (left.empty()) {
-        caret = { leaf->parent(), leaf->index() };
-        remove_node(in, *leaf);
+    dom::Element* const start_block = block_of(*range.start_node, host);
+    dom::Element* const end_block = block_of(*range.end_node, host);
+    // A <br> that only kept the first block's last line, the range starting
+    // after it: it would break a line once more follows it.
+    dom::Node* kept_line = nullptr;
+    if (start_block != end_block && !range.start_node->is_text() && range.start_offset > 0
+        && is_br(*range.start_node->children()[range.start_offset - 1])
+        && (range.start_offset == range.start_node->children().size() || is_block(*range.start_node->children()[range.start_offset])))
+        kept_line = range.start_node->children()[range.start_offset - 1];
+    // Whether the range begins on a line with something on it: a line the
+    // delete empties is kept, with a <br>; a place between blocks that held
+    // no line gets none.
+    Point began { range.start_node, range.start_offset };
+    bool on_a_line = !line_starts_before(in, began, host);
+    if (!on_a_line) {
+        Point after = on_over_unseen_spaces(in, began, host);
+        Item const next = item_after(in, after, host);
+        on_a_line = next.kind == Item::Kind::Unit || (next.kind == Item::Kind::Atom && (is_br(*next.node) || !is_block(*next.node)));
     }
-    keep_line(in, *block);
+    // A range that leaves a link through its end: the caret is not in the
+    // link afterwards, so that what is typed next is not part of it.
+    // (A Delete's caret stays where it was, whatever the range begins with.)
+    if (place)
+        began = *place;
+    dom::Node* left_link = nullptr;
+    for (dom::Node* at = began.node; at && at != &host; at = at->parent()) {
+        if (at->is_element() && static_cast<dom::Element&>(*at).is_html("a") && !is_inclusive_ancestor(*at, *range.end_node))
+            left_link = at;
+    }
+    dom::Node* const ended_in = range.end_node;
+    // The first character the range takes, when the range ends in the same
+    // text: the formatting around it is what the next letter typed has, so
+    // the elements it leaves empty stay, with the caret in them.
+    dom::Node* styled_text = nullptr;
+    {
+        Point at { range.start_node, range.start_offset };
+        Item const first = item_after(in, at, host);
+        if (first.kind == Item::Kind::Unit && first.node == range.end_node && first.node != range.start_node && first.offset == 0
+            && range.end_offset == units_length(*first.node) && first.node->parent() && !is_block(*first.node->parent()) && first.node->parent() != &host)
+            styled_text = first.node;
+    }
+    // Whether the range takes something seen out of the block it begins in.
+    bool const takes_from_start_block = start_block != &host
+        && !shows_nothing_between(in, { range.start_node, range.start_offset }, { start_block, static_cast<std::uint32_t>(start_block->children().size()) }, host);
+    delete_range_contents(in, range);
+    // (The range itself is after the first block now when it ran across two.)
+    Point caret { range.start_node, range.start_offset };
+    bool item_gone = false;
+    if (start_block != end_block && start_block != &host && is_list_item(*start_block) && start_block->parent() && end_block->parent()
+        && !is_inclusive_ancestor(*start_block, *end_block) && !is_inclusive_ancestor(*end_block, *start_block)) {
+        // A list item the range emptied from its start, the range ending in
+        // another block: the item goes, and the other block stays what it is.
+        std::vector<dom::Node*> leaves;
+        collect_leaves(*start_block, leaves, *start_block);
+        bool blocks = false;
+        for (dom::Node* child : start_block->children())
+            blocks = blocks || is_block(*child);
+        // (Only for an item of a list deeper in than the emptied one's: two
+        // items of lists side by side are joined like any two blocks.)
+        auto const depth = [&](dom::Node const& node) {
+            int lists = 0;
+            for (dom::Node const* at = node.parent(); at && at != &host; at = at->parent())
+                lists += is_list(*at) || (at->is_element() && static_cast<dom::Element const&>(*at).is_html("dl")) ? 1 : 0;
+            return lists;
+        };
+        // (When the range emptied the other item too, Backspace keeps the
+        // deeper one and Delete the first, as the browsers the tests were
+        // written against do.)
+        std::vector<dom::Node*> end_leaves;
+        collect_leaves(*end_block, end_leaves, *end_block);
+        // (And a term emptied before a description gives way to it.)
+        bool const term_before_description = start_block->is_html("dt") && end_block->is_html("dd") && !end_leaves.empty();
+        if (takes_from_start_block && leaves.empty() && !blocks && is_list_item(*end_block)
+            && ((depth(*end_block) > depth(*start_block) && (backward || !end_leaves.empty())) || term_before_description)) {
+            remove_emptied(in, *start_block, host, *end_block);
+            // The caret goes to what is left of the other block: its start.
+            caret = is_inclusive_ancestor(host, *ended_in) ? Point { ended_in, 0 } : Point { range.start_node, range.start_offset };
+            item_gone = true;
+        }
+    }
+    if (!item_gone && start_block != end_block && end_block->parent() && is_inclusive_ancestor(host, *end_block)) {
+        // The spaces not seen at a point, before it or after: taken out.
+        auto const drop_unseen_spaces = [&](Point const& at, bool after) {
+            Point const other = after ? on_over_unseen_spaces(in, at, host) : back_over_unseen_spaces(in, at, host);
+            if (!other.node->is_text())
+                return;
+            if (after && (at.node == other.node || !at.node->is_text()))
+                replace_data(in, *other.node, at.node == other.node ? at.offset : 0, other.offset - (at.node == other.node ? at.offset : 0), u"");
+            else if (!after && (at.node == other.node || !at.node->is_text())) {
+                std::uint32_t const end = at.node == other.node ? at.offset : units_length(*other.node);
+                replace_data(in, *other.node, other.offset, end - other.offset, u"");
+            }
+        };
+        join_blocks(in, *start_block, *end_block, host, drop_unseen_spaces);
+        if (kept_line && kept_line->parent() && next_sibling_of(*kept_line))
+            remove_node(in, *kept_line);
+        // The caret goes to where the range began, in the first block.
+        if (is_inclusive_ancestor(host, *began.node))
+            caret = { began.node, std::min(began.offset, boundary_length(*began.node)) };
+        if (left_link && left_link->parent() && is_inclusive_ancestor(*left_link, *caret.node)) {
+            Point end = caret;
+            bool at_end = true;
+            for (dom::Node* at = caret.node; at != left_link; at = at->parent()) {
+                if (end.offset < boundary_length(*end.node))
+                    at_end = false;
+                end = { at->parent(), at->index() + 1 };
+            }
+            if (at_end && end.offset >= boundary_length(*end.node))
+                caret = { left_link->parent(), left_link->index() + 1 };
+        }
+    }
+    if (styled_text && styled_text->parent() && is_inclusive_ancestor(host, *styled_text) && units_length(*styled_text) == 0
+        && start_block == end_block) {
+        caret = { styled_text->parent(), styled_text->index() };
+        remove_node(in, *styled_text);
+        return caret;
+    }
+    // An inline element the range ended in and left with nothing goes.
+    for (dom::Node* emptied = ended_in; emptied && emptied != &host && emptied->parent() && is_inclusive_ancestor(host, *emptied)
+         && !is_inclusive_ancestor(*emptied, *caret.node) && !is_block(*emptied);) {
+        bool const nothing = emptied->is_text() ? units_length(*emptied) == 0
+                                                : emptied->is_element() && !taken_whole(*emptied) && emptied->children().empty();
+        if (!nothing)
+            break;
+        dom::Node* const parent = emptied->parent();
+        remove_node(in, *emptied);
+        emptied = parent;
+    }
+    // Text the delete emptied is not kept as a node.
+    if (caret.node->is_text() && units_length(*caret.node) == 0 && caret.node->parent()) {
+        dom::Node* const emptied = caret.node;
+        caret = { emptied->parent(), emptied->index() };
+        remove_node(in, *emptied);
+    }
+    // (So does a block, or the host, left with nothing in it at all.)
+    // An editing host that is not a block (a span that is edited) has the
+    // line of the text around it, and gets none of its own.
+    bool const inline_host = caret.node == &host && !is_block(host) && !host.is_html("body");
+    bool const bare = !caret.node->is_text() && caret.node->children().empty() && (caret.node == &host || is_block(*caret.node))
+        && !is_table_part(*caret.node) && !is_list(*caret.node);
+    if ((on_a_line || bare) && !inline_host && !caret.node->is_text() && line_starts_before(in, caret, host) && block_ends_after(in, caret, host)) {
+        dom::Node* const before = caret.offset < caret.node->children().size() ? caret.node->children()[caret.offset] : nullptr;
+        if (!(before && is_br(*before)))
+            pre_insert(in, *caret.node, *make_element(in, "br"), before);
+    }
+    return caret;
+}
+
+// A selection's range as a delete takes it: its ends moved in to the first
+// and last things it holds, so that it names text where it can.
+DeletePlan plan_selection(Realm::Internals& in, dom::Range const& range, dom::Element& host)
+{
+    DeletePlan plan { { range.start_node, range.start_offset }, { range.end_node, range.end_offset }, false };
+    // Whole items of a list, more following them: the items are what goes,
+    // and the range names them as it is.
+    if (plan.start.node == plan.end.node && is_list(*plan.start.node) && plan.end.offset < plan.start.node->children().size()) {
+        bool items = plan.start.offset < plan.end.offset;
+        for (std::uint32_t i = plan.start.offset; i < plan.end.offset; ++i)
+            items = items && plan.start.node->children()[i]->is_element() && static_cast<dom::Element&>(*plan.start.node->children()[i]).is_html("li");
+        if (items)
+            return plan;
+    }
+    // A list with one item that holds nothing, and nothing else seen: the
+    // list goes.
+    if (shows_nothing_between(in, plan.start, plan.end, host)) {
+        Point at = plan.start;
+        while (compare_points(*at.node, at.offset, *plan.end.node, plan.end.offset) < 0) {
+            Item const item = item_after(in, at, host);
+            if (item.kind == Item::Kind::Edge)
+                break;
+            if (item.kind != Item::Kind::Open || !item.node->is_element() || !static_cast<dom::Element&>(*item.node).is_html("li"))
+                continue;
+            if (dom::Element* const list = list_of_empty_only_item(in, *item.node, host);
+                list && compare_points(*list->parent(), list->index(), *plan.start.node, plan.start.offset) >= 0
+                && compare_points(*list->parent(), list->index() + 1, *plan.end.node, plan.end.offset) <= 0) {
+                plan.emptied_list = list;
+                return plan;
+            }
+            break;
+        }
+    }
+    auto const before_end = [&](Point const& point) { return compare_points(*point.node, point.offset, *plan.end.node, plan.end.offset) < 0; };
+    auto const after_start = [&](Point const& point) { return compare_points(*point.node, point.offset, *plan.start.node, plan.start.offset) > 0; };
+    while (!plan.start.node->is_text() && plan.start.offset < plan.start.node->children().size()) {
+        dom::Node* const child = plan.start.node->children()[plan.start.offset];
+        if (child->is_text() && before_end({ child, 0 })) {
+            plan.start = { child, 0 };
+            break;
+        }
+        // (Into a list and its items, and no other element: a paragraph or
+        // a span that is selected whole goes whole.)
+        if (!(is_list(*child) || is_list_item(*child)) || taken_whole(*child) || !before_end({ child, 0 }))
+            break;
+        plan.start = { child, 0 };
+    }
+    while (!plan.end.node->is_text() && plan.end.offset > 0) {
+        dom::Node* const child = plan.end.node->children()[plan.end.offset - 1];
+        std::uint32_t const length = child->is_text() ? units_length(*child) : static_cast<std::uint32_t>(child->children().size());
+        if (child->is_text() && after_start({ child, length })) {
+            plan.end = { child, length };
+            break;
+        }
+        if (!(is_list(*child) || is_list_item(*child)) || taken_whole(*child) || !after_start({ child, length }))
+            break;
+        plan.end = { child, length };
+    }
+    // A range that runs over the end of a line takes the spaces that end
+    // hid, and those the next line's start hides: they would show once the
+    // two lines are one. So does the <br> that only kept a last, empty line.
+    bool over_a_line_end = block_of(*plan.start.node, host) != block_of(*plan.end.node, host);
+    for (Point at = plan.start; !over_a_line_end && compare_points(*at.node, at.offset, *plan.end.node, plan.end.offset) < 0;) {
+        Item const item = item_after(in, at, host);
+        if (item.kind == Item::Kind::Edge)
+            break;
+        over_a_line_end = item.kind == Item::Kind::Open || item.kind == Item::Kind::Close || (breaks_line(item) && !is_br(*item.node));
+    }
+    if (over_a_line_end && !is_table_part(*plan.start.node) && !is_table_part(*plan.end.node)) {
+        plan.start = back_over_unseen_spaces(in, plan.start, host);
+        plan.end = on_over_unseen_spaces(in, plan.end, host);
+        Point after = plan.end;
+        Item const next = item_after(in, after, host);
+        if (next.kind == Item::Kind::Atom && is_br(*next.node) && !shows(in, next, host) && line_starts_before(in, plan.end, host))
+            plan.end = after;
+    }
+    // An end before the text of a list item, the range beginning in a list
+    // deeper in: the end is the start of that text (as the browsers the
+    // tests were written against name it).
+    auto const depth = [&](dom::Node const& node) {
+        int lists = 0;
+        for (dom::Node const* at = &node; at && at != &host; at = at->parent())
+            lists += is_list(*at) || (at->is_element() && static_cast<dom::Element const&>(*at).is_html("dl")) ? 1 : 0;
+        return lists;
+    };
+    if (!plan.end.node->is_text() && plan.end.offset < plan.end.node->children().size() && plan.end.node->children()[plan.end.offset]->is_text()
+        && depth(*plan.start.node) > depth(*plan.end.node))
+        plan.end = { plan.end.node->children()[plan.end.offset], 0 };
+    return plan;
+}
+
+// A space next to where something was deleted that would collapse away
+// now, though it was seen before: it becomes a no-break space.
+void keep_spaces_seen(Realm::Internals& in, Point const& caret, dom::Element& host)
+{
+    Point left_at = caret;
+    Item const left = item_before(in, left_at, host);
+    Point right_at = caret;
+    Item const right = item_after(in, right_at, host);
+    auto const content = [](Item const& item) {
+        return (item.kind == Item::Kind::Unit && !collapses(item) && !kept_newline(item)) || (item.kind == Item::Kind::Atom && !breaks_line(item));
+    };
+    if (left.kind == Item::Kind::Unit && left.unit == u' ' && collapses(left)) {
+        Point further = left_at;
+        Item const beyond = item_before(in, further, host);
+        if (content(beyond) && (collapses(right) || line_ends_after(in, caret, host))) {
+            replace_data(in, *left.node, left.offset, 1, std::u16string(1, no_break_space));
+            return;
+        }
+    }
+    if (right.kind == Item::Kind::Unit && right.unit == u' ' && collapses(right)) {
+        Point further = right_at;
+        Item const beyond = item_after(in, further, host);
+        bool const line_starts = left.kind != Item::Kind::Unit ? !(left.kind == Item::Kind::Atom && !breaks_line(left)) : kept_newline(left);
+        if (content(beyond) && line_starts)
+            replace_data(in, *right.node, right.offset, 1, std::u16string(1, no_break_space));
+    }
+}
+
+// Deletes what a plan names; the caret goes to where it began.
+Point delete_planned(Realm::Internals& in, DeletePlan plan, dom::Element& host, Point const* place = nullptr, bool backward = false)
+{
+    if (plan.with_unseen_spaces) {
+        plan.start = back_over_unseen_spaces(in, plan.start, host);
+        plan.end = on_over_unseen_spaces(in, plan.end, host);
+    }
+    js::Heap::NoCollect const no_collect(in.interpreter.heap());
+    if (plan.emptied_list && plan.emptied_list->parent()) {
+        // The list gives way to an empty line where it stood: an item of
+        // the list around it, or a line of its own.
+        dom::Node& parent = *plan.emptied_list->parent();
+        dom::Element* const line = make_element(in, "br");
+        if (is_list(parent)) {
+            dom::Element* const item = make_element(in, "li");
+            pre_insert(in, *item, *line, nullptr);
+            pre_insert(in, parent, *item, plan.emptied_list);
+        } else {
+            pre_insert(in, parent, *line, plan.emptied_list);
+        }
+        remove_node(in, *plan.emptied_list);
+        // What else the range held and nobody sees goes too (the spaces
+        // around the list).
+        if (!is_list(parent)) {
+            for (dom::Node* sibling : std::vector<dom::Node*>(parent.children())) {
+                if (sibling->is_text() && compare_points(*sibling, 0, *plan.start.node, plan.start.offset) >= 0
+                    && sibling->parent() && compare_points(*sibling, units_length(*sibling), *plan.end.node, plan.end.offset) <= 0)
+                    remove_node(in, *sibling);
+            }
+        }
+        return { line->parent(), line->index() };
+    }
+    // From inside a block to just after it, nothing seen in between: the
+    // block is an empty line, and goes whole.
+    if (dom::Element* const block = block_of(*plan.start.node, host); block != &host && plan.end.node == block->parent()
+        && plan.end.offset == block->index() + 1 && plan.start.node == block && plan.start.offset == 0) {
+        Point const caret { block->parent(), block->index() };
+        remove_node(in, *block);
+        return caret;
+    }
+    js::Object* const object = make_live_range(in, *plan.start.node, plan.start.offset, *plan.end.node, plan.end.offset);
+    dom::Range* const range = live_range_of(js::Value::object(object));
+    Point caret = delete_range(in, *range, host, place, backward);
+    // A list left with no item keeps one, empty.
+    if (is_list(*caret.node) && caret.node != &host
+        && std::none_of(caret.node->children().begin(), caret.node->children().end(), [](dom::Node* child) { return child->is_element(); })) {
+        dom::Element* const item = make_element(in, "li");
+        pre_insert(in, *item, *make_element(in, "br"), nullptr);
+        pre_insert(in, *caret.node, *item, nullptr);
+        return { item, 0 };
+    }
+    if (caret.node->is_text() || !caret.node->children().empty())
+        keep_spaces_seen(in, caret, host);
     return caret;
 }
 
@@ -778,6 +1650,18 @@ bool toggle_inline(Realm::Internals& in, Current const& current, InlineStyle con
         remove_node(in, *already);
         return true;
     }
+    // Text is raised or lowered, never both: the one gives way to the other.
+    std::string_view const opposite = style.tag == "sub" ? "sup" : style.tag == "sup" ? "sub" : "";
+    if (dom::Element* const other = opposite.empty() ? nullptr : formatting_ancestor(*range.start_node, *current.host, { opposite })) {
+        dom::Element* const wrapper = make_element(in, style.tag);
+        std::vector<dom::Node*> const children = other->children();
+        for (dom::Node* child : children)
+            pre_insert(in, *wrapper, *child, nullptr);
+        pre_insert(in, *other->parent(), *wrapper, other);
+        remove_node(in, *other);
+        in.realm.set_selection(*wrapper, 0, *wrapper, static_cast<std::uint32_t>(wrapper->children().size()));
+        return true;
+    }
     js::Interpreter::Roots const roots(in.interpreter);
     js::Heap::NoCollect const no_collect(in.interpreter.heap());
     std::optional<dom::Node*> const fragment = extract_range_contents(in, range);
@@ -948,7 +1832,8 @@ void set_style_declaration(Realm::Internals& in, dom::Element& element, std::str
             from = end + 1;
         }
     }
-    set_attribute(in, element, "style", kept + std::string(property) + ":" + value);
+    // Written as a declaration block is serialized (CSSOM §6.7.2).
+    set_attribute(in, element, "style", kept + std::string(property) + ": " + value + ";");
 }
 
 std::string_view alignment_name(std::string_view command)
@@ -1526,7 +2411,7 @@ bool perform(Realm::Internals& in, Current const& current, Command command, std:
     Point caret { range.start_node, range.start_offset };
     bool const had_selection = !collapsed(range);
     if (had_selection && command != Command::Unknown)
-        caret = delete_range(in, range, host);
+        caret = delete_planned(in, plan_selection(in, range, host), host, nullptr, command == Command::DeleteBackward || command == Command::DeleteWordBackward);
     switch (command) {
     case Command::InsertText: {
         std::u16string text = js::utf16_from_utf8(data);
@@ -1559,9 +2444,15 @@ bool perform(Realm::Internals& in, Current const& current, Command command, std:
     case Command::DeleteForward:
     case Command::DeleteWordBackward:
     case Command::DeleteWordForward:
-        if (!had_selection)
-            caret = delete_from(in, caret, host, command == Command::DeleteForward || command == Command::DeleteWordForward,
+        if (!had_selection) {
+            DeletePlan const plan = plan_delete(in, caret, host, command == Command::DeleteForward || command == Command::DeleteWordForward,
                 command == Command::DeleteWordBackward || command == Command::DeleteWordForward);
+            if (plan.nothing)
+                return false;
+            bool const forward = command == Command::DeleteForward || command == Command::DeleteWordForward;
+            Point const was = caret;
+            caret = delete_planned(in, plan, host, forward && compare_points(*was.node, was.offset, *plan.start.node, plan.start.offset) <= 0 ? &was : nullptr);
+        }
         break;
     case Command::DeleteSelection:
         break;
@@ -1650,23 +2541,23 @@ js::Value target_ranges(Realm::Internals& in, Current const& current, Command co
 {
     js::ArrayObject* const array = in.interpreter.new_array();
     dom::Range const& range = *current.range;
-    if (!collapsed(range) || command == Command::InsertText || command == Command::InsertParagraph || command == Command::InsertLineBreak
-        || command == Command::InsertHtml) {
-        array->push(js::Value::object(make_static_range(in, *range.start_node, range.start_offset, *range.end_node, range.end_offset)));
-        return js::Value::object(array);
+    auto const push = [&](Point const& start, Point const& end) {
+        array->push(js::Value::object(make_static_range(in, *start.node, start.offset, *end.node, end.offset)));
+    };
+    bool const deletes = command == Command::DeleteBackward || command == Command::DeleteForward || command == Command::DeleteWordBackward
+        || command == Command::DeleteWordForward || command == Command::DeleteSelection;
+    if (deletes && collapsed(range)) {
+        DeletePlan const plan = plan_delete(in, { range.start_node, range.start_offset }, *current.host,
+            command == Command::DeleteForward || command == Command::DeleteWordForward,
+            command == Command::DeleteWordBackward || command == Command::DeleteWordForward);
+        push(plan.start, plan.end);
+    } else if (!collapsed(range)) {
+        // Whatever replaces a selection deletes it first.
+        DeletePlan const plan = plan_selection(in, range, *current.host);
+        push(plan.start, plan.end);
+    } else {
+        push({ range.start_node, range.start_offset }, { range.end_node, range.end_offset });
     }
-    bool const forward = command == Command::DeleteForward || command == Command::DeleteWordForward;
-    if (range.start_node->is_text()) {
-        std::u16string const units = units_of(*range.start_node);
-        std::uint32_t const offset = range.start_offset;
-        if (forward ? offset < units.size() : offset > 0) {
-            std::uint32_t const extent = character_extent(units, offset, forward);
-            std::uint32_t const from = forward ? offset : offset - extent;
-            array->push(js::Value::object(make_static_range(in, *range.start_node, from, *range.start_node, from + extent)));
-            return js::Value::object(array);
-        }
-    }
-    array->push(js::Value::object(make_static_range(in, *range.start_node, range.start_offset, *range.end_node, range.end_offset)));
     return js::Value::object(array);
 }
 
@@ -1740,7 +2631,7 @@ constexpr ExecCommand exec_commands[] = {
     { "backcolor", "formatBackColor" },
     { "fontname", "formatFontName" },
     { "fontsize", "formatFontSize" },
-    { "inserthorizontalrule", "" },
+    { "inserthorizontalrule", "insertHorizontalRule" },
     { "insertimage", "" },
 };
 
@@ -2027,6 +2918,16 @@ std::string Realm::selection_markup()
         markup = outer.substr(0, open_end + 1) + markup + outer.substr(close_start);
     }
     return markup;
+}
+
+std::string Realm::selection_text()
+{
+    Internals& in = *m_internals;
+    dom::Range* range = nullptr;
+    bool backward = false;
+    if (!selection_range(in, range, backward) || collapsed(*range))
+        return {};
+    return text_in_range(*range);
 }
 
 bool Realm::paste_into_editing_host(ClipboardItems const& items)
@@ -2385,12 +3286,45 @@ void install_editing(Realm::Internals& in, js::Object& document)
             Command const kind = command_for(command->input_type);
             done = perform(internals, *current, kind, *value);
         }
-        if (!done)
-            return js::Value::boolean(false);
+        // A delete with nothing next to the caret to take is still the
+        // command carried out, as every browser answers; no input follows.
+        // A color or a removal of formats that changed nothing is told.
+        bool const colors = lower == "forecolor" || lower == "hilitecolor" || lower == "backcolor";
+        if (!done && !((colors || lower == "removeformat") && !plaintext_only(*host)))
+            return js::Value::boolean(lower == "delete" || lower == "forwarddelete");
         Command const kind = command_for(command->input_type);
-        EventObject* const after = input_event(internals, "input", command->input_type, event_data(kind, *value));
+        // What the command was given rides the event: a color as it
+        // computes, a font's name or a link's address as written.
+        std::optional<std::string> data = event_data(kind, *value);
+        if (colors) {
+            if (std::optional<Color> const color = css::parse_color_text(*value)) {
+                std::string text = (color->a == 255 ? "rgb(" : "rgba(") + std::to_string(color->r) + ", " + std::to_string(color->g) + ", " + std::to_string(color->b);
+                if (color->a != 255) {
+                    char alpha[16];
+                    std::snprintf(alpha, sizeof alpha, "%.3f", static_cast<double>(color->a) / 255);
+                    std::string written = alpha;
+                    while (written.size() > 1 && (written.back() == '0' || written.back() == '.')) {
+                        bool const point = written.back() == '.';
+                        written.pop_back();
+                        if (point)
+                            break;
+                    }
+                    text += ", " + written;
+                }
+                data = text + ")";
+            } else {
+                // A keyword is told in lowercase; anything else as given.
+                bool const word = !value->empty() && std::all_of(value->begin(), value->end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); });
+                data = word ? lowered(*value) : *value;
+            }
+        } else if (lower == "fontname" || lower == "createlink") {
+            data = *value;
+        }
+        EventObject* const after = input_event(internals, "input", command->input_type, data);
         internals.dispatch(*after, internals.wrap(*host));
-        return js::Value::boolean(true);
+        // (A color that is none changed nothing, and says so.)
+        return js::Value::boolean(done || !colors
+            || (lowered(*value) != "currentcolor" && (css::parse_color_text(*value) || css::parse_color_text("#" + *value))));
     });
     document_method(in, document, "queryCommandSupported", 1, [](Realm::Internals& internals, dom::Document&, Args args) -> Native {
         std::optional<std::string> const name = internals.to_utf8(js::argument(args, 0));

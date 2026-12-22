@@ -4606,7 +4606,7 @@ void Realm::pointer_cancelled(MouseInit const& given)
     dispatch_mouse_event(*pressed, "pointercancel", init);
 }
 
-PointerRelease Realm::pointer_released(dom::Element* target, MouseInit const& given)
+PointerRelease Realm::pointer_released(dom::Element* target, MouseInit const& given, bool activate)
 {
     Internals& in = *m_internals;
     in.buttons_down &= ~button_bit(given.button);
@@ -4652,7 +4652,10 @@ PointerRelease Realm::pointer_released(dom::Element* target, MouseInit const& gi
     init.pointer = true; // click and auxclick are PointerEvents (Pointer Events §5.2.1)
     result.click_target = click_at;
     if (given.button == 0) {
-        result.proceed = dispatch_mouse_event(*click_at, "click", init);
+        if (activate)
+            result.proceed = dispatch_with_activation(in, *click_at, true, [&] { return dispatch_mouse_event(*click_at, "click", init); });
+        else
+            result.proceed = dispatch_mouse_event(*click_at, "click", init);
         if (in.click_count == 2) {
             init.pointer = false;
             dispatch_mouse_event(*click_at, "dblclick", init);
@@ -4676,6 +4679,7 @@ bool Realm::dispatch_key_event(dom::Node* target, std::string_view type, KeyInit
     event->key = init.key;
     event->code = init.code;
     event->key_code = init.key_code;
+    event->key_location = init.location;
     event->ctrl_key = init.ctrl;
     event->shift_key = init.shift;
     event->alt_key = init.alt;
@@ -4704,6 +4708,8 @@ bool Realm::dispatch_input_event(dom::Node& target, std::string_view type, Input
     event->composed = input;
     event->data = init.data;
     event->input_type = init.input_type;
+    // The edits that carry no text have no data (Input Events §4.1.3's table).
+    event->data_null = input && init.data.empty() && init.input_type != "insertText" && init.input_type != "insertCompositionText";
     return in.dispatch(*event, in.wrap(target));
 }
 

@@ -1,4 +1,5 @@
 #include "bindings/NodeSupport.h"
+#include "core/Unicode.h"
 
 // The Selection API (W3C Selection API, 2024 draft): the one selection a
 // document's window has — none, or one live Range and which way it was made
@@ -327,6 +328,36 @@ void Realm::set_selection(dom::Node& anchor, std::uint32_t anchor_offset, dom::N
     set_points(in, selection_object(in), anchor, anchor_offset, focus, focus_offset);
 }
 
+bool Realm::move_selection(bool extend, bool forward, bool word, dom::Node const* within)
+{
+    Internals& in = *m_internals;
+    std::optional<SelectionPoints> const now = selection();
+    if (!now)
+        return false;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    js::Heap::NoCollect const no_collect(in.interpreter.heap());
+    bool const collapsed = now->anchor == now->focus && now->anchor_offset == now->focus_offset;
+    SelectionObject& object = selection_object(in);
+    // An arrow alone lets a selection go: the caret at its end in the
+    // direction pressed, without a step.
+    if (!extend && !collapsed) {
+        dom::Range const* const range = range_of(object);
+        dom::Node& node = forward ? *range->end_node : *range->start_node;
+        std::uint32_t const offset = forward ? range->end_offset : range->start_offset;
+        set_points(in, object, node, offset, node, offset);
+        return true;
+    }
+    std::pair<dom::Node*, std::uint32_t> const moved = step_point(now->focus, now->focus_offset, forward, word, within);
+    if (moved.first == now->focus && moved.second == now->focus_offset)
+        return false;
+    if (extend)
+        set_points(in, object, *now->anchor, now->anchor_offset, *moved.first, moved.second);
+    else
+        set_points(in, object, *moved.first, moved.second, *moved.first, moved.second);
+    return true;
+}
+
 void Realm::clear_selection()
 {
     Internals& in = *m_internals;
@@ -530,6 +561,16 @@ void install_selection(Realm::Internals& in)
         return js::Value::boolean(range_contains_node(*range, **node, js::Interpreter::to_boolean(js::argument(args, 1))));
     });
     selection_method(in, *prototype, "toString", 0, [](Realm::Internals& internals, SelectionObject& s, Args) -> Native {
+        // The focused text control's selected text, when it has some: what
+        // a reader would copy (as every browser answers).
+        if (dom::Element const* const focused = focused_element(internals); focused && &focused->document() == internals.document) {
+            if (std::optional<Realm::TextControl> const control = internals.realm.text_control(*focused); control && !control->selection.collapsed()) {
+                std::string text;
+                for (std::size_t i = control->selection.start; i < control->selection.end && i < control->text.size(); ++i)
+                    append_utf8(text, control->text[i]);
+                return internals.string(text);
+            }
+        }
         dom::Range const* const range = range_of(s);
         return internals.string(range ? text_in_range(*range) : std::string());
     });
