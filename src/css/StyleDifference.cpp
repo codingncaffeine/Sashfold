@@ -430,6 +430,7 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("visibility", a.visibility, b.visibility);
     field("opacity", a.opacity, b.opacity);
     field("pointer_events", a.pointer_events, b.pointer_events);
+    field("pointer_events_keyword", a.pointer_events_keyword, b.pointer_events_keyword);
     field("cursor", a.cursor, b.cursor);
     field("user_select", a.user_select, b.user_select);
     field("user_select_used", a.user_select_used, b.user_select_used);

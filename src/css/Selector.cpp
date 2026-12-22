@@ -1550,10 +1550,14 @@ bool matches_compound(CompoundSelector const& compound, dom::Element const& elem
     bool const featureless = is_scope_host(element);
     bool named_host = false;
     for (SimpleSelector const& simple : compound.simples) {
-        bool const host_class = simple.pseudo == SimpleSelector::PseudoKind::Host || simple.pseudo == SimpleSelector::PseudoKind::HostContext;
-        if (featureless && !host_class)
+        // :scope names the host too when the host is the scoping root
+        // (css-cascade-6 §3.5.1), and :is()/:where() by what is inside.
+        bool const host_class = simple.pseudo == SimpleSelector::PseudoKind::Host || simple.pseudo == SimpleSelector::PseudoKind::HostContext
+            || (simple.pseudo == SimpleSelector::PseudoKind::ScopeRoot && t_scope_root == &element);
+        bool const by_argument = simple.pseudo == SimpleSelector::PseudoKind::Is || simple.pseudo == SimpleSelector::PseudoKind::Where;
+        if (featureless && !host_class && !by_argument)
             return false;
-        named_host = named_host || host_class;
+        named_host = named_host || host_class || by_argument;
         if (!matches_simple(simple, element))
             return false;
     }
@@ -1605,18 +1609,39 @@ std::optional<SelectorList> parse_selector_list(std::vector<ComponentValue> cons
     return parse_selector_list_internal(prelude, false);
 }
 
-std::optional<SelectorList> parse_nested_selector_list(
-    std::vector<ComponentValue> const& prelude, SelectorList const& parent)
+namespace {
+
+// Whether :scope is written anywhere in the values, inside functions and
+// brackets too.
+bool writes_scope(std::vector<ComponentValue> const& values)
 {
-    // What `&` stands for: the parent's selectors that address an element.
-    auto stands_for = std::make_shared<SelectorList>();
-    Specificity weight;
-    for (ComplexSelector const& selector : parent.selectors) {
-        if (selector.pseudo_element != ComplexSelector::PseudoElement::None)
-            continue;
-        stands_for->selectors.push_back(selector);
-        weight = std::max(weight, selector.specificity);
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        ComponentValue const& value = values[i];
+        if (value.is_token(Token::Type::Colon) && i + 1 < values.size() && values[i + 1].is_token(Token::Type::Ident)
+            && ascii_ci_equals(values[i + 1].token().value, "scope"))
+            return true;
+        if (value.is_function() && writes_scope(value.function().values))
+            return true;
+        if (value.is_block() && writes_scope(value.block().values))
+            return true;
     }
+    return false;
+}
+
+// When a selector with no combinator in front is made relative all the
+// same, by a descendant combinator after what it is relative to.
+enum class Implied {
+    UnlessNested, // a nested rule's: unless it writes `&`
+    UnlessScoped, // a scoped rule's, and a scope's end: unless it writes `&` or :scope
+    Never, // a scope's start: only a combinator in front makes it relative
+};
+
+// A relative selector list, each selector made absolute against what `&`
+// stands for: `stands_for`, as :is() would and with `weight`, or with none
+// the scoping root, which weighs nothing.
+std::optional<SelectorList> parse_relative_selector_list(std::vector<ComponentValue> const& prelude,
+    std::shared_ptr<SelectorList const> stands_for, Specificity weight, Implied implied)
+{
     struct Restore {
         std::shared_ptr<SelectorList const> parent = t_nest_parent;
         Specificity specificity = t_nest_specificity;
@@ -1626,7 +1651,7 @@ std::optional<SelectorList> parse_nested_selector_list(
             t_nest_specificity = specificity;
         }
     } const restore;
-    t_nest_parent = stands_for;
+    t_nest_parent = std::move(stands_for);
     t_nest_specificity = weight;
 
     SelectorList list;
@@ -1649,15 +1674,21 @@ std::optional<SelectorList> parse_nested_selector_list(
         if (!parsed || parsed->selectors.size() != 1)
             return false;
         ComplexSelector selector = std::move(parsed->selectors.front());
-        // §2: a selector that opens with a combinator, or that writes no
-        // `&`, is relative to the parent: `& ` (or the combinator) in front.
-        // Written anywhere counts, even in a piece a forgiving :is() drops.
-        if (lead || !writes_nesting(rest)) {
+        // css-nesting-1 §2: a selector that opens with a combinator, or that
+        // writes no `&`, is relative to the parent: `& ` (or the combinator)
+        // in front. Written anywhere counts, even in a piece a forgiving
+        // :is() drops. In an @scope, :scope written counts as `&` does
+        // (css-cascade-6 §3.5.3).
+        bool const anchored = implied == Implied::Never ? false
+            : implied == Implied::UnlessNested          ? !writes_nesting(rest)
+                                                        : !writes_nesting(rest) && !writes_scope(rest);
+        if (lead || anchored) {
             CompoundSelector anchor;
             anchor.simples.push_back(nesting_selector());
             selector.compounds.insert(selector.compounds.begin(), std::move(anchor));
             selector.combinators.insert(selector.combinators.begin(), lead.value_or(Combinator::Descendant));
-            selector.specificity = selector.specificity + weight;
+            if (t_nest_parent)
+                selector.specificity = selector.specificity + weight;
         }
         list.selectors.push_back(std::move(selector));
         return true;
@@ -1673,6 +1704,118 @@ std::optional<SelectorList> parse_nested_selector_list(
     if (!one(start, prelude.size()))
         return std::nullopt;
     return list;
+}
+
+// Whether any selector of the list addresses a pseudo-element.
+bool addresses_pseudo_element(SelectorList const& list)
+{
+    for (ComplexSelector const& selector : list.selectors) {
+        if (selector.pseudo_element != ComplexSelector::PseudoElement::None)
+            return true;
+        for (CompoundSelector const& compound : selector.compounds) {
+            for (SimpleSelector const& simple : compound.simples) {
+                if (simple.kind == SimpleSelector::Kind::PseudoElement)
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+std::optional<SelectorList> parse_nested_selector_list(
+    std::vector<ComponentValue> const& prelude, SelectorList const& parent)
+{
+    // What `&` stands for: the parent's selectors that address an element.
+    auto stands_for = std::make_shared<SelectorList>();
+    Specificity weight;
+    for (ComplexSelector const& selector : parent.selectors) {
+        if (selector.pseudo_element != ComplexSelector::PseudoElement::None)
+            continue;
+        stands_for->selectors.push_back(selector);
+        weight = std::max(weight, selector.specificity);
+    }
+    return parse_relative_selector_list(prelude, std::move(stands_for), weight, Implied::UnlessNested);
+}
+
+bool selector_writes_nesting(std::vector<ComponentValue> const& values) { return writes_nesting(values); }
+
+std::optional<SelectorList> parse_scoped_selector_list(std::vector<ComponentValue> const& prelude)
+{
+    return parse_relative_selector_list(prelude, nullptr, Specificity {}, Implied::UnlessScoped);
+}
+
+SelectorList const& scoping_root_selector_list()
+{
+    static SelectorList const list = [] {
+        Token amp;
+        amp.type = Token::Type::Delim;
+        amp.delim = U'&';
+        ComponentValue value;
+        value.value = std::move(amp);
+        return *parse_relative_selector_list({ value }, nullptr, Specificity {}, Implied::Never);
+    }();
+    return list;
+}
+
+std::optional<ScopeBoundaries> parse_scope_boundaries(std::vector<ComponentValue> const& prelude, SelectorList const* nest_parent,
+    bool in_scope)
+{
+    ScopeBoundaries boundaries;
+    std::size_t at = 0;
+    auto const skip_space = [&] {
+        while (at < prelude.size() && prelude[at].is_token(Token::Type::Whitespace))
+            ++at;
+    };
+    auto const parenthesized = [&]() -> std::vector<ComponentValue> const* {
+        if (at < prelude.size() && prelude[at].is_block() && prelude[at].block().open == Token::Type::OpenParen)
+            return &prelude[at++].block().values;
+        return nullptr;
+    };
+    skip_space();
+    if (std::vector<ComponentValue> const* const start = parenthesized()) {
+        // <scope-start>: relative to what the rule is nested in — the
+        // scoping root of an @scope around it, or the style rule around
+        // it, which `&` then is — and with nothing around, not relative.
+        std::optional<SelectorList> list;
+        if (in_scope) {
+            list = parse_scoped_selector_list(*start);
+        } else if (nest_parent) {
+            auto stands_for = std::make_shared<SelectorList>();
+            Specificity weight;
+            for (ComplexSelector const& selector : nest_parent->selectors) {
+                if (selector.pseudo_element != ComplexSelector::PseudoElement::None)
+                    continue;
+                stands_for->selectors.push_back(selector);
+                weight = std::max(weight, selector.specificity);
+            }
+            list = parse_relative_selector_list(*start, std::move(stands_for), weight, Implied::UnlessNested);
+        } else {
+            list = parse_relative_selector_list(*start, nullptr, Specificity {}, Implied::Never);
+        }
+        if (!list || addresses_pseudo_element(*list))
+            return std::nullopt;
+        boundaries.start = std::move(*list);
+        skip_space();
+    }
+    if (at < prelude.size()) {
+        if (!prelude[at].is_token(Token::Type::Ident) || !ascii_ci_equals(prelude[at].token().value, "to"))
+            return std::nullopt;
+        ++at;
+        skip_space();
+        std::vector<ComponentValue> const* const end = parenthesized();
+        if (!end)
+            return std::nullopt;
+        std::optional<SelectorList> list = parse_scoped_selector_list(*end);
+        if (!list || addresses_pseudo_element(*list))
+            return std::nullopt;
+        boundaries.end = std::move(*list);
+        skip_space();
+        if (at < prelude.size())
+            return std::nullopt;
+    }
+    return boundaries;
 }
 
 void set_scope_root(dom::Element const* root) { t_scope_root = root; }

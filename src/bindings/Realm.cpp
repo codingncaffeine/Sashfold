@@ -2878,6 +2878,9 @@ void Realm::run_script(dom::Element& script, html::TreeBuilder& builder)
     js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
     html::TreeBuilder* const previous = in.active_parser;
     in.active_parser = &builder;
+    // What the parser has put in the tree since the last script ran is a
+    // change to it like any other: a style or a box read before is stale.
+    note_mutation();
     in.prepare_script(script, true);
     in.active_parser = previous;
 }

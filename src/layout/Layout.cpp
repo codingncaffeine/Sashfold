@@ -205,7 +205,10 @@ bool establishes_bfc(ComputedStyle const& style)
         || style.display == Display::Table || is_atomic_inline(style)
         || style.overflow != css::Overflow::Visible
         || (style.multicol() && (style.display == Display::Block || style.display == Display::ListItem))
-        || (style.used_contain() & (ComputedStyle::contain_layout | ComputedStyle::contain_paint)) != 0;
+        || (style.used_contain() & (ComputedStyle::contain_layout | ComputedStyle::contain_paint)) != 0
+        // css-conditional-5 §6.1: a size container, of both axes or of the
+        // inline one, establishes an independent formatting context.
+        || (style.container_type & (ComputedStyle::container_size | ComputedStyle::container_inline_size)) != 0;
 }
 
 // A control drawn whole, from what it holds, with nothing inside it laid
@@ -5421,9 +5424,13 @@ struct Layouter {
         std::u32string_view const text = spec.full;
         // The room for text: the edges, plus the arrow of a select or the
         // caret's own pixel or two in a field.
+        // A sixty-fourth of a pixel is given away, as a line's fit is: a
+        // width read back from the computed style and set again is the
+        // same width to six digits, and must hold the same text.
         float const inner = std::max(0.0f,
             spec.size.width - spec.pad_left - spec.pad_right
-                - (kind == ControlKind::Select ? 26.0f : spec.centered ? 2.0f : 8.0f));
+                - (kind == ControlKind::Select ? 26.0f : spec.centered ? 2.0f : 8.0f))
+            + 1.0f / 64;
         std::size_t first = 0;
         std::size_t last = text.size();
         if (kind != ControlKind::TextArea) {

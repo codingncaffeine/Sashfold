@@ -201,7 +201,8 @@ int main()
     }
 
     // Names choose among ancestors; an inline-size container cannot answer
-    // a height, and a style query asks any element's custom properties.
+    // a height and is passed by for one that can, and a style query asks
+    // any element's custom properties.
     {
         auto const page = open(R"(<!doctype html><style>
             #outer { container: outer / size; width: 600px; height: 100px; --theme: dark }
@@ -218,7 +219,7 @@ int main()
         css::ComputedStyle const* const unstyled = style_of(*page, "unstyled");
         if (CHECK(named && tall && styled && unstyled)) {
             CHECK(named->color == green);
-            CHECK(!(tall->color == green)); // #inner is chosen, and has no height to give
+            CHECK(tall->color == green); // #inner has no height to give: #outer is chosen, 100px tall
             CHECK(styled->color == green);
             CHECK(!(unstyled->color == green));
         }

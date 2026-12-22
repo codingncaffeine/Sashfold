@@ -335,6 +335,11 @@ std::optional<FontShorthandValue> parse_font_shorthand_text(std::string_view tex
 // bindings/Style.cpp.
 bool supports_condition_matches(std::vector<ComponentValue> const& prelude);
 
+// An @layer rule's prelude (css-cascade-5 §6.4.1): the layer names it lists,
+// each identifiers joined by dots with nothing between. nullopt when it is
+// not that; an empty list when it names nothing, which only a block may.
+std::optional<std::vector<std::string>> layer_rule_names(std::vector<ComponentValue> const& prelude);
+
 // The physical properties a flow-relative one stands for on a box of this
 // style (margin-inline-start is margin-left left to right); any other name
 // as itself.

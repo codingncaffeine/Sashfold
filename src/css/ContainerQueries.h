@@ -65,10 +65,26 @@ struct ContainerCondition {
     std::optional<ContainerQuery> query;
     // What a container must be to be this condition's: a size container
     // when the query has any size feature, a scroll-state one when it asks
-    // scroll-state(). A container that cannot answer an axis a feature
-    // reads is still chosen, and that feature is unknown (§2.1).
+    // scroll-state(); and one that can answer every axis the size features
+    // read (css-conditional-5 §3: valid for all the features of the query),
+    // so a container of the inline axis alone is passed by when any reads
+    // the other.
     bool needs_size = false;
     bool needs_scroll_state = false;
+    enum : std::uint8_t {
+        reads_width = 1,
+        reads_height = 2,
+        reads_inline_size = 4,
+        reads_block_size = 8,
+        reads_both = 16, // aspect-ratio, orientation
+    };
+    std::uint8_t reads = 0;
+    // Whether a size container of the inline axis alone, in a vertical
+    // writing mode or not, answers all of it.
+    bool inline_axis_answers(bool vertical) const
+    {
+        return (reads & (reads_both | reads_block_size | (vertical ? reads_width : reads_height))) == 0;
+    }
 };
 
 // The prelude of an @container rule: one or more conditions, comma

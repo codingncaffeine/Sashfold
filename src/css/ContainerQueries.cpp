@@ -200,6 +200,7 @@ bool holds_unknown(ContainerQuery const& query)
 struct Reader {
     bool needs_size = false;
     bool needs_scroll_state = false;
+    std::uint8_t reads = 0;
 
     // <style-feature>: a declaration, or a property's name alone.
     static std::optional<ContainerQuery> style_feature(Values inside)
@@ -264,8 +265,15 @@ struct Reader {
             return unknown();
         }
         if (std::optional<ContainerQuery> feature = size_feature(inside)) {
-            if (feature->kind == Kind::Size)
+            if (feature->kind == Kind::Size) {
                 needs_size = true;
+                std::string const& name = feature->feature;
+                reads |= name == "width" ? ContainerCondition::reads_width
+                    : name == "height"      ? ContainerCondition::reads_height
+                    : name == "inline-size" ? ContainerCondition::reads_inline_size
+                    : name == "block-size"  ? ContainerCondition::reads_block_size
+                                            : ContainerCondition::reads_both;
+            }
             return feature;
         }
         return unknown();
@@ -351,6 +359,7 @@ std::optional<ContainerCondition> condition(Values values)
     condition.query = std::move(*query);
     condition.needs_size = reader.needs_size;
     condition.needs_scroll_state = reader.needs_scroll_state;
+    condition.reads = reader.reads;
     return condition;
 }
 

@@ -607,8 +607,28 @@ std::optional<css::SelectorList> parse_selector(Realm::Internals& in, std::strin
     return list;
 }
 
+// What :scope means in the selectors a node is asked with (DOM §1.3, "scope-
+// match a selectors string": the scoping root is the node): an element
+// itself, and for a document or a fragment the root element, as with no
+// scoping root at all.
+class ScopingRoot {
+public:
+    explicit ScopingRoot(dom::Node const& node)
+        : m_before(css::scope_root())
+    {
+        css::set_scope_root(node.is_element() ? static_cast<dom::Element const*>(&node) : nullptr);
+    }
+    ~ScopingRoot() { css::set_scope_root(m_before); }
+    ScopingRoot(ScopingRoot const&) = delete;
+    ScopingRoot& operator=(ScopingRoot const&) = delete;
+
+private:
+    dom::Element const* m_before;
+};
+
 std::vector<dom::Node*> query_all(dom::Node& root, css::SelectorList const& list, bool first_only)
 {
+    ScopingRoot const scoping(root);
     std::vector<dom::Node*> out;
     std::vector<dom::Node*> descendants;
     collect_descendants(root, descendants);
@@ -1740,6 +1760,7 @@ void install_element(Realm::Internals& in, js::Object& element)
         std::optional<css::SelectorList> const list = parse_selector(internals, *text);
         if (!list)
             return std::nullopt;
+        ScopingRoot const scoping(e);
         return js::Value::boolean(css::matches(*list, e));
     };
     element_method(in, element, "matches", 1, matches_native);
@@ -1751,6 +1772,7 @@ void install_element(Realm::Internals& in, js::Object& element)
         std::optional<css::SelectorList> const list = parse_selector(internals, *text);
         if (!list)
             return std::nullopt;
+        ScopingRoot const scoping(e);
         for (dom::Node* node = &e; node && node->is_element(); node = node->parent()) {
             if (css::matches(*list, *static_cast<dom::Element*>(node)))
                 return js::Value::object(internals.wrap(*node));

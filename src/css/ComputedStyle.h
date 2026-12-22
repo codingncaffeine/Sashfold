@@ -1600,6 +1600,11 @@ struct ComputedStyle {
     // back. The values SVG adds for its own shapes all mean the pointer is
     // heard, as `auto` does on a box.
     bool pointer_events = true;
+    // Which keyword said so, for the computed value: an index into
+    // pointer_events_keywords (0 is `auto`; `none` is the flag above).
+    std::uint8_t pointer_events_keyword = 0;
+    static constexpr std::string_view pointer_events_keywords[] = { "auto", "visiblePainted", "visibleFill",
+        "visibleStroke", "visible", "painted", "fill", "stroke", "bounding-box", "all" };
     // cursor (CSS UI 4 §8.1.1): the pointer's shape over the box, by
     // keyword. `auto` leaves it to what is under the pointer: an I-beam
     // over text, a hand over a link, an arrow elsewhere. An image in the
@@ -1665,8 +1670,8 @@ struct ComputedStyle {
     // container for the cq units. Each applies style and size (or
     // inline-size) containment, which used_contain() adds to `contain` —
     // not layout containment, which the specification dropped in 2023, so
-    // a container holds no positioned boxes and starts no formatting
-    // context by being one.
+    // a container holds no positioned boxes by being one; it does start a
+    // formatting context of its own (layout's establishes_bfc).
     static constexpr std::uint8_t container_size = 1;
     static constexpr std::uint8_t container_inline_size = 2;
     static constexpr std::uint8_t container_scroll_state = 4;

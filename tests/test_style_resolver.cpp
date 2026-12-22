@@ -91,6 +91,102 @@ void test_prepared_sheets_from_many_threads()
     CHECK_EQ(wrong.load(), 0);
 }
 
+// css-cascade-5 §7.3: the keywords that roll the cascade back, and
+// css-cascade-6 §3.5: @scope. Each element's colour says which rule won.
+void test_rollback_and_scope()
+{
+    std::unique_ptr<dom::Document> document = html::parse_document(std::string_view(R"(<!doctype html>
+<div id=origin class=origin><a id=link href=x>l</a></div>
+<div id=by-layer>l</div>
+<div id=by-layer-important>l</div>
+<div id=attribute style="color: rgb(99, 0, 0); color: revert-layer">a</div>
+<div id=by-rule>r</div>
+<div id=chain>c</div>
+<div id=cycle-parent><div id=cycle>c</div></div>
+<div id=through-var>v</div>
+<div id=wide><b id=wide-b>b</b></div>
+<div class=scope id=scope-root><p id=in-scope>x</p><div class=limit id=limit><p id=past-limit>x</p></div></div>
+<p id=out-of-scope>x</p>
+<div class=near id=near-outer><div class=far id=near-inner><i id=nearest>i</i></div></div>
+<div class=empty-scope id=empty-scope>e</div>
+<div class=outer-scope><div class=inner-scope><u id=nested>u</u></div></div><div class=inner-scope><u id=not-nested>u</u></div>
+<div class=bare id=bare>b</div>
+)"));
+    css::SheetSource page;
+    page.text = R"CSS(
+#origin { color: rgb(1, 0, 0) }
+#link { color: rgb(2, 0, 0); color: revert }
+@layer low, high;
+@layer low { #by-layer { color: rgb(3, 0, 0) } #by-layer-important { color: rgb(4, 0, 0) } }
+@layer high { #by-layer { color: rgb(90, 0, 0); color: revert-layer } }
+#by-layer-important { color: rgb(91, 0, 0) }
+@layer high { #by-layer-important { color: revert-layer !important } }
+#attribute { color: rgb(5, 0, 0) }
+#by-rule { color: rgb(6, 0, 0) }
+#by-rule { color: rgb(92, 0, 0); color: revert-rule }
+#chain { color: rgb(7, 0, 0) }
+#chain { color: rgb(93, 0, 0); color: revert-rule }
+#chain { color: rgb(94, 0, 0); color: revert-rule }
+#cycle-parent { color: rgb(8, 0, 0) }
+@layer low { #cycle { color: rgb(95, 0, 0) } }
+@layer high { #cycle { color: revert-layer } }
+@layer low { #cycle { color: revert-rule !important } }
+#through-var { color: rgb(9, 0, 0) }
+#through-var { --how: revert-rule; color: var(--missing, revert-rule) }
+#wide { margin-left: 7px; all: revert-layer; color: rgb(10, 0, 0) }
+#wide-b { color: rgb(96, 0, 0); all: revert }
+
+@scope (.scope) to (.limit) {
+  p { color: rgb(11, 0, 0) }
+  :scope { color: rgb(12, 0, 0) }
+}
+p { color: rgb(13, 0, 0) }
+@scope (.near) { i { color: rgb(97, 0, 0) } }
+@scope (.far) { i { color: rgb(14, 0, 0) } }
+@scope (.near) { i { color: rgb(98, 0, 0) } }
+@scope (.empty-scope) to (:scope) { :scope { color: rgb(99, 0, 0) } }
+.empty-scope { color: rgb(15, 0, 0) }
+@scope (.outer-scope) { @scope (.inner-scope) { u { color: rgb(16, 0, 0) } } }
+@scope (.bare) { color: rgb(17, 0, 0) }
+)CSS";
+    css::StyleSet const set({ page });
+    css::StyleMap const styles = css::resolve_styles(*document, set);
+    auto const style_of = [&](std::string_view id) -> ComputedStyle const* {
+        dom::Element* const element = find_by_id(*document, id);
+        auto const it = element ? styles.find(element) : styles.end();
+        return it == styles.end() ? nullptr : &it->second;
+    };
+    auto const color_of = [&](std::string_view id) {
+        ComputedStyle const* const style = style_of(id);
+        return style ? style->color : Color::rgb(255, 255, 255);
+    };
+    // revert: back to the built-in sheet, whose links have a colour of their own.
+    CHECK(!(color_of("link") == Color::rgb(2, 0, 0)));
+    CHECK(!(color_of("link") == Color::rgb(1, 0, 0)));
+    CHECK(color_of("by-layer") == Color::rgb(3, 0, 0)); // the layer below
+    CHECK(color_of("by-layer-important") == Color::rgb(4, 0, 0)); // an important one takes away what lies between, too
+    CHECK(color_of("attribute") == Color::rgb(5, 0, 0)); // a style attribute is a layer of its own
+    CHECK(color_of("by-rule") == Color::rgb(6, 0, 0));
+    CHECK(color_of("chain") == Color::rgb(7, 0, 0)); // one rollback into another
+    CHECK(color_of("cycle") == Color::rgb(8, 0, 0)); // two that roll back to each other: unset, the parent's
+    CHECK(color_of("through-var") == Color::rgb(9, 0, 0)); // a keyword that only a var() fallback shows
+    if (ComputedStyle const* const wide = style_of("wide")) {
+        CHECK(wide->color == Color::rgb(10, 0, 0));
+        CHECK(wide->margin_left.is_auto() || wide->margin_left.value == 0.0f); // all: revert-layer took the margin with it
+    }
+    if (ComputedStyle const* const bold = style_of("wide-b"))
+        CHECK(bold->bold()); // all: revert leaves the built-in sheet's weight
+    CHECK(color_of("in-scope") == Color::rgb(11, 0, 0)); // the scoped rule over a later one as specific: it is nearer
+    CHECK(color_of("scope-root") == Color::rgb(12, 0, 0));
+    CHECK(color_of("past-limit") == Color::rgb(13, 0, 0));
+    CHECK(color_of("out-of-scope") == Color::rgb(13, 0, 0));
+    CHECK(color_of("nearest") == Color::rgb(14, 0, 0)); // the nearer root wins over the later rule
+    CHECK(color_of("empty-scope") == Color::rgb(15, 0, 0)); // a root at its own end starts nothing
+    CHECK(color_of("nested") == Color::rgb(16, 0, 0));
+    CHECK(!(color_of("not-nested") == Color::rgb(16, 0, 0)));
+    CHECK(color_of("bare") == Color::rgb(17, 0, 0)); // declarations straight in the block are the root's
+}
+
 // css-nesting-1 and css-cascade-5's layers: each element's colour says
 // which rule won.
 void test_nesting_and_layers()
@@ -347,6 +443,7 @@ int main()
 {
     test_prepared_sheets_from_many_threads();
     test_nesting_and_layers();
+    test_rollback_and_scope();
     test_state_pseudo_classes();
     test_placeholder_and_field_faces();
     g_document = html::parse_document(std::string_view(R"(

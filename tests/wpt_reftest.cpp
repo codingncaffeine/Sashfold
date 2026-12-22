@@ -479,7 +479,16 @@ private:
         if (realm) {
             realm->document_parsed();
             auto const settle = [&] {
-                for (int i = 0; i < 200 && realm->has_pending_timers(); ++i) {
+                for (int i = 0; i < 200; ++i) {
+                    // The sheets a script put in the page, and the load
+                    // events their elements are owed.
+                    bool const heard = oracle.announce_sheets();
+                    if (!realm->has_pending_timers()) {
+                        if (!heard)
+                            break;
+                        realm->run_pending();
+                        continue;
+                    }
                     double const due = *realm->next_timer_due();
                     if (due > 20000)
                         break;

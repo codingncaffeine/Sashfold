@@ -102,6 +102,13 @@ public:
     void scroll_page(float y);
     // Brings styles and layout up to date with the tree.
     void ensure();
+    // Reads the document's sheets again if the elements carrying them
+    // changed, which posts the load or error event of each stylesheet link
+    // and style element newly heard of (HTML §4.2.6, §4.6.7); true when
+    // any was posted. A host with no window of its own calls this between
+    // tasks: a page may be waiting on one of those events and ask for no
+    // style or box meanwhile.
+    bool announce_sheets();
     // Runs `use` with the document's own fonts in the process's font
     // manager, put back afterwards as a layout here does.
     void with_fonts(std::function<void()> const& use);
@@ -110,6 +117,10 @@ private:
     // The sheets, and the fonts they bring, parsed again when the elements
     // carrying them have changed.
     void sheets_up_to_date();
+    // Which sheet each stylesheet link and style element was last heard
+    // of with: its load or error event is posted when that changes.
+    std::unordered_map<dom::Element const*, std::string> m_sheets_heard;
+    bool m_sheets_announced = false;
     dom::Document* m_document;
     net::Url m_base;
     bool m_keep_page_fonts = false;

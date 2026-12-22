@@ -6476,8 +6476,10 @@ struct Browser::Impl {
             if (element.is_html("style") || element.is_svg("style")) {
                 signature += "s" + std::to_string(reinterpret_cast<std::uintptr_t>(&element)) + ":";
                 for (dom::Node const* child : element.children()) {
+                    // By what it says, not how long it is: a text of the same
+                    // length may say something else.
                     if (child->is_text())
-                        signature += std::to_string(static_cast<dom::Text const*>(child)->data.size()) + ",";
+                        signature += std::to_string(css::sheet_text_mark(static_cast<dom::Text const*>(child)->data)) + ",";
                 }
                 // Its type and media say whether it applies at all.
                 for (char const* const name : { "type", "media" }) {

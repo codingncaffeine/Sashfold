@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <string>
@@ -85,32 +86,48 @@ struct Collector {
     MediaContext const& media;
     InlineSheetCheck const& check;
     std::vector<LinkSheetOutcome>* links;
-    std::map<std::string, bool> visited; // each sheet asked for, and whether it came
+    std::map<std::string, std::optional<std::string>> fetched_texts; // each sheet asked for, and what came
+    std::vector<std::string> importing; // the sheets whose imports are being followed
     int anonymous_layers = 0; // the anonymous layers imports have opened so far
+    dom::Node const* owner = nullptr; // the style or link element whose sheets are being added
 
-    // Whether the sheet came, or nothing when it was not asked for. `layer`
-    // is the cascade layer an @import put it in, dotted.
+    // Whether the sheet came with every sheet it imports, or nothing when
+    // it was not asked for. `layer` is the cascade layer an @import put it
+    // in, dotted, and `scopes` the scopes imports put it in. A sheet
+    // imported in two places is in the cascade twice (css-cascade-5 §2.2),
+    // read from one fetch; one that imports itself, along any path, stops
+    // there.
     std::optional<bool> add_fetched(net::Url const& url, int depth, std::string_view nonce,
-        std::optional<std::string> const& layer = std::nullopt, std::vector<std::string> const& layers_first = {})
+        std::optional<std::string> const& layer = std::nullopt, std::vector<std::string> const& layers_first = {},
+        std::vector<std::vector<ComponentValue>> const& scopes = {})
     {
         std::string const key = url.serialize(true);
-        if (auto const asked = visited.find(key); asked != visited.end())
-            return asked->second;
+        if (std::find(importing.begin(), importing.end(), key) != importing.end())
+            return std::nullopt;
         if (out.size() >= max_sheets || !fetch)
             return std::nullopt;
-        visited.emplace(key, false);
-        std::optional<FetchedSheet> const fetched = fetch(url, nonce);
-        if (!fetched)
+        auto asked = fetched_texts.find(key);
+        if (asked == fetched_texts.end()) {
+            std::optional<FetchedSheet> const fetched = fetch(url, nonce);
+            std::optional<std::string> text;
+            if (fetched)
+                text = fetched->text ? *fetched->text : decode_stylesheet(fetched->bytes, fetched->content_type);
+            asked = fetched_texts.emplace(key, std::move(text)).first;
+        }
+        if (!asked->second)
             return false;
-        visited[key] = true;
-        add_text(fetched->text ? *fetched->text : decode_stylesheet(fetched->bytes, fetched->content_type), url, depth,
-            layer, layers_first);
-        return true;
+        importing.push_back(key);
+        bool const whole = add_text(*asked->second, url, depth, layer, layers_first, scopes);
+        importing.pop_back();
+        return whole;
     }
 
-    void add_text(std::string text, std::optional<net::Url> const& url, int depth,
-        std::optional<std::string> const& layer = std::nullopt, std::vector<std::string> const& layers_first = {})
+    // Whether every sheet the text imports came.
+    bool add_text(std::string text, std::optional<net::Url> const& url, int depth,
+        std::optional<std::string> const& layer = std::nullopt, std::vector<std::string> const& layers_first = {},
+        std::vector<std::vector<ComponentValue>> const& scopes = {})
     {
+        bool whole = true;
         if (depth < max_import_depth) {
             // An imported sheet's layers sit inside the importing sheet's.
             auto const within = [&](std::string const& name) { return layer ? *layer + "." + name : name; };
@@ -126,13 +143,38 @@ struct Collector {
                 std::vector<std::string> first = layers_first;
                 for (std::string const& name : import.layers_before)
                     first.push_back(within(name));
-                add_fetched(*target, depth + 1, {}, inner, first);
+                std::vector<std::vector<ComponentValue>> inside = scopes;
+                if (import.scope)
+                    inside.push_back(*import.scope);
+                std::optional<bool> const came = add_fetched(*target, depth + 1, {}, inner, first, inside);
+                if (came && !*came) {
+                    whole = false;
+                    // The layer takes its place in the order all the same
+                    // (css-cascade-5 §6.4.2): a sheet of nothing, in it.
+                    if (inner) {
+                        SheetSource empty { std::string(), *target };
+                        empty.layer = inner;
+                        empty.layers_first = first;
+                        empty.owner = owner;
+                        out.push_back(std::move(empty));
+                    }
+                }
             }
         }
         SheetSource source { std::move(text), url };
         source.layer = layer;
         source.layers_first = layers_first;
+        source.scopes = scopes;
+        source.owner = owner;
         out.push_back(std::move(source));
+        return whole;
+    }
+
+    // A style element's outcome, by a mark of its text.
+    void heard_style(dom::Element const& element, std::string const& text, bool loaded)
+    {
+        if (links)
+            links->push_back(LinkSheetOutcome { &element, "style:" + std::to_string(std::hash<std::string>()(text)), loaded });
     }
 };
 
@@ -141,6 +183,8 @@ void walk(dom::Node const& node, net::Url const* base, Collector& collector)
     if (node.is_element()) {
         auto const& element = static_cast<dom::Element const&>(node);
         // An SVG <style> is a stylesheet of the document too (SVG 2 §6.2).
+        if (element.is_html("style") || element.is_svg("style") || element.is_html("link"))
+            collector.owner = &element;
         if (element.is_html("style") || element.is_svg("style")) {
             // A type other than CSS's leaves the text unprocessed (HTML
             // §4.2.6, SVG 2 §6.2): `text/less`, a template kept in a <style>.
@@ -163,7 +207,9 @@ void walk(dom::Node const& node, net::Url const* base, Collector& collector)
                 if (scripted->disabled)
                     return;
                 if (scripted->changed && scripted->source == text) {
-                    collector.add_text(scripted->text(), base ? std::optional<net::Url>(*base) : std::nullopt, 0);
+                    std::string written = scripted->text();
+                    bool const loaded = collector.add_text(written, base ? std::optional<net::Url>(*base) : std::nullopt, 0);
+                    collector.heard_style(element, text, loaded);
                     return;
                 }
             }
@@ -179,8 +225,8 @@ void walk(dom::Node const& node, net::Url const* base, Collector& collector)
             // The page's policy judges the element's text as written.
             if (collector.check && !collector.check(element, text))
                 return;
-            collector.add_text(std::move(text),
-                base ? std::optional<net::Url>(*base) : std::nullopt, 0);
+            bool const loaded = collector.add_text(text, base ? std::optional<net::Url>(*base) : std::nullopt, 0);
+            collector.heard_style(element, text, loaded);
             return;
         }
         if (element.is_html("link")) {
@@ -221,11 +267,29 @@ void walk(dom::Node const& node, net::Url const* base, Collector& collector)
 
 } // namespace
 
+std::uint64_t sheet_text_mark(std::string_view text)
+{
+    constexpr std::uint64_t factor = 0x9E3779B97F4A7C15ull;
+    std::uint64_t mark = factor ^ text.size();
+    std::size_t at = 0;
+    for (; at + 8 <= text.size(); at += 8) {
+        std::uint64_t word = 0;
+        std::memcpy(&word, text.data() + at, 8);
+        mark = (mark ^ word) * factor;
+        mark ^= mark >> 29;
+    }
+    std::uint64_t last = 0;
+    if (at < text.size())
+        std::memcpy(&last, text.data() + at, text.size() - at);
+    mark = (mark ^ last) * factor;
+    return mark ^ (mark >> 32);
+}
+
 std::vector<SheetSource> collect_stylesheets(dom::Document const& document, net::Url const* base,
     SheetFetcher const& fetch, MediaContext const& media, InlineSheetCheck const& check, std::vector<LinkSheetOutcome>* links)
 {
     std::vector<SheetSource> sheets;
-    Collector collector { fetch, sheets, media, check, links, {} };
+    Collector collector { fetch, sheets, media, check, links, {}, {} };
     // `base` is the document's own URL; what it names is resolved against
     // the document base URL, which a base element moves (HTML §2.4.3).
     std::optional<net::Url> const named_against
@@ -289,6 +353,110 @@ std::string decode_stylesheet(std::vector<std::uint8_t> const& bytes, std::strin
     return to_utf8(decoded);
 }
 
+std::optional<ImportPrelude> parse_import_prelude(std::vector<ComponentValue> const& prelude)
+{
+    ImportPrelude read;
+    std::size_t at = 0;
+    auto const skip_space = [&] {
+        while (at < prelude.size() && prelude[at].is_token(Token::Type::Whitespace))
+            ++at;
+    };
+    skip_space();
+    if (at >= prelude.size())
+        return std::nullopt;
+    ComponentValue const& first = prelude[at];
+    if (first.is_token(Token::Type::String) || first.is_token(Token::Type::Url)) {
+        read.url = first.token().value;
+    } else if (first.is_function() && lowercased(first.function().name) == "url") {
+        bool found = false;
+        for (ComponentValue const& inner : first.function().values) {
+            if (inner.is_token(Token::Type::String) || inner.is_token(Token::Type::Ident)) {
+                read.url = inner.token().value;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            return std::nullopt;
+    } else {
+        return std::nullopt;
+    }
+    ++at;
+    // A layer's name: identifiers joined by dots, nothing between them.
+    auto const layer_name = [](std::vector<ComponentValue> const& values) -> std::optional<std::string> {
+        std::size_t from = 0;
+        std::size_t to = values.size();
+        while (from < to && values[from].is_token(Token::Type::Whitespace))
+            ++from;
+        while (to > from && values[to - 1].is_token(Token::Type::Whitespace))
+            --to;
+        std::string name;
+        bool want_ident = true;
+        for (std::size_t i = from; i < to; ++i) {
+            if (want_ident && values[i].is_token(Token::Type::Ident)) {
+                name += values[i].token().value;
+                want_ident = false;
+            } else if (!want_ident && values[i].is_token(Token::Type::Delim) && values[i].token().delim == U'.') {
+                name += '.';
+                want_ident = true;
+            } else {
+                return std::nullopt;
+            }
+        }
+        if (name.empty() || want_ident)
+            return std::nullopt;
+        return name;
+    };
+    skip_space();
+    if (at < prelude.size()) {
+        ComponentValue const& value = prelude[at];
+        if (value.is_token(Token::Type::Ident) && lowercased(value.token().value) == "layer") {
+            read.layer = std::string();
+            ++at;
+        } else if (value.is_function() && lowercased(value.function().name) == "layer") {
+            if (std::optional<std::string> name = layer_name(value.function().values)) {
+                read.layer = std::move(*name);
+                ++at;
+            }
+        }
+    }
+    skip_space();
+    if (at < prelude.size() && prelude[at].is_function() && lowercased(prelude[at].function().name) == "supports") {
+        read.supports = prelude[at].function().values;
+        ++at;
+    }
+    skip_space();
+    if (at < prelude.size()) {
+        ComponentValue const& value = prelude[at];
+        if (value.is_token(Token::Type::Ident) && lowercased(value.token().value) == "scope") {
+            read.scope.emplace();
+            ++at;
+        } else if (value.is_function() && lowercased(value.function().name) == "scope") {
+            read.scope = value.function().values;
+            ++at;
+        }
+    }
+    skip_space();
+    std::size_t end = prelude.size();
+    while (end > at && prelude[end - 1].is_token(Token::Type::Whitespace))
+        --end;
+    read.media.assign(prelude.begin() + static_cast<std::ptrdiff_t>(at), prelude.begin() + static_cast<std::ptrdiff_t>(end));
+    return read;
+}
+
+bool import_is_supported(ImportPrelude const& prelude)
+{
+    if (!prelude.supports)
+        return true;
+    // css-cascade-5 §2.1: a declaration alone, or a condition.
+    std::vector<ComponentValue> wrapped;
+    SimpleBlock block;
+    block.open = Token::Type::OpenParen;
+    block.values = *prelude.supports;
+    wrapped.emplace_back(ComponentValue { std::move(block) });
+    return supports_condition_matches(*prelude.supports) || supports_condition_matches(wrapped);
+}
+
 std::vector<ImportRule> import_rules(std::string_view sheet_text, MediaContext const& media)
 {
     std::vector<ImportRule> imports;
@@ -320,71 +488,15 @@ std::vector<ImportRule> import_rules(std::string_view sheet_text, MediaContext c
         }
         if (name != "import")
             break;
+        std::optional<ImportPrelude> const read = parse_import_prelude(at.prelude);
+        if (!read || !import_is_supported(*read) || !media_prelude_matches(read->media, media))
+            continue;
         ImportRule import;
-        bool has_url = false;
-        bool supported = true;
-        std::vector<ComponentValue> conditions;
-        bool first = true;
-        for (ComponentValue const& value : at.prelude) {
-            if (value.is_token(Token::Type::Whitespace))
-                continue;
-            if (first) {
-                first = false;
-                if (value.is_token(Token::Type::String) || value.is_token(Token::Type::Url)) {
-                    import.url = value.token().value;
-                    has_url = true;
-                } else if (value.is_function() && lowercased(value.function().name) == "url") {
-                    for (ComponentValue const& inner : value.function().values) {
-                        if (inner.is_token(Token::Type::String) || inner.is_token(Token::Type::Ident)) {
-                            import.url = inner.token().value;
-                            has_url = true;
-                            break;
-                        }
-                    }
-                }
-                continue;
-            }
-            // layer / layer() / supports() precede the media list.
-            if (value.is_token(Token::Type::Ident) && lowercased(value.token().value) == "layer"
-                && conditions.empty() && !import.layer) {
-                import.layer = std::string();
-                continue;
-            }
-            if (value.is_function() && conditions.empty()) {
-                std::string const function = lowercased(value.function().name);
-                if (function == "layer" && !import.layer) {
-                    std::string layer;
-                    for (ComponentValue const& inner : value.function().values) {
-                        if (inner.is_token(Token::Type::Ident))
-                            layer += inner.token().value;
-                        else if (inner.is_token(Token::Type::Delim) && inner.token().delim == U'.')
-                            layer += '.';
-                        else if (!inner.is_token(Token::Type::Whitespace))
-                            has_url = false; // not a layer name: the rule is invalid
-                    }
-                    if (layer.empty())
-                        has_url = false;
-                    import.layer = std::move(layer);
-                    continue;
-                }
-                if (function == "supports") {
-                    // css-cascade-5 §2.1: a declaration alone, or a condition.
-                    std::vector<ComponentValue> wrapped;
-                    SimpleBlock block;
-                    block.open = Token::Type::OpenParen;
-                    block.values = value.function().values;
-                    wrapped.emplace_back(ComponentValue { std::move(block) });
-                    supported = supports_condition_matches(value.function().values)
-                        || supports_condition_matches(wrapped);
-                    continue;
-                }
-            }
-            conditions.push_back(value);
-        }
-        if (has_url && supported && media_prelude_matches(conditions, media)) {
-            import.layers_before = layers_before;
-            imports.push_back(std::move(import));
-        }
+        import.url = read->url;
+        import.layer = read->layer;
+        import.layers_before = layers_before;
+        import.scope = read->scope;
+        imports.push_back(std::move(import));
     }
     return imports;
 }

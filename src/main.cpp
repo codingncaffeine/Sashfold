@@ -1103,7 +1103,17 @@ int render_page(std::string const& path, std::string const& output, int viewport
         // only stops a runaway: an application that schedules its work in
         // small pieces takes a thousand turns for twenty seconds, and the
         // old cap of two hundred ended it long before its time was up.
-        for (int turns = 0; turns < 20000 && realm->has_pending_timers() && !navigated; ++turns) {
+        for (int turns = 0; turns < 20000 && !navigated; ++turns) {
+            // The sheets a script put in the page, and the load events
+            // their elements are owed.
+            bool const heard = oracle.announce_sheets();
+            if (!realm->has_pending_timers()) {
+                if (!heard)
+                    break;
+                turn_started = clock::now();
+                realm->run_pending();
+                continue;
+            }
             double const due = *realm->next_timer_due();
             if (due > extras.script_time_ms)
                 break;

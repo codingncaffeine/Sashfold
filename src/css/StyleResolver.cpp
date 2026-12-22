@@ -31,6 +31,7 @@
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <deque>
 #include <limits>
 #include <map>
 #include <memory>
@@ -277,21 +278,41 @@ struct PreparedSheet {
     // matches — its list, kept here. Absent for a run with no style rule
     // around it, or under one whose selector was invalid.
     std::unordered_map<NestedDeclarations const*, SelectorList const*> nested_parents;
+    // css-cascade-6 §3.5.2: each @scope block's boundaries; a block whose
+    // prelude is invalid is not here, and nothing in it was read.
+    std::unordered_map<AtRule const*, ScopeBoundaries> scopes;
 };
 
 // `parent` is the nearest style rule's selector list around these rules;
 // `nested` says there is one at all, even an invalid one, whose rules then
-// all go with it.
+// all go with it. `scoped` says the rules are an @scope block's own, with
+// no style rule between: their selectors are relative to the scoping root,
+// and `parent` is the list that stands for it.
 void prepare_rules(std::vector<Rule> const& rules, PreparedSheet& prepared, SelectorList const* parent = nullptr,
-    bool nested = false)
+    bool nested = false, bool scoped = false)
 {
     for (Rule const& rule : rules) {
         if (rule.is_at_rule()) {
-            prepare_rules(std::get<AtRule>(rule.value).child_rules, prepared, parent, nested);
+            AtRule const& at = std::get<AtRule>(rule.value);
+            if (ascii_ci_equals(at.name, "scope")) {
+                // `&` in <scope-start> is the style rule around, if one is.
+                if (!at.has_block || (nested && !scoped && !parent))
+                    continue;
+                std::optional<ScopeBoundaries> boundaries
+                    = parse_scope_boundaries(at.prelude, nested && !scoped ? parent : nullptr, scoped);
+                if (!boundaries)
+                    continue;
+                prepared.scopes.emplace(&at, std::move(*boundaries));
+                prepare_rules(at.child_rules, prepared, &scoping_root_selector_list(), true, true);
+                continue;
+            }
+            prepare_rules(at.child_rules, prepared, parent, nested, scoped);
         } else if (rule.is_qualified()) {
             QualifiedRule const& qualified = std::get<QualifiedRule>(rule.value);
             std::optional<SelectorList> list;
-            if (!nested)
+            if (scoped)
+                list = parse_scoped_selector_list(qualified.prelude);
+            else if (!nested)
                 list = parse_selector_list(qualified.prelude);
             else if (parent)
                 list = parse_nested_selector_list(qualified.prelude, *parent);
@@ -336,6 +357,18 @@ struct ContainerRules {
     std::shared_ptr<ContainerRules const> outer;
 };
 
+// An @scope block around a rule (css-cascade-6 §3.5): where its scopes
+// start and where they stop, both in a prepared sheet the rule set keeps,
+// and the @scope block around it.
+struct ScopeRule {
+    // Null for a block that names no start: its one scope starts at the
+    // parent of the element that owns the sheet (§3.5.4).
+    SelectorList const* start = nullptr;
+    SelectorList const* end = nullptr;
+    std::shared_ptr<ScopeRule const> outer;
+    std::uint32_t sheet = 0; // which of its set's sheets the block is in, for that owner
+};
+
 struct CompiledRule {
     // In a prepared sheet, which the rule set keeps for as long as it lives.
     SelectorList const* selectors = nullptr;
@@ -350,7 +383,14 @@ struct CompiledRule {
     // The @container blocks the rule is inside, innermost first: it applies
     // to an element only when each block's condition is true for it.
     std::shared_ptr<ContainerRules const> containers;
+    // The @scope block the rule is directly inside, if any: it applies to
+    // the elements in that block's scopes.
+    std::shared_ptr<ScopeRule const> scope;
 };
+
+// css-cascade-6 §3.1, scope proximity: a declaration of no scope is as far
+// as can be.
+constexpr int unscoped = std::numeric_limits<int>::max();
 
 struct MatchedDeclaration {
     Declaration const* declaration = nullptr;
@@ -364,10 +404,19 @@ struct MatchedDeclaration {
     int context = 0;
     int layer = 0;
     Specificity specificity;
+    // The steps from the element up to the scoping root its rule matched
+    // in: the fewer the stronger, after specificity.
+    int proximity = unscoped;
     int order = 0;
     // An animation's or a transition's value for the property `declaration`
     // names, which the cascade writes or copies rather than parses.
     AnimatedProperty const* animated = nullptr;
+    // The style rule the declaration is in (a style attribute is one rule,
+    // the presentational hints another), and the declaration's place among
+    // all the box's declarations once they are sorted: what the keywords
+    // that roll the cascade back go by.
+    void const* rule = nullptr;
+    std::uint32_t place = 0;
 };
 
 // The ranks whose declarations are important: for those the cascade
@@ -495,6 +544,8 @@ bool cascades_before(MatchedDeclaration const& a, MatchedDeclaration const& b)
         return important_rank(a.rank) ? a.layer > b.layer : a.layer < b.layer;
     if (a.specificity != b.specificity)
         return a.specificity < b.specificity;
+    if (a.proximity != b.proximity)
+        return a.proximity > b.proximity;
     return a.order < b.order;
 }
 
@@ -4455,10 +4506,34 @@ struct RuleSet {
         int order = 0;
     };
     std::unordered_map<std::string, std::vector<KeyframesEntry>> keyframes;
-    // The @property rules (css-properties-values-api-1 §3), the last of a
-    // name in the sheets' order winning; null while there are none.
+    // The @property rules (css-properties-values-api-1 §3): of the rules
+    // for one name the one in the strongest cascade layer wins, and in one
+    // layer the last (css-cascade-5 §6.4.5). Null while there are none.
     std::shared_ptr<Registrations const> property_rules;
-    Registrations property_rules_read;
+    struct PropertyRuleEntry {
+        Registration registration;
+        int layer = 0; // the layer's node while the sheets are compiled
+        int order = 0;
+    };
+    std::vector<PropertyRuleEntry> property_rules_read;
+    // The rules settled against each other: after every sheet is compiled
+    // and the layers have their places.
+    void settle_property_rules(std::vector<int> const& place)
+    {
+        if (property_rules_read.empty())
+            return;
+        Registrations settled;
+        std::unordered_map<std::string, std::pair<int, int>> standing; // a name's winner so far: its layer's place and its order
+        for (PropertyRuleEntry const& entry : property_rules_read) {
+            int const at = place.empty() ? 0 : place[static_cast<std::size_t>(entry.layer)];
+            auto const found = standing.find(entry.registration.name);
+            if (found != standing.end() && (found->second.first > at || (found->second.first == at && found->second.second > entry.order)))
+                continue;
+            standing[entry.registration.name] = { at, entry.order };
+            settled.insert_or_assign(entry.registration.name, entry.registration);
+        }
+        property_rules = std::make_shared<Registrations const>(std::move(settled));
+    }
     // The @position-try rules by name, their declarations those a rule of
     // its kind may hold (css-anchor-position-1 §4.3); the last of a name wins.
     std::unordered_map<std::string, std::vector<Declaration>> position_tries;
@@ -4537,6 +4612,24 @@ struct RuleSet {
         return nullptr;
     }
 
+    // Whether a compound names the scoping root, itself or through an
+    // :is() or a :where(): in a shadow tree's sheet that root can be the
+    // tree's host, which the rule then styles from inside.
+    static bool names_scoping_root(CompoundSelector const& compound)
+    {
+        for (SimpleSelector const& simple : compound.simples) {
+            if (simple.pseudo == SimpleSelector::PseudoKind::ScopeRoot)
+                return true;
+            if ((simple.pseudo == SimpleSelector::PseudoKind::Is || simple.pseudo == SimpleSelector::PseudoKind::Where) && simple.argument) {
+                for (ComplexSelector const& inner : simple.argument->selectors) {
+                    if (!inner.compounds.empty() && names_scoping_root(inner.compounds.back()))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
     // The shadow trees' own rules (css-scoping-1 §3.1): a tree's sheets —
     // its style elements and the sheets its root adopted — apply inside it
     // and nowhere else, so each tree has a rule set of its own, compiled
@@ -4591,6 +4684,10 @@ struct RuleSet {
                     }
                 }
                 Candidate const candidate { r, s, ancestor_hashes_of(selectors[s]) };
+                // A scoped rule whose subject is its scoping root reaches
+                // the host of the tree its sheet is in, when that is the root.
+                if (rules[r].scope && !selectors[s].compounds.empty() && names_scoping_root(selectors[s].compounds.back()))
+                    host_rules.push_back(candidate);
                 if (id)
                     by_id[lowercased(*id)].push_back(candidate);
                 else if (class_name)
@@ -4601,6 +4698,23 @@ struct RuleSet {
                     universal.push_back(candidate);
                 note_uses(selectors[s]);
                 note_reach_of(selectors[s]);
+            }
+        }
+        // What an @scope's boundaries test is tested on an element above
+        // the one styled, or beside one: a change to it reaches everything
+        // inside and after.
+        std::unordered_set<ScopeRule const*> noted;
+        for (CompiledRule const& rule : rules) {
+            for (ScopeRule const* scope = rule.scope.get(); scope && noted.insert(scope).second; scope = scope->outer.get()) {
+                for (SelectorList const* const list : { scope->start, scope->end }) {
+                    if (!list)
+                        continue;
+                    for (ComplexSelector const& selector : list->selectors) {
+                        note_uses(selector, false, false, false);
+                        for (CompoundSelector const& compound : selector.compounds)
+                            note_reach(compound, {}, true);
+                    }
+                }
             }
         }
         // States an ancestor's attribute decides: a change to it there
@@ -5251,7 +5365,8 @@ struct RuleSet {
     // sheet's `@layer a, b;` statements ahead of its @import do.
     void compile_sheet(std::string_view text, bool user_agent, int& order,
         std::shared_ptr<net::Url const> const& base, std::optional<std::string> const& layer = std::nullopt,
-        std::vector<std::string> const& layers_first = {})
+        std::vector<std::string> const& layers_first = {}, dom::Node const* owner = nullptr,
+        std::vector<std::vector<ComponentValue>> const& scopes = {})
     {
         std::shared_ptr<PreparedSheet const> prepared = prepared_sheet(text);
         for (std::string const& name : layers_first)
@@ -5259,6 +5374,26 @@ struct RuleSet {
         Context context;
         context.user_agent = user_agent;
         context.base = base;
+        context.sheet = static_cast<std::uint32_t>(sheet_owners.size());
+        sheet_owners.push_back(owner);
+        // The scopes an @import put the sheet in (css-cascade-6 §2), as
+        // @scope blocks around all of it; one that is no scope leaves the
+        // sheet out, its layer named all the same.
+        for (std::vector<ComponentValue> const& prelude : scopes) {
+            std::optional<ScopeBoundaries> boundaries = parse_scope_boundaries(prelude, nullptr, context.scope != nullptr);
+            if (!boundaries) {
+                if (layer)
+                    layer_path(0, *layer);
+                return;
+            }
+            import_scopes.push_back(std::move(*boundaries));
+            auto scope = std::make_shared<ScopeRule>();
+            scope->start = import_scopes.back().start ? &*import_scopes.back().start : nullptr;
+            scope->end = import_scopes.back().end ? &*import_scopes.back().end : nullptr;
+            scope->outer = context.scope;
+            scope->sheet = context.sheet;
+            context.scope = std::move(scope);
+        }
         if (layer)
             context.layer = layer_path(0, *layer);
         compile_rules(*prepared, prepared->sheet->rules, context, order);
@@ -5267,6 +5402,14 @@ struct RuleSet {
 
     // The prepared sheets the rules point into.
     std::vector<std::shared_ptr<PreparedSheet const>> sheets_kept;
+    // The node each sheet came with, in the order they were compiled: a
+    // style or link element of the document's, or null. A shadow tree's
+    // set is shared by every tree with the same sheets, so its owners are
+    // read from the tree instead (Resolver::implicit_scope_root).
+    std::vector<dom::Node const*> sheet_owners;
+    // The boundaries of the scopes imports put sheets in, which their
+    // rules' scope blocks point into.
+    std::deque<ScopeBoundaries> import_scopes;
 
     // css-cascade-5 §6.4.3: the cascade layers, a tree in the order each
     // was first named. Node 0 is the outermost, which holds the rules in no
@@ -5366,8 +5509,10 @@ struct RuleSet {
     // outermost (no layer) comes last of all.
     void finish_layers()
     {
-        if (layers.size() == 1)
+        if (layers.size() == 1) {
+            settle_property_rules({});
             return; // no layers: every rule is in the outermost, place 0
+        }
         std::vector<int> place(layers.size(), 0);
         int next = 0;
         auto const visit = [&](auto const& self, int node) -> void {
@@ -5382,6 +5527,7 @@ struct RuleSet {
             for (KeyframesEntry& entry : entries)
                 entry.layer = place[static_cast<std::size_t>(entry.layer)];
         }
+        settle_property_rules(place);
     }
 
     // What the rules being compiled sit inside.
@@ -5390,6 +5536,8 @@ struct RuleSet {
         std::shared_ptr<net::Url const> base;
         int layer = 0; // the layer node
         std::shared_ptr<ContainerRules const> containers; // the @container blocks the rules are inside
+        std::shared_ptr<ScopeRule const> scope; // the @scope block the rules are inside
+        std::uint32_t sheet = 0; // which of the set's sheets
     };
 
     void add_rule(SelectorList const* selectors, std::vector<Declaration> const* declarations, Context const& context,
@@ -5403,6 +5551,7 @@ struct RuleSet {
         compiled.layer = context.layer;
         compiled.base = context.base;
         compiled.containers = context.containers;
+        compiled.scope = context.scope;
         rules.push_back(std::move(compiled));
     }
 
@@ -5435,6 +5584,21 @@ struct RuleSet {
                     Context inner = context;
                     inner.containers = std::make_shared<ContainerRules const>(
                         ContainerRules { std::move(*conditions), context.containers });
+                    compile_rules(prepared, at.child_rules, inner, order);
+                } else if (ascii_ci_equals(at.name, "scope")) {
+                    // css-cascade-6 §3.5: the rules inside apply to the
+                    // elements in the block's scopes, which waits for the
+                    // element; a block whose prelude is invalid is dropped.
+                    auto const read = prepared.scopes.find(&at);
+                    if (read == prepared.scopes.end())
+                        continue;
+                    auto scope = std::make_shared<ScopeRule>();
+                    scope->start = read->second.start ? &*read->second.start : nullptr;
+                    scope->end = read->second.end ? &*read->second.end : nullptr;
+                    scope->outer = context.scope;
+                    scope->sheet = context.sheet;
+                    Context inner = context;
+                    inner.scope = std::move(scope);
                     compile_rules(prepared, at.child_rules, inner, order);
                 } else if (ascii_ci_equals(at.name, "supports")) {
                     // Never a --gaps entry, matched or not: an unmet
@@ -5482,11 +5646,8 @@ struct RuleSet {
                             descriptors.insert(descriptors.end(), inside.nested_declarations().declarations.begin(),
                                 inside.nested_declarations().declarations.end());
                     }
-                    if (std::optional<Registration> made = property_rule_registration(prelude[0]->token().value, descriptors, initial_value_readers(media))) {
-                        std::string const name = made->name;
-                        property_rules_read.insert_or_assign(name, std::move(*made));
-                        property_rules = std::make_shared<Registrations const>(property_rules_read);
-                    }
+                    if (std::optional<Registration> made = property_rule_registration(prelude[0]->token().value, descriptors, initial_value_readers(media)))
+                        property_rules_read.push_back(PropertyRuleEntry { std::move(*made), context.layer, order++ });
                 } else if (ascii_ci_equals(at.name, "keyframes") || ascii_ci_equals(at.name, "-webkit-keyframes")) {
                     if (std::shared_ptr<KeyframesRule const> made = keyframes_rule(at))
                         keyframes[made->name].push_back({ std::move(made), context.layer, order++ });
@@ -5567,11 +5728,11 @@ void each_shadow_sheet(dom::ShadowRoot const& root, MediaContext const& media, U
                     if (scripted->disabled)
                         continue;
                     if (scripted->changed && scripted->source == text) {
-                        use(ShadowSheetMark { scripted->id, scripted->version }, [&scripted]() -> std::string const& { return scripted->text(); });
+                        use(ShadowSheetMark { scripted->id, scripted->version }, [&scripted]() -> std::string const& { return scripted->text(); }, &element);
                         continue;
                     }
                 }
-                use(ShadowSheetMark { 0, fnv_hash(1469598103934665603ull, text) }, [&text]() -> std::string const& { return text; });
+                use(ShadowSheetMark { 0, fnv_hash(1469598103934665603ull, text) }, [&text]() -> std::string const& { return text; }, &element);
                 continue;
             }
         }
@@ -5581,7 +5742,8 @@ void each_shadow_sheet(dom::ShadowRoot const& root, MediaContext const& media, U
     if (std::vector<std::shared_ptr<dom::ScriptedSheet>> const* const adopted = root.document().adopted(root)) {
         for (std::shared_ptr<dom::ScriptedSheet> const& sheet : *adopted) {
             if (!sheet->disabled)
-                use(ShadowSheetMark { sheet->id, sheet->version }, [&sheet]() -> std::string const& { return sheet->text(); });
+                use(ShadowSheetMark { sheet->id, sheet->version }, [&sheet]() -> std::string const& { return sheet->text(); },
+                    static_cast<dom::Element const*>(nullptr));
         }
     }
 }
@@ -5646,14 +5808,14 @@ RuleSet const* RuleSet::scope_rules(dom::ShadowRoot const& root) const
     // The same sheets in the same versions as when last read: the same
     // rules, and their texts are neither written out nor read again.
     std::vector<ShadowSheetMark> marks;
-    each_shadow_sheet(root, media, [&marks](ShadowSheetMark mark, auto const&) { marks.push_back(mark); });
+    each_shadow_sheet(root, media, [&marks](ShadowSheetMark mark, auto const&, dom::Element const*) { marks.push_back(mark); });
     if (scope.read && marks == scope.marks)
         return scope.rules;
     scope.read = true;
     scope.marks = std::move(marks);
     scope.rules = nullptr;
     std::vector<std::string> sheets;
-    each_shadow_sheet(root, media, [&sheets](ShadowSheetMark, auto const& text) { sheets.push_back(text()); });
+    each_shadow_sheet(root, media, [&sheets](ShadowSheetMark, auto const& text, dom::Element const*) { sheets.push_back(text()); });
     if (sheets.empty())
         return nullptr;
     std::uint64_t key = 1469598103934665603ull;
@@ -5754,6 +5916,7 @@ struct Resolver {
     struct Scratch {
         std::array<std::vector<int>, target_count> stamp;
         std::array<std::vector<Specificity>, target_count> best;
+        std::array<std::vector<int>, target_count> proximity; // of the match `best` is of
     };
     std::unordered_map<RuleSet const*, Scratch> scratch;
     Scratch& scratch_of(RuleSet const& rules)
@@ -5763,6 +5926,7 @@ struct Resolver {
             for (std::size_t target = 0; target < static_cast<std::size_t>(target_count); ++target) {
                 marks.stamp[target].assign(rules.rules.size(), 0);
                 marks.best[target].assign(rules.rules.size(), Specificity {});
+                marks.proximity[target].assign(rules.rules.size(), unscoped);
             }
         }
         return marks;
@@ -5793,6 +5957,18 @@ struct Resolver {
     std::vector<CounterInstance> counter_stack;
     int counter_depth = 0; // the depth of the box whose turn it is
     int display_none_depth = 0; // >0 inside a subtree that generates no boxes
+    // css-contain-2 §3.3: inside a box under style containment an
+    // increment or a set reaches no counter from outside it, and makes one
+    // of its own instead. The instances from here up in the stack are the
+    // ones made inside the innermost such box.
+    std::size_t counter_floor = 0;
+    // Whether a box's style containment scopes the counters inside it: it
+    // has to be a box of its own for the containment to apply (§3.3, as
+    // display: contents is none).
+    static bool scopes_counters(ComputedStyle const& style)
+    {
+        return (style.used_contain() & ComputedStyle::contain_style) != 0 && style.display != Display::Contents;
+    }
 
     // A reset by a later sibling shadows an earlier one's instance of the
     // same name — §12.4.3 says the earlier counter's scope stops there — and
@@ -5825,7 +6001,7 @@ struct Resolver {
     // though one had reset it to zero on the box that asks for it.
     CounterInstance& counter_in_scope(std::string const& name)
     {
-        for (std::size_t i = counter_stack.size(); i-- > 0;) {
+        for (std::size_t i = counter_stack.size(); i-- > counter_floor;) {
             if (counter_stack[i].name == name)
                 return counter_stack[i];
         }
@@ -6034,6 +6210,9 @@ struct Resolver {
             if (condition.needs_size
                 && (style.container_type & (ComputedStyle::container_size | ComputedStyle::container_inline_size)) == 0)
                 continue;
+            if (condition.needs_size && (style.container_type & ComputedStyle::container_size) == 0
+                && !condition.inline_axis_answers(is_vertical(style.writing_mode)))
+                continue;
             if (condition.needs_scroll_state && (style.container_type & ComputedStyle::container_scroll_state) == 0)
                 continue;
             return { &candidate, &style };
@@ -6128,6 +6307,136 @@ struct Resolver {
         return 0;
     }
 
+    // --- @scope (css-cascade-6 §3.5) ----------------------------------------------
+
+    // One scope of an @scope block that an element is in: its root — null
+    // for the whole tree — and the steps from the element up to it.
+    struct ScopeActivation {
+        dom::Element const* root;
+        int proximity;
+    };
+    struct ScopeAsked {
+        ScopeRule const* scope;
+        dom::Element const* element;
+        dom::Node const* tree;
+        bool operator==(ScopeAsked const&) const = default;
+    };
+    struct ScopeAskedHash {
+        std::size_t operator()(ScopeAsked const& asked) const
+        {
+            std::size_t hash = std::hash<void const*>()(asked.scope);
+            hash = hash * 1099511628211ull ^ std::hash<void const*>()(asked.element);
+            return hash * 1099511628211ull ^ std::hash<void const*>()(asked.tree);
+        }
+    };
+    // The scopes each element met is in, nearest first: an element's are
+    // found from its parent's, so a walk down the tree asks each once.
+    std::unordered_map<ScopeAsked, std::vector<ScopeActivation>, ScopeAskedHash> scope_activations;
+    // The elements a shadow tree's sheets came with, in the order the
+    // tree's set compiled them.
+    std::unordered_map<dom::Node const*, std::vector<dom::Element const*>> shadow_sheet_owners;
+
+    // The element above, for a scope: the parent, or from the top of a
+    // shadow tree its host. The rules of a shadow tree go no higher than
+    // that host.
+    static dom::Element const* scope_parent(dom::Element const& element, dom::Node const* tree)
+    {
+        if (tree != nullptr && &static_cast<dom::ShadowRoot const&>(*tree).host() == &element)
+            return nullptr;
+        dom::Node const* const above = element.parent();
+        if (above == nullptr)
+            return nullptr;
+        if (above->is_element())
+            return static_cast<dom::Element const*>(above);
+        if (above->is_shadow_root())
+            return &static_cast<dom::ShadowRoot const&>(*above).host();
+        return nullptr;
+    }
+
+    // §3.5.4: the root of a block that names no start — the parent element
+    // of the node that owns the sheet; with none, in a shadow tree its
+    // host; else the whole tree, which is null here.
+    dom::Element const* implicit_scope_root(ScopeRule const& scope, RuleSet const& rules, dom::Node const* tree)
+    {
+        dom::Node const* owner = nullptr;
+        if (tree == nullptr) {
+            if (scope.sheet < rules.sheet_owners.size())
+                owner = rules.sheet_owners[scope.sheet];
+        } else {
+            auto const [found, added] = shadow_sheet_owners.try_emplace(tree);
+            if (added) {
+                each_shadow_sheet(static_cast<dom::ShadowRoot const&>(*tree), set.media,
+                    [&](ShadowSheetMark, auto const&, dom::Element const* element) { found->second.push_back(element); });
+            }
+            if (scope.sheet < found->second.size())
+                owner = found->second[scope.sheet];
+        }
+        if (owner != nullptr) {
+            if (dom::Node const* const above = owner->parent()) {
+                if (above->is_element())
+                    return static_cast<dom::Element const*>(above);
+                if (above->is_shadow_root())
+                    return &static_cast<dom::ShadowRoot const&>(*above).host();
+            }
+        }
+        if (tree != nullptr)
+            return &static_cast<dom::ShadowRoot const&>(*tree).host();
+        return nullptr;
+    }
+
+    // The scopes of an @scope block the element is in, nearest first. It is
+    // in one that starts at itself when it matches the block's start (with
+    // :scope a root of the block around, in one of whose scopes it has to
+    // be); and in each its parent is in, unless it matches the block's end
+    // with :scope that scope's root.
+    std::vector<ScopeActivation> const& scope_activations_of(ScopeRule const& scope, dom::Element const& element,
+        RuleSet const& rules, dom::Node const* tree)
+    {
+        ScopeAsked const asked { &scope, &element, tree };
+        if (auto const found = scope_activations.find(asked); found != scope_activations.end())
+            return found->second;
+        static std::vector<ScopeActivation> const everywhere { ScopeActivation { nullptr, unscoped } };
+        std::vector<ScopeActivation> const& around = scope.outer ? scope_activations_of(*scope.outer, element, rules, tree) : everywhere;
+        std::vector<ScopeActivation> made;
+        if (!around.empty()) {
+            dom::Element const* const outer_root = scope_root();
+            dom::Element const* const implicit = scope.start ? nullptr : implicit_scope_root(scope, rules, tree);
+            auto const stopped = [&](dom::Element const* root) {
+                if (!scope.end)
+                    return false;
+                set_scope_root(root);
+                return matches(*scope.end, element);
+            };
+            // A root that matches its own end starts a scope with nothing
+            // in it (`to (:scope)`).
+            bool starts = false;
+            if (scope.start) {
+                for (ScopeActivation const& outer : around) {
+                    set_scope_root(outer.root);
+                    if (matches(*scope.start, element)) {
+                        starts = true;
+                        break;
+                    }
+                }
+            } else {
+                starts = implicit == &element;
+            }
+            if (starts && !stopped(&element))
+                made.push_back(ScopeActivation { &element, 0 });
+            if (dom::Element const* const above = scope_parent(element, tree)) {
+                for (ScopeActivation const& from : scope_activations_of(scope, *above, rules, tree)) {
+                    if (!stopped(from.root))
+                        made.push_back(ScopeActivation { from.root, from.proximity + 1 });
+                }
+            } else if (!scope.start && implicit == nullptr && !stopped(nullptr)) {
+                // The whole tree: its root is the tree's own, one step up.
+                made.push_back(ScopeActivation { nullptr, 1 });
+            }
+            set_scope_root(outer_root);
+        }
+        return scope_activations.emplace(asked, std::move(made)).first->second;
+    }
+
     // The rules matching the element, per target, each with the
     // specificity of its best matching selector and the tree it is from:
     // the built-in sheet's, those of the element's own tree — the
@@ -6155,17 +6464,39 @@ struct Resolver {
                     continue;
                 CompiledRule const& rule = rules.rules[candidate.rule];
                 ComplexSelector const& selector = rule.selectors->selectors[candidate.selector];
-                if (!accepts(rule, selector))
+                int proximity = unscoped;
+                if (rule.scope) {
+                    // A scoped rule: the nearest of its block's scopes the
+                    // element is in where the selector matches, :scope
+                    // being that scope's root.
+                    bool matched = false;
+                    dom::Element const* const outer_root = scope_root();
+                    for (ScopeActivation const& activation : scope_activations_of(*rule.scope, element, rules, shadow_scope())) {
+                        set_scope_root(activation.root);
+                        if (accepts(rule, selector)) {
+                            proximity = activation.proximity;
+                            matched = true;
+                            break;
+                        }
+                    }
+                    set_scope_root(outer_root);
+                    if (!matched)
+                        continue;
+                } else if (!accepts(rule, selector)) {
                     continue;
+                }
                 std::size_t const target = target_of(selector);
                 if (rule.containers && !containers_hold(*rule.containers, element, target != 0))
                     continue;
                 if (marks.stamp[target][candidate.rule] != stamp) {
                     marks.stamp[target][candidate.rule] = stamp;
                     marks.best[target][candidate.rule] = selector.specificity;
+                    marks.proximity[target][candidate.rule] = proximity;
                     matched_rules[target].push_back(MatchedRule { &rules, candidate.rule, context });
-                } else if (selector.specificity > marks.best[target][candidate.rule]) {
+                } else if (selector.specificity > marks.best[target][candidate.rule]
+                    || (selector.specificity == marks.best[target][candidate.rule] && proximity < marks.proximity[target][candidate.rule])) {
                     marks.best[target][candidate.rule] = selector.specificity;
+                    marks.proximity[target][candidate.rule] = proximity;
                 }
             }
         };
@@ -6455,6 +6786,7 @@ struct Resolver {
     void recount(dom::Document const& document)
     {
         counter_stack.clear();
+        counter_floor = 0;
         counter_depth = 0;
         display_none_depth = 0;
         quote_depth = 0;
@@ -6467,10 +6799,12 @@ struct Resolver {
         ComputedStyle* owner_style = nullptr;
         dom::Element const* owner = nullptr;
         bool hidden_subtree = false;
+        bool style_contained = false;
         if (node.is_element()) {
             auto const& element = static_cast<dom::Element const&>(node);
             if (auto const it = map.find(&element); it != map.end()) {
                 ComputedStyle& style = it->second;
+                style_contained = scopes_counters(style);
                 if (style.display == Display::None) {
                     hidden_subtree = true;
                     ++display_none_depth;
@@ -6484,6 +6818,9 @@ struct Resolver {
             }
         }
         std::size_t const scope = counter_stack.size();
+        std::size_t const floor_outside = counter_floor;
+        if (style_contained)
+            counter_floor = scope;
         ++counter_depth;
         if (generated && generated->before) {
             apply_counter_ops(generated->before->style);
@@ -6499,6 +6836,7 @@ struct Resolver {
             owner_style->generated = std::move(generated);
         --counter_depth;
         counter_stack.resize(scope);
+        counter_floor = floor_outside;
         if (hidden_subtree)
             --display_none_depth;
     }
@@ -6510,9 +6848,11 @@ struct Resolver {
         GeneratedContent* generated = nullptr;
         dom::Element const* owner = nullptr;
         bool hidden_subtree = false;
+        bool style_contained = false;
         if (node.is_element()) {
             auto const& element = static_cast<dom::Element const&>(node);
             ComputedStyle style = compute_for(element, parent_style);
+            style_contained = scopes_counters(style);
             bool const is_root = node.parent() && node.parent()->type() == dom::NodeType::Document;
             if (is_root)
                 root_font_size = style.font_size, root_line = style.line_height; // rem and rlh resolve against these
@@ -6539,6 +6879,9 @@ struct Resolver {
         // when the walk comes back out, which is exactly §12.4.3's rule that
         // a counter covers its box's following siblings and no further.
         std::size_t const scope = counter_stack.size();
+        std::size_t const floor_outside = counter_floor;
+        if (style_contained)
+            counter_floor = scope;
         ++counter_depth;
         if (generated && generated->before) {
             apply_counter_ops(generated->before->style);
@@ -6554,6 +6897,7 @@ struct Resolver {
         }
         --counter_depth;
         counter_stack.resize(scope);
+        counter_floor = floor_outside;
         for (std::uint32_t const hash : offered)
             ancestors.pop(hash);
         if (hidden_subtree)
@@ -6721,7 +7065,7 @@ struct Resolver {
         &ComputedStyle::font_synthesis_position, &ComputedStyle::font_feature_settings, &ComputedStyle::font_variant, &ComputedStyle::font_language_override,
         &ComputedStyle::language, &ComputedStyle::text_transform, &ComputedStyle::text_shadow, &ComputedStyle::list_style_type,
         &ComputedStyle::list_style_position, &ComputedStyle::list_style_image, &ComputedStyle::quotes, &ComputedStyle::custom, &ComputedStyle::visibility,
-        &ComputedStyle::pointer_events, &ComputedStyle::cursor, &ComputedStyle::inert, &ComputedStyle::border_collapse, &ComputedStyle::border_spacing_horizontal,
+        &ComputedStyle::pointer_events, &ComputedStyle::pointer_events_keyword, &ComputedStyle::cursor, &ComputedStyle::inert, &ComputedStyle::border_collapse, &ComputedStyle::border_spacing_horizontal,
         &ComputedStyle::border_spacing_vertical, &ComputedStyle::caption_side, &ComputedStyle::empty_cells,
         &ComputedStyle::fill, &ComputedStyle::stroke, &ComputedStyle::fill_opacity, &ComputedStyle::stroke_opacity,
         &ComputedStyle::stroke_width, &ComputedStyle::fill_rule, &ComputedStyle::stroke_linecap,
@@ -6776,9 +7120,43 @@ struct Resolver {
         if (ascii_ci_equals(keyword, "initial"))
             return Wide::Initial;
         if (ascii_ci_equals(keyword, "unset") || ascii_ci_equals(keyword, "revert")
-            || ascii_ci_equals(keyword, "revert-layer"))
+            || ascii_ci_equals(keyword, "revert-layer") || ascii_ci_equals(keyword, "revert-rule"))
             return Wide::Unset;
         return std::nullopt;
+    }
+
+    // The cascade-dependent keywords (css-cascade-5 §7.3.4 to §7.3.6): which
+    // of them a value is, when it is one and nothing else. They read as
+    // unset wherever there is no cascade to roll back.
+    enum class Rollback : std::uint8_t {
+        None,
+        Origin, // revert
+        Layer, // revert-layer
+        Rule, // revert-rule
+    };
+
+    static Rollback rollback_keyword(std::vector<ComponentValue> const& values)
+    {
+        ComponentValue const* only = nullptr;
+        for (ComponentValue const& value : values) {
+            if (value.is_token(Token::Type::Whitespace))
+                continue;
+            if (only)
+                return Rollback::None;
+            only = &value;
+        }
+        if (!only || !only->is_token(Token::Type::Ident))
+            return Rollback::None;
+        std::string_view const keyword = only->token().value;
+        if (keyword.size() < 6 || (keyword[0] != 'r' && keyword[0] != 'R'))
+            return Rollback::None;
+        if (ascii_ci_equals(keyword, "revert"))
+            return Rollback::Origin;
+        if (ascii_ci_equals(keyword, "revert-layer"))
+            return Rollback::Layer;
+        if (ascii_ci_equals(keyword, "revert-rule"))
+            return Rollback::Rule;
+        return Rollback::None;
     }
 
     // A property the keywords can copy: its members, and whether it
@@ -6998,7 +7376,7 @@ struct Resolver {
                 0 },
             { "z-index", false, [](S& to, S const& from) { to.z_index = from.z_index; }, 0 },
             { "visibility", true, [](S& to, S const& from) { to.visibility = from.visibility; }, 0 },
-            { "pointer-events", true, [](S& to, S const& from) { to.pointer_events = from.pointer_events; }, 0 },
+            { "pointer-events", true, [](S& to, S const& from) { to.pointer_events = from.pointer_events; to.pointer_events_keyword = from.pointer_events_keyword; }, 0 },
             { "cursor", true, [](S& to, S const& from) { to.cursor = from.cursor; }, 0 },
             { "user-select", false, [](S& to, S const& from) { to.user_select = from.user_select; }, 0 },
             { "-webkit-user-select", false, [](S& to, S const& from) { to.user_select = from.user_select; }, 0 },
@@ -7644,6 +8022,9 @@ struct Resolver {
                     || property.name == "overflow-x" || property.name == "overflow-y"
                     || property.name == "text-decoration")
                     continue;
+                // css-cascade-5 §3.2: `all` is every property but these two.
+                if (property.name == "direction" || property.name == "unicode-bidi")
+                    continue;
                 apply_one(property);
             }
             return;
@@ -8179,15 +8560,29 @@ struct Resolver {
     // §5.3.2, "computed keyframes").
     class KeyframeContext final : public KeyframeComputer {
     public:
-        KeyframeContext(Resolver& resolver, ComputedStyle const& base, ComputedStyle const& parent)
+        KeyframeContext(Resolver& resolver, ComputedStyle const& base, ComputedStyle const& parent, std::size_t target,
+            dom::Element const& element)
             : m_resolver(resolver)
             , m_base(base)
             , m_parent(parent)
+            , m_target(target)
+            , m_element(element)
         {
         }
         ComputedStyle computed_with(Declaration const& declaration) override
         {
-            return m_resolver.compute_declaration(m_base, m_parent, declaration);
+            // `revert` in a keyframe rolls back to the built-in sheet's
+            // style for the box (css-cascade-5 §7.3.4: the author origin
+            // has the animations in it), found the first time one asks.
+            ComputedStyle const* rolled_back = nullptr;
+            if (rollback_keyword(declaration.value) == Rollback::Origin) {
+                if (!m_user_agent) {
+                    KeptMembers const kept(m_resolver);
+                    m_user_agent = m_resolver.cascade_with(m_target, m_element, m_parent, false, nullptr, true);
+                }
+                rolled_back = &*m_user_agent;
+            }
+            return m_resolver.compute_declaration(m_base, m_parent, declaration, rolled_back);
         }
         std::vector<std::string> physical_names(std::string const& name) override
         {
@@ -8201,9 +8596,59 @@ struct Resolver {
         Resolver& m_resolver;
         ComputedStyle const& m_base;
         ComputedStyle const& m_parent;
+        std::size_t m_target;
+        dom::Element const& m_element;
+        std::optional<ComputedStyle> m_user_agent;
     };
 
-    ComputedStyle compute_declaration(ComputedStyle const& base, ComputedStyle const& parent, Declaration const& given)
+    // What a cascade leaves in the resolver for the declarations applied
+    // after it, put back when a second cascade has run in between.
+    class KeptMembers {
+    public:
+        explicit KeptMembers(Resolver& resolver)
+            : m_resolver(resolver)
+            , m_inherited_weight(resolver.inherited_weight)
+            , m_own_ratios(resolver.own_ratios)
+            , m_parent_ratios(resolver.parent_ratios)
+            , m_styled_line(resolver.styled_line)
+            , m_outer_line(resolver.outer_line)
+            , m_styled_line_font_size(resolver.styled_line_font_size)
+            , m_outer_line_font_size(resolver.outer_line_font_size)
+            , m_styling(resolver.styling)
+            , m_styling_pseudo(resolver.styling_pseudo)
+        {
+        }
+        ~KeptMembers()
+        {
+            m_resolver.inherited_weight = m_inherited_weight;
+            m_resolver.own_ratios = m_own_ratios;
+            m_resolver.parent_ratios = m_parent_ratios;
+            m_resolver.styled_line = m_styled_line;
+            m_resolver.outer_line = m_outer_line;
+            m_resolver.styled_line_font_size = m_styled_line_font_size;
+            m_resolver.outer_line_font_size = m_outer_line_font_size;
+            m_resolver.styling = m_styling;
+            m_resolver.styling_pseudo = m_styling_pseudo;
+        }
+        KeptMembers(KeptMembers const&) = delete;
+        KeptMembers& operator=(KeptMembers const&) = delete;
+
+    private:
+        Resolver& m_resolver;
+        int m_inherited_weight;
+        FontRatios m_own_ratios;
+        FontRatios m_parent_ratios;
+        LineHeight m_styled_line;
+        LineHeight m_outer_line;
+        float m_styled_line_font_size;
+        float m_outer_line_font_size;
+        dom::Element const* m_styling;
+        bool m_styling_pseudo;
+    };
+
+    // `rolled_back`: the style a `revert` copies from.
+    ComputedStyle compute_declaration(ComputedStyle const& base, ComputedStyle const& parent, Declaration const& given,
+        ComputedStyle const* rolled_back = nullptr)
     {
         inherited_weight = parent.font_weight;
         ComputedStyle style = base;
@@ -8223,9 +8668,20 @@ struct Resolver {
         std::string const name = lowercase_name(declaration.name);
         // revert-layer in a keyframe rolls back to the layers under the
         // animation's: the base style itself (css-cascade-5, revert-layer).
-        if (std::vector<ComponentValue const*> const words = significant(declaration.value);
-            words.size() == 1 && is_ident(words[0], "revert-layer"))
+        if (Rollback const kind = rollback_keyword(declaration.value); kind == Rollback::Layer || kind == Rollback::Rule)
             return style;
+        if (rolled_back && rollback_keyword(declaration.value) == Rollback::Origin) {
+            if (std::optional<LogicalMap> const logical
+                = logical_mapping(name, style.direction == Direction::Rtl, style.writing_mode)) {
+                for (std::string const& physical : logical->names)
+                    apply_wide(style, *rolled_back, physical, Wide::Inherit, top, right, bottom, left);
+            } else {
+                apply_wide(style, *rolled_back, name, Wide::Inherit, top, right, bottom, left);
+            }
+            if (name == "font-size" || name == "font")
+                style.font_size = rolled_back->font_size;
+            return style;
+        }
         if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value))) {
             apply_wide(style, parent, name, *wide, top, right, bottom, left);
             if (name == "font-size" || name == "font")
@@ -8298,12 +8754,12 @@ struct Resolver {
         // (css-transitions-1 §3).
         if (base.transition || (animations && animations->has_transitions(element, pseudo))) {
             animations = &DocumentAnimations::of(element.document());
-            KeyframeContext names(*this, base, parent);
+            KeyframeContext names(*this, base, parent, target, element);
             animations->update_transitions(const_cast<dom::Element&>(element), pseudo, previous_style(element, target), base, names);
         }
         if (!animations || !animations->animates(element, pseudo))
             return base;
-        KeyframeContext context(*this, base, parent);
+        KeyframeContext context(*this, base, parent, target, element);
         std::vector<AnimatedProperty> animated = animations->sample(element, pseudo, base, context, false);
         std::vector<AnimatedProperty> const transitioned = animations->sample(element, pseudo, base, context, true);
         if (animated.empty() && transitioned.empty())
@@ -8356,34 +8812,54 @@ struct Resolver {
         return family == "box-shadow" || family == "float" || family == "initial-letter";
     }
 
+    // The styles the keywords that roll the cascade back read, for one box:
+    // each the cascade of some of the box's declarations, kept by which (their
+    // places), since several keywords often roll back to the same ones.
+    struct RolledBack {
+        struct Kept {
+            std::vector<std::uint32_t> places;
+            ComputedStyle style;
+            bool made = false; // false while its own cascade is still running
+        };
+        std::deque<Kept> kept;
+        // All of the box's declarations, sorted: what each rollback leaves
+        // is some of these, whichever cascade meets its keyword.
+        std::vector<MatchedDeclaration> const* all = nullptr;
+        // What the page's own declarations say of a control's look, which
+        // every one of these styles shares with the box's.
+        bool author_border = false;
+        bool author_background = false;
+        bool author_decorated = false;
+    };
+
+    // `user_agent_alone`: the cascade of the built-in sheet's declarations
+    // and no others, as they stand before anything follows from them — what
+    // `revert` in a keyframe rolls back to.
     ComputedStyle cascade_with(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
-        bool with_style_attribute, AnimatedLayers const* layers)
+        bool with_style_attribute, AnimatedLayers const* layers, bool user_agent_alone = false)
     {
-        ComputedStyle style = inherited_from(parent);
-        inherited_weight = parent.font_weight;
         styling = &element;
         styling_pseudo = target != 0;
-        // The element's language: its own declaration, else its parent's.
-        if (std::optional<std::string_view> const declared = declared_language(element))
-            style.language = *declared;
-        // A border's initial width is medium (css-backgrounds-3 §3.3), and it
-        // is kept as declared through the cascade whatever the style is then:
-        // a width written while the style is none survives a style set later,
-        // and a side that draws nothing is zeroed once the cascade is done.
-        for (BorderSide* side : { &style.border_top, &style.border_right, &style.border_bottom, &style.border_left })
-            side->width = 3;
+        if (user_agent_alone) {
+            with_style_attribute = false;
+            layers = nullptr;
+        }
 
         std::vector<MatchedDeclaration> matched;
         for (MatchedRule const& matched_rule : matched_rules[target]) {
             CompiledRule const& rule = matched_rule.rules->rules[matched_rule.rule];
+            if (user_agent_alone && !rule.user_agent)
+                continue;
             Specificity const specificity = scratch_of(*matched_rule.rules).best[target][matched_rule.rule];
             for (Declaration const& declaration : *rule.declarations) {
                 if ((target == 3 || target == 5) && !applies_to_first_line_or_letter(declaration.name, target == 3))
                     continue;
                 MatchedDeclaration entry;
                 entry.declaration = &declaration;
+                entry.rule = &rule;
                 entry.base = rule.base.get();
                 entry.specificity = specificity;
+                entry.proximity = scratch_of(*matched_rule.rules).proximity[target][matched_rule.rule];
                 entry.order = rule.order;
                 entry.layer = rule.layer;
                 entry.context = matched_rule.context;
@@ -8414,6 +8890,7 @@ struct Resolver {
             for (Declaration const& declaration : attribute_declarations) {
                 MatchedDeclaration entry;
                 entry.declaration = &declaration;
+                entry.rule = &attribute_declarations;
                 entry.base = set.document_url ? &*set.document_url : nullptr;
                 entry.order = order++;
                 entry.rank = static_cast<int>(declaration.important
@@ -8433,6 +8910,7 @@ struct Resolver {
                 for (Declaration const& declaration : hint_declarations) {
                     MatchedDeclaration entry;
                     entry.declaration = &declaration;
+                    entry.rule = &hint_declarations;
                     entry.base = set.document_url ? &*set.document_url : nullptr;
                     entry.order = -1;
                     // Below every author layer (css-cascade-5 §6.4.4).
@@ -8469,6 +8947,10 @@ struct Resolver {
         }
 
         std::stable_sort(matched.begin(), matched.end(), cascades_before);
+        for (std::size_t at = 0; at < matched.size(); ++at)
+            matched[at].place = static_cast<std::uint32_t>(at);
+        RolledBack rolled_back;
+        rolled_back.all = &matched;
 
         // A button the page gives a background or a border of its own is
         // drawn from its CSS alone, without the built-in face: what the
@@ -8484,18 +8966,200 @@ struct Resolver {
                     || entry.rank == static_cast<int>(CascadeRank::Animation)
                     || entry.rank == static_cast<int>(CascadeRank::Transition))
                     continue;
+                // One that rolls back says nothing of its own.
+                if (rollback_keyword(entry.declaration->value) != Rollback::None)
+                    continue;
                 std::string const name = lowercase_name(entry.declaration->name);
                 bool const border = name.starts_with("border") && name != "border-collapse"
                     && name != "border-spacing";
-                bool const background = name.starts_with("background");
+                // css-ui-4 §7.3, the appearance-disabling properties: how a
+                // background repeats or blends is not among them.
+                bool const background = name.starts_with("background") && name != "background-repeat"
+                    && name != "background-blend-mode";
                 if (border || name == "all")
-                    style.author_border = true;
+                    rolled_back.author_border = true;
                 if (background || name == "all")
-                    style.author_background = true;
+                    rolled_back.author_background = true;
                 if (border || background || name == "all")
-                    style.author_decorated = true;
+                    rolled_back.author_decorated = true;
             }
         }
+        ComputedStyle style = cascade_sorted(target, element, parent, matched, rolled_back);
+        if (!user_agent_alone)
+            finish_cascade(style, target, element, parent);
+        return style;
+    }
+
+    // Where a declaration's cascade layer stands among a box's, for
+    // revert-layer (css-cascade-5 §7.3.5): the origin whatever the
+    // importance, then the tree, a style attribute above the rules, then the
+    // layer. The animations are a layer of their own above the author's.
+    static std::array<int, 4> layer_standing(MatchedDeclaration const& entry)
+    {
+        switch (static_cast<CascadeRank>(entry.rank)) {
+        case CascadeRank::UserAgentNormal:
+        case CascadeRank::UserAgentImportant:
+            return { 0, 0, 0, 0 };
+        case CascadeRank::AuthorNormal:
+        case CascadeRank::AuthorImportant:
+            return { 1, entry.context, 0, entry.layer };
+        case CascadeRank::StyleAttributeNormal:
+        case CascadeRank::StyleAttributeImportant:
+            return { 1, entry.context, 1, 0 };
+        case CascadeRank::Animation:
+            return { 2, 0, 0, 0 };
+        case CascadeRank::Transition:
+            return { 3, 0, 0, 0 };
+        }
+        return { 0, 0, 0, 0 };
+    }
+
+    // What is left of a box's sorted declarations when the one at `at` rolls
+    // the cascade back (css-cascade-5 §7.3.4 to §7.3.6); nothing when what
+    // is left says nothing, which is the keyword `unset`.
+    static std::optional<std::vector<MatchedDeclaration>> left_by_rollback(std::vector<MatchedDeclaration> const& all,
+        std::size_t at, Rollback kind)
+    {
+        MatchedDeclaration const& entry = all[at];
+        CascadeRank const rank = static_cast<CascadeRank>(entry.rank);
+        bool const user_agent = rank == CascadeRank::UserAgentNormal || rank == CascadeRank::UserAgentImportant;
+        // An animation's value is in no rule: revert-rule is revert-layer there.
+        if (kind == Rollback::Rule && !entry.rule)
+            kind = Rollback::Layer;
+        std::vector<MatchedDeclaration> left;
+        if (kind == Rollback::Origin) {
+            // To the origin before: from the built-in sheet there is none;
+            // from the author's (its animations with it), the built-in
+            // sheet's normal declarations, which sort first.
+            if (user_agent)
+                return std::nullopt;
+            for (MatchedDeclaration const& other : all) {
+                if (origin_class(other.rank) != 0)
+                    break;
+                left.push_back(other);
+            }
+        } else if (kind == Rollback::Layer) {
+            // To the layer before: as if the layer had no rules, nor
+            // anything else that sorts between its normal declarations and
+            // its important ones. That is every declaration of a layer
+            // standing lower, the important ones too: so an important
+            // declaration in a style attribute rolls back the attribute and
+            // the animations, and no important author rule.
+            if (user_agent)
+                return std::nullopt;
+            std::array<int, 4> const standing = layer_standing(entry);
+            for (MatchedDeclaration const& other : all) {
+                if (layer_standing(other) < standing)
+                    left.push_back(other);
+            }
+        } else {
+            // As if the rule were not there: what sorts ahead, without the
+            // rule's other declarations.
+            for (std::size_t i = 0; i < at; ++i) {
+                if (all[i].rule != entry.rule)
+                    left.push_back(all[i]);
+            }
+        }
+        if (left.empty())
+            return std::nullopt;
+        return left;
+    }
+
+    // The style the declaration at `place` among all the box's rolls back
+    // to, or null for none (then it is unset). A rollback that comes round
+    // to a cascade still running — one keyword rolling back to another that
+    // rolls back to the first — is none.
+    ComputedStyle const* rolled_back_style(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
+        std::size_t place, Rollback kind, RolledBack& rolled_back)
+    {
+        std::optional<std::vector<MatchedDeclaration>> const left = left_by_rollback(*rolled_back.all, place, kind);
+        if (!left)
+            return nullptr;
+        std::vector<std::uint32_t> places;
+        places.reserve(left->size());
+        for (MatchedDeclaration const& entry : *left)
+            places.push_back(entry.place);
+        for (RolledBack::Kept const& kept : rolled_back.kept) {
+            if (kept.places == places)
+                return kept.made ? &kept.style : nullptr;
+        }
+        rolled_back.kept.emplace_back();
+        RolledBack::Kept& kept = rolled_back.kept.back();
+        kept.places = std::move(places);
+        kept.style = cascade_sorted(target, element, parent, *left, rolled_back);
+        kept.made = true;
+        return &kept.style;
+    }
+
+    // The cascade of a box's sorted declarations, or of those left of them
+    // by a rollback: first the styles its own rollbacks read, each a cascade
+    // of fewer, then the declarations in order. A keyword that only shows
+    // once a var() is read is met on the way, and the declarations are gone
+    // through again with what it rolls back to.
+    ComputedStyle cascade_sorted(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
+        std::vector<MatchedDeclaration> const& matched, RolledBack& rolled_back)
+    {
+        std::vector<Rollback> rolls(matched.size(), Rollback::None);
+        std::vector<ComputedStyle const*> rolled(matched.size(), nullptr);
+        for (std::size_t at = 0; at < matched.size(); ++at) {
+            if (matched[at].animated)
+                continue;
+            rolls[at] = rollback_keyword(matched[at].declaration->value);
+            if (rolls[at] != Rollback::None)
+                rolled[at] = rolled_back_style(target, element, parent, matched[at].place, rolls[at], rolled_back);
+        }
+        for (;;) {
+            std::vector<std::size_t> late;
+            ComputedStyle style = cascade_declared(target, element, parent, matched, rolls, rolled, late, rolled_back);
+            if (late.empty())
+                return style;
+            for (std::size_t const at : late)
+                rolled[at] = rolled_back_style(target, element, parent, matched[at].place, rolls[at], rolled_back);
+        }
+    }
+
+    // A CSS-wide keyword as one declaration means it: which of inherit,
+    // initial and unset, and the style inherit copies from — the parent's,
+    // or what the declaration rolls back to.
+    struct WideKeyword {
+        Wide wide;
+        ComputedStyle const* from;
+    };
+
+    ComputedStyle cascade_declared(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
+        std::vector<MatchedDeclaration> const& matched, std::vector<Rollback>& rolls,
+        std::vector<ComputedStyle const*> const& rolled, std::vector<std::size_t>& late, RolledBack const& rolled_back)
+    {
+        ComputedStyle style = inherited_from(parent);
+        inherited_weight = parent.font_weight;
+        styling = &element;
+        styling_pseudo = target != 0;
+        // The element's language: its own declaration, else its parent's.
+        if (std::optional<std::string_view> const declared = declared_language(element))
+            style.language = *declared;
+        // A border's initial width is medium (css-backgrounds-3 §3.3), and it
+        // is kept as declared through the cascade whatever the style is then:
+        // a width written while the style is none survives a style set later,
+        // and a side that draws nothing is zeroed once the cascade is done.
+        for (BorderSide* side : { &style.border_top, &style.border_right, &style.border_bottom, &style.border_left })
+            side->width = 3;
+        style.author_border = rolled_back.author_border;
+        style.author_background = rolled_back.author_background;
+        style.author_decorated = rolled_back.author_decorated;
+        auto const keyword_at = [&](std::size_t at, Declaration const& declaration) -> std::optional<WideKeyword> {
+            if (Rollback const kind = rollback_keyword(declaration.value); kind != Rollback::None) {
+                if (rolls[at] == Rollback::None) {
+                    rolls[at] = kind;
+                    late.push_back(at);
+                }
+                if (rolled[at])
+                    return WideKeyword { Wide::Inherit, rolled[at] };
+                return WideKeyword { Wide::Unset, &parent };
+            }
+            if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value)))
+                return WideKeyword { *wide, &parent };
+            return std::nullopt;
+        };
 
         // Custom properties first: they cascade like any property and the
         // var() references in everything else read the settled set.
@@ -8505,14 +9169,27 @@ struct Resolver {
         std::vector<std::pair<std::string const*, char>> registered_said; // a registered name and how its last declaration ended
         {
             std::vector<DeclaredCustom> declarations;
-            for (MatchedDeclaration const& entry : matched) {
-                Declaration const& declaration = *entry.declaration;
+            for (std::size_t at = 0; at < matched.size(); ++at) {
+                Declaration const& declaration = *matched[at].declaration;
                 if (!declaration.name.starts_with("--"))
                     continue;
                 DeclaredCustom declared;
                 declared.name = &declaration.name;
                 declared.value = trimmed(declaration.value);
-                if (declared.value.size() == 1 && declared.value[0].is_token(Token::Type::Ident)) {
+                if (rolls[at] != Rollback::None) {
+                    // Rolled back: what the declarations left make of the
+                    // name; with none left, unset.
+                    if (ComputedStyle const* const from = rolled[at]) {
+                        if (std::vector<ComponentValue> const* const value = from->custom ? from->custom->find(declaration.name) : nullptr) {
+                            declared.value = *value;
+                        } else {
+                            declared.valid = false;
+                            declared.value.clear();
+                        }
+                    } else {
+                        declared.keeps_inherited = true;
+                    }
+                } else if (declared.value.size() == 1 && declared.value[0].is_token(Token::Type::Ident)) {
                     std::string_view const keyword = declared.value[0].token().value;
                     if (ascii_ci_equals(keyword, "initial")) {
                         declared.valid = false;
@@ -8578,7 +9255,8 @@ struct Resolver {
         bool font_pass_right = false;
         bool font_pass_bottom = false;
         bool font_pass_left = false;
-        for (MatchedDeclaration const& entry : matched) {
+        for (std::size_t at = 0; at < matched.size(); ++at) {
+            MatchedDeclaration const& entry = matched[at];
             if (entry.animated) {
                 std::string_view const name = entry.animated->name;
                 if (name == "font-size" || name == "font-family" || name == "font-weight" || name == "font-style"
@@ -8595,14 +9273,15 @@ struct Resolver {
                     || ascii_ci_equals(declaration.name, "font-weight")
                     || ascii_ci_equals(declaration.name, "font-style");
                 if (is_font_size || is_font || is_all) {
-                    // A CSS-wide keyword: the parent's size, or medium.
-                    if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value))) {
-                        style.font_size = *wide == Wide::Initial ? initial_font_size : parent.font_size;
+                    // A CSS-wide keyword: the parent's size, or medium, or
+                    // the size rolled back to.
+                    if (std::optional<WideKeyword> const keyword = keyword_at(at, declaration)) {
+                        style.font_size = keyword->wide == Wide::Initial ? initial_font_size : keyword->from->font_size;
                         return;
                     }
                 }
                 if (is_face) {
-                    if (wide_keyword(significant(declaration.value)))
+                    if (keyword_at(at, declaration))
                         return; // the keyword pass below settles it
                     apply(style, declaration, entry.base, font_pass_top, font_pass_right,
                         font_pass_bottom, font_pass_left);
@@ -8639,7 +9318,8 @@ struct Resolver {
         // direction names, so the direction has to be settled first
         // whatever order the declarations were written in. It is applied
         // again with the rest below, to the same value.
-        for (MatchedDeclaration const& entry : matched) {
+        for (std::size_t at = 0; at < matched.size(); ++at) {
+            MatchedDeclaration const& entry = matched[at];
             if (entry.animated)
                 continue;
             with_vars(*entry.declaration, [&](Declaration const& declaration) {
@@ -8650,20 +9330,20 @@ struct Resolver {
                 // And the line height, which a length in `lh` is taken of.
                 bool const is_line = ascii_ci_equals(declaration.name, "line-height");
                 if (is_line || ascii_ci_equals(declaration.name, "font")) {
-                    if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value)))
-                        style.line_height = *wide == Wide::Initial ? LineHeight {} : parent.line_height;
+                    if (std::optional<WideKeyword> const keyword = keyword_at(at, declaration))
+                        style.line_height = keyword->wide == Wide::Initial ? LineHeight {} : keyword->from->line_height;
                     else
                         apply(style, declaration, entry.base, font_pass_top, font_pass_right, font_pass_bottom, font_pass_left);
                     return;
                 }
                 if (!is_direction && !ascii_ci_equals(declaration.name, "writing-mode"))
                     return;
-                if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value))) {
+                if (std::optional<WideKeyword> const keyword = keyword_at(at, declaration)) {
                     if (is_direction)
-                        style.direction = *wide == Wide::Initial ? Direction::Ltr : parent.direction;
+                        style.direction = keyword->wide == Wide::Initial ? Direction::Ltr : keyword->from->direction;
                     else
                         style.writing_mode
-                            = *wide == Wide::Initial ? WritingMode::HorizontalTb : parent.writing_mode;
+                            = keyword->wide == Wide::Initial ? WritingMode::HorizontalTb : keyword->from->writing_mode;
                     return;
                 }
                 bool unused_border_color = false;
@@ -8688,25 +9368,26 @@ struct Resolver {
         bool border_right_color_set = built_in_border;
         bool border_bottom_color_set = built_in_border;
         bool border_left_color_set = built_in_border;
-        for (MatchedDeclaration const& entry : matched) {
+        for (std::size_t at = 0; at < matched.size(); ++at) {
+            MatchedDeclaration const& entry = matched[at];
             if (entry.animated) {
                 write_animated_property(style, *entry.animated, border_top_color_set, border_right_color_set,
                     border_bottom_color_set, border_left_color_set);
                 continue;
             }
             with_vars(*entry.declaration, [&](Declaration const& declaration) {
-                if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value))) {
+                if (std::optional<WideKeyword> const keyword = keyword_at(at, declaration)) {
                     // A flow-relative property inherits and resets the
                     // physical ones it stands for.
                     std::string const name = lowercase_name(declaration.name);
                     if (std::optional<LogicalMap> const logical
                         = logical_mapping(name, style.direction == Direction::Rtl, style.writing_mode)) {
                         for (std::string const& physical : logical->names)
-                            apply_wide(style, parent, physical, *wide, border_top_color_set,
+                            apply_wide(style, *keyword->from, physical, keyword->wide, border_top_color_set,
                                 border_right_color_set, border_bottom_color_set, border_left_color_set);
                         return;
                     }
-                    apply_wide(style, parent, name, *wide, border_top_color_set,
+                    apply_wide(style, *keyword->from, name, keyword->wide, border_top_color_set,
                         border_right_color_set, border_bottom_color_set, border_left_color_set);
                     return;
                 }
@@ -8735,6 +9416,13 @@ struct Resolver {
             style.border_bottom.color = style.color;
         if (!border_left_color_set)
             style.border_left.color = style.color;
+        return style;
+    }
+
+    // What a box's cascaded style becomes once every declaration is in: the
+    // values that follow from others of the box's own or from its parent's.
+    void finish_cascade(ComputedStyle& style, std::size_t target, dom::Element const& element, ComputedStyle const& parent)
+    {
         // A border that draws nothing has zero used width.
         for (BorderSide* side :
             { &style.border_top, &style.border_right, &style.border_bottom, &style.border_left }) {
@@ -8813,6 +9501,27 @@ struct Resolver {
             else if (!unboxes(element))
                 style.display = Display::None;
         }
+        // css-display-3 §2.7: the root element's box is blockified, as an
+        // absolutely positioned one's is below.
+        if (target == 0 && root) {
+            switch (style.display) {
+            case Display::Inline:
+            case Display::InlineBlock:
+                style.display = Display::Block;
+                break;
+            case Display::InlineFlex:
+                style.display = Display::Flex;
+                break;
+            case Display::InlineGrid:
+                style.display = Display::Grid;
+                break;
+            case Display::InlineTable:
+                style.display = Display::Table;
+                break;
+            default:
+                break;
+            }
+        }
         // css-writing-modes-4 §3.1: an inline box whose writing mode is not
         // its parent's starts a flow of its own, as an inline-block.
         if (target == 0 && !root && style.display == Display::Inline && style.writing_mode != parent.writing_mode)
@@ -8888,7 +9597,6 @@ struct Resolver {
             else
                 style.user_select_used = UserSelect::Text;
         }
-        return style;
     }
 
     void apply_font_size(ComputedStyle& style, ComputedStyle const& parent,
@@ -9658,10 +10366,13 @@ struct Resolver {
                 "visiblestroke", "visible", "painted", "fill", "stroke", "bounding-box", "all" };
             if (ascii_ci_equals(keyword, "none")) {
                 style.pointer_events = false;
+                style.pointer_events_keyword = 0;
             } else {
-                for (std::string_view const value : heard) {
-                    if (ascii_ci_equals(keyword, value))
+                for (std::size_t i = 0; i < std::size(heard); ++i) {
+                    if (ascii_ci_equals(keyword, heard[i])) {
                         style.pointer_events = true;
+                        style.pointer_events_keyword = static_cast<std::uint8_t>(i);
+                    }
                 }
             }
             return;
@@ -14878,7 +15589,8 @@ struct Updater {
                 counters_owed = true;
         } else {
             if (!same_counter_work(*old, style)
-                || ((old->display == Display::None) != (style.display == Display::None) && subtree_numbers_itself(element)))
+                || ((old->display == Display::None) != (style.display == Display::None) && subtree_numbers_itself(element))
+                || (Resolver::scopes_counters(*old) != Resolver::scopes_counters(style) && subtree_numbers_itself(element)))
                 counters_owed = true;
             style.list_item_value = old->list_item_value;
         }
@@ -15619,6 +16331,25 @@ private:
             ++m_pos;
             return at_rule_is_supported(value.function().values);
         }
+        // font-format( <font-format> ) and font-tech( <font-tech> )
+        // (css-conditional-5 §5.2, §5.3): the kinds of font file read, and
+        // what is drawn from them — the layout tables, and color glyphs
+        // as layers or as pictures. Gradient color glyphs, variations and
+        // palettes are not, and are not claimed.
+        if (value.is_function() && (ascii_ci_equals(value.function().name, "font-format") || ascii_ci_equals(value.function().name, "font-tech"))) {
+            ++m_pos;
+            std::vector<ComponentValue const*> const words = significant(value.function().values);
+            if (words.size() != 1 || !words[0]->is_token(Token::Type::Ident))
+                return false;
+            static constexpr std::string_view formats[] = { "opentype", "truetype", "woff", "woff2" };
+            static constexpr std::string_view techs[] = { "features-opentype", "color-colrv0", "color-sbix", "color-cbdt" };
+            bool const format = ascii_ci_equals(value.function().name, "font-format");
+            for (std::string_view const known : format ? std::span<std::string_view const>(formats) : std::span<std::string_view const>(techs)) {
+                if (ascii_ci_equals(words[0]->token().value, known))
+                    return true;
+            }
+            return false;
+        }
         // named-feature( <ident> ) (css-conditional-5): the behaviors this
         // engine has that a property's support cannot tell, one at a time.
         if (value.is_function() && ascii_ci_equals(value.function().name, "named-feature")) {
@@ -15679,6 +16410,11 @@ private:
 
 } // namespace
 
+std::optional<std::vector<std::string>> layer_rule_names(std::vector<ComponentValue> const& prelude)
+{
+    return RuleSet::layer_names(prelude);
+}
+
 bool supports_condition_matches(std::vector<ComponentValue> const& prelude)
 {
     SupportsParser parser(prelude);
@@ -15714,7 +16450,7 @@ StyleSet::StyleSet(std::vector<SheetSource> const& sheets, MediaContext const& m
     for (SheetSource const& sheet : sheets) {
         std::shared_ptr<net::Url const> const base
             = sheet.url ? std::make_shared<net::Url const>(*sheet.url) : nullptr;
-        m_rules->compile_sheet(sheet.text, false, order, base, sheet.layer, sheet.layers_first);
+        m_rules->compile_sheet(sheet.text, false, order, base, sheet.layer, sheet.layers_first, sheet.owner, sheet.scopes);
     }
     m_rules->finish_layers();
     m_rules->build_index();
@@ -15905,7 +16641,7 @@ std::vector<ComputedStyle> animated_styles_at(dom::Element const& element, Style
         resolver.root_font_size = root->second.font_size, resolver.root_line = root->second.line_height;
     resolver.matching_rules(element);
     ComputedStyle const base = resolver.cascade_with(0, element, parent->second, true, nullptr);
-    Resolver::KeyframeContext context(resolver, base, parent->second);
+    Resolver::KeyframeContext context(resolver, base, parent->second, 0, element);
     // The animations are read as their timelines stand at each time, and the
     // document's own frame time put back: nothing of theirs is changed.
     std::optional<double> const now = animations->now;

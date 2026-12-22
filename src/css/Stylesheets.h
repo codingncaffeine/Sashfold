@@ -6,6 +6,7 @@
 // Bytes decode by the CSS rules: a BOM, then the transport's charset, then
 // @charset, then UTF-8.
 
+#include "css/Parser.h"
 #include "net/Url.h"
 
 #include <cstdint>
@@ -20,6 +21,7 @@
 namespace sashfold::dom {
 class Document;
 class Element;
+class Node;
 }
 
 namespace sashfold::text {
@@ -48,6 +50,15 @@ struct SheetSource {
     // The layers the importing sheet's `@layer a, b;` statements named
     // ahead of the @import, which take their places before this sheet's.
     std::vector<std::string> layers_first;
+    // css-cascade-6 §2: the scopes the sheet's rules are in, outermost
+    // first, when an @import scoped it — each what `scope()` held, empty
+    // for the keyword alone. The rules are scoped by them as by an @scope
+    // block around the sheet, their selectors read as written.
+    std::vector<std::vector<ComponentValue>> scopes;
+    // The node the sheet came with: a style or link element, whose parent
+    // an @scope block that names no start is scoped to (css-cascade-6
+    // §3.5.4). A sheet an @import brought in has its importer's.
+    dom::Node const* owner = nullptr;
 };
 
 struct FetchedSheet {
@@ -96,8 +107,11 @@ struct MediaContext {
 };
 
 // A <link rel=stylesheet> the collection asked for its sheet, and whether
-// the sheet came: what decides the element's load or error event (HTML
-// §4.6.7). A second link to a sheet already asked for has the first's answer.
+// the sheet came, with every sheet it imports: what decides the element's
+// load or error event (HTML §4.6.7). A second link to a sheet already asked
+// for has the first's answer. A <style> element is here too, by a mark of
+// its text in place of an address: its event says whether the sheets it
+// imports came (HTML §4.2.6).
 struct LinkSheetOutcome {
     dom::Element const* element = nullptr;
     std::string url;
@@ -109,12 +123,18 @@ struct LinkSheetOutcome {
 // be fetched is simply absent; imports go a few levels deep and never twice.
 // Sheets whose media condition the context fails are left out, and so is
 // a <style> the check refuses. `links`, when given, receives the outcome of
-// each stylesheet link asked for.
+// each stylesheet link asked for and of each style element read.
 std::vector<SheetSource> collect_stylesheets(dom::Document const& document, net::Url const* base,
     SheetFetcher const& fetch, MediaContext const& media = {}, InlineSheetCheck const& check = {},
     std::vector<LinkSheetOutcome>* links = nullptr);
 
 std::string decode_stylesheet(std::vector<std::uint8_t> const& bytes, std::string_view content_type);
+
+// A mark of a style element's text for telling whether it changed: equal
+// texts have equal marks, and a text edited in place — the same length, a
+// number in it turned — has another. Eight bytes at a time, since a host
+// takes it of every sheet in the page before each restyle.
+std::uint64_t sheet_text_mark(std::string_view text);
 
 // What the object model has done to the document's sheets, as a string
 // that changes whenever a script changes, disables or adopts one: part of
@@ -130,7 +150,26 @@ struct ImportRule {
     std::string url;
     std::optional<std::string> layer;
     std::vector<std::string> layers_before;
+    // What `scope()` held, when the import scopes the sheet (empty for the
+    // keyword alone).
+    std::optional<std::vector<ComponentValue>> scope;
 };
+
+// An @import rule's prelude, read (css-cascade-6 §2): the address, then in
+// this order the layer, the support condition and the scope, each at most
+// once, then the media queries. A `layer()` that names no layer is not a
+// layer at all and begins the media queries, which it then fails.
+struct ImportPrelude {
+    std::string url;
+    std::optional<std::string> layer; // empty for `layer` alone, an anonymous one
+    std::optional<std::vector<ComponentValue>> supports; // what supports() holds
+    std::optional<std::vector<ComponentValue>> scope; // what scope() holds; empty for the keyword alone
+    std::vector<ComponentValue> media;
+};
+// nullopt for a prelude that begins with no address.
+std::optional<ImportPrelude> parse_import_prelude(std::vector<ComponentValue> const& prelude);
+// Whether its support condition holds: a declaration alone, or a condition.
+bool import_is_supported(ImportPrelude const& prelude);
 std::vector<ImportRule> import_rules(std::string_view sheet_text, MediaContext const& media = {});
 
 // The same rules' URLs alone.

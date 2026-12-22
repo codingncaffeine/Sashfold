@@ -325,6 +325,15 @@ void update_last_tries(Realm::Internals& in)
     dom::Document& document = *in.document;
     if (document.try_candidates.empty() && document.trying.empty())
         return;
+    // What the layout of this frame chose, not what one a script forced
+    // before it went on changing the page did (css-anchor-position-1
+    // §6.5.1.1: recorded when the resize observations are determined, after
+    // the frame's own layout). A document in an iframe is laid out with the
+    // page it is in, whose realm has just done this.
+    if (in.hooks.layout_box && !in.parent_realm) {
+        if (dom::Element const* const root = document_element(document))
+            static_cast<void>(in.hooks.layout_box(*root));
+    }
     // A box that has fallbacks no more, or other ones, forgets its option;
     // one that fits where the layout put it remembers that option.
     std::vector<dom::Element const*> still;

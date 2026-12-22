@@ -31843,6 +31843,8 @@ css/css-anchor-position/anchor-function-chain.html	.target 5
 css/css-anchor-position/anchor-function-zero-fallback.html	e.style['width'] = "anchor-size(width, 0)" should set the property value
 css/css-anchor-position/anchor-function-zero-fallback.html	e.style['width'] = "anchor-size(width, 10px)" should set the property value
 css/css-anchor-position/anchor-getComputedStyle-001.html	Basic case
+css/css-anchor-position/anchor-getComputedStyle-001.html	Mixed writing modes and directions
+css/css-anchor-position/anchor-getComputedStyle-001.html	With containing block padding
 css/css-anchor-position/anchor-getComputedStyle-004.html	'auto' inset properties resolve to 0px when position-area is non-initial
 css/css-anchor-position/anchor-getComputedStyle-004.html	position-area does not affect resolved inset properties
 css/css-anchor-position/anchor-ident-function.html	Property left value 'anchor(--a1 left)'
@@ -35883,6 +35885,9 @@ css/css-anchor-position/anchor-scope-display-contents.tentative.html	anchor-scop
 css/css-anchor-position/anchor-scope-display-contents.tentative.html	anchor-scope:all on common ancestor
 css/css-anchor-position/anchor-scope-dynamic.html	anchor-scope:--b appearing dynamically (--b never referenced)
 css/css-anchor-position/anchor-scope-shadow-all.html	anchor-scope:all is tree-scoped
+css/css-anchor-position/anchor-scope-shadow-names.html	anchor-scope in ::slotted() rule does not affect anchoring outside
+css/css-anchor-position/anchor-scope-shadow-names.html	anchor-scope in shadow does not affect slotted-in element
+css/css-anchor-position/anchor-scope-shadow-names.html	anchor-scope in shadow does not affected slotted-in element (:host)
 css/css-anchor-position/anchor-scope-shadow-names.html	anchor-scope matches tree-scoped names
 css/css-anchor-position/anchor-scroll-002.html	target1 should scroll with anchor1
 css/css-anchor-position/anchor-scroll-002.html	target2 should scroll with anchor2
@@ -44163,7 +44168,9 @@ css/css-anchor-position/position-try-003.html	.anchored 2
 css/css-anchor-position/position-try-003.html	.anchored 3
 css/css-anchor-position/position-try-004.html	.target 1
 css/css-anchor-position/position-try-cascade-layer-reorder.html	When in the same layer, the last rule of each name wins
+css/css-anchor-position/position-try-cascade.html	@position-try revert / revert-layer reverts to user / author origin
 css/css-anchor-position/position-try-cascade.html	@position-try rule applies
+css/css-anchor-position/position-try-cascade.html	@position-try rule wins over inline style
 css/css-anchor-position/position-try-custom-property.html	.target 1
 css/css-anchor-position/position-try-custom-property.html	.target 2
 css/css-anchor-position/position-try-dynamic.html	Initial static left position is 0
@@ -44907,6 +44914,7 @@ css/css-anchor-position/try-tactic-anchor.html	flip-inline, left:anchor(self-end
 css/css-anchor-position/try-tactic-anchor.html	flip-inline, right:anchor(left), left:anchor(right)
 css/css-anchor-position/try-tactic-anchor.html	flip-inline, right:anchor(self-start), left:anchor(right)
 css/css-anchor-position/try-tactic-anchor.html	flip-inline, right:anchor(start), left:anchor(right)
+css/css-anchor-position/try-tactic-anchor.html	flip-start
 css/css-anchor-position/try-tactic-anchor.html	flip-start flip-block
 css/css-anchor-position/try-tactic-anchor.html	flip-start flip-block, left:anchor(end), bottom:anchor(top)
 css/css-anchor-position/try-tactic-anchor.html	flip-start flip-block, left:anchor(right), bottom:anchor(top)
@@ -46132,6 +46140,8 @@ css/css-animations/responsive/column-width-001.html	column-width clamps to 0px
 css/css-animations/responsive/column-width-001.html	column-width responds to font-size changes
 css/css-animations/responsive/column-width-001.html	column-width responds to inherited changes
 css/css-animations/responsive/line-height.html	line-height responds to inherited changes
+css/css-animations/revert-rule-keyframes-dynamic.html	revert-rule in keyframes, reverted-to value changing (standard property)
+css/css-animations/revert-rule-keyframes.html	revert-rule in keyframes (width)
 css/css-animations/sample-on-last-keyframe.html	Opacity at start of reverse running animation
 css/css-animations/stability/animation-event-destroy-renderer.html?animationiteration	Triggering the cancel of an animation during event handling does not crash.
 css/css-animations/stability/animation-event-destroy-renderer.html?animationstart	Triggering the cancel of an animation during event handling does not crash.
@@ -50734,6 +50744,8 @@ css/css-backgrounds/parsing/box-shadow-valid.html	e.style['box-shadow'] = "green
 css/css-backgrounds/parsing/box-shadow-valid.html	e.style['box-shadow'] = "green 4px -4px inset" should set the property value
 css/css-backgrounds/parsing/box-shadow-valid.html	e.style['box-shadow'] = "none" should set the property value
 css/css-backgrounds/parsing/box-shadow-valid.html	e.style['box-shadow'] = "red 1px 2px 3px -4px inset" should set the property value
+css/css-backgrounds/parsing/webkit-border-radius-valid.html	Serialize -webkit-border-radius from border-radius: 1px 2px
+css/css-backgrounds/parsing/webkit-border-radius-valid.html	Serialize border-radius from -webkit-border-radius: 1px 2px
 css/css-backgrounds/parsing/webkit-border-radius-valid.html	e.style['-webkit-border-bottom-left-radius'] = "50% 60px" should set the property value
 css/css-backgrounds/parsing/webkit-border-radius-valid.html	e.style['-webkit-border-bottom-right-radius'] = "30px 40%" should set the property value
 css/css-backgrounds/parsing/webkit-border-radius-valid.html	e.style['-webkit-border-radius'] = "1px / 2px" should set the property value
@@ -51358,15 +51370,819 @@ css/css-break/widows-orphans-005.html	[data-offset-x] 1
 css/css-break/widows-orphans-005.html	[data-offset-x] 2
 css/css-break/widows-orphans-005.html	[data-offset-x] 3
 css/css-break/widows-orphans-005.html	[data-offset-x] 4
+css/css-cascade/all-prop-initial-xml.html	-webkit-text-fill-color
+css/css-cascade/all-prop-initial-xml.html	-webkit-text-stroke-color
+css/css-cascade/all-prop-initial-xml.html	-webkit-text-stroke-width
+css/css-cascade/all-prop-initial-xml.html	align-content
+css/css-cascade/all-prop-initial-xml.html	align-items
+css/css-cascade/all-prop-initial-xml.html	align-self
+css/css-cascade/all-prop-initial-xml.html	alignment-baseline
+css/css-cascade/all-prop-initial-xml.html	anchor-name
+css/css-cascade/all-prop-initial-xml.html	anchor-scope
+css/css-cascade/all-prop-initial-xml.html	animation-composition
+css/css-cascade/all-prop-initial-xml.html	animation-delay
+css/css-cascade/all-prop-initial-xml.html	animation-direction
+css/css-cascade/all-prop-initial-xml.html	animation-duration
+css/css-cascade/all-prop-initial-xml.html	animation-fill-mode
+css/css-cascade/all-prop-initial-xml.html	animation-iteration-count
+css/css-cascade/all-prop-initial-xml.html	animation-name
+css/css-cascade/all-prop-initial-xml.html	animation-play-state
+css/css-cascade/all-prop-initial-xml.html	animation-range-end
+css/css-cascade/all-prop-initial-xml.html	animation-range-start
+css/css-cascade/all-prop-initial-xml.html	animation-timeline
+css/css-cascade/all-prop-initial-xml.html	animation-timing-function
+css/css-cascade/all-prop-initial-xml.html	appearance
+css/css-cascade/all-prop-initial-xml.html	aspect-ratio
+css/css-cascade/all-prop-initial-xml.html	backdrop-filter
+css/css-cascade/all-prop-initial-xml.html	backface-visibility
+css/css-cascade/all-prop-initial-xml.html	background-attachment
+css/css-cascade/all-prop-initial-xml.html	background-blend-mode
+css/css-cascade/all-prop-initial-xml.html	background-clip
+css/css-cascade/all-prop-initial-xml.html	background-color
+css/css-cascade/all-prop-initial-xml.html	background-image
+css/css-cascade/all-prop-initial-xml.html	background-origin
+css/css-cascade/all-prop-initial-xml.html	background-position
+css/css-cascade/all-prop-initial-xml.html	background-repeat
+css/css-cascade/all-prop-initial-xml.html	background-size
+css/css-cascade/all-prop-initial-xml.html	baseline-shift
+css/css-cascade/all-prop-initial-xml.html	baseline-source
+css/css-cascade/all-prop-initial-xml.html	border-block-end-color
+css/css-cascade/all-prop-initial-xml.html	border-block-end-style
+css/css-cascade/all-prop-initial-xml.html	border-block-end-width
+css/css-cascade/all-prop-initial-xml.html	border-block-start-color
+css/css-cascade/all-prop-initial-xml.html	border-block-start-style
+css/css-cascade/all-prop-initial-xml.html	border-block-start-width
+css/css-cascade/all-prop-initial-xml.html	border-bottom-color
+css/css-cascade/all-prop-initial-xml.html	border-bottom-left-radius
+css/css-cascade/all-prop-initial-xml.html	border-bottom-right-radius
+css/css-cascade/all-prop-initial-xml.html	border-bottom-style
+css/css-cascade/all-prop-initial-xml.html	border-bottom-width
+css/css-cascade/all-prop-initial-xml.html	border-collapse
+css/css-cascade/all-prop-initial-xml.html	border-image-outset
+css/css-cascade/all-prop-initial-xml.html	border-image-repeat
+css/css-cascade/all-prop-initial-xml.html	border-image-slice
+css/css-cascade/all-prop-initial-xml.html	border-image-source
+css/css-cascade/all-prop-initial-xml.html	border-image-width
+css/css-cascade/all-prop-initial-xml.html	border-inline-end-color
+css/css-cascade/all-prop-initial-xml.html	border-inline-end-style
+css/css-cascade/all-prop-initial-xml.html	border-inline-end-width
+css/css-cascade/all-prop-initial-xml.html	border-inline-start-color
+css/css-cascade/all-prop-initial-xml.html	border-inline-start-style
+css/css-cascade/all-prop-initial-xml.html	border-inline-start-width
+css/css-cascade/all-prop-initial-xml.html	border-left-color
+css/css-cascade/all-prop-initial-xml.html	border-left-style
+css/css-cascade/all-prop-initial-xml.html	border-left-width
+css/css-cascade/all-prop-initial-xml.html	border-right-color
+css/css-cascade/all-prop-initial-xml.html	border-right-style
+css/css-cascade/all-prop-initial-xml.html	border-right-width
+css/css-cascade/all-prop-initial-xml.html	border-spacing
+css/css-cascade/all-prop-initial-xml.html	border-top-color
+css/css-cascade/all-prop-initial-xml.html	border-top-left-radius
+css/css-cascade/all-prop-initial-xml.html	border-top-right-radius
+css/css-cascade/all-prop-initial-xml.html	border-top-style
+css/css-cascade/all-prop-initial-xml.html	border-top-width
+css/css-cascade/all-prop-initial-xml.html	bottom
+css/css-cascade/all-prop-initial-xml.html	box-decoration-break
+css/css-cascade/all-prop-initial-xml.html	box-shadow
+css/css-cascade/all-prop-initial-xml.html	box-sizing
+css/css-cascade/all-prop-initial-xml.html	break-after
+css/css-cascade/all-prop-initial-xml.html	break-before
+css/css-cascade/all-prop-initial-xml.html	break-inside
+css/css-cascade/all-prop-initial-xml.html	caption-side
+css/css-cascade/all-prop-initial-xml.html	clear
+css/css-cascade/all-prop-initial-xml.html	clip
+css/css-cascade/all-prop-initial-xml.html	clip-path
+css/css-cascade/all-prop-initial-xml.html	color
+css/css-cascade/all-prop-initial-xml.html	column-count
+css/css-cascade/all-prop-initial-xml.html	column-fill
+css/css-cascade/all-prop-initial-xml.html	column-gap
+css/css-cascade/all-prop-initial-xml.html	column-rule-color
+css/css-cascade/all-prop-initial-xml.html	column-rule-style
+css/css-cascade/all-prop-initial-xml.html	column-rule-width
+css/css-cascade/all-prop-initial-xml.html	column-span
+css/css-cascade/all-prop-initial-xml.html	column-width
+css/css-cascade/all-prop-initial-xml.html	contain
+css/css-cascade/all-prop-initial-xml.html	contain-intrinsic-block-size
+css/css-cascade/all-prop-initial-xml.html	contain-intrinsic-height
+css/css-cascade/all-prop-initial-xml.html	contain-intrinsic-inline-size
+css/css-cascade/all-prop-initial-xml.html	contain-intrinsic-width
+css/css-cascade/all-prop-initial-xml.html	container-name
+css/css-cascade/all-prop-initial-xml.html	container-type
+css/css-cascade/all-prop-initial-xml.html	content
+css/css-cascade/all-prop-initial-xml.html	content-visibility
+css/css-cascade/all-prop-initial-xml.html	counter-increment
+css/css-cascade/all-prop-initial-xml.html	counter-reset
+css/css-cascade/all-prop-initial-xml.html	counter-set
+css/css-cascade/all-prop-initial-xml.html	cursor
+css/css-cascade/all-prop-initial-xml.html	direction
+css/css-cascade/all-prop-initial-xml.html	display
+css/css-cascade/all-prop-initial-xml.html	dominant-baseline
+css/css-cascade/all-prop-initial-xml.html	empty-cells
+css/css-cascade/all-prop-initial-xml.html	fill
+css/css-cascade/all-prop-initial-xml.html	fill-opacity
+css/css-cascade/all-prop-initial-xml.html	fill-rule
+css/css-cascade/all-prop-initial-xml.html	filter
+css/css-cascade/all-prop-initial-xml.html	flex-basis
+css/css-cascade/all-prop-initial-xml.html	flex-direction
+css/css-cascade/all-prop-initial-xml.html	flex-grow
+css/css-cascade/all-prop-initial-xml.html	flex-shrink
+css/css-cascade/all-prop-initial-xml.html	flex-wrap
+css/css-cascade/all-prop-initial-xml.html	float
+css/css-cascade/all-prop-initial-xml.html	flow-tolerance
+css/css-cascade/all-prop-initial-xml.html	font-family
+css/css-cascade/all-prop-initial-xml.html	font-feature-settings
+css/css-cascade/all-prop-initial-xml.html	font-kerning
+css/css-cascade/all-prop-initial-xml.html	font-language-override
+css/css-cascade/all-prop-initial-xml.html	font-size
+css/css-cascade/all-prop-initial-xml.html	font-stretch
+css/css-cascade/all-prop-initial-xml.html	font-style
+css/css-cascade/all-prop-initial-xml.html	font-synthesis-position
+css/css-cascade/all-prop-initial-xml.html	font-synthesis-small-caps
+css/css-cascade/all-prop-initial-xml.html	font-synthesis-style
+css/css-cascade/all-prop-initial-xml.html	font-synthesis-weight
+css/css-cascade/all-prop-initial-xml.html	font-variant-alternates
+css/css-cascade/all-prop-initial-xml.html	font-variant-caps
+css/css-cascade/all-prop-initial-xml.html	font-variant-east-asian
+css/css-cascade/all-prop-initial-xml.html	font-variant-ligatures
+css/css-cascade/all-prop-initial-xml.html	font-variant-numeric
+css/css-cascade/all-prop-initial-xml.html	font-variant-position
+css/css-cascade/all-prop-initial-xml.html	font-weight
+css/css-cascade/all-prop-initial-xml.html	grid-auto-columns
+css/css-cascade/all-prop-initial-xml.html	grid-auto-flow
+css/css-cascade/all-prop-initial-xml.html	grid-auto-rows
+css/css-cascade/all-prop-initial-xml.html	grid-column-end
+css/css-cascade/all-prop-initial-xml.html	grid-column-start
+css/css-cascade/all-prop-initial-xml.html	grid-lanes-direction
+css/css-cascade/all-prop-initial-xml.html	grid-lanes-pack
+css/css-cascade/all-prop-initial-xml.html	grid-row-end
+css/css-cascade/all-prop-initial-xml.html	grid-row-start
+css/css-cascade/all-prop-initial-xml.html	grid-template-areas
+css/css-cascade/all-prop-initial-xml.html	grid-template-columns
+css/css-cascade/all-prop-initial-xml.html	grid-template-rows
+css/css-cascade/all-prop-initial-xml.html	hyphenate-character
+css/css-cascade/all-prop-initial-xml.html	hyphens
+css/css-cascade/all-prop-initial-xml.html	initial-letter
+css/css-cascade/all-prop-initial-xml.html	inline-size
+css/css-cascade/all-prop-initial-xml.html	inset-block-end
+css/css-cascade/all-prop-initial-xml.html	inset-block-start
+css/css-cascade/all-prop-initial-xml.html	inset-inline-end
+css/css-cascade/all-prop-initial-xml.html	inset-inline-start
+css/css-cascade/all-prop-initial-xml.html	interactivity
+css/css-cascade/all-prop-initial-xml.html	isolation
+css/css-cascade/all-prop-initial-xml.html	justify-content
+css/css-cascade/all-prop-initial-xml.html	justify-items
+css/css-cascade/all-prop-initial-xml.html	justify-self
+css/css-cascade/all-prop-initial-xml.html	left
+css/css-cascade/all-prop-initial-xml.html	letter-spacing
+css/css-cascade/all-prop-initial-xml.html	line-break
+css/css-cascade/all-prop-initial-xml.html	line-fit-edge
+css/css-cascade/all-prop-initial-xml.html	line-height
+css/css-cascade/all-prop-initial-xml.html	list-style-image
+css/css-cascade/all-prop-initial-xml.html	list-style-position
+css/css-cascade/all-prop-initial-xml.html	list-style-type
+css/css-cascade/all-prop-initial-xml.html	margin-block-end
+css/css-cascade/all-prop-initial-xml.html	margin-block-start
+css/css-cascade/all-prop-initial-xml.html	margin-bottom
+css/css-cascade/all-prop-initial-xml.html	margin-inline-end
+css/css-cascade/all-prop-initial-xml.html	margin-inline-start
+css/css-cascade/all-prop-initial-xml.html	margin-left
+css/css-cascade/all-prop-initial-xml.html	margin-right
+css/css-cascade/all-prop-initial-xml.html	margin-top
+css/css-cascade/all-prop-initial-xml.html	mask-clip
+css/css-cascade/all-prop-initial-xml.html	mask-composite
+css/css-cascade/all-prop-initial-xml.html	mask-image
+css/css-cascade/all-prop-initial-xml.html	mask-mode
+css/css-cascade/all-prop-initial-xml.html	mask-origin
+css/css-cascade/all-prop-initial-xml.html	mask-position
+css/css-cascade/all-prop-initial-xml.html	mask-repeat
+css/css-cascade/all-prop-initial-xml.html	mask-size
+css/css-cascade/all-prop-initial-xml.html	max-block-size
+css/css-cascade/all-prop-initial-xml.html	max-height
+css/css-cascade/all-prop-initial-xml.html	max-inline-size
+css/css-cascade/all-prop-initial-xml.html	max-width
+css/css-cascade/all-prop-initial-xml.html	min-block-size
+css/css-cascade/all-prop-initial-xml.html	min-height
+css/css-cascade/all-prop-initial-xml.html	min-inline-size
+css/css-cascade/all-prop-initial-xml.html	min-width
+css/css-cascade/all-prop-initial-xml.html	mix-blend-mode
+css/css-cascade/all-prop-initial-xml.html	object-fit
+css/css-cascade/all-prop-initial-xml.html	object-position
+css/css-cascade/all-prop-initial-xml.html	opacity
+css/css-cascade/all-prop-initial-xml.html	order
+css/css-cascade/all-prop-initial-xml.html	orphans
+css/css-cascade/all-prop-initial-xml.html	outline-color
+css/css-cascade/all-prop-initial-xml.html	outline-offset
+css/css-cascade/all-prop-initial-xml.html	outline-style
+css/css-cascade/all-prop-initial-xml.html	outline-width
+css/css-cascade/all-prop-initial-xml.html	overflow-wrap
+css/css-cascade/all-prop-initial-xml.html	overflow-x
+css/css-cascade/all-prop-initial-xml.html	overflow-y
+css/css-cascade/all-prop-initial-xml.html	overscroll-behavior-block
+css/css-cascade/all-prop-initial-xml.html	overscroll-behavior-inline
+css/css-cascade/all-prop-initial-xml.html	overscroll-behavior-x
+css/css-cascade/all-prop-initial-xml.html	overscroll-behavior-y
+css/css-cascade/all-prop-initial-xml.html	padding-block-end
+css/css-cascade/all-prop-initial-xml.html	padding-block-start
+css/css-cascade/all-prop-initial-xml.html	padding-bottom
+css/css-cascade/all-prop-initial-xml.html	padding-inline-end
+css/css-cascade/all-prop-initial-xml.html	padding-inline-start
+css/css-cascade/all-prop-initial-xml.html	padding-left
+css/css-cascade/all-prop-initial-xml.html	padding-right
+css/css-cascade/all-prop-initial-xml.html	padding-top
+css/css-cascade/all-prop-initial-xml.html	perspective
+css/css-cascade/all-prop-initial-xml.html	pointer-events
+css/css-cascade/all-prop-initial-xml.html	position
+css/css-cascade/all-prop-initial-xml.html	position-anchor
+css/css-cascade/all-prop-initial-xml.html	position-area
+css/css-cascade/all-prop-initial-xml.html	position-try-fallbacks
+css/css-cascade/all-prop-initial-xml.html	position-try-order
+css/css-cascade/all-prop-initial-xml.html	position-visibility
+css/css-cascade/all-prop-initial-xml.html	quotes
+css/css-cascade/all-prop-initial-xml.html	right
+css/css-cascade/all-prop-initial-xml.html	rotate
+css/css-cascade/all-prop-initial-xml.html	row-gap
+css/css-cascade/all-prop-initial-xml.html	scale
+css/css-cascade/all-prop-initial-xml.html	scroll-behavior
+css/css-cascade/all-prop-initial-xml.html	scroll-margin-block-end
+css/css-cascade/all-prop-initial-xml.html	scroll-margin-block-start
+css/css-cascade/all-prop-initial-xml.html	scroll-margin-bottom
+css/css-cascade/all-prop-initial-xml.html	scroll-margin-inline-end
+css/css-cascade/all-prop-initial-xml.html	scroll-margin-inline-start
+css/css-cascade/all-prop-initial-xml.html	scroll-margin-left
+css/css-cascade/all-prop-initial-xml.html	scroll-margin-right
+css/css-cascade/all-prop-initial-xml.html	scroll-margin-top
+css/css-cascade/all-prop-initial-xml.html	scroll-padding-block-end
+css/css-cascade/all-prop-initial-xml.html	scroll-padding-block-start
+css/css-cascade/all-prop-initial-xml.html	scroll-padding-bottom
+css/css-cascade/all-prop-initial-xml.html	scroll-padding-inline-end
+css/css-cascade/all-prop-initial-xml.html	scroll-padding-inline-start
+css/css-cascade/all-prop-initial-xml.html	scroll-padding-left
+css/css-cascade/all-prop-initial-xml.html	scroll-padding-right
+css/css-cascade/all-prop-initial-xml.html	scroll-padding-top
+css/css-cascade/all-prop-initial-xml.html	scroll-snap-align
+css/css-cascade/all-prop-initial-xml.html	scroll-snap-stop
+css/css-cascade/all-prop-initial-xml.html	scroll-snap-type
+css/css-cascade/all-prop-initial-xml.html	scroll-timeline-axis
+css/css-cascade/all-prop-initial-xml.html	scroll-timeline-name
 css/css-cascade/all-prop-initial-xml.html	setup
+css/css-cascade/all-prop-initial-xml.html	shape-image-threshold
+css/css-cascade/all-prop-initial-xml.html	shape-margin
+css/css-cascade/all-prop-initial-xml.html	shape-outside
+css/css-cascade/all-prop-initial-xml.html	stop-color
+css/css-cascade/all-prop-initial-xml.html	stop-opacity
+css/css-cascade/all-prop-initial-xml.html	stroke
+css/css-cascade/all-prop-initial-xml.html	stroke-dasharray
+css/css-cascade/all-prop-initial-xml.html	stroke-dashoffset
+css/css-cascade/all-prop-initial-xml.html	stroke-linecap
+css/css-cascade/all-prop-initial-xml.html	stroke-linejoin
+css/css-cascade/all-prop-initial-xml.html	stroke-miterlimit
+css/css-cascade/all-prop-initial-xml.html	stroke-opacity
+css/css-cascade/all-prop-initial-xml.html	stroke-width
 css/css-cascade/all-prop-initial-xml.html	stylesheet takes effect
-css/css-cascade/all-prop-initial-xml.html	undefined
+css/css-cascade/all-prop-initial-xml.html	table-layout
+css/css-cascade/all-prop-initial-xml.html	text-align
+css/css-cascade/all-prop-initial-xml.html	text-align-last
+css/css-cascade/all-prop-initial-xml.html	text-box-edge
+css/css-cascade/all-prop-initial-xml.html	text-box-trim
+css/css-cascade/all-prop-initial-xml.html	text-decoration-color
+css/css-cascade/all-prop-initial-xml.html	text-decoration-line
+css/css-cascade/all-prop-initial-xml.html	text-decoration-skip-ink
+css/css-cascade/all-prop-initial-xml.html	text-decoration-style
+css/css-cascade/all-prop-initial-xml.html	text-decoration-thickness
+css/css-cascade/all-prop-initial-xml.html	text-indent
+css/css-cascade/all-prop-initial-xml.html	text-justify
+css/css-cascade/all-prop-initial-xml.html	text-orientation
+css/css-cascade/all-prop-initial-xml.html	text-overflow
+css/css-cascade/all-prop-initial-xml.html	text-shadow
+css/css-cascade/all-prop-initial-xml.html	text-transform
+css/css-cascade/all-prop-initial-xml.html	text-underline-offset
+css/css-cascade/all-prop-initial-xml.html	text-underline-position
+css/css-cascade/all-prop-initial-xml.html	text-wrap-mode
+css/css-cascade/all-prop-initial-xml.html	text-wrap-style
+css/css-cascade/all-prop-initial-xml.html	timeline-scope
+css/css-cascade/all-prop-initial-xml.html	top
+css/css-cascade/all-prop-initial-xml.html	transform
+css/css-cascade/all-prop-initial-xml.html	transform-box
+css/css-cascade/all-prop-initial-xml.html	transform-style
+css/css-cascade/all-prop-initial-xml.html	transition-behavior
+css/css-cascade/all-prop-initial-xml.html	transition-delay
+css/css-cascade/all-prop-initial-xml.html	transition-duration
+css/css-cascade/all-prop-initial-xml.html	transition-property
+css/css-cascade/all-prop-initial-xml.html	transition-timing-function
+css/css-cascade/all-prop-initial-xml.html	translate
+css/css-cascade/all-prop-initial-xml.html	unicode-bidi
+css/css-cascade/all-prop-initial-xml.html	user-select
+css/css-cascade/all-prop-initial-xml.html	view-timeline-axis
+css/css-cascade/all-prop-initial-xml.html	view-timeline-inset
+css/css-cascade/all-prop-initial-xml.html	view-timeline-name
+css/css-cascade/all-prop-initial-xml.html	visibility
+css/css-cascade/all-prop-initial-xml.html	white-space
+css/css-cascade/all-prop-initial-xml.html	widows
+css/css-cascade/all-prop-initial-xml.html	width
+css/css-cascade/all-prop-initial-xml.html	will-change
+css/css-cascade/all-prop-initial-xml.html	word-break
+css/css-cascade/all-prop-initial-xml.html	word-spacing
+css/css-cascade/all-prop-initial-xml.html	writing-mode
+css/css-cascade/all-prop-initial-xml.html	z-index
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	a
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	base
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	caption
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	del
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	embed
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	h3
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	i
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	li
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	meter
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	p
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	s
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	source
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	table
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	time
+css/css-cascade/all-prop-revert-layer-noop.html?include=0	wbr
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	abbr
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	bdi
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	cite
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	details
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	fieldset
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	h4
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	iframe
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	link
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	nav
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	param
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	samp
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	span
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	tbody
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	title
+css/css-cascade/all-prop-revert-layer-noop.html?include=1	z-custom
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	address
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	bdo
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	code
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	dfn
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	figcaption
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	h5
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	img
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	main
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	noscript
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	pre
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	script
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	strong
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	td
+css/css-cascade/all-prop-revert-layer-noop.html?include=2	tr
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	area
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	blockquote
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	col
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	dialog
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	figure
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	h6
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	input
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	map
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	object
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	progress
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	search
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	style
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	template
+css/css-cascade/all-prop-revert-layer-noop.html?include=3	track
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	article
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	body
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	colgroup
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	div
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	footer
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	head
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	ins
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	mark
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	ol
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	q
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	section
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	sub
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	textarea
+css/css-cascade/all-prop-revert-layer-noop.html?include=4	u
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	aside
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	br
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	data
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	dl
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	form
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	header
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	kbd
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	math
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	optgroup
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	rp
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	select
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	summary
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	tfoot
+css/css-cascade/all-prop-revert-layer-noop.html?include=5	ul
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	audio
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	button
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	datalist
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	dt
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	h1
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	hr
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	label
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	menu
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	option
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	rt
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	slot
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	sup
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	th
+css/css-cascade/all-prop-revert-layer-noop.html?include=6	var
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	b
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	canvas
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	dd
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	em
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	h2
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	html
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	legend
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	meta
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	output
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	ruby
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	small
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	svg
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	thead
+css/css-cascade/all-prop-revert-layer-noop.html?include=7	video
+css/css-cascade/all-prop-revert-layer.html	align-items
+css/css-cascade/all-prop-revert-layer.html	align-self
+css/css-cascade/all-prop-revert-layer.html	alignment-baseline
+css/css-cascade/all-prop-revert-layer.html	animation-composition
+css/css-cascade/all-prop-revert-layer.html	animation-delay
+css/css-cascade/all-prop-revert-layer.html	animation-direction
+css/css-cascade/all-prop-revert-layer.html	animation-duration
+css/css-cascade/all-prop-revert-layer.html	animation-fill-mode
+css/css-cascade/all-prop-revert-layer.html	animation-iteration-count
+css/css-cascade/all-prop-revert-layer.html	animation-name
+css/css-cascade/all-prop-revert-layer.html	animation-play-state
+css/css-cascade/all-prop-revert-layer.html	animation-range-end
+css/css-cascade/all-prop-revert-layer.html	animation-range-start
+css/css-cascade/all-prop-revert-layer.html	animation-timeline
+css/css-cascade/all-prop-revert-layer.html	animation-timing-function
+css/css-cascade/all-prop-revert-layer.html	appearance
+css/css-cascade/all-prop-revert-layer.html	aspect-ratio
+css/css-cascade/all-prop-revert-layer.html	backdrop-filter
+css/css-cascade/all-prop-revert-layer.html	backface-visibility
+css/css-cascade/all-prop-revert-layer.html	background-attachment
+css/css-cascade/all-prop-revert-layer.html	background-blend-mode
+css/css-cascade/all-prop-revert-layer.html	background-clip
+css/css-cascade/all-prop-revert-layer.html	background-color
+css/css-cascade/all-prop-revert-layer.html	background-image
+css/css-cascade/all-prop-revert-layer.html	background-origin
+css/css-cascade/all-prop-revert-layer.html	background-position
+css/css-cascade/all-prop-revert-layer.html	background-repeat
+css/css-cascade/all-prop-revert-layer.html	background-size
+css/css-cascade/all-prop-revert-layer.html	baseline-shift
+css/css-cascade/all-prop-revert-layer.html	baseline-source
+css/css-cascade/all-prop-revert-layer.html	block-size
+css/css-cascade/all-prop-revert-layer.html	border-collapse
+css/css-cascade/all-prop-revert-layer.html	border-image-outset
+css/css-cascade/all-prop-revert-layer.html	border-image-repeat
+css/css-cascade/all-prop-revert-layer.html	border-image-slice
+css/css-cascade/all-prop-revert-layer.html	border-image-source
+css/css-cascade/all-prop-revert-layer.html	border-image-width
+css/css-cascade/all-prop-revert-layer.html	border-spacing
+css/css-cascade/all-prop-revert-layer.html	bottom
+css/css-cascade/all-prop-revert-layer.html	box-decoration-break
+css/css-cascade/all-prop-revert-layer.html	box-shadow
+css/css-cascade/all-prop-revert-layer.html	box-sizing
+css/css-cascade/all-prop-revert-layer.html	break-after
+css/css-cascade/all-prop-revert-layer.html	break-before
+css/css-cascade/all-prop-revert-layer.html	break-inside
+css/css-cascade/all-prop-revert-layer.html	caption-side
+css/css-cascade/all-prop-revert-layer.html	clear
+css/css-cascade/all-prop-revert-layer.html	clip
+css/css-cascade/all-prop-revert-layer.html	color
+css/css-cascade/all-prop-revert-layer.html	column-count
+css/css-cascade/all-prop-revert-layer.html	column-fill
+css/css-cascade/all-prop-revert-layer.html	column-gap
+css/css-cascade/all-prop-revert-layer.html	column-rule-color
+css/css-cascade/all-prop-revert-layer.html	column-rule-style
+css/css-cascade/all-prop-revert-layer.html	column-rule-width
+css/css-cascade/all-prop-revert-layer.html	column-span
+css/css-cascade/all-prop-revert-layer.html	column-width
+css/css-cascade/all-prop-revert-layer.html	contain
+css/css-cascade/all-prop-revert-layer.html	contain-intrinsic-block-size
+css/css-cascade/all-prop-revert-layer.html	contain-intrinsic-inline-size
+css/css-cascade/all-prop-revert-layer.html	container-name
+css/css-cascade/all-prop-revert-layer.html	container-type
+css/css-cascade/all-prop-revert-layer.html	content
+css/css-cascade/all-prop-revert-layer.html	content-visibility
+css/css-cascade/all-prop-revert-layer.html	counter-increment
+css/css-cascade/all-prop-revert-layer.html	counter-reset
+css/css-cascade/all-prop-revert-layer.html	counter-set
+css/css-cascade/all-prop-revert-layer.html	cursor
+css/css-cascade/all-prop-revert-layer.html	direction
+css/css-cascade/all-prop-revert-layer.html	display
+css/css-cascade/all-prop-revert-layer.html	dominant-baseline
+css/css-cascade/all-prop-revert-layer.html	empty-cells
+css/css-cascade/all-prop-revert-layer.html	fill
+css/css-cascade/all-prop-revert-layer.html	fill-opacity
+css/css-cascade/all-prop-revert-layer.html	fill-rule
+css/css-cascade/all-prop-revert-layer.html	flex-basis
+css/css-cascade/all-prop-revert-layer.html	flex-direction
+css/css-cascade/all-prop-revert-layer.html	flex-grow
+css/css-cascade/all-prop-revert-layer.html	flex-shrink
+css/css-cascade/all-prop-revert-layer.html	flex-wrap
+css/css-cascade/all-prop-revert-layer.html	float
+css/css-cascade/all-prop-revert-layer.html	font-family
+css/css-cascade/all-prop-revert-layer.html	font-feature-settings
+css/css-cascade/all-prop-revert-layer.html	font-kerning
+css/css-cascade/all-prop-revert-layer.html	font-language-override
+css/css-cascade/all-prop-revert-layer.html	font-size
+css/css-cascade/all-prop-revert-layer.html	font-stretch
+css/css-cascade/all-prop-revert-layer.html	font-style
+css/css-cascade/all-prop-revert-layer.html	font-variant-alternates
+css/css-cascade/all-prop-revert-layer.html	font-variant-caps
+css/css-cascade/all-prop-revert-layer.html	font-variant-east-asian
+css/css-cascade/all-prop-revert-layer.html	font-variant-ligatures
+css/css-cascade/all-prop-revert-layer.html	font-variant-numeric
+css/css-cascade/all-prop-revert-layer.html	font-variant-position
+css/css-cascade/all-prop-revert-layer.html	font-weight
+css/css-cascade/all-prop-revert-layer.html	grid-auto-columns
+css/css-cascade/all-prop-revert-layer.html	grid-auto-flow
+css/css-cascade/all-prop-revert-layer.html	grid-auto-rows
+css/css-cascade/all-prop-revert-layer.html	grid-column-end
+css/css-cascade/all-prop-revert-layer.html	grid-column-start
+css/css-cascade/all-prop-revert-layer.html	grid-row-end
+css/css-cascade/all-prop-revert-layer.html	grid-row-start
+css/css-cascade/all-prop-revert-layer.html	grid-template-areas
+css/css-cascade/all-prop-revert-layer.html	grid-template-columns
+css/css-cascade/all-prop-revert-layer.html	grid-template-rows
+css/css-cascade/all-prop-revert-layer.html	height
+css/css-cascade/all-prop-revert-layer.html	hyphenate-character
+css/css-cascade/all-prop-revert-layer.html	hyphens
+css/css-cascade/all-prop-revert-layer.html	initial-letter
+css/css-cascade/all-prop-revert-layer.html	inline-size
+css/css-cascade/all-prop-revert-layer.html	inset-block-end
+css/css-cascade/all-prop-revert-layer.html	inset-block-start
+css/css-cascade/all-prop-revert-layer.html	inset-inline-end
+css/css-cascade/all-prop-revert-layer.html	inset-inline-start
+css/css-cascade/all-prop-revert-layer.html	isolation
+css/css-cascade/all-prop-revert-layer.html	justify-content
+css/css-cascade/all-prop-revert-layer.html	justify-items
+css/css-cascade/all-prop-revert-layer.html	justify-self
+css/css-cascade/all-prop-revert-layer.html	left
+css/css-cascade/all-prop-revert-layer.html	letter-spacing
+css/css-cascade/all-prop-revert-layer.html	line-break
+css/css-cascade/all-prop-revert-layer.html	line-height
+css/css-cascade/all-prop-revert-layer.html	list-style-image
+css/css-cascade/all-prop-revert-layer.html	list-style-position
+css/css-cascade/all-prop-revert-layer.html	list-style-type
+css/css-cascade/all-prop-revert-layer.html	margin-block-end
+css/css-cascade/all-prop-revert-layer.html	margin-block-start
+css/css-cascade/all-prop-revert-layer.html	margin-bottom
+css/css-cascade/all-prop-revert-layer.html	margin-inline-end
+css/css-cascade/all-prop-revert-layer.html	margin-inline-start
+css/css-cascade/all-prop-revert-layer.html	margin-left
+css/css-cascade/all-prop-revert-layer.html	margin-right
+css/css-cascade/all-prop-revert-layer.html	margin-top
+css/css-cascade/all-prop-revert-layer.html	mask-clip
+css/css-cascade/all-prop-revert-layer.html	mask-composite
+css/css-cascade/all-prop-revert-layer.html	mask-image
+css/css-cascade/all-prop-revert-layer.html	mask-mode
+css/css-cascade/all-prop-revert-layer.html	mask-origin
+css/css-cascade/all-prop-revert-layer.html	mask-repeat
+css/css-cascade/all-prop-revert-layer.html	mask-size
+css/css-cascade/all-prop-revert-layer.html	max-block-size
+css/css-cascade/all-prop-revert-layer.html	max-height
+css/css-cascade/all-prop-revert-layer.html	max-inline-size
+css/css-cascade/all-prop-revert-layer.html	max-width
+css/css-cascade/all-prop-revert-layer.html	min-block-size
+css/css-cascade/all-prop-revert-layer.html	min-height
+css/css-cascade/all-prop-revert-layer.html	min-inline-size
+css/css-cascade/all-prop-revert-layer.html	min-width
+css/css-cascade/all-prop-revert-layer.html	mix-blend-mode
+css/css-cascade/all-prop-revert-layer.html	object-fit
+css/css-cascade/all-prop-revert-layer.html	object-position
+css/css-cascade/all-prop-revert-layer.html	opacity
+css/css-cascade/all-prop-revert-layer.html	order
+css/css-cascade/all-prop-revert-layer.html	orphans
+css/css-cascade/all-prop-revert-layer.html	outline-color
+css/css-cascade/all-prop-revert-layer.html	outline-offset
+css/css-cascade/all-prop-revert-layer.html	outline-style
+css/css-cascade/all-prop-revert-layer.html	outline-width
+css/css-cascade/all-prop-revert-layer.html	overflow-wrap
+css/css-cascade/all-prop-revert-layer.html	overflow-x
+css/css-cascade/all-prop-revert-layer.html	overflow-y
+css/css-cascade/all-prop-revert-layer.html	overscroll-behavior-block
+css/css-cascade/all-prop-revert-layer.html	overscroll-behavior-inline
+css/css-cascade/all-prop-revert-layer.html	overscroll-behavior-x
+css/css-cascade/all-prop-revert-layer.html	overscroll-behavior-y
+css/css-cascade/all-prop-revert-layer.html	padding-block-end
+css/css-cascade/all-prop-revert-layer.html	padding-block-start
+css/css-cascade/all-prop-revert-layer.html	padding-bottom
+css/css-cascade/all-prop-revert-layer.html	padding-inline-end
+css/css-cascade/all-prop-revert-layer.html	padding-inline-start
+css/css-cascade/all-prop-revert-layer.html	padding-left
+css/css-cascade/all-prop-revert-layer.html	padding-right
+css/css-cascade/all-prop-revert-layer.html	padding-top
+css/css-cascade/all-prop-revert-layer.html	perspective
+css/css-cascade/all-prop-revert-layer.html	perspective-origin
+css/css-cascade/all-prop-revert-layer.html	pointer-events
+css/css-cascade/all-prop-revert-layer.html	position
+css/css-cascade/all-prop-revert-layer.html	quotes
+css/css-cascade/all-prop-revert-layer.html	right
+css/css-cascade/all-prop-revert-layer.html	rotate
+css/css-cascade/all-prop-revert-layer.html	row-gap
+css/css-cascade/all-prop-revert-layer.html	scale
+css/css-cascade/all-prop-revert-layer.html	scroll-behavior
+css/css-cascade/all-prop-revert-layer.html	scroll-margin-block-end
+css/css-cascade/all-prop-revert-layer.html	scroll-margin-block-start
+css/css-cascade/all-prop-revert-layer.html	scroll-margin-bottom
+css/css-cascade/all-prop-revert-layer.html	scroll-margin-inline-end
+css/css-cascade/all-prop-revert-layer.html	scroll-margin-inline-start
+css/css-cascade/all-prop-revert-layer.html	scroll-margin-left
+css/css-cascade/all-prop-revert-layer.html	scroll-margin-right
+css/css-cascade/all-prop-revert-layer.html	scroll-margin-top
+css/css-cascade/all-prop-revert-layer.html	scroll-padding-block-end
+css/css-cascade/all-prop-revert-layer.html	scroll-padding-block-start
+css/css-cascade/all-prop-revert-layer.html	scroll-padding-bottom
+css/css-cascade/all-prop-revert-layer.html	scroll-padding-inline-end
+css/css-cascade/all-prop-revert-layer.html	scroll-padding-inline-start
+css/css-cascade/all-prop-revert-layer.html	scroll-padding-left
+css/css-cascade/all-prop-revert-layer.html	scroll-padding-right
+css/css-cascade/all-prop-revert-layer.html	scroll-padding-top
+css/css-cascade/all-prop-revert-layer.html	scroll-snap-align
+css/css-cascade/all-prop-revert-layer.html	scroll-snap-stop
+css/css-cascade/all-prop-revert-layer.html	scroll-snap-type
+css/css-cascade/all-prop-revert-layer.html	scroll-timeline-axis
+css/css-cascade/all-prop-revert-layer.html	scroll-timeline-name
+css/css-cascade/all-prop-revert-layer.html	shape-image-threshold
+css/css-cascade/all-prop-revert-layer.html	shape-margin
+css/css-cascade/all-prop-revert-layer.html	shape-outside
+css/css-cascade/all-prop-revert-layer.html	stop-color
+css/css-cascade/all-prop-revert-layer.html	stop-opacity
+css/css-cascade/all-prop-revert-layer.html	stroke
+css/css-cascade/all-prop-revert-layer.html	stroke-dasharray
+css/css-cascade/all-prop-revert-layer.html	stroke-dashoffset
+css/css-cascade/all-prop-revert-layer.html	stroke-linecap
+css/css-cascade/all-prop-revert-layer.html	stroke-linejoin
+css/css-cascade/all-prop-revert-layer.html	stroke-miterlimit
+css/css-cascade/all-prop-revert-layer.html	stroke-opacity
+css/css-cascade/all-prop-revert-layer.html	stroke-width
+css/css-cascade/all-prop-revert-layer.html	table-layout
+css/css-cascade/all-prop-revert-layer.html	text-align
+css/css-cascade/all-prop-revert-layer.html	text-align-last
+css/css-cascade/all-prop-revert-layer.html	text-decoration-color
+css/css-cascade/all-prop-revert-layer.html	text-decoration-line
+css/css-cascade/all-prop-revert-layer.html	text-decoration-skip-ink
+css/css-cascade/all-prop-revert-layer.html	text-decoration-style
+css/css-cascade/all-prop-revert-layer.html	text-decoration-thickness
+css/css-cascade/all-prop-revert-layer.html	text-indent
+css/css-cascade/all-prop-revert-layer.html	text-justify
+css/css-cascade/all-prop-revert-layer.html	text-orientation
+css/css-cascade/all-prop-revert-layer.html	text-overflow
+css/css-cascade/all-prop-revert-layer.html	text-shadow
+css/css-cascade/all-prop-revert-layer.html	text-transform
+css/css-cascade/all-prop-revert-layer.html	text-underline-offset
+css/css-cascade/all-prop-revert-layer.html	text-underline-position
+css/css-cascade/all-prop-revert-layer.html	text-wrap-style
+css/css-cascade/all-prop-revert-layer.html	timeline-scope
+css/css-cascade/all-prop-revert-layer.html	top
+css/css-cascade/all-prop-revert-layer.html	transform
+css/css-cascade/all-prop-revert-layer.html	transform-box
+css/css-cascade/all-prop-revert-layer.html	transform-origin
+css/css-cascade/all-prop-revert-layer.html	transform-style
+css/css-cascade/all-prop-revert-layer.html	transition-behavior
+css/css-cascade/all-prop-revert-layer.html	transition-delay
+css/css-cascade/all-prop-revert-layer.html	transition-duration
+css/css-cascade/all-prop-revert-layer.html	transition-property
+css/css-cascade/all-prop-revert-layer.html	transition-timing-function
+css/css-cascade/all-prop-revert-layer.html	translate
+css/css-cascade/all-prop-revert-layer.html	unicode-bidi
+css/css-cascade/all-prop-revert-layer.html	user-select
+css/css-cascade/all-prop-revert-layer.html	view-timeline-axis
+css/css-cascade/all-prop-revert-layer.html	view-timeline-inset
+css/css-cascade/all-prop-revert-layer.html	view-timeline-name
+css/css-cascade/all-prop-revert-layer.html	visibility
+css/css-cascade/all-prop-revert-layer.html	white-space
+css/css-cascade/all-prop-revert-layer.html	widows
+css/css-cascade/all-prop-revert-layer.html	width
+css/css-cascade/all-prop-revert-layer.html	will-change
+css/css-cascade/all-prop-revert-layer.html	word-break
+css/css-cascade/all-prop-revert-layer.html	word-spacing
+css/css-cascade/all-prop-revert-layer.html	writing-mode
+css/css-cascade/all-prop-revert-layer.html	z-index
+css/css-cascade/all-prop-revert-noop.html?include=0	a
+css/css-cascade/all-prop-revert-noop.html?include=0	base
+css/css-cascade/all-prop-revert-noop.html?include=0	caption
+css/css-cascade/all-prop-revert-noop.html?include=0	del
+css/css-cascade/all-prop-revert-noop.html?include=0	embed
+css/css-cascade/all-prop-revert-noop.html?include=0	h3
+css/css-cascade/all-prop-revert-noop.html?include=0	i
+css/css-cascade/all-prop-revert-noop.html?include=0	li
+css/css-cascade/all-prop-revert-noop.html?include=0	meter
+css/css-cascade/all-prop-revert-noop.html?include=0	p
+css/css-cascade/all-prop-revert-noop.html?include=0	s
+css/css-cascade/all-prop-revert-noop.html?include=0	source
+css/css-cascade/all-prop-revert-noop.html?include=0	table
+css/css-cascade/all-prop-revert-noop.html?include=0	time
+css/css-cascade/all-prop-revert-noop.html?include=0	wbr
+css/css-cascade/all-prop-revert-noop.html?include=1	abbr
+css/css-cascade/all-prop-revert-noop.html?include=1	bdi
+css/css-cascade/all-prop-revert-noop.html?include=1	cite
+css/css-cascade/all-prop-revert-noop.html?include=1	details
+css/css-cascade/all-prop-revert-noop.html?include=1	fieldset
+css/css-cascade/all-prop-revert-noop.html?include=1	h4
+css/css-cascade/all-prop-revert-noop.html?include=1	iframe
+css/css-cascade/all-prop-revert-noop.html?include=1	link
+css/css-cascade/all-prop-revert-noop.html?include=1	nav
+css/css-cascade/all-prop-revert-noop.html?include=1	param
+css/css-cascade/all-prop-revert-noop.html?include=1	samp
+css/css-cascade/all-prop-revert-noop.html?include=1	span
+css/css-cascade/all-prop-revert-noop.html?include=1	tbody
+css/css-cascade/all-prop-revert-noop.html?include=1	title
+css/css-cascade/all-prop-revert-noop.html?include=1	z-custom
+css/css-cascade/all-prop-revert-noop.html?include=2	address
+css/css-cascade/all-prop-revert-noop.html?include=2	bdo
+css/css-cascade/all-prop-revert-noop.html?include=2	code
+css/css-cascade/all-prop-revert-noop.html?include=2	dfn
+css/css-cascade/all-prop-revert-noop.html?include=2	figcaption
+css/css-cascade/all-prop-revert-noop.html?include=2	h5
+css/css-cascade/all-prop-revert-noop.html?include=2	img
+css/css-cascade/all-prop-revert-noop.html?include=2	main
+css/css-cascade/all-prop-revert-noop.html?include=2	noscript
+css/css-cascade/all-prop-revert-noop.html?include=2	pre
+css/css-cascade/all-prop-revert-noop.html?include=2	script
+css/css-cascade/all-prop-revert-noop.html?include=2	strong
+css/css-cascade/all-prop-revert-noop.html?include=2	td
+css/css-cascade/all-prop-revert-noop.html?include=2	tr
+css/css-cascade/all-prop-revert-noop.html?include=3	area
+css/css-cascade/all-prop-revert-noop.html?include=3	blockquote
+css/css-cascade/all-prop-revert-noop.html?include=3	col
+css/css-cascade/all-prop-revert-noop.html?include=3	dialog
+css/css-cascade/all-prop-revert-noop.html?include=3	figure
+css/css-cascade/all-prop-revert-noop.html?include=3	h6
+css/css-cascade/all-prop-revert-noop.html?include=3	input
+css/css-cascade/all-prop-revert-noop.html?include=3	map
+css/css-cascade/all-prop-revert-noop.html?include=3	object
+css/css-cascade/all-prop-revert-noop.html?include=3	progress
+css/css-cascade/all-prop-revert-noop.html?include=3	search
+css/css-cascade/all-prop-revert-noop.html?include=3	style
+css/css-cascade/all-prop-revert-noop.html?include=3	template
+css/css-cascade/all-prop-revert-noop.html?include=3	track
+css/css-cascade/all-prop-revert-noop.html?include=4	article
+css/css-cascade/all-prop-revert-noop.html?include=4	body
+css/css-cascade/all-prop-revert-noop.html?include=4	colgroup
+css/css-cascade/all-prop-revert-noop.html?include=4	div
+css/css-cascade/all-prop-revert-noop.html?include=4	footer
+css/css-cascade/all-prop-revert-noop.html?include=4	head
+css/css-cascade/all-prop-revert-noop.html?include=4	ins
+css/css-cascade/all-prop-revert-noop.html?include=4	mark
+css/css-cascade/all-prop-revert-noop.html?include=4	ol
+css/css-cascade/all-prop-revert-noop.html?include=4	q
+css/css-cascade/all-prop-revert-noop.html?include=4	section
+css/css-cascade/all-prop-revert-noop.html?include=4	sub
+css/css-cascade/all-prop-revert-noop.html?include=4	textarea
+css/css-cascade/all-prop-revert-noop.html?include=4	u
+css/css-cascade/all-prop-revert-noop.html?include=5	aside
+css/css-cascade/all-prop-revert-noop.html?include=5	br
+css/css-cascade/all-prop-revert-noop.html?include=5	data
+css/css-cascade/all-prop-revert-noop.html?include=5	dl
+css/css-cascade/all-prop-revert-noop.html?include=5	form
+css/css-cascade/all-prop-revert-noop.html?include=5	header
+css/css-cascade/all-prop-revert-noop.html?include=5	kbd
+css/css-cascade/all-prop-revert-noop.html?include=5	math
+css/css-cascade/all-prop-revert-noop.html?include=5	optgroup
+css/css-cascade/all-prop-revert-noop.html?include=5	rp
+css/css-cascade/all-prop-revert-noop.html?include=5	select
+css/css-cascade/all-prop-revert-noop.html?include=5	summary
+css/css-cascade/all-prop-revert-noop.html?include=5	tfoot
+css/css-cascade/all-prop-revert-noop.html?include=5	ul
+css/css-cascade/all-prop-revert-noop.html?include=6	audio
+css/css-cascade/all-prop-revert-noop.html?include=6	button
+css/css-cascade/all-prop-revert-noop.html?include=6	datalist
+css/css-cascade/all-prop-revert-noop.html?include=6	dt
+css/css-cascade/all-prop-revert-noop.html?include=6	h1
+css/css-cascade/all-prop-revert-noop.html?include=6	hr
+css/css-cascade/all-prop-revert-noop.html?include=6	label
+css/css-cascade/all-prop-revert-noop.html?include=6	menu
+css/css-cascade/all-prop-revert-noop.html?include=6	option
+css/css-cascade/all-prop-revert-noop.html?include=6	rt
+css/css-cascade/all-prop-revert-noop.html?include=6	slot
+css/css-cascade/all-prop-revert-noop.html?include=6	sup
+css/css-cascade/all-prop-revert-noop.html?include=6	th
+css/css-cascade/all-prop-revert-noop.html?include=6	var
+css/css-cascade/all-prop-revert-noop.html?include=7	b
+css/css-cascade/all-prop-revert-noop.html?include=7	canvas
+css/css-cascade/all-prop-revert-noop.html?include=7	dd
+css/css-cascade/all-prop-revert-noop.html?include=7	em
+css/css-cascade/all-prop-revert-noop.html?include=7	h2
+css/css-cascade/all-prop-revert-noop.html?include=7	html
+css/css-cascade/all-prop-revert-noop.html?include=7	legend
+css/css-cascade/all-prop-revert-noop.html?include=7	meta
+css/css-cascade/all-prop-revert-noop.html?include=7	output
+css/css-cascade/all-prop-revert-noop.html?include=7	ruby
+css/css-cascade/all-prop-revert-noop.html?include=7	small
+css/css-cascade/all-prop-revert-noop.html?include=7	svg
+css/css-cascade/all-prop-revert-noop.html?include=7	thead
+css/css-cascade/all-prop-revert-noop.html?include=7	video
 css/css-cascade/at-scope-parsing.html	@scope ( is not valid
 css/css-cascade/at-scope-parsing.html	@scope ( to (.b) is not valid
 css/css-cascade/at-scope-parsing.html	@scope ( {} is not valid
+css/css-cascade/at-scope-parsing.html	@scope () is not valid
+css/css-cascade/at-scope-parsing.html	@scope () to () is not valid
 css/css-cascade/at-scope-parsing.html	@scope (.a + .b) is valid
+css/css-cascade/at-scope-parsing.html	@scope (.a <> .b, .c) is not valid
 css/css-cascade/at-scope-parsing.html	@scope (.a is not valid
 css/css-cascade/at-scope-parsing.html	@scope (.a to (.b) is not valid
+css/css-cascade/at-scope-parsing.html	@scope (.a) 1px (.c) is not valid
+css/css-cascade/at-scope-parsing.html	@scope (.a) from (.c) is not valid
 css/css-cascade/at-scope-parsing.html	@scope (.a) is valid
 css/css-cascade/at-scope-parsing.html	@scope (.a) to (& > &) is valid
 css/css-cascade/at-scope-parsing.html	@scope (.a) to (&) is valid
@@ -51374,16 +52190,39 @@ css/css-cascade/at-scope-parsing.html	@scope (.a) to (+ .b) is valid
 css/css-cascade/at-scope-parsing.html	@scope (.a) to (.b) is valid
 css/css-cascade/at-scope-parsing.html	@scope (.a) to (.b:hover, #c, div) is valid
 css/css-cascade/at-scope-parsing.html	@scope (.a) to (> .b) is valid
+css/css-cascade/at-scope-parsing.html	@scope (.a) to (div::before) is not valid
 css/css-cascade/at-scope-parsing.html	@scope (.a) to (~ .b) is valid
+css/css-cascade/at-scope-parsing.html	@scope (.a) to unknown (.c) is not valid
+css/css-cascade/at-scope-parsing.html	@scope (.a) to unknown(c) is not valid
+css/css-cascade/at-scope-parsing.html	@scope (.a) unknown (.c) is not valid
+css/css-cascade/at-scope-parsing.html	@scope (.a)to (.b) is valid
+css/css-cascade/at-scope-parsing.html	@scope (.a, .c <> .d) is not valid
 css/css-cascade/at-scope-parsing.html	@scope (.a:hover) is valid
 css/css-cascade/at-scope-parsing.html	@scope (.a:hover, #b, div) is valid
+css/css-cascade/at-scope-parsing.html	@scope (.c <> .d) is not valid
 css/css-cascade/at-scope-parsing.html	@scope (:is(div, span)) is valid
+css/css-cascade/at-scope-parsing.html	@scope (> &) to (>>) is not valid
+css/css-cascade/at-scope-parsing.html	@scope (div::after) is not valid
+css/css-cascade/at-scope-parsing.html	@scope (div::before) is not valid
+css/css-cascade/at-scope-parsing.html	@scope (slotted(div)) is not valid
+css/css-cascade/at-scope-parsing.html	@scope ))) is not valid
+css/css-cascade/at-scope-parsing.html	@scope 1px is not valid
+css/css-cascade/at-scope-parsing.html	@scope creep is not valid
+css/css-cascade/at-scope-parsing.html	@scope div is not valid
 css/css-cascade/at-scope-parsing.html	@scope is valid
+css/css-cascade/at-scope-parsing.html	@scope to () is not valid
 css/css-cascade/at-scope-parsing.html	@scope to (.a) is valid
+css/css-cascade/at-scope-parsing.html	@scope to is not valid
+css/css-cascade/at-scope-parsing.html	@scope unknown(.a) is not valid
+css/css-cascade/at-scope-parsing.html	@scope } is not valid
 css/css-cascade/at-scope-relative-syntax.html	> .foo in .nest,@scope created by insertRule valid
 css/css-cascade/at-scope-relative-syntax.html	> .foo in .nest,@scope created by string valid
 css/css-cascade/at-scope-relative-syntax.html	> .foo in .nest,@scope,@media screen created by insertRule valid
 css/css-cascade/at-scope-relative-syntax.html	> .foo in .nest,@scope,@media screen created by string valid
+css/css-cascade/at-scope-relative-syntax.html	> .foo in @scope,.nest created by insertRule valid
+css/css-cascade/at-scope-relative-syntax.html	> .foo in @scope,.nest created by string valid
+css/css-cascade/at-scope-relative-syntax.html	> .foo in @scope,.nest,@media screen created by insertRule valid
+css/css-cascade/at-scope-relative-syntax.html	> .foo in @scope,.nest,@media screen created by string valid
 css/css-cascade/idlharness.html	CSSLayerBlockRule interface object length
 css/css-cascade/idlharness.html	CSSLayerBlockRule interface object name
 css/css-cascade/idlharness.html	CSSLayerBlockRule interface: attribute name
@@ -51400,6 +52239,7 @@ css/css-cascade/idlharness.html	CSSLayerStatementRule interface: existence and p
 css/css-cascade/idlharness.html	CSSLayerStatementRule interface: existence and properties of interface prototype object
 css/css-cascade/idlharness.html	CSSLayerStatementRule interface: existence and properties of interface prototype object's "constructor" property
 css/css-cascade/idlharness.html	CSSLayerStatementRule interface: existence and properties of interface prototype object's @@unscopables property
+css/css-cascade/idlharness.html	CSSLayerStatementRule interface: statement must inherit property "nameList" with the proper type
 css/css-cascade/idlharness.html	CSSLayerStatementRule must be primary interface of statement
 css/css-cascade/idlharness.html	CSSScopeRule interface object length
 css/css-cascade/idlharness.html	CSSScopeRule interface object name
@@ -51417,6 +52257,34 @@ css/css-cascade/idlharness.html	Stringification of scope
 css/css-cascade/idlharness.html	Stringification of statement
 css/css-cascade/idlharness.html	idl_test setup
 css/css-cascade/idlharness.html	idl_test validation
+css/css-cascade/import-conditions.html	(width >= 0px) supports(display:block) is not a valid import condition
+css/css-cascade/import-conditions.html	(width >= 0px) supports(foo:bar) is not a valid import condition
+css/css-cascade/import-conditions.html	layer supports(selector(a)) is a valid import condition
+css/css-cascade/import-conditions.html	layer(A.B) supports(font-format(opentype)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(()) is not a valid import condition
+css/css-cascade/import-conditions.html	supports((display:block) and (display:flex)) is a valid import condition
+css/css-cascade/import-conditions.html	supports((display:block) and (foo:bar)) is not a valid import condition
+css/css-cascade/import-conditions.html	supports((display:block) or (display:flex)) is a valid import condition
+css/css-cascade/import-conditions.html	supports((display:block) or (foo:bar)) is a valid import condition
+css/css-cascade/import-conditions.html	supports((display:flex)) is a valid import condition
+css/css-cascade/import-conditions.html	supports() is not a valid import condition
+css/css-cascade/import-conditions.html	supports(at-rule(@doesnotexist)) is not a valid import condition
+css/css-cascade/import-conditions.html	supports(at-rule(@import)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(at-rule(@media) or at-rule(@doesnotexist)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(display: block !important) is a valid import condition
+css/css-cascade/import-conditions.html	supports(display:block) (width >= 0px) is a valid import condition
+css/css-cascade/import-conditions.html	supports(display:block) is a valid import condition
+css/css-cascade/import-conditions.html	supports(font-format(invalid)) is not a valid import condition
+css/css-cascade/import-conditions.html	supports(font-format(opentype)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(font-format(woff)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(font-tech(invalid)) is not a valid import condition
+css/css-cascade/import-conditions.html	supports(foo:bar) is not a valid import condition
+css/css-cascade/import-conditions.html	supports(not (display: flex)) is not a valid import condition
+css/css-cascade/import-conditions.html	supports(selector(a)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(selector(p + a)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(selector(p > a)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(selector(p a)) is a valid import condition
+css/css-cascade/import-conditions.html	supports(supports(display:block)) is not a valid import condition
 css/css-cascade/important-vs-inline-001.html	CSS Cascade: inline style loses to !important
 css/css-cascade/important-vs-inline-001.html	CSS Cascade: inline style loses to !important 1
 css/css-cascade/important-vs-inline-001.html	CSS Cascade: inline style loses to !important 2
@@ -51466,9 +52334,34 @@ css/css-cascade/layer-basic.html	E3 Statement syntax
 css/css-cascade/layer-basic.html	E4 Statement syntax
 css/css-cascade/layer-basic.html	E5 Statement syntax
 css/css-cascade/layer-cssom-order-reverse-at-property.html	Delete layer invalidates @property
+css/css-cascade/layer-cssom-order-reverse-at-property.html	Insert layer invalidates @property
 css/css-cascade/layer-cssom-order-reverse.html	Delete layer invalidates style
 css/css-cascade/layer-cssom-order-reverse.html	Insert layer invalidates style
 css/css-cascade/layer-font-face-override.html	@font-face unlayered overrides layered
+css/css-cascade/layer-import.html	A1 Layer rules with import
+css/css-cascade/layer-import.html	A2 Layer rules with import
+css/css-cascade/layer-import.html	A3 Layer rules with import
+css/css-cascade/layer-import.html	A4 Layer rules with import
+css/css-cascade/layer-import.html	B1 Anonymous imports
+css/css-cascade/layer-import.html	B2 Anonymous imports
+css/css-cascade/layer-import.html	B3 Anonymous imports
+css/css-cascade/layer-import.html	B4 Anonymous imports
+css/css-cascade/layer-import.html	C1 Named imports
+css/css-cascade/layer-import.html	C2 Named imports
+css/css-cascade/layer-import.html	C3 Named imports
+css/css-cascade/layer-import.html	C4 Named imports
+css/css-cascade/layer-import.html	C5 Named imports
+css/css-cascade/layer-import.html	C6 Named imports
+css/css-cascade/layer-import.html	C7 Named imports
+css/css-cascade/layer-import.html	C8 Named imports
+css/css-cascade/layer-import.html	C9 Named imports
+css/css-cascade/layer-import.html	D1 Layer statement with imports
+css/css-cascade/layer-import.html	D2 Layer statement with imports
+css/css-cascade/layer-import.html	D3 Layer statement with imports
+css/css-cascade/layer-import.html	D4 Layer statement with imports
+css/css-cascade/layer-import.html	D5 Layer statement with imports
+css/css-cascade/layer-import.html	D6 Layer statement with imports
+css/css-cascade/layer-import.html	E1 Named imports establish layer even with network errors
 css/css-cascade/layer-important.html	A1 Unlayered !important style
 css/css-cascade/layer-important.html	B1 Same specificity, layered !important first
 css/css-cascade/layer-important.html	C1 Same specificity, layered !important second
@@ -51490,14 +52383,27 @@ css/css-cascade/layer-media-query.html	C1 Reordering
 css/css-cascade/layer-media-query.html	C2 Reordering
 css/css-cascade/layer-media-query.html	C3 Reordering
 css/css-cascade/layer-media-query.html	C4 Reordering
+css/css-cascade/layer-property-override.html	@property override between layers
+css/css-cascade/layer-property-override.html	@property override update with appended sheet 1
 css/css-cascade/layer-property-override.html	@property override update with appended sheet 2
+css/css-cascade/layer-property-override.html	@property unlayered overrides layered
 css/css-cascade/layer-replaceSync-clears-stale.html	replaceSync clears stale layer statements
 css/css-cascade/layer-rules-cssom.html	Anonymous layer block name
 css/css-cascade/layer-rules-cssom.html	Basic layer block name
 css/css-cascade/layer-rules-cssom.html	Basic layer statement name
+css/css-cascade/layer-rules-cssom.html	Import into anonymous layer
+css/css-cascade/layer-rules-cssom.html	Import into named layer
+css/css-cascade/layer-rules-cssom.html	Import without layer
 css/css-cascade/layer-rules-cssom.html	Layer statement with multiple names
 css/css-cascade/layer-rules-cssom.html	Nested layer block names
 css/css-cascade/layer-rules-cssom.html	Nested layer statement name lists
+css/css-cascade/layer-statement-before-import.html	deleteRule after imports
+css/css-cascade/layer-statement-before-import.html	deleteRule before imports
+css/css-cascade/layer-statement-before-import.html	insert other rules before the first layer statement without imports
+css/css-cascade/layer-statement-before-import.html	insert other rules to pre-import layer statements fails
+css/css-cascade/layer-statement-before-import.html	insertRule after imports
+css/css-cascade/layer-statement-before-import.html	insertRule before imports
+css/css-cascade/layer-statement-before-import.html	length and item
 css/css-cascade/layer-stylesheet-multi-adoption.html	layer-stylesheet-multi-adoption
 css/css-cascade/layer-vs-inline-style.html	Important inline style > important layered style
 css/css-cascade/layer-vs-inline-style.html	Important inline style > normal layered style
@@ -51513,13 +52419,31 @@ css/css-cascade/parsing/all-invalid.html	e.style['all'] = "unset inherit" should
 css/css-cascade/parsing/all-valid.html	e.style['all'] = "inherit" should set the property value
 css/css-cascade/parsing/all-valid.html	e.style['all'] = "initial" should set the property value
 css/css-cascade/parsing/all-valid.html	e.style['all'] = "unset" should set the property value
+css/css-cascade/parsing/layer-import-parsing.html	@import "nonexist.css" layer(A); should be a valid layered import rule
+css/css-cascade/parsing/layer-import-parsing.html	@import "nonexist.css" layer(A.B); should be a valid layered import rule
+css/css-cascade/parsing/layer-import-parsing.html	@import "nonexist.css" layer; should be a valid layered import rule
+css/css-cascade/parsing/layer-import-parsing.html	@import url("nonexist.css") layer(); should still be a valid import rule with an invalid layer declaration
+css/css-cascade/parsing/layer-import-parsing.html	@import url("nonexist.css") layer(A . B); should still be a valid import rule with an invalid layer declaration
+css/css-cascade/parsing/layer-import-parsing.html	@import url("nonexist.css") layer(A B); should still be a valid import rule with an invalid layer declaration
+css/css-cascade/parsing/layer-import-parsing.html	@import url("nonexist.css") layer(A); should be a valid layered import rule
+css/css-cascade/parsing/layer-import-parsing.html	@import url("nonexist.css") layer(A, B, C); should still be a valid import rule with an invalid layer declaration
+css/css-cascade/parsing/layer-import-parsing.html	@import url("nonexist.css") layer(A.B); should be a valid layered import rule
+css/css-cascade/parsing/layer-import-parsing.html	@import url("nonexist.css") layer; should be a valid layered import rule
+css/css-cascade/parsing/layer-import-parsing.html	@import url(nonexist.css) layer(A); should be a valid layered import rule
+css/css-cascade/parsing/layer-import-parsing.html	@import url(nonexist.css) layer(A.B); should be a valid layered import rule
+css/css-cascade/parsing/layer-import-parsing.html	@import url(nonexist.css) layer; should be a valid layered import rule
+css/css-cascade/parsing/layer.html	@layer A . A; should be an invalid rule
+css/css-cascade/parsing/layer.html	@layer A . B {\n} should be an invalid rule
 css/css-cascade/parsing/layer.html	@layer A {\n} should be a valid rule
+css/css-cascade/parsing/layer.html	@layer A, B, C {\n} should be an invalid rule
 css/css-cascade/parsing/layer.html	@layer A, B, C; should be a valid rule
 css/css-cascade/parsing/layer.html	@layer A, B.C.D, C; should be a valid rule
 css/css-cascade/parsing/layer.html	@layer A.A; should be a valid rule
 css/css-cascade/parsing/layer.html	@layer A.B {\n} should be a valid rule
 css/css-cascade/parsing/layer.html	@layer A; should be a valid rule
 css/css-cascade/parsing/layer.html	@layer {\n} should be a valid rule
+css/css-cascade/parsing/layer.html	@layer; should be an invalid rule
+css/css-cascade/parsing/supports-import-parsing.html	@import "nonexist.css" supports(display:block); should be a valid supports() import rule
 css/css-cascade/parsing/supports-import-parsing.html	@import url("nonexist.css") layer supports(); should be an invalid import rule due to an invalid supports() declaration
 css/css-cascade/parsing/supports-import-parsing.html	@import url("nonexist.css") layer supports(foo: bar); should be an invalid import rule due to an invalid supports() declaration
 css/css-cascade/parsing/supports-import-parsing.html	@import url("nonexist.css") layer(A) supports((display: flex) or (foo: bar)); should be a valid supports() import rule
@@ -51542,65 +52466,265 @@ css/css-cascade/parsing/supports-import-parsing.html	@import url("nonexist.css")
 css/css-cascade/parsing/supports-import-parsing.html	@import url("nonexist.css") supports(selector(p > a)); should be a valid supports() import rule
 css/css-cascade/parsing/supports-import-parsing.html	@import url("nonexist.css") supports(selector(p a)); should be a valid supports() import rule
 css/css-cascade/parsing/supports-import-parsing.html	@import url("nonexist.css") supports; should still be a valid import rule with an invalid supports() declaration
+css/css-cascade/parsing/supports-import-parsing.html	@import url(nonexist.css) supports(display:block); should be a valid supports() import rule
 css/css-cascade/presentational-hints-cascade.html	Presentational hints have lower precedence than layered style
 css/css-cascade/presentational-hints-cascade.html	Presentational hints have lower precedence than regular author style sheets
 css/css-cascade/presentational-hints-cascade.html	Presentational hints have lower precedence than the style attribute
 css/css-cascade/presentational-hints-rollback.html	#tests > * 10
 css/css-cascade/presentational-hints-rollback.html	#tests > * 11
 css/css-cascade/presentational-hints-rollback.html	#tests > * 12
+css/css-cascade/presentational-hints-rollback.html	#tests > * 13
+css/css-cascade/presentational-hints-rollback.html	#tests > * 14
 css/css-cascade/presentational-hints-rollback.html	#tests > * 15
+css/css-cascade/presentational-hints-rollback.html	#tests > * 16
 css/css-cascade/presentational-hints-rollback.html	#tests > * 5
 css/css-cascade/presentational-hints-rollback.html	#tests > * 6
 css/css-cascade/presentational-hints-rollback.html	#tests > * 7
 css/css-cascade/presentational-hints-rollback.html	#tests > * 8
 css/css-cascade/presentational-hints-rollback.html	#tests > * 9
+css/css-cascade/revert-layer-008.html	'revert-layer' should revert font-size to 20px and trigger a smooth transition
+css/css-cascade/revert-rule-basic.html	A chain of revert-rule works
+css/css-cascade/revert-rule-basic.html	Cascade order determines the previous rule, not order of appearance
+css/css-cascade/revert-rule-basic.html	Reverting from style attribute reverts to regular rules
+css/css-cascade/revert-rule-basic.html	The revert-rule keyword rolls back to the previous rule
+css/css-cascade/revert-rule-custom-property.html	revert-rule in a custom property
+css/css-cascade/revert-rule-cycle.tentative.html	Cycle between revert-rule !important and revert-layer resolves to unset instead of lower layers
+css/css-cascade/revert-rule-cycle.tentative.html	Multi-layer chain cycle with revert-rule !important resolves to unset instead of lower layers
 css/css-cascade/revert-rule-important.html	revert-rule in !important declaration reverts across layers
+css/css-cascade/revert-rule-important.html	revert-rule in !important declaration reverts to earlier normal rule if the !important rule comes later
+css/css-cascade/revert-rule-important.html	revert-rule in !important declaration reverts to later normal rule if the !important rule comes first
+css/css-cascade/revert-rule-layer.html	The revert-rule does not unconditionally cross layers
+css/css-cascade/revert-rule-layer.html	The revert-rule keyword can cross layers
+css/css-cascade/revert-rule-revert-layer.html	Combination of revert-layer and revert-rule
+css/css-cascade/revert-rule-revert-layer.html	Combination of revert-rule and revert-layer
+css/css-cascade/revert-rule-revert-layer.html	Combination revert-layer/revert-rule/revert-layer
+css/css-cascade/revert-rule-revert-layer.html	Combination revert-rule/revert-layer/revert-rule
+css/css-cascade/revert-rule-revert-layer.html	Combination revert-rule/revert-rule/revert-layer
+css/css-cascade/revert-rule-shadow.html	revert-rule chain across document rule and :host rule
 css/css-cascade/revert-rule-shadow.html	revert-rule in ::part() rule falls back to earlier ::part() rule
 css/css-cascade/revert-rule-shadow.html	revert-rule in ::part() rule falls back to shadow-internal rule
 css/css-cascade/revert-rule-shadow.html	revert-rule in :host rule has no effect when a document rule already wins
+css/css-cascade/revert-rule-shadow.html	revert-rule in document rule falls back to ::slotted rule
+css/css-cascade/revert-rule-shadow.html	revert-rule in document rule falls back to :host rule
+css/css-cascade/revert-rule-shadow.html	revert-rule in document rule falls back to the winning :host rule
 css/css-cascade/revert-rule-shadow.html	revert-rule in higher-specificity ::part() rule falls back to lower-specificity ::part() rule
 css/css-cascade/revert-rule-shadow.html	revert-rule in shadow-internal rule has no effect when ::part() rule wins
 css/css-cascade/revert-rule-shadow.html	revert-rule in third ::part() rule falls back to second ::part() rule
+css/css-cascade/revert-rule-shadow.html	revert-rule on host and ::part() rule on part are independent
+css/css-cascade/revert-rule-shadow.html	revert-rule with no shadow fallback falls through to unset (inherited)
+css/css-cascade/revert-val-003.html	revert works with transitions
+css/css-cascade/revert-val-004.html	The revert keyword works with the all property
+css/css-cascade/revert-val-005.html	The revert keyword works with logical properties
+css/css-cascade/revert-val-005.html	The revert keyword works with physical properties
+css/css-cascade/revert-val-006.html	The revert keyword works with @keyframes
+css/css-cascade/revert-val-007.html	A @keyframe animation with revert works when applied to multiple identical elements
+css/css-cascade/revert-val-008.html	The revert keyword works in the final frame of a web animation
+css/css-cascade/revert-val-009.html	The revert keyword works in implicit keyframes
+css/css-cascade/revert-val-010.html	The revert works when appearing in setKeyframes
 css/css-cascade/revert-val-011.html	CSS Cascade: 'revert' from mutating inline style
 css/css-cascade/revert-val-011.html	CSS Cascade: 'revert' from mutating inline style 1
 css/css-cascade/revert-val-011.html	CSS Cascade: 'revert' from mutating inline style 2
+css/css-cascade/scope-container.html	Style rules within @container are scoped
 css/css-cascade/scope-cssom.html	CSSScopeRule is a CSSGroupingRule
 css/css-cascade/scope-cssom.html	CSSScopeRule.cssText, implicit scope
 css/css-cascade/scope-cssom.html	CSSScopeRule.cssText, limit only
 css/css-cascade/scope-cssom.html	CSSScopeRule.cssText, root and limit
 css/css-cascade/scope-cssom.html	CSSScopeRule.cssText, root only
 css/css-cascade/scope-cssom.html	CSSScopeRule.end, implicit scope
+css/css-cascade/scope-cssom.html	CSSScopeRule.end, limit only
 css/css-cascade/scope-cssom.html	CSSScopeRule.end, root and limit
 css/css-cascade/scope-cssom.html	CSSScopeRule.end, root only
 css/css-cascade/scope-cssom.html	CSSScopeRule.start, implicit scope
 css/css-cascade/scope-cssom.html	CSSScopeRule.start, limit only
 css/css-cascade/scope-cssom.html	CSSScopeRule.start, root and limit
 css/css-cascade/scope-cssom.html	CSSScopeRule.start, root only
+css/css-cascade/scope-declarations.html	Declarations are parsed into CSSNestedDeclarations, prelude=
+css/css-cascade/scope-declarations.html	Declarations are parsed into CSSNestedDeclarations, prelude=(.a)
+css/css-cascade/scope-declarations.html	Scoped declarations apply to implicit scoping root
+css/css-cascade/scope-declarations.html	Scoped declarations apply to the scoping root
+css/css-cascade/scope-declarations.html	Scoped declarations apply with zero specificity
+css/css-cascade/scope-deep.html	Deep @scope nesting
 css/css-cascade/scope-evaluation.html	:scope direct adjacent sibling
 css/css-cascade/scope-evaluation.html	:scope in two different compounds
 css/css-cascade/scope-evaluation.html	:scope indirect adjacent sibling
+css/css-cascade/scope-evaluation.html	:scope selecting itself
+css/css-cascade/scope-evaluation.html	Any scope limit makes the element out of scope
+css/css-cascade/scope-evaluation.html	Inner @scope with :scope in from-selector
 css/css-cascade/scope-evaluation.html	Multiple scopes from same @scope-rule, both limited
+css/css-cascade/scope-evaluation.html	Multiple scopes from same @scope-rule, only one limited
+css/css-cascade/scope-evaluation.html	Multiple scopes, :scope pseudo in to-selector
+css/css-cascade/scope-evaluation.html	Nested scopes
 css/css-cascade/scope-evaluation.html	Nested scopes, :has(:scope ...) in inner from-selector
+css/css-cascade/scope-evaluation.html	Nested scopes, inner scoping root may be the outer scoping root
 css/css-cascade/scope-evaluation.html	Nested scopes, inner scoping root must be in the outer scope
 css/css-cascade/scope-evaluation.html	Nested scopes, reverse
+css/css-cascade/scope-evaluation.html	Nested scopes, with to-selector
+css/css-cascade/scope-evaluation.html	Relative selector inside @scope
 css/css-cascade/scope-evaluation.html	Scope can not match its own root without :scope
+css/css-cascade/scope-evaluation.html	Scope root with :has()
 css/css-cascade/scope-evaluation.html	Scope with no elements
+css/css-cascade/scope-evaluation.html	Selecting self with :scope
+css/css-cascade/scope-evaluation.html	Simulated inclusive scoping limit
+css/css-cascade/scope-evaluation.html	Single scope
+css/css-cascade/scope-evaluation.html	Single scope with limit
+css/css-cascade/scope-evaluation.html	Single scope, :scope pseudo in main selector
+css/css-cascade/scope-evaluation.html	Single scope, :scope pseudo in to-selector
+css/css-cascade/scope-evaluation.html	The scoping limit is not in scope
+css/css-cascade/scope-implicit-external.html	@scope with external stylesheet through @import
+css/css-cascade/scope-implicit-external.html	@scope with external stylesheet through link element
+css/css-cascade/scope-implicit.html	:scope can style implicit root
 css/css-cascade/scope-implicit.html	@scope with effectively empty :is() must not match anything
+css/css-cascade/scope-implicit.html	@scope without prelude implicitly scopes to parent of owner node
+css/css-cascade/scope-implicit.html	@scope works with two identical stylesheets
 css/css-cascade/scope-implicit.html	Implicit @scope has implicitly added :scope descendant combinator
+css/css-cascade/scope-implicit.html	Implicit @scope sandwiched between non-implicit scopes
+css/css-cascade/scope-implicit.html	Implicit @scope sandwiched right under an explicit scope
+css/css-cascade/scope-implicit.html	Implicit @scope with inner nesting selector
+css/css-cascade/scope-implicit.html	Implicit @scope with inner relative selector
+css/css-cascade/scope-implicit.html	Implicit @scope with limit
+css/css-cascade/scope-implicit.html	Proximity calculation of multiple implicit @scope
+css/css-cascade/scope-import-implicit.html	Scope-imported rule applies within implicit scope
 css/css-cascade/scope-import-implicit.html	Scope-imported rule does not apply outside of implicit scope
 css/css-cascade/scope-import-inner-scope.html	@scope within scope-imported does not ignore import scope
+css/css-cascade/scope-import-inner-scope.html	@scope within scope-imported stylesheet matches
+css/css-cascade/scope-import-multiple.html	A stylesheet may be imported multiple times, and scoped differently
 css/css-cascade/scope-import-multiple.html	Scope-imported rule does not apply outside of scope
+css/css-cascade/scope-import-parent-pseudo.html	The & selector behaves like :scope
+css/css-cascade/scope-import-parent-pseudo.html	The & selector matches the scoping root
+css/css-cascade/scope-import-scope-end.html	Scope-imported rule applies within scope, above limit
 css/css-cascade/scope-import-scope-end.html	Scope-imported rule does not apply below limit
+css/css-cascade/scope-import-scope-pseudo.html	The :scope pseudo-class works in imported stylesheets
+css/css-cascade/scope-import-scope-start.html	Scope-imported rule applies within scope
 css/css-cascade/scope-import-scope-start.html	Scope-imported rule does not apply outside of scope
+css/css-cascade/scope-invalidation.html	:not(scope) in ancestor
+css/css-cascade/scope-invalidation.html	:not(scope) in limit ancestor
+css/css-cascade/scope-invalidation.html	:not(scope) in limit subject
+css/css-cascade/scope-invalidation.html	:not(scope) in subject
+css/css-cascade/scope-invalidation.html	:nth-child() in scope limit
+css/css-cascade/scope-invalidation.html	:nth-child() in scope root
+css/css-cascade/scope-invalidation.html	Ancestor element affecting nested scope root (Through latter selector in list)
+css/css-cascade/scope-invalidation.html	Element becoming root via + combinator
+css/css-cascade/scope-invalidation.html	Element becoming root via ~ combinator
+css/css-cascade/scope-invalidation.html	Element becoming root, with :scope in subject
+css/css-cascade/scope-invalidation.html	Element becoming root, with :scope selected by ~ combinator
+css/css-cascade/scope-invalidation.html	Element becoming scope root
+css/css-cascade/scope-invalidation.html	Element becoming scope root (selector list)
+css/css-cascade/scope-invalidation.html	Element becoming scope root, with inner :scope rule
+css/css-cascade/scope-invalidation.html	Modifying selectorText invalidates affected elements
+css/css-cascade/scope-invalidation.html	Modifying selectorText invalidates affected elements (>)
+css/css-cascade/scope-invalidation.html	Parent element affecting scope limit
+css/css-cascade/scope-invalidation.html	Parent element becoming scope limit
+css/css-cascade/scope-invalidation.html	Parent element becoming scope limit (selector list)
+css/css-cascade/scope-invalidation.html	Parent element of subject affecting scope limit
 css/css-cascade/scope-invalidation.html	Relative selectors set with selectorText are relative to :scope and &
+css/css-cascade/scope-invalidation.html	Sandwiched deep implicit scope root, :scope in subject
+css/css-cascade/scope-invalidation.html	Scope limit with :has()
+css/css-cascade/scope-invalidation.html	Scope root with :has()
+css/css-cascade/scope-invalidation.html	Scope root with :has(), :scope both subject and non-subject
+css/css-cascade/scope-invalidation.html	Scope root with :has(), :scope subject
+css/css-cascade/scope-invalidation.html	Sibling element affecting scope limit
+css/css-cascade/scope-invalidation.html	Subject element becoming scope limit
+css/css-cascade/scope-invalidation.html	Toggling inner/outer scope roots
+css/css-cascade/scope-layer.html	Style rules within @layer are scoped
+css/css-cascade/scope-media.html	Style rules within @media are scoped
+css/css-cascade/scope-name-defining-rules.html	@keyframes is unaffected by @scope
+css/css-cascade/scope-name-defining-rules.html	@keyframes is unaffected by non-matching @scope
+css/css-cascade/scope-name-defining-rules.html	@property is unaffected by @scope
+css/css-cascade/scope-name-defining-rules.html	@property is unaffected by non-matching @scope
+css/css-cascade/scope-nesting.html	:scope within nested and scoped rule
+css/css-cascade/scope-nesting.html	:scope within nested and scoped rule (implied &)
+css/css-cascade/scope-nesting.html	:scope within nested and scoped rule (relative)
+css/css-cascade/scope-nesting.html	@scope nested within style rule
+css/css-cascade/scope-nesting.html	Implicit (prelude-less) @scope as a nested group rule
+css/css-cascade/scope-nesting.html	Implicit :scope in <scope-end>
+css/css-cascade/scope-nesting.html	Implicit rule within nested @scope 
+css/css-cascade/scope-nesting.html	Implicit rule within nested @scope (proximity)
+css/css-cascade/scope-nesting.html	Insert a CSSNestedDeclarations rule directly in top-level @scope
+css/css-cascade/scope-nesting.html	Insert a nested style rule within @scope, &
+css/css-cascade/scope-nesting.html	Insert a nested style rule within @scope, :scope
+css/css-cascade/scope-nesting.html	Modifying selectorText invalidates inner scoped rules
+css/css-cascade/scope-nesting.html	Modifying selectorText invalidates inner scoped rules (nested declarations)
+css/css-cascade/scope-nesting.html	Mutating selectorText on outer style rule causes correct inner specificity
+css/css-cascade/scope-nesting.html	Nested :scope inside an :is
+css/css-cascade/scope-nesting.html	Nested nesting-selectors within scope's <stylesheet> select inclusive descendants of the scope root
+css/css-cascade/scope-nesting.html	Nesting-selector in <scope-end>
+css/css-cascade/scope-nesting.html	Nesting-selector within :scope rule
+css/css-cascade/scope-nesting.html	Nesting-selector within :scope rule (double nested)
+css/css-cascade/scope-nesting.html	Parent pseudo class within body of nested @scope
+css/css-cascade/scope-nesting.html	Parent pseudo class within scope-start
+css/css-cascade/scope-nesting.html	Relative selectors in <scope-end>
+css/css-cascade/scope-nesting.html	Scoped nested group rule
+css/css-cascade/scope-nesting.html	Scoped nested within another scope
+css/css-cascade/scope-overlapping-has.html	:has() with inner :scope works when scopes overlap
+css/css-cascade/scope-proximity.html	Alternating light/dark
+css/css-cascade/scope-proximity.html	Identical root with further proximity is not ignored
+css/css-cascade/scope-proximity.html	Most proximate match wins under multiple scoping roots
+css/css-cascade/scope-proximity.html	Proximity wins over order of appearance
+css/css-cascade/scope-proximity.html	Specificity wins over proximity
+css/css-cascade/scope-shadow.html	:scope matches host via the scoping root
+css/css-cascade/scope-shadow.html	:scope within :is() matches host via the scoping root
+css/css-cascade/scope-shadow.html	@scope can match :host
+css/css-cascade/scope-shadow.html	@scope can match :host(...)
+css/css-cascade/scope-shadow.html	Implicit @scope as direct child of shadow root
+css/css-cascade/scope-shadow.html	Implicit @scope in construted stylesheet
+css/css-cascade/scope-shadow.html	Matching :host via &, :scope (non-subject)
+css/css-cascade/scope-shadow.html	Matching :host via &, :scope (non-subject, >)
+css/css-cascade/scope-shadow.html	Matching :host via &, :scope (subject)
+css/css-cascade/scope-specificity.html	@scope (#main) to (.b) { .a {  } } and .a
+css/css-cascade/scope-specificity.html	@scope (#main) { & .b {  } } and :where(#main) .b
+css/css-cascade/scope-specificity.html	@scope (#main) { .b {  } } and .b
+css/css-cascade/scope-specificity.html	@scope (#main) { :scope .b {  } } and .a .b
+css/css-cascade/scope-specificity.html	@scope (#main) { :scope .b {  } } and :scope .b
+css/css-cascade/scope-specificity.html	@scope (#main) { > .a {  } } and :where(#main) > .a
+css/css-cascade/scope-specificity.html	@scope (#main) { @scope (.a) { .b {  } } } and .b
+css/css-cascade/scope-specificity.html	@scope (#main) { div .b {  } } and div .b
+css/css-cascade/scope-specificity.html	@scope (#main) { div.b {  } } and div.b
+css/css-cascade/scope-specificity.html	@scope (#main, .foo, .bar) { #a {  } } and #a
+css/css-cascade/scope-specificity.html	@scope { & .b {  } } and :where(:scope) .b
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, first sibling enters scope
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, first sibling enters scope with :has
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, first sibling enters scope with ID selector
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, first sibling exits implicit scope
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, first sibling has implicit scope
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, first sibling matches scope
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, second sibling enters scope
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, second sibling enters scope with :has
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, second sibling enters scope with ID selector
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, second sibling exits implicit scope
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, second sibling exits scope
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, second sibling has implicit scope
+css/css-cascade/scope-style-sharing-001.html	@scope with sibling style sharing, with child relative implicit scope selector
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, first sibling does not have implicit scope
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, first sibling enters scope
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, first sibling enters scope ID selector
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, first sibling enters scope with :has
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, first sibling exits scope
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, first sibling parent does not have implicit scope
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, second sibling does not have implicit scope
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, second sibling enters scope
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, second sibling enters scope ID selector
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, second sibling enters scope with :has
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, second sibling exits scope
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, second sibling parent does not have implicit scope
+css/css-cascade/scope-style-sharing-002.html	@scope with cousin style sharing, with child relative implicit scope selector
+css/css-cascade/scope-supports.html	Style rules within @supports are scoped
+css/css-cascade/scope-visited-cssom.html	:link as scoped selector
 css/css-cascade/scope-visited-cssom.html	:link as scoping limit
+css/css-cascade/scope-visited-cssom.html	:link as scoping root
+css/css-cascade/scope-visited-cssom.html	:link as scoping root, :scope
 css/css-cascade/scope-visited-cssom.html	:not(:link) as scoped selector
+css/css-cascade/scope-visited-cssom.html	:not(:link) as scoping limit
 css/css-cascade/scope-visited-cssom.html	:not(:link) as scoping root
 css/css-cascade/scope-visited-cssom.html	:not(:link) as scoping root, :scope
+css/css-cascade/scope-visited-cssom.html	:not(:visited) as scoped selector
 css/css-cascade/scope-visited-cssom.html	:not(:visited) as scoping limit
+css/css-cascade/scope-visited-cssom.html	:not(:visited) as scoping root
+css/css-cascade/scope-visited-cssom.html	:not(:visited) as scoping root, :scope
 css/css-cascade/scope-visited-cssom.html	:visited as scoped selector
+css/css-cascade/scope-visited-cssom.html	:visited as scoping limit
 css/css-cascade/scope-visited-cssom.html	:visited as scoping root
 css/css-cascade/scope-visited-cssom.html	:visited as scoping root, :scope
+css/css-cascade/unset-value-storage.html	Storage of "unset" value
 css/css-conditional/at-media-matches-001.html	"@media all" always matches
 css/css-conditional/at-media-matches-002.html	Change iframe height to 90px, @media (max-height: 100px) now matches
 css/css-conditional/at-supports-at-rule-serialization.html	@supports at-rule
@@ -51829,6 +52953,10 @@ css/css-conditional/container-queries/container-inheritance.html	Property contai
 css/css-conditional/container-queries/container-inheritance.html	Property container-type does not inherit
 css/css-conditional/container-queries/container-inheritance.html	Property container-type has initial value normal
 css/css-conditional/container-queries/container-inner-at-rules.html	@keyframes is defined regardless of evaluation
+css/css-conditional/container-queries/container-inner-at-rules.html	@layer order respected regardless of evaluation
+css/css-conditional/container-queries/container-inner-at-rules.html	@media works inside @container
+css/css-conditional/container-queries/container-inner-at-rules.html	@property is defined regardless of evaluation
+css/css-conditional/container-queries/container-inner-at-rules.html	@supports works inside @container
 css/css-conditional/container-queries/container-inside-multicol-with-table.html	Matching size container inside multicol with table sibling
 css/css-conditional/container-queries/container-inside-multicol-with-table.html	Matching size container inside table inside multicol
 css/css-conditional/container-queries/container-longhand-animation-type.html	Reference variable is applied
@@ -51881,8 +53009,16 @@ css/css-conditional/container-queries/container-name-tree-scoped.html	Outer scop
 css/css-conditional/container-queries/container-nested.html	Failing inner name
 css/css-conditional/container-queries/container-nested.html	Failing outer name
 css/css-conditional/container-queries/container-nested.html	Implicit
+css/css-conditional/container-queries/container-nested.html	Implicit outer invalidation
 css/css-conditional/container-queries/container-nested.html	Implicit, inner failing
 css/css-conditional/container-queries/container-nested.html	Implicit, outer failing
+css/css-conditional/container-queries/container-nested.html	Inner named, outer implicit
+css/css-conditional/container-queries/container-nested.html	Inner named, outer implicit (reverse)
+css/css-conditional/container-queries/container-nested.html	Named inner invalidation
+css/css-conditional/container-queries/container-nested.html	Outer named, inner implicit
+css/css-conditional/container-queries/container-nested.html	Outer named, inner named
+css/css-conditional/container-queries/container-nested.html	Outer named, inner named (reverse)
+css/css-conditional/container-queries/container-nested.html	Three levels
 css/css-conditional/container-queries/container-nested.html	Three levels, middle fail
 css/css-conditional/container-queries/container-parsing.html	e.style['container'] = " NAME  / block-size" should not set the property value
 css/css-conditional/container-queries/container-parsing.html	e.style['container'] = "#fefefe / inline-size" should not set the property value
@@ -51930,10 +53066,13 @@ css/css-conditional/container-queries/container-parsing.html	e.style['container'
 css/css-conditional/container-queries/container-rule-cssom.html	containerQuery without name
 css/css-conditional/container-queries/container-selection.html	(height: 16px) for .inline > .size > span
 css/css-conditional/container-queries/container-selection.html	(height: 16px) for .size > .inline > span
+css/css-conditional/container-queries/container-selection.html	(height: 32px) for .size > .inline > span
 css/css-conditional/container-queries/container-selection.html	(width: 16px) for .inline > .size > span
 css/css-conditional/container-queries/container-selection.html	(width: 16px) for .size > .inline > span
 css/css-conditional/container-queries/container-selection.html	a (block-size) for .a-inline > .b-size
+css/css-conditional/container-queries/container-selection.html	a (block-size: 32px) for .a-size > .b-size > .a-inline > span
 css/css-conditional/container-queries/container-selection.html	a (height) for .a-inline > .b-size
+css/css-conditional/container-queries/container-selection.html	a (height: 32px) for .a-size > .b-size > .a-inline > span
 css/css-conditional/container-queries/container-selection.html	a (inline-size: 8px) for .a-size > .b-size > .a-inline > span
 css/css-conditional/container-queries/container-selection.html	a (width: 16px) for .a-size > .a-size > span
 css/css-conditional/container-queries/container-selection.html	a (width: 32px) for .a-size > .a > span
@@ -51960,6 +53099,7 @@ css/css-conditional/container-queries/container-type-computed.html	Property cont
 css/css-conditional/container-queries/container-type-computed.html	Property container-type value 'size'
 css/css-conditional/container-queries/container-type-computed.html	Property container-type value 'unset'
 css/css-conditional/container-queries/container-type-containment.html	container-type:inline-size turns on inline-size containment
+css/css-conditional/container-queries/container-type-containment.html	container-type:inline-size turns on layout containment
 css/css-conditional/container-queries/container-type-containment.html	container-type:inline/size turns on style containment
 css/css-conditional/container-queries/container-type-containment.html	container-type:size turns on full size containment
 css/css-conditional/container-queries/container-type-invalidation.html	Changing the container type invalidates relevant descendants
@@ -52062,16 +53202,31 @@ css/css-conditional/container-queries/container-units-typed-om.html	CSS.cqmax fu
 css/css-conditional/container-queries/container-units-typed-om.html	CSS.cqmin function
 css/css-conditional/container-queries/container-units-typed-om.html	CSS.cqw function
 css/css-conditional/container-queries/counters-flex-circular.html	#item1, #container, and #inner should all have the same width: 150
+css/css-conditional/container-queries/counters-flex-circular.html	The container query should match the layed out width
 css/css-conditional/container-queries/counters-flex-circular.html	The size of the flex item #2 should be given by its contents
 css/css-conditional/container-queries/counters-flex-circular.html	The sum of the item widths should match the flexbox width
+css/css-conditional/container-queries/display-contents.html	getComputedStyle when container becomes display:contents
 css/css-conditional/container-queries/display-contents.html	getComputedStyle when container is display:contents
+css/css-conditional/container-queries/display-contents.html	getComputedStyle when intermediate container becomes display:contents
+css/css-conditional/container-queries/display-none.html	getComputedStyle on ::before when ancestor element is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle on ::before when container is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when ::before is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when ancestor becomes display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when ancestor is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when container becomes display:none
 css/css-conditional/container-queries/display-none.html	getComputedStyle when container is display:none
 css/css-conditional/container-queries/display-none.html	getComputedStyle when display:none inner container has forced style
+css/css-conditional/container-queries/display-none.html	getComputedStyle when element becomes display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when element in nested container is display:none
 css/css-conditional/container-queries/display-none.html	getComputedStyle when element is display:none
 css/css-conditional/container-queries/display-none.html	getComputedStyle when in display:none with layout dirty outer element
 css/css-conditional/container-queries/display-none.html	getComputedStyle when inner container is display:none
 css/css-conditional/container-queries/display-none.html	getComputedStyle when intermediate ancestor is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when intermediate container becomes display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when originating element is display:none
 css/css-conditional/container-queries/display-none.html	getComputedStyle when outer container is display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when parent becomes display:none
+css/css-conditional/container-queries/display-none.html	getComputedStyle when parent is display:none
 css/css-conditional/container-queries/font-relative-units-dynamic.html	rem units respond to changes
 css/css-conditional/container-queries/font-relative-units-dynamic.html	rlh units respond to changes
 css/css-conditional/container-queries/font-relative-units.html	ch relative inline-size
@@ -52317,6 +53472,9 @@ css/css-conditional/container-queries/scroll-state/scroll-state-stuck-layout-cha
 css/css-conditional/container-queries/scroll-state/scroll-state-stuck-pseudo.html	Initially, stuck query does not match and ::before/::after do not apply
 css/css-conditional/container-queries/scroll-state/scroll-state-target-query-change.html	Initially snapped to #snapped, but scroll-state() is not queried
 css/css-conditional/container-queries/sibling-layout-dependency.html	Sibling style mutation
+css/css-conditional/container-queries/sibling-layout-dependency.html	Sibling style mutation, ancestor is affected
+css/css-conditional/container-queries/sibling-layout-dependency.html	Sibling style mutation, parent is affected
+css/css-conditional/container-queries/sibling-layout-dependency.html	Sibling text mutation
 css/css-conditional/container-queries/size-container-auto-height.html	auto height size container matches zero height query
 css/css-conditional/container-queries/size-container-no-principal-box.html	(min-width: 0) can match a container with a principal box
 css/css-conditional/container-queries/size-container-no-principal-box.html	(min-width: 0) does not match a container without a principal box (display:contents)
@@ -52389,6 +53547,7 @@ css/css-conditional/container-queries/size-query-with-var.html	Matching --match-
 css/css-conditional/container-queries/size-query-with-var.html	Matching --match-unregistered-number
 css/css-conditional/container-queries/size-query-with-var.html	Matching --match-zero
 css/css-conditional/container-queries/style-change-in-container.html	Basic test for container query evaluation stability
+css/css-conditional/container-queries/style-not-sharing-float.html	Check that style is not sharing in the case of Container Queries
 css/css-conditional/container-queries/style-query-custom-attr-change-named-container.html	Initially, container does not match. Target is red.
 css/css-conditional/container-queries/style-query-custom-attr-change.html	Initially, container does not match. Target is red.
 css/css-conditional/container-queries/style-query-document-element.html	style query should evaluate to true
@@ -52423,6 +53582,7 @@ css/css-conditional/container-queries/unsupported-axis.html	(inline-size > 0px)
 css/css-conditional/container-queries/unsupported-axis.html	(width > 0px)
 css/css-conditional/container-queries/unsupported-axis.html	not (block-size < 0px)
 css/css-conditional/container-queries/unsupported-axis.html	not (height < 0px)
+css/css-conditional/container-queries/unsupported-axis.html	not (inline-size < 0px)
 css/css-conditional/container-queries/unsupported-axis.html	not (orientation)
 css/css-conditional/container-queries/unsupported-axis.html	not (width < 0px)
 css/css-conditional/container-queries/viewport-units-dynamic.html	CSS Container Queries Test: @container-dependent elements respond to viewport unit changes
@@ -54002,9 +55162,11 @@ css/css-conditional/js/CSS-supports-L4.html	selector() with unforgiving :nth-chi
 css/css-conditional/js/CSS-supports-L4.html	selector() with unforgiving :nth-last-child, 1 arg
 css/css-conditional/js/CSS-supports-L4.html	selector() with unforgiving :nth-last-child, multiple args
 css/css-conditional/js/CSS-supports-L4.html	selector() with unknown combinators
+css/css-conditional/js/CSS-supports-L5.html	font-format() function accepts a known format
 css/css-conditional/js/CSS-supports-L5.html	font-format() function doesn't accept a format list
 css/css-conditional/js/CSS-supports-L5.html	font-format() function doesn't accept a string.
 css/css-conditional/js/CSS-supports-L5.html	font-format() function doesn't accept an unknown format
+css/css-conditional/js/CSS-supports-L5.html	font-tech() function accepts a known technology
 css/css-conditional/js/CSS-supports-L5.html	font-tech() function doesn't accept a string.
 css/css-conditional/js/CSS-supports-L5.html	font-tech() function doesn't accept a technology list
 css/css-conditional/js/CSS-supports-L5.html	font-tech() function doesn't accept an unknown technology
@@ -54408,9 +55570,14 @@ css/css-contain/content-visibility/content-visibility-size-containment-001.html	
 css/css-contain/content-visibility/content-visibility-size-containment-001.html	switching content-visibility from hidden to auto (close from viewport)
 css/css-contain/content-visibility/content-visibility-size-containment-001.html	switching content-visibility from hidden to visible
 css/css-contain/content-visibility/content-visibility-size-containment-001.html	switching content-visibility from visible to hidden
+css/css-contain/content-visibility/content-visibility-style-containment-001.html	content-visibility: auto (close from viewport)
+css/css-contain/content-visibility/content-visibility-style-containment-001.html	content-visibility: auto (far from viewport)
+css/css-contain/content-visibility/content-visibility-style-containment-001.html	content-visibility: hidden
 css/css-contain/content-visibility/content-visibility-style-containment-001.html	content-visibility: visible
 css/css-contain/content-visibility/content-visibility-style-containment-001.html	switching content-visibility from auto to visible
 css/css-contain/content-visibility/content-visibility-style-containment-001.html	switching content-visibility from hidden to visible
+css/css-contain/content-visibility/content-visibility-style-containment-001.html	switching content-visibility from visible to auto
+css/css-contain/content-visibility/content-visibility-style-containment-001.html	switching content-visibility from visible to hidden
 css/css-contain/content-visibility/content-visibility-svg-path.html	getPointAtLength() should return nonzero values in a c-v:hidden subtree.
 css/css-contain/content-visibility/content-visibility-svg-path.html	getTotalLength() should return nonzero value in a c-v:hidden subtree.
 css/css-contain/content-visibility/content-visibility-svg-path.html	isPointInFill() should return true in a c-v:hidden subtree.
@@ -60547,16 +61714,33 @@ css/css-nesting/nested-declarations-cssom.html	Attempting to insert a CSSNestedD
 css/css-nesting/nested-declarations-cssom.html	Attempting to insert a CSSNestedDeclaration rule into top-level @media rule
 css/css-nesting/nested-declarations-cssom.html	Attempting to insert a CSSNestedDeclaration rule, empty block
 css/css-nesting/nested-declarations-cssom.html	CSSNestedDeclarations.style
+css/css-nesting/nested-declarations-cssom.html	Inner rule starting with an ident
 css/css-nesting/nested-declarations-cssom.html	Inserting a CSSNestedDeclaration rule into nested group rule
 css/css-nesting/nested-declarations-cssom.html	Inserting a CSSNestedDeclaration rule into style rule
 css/css-nesting/nested-declarations-cssom.html	Mixed declarations
 css/css-nesting/nested-declarations-cssom.html	Nested @scope rule
+css/css-nesting/nested-declarations-cssom.html	Nested group rule
 css/css-nesting/nested-declarations-cssom.html	Trailing declarations
+css/css-nesting/nested-declarations-matching.html	Bare declartaion in nested grouping rule can match pseudo-element
+css/css-nesting/nested-declarations-matching.html	Nested @scope rules behave like :where(:scope)
+css/css-nesting/nested-declarations-matching.html	Nested @scope rules behave like :where(:scope) (trailing)
+css/css-nesting/nested-declarations-matching.html	Nested declarations rule has same specificity as outer selector
+css/css-nesting/nested-declarations-matching.html	Nested declarations rule has top-level specificity behavior
+css/css-nesting/nested-declarations-matching.html	Nested declarations rule has top-level specificity behavior (max matching)
+css/css-nesting/nested-declarations-matching.html	Nested declarations rule responds to parent selector text change
+css/css-nesting/nested-declarations-matching.html	Nested group rules have top-level specificity behavior
 css/css-nesting/nested-declarations-matching.html	Trailing declarations apply after any preceding rules
+css/css-nesting/nested-declarations-matching.html	Trailing declarations apply after any preceding rules (multiple)
+css/css-nesting/nested-declarations-matching.html	Trailing declarations apply after any preceding rules (no leading)
 css/css-nesting/nested-error-recovery.html	CSS Nesting: Error recovery
 css/css-nesting/nested-error-recovery.html	CSS Nesting: Error recovery 1
 css/css-nesting/nested-error-recovery.html	CSS Nesting: Error recovery 2
 css/css-nesting/nested-error-recovery.html	CSS Nesting: Error recovery 3
+css/css-nesting/nested-rule-cssom-invalidation.html	Nested rule responds to parent selector text change
+css/css-nesting/nesting-revert-rule.html	The revert-rule keyword can revert from a CSSNestedDeclarationsRule
+css/css-nesting/nesting-revert-rule.html	The revert-rule keyword can revert to a CSSNestedDeclarationsRule
+css/css-nesting/nesting-revert-rule.html	The revert-rule keyword can revert to a nested rule
+css/css-nesting/nesting-revert-rule.html	The revert-rule keyword can revert to scoped declarations
 css/css-nesting/parsing.html	.foo { #id& { color: green; }}
 css/css-nesting/parsing.html	.foo { & .bar & .baz & .qux { color: green; }}
 css/css-nesting/parsing.html	.foo { & .bar { color: green; }}
@@ -60572,11 +61756,19 @@ css/css-nesting/parsing.html	.foo { &:is(.bar, &.baz) { color: green; }}
 css/css-nesting/parsing.html	.foo { &:is(.bar, .baz) { color: green; }}
 css/css-nesting/parsing.html	.foo { &:is(div) { color: green; }}
 css/css-nesting/parsing.html	.foo { &[attr] { color: green; }}
+css/css-nesting/parsing.html	.foo { + .bar & { color: green; }}
+css/css-nesting/parsing.html	.foo { + .bar, .foo, > .baz { color: green; }}
 css/css-nesting/parsing.html	.foo { .class& { color: green; }}
+css/css-nesting/parsing.html	.foo { .foo { color: green; }}
+css/css-nesting/parsing.html	.foo { .foo, .bar { color: green; }}
+css/css-nesting/parsing.html	.foo { .foo, .foo & { color: green; }}
 css/css-nesting/parsing.html	.foo { .test > & .bar { color: green; }}
 css/css-nesting/parsing.html	.foo { :hover& { color: green; }}
 css/css-nesting/parsing.html	.foo { :is(.bar, &.baz) { color: green; }}
+css/css-nesting/parsing.html	.foo { :is(.bar, .baz) { color: green; }}
 css/css-nesting/parsing.html	.foo { :is(div)& { color: green; }}
+css/css-nesting/parsing.html	.foo { > & .bar { color: green; }}
+css/css-nesting/parsing.html	.foo { > .bar { color: green; }}
 css/css-nesting/parsing.html	.foo { [attr]& { color: green; }}
 css/css-nesting/parsing.html	.foo { div& { color: green; }}
 css/css-nesting/parsing.html	.foo, .bar { & + .baz, &.qux { color: green; }}
@@ -60588,10 +61780,12 @@ css/css-nesting/serialize-group-rules-with-decls.html	Implicit-like rule in styl
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @container rule
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @layer rule
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @media rule
+css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @scope rule
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner @supports rule
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner nested decl. rule
 css/css-nesting/set-selector-text.html	Outer selectorText text mutation with inner style rule
 css/css-nesting/top-level-is-scope.html	& as direct ancestor
+css/css-nesting/top-level-is-scope.html	& matches scoped element only, not everything
 css/css-nesting/top-level-parent-pseudo-specificity.html	CSS Nesting: Specificity of top-level '&'
 css/css-overscroll-behavior/inheritance.html	Property overscroll-behavior-block does not inherit
 css/css-overscroll-behavior/inheritance.html	Property overscroll-behavior-block has initial value auto
@@ -61008,6 +62202,11 @@ css/css-properties-values-api/font-property-unit-cycles.tentative.html	<integer>
 css/css-properties-values-api/font-property-unit-cycles.tentative.html	<length> registered custom property with cap and no cycle uses element cap
 css/css-properties-values-api/font-property-unit-cycles.tentative.html	<number> registered custom property with cap and no cycle uses element cap
 css/css-properties-values-api/font-property-unit-cycles.tentative.html	<percentage> registered custom property with cap and no cycle uses element cap
+css/css-properties-values-api/get-computed-style-enumeration.html	Custom properties specified on the node exposed when enumerating computed style.
+css/css-properties-values-api/get-computed-style-enumeration.html	Inherited custom properties specified on the parent exposed when enumerating computed style.
+css/css-properties-values-api/get-computed-style-enumeration.html	Non-inherited custom properties specified on the parent without initial values not exposed when enumerating computed style.
+css/css-properties-values-api/get-computed-style-enumeration.html	Unspecified properties with initial values exposed when enumerating computed style.
+css/css-properties-values-api/get-computed-style-enumeration.html	Unspecified properties without initial values not exposed when enumerating computed style.
 css/css-properties-values-api/idlharness.html	CSS namespace: operation escape(CSSOMString)
 css/css-properties-values-api/idlharness.html	CSS namespace: operation registerProperty(PropertyDefinition)
 css/css-properties-values-api/idlharness.html	CSSPropertyRule interface object length
@@ -74072,9 +75271,11 @@ css/css-tables/height-distribution/computing-row-measure-1.html	Checking interme
 css/css-tables/height-distribution/extra-height-given-to-all-row-groups-003.html	#theTable 1
 css/css-tables/height-distribution/extra-height-given-to-all-row-groups-004.html	#theTable 1
 css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html	Percentages resolve based on the column width
-css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html	Unresolvable percentage heights are resolved as 0px in first pass (scrollable overflow)
+css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html	Percentages resolve based on the final column width
 css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html	Unresolvable percentage heights are resolved as auto in first pass (replaced elements)
-css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html	Unresolvable percentage widths are resolved as auto in first pass (replaced elements)
+css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html	Unresolvable percentage heights are resolved as auto in first pass (unscrollable overflow)
+css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html	Unresolvable percentage widths are resolved as auto in first pass (scrollable overflow)
+css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html	Unresolvable percentage widths are resolved as auto in first pass (unscrollable overflow)
 css/css-tables/html-to-css-mapping-1.html	HTML -> CSS Mapping is applied correctly on improper table markup (no table => no border-spacing, but padding)
 css/css-tables/html-to-css-mapping-1.html	HTML -> CSS Mapping is applied correctly on improper table markup (no td => border-spacing, but no padding)
 css/css-tables/html-to-css-mapping-1.html	HTML -> CSS Mapping is applied correctly on proper table markup (border-spacing, padding)
@@ -79920,6 +81121,7 @@ css/css-transitions/KeyframeEffect-setKeyframes.tentative.html	Keyframes set usi
 css/css-transitions/KeyframeEffect-target.tentative.html	Returned CSS transitions have the correct Animation.target
 css/css-transitions/KeyframeEffect-target.tentative.html	effect.target from the script-generated animation should return the same CSSPseudoElement object as that from the CSS generated transition
 css/css-transitions/KeyframeEffect-target.tentative.html	effect.target should return the same CSSPseudoElement object each time
+css/css-transitions/after-change-style-inherited.html	Initial computed styles
 css/css-transitions/all-interpolates-same-as-explicit-property.html	transition:all interpolates the same as transition:the-actual-property
 css/css-transitions/all-interpolates-same-as-explicit-property.html	transition:all interpolates the same as transition:the-actual-property 1
 css/css-transitions/all-interpolates-same-as-explicit-property.html	transition:all interpolates the same as transition:the-actual-property 10
@@ -82785,35 +83987,43 @@ css/css-transitions/transition-behavior.html	transition-behavior:normal overlaps
 css/css-transitions/transition-behavior.html	transition-behavior:normal should cancel the running transitions whose animation values are not interpolatable
 css/css-transitions/transition-cancel-elapsed-time-on-removal.html	transitioncancel elapsedTime is non-zero when element is removed mid-transition
 css/css-transitions/transition-delay-001.html	parse '-500ms'
+css/css-transitions/transition-delay-001.html	parse '-5s'
 css/css-transitions/transition-delay-001.html	parse '.0s'
 css/css-transitions/transition-delay-001.html	parse '.3s'
 css/css-transitions/transition-delay-001.html	parse '0.001s'
+css/css-transitions/transition-delay-001.html	parse '0.009s'
 css/css-transitions/transition-delay-001.html	parse '0.01s'
 css/css-transitions/transition-delay-001.html	parse '0.0s'
 css/css-transitions/transition-delay-001.html	parse '0.1s'
+css/css-transitions/transition-delay-001.html	parse '0ms'
 css/css-transitions/transition-delay-001.html	parse '0s'
 css/css-transitions/transition-delay-001.html	parse '10.2s'
 css/css-transitions/transition-delay-001.html	parse '1000ms'
 css/css-transitions/transition-delay-001.html	parse '100ms'
 css/css-transitions/transition-delay-001.html	parse '10200ms'
 css/css-transitions/transition-delay-001.html	parse '10ms'
+css/css-transitions/transition-delay-001.html	parse '1ms'
 css/css-transitions/transition-delay-001.html	parse '1s'
 css/css-transitions/transition-delay-001.html	parse '1s, 0.1s, 10ms'
 css/css-transitions/transition-delay-001.html	parse '9ms'
 css/css-transitions/transition-delay-001.html	parse 'foobar'
 css/css-transitions/transition-duration-001.html	parse '-500ms'
+css/css-transitions/transition-duration-001.html	parse '-5s'
 css/css-transitions/transition-duration-001.html	parse '.0s'
 css/css-transitions/transition-duration-001.html	parse '.3s'
 css/css-transitions/transition-duration-001.html	parse '0.001s'
+css/css-transitions/transition-duration-001.html	parse '0.009s'
 css/css-transitions/transition-duration-001.html	parse '0.01s'
 css/css-transitions/transition-duration-001.html	parse '0.0s'
 css/css-transitions/transition-duration-001.html	parse '0.1s'
+css/css-transitions/transition-duration-001.html	parse '0ms'
 css/css-transitions/transition-duration-001.html	parse '0s'
 css/css-transitions/transition-duration-001.html	parse '10.2s'
 css/css-transitions/transition-duration-001.html	parse '1000ms'
 css/css-transitions/transition-duration-001.html	parse '100ms'
 css/css-transitions/transition-duration-001.html	parse '10200ms'
 css/css-transitions/transition-duration-001.html	parse '10ms'
+css/css-transitions/transition-duration-001.html	parse '1ms'
 css/css-transitions/transition-duration-001.html	parse '1s'
 css/css-transitions/transition-duration-001.html	parse '1s, 0.1s, 10ms'
 css/css-transitions/transition-duration-001.html	parse '9ms'
@@ -82826,10 +84036,13 @@ css/css-transitions/transition-property-001.html	parse 'all'
 css/css-transitions/transition-property-001.html	parse 'all, width'
 css/css-transitions/transition-property-001.html	parse 'none'
 css/css-transitions/transition-property-001.html	parse 'width'
+css/css-transitions/transition-property-001.html	parse 'width, all'
 css/css-transitions/transition-property-002.html	parse 'all, foobar'
 css/css-transitions/transition-property-002.html	parse 'all, none'
 css/css-transitions/transition-property-002.html	parse 'foobar'
+css/css-transitions/transition-property-002.html	parse 'foobar, all'
 css/css-transitions/transition-property-002.html	parse 'inherit'
+css/css-transitions/transition-property-002.html	parse 'initial'
 css/css-transitions/transition-property-002.html	parse 'none, all'
 css/css-transitions/transition-remove-and-change-immediate.html	Removing transition and changing width applies change immediately
 css/css-transitions/transitioncancel-002.html	Removing a transitioning property from transition-property should trigger transitioncancel
@@ -85601,6 +86814,7 @@ css/cssom/CSSGroupingRule-insertRule.html	index not specified
 css/cssom/CSSKeyframeRule.html	CSSKeyframeRule: style property
 css/cssom/CSSKeyframeRule.html	CSSKeyframeRule: style property has [PutForwards]
 css/cssom/CSSRuleList.html	CSSOM - CSSRuleList interface
+css/cssom/CSSStyleDeclaration-iterator.html	CSSStyleDeclaration should expose Symbol.iterator
 css/cssom/CSSStyleRule-set-selectorText.html	CSSStyleRule: Can read selectorText value.
 css/cssom/CSSStyleRule-set-selectorText.html	CSSStyleRule: Invalid CSS selector: 
 css/cssom/CSSStyleRule-set-selectorText.html	CSSStyleRule: Invalid CSS selector:  
@@ -85684,6 +86898,7 @@ css/cssom/CSSStyleRule.html	Values of CSSStyleRule attributes
 css/cssom/CSSStyleRule.html	Writability of CSSRule attributes
 css/cssom/CSSStyleSheet-constructable-cssRules.html	cssRules doesn't change on replace / replaceSync
 css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html	Shouldn't crash / assert when inserting a stylesheet after there are disabled constructable sheets
+css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html	@import rules are not parsed in CSSStyleSheet.replace
 css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html	@import rules are not parsed in CSSStyleSheet.replaceSync
 css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html	Inserting an @import rule through insertRule on a constructed stylesheet throws an exception
 css/cssom/CSSStyleSheet-constructable-duplicate.html	Appending duplicate stylesheets yields the correct cascade position in the Document
@@ -85700,6 +86915,7 @@ css/cssom/CSSStyleSheet-constructable.html	Adding non-constructed stylesheet to 
 css/cssom/CSSStyleSheet-constructable.html	Adding non-constructed stylesheet to AdoptedStyleSheets is not allowed when the owner document of the stylesheet is in the same document tree as the AdoptedStyleSheets
 css/cssom/CSSStyleSheet-constructable.html	Adopted sheets are ordered after non-adopted sheets in the document
 css/cssom/CSSStyleSheet-constructable.html	Attaching a shadow root that already has adopted stylesheets work
+css/cssom/CSSStyleSheet-constructable.html	CSSStyleSheet.replace does not reject on failed imports
 css/cssom/CSSStyleSheet-constructable.html	CSSStyleSheet.replace produces Promise<CSSStyleSheet>
 css/cssom/CSSStyleSheet-constructable.html	CSSStyleSheet.replaceSync allows, but ignores, import rule inside
 css/cssom/CSSStyleSheet-constructable.html	CSSStyleSheet.replaceSync correctly updates the style of its adopters synchronously
@@ -85739,6 +86955,8 @@ css/cssom/CSSStyleSheet.html	removeRule with no argument removes first rule
 css/cssom/CSSStyleSheet.html	removeRule(1)
 css/cssom/CSSStyleSheet.html	rules returns the same object twice
 css/cssom/HTMLLinkElement-disabled-001.html	<link disabled> prevents the stylesheet from being in document.styleSheets (from parser)
+css/cssom/HTMLLinkElement-load-event-002.html	Load event doesn't fire for removed sheet
+css/cssom/HTMLLinkElement-load-event-002.html	Load event doesn't fire on removed link
 css/cssom/MutationObserver-style.html	Updating cssText triggers an observation callback even if the value is the same
 css/cssom/StyleSheetList-constructable-with-style-recalc.html	document.styleSheets does not include adopted style sheets
 css/cssom/StyleSheetList-constructable.html	document.styleSheets does not include adopted style sheets
@@ -85797,8 +87015,11 @@ css/cssom/css-style-declaration-modifications.html	Setting CSSStyleDeclaration#c
 css/cssom/css-style-declaration-modifications.html	setProperty priority should be case-insensitive
 css/cssom/cssimportrule.html	CSSRule and CSSImportRule types
 css/cssom/cssimportrule.html	CSSStyleDeclaration cssText attribute should be updated due to [PutForwards]
+css/cssom/cssimportrule.html	Existence and writability of CSSImportRule attributes
+css/cssom/cssimportrule.html	Existence and writability of CSSImportRule supportsText attribute
 css/cssom/cssimportrule.html	Existence and writability of CSSRule attributes
 css/cssom/cssimportrule.html	Type of CSSRule#type and constant values
+css/cssom/cssimportrule.html	Value of CSSImportRule supportsText attribute
 css/cssom/cssimportrule.html	Values of CSSRule attributes
 css/cssom/cssom-cssText-serialize.html	CSSStyleDeclaration cssText serializes declaration blocks.
 css/cssom/cssom-cssstyledeclaration-set.html	CSSStyleDeclaration on HTMLElement represents inline style changes
@@ -85937,6 +87158,7 @@ css/cssom/cssstyledeclaration-csstext.html	uppercase property
 css/cssom/cssstyledeclaration-csstext.html	uppercase value
 css/cssom/cssstyledeclaration-csstext.html	use rgb
 css/cssom/cssstyledeclaration-csstext.html	whitespaces in value
+css/cssom/cssstyledeclaration-custom-properties.html	Custom properties are included in computed style
 css/cssom/cssstyledeclaration-mutability.html	HTMLElement's CSSStyleDeclaration is mutable
 css/cssom/cssstyledeclaration-mutability.html	StyleSheet's CSSStyleDeclaration is mutable
 css/cssom/cssstyledeclaration-mutability.html	getComputedStyle's CSSStyleDeclaration is not mutable
@@ -85947,9 +87169,13 @@ css/cssom/cssstyledeclaration-mutationrecord-004.html	CSSStyleDeclaration.remove
 css/cssom/cssstyledeclaration-mutationrecord-005.html	CSSStyleDeclaration.setPropertyValue doesn't queue a mutation record when setting invalid values
 css/cssom/cssstyledeclaration-nested.html	CSSNestedDeclarationBlock cssom interactions
 css/cssom/cssstyledeclaration-properties.html	CSS Test: CSSStyleDeclaration properties are defined as WebIDL attributes, not using getOwnPropertyNames()
+css/cssom/cssstyledeclaration-registered-custom-properties.html	Only relevant custom properties are included
+css/cssom/cssstyledeclaration-registered-custom-properties.html	Registered custom properties are included in CSSComputedStyleDeclaration
 css/cssom/cssstyledeclaration-removeProperty-all.html	CSSStyleDeclaration.removeProperty("all") 1
 css/cssom/cssstyledeclaration-setter-attr.html	Setting an invalid property via the declaration setter doesn't create a declaration
 css/cssom/cssstyledeclaration-setter-attr.html	Setting an invalid value via the declaration setter doesn't create a declaration
+css/cssom/cssstyledeclaration-setter-declarations.html	property setter should update only the declaration being set
+css/cssom/cssstyledeclaration-setter-declarations.html	setProperty with longhand should update only the declaration being set
 css/cssom/cssstyledeclaration-setter-form-controls.html	button element
 css/cssom/cssstyledeclaration-setter-form-controls.html	button input element
 css/cssom/cssstyledeclaration-setter-form-controls.html	checkbox input element
@@ -86000,7 +87226,14 @@ css/cssom/getComputedStyle-getter-v-properties.tentative.html	border-left
 css/cssom/getComputedStyle-getter-v-properties.tentative.html	border-right
 css/cssom/getComputedStyle-getter-v-properties.tentative.html	border-top
 css/cssom/getComputedStyle-getter-v-properties.tentative.html	font
+css/cssom/getComputedStyle-getter-v-properties.tentative.html	font-size
+css/cssom/getComputedStyle-getter-v-properties.tentative.html	margin-top
+css/cssom/getComputedStyle-getter-v-properties.tentative.html	max-width
+css/cssom/getComputedStyle-getter-v-properties.tentative.html	width
+css/cssom/getComputedStyle-insets-absolute-roundtrip.html	Fixed-length bottom property value should roundtrip
 css/cssom/getComputedStyle-insets-absolute-roundtrip.html	Fixed-length left property value should roundtrip
+css/cssom/getComputedStyle-insets-absolute-roundtrip.html	Fixed-length right property value should roundtrip
+css/cssom/getComputedStyle-insets-absolute-roundtrip.html	Fixed-length top property value should roundtrip
 css/cssom/getComputedStyle-insets-absolute.html	horizontal-tb ltr inside horizontal-tb ltr - Pixels resolve as-is
 css/cssom/getComputedStyle-insets-absolute.html	horizontal-tb ltr inside horizontal-tb ltr - Pixels resolve as-is when overconstrained
 css/cssom/getComputedStyle-insets-absolute.html	horizontal-tb ltr inside horizontal-tb ltr - Relative lengths are absolutized into pixels
@@ -87087,7 +88320,12 @@ css/cssom/getComputedStyle-line-height.html	line-height: 1
 css/cssom/getComputedStyle-line-height.html	line-height: 10%
 css/cssom/getComputedStyle-line-height.html	line-height: 10px
 css/cssom/getComputedStyle-line-height.html	line-height: normal
+css/cssom/getComputedStyle-logical-enumeration.html	Logical properties in enumeration of computed style
+css/cssom/getComputedStyle-margins-roundtrip.html	Fixed-length margin-bottom property value should roundtrip
 css/cssom/getComputedStyle-margins-roundtrip.html	Fixed-length margin-left property value should roundtrip
+css/cssom/getComputedStyle-margins-roundtrip.html	Fixed-length margin-right property value should roundtrip
+css/cssom/getComputedStyle-margins-roundtrip.html	Fixed-length margin-top property value should roundtrip
+css/cssom/getComputedStyle-property-order.html	Computed style properties should be sorted lexicographically
 css/cssom/getComputedStyle-pseudo-checkmark.html	Resolution of width is correct when pseudo-element argument is ignored (due to no colon)
 css/cssom/getComputedStyle-pseudo-checkmark.html	Resolution of width is correct when pseudo-element argument is ignored (due to single-colon)
 css/cssom/getComputedStyle-pseudo-picker-icon.html	Resolution of width is correct when pseudo-element argument is ignored (due to no colon)
@@ -87203,12 +88441,15 @@ css/cssom/idlharness.html	CSSGroupingRule interface: sheet.cssRules[4] must inhe
 css/cssom/idlharness.html	CSSImportRule interface object length
 css/cssom/idlharness.html	CSSImportRule interface object name
 css/cssom/idlharness.html	CSSImportRule interface: attribute href
+css/cssom/idlharness.html	CSSImportRule interface: attribute layerName
 css/cssom/idlharness.html	CSSImportRule interface: attribute styleSheet
+css/cssom/idlharness.html	CSSImportRule interface: attribute supportsText
 css/cssom/idlharness.html	CSSImportRule interface: existence and properties of interface object
 css/cssom/idlharness.html	CSSImportRule interface: existence and properties of interface prototype object
 css/cssom/idlharness.html	CSSImportRule interface: existence and properties of interface prototype object's "constructor" property
 css/cssom/idlharness.html	CSSImportRule interface: existence and properties of interface prototype object's @@unscopables property
 css/cssom/idlharness.html	CSSImportRule interface: sheet.cssRules[0] must inherit property "href" with the proper type
+css/cssom/idlharness.html	CSSImportRule interface: sheet.cssRules[0] must inherit property "media" with the proper type
 css/cssom/idlharness.html	CSSImportRule interface: sheet.cssRules[0] must inherit property "styleSheet" with the proper type
 css/cssom/idlharness.html	CSSImportRule must be primary interface of sheet.cssRules[0]
 css/cssom/idlharness.html	CSSNamespaceRule interface object length
@@ -87639,6 +88880,8 @@ css/cssom/serialization-CSSDeclaration-with-important.html	Inline style declarat
 css/cssom/serialization-CSSDeclaration-with-important.html	Inline style declaration without whitespace between '!' and 'important'.
 css/cssom/serialization-CSSDeclaration-with-important.html	Style set dynamically via cssText with whitespace between '!' and 'important'.
 css/cssom/serialization-CSSDeclaration-with-important.html	Style set dynamically via cssText without whitespace between '!' and 'important'.
+css/cssom/serialize-all-longhands.html	Computed style
+css/cssom/serialize-all-longhands.html	Specified style
 css/cssom/serialize-custom-props.html	An <integer> custom prop can take a 12-digit integer
 css/cssom/serialize-custom-props.html	An <integer> custom prop can take a 4-digit integer
 css/cssom/serialize-custom-props.html	An <integer> custom prop can take a 6-digit integer
@@ -88381,6 +89624,7 @@ css/cssom/style-sheet-interfaces-001.html	sheet_property_updates
 css/cssom/style-sheet-interfaces-002.html	add_rule
 css/cssom/style-sheet-interfaces-002.html	delete_rule
 css/cssom/stylesheet-title.html	StyleSheet.title
+css/cssom/ttwf-cssom-doc-ext-load-count.html	stylesheet-1.css should be loaded and styleSheets.length === 1
 css/cssom/ttwf-cssom-doc-ext-load-count.html	stylesheet.css should be loaded and styleSheets.length === 1
 css/cssom/ttwf-cssom-doc-ext-load-tree-order.html	styleSheets item 0 title must be aaa
 css/cssom/ttwf-cssom-doc-ext-load-tree-order.html	styleSheets item 0 title must be alpha
@@ -88389,6 +89633,10 @@ css/cssom/ttwf-cssom-doc-ext-load-tree-order.html	styleSheets item 0 title must 
 css/cssom/ttwf-cssom-doc-ext-load-tree-order.html	styleSheets item 1 title must be zebra
 css/cssom/ttwf-cssom-doc-ext-load-tree-order.html	styleSheets.length must be 5
 css/cssom/ttwf-cssom-document-extension.html	CSSOM - Extensions to the Document Interface: StyleSheetList length is 0 when no sheets loaded
+css/cssom/variable-names.html	custom property '---'
+css/cssom/variable-names.html	custom property '--0'
+css/cssom/variable-names.html	custom property '--a'
+css/cssom/variable-names.html	custom property '--ab'
 css/cssom/xml-stylesheet-pi-in-doctype.xhtml	xml-stylesheet processing instruction in doctype internal subset
 css/filter-effects/animation/backdrop-filter-composition-001.html	Compositing CSS Animations: property <backdrop-filter> underlying [blur(10px)] from accumulate [blur(30px)] to replace [blur(100px)] at (1) should be [blur(100px)]
 css/filter-effects/animation/backdrop-filter-composition-001.html	Compositing CSS Animations: property <backdrop-filter> underlying [blur(10px)] from accumulate [blur(40px)] to accumulate [saturate(1)] at (0.5) should be [saturate(1)]
@@ -95714,9 +96962,12 @@ dom/nodes/Element-closest.html	Element.closest with context node 'test13' and se
 dom/nodes/Element-closest.html	Element.closest with context node 'test13' and selector 'form[name="form-a"]'
 dom/nodes/Element-closest.html	Element.closest with context node 'test3' and selector 'body'
 dom/nodes/Element-closest.html	Element.closest with context node 'test3' and selector 'form + form'
+dom/nodes/Element-closest.html	Element.closest with context node 'test4' and selector ':has(> :scope)'
+dom/nodes/Element-closest.html	Element.closest with context node 'test4' and selector ':scope'
 dom/nodes/Element-closest.html	Element.closest with context node 'test4' and selector '[default]'
 dom/nodes/Element-closest.html	Element.closest with context node 'test4' and selector '[selected]'
 dom/nodes/Element-closest.html	Element.closest with context node 'test4' and selector 'div > :scope'
+dom/nodes/Element-closest.html	Element.closest with context node 'test4' and selector 'select > :scope'
 dom/nodes/Element-closest.html	Element.closest with context node 'test5' and selector 'form + form'
 dom/nodes/Element-closest.html	Element.closest with context node 'test6' and selector 'div.div3'
 dom/nodes/Element-closest.html	Element.closest with context node 'test6' and selector 'input + fieldset'
@@ -103402,7 +104653,9 @@ dom/nodes/ParentNode-querySelector-escapes.html	"🔑nonBMP" should match with "
 dom/nodes/ParentNode-querySelector-escapes.html	"􀀀00" should match with "#\\\\10000000"
 dom/nodes/ParentNode-querySelector-escapes.html	"􏿿" should match with "#\\\\10fFfF"
 dom/nodes/ParentNode-querySelector-escapes.html	"􏿿0" should match with "#\\\\10fFfF0"
+dom/nodes/ParentNode-querySelector-scope.html	querySelector with :scope
 dom/nodes/ParentNode-querySelector-scope.html	querySelector with id and sibling
+dom/nodes/ParentNode-querySelector-scope.html	querySelectorAll with :scope
 dom/nodes/ParentNode-querySelector-scope.html	querySelectorAll with id and sibling
 dom/nodes/ParentNode-querySelectorAll-removed-elements.html	querySelectorAll must not return removed elements
 dom/nodes/ParentNode-querySelectors-exclusive.html	querySelector/querySelectorAll should not include their thisArg
@@ -309117,6 +310370,8 @@ html/dom/render-blocking/parser-inserted-module-script.html	Parser-inserted rend
 html/dom/render-blocking/parser-inserted-style-element.html	Render-blocking stylesheet is applied
 html/dom/render-blocking/parser-inserted-stylesheet-link.html	Render-blocking stylesheet is applied
 html/dom/render-blocking/script-inserted-inline-module-with-import.html	Script-inserted module script elements with "blocking=render" are render-blocking
+html/dom/render-blocking/script-inserted-style-element.html	Render-blocking stylesheet is applied
+html/dom/render-blocking/script-inserted-stylesheet-link.html	Render-blocking stylesheet is applied
 html/dom/self-origin.any.html	self.origin should be correct
 html/dom/self-origin.sub.html	Assigning blob url
 html/dom/self-origin.sub.html	Should have the right origin for IDN subframe
@@ -326375,6 +327630,7 @@ scroll-animations/css/animation-timeline-computed.html	Property animation-timeli
 scroll-animations/css/animation-timeline-computed.html	Property animation-timeline value 'view(y auto auto)'
 scroll-animations/css/animation-timeline-computed.html	Property animation-timeline value 'view(y auto)'
 scroll-animations/css/animation-timeline-computed.html	Property animation-timeline value 'view(y)'
+scroll-animations/css/animation-timeline-computed.html	The animation-timeline property shows up in CSSStyleDeclaration enumeration
 scroll-animations/css/animation-timeline-computed.html	The animation-timeline property shows up in CSSStyleDeclaration.cssText
 scroll-animations/css/animation-timeline-in-keyframe.html	The animation-timeline property may not be used in keyframes
 scroll-animations/css/animation-timeline-multiple.html	animation-timeline works with multiple timelines
@@ -326495,6 +327751,7 @@ scroll-animations/css/scroll-timeline-axis-computed.html	Property scroll-timelin
 scroll-animations/css/scroll-timeline-axis-computed.html	Property scroll-timeline-axis value 'inline'
 scroll-animations/css/scroll-timeline-axis-computed.html	Property scroll-timeline-axis value 'x'
 scroll-animations/css/scroll-timeline-axis-computed.html	Property scroll-timeline-axis value 'y'
+scroll-animations/css/scroll-timeline-axis-computed.html	The scroll-timeline-axis property shows up in CSSStyleDeclaration enumeration
 scroll-animations/css/scroll-timeline-axis-computed.html	The scroll-timeline-axis property shows up in CSSStyleDeclaration.cssText
 scroll-animations/css/scroll-timeline-axis-parsing.html	e.style['scroll-timeline-axis'] = "10px" should not set the property value
 scroll-animations/css/scroll-timeline-axis-parsing.html	e.style['scroll-timeline-axis'] = "abc" should not set the property value
@@ -326532,6 +327789,7 @@ scroll-animations/css/scroll-timeline-name-computed.html	Property scroll-timelin
 scroll-animations/css/scroll-timeline-name-computed.html	Property scroll-timeline-name value 'none, none'
 scroll-animations/css/scroll-timeline-name-computed.html	Property scroll-timeline-name value 'revert'
 scroll-animations/css/scroll-timeline-name-computed.html	Property scroll-timeline-name value 'unset'
+scroll-animations/css/scroll-timeline-name-computed.html	The scroll-timeline-name property shows up in CSSStyleDeclaration enumeration
 scroll-animations/css/scroll-timeline-name-computed.html	The scroll-timeline-name property shows up in CSSStyleDeclaration.cssText
 scroll-animations/css/scroll-timeline-name-parsing.html	e.style['scroll-timeline-name'] = "  --abc" should set the property value
 scroll-animations/css/scroll-timeline-name-parsing.html	e.style['scroll-timeline-name'] = "#fefefe" should not set the property value
@@ -326603,6 +327861,7 @@ scroll-animations/css/timeline-scope-computed.html	Property timeline-scope value
 scroll-animations/css/timeline-scope-computed.html	Property timeline-scope value '--test'
 scroll-animations/css/timeline-scope-computed.html	Property timeline-scope value 'all'
 scroll-animations/css/timeline-scope-computed.html	Property timeline-scope value 'inherit'
+scroll-animations/css/timeline-scope-computed.html	The timeline-scope property shows up in CSSStyleDeclaration enumeration
 scroll-animations/css/timeline-scope-computed.html	The timeline-scope property shows up in CSSStyleDeclaration.cssText
 scroll-animations/css/timeline-scope-parsing.html	e.style['timeline-scope'] = "  --abc" should set the property value
 scroll-animations/css/timeline-scope-parsing.html	e.style['timeline-scope'] = "  abc" should not set the property value
@@ -326632,6 +327891,7 @@ scroll-animations/css/timeline-scope.html	Timeline outside of the target's scope
 scroll-animations/css/view-timeline-axis-computed.html	Property view-timeline-axis value 'inline'
 scroll-animations/css/view-timeline-axis-computed.html	Property view-timeline-axis value 'x'
 scroll-animations/css/view-timeline-axis-computed.html	Property view-timeline-axis value 'y'
+scroll-animations/css/view-timeline-axis-computed.html	The view-timeline-axis property shows up in CSSStyleDeclaration enumeration
 scroll-animations/css/view-timeline-axis-computed.html	The view-timeline-axis property shows up in CSSStyleDeclaration.cssText
 scroll-animations/css/view-timeline-axis-parsing.html	e.style['view-timeline-axis'] = "10px" should not set the property value
 scroll-animations/css/view-timeline-axis-parsing.html	e.style['view-timeline-axis'] = "abc" should not set the property value
@@ -326670,6 +327930,7 @@ scroll-animations/css/view-timeline-inset-computed.html	Property view-timeline-i
 scroll-animations/css/view-timeline-inset-computed.html	Property view-timeline-inset value '1px 2px'
 scroll-animations/css/view-timeline-inset-computed.html	Property view-timeline-inset value '1px'
 scroll-animations/css/view-timeline-inset-computed.html	Property view-timeline-inset value 'calc(1% + 1px)'
+scroll-animations/css/view-timeline-inset-computed.html	The view-timeline-inset property shows up in CSSStyleDeclaration enumeration
 scroll-animations/css/view-timeline-inset-computed.html	The view-timeline-inset property shows up in CSSStyleDeclaration.cssText
 scroll-animations/css/view-timeline-inset-parsing.html	e.style['view-timeline-inset'] = "#fefefe" should not set the property value
 scroll-animations/css/view-timeline-inset-parsing.html	e.style['view-timeline-inset'] = "1.5px 1.5px" should set the property value
@@ -326705,6 +327966,7 @@ scroll-animations/css/view-timeline-name-computed.html	Property view-timeline-na
 scroll-animations/css/view-timeline-name-computed.html	Property view-timeline-name value 'none, none'
 scroll-animations/css/view-timeline-name-computed.html	Property view-timeline-name value 'revert'
 scroll-animations/css/view-timeline-name-computed.html	Property view-timeline-name value 'unset'
+scroll-animations/css/view-timeline-name-computed.html	The view-timeline-name property shows up in CSSStyleDeclaration enumeration
 scroll-animations/css/view-timeline-name-computed.html	The view-timeline-name property shows up in CSSStyleDeclaration.cssText
 scroll-animations/css/view-timeline-name-parsing.html	e.style['view-timeline-name'] = "  --abc" should set the property value
 scroll-animations/css/view-timeline-name-parsing.html	e.style['view-timeline-name'] = "#fefefe" should not set the property value
@@ -394409,6 +395671,7 @@ web-animations/animation-model/animation-types/accumulation-per-property-002.htm
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	place-self: "end" onto "start"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	place-self: "start" onto "end"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	pointer-events (type: discrete) has testAccumulation function
+web-animations/animation-model/animation-types/accumulation-per-property-002.html	pointer-events: "fill" onto "none"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	pointer-events: "none" onto "fill"
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	position (type: discrete) has testAccumulation function
 web-animations/animation-model/animation-types/accumulation-per-property-002.html	position-anchor (type: discrete) has testAccumulation function
@@ -394971,6 +396234,7 @@ web-animations/animation-model/animation-types/addition-per-property-002.html	pl
 web-animations/animation-model/animation-types/addition-per-property-002.html	place-self: "end" onto "start"
 web-animations/animation-model/animation-types/addition-per-property-002.html	place-self: "start" onto "end"
 web-animations/animation-model/animation-types/addition-per-property-002.html	pointer-events (type: discrete) has testAddition function
+web-animations/animation-model/animation-types/addition-per-property-002.html	pointer-events: "fill" onto "none"
 web-animations/animation-model/animation-types/addition-per-property-002.html	pointer-events: "none" onto "fill"
 web-animations/animation-model/animation-types/addition-per-property-002.html	position (type: discrete) has testAddition function
 web-animations/animation-model/animation-types/addition-per-property-002.html	position-anchor (type: discrete) has testAddition function
@@ -395634,6 +396898,9 @@ web-animations/animation-model/animation-types/interpolation-per-property-002.ht
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	place-self uses discrete animation when animating between "start" and "end" with keyframe easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	place-self uses discrete animation when animating between "start" and "end" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	pointer-events (type: discrete) has testInterpolation function
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	pointer-events uses discrete animation when animating between "fill" and "none" with effect easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	pointer-events uses discrete animation when animating between "fill" and "none" with keyframe easing
+web-animations/animation-model/animation-types/interpolation-per-property-002.html	pointer-events uses discrete animation when animating between "fill" and "none" with linear easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	position (type: discrete) has testInterpolation function
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	position uses discrete animation when animating between "absolute" and "fixed" with effect easing
 web-animations/animation-model/animation-types/interpolation-per-property-002.html	position uses discrete animation when animating between "absolute" and "fixed" with keyframe easing

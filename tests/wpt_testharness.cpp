@@ -1279,6 +1279,12 @@ TestResult run_test(Server const& server, std::string const& id)
             stopped = true;
             break;
         }
+        // The sheets a script put in the page are read, and their links
+        // and style elements told so, without waiting for a measurement.
+        if (!ran) {
+            std::lock_guard<std::mutex> const lock(layout_mutex);
+            ran = oracle.announce_sheets();
+        }
         if (ran)
             continue;
         // A Web Authentication ceremony at work on a virtual authenticator

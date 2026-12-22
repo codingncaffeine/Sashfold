@@ -737,6 +737,31 @@ std::optional<std::string> part_of_shorthand(css::Declaration const& declaration
     return specified_text(one);
 }
 
+// Whether a border shorthand's declaration says something of the property
+// `name`: `border` of every border property but the radii, the collapse and
+// the spacing; a side's of that side's; `border-width` and its like of each
+// side's.
+bool border_shorthand_covers(std::string_view shorthand, std::string_view name)
+{
+    if (!name.starts_with("border-") || name == shorthand)
+        return false;
+    if (shorthand == "border")
+        return name.find("radius") == std::string_view::npos && name != "border-collapse" && name != "border-spacing";
+    for (std::string_view const side : { "border-top", "border-right", "border-bottom", "border-left" }) {
+        if (shorthand == side)
+            return name.starts_with(side) && name.size() > side.size() && name[side.size()] == '-' && name.find("radius") == std::string_view::npos;
+    }
+    for (std::string_view const part : { "width", "style", "color" }) {
+        if (shorthand == std::string("border-") + std::string(part)) {
+            for (std::string_view const side : { "border-top-", "border-right-", "border-bottom-", "border-left-" }) {
+                if (name == std::string(side) + std::string(part))
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+
 std::string declaration_value(StyleDeclarationObject const& style, std::string const& name)
 {
     std::string const lower = declaration_key(name);
@@ -762,6 +787,14 @@ std::string declaration_value(StyleDeclarationObject const& style, std::string c
             return specified_text(declarations[i]);
         if (std::optional<std::string> const part = part_of_shorthand(declarations[i], lower))
             return *part;
+        // A CSS-wide keyword on a border shorthand is every part's value.
+        if (border_shorthand_covers(declarations[i].name, lower)) {
+            std::string const text = value_text(declarations[i]);
+            for (std::string_view const keyword : { "inherit", "initial", "unset", "revert", "revert-layer", "revert-rule" }) {
+                if (text == keyword)
+                    return text;
+            }
+        }
     }
     // A shorthand whose every part was written by itself.
     if (std::optional<std::vector<std::string>> const parts = shorthand_parts(lower)) {
@@ -2631,7 +2664,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "backface-visibility" || name == "-webkit-backface-visibility")
         return style.transforms && style.transforms->backface_hidden ? "hidden" : "visible";
     if (name == "pointer-events")
-        return style.pointer_events ? "auto" : "none";
+        return style.pointer_events ? std::string(css::ComputedStyle::pointer_events_keywords[style.pointer_events_keyword]) : "none";
     if (name == "interactivity")
         return style.inert ? "inert" : "auto";
     if (name == "filter" || name == "-webkit-filter" || name == "backdrop-filter" || name == "-webkit-backdrop-filter") {
@@ -3404,6 +3437,26 @@ bool StyleDeclarationPrototype::delete_property(js::PropertyKey const& key)
 
 std::optional<js::Value> StyleDeclarationObject::get(js::Interpreter& interpreter, js::PropertyKey const& key, js::Value const& receiver)
 {
+    // The indexed getter: what item() names, undefined past the end.
+    if (key.is_index() && (element() || store)) {
+        std::size_t const index = key.as_index();
+        Realm::Internals& in = internals();
+        if (computed) {
+            // The longhands come first and are the same for every element.
+            if (index < std::size(computed_longhands)) {
+                std::optional<css::ComputedStyle> held;
+                if (!declared_style(in, *this, held))
+                    return js::Value::undefined();
+                return in.string(computed_longhands[index]);
+            }
+            std::vector<std::string> const names = computed_names(in, *this);
+            return index < names.size() ? in.string(names[index]) : js::Value::undefined();
+        }
+        if (writable()) {
+            std::vector<css::Declaration> const declarations = declarations_of(*this);
+            return index < declarations.size() ? in.string(declarations[index].name) : js::Value::undefined();
+        }
+    }
     if (!key.is_atom() || ordinary_property(key))
         return Object::get(interpreter, key, receiver);
     std::string const name = css_property_name(key.as_atom()->to_utf8());
@@ -3693,6 +3746,11 @@ void install_style(Realm::Internals& in)
             write_declarations(internals, **s, css::parse_declaration_list(*text));
             return js::Value::undefined();
         });
+    // An indexed getter makes the interface iterable, with the array's own
+    // values() (WebIDL §3.7.9).
+    if (std::optional<js::PropertyDescriptor> const values
+        = interpreter.intrinsics().array_prototype->get_own_property(interpreter.key("values")); values && values->value)
+        style->put(js::PropertyKey::symbol(interpreter.atoms().symbol_iterator), *values->value, js::Writable | js::Configurable);
     define_getter(in, *style, "length", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         std::optional<StyleDeclarationObject*> const s = this_style(interp, this_value);
         if (!s)

@@ -696,6 +696,7 @@ void LayoutOracle::retarget(dom::Document& document, net::Url const& base)
     m_layout_cache.clear();
     m_style_set.reset();
     m_sheet_signature.clear();
+    m_sheets_heard.clear();
     m_styles.clear();
     m_style_record = {};
     m_layout = {};
@@ -760,8 +761,10 @@ std::string sheet_signature(dom::Node const& node)
         if (element.is_html("style") || element.is_svg("style")) {
             signature += "s" + std::to_string(reinterpret_cast<std::uintptr_t>(&element)) + ":";
             for (dom::Node const* child : element.children()) {
+                // By what it says, not how long it is: a text of the same
+                // length may say something else.
                 if (child->is_text())
-                    signature += std::to_string(static_cast<dom::Text const*>(child)->data.size()) + ",";
+                    signature += std::to_string(css::sheet_text_mark(static_cast<dom::Text const*>(child)->data)) + ",";
             }
             // Its type and media say whether it applies at all.
             for (char const* const name : { "type", "media" }) {
@@ -873,6 +876,13 @@ void LayoutOracle::ensure()
     settle_page_scroll();
 }
 
+bool LayoutOracle::announce_sheets()
+{
+    m_sheets_announced = false;
+    sheets_up_to_date();
+    return m_sheets_announced;
+}
+
 void LayoutOracle::settle_page_scroll()
 {
     float const reach = m_layout.viewport_overflow_y == css::Overflow::Clip
@@ -938,7 +948,22 @@ void LayoutOracle::sheets_up_to_date()
                 return !m_policy->inline_refusal(net::InlineKind::Style, nonce ? nonce->value : std::string(), text);
             };
         }
-        std::vector<css::SheetSource> const sheets = css::collect_stylesheets(*m_document, &m_base, m_fetch, m_media, check);
+        std::vector<css::LinkSheetOutcome> heard;
+        std::vector<css::SheetSource> const sheets = css::collect_stylesheets(*m_document, &m_base, m_fetch, m_media, check, &heard);
+        // Each stylesheet link's and style element's load or error event,
+        // once for each sheet it is heard of with.
+        if (m_realm) {
+            std::unordered_map<dom::Element const*, std::string> now;
+            for (css::LinkSheetOutcome& one : heard) {
+                auto const before = m_sheets_heard.find(one.element);
+                if (before == m_sheets_heard.end() || before->second != one.url) {
+                    m_realm->resource_settled(*one.element, one.loaded);
+                    m_sheets_announced = true;
+                }
+                now.emplace(one.element, std::move(one.url));
+            }
+            m_sheets_heard = std::move(now);
+        }
         // The page's own fonts answer its measurements, as they do the
         // render: a test that measures text in Ahem and then sets a width
         // from it must measure in Ahem.

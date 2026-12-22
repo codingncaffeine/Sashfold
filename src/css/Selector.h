@@ -209,6 +209,35 @@ std::optional<SelectorList> parse_selector_list(std::vector<ComponentValue> cons
 std::optional<SelectorList> parse_nested_selector_list(
     std::vector<ComponentValue> const& prelude, SelectorList const& parent);
 
+// A style rule's prelude inside an @scope block, and an @scope's <scope-end>
+// (css-cascade-6 §3.5.3): a relative selector list, each selector relative
+// to the scoping root. `&` and :scope are that root — `&` weighing nothing —
+// and a selector that opens with a combinator, or writes neither, gets `& `
+// (or `& <combinator>`) in front. nullopt when any selector is invalid.
+std::optional<SelectorList> parse_scoped_selector_list(std::vector<ComponentValue> const& prelude);
+
+// Whether `&` is written anywhere in a selector's component values: such a
+// selector is not relative unless it opens with a combinator.
+bool selector_writes_nesting(std::vector<ComponentValue> const& values);
+
+// The list `&` alone, read as in an @scope block: what the declarations
+// written straight into one apply to (§3.5.6).
+SelectorList const& scoping_root_selector_list();
+
+// An @scope rule's prelude (§3.5.2): where its scopes start, if it says,
+// and where they stop. Neither may address a pseudo-element.
+struct ScopeBoundaries {
+    std::optional<SelectorList> start;
+    std::optional<SelectorList> end;
+};
+// nullopt when the prelude is not `[(<scope-start>)]? [to (<scope-end>)]?`.
+// <scope-start> is relative to what the rule is nested in (§3.5.5):
+// `in_scope` says that is another @scope block, to whose scoping root it is
+// relative as a scoped rule's selector is; otherwise `nest_parent` is the
+// list of the style rule around it, if there is one, which `&` stands for.
+std::optional<ScopeBoundaries> parse_scope_boundaries(std::vector<ComponentValue> const& prelude,
+    SelectorList const* nest_parent = nullptr, bool in_scope = false);
+
 // The element `:scope` (and `&` in a rule nested in nothing) means while
 // the current thread matches: the root of an @scope, or nothing, which is
 // the document's root element. Set and restored by the caller.

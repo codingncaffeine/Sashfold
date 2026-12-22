@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (16161 of 23148) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT CSS reference tests passing (16202 of 23148) at WPT revision (unrecorded),
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -5686,6 +5686,7 @@ css/css-backgrounds/background-image-gradient-currentcolor-radial-repaint.html
 css/css-backgrounds/background-image-gradient-interpolation-repaint.html
 css/css-backgrounds/background-image-large-with-auto.html
 css/css-backgrounds/background-image-none-gradient-repaint.html
+css/css-backgrounds/background-image-shared-stylesheet.html
 css/css-backgrounds/background-image-table-cells-straddling-no-repeat.html
 css/css-backgrounds/background-image-table-cells-zoomed.html
 css/css-backgrounds/background-image-with-border-radius-fidelity.html
@@ -6663,6 +6664,7 @@ css/css-break/widows-orphans-017.html
 css/css-break/widows-orphans-021.html
 css/css-break/widows-orphans-022.html
 css/css-break/will-change-filter.html
+css/css-cascade/all-prop-001.html
 css/css-cascade/all-prop-002.html
 css/css-cascade/all-prop-inherit-color.html
 css/css-cascade/all-prop-initial-color.html
@@ -6678,10 +6680,26 @@ css/css-cascade/initial-color-background-001.html
 css/css-cascade/layer-media-toggle.html
 css/css-cascade/layer-slotted-rule.html
 css/css-cascade/layer-stylesheet-sharing-important.html
+css/css-cascade/layer-stylesheet-sharing.html
+css/css-cascade/revert-layer-001.html
+css/css-cascade/revert-layer-002.html
+css/css-cascade/revert-layer-003.html
+css/css-cascade/revert-layer-004.html
+css/css-cascade/revert-layer-005.html
+css/css-cascade/revert-layer-006.html
+css/css-cascade/revert-layer-007.html
+css/css-cascade/revert-layer-009.html
 css/css-cascade/revert-layer-010.html
+css/css-cascade/revert-layer-012.html
+css/css-cascade/revert-layer-013.html
+css/css-cascade/revert-layer-014.html
 css/css-cascade/revert-layer-015.html
+css/css-cascade/revert-val-001.html
 css/css-cascade/revert-val-002.html
 css/css-cascade/scope-featureless.html
+css/css-cascade/scope-pseudo-element.html
+css/css-cascade/scope-shadow-sharing.html
+css/css-cascade/scope-ua-shadow-host.html
 css/css-cascade/unset-val-001.html
 css/css-cascade/unset-val-002.html
 css/css-color/a98rgb-001.html
@@ -6997,6 +7015,8 @@ css/css-conditional/at-supports-at-rule-005.html
 css/css-conditional/at-supports-at-rule-006.html
 css/css-conditional/at-supports-content-001.html
 css/css-conditional/at-supports-content-003.html
+css/css-conditional/at-supports-font-format-001.html
+css/css-conditional/at-supports-font-tech-001.html
 css/css-conditional/at-supports-selector-001.html
 css/css-conditional/at-supports-selector-002.html
 css/css-conditional/at-supports-selector-003.html
@@ -7022,8 +7042,10 @@ css/css-conditional/container-queries/container-units-sharing-via-rule-node.html
 css/css-conditional/container-queries/counters-in-container-dynamic.html
 css/css-conditional/container-queries/counters-in-container.html
 css/css-conditional/container-queries/dialog-backdrop-remove.html
+css/css-conditional/container-queries/display-in-container.html
 css/css-conditional/container-queries/fieldset-legend-change.html
 css/css-conditional/container-queries/flex-basis-with-container-type.html
+css/css-conditional/container-queries/inline-size-bfc-floats.html
 css/css-conditional/container-queries/inner-first-line-non-matching.html
 css/css-conditional/container-queries/multicol-inside-container.html
 css/css-conditional/container-queries/multiple-conditions-001.html
@@ -7099,6 +7121,7 @@ css/css-contain/contain-body-t-o-004.html
 css/css-contain/contain-content-001.html
 css/css-contain/contain-content-002.html
 css/css-contain/contain-content-003.html
+css/css-contain/contain-content-011.html
 css/css-contain/contain-html-dir-001.html
 css/css-contain/contain-html-dir-002.html
 css/css-contain/contain-html-dir-003.html
@@ -7280,15 +7303,23 @@ css/css-contain/contain-size-scrollbars-004.html
 css/css-contain/contain-size-table-caption-001.html
 css/css-contain/contain-strict-002.html
 css/css-contain/contain-strict-003.html
+css/css-contain/contain-strict-011.html
 css/css-contain/contain-style-baseline-001.html
 css/css-contain/contain-style-breaks-001.html
 css/css-contain/contain-style-breaks-002.html
 css/css-contain/contain-style-breaks-003.html
 css/css-contain/contain-style-breaks-004.html
 css/css-contain/contain-style-breaks-005.html
+css/css-contain/contain-style-counters-001.html
 css/css-contain/contain-style-counters-002.html
+css/css-contain/contain-style-counters-003.html
+css/css-contain/contain-style-counters-004.html
+css/css-contain/contain-style-counters-005.html
 css/css-contain/contain-style-dynamic-002.html
 css/css-contain/contain-style-ol-ordinal-li-container.html
+css/css-contain/contain-style-ol-ordinal-pseudo.html
+css/css-contain/contain-style-ol-ordinal-start.html
+css/css-contain/contain-style-ol-ordinal.html
 css/css-contain/contain-subgrid-001.html
 css/css-contain/container-iframe-resize-events.html
 css/css-contain/content-visibility/content-visibility-001.html
@@ -7397,6 +7428,10 @@ css/css-contain/content-visibility/element-reassigned-to-skipped-slot.html
 css/css-contain/content-visibility/element-reassigned-to-slot-in-skipped-subtree.html
 css/css-contain/content-visibility/scrollIntoView-target-with-contents-hidden.html
 css/css-contain/content-visibility/scrollIntoView-with-focus-target-with-contents-hidden.html
+css/css-contain/counter-scoping-001.html
+css/css-contain/counter-scoping-002.html
+css/css-contain/counter-scoping-003.html
+css/css-contain/counter-scoping-004.html
 css/css-contain/quote-scoping-002.html
 css/css-contain/quote-scoping-004.html
 css/css-contain/quote-scoping-empty-style-boundaries.html
@@ -10717,6 +10752,7 @@ css/css-nesting/contextually-invalid-selectors-001.html
 css/css-nesting/contextually-invalid-selectors-002.html
 css/css-nesting/contextually-invalid-selectors-003.html
 css/css-nesting/has-nesting.html
+css/css-nesting/host-nesting-001.html
 css/css-nesting/host-nesting-002.html
 css/css-nesting/host-nesting-003.html
 css/css-nesting/host-nesting-004.html
@@ -10913,6 +10949,7 @@ css/css-overflow/overflow-body-propagation-010.html
 css/css-overflow/overflow-body-propagation-011.html
 css/css-overflow/overflow-body-propagation-012.html
 css/css-overflow/overflow-body-propagation-014.html
+css/css-overflow/overflow-body-propagation-015.html
 css/css-overflow/overflow-body-propagation-016.html
 css/css-overflow/overflow-clip-cant-scroll.html
 css/css-overflow/overflow-clip-content-visual-overflow.html
@@ -11198,6 +11235,7 @@ css/css-pseudo/first-line-change-inline-color-nested.html
 css/css-pseudo/first-line-change-inline-color.html
 css/css-pseudo/first-line-font-relative-units-001.html
 css/css-pseudo/first-line-inherited-no-transition.html
+css/css-pseudo/first-line-inherited-with-transition.html
 css/css-pseudo/first-line-inherited.html
 css/css-pseudo/first-line-input-textarea.tentative.html
 css/css-pseudo/first-line-insert-text-node-dynamic.html
@@ -13720,6 +13758,7 @@ css/css-ui/caret-shape-block-001-vlr.html
 css/css-ui/caret-shape-block-001-vrl.html
 css/css-ui/caret-shape-block-001.html
 css/css-ui/caret-shape-block-002.html
+css/css-ui/compute-kind-widget-fallback-props-revert-001.html
 css/css-ui/compute-kind-widget-generated/grouped-kind-of-widget-fallback-background-attachment-001.html
 css/css-ui/compute-kind-widget-generated/grouped-kind-of-widget-fallback-background-color-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-background-attachment-001.html
@@ -16097,6 +16136,7 @@ html/rendering/the-details-element/details-after.html
 html/rendering/the-details-element/details-before.html
 html/rendering/the-details-element/details-display-type-001.html
 html/rendering/the-details-element/details-display-type-002.html
+html/rendering/the-details-element/details-revert.html
 html/rendering/the-details-element/details-summary-display-inline-001.html
 html/rendering/the-details-element/summary-display-flex.html
 html/rendering/the-details-element/summary-display-grid.html
@@ -16108,6 +16148,7 @@ html/rendering/the-details-element/summary-in-ol.html
 html/rendering/the-details-element/summary-text-decoration.html
 html/rendering/widgets/appearance/appearance-animation-001.html
 html/rendering/widgets/appearance/appearance-animation-002.html
+html/rendering/widgets/appearance/appearance-transition-001.html
 html/rendering/widgets/appearance/appearance-transition-003.html
 html/rendering/widgets/button-layout/block-in-inline.html
 html/rendering/widgets/button-layout/button-dynamic-content.html

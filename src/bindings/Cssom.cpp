@@ -14,6 +14,8 @@
 #include "css/Parser.h"
 #include "css/AnchorStyle.h"
 #include "css/Selector.h"
+#include "css/StyleResolver.h"
+#include "css/Stylesheets.h"
 #include "dom/Dom.h"
 
 #include <algorithm>
@@ -299,16 +301,141 @@ css::SelectorList const& any_parent()
     return list;
 }
 
+// What a rule is directly inside, of the two that make a style rule's
+// selector relative and a run of declarations a rule of its own: a style
+// rule, or an @scope block nearer than any style rule.
+enum class Around : std::uint8_t {
+    Nothing,
+    Style,
+    Scope,
+};
+
+Around around_of(CssomRule const* parent)
+{
+    for (CssomRule const* above = parent; above; above = above->parent) {
+        if (above->kind == RuleKind::Style)
+            return Around::Style;
+        if (above->kind == RuleKind::Scope)
+            return Around::Scope;
+    }
+    return Around::Nothing;
+}
+
+// A nested style rule's selector as the object model writes it
+// (css-nesting-1 §5): each selector of the list that opens with a
+// combinator, or that writes no `&`, with `& ` in front.
+std::string nested_selector_text(std::vector<css::ComponentValue> const& prelude)
+{
+    std::string out;
+    std::size_t start = 0;
+    auto const one = [&](std::size_t from, std::size_t to) {
+        std::vector<css::ComponentValue> const part(prelude.begin() + static_cast<std::ptrdiff_t>(from),
+            prelude.begin() + static_cast<std::ptrdiff_t>(to));
+        std::string const text = tidy(part);
+        if (!out.empty())
+            out += ", ";
+        bool const leads = !text.empty() && (text.front() == '>' || text.front() == '+' || text.front() == '~');
+        if (leads || !css::selector_writes_nesting(part))
+            out += "& ";
+        out += text;
+    };
+    for (std::size_t i = 0; i < prelude.size(); ++i) {
+        if (!prelude[i].is_token(css::Token::Type::Comma))
+            continue;
+        one(start, i);
+        start = i + 1;
+    }
+    one(start, prelude.size());
+    return out;
+}
+
+// Whether a style rule's selector is valid where the rule is, and how the
+// object model writes it.
+std::optional<std::string> style_prelude(std::vector<css::ComponentValue> const& prelude, Around around)
+{
+    switch (around) {
+    case Around::Style:
+        if (!css::parse_nested_selector_list(prelude, any_parent()))
+            return std::nullopt;
+        return nested_selector_text(prelude);
+    case Around::Scope:
+        if (!css::parse_scoped_selector_list(prelude))
+            return std::nullopt;
+        return tidy(prelude);
+    case Around::Nothing:
+        break;
+    }
+    if (!css::parse_selector_list(prelude))
+        return std::nullopt;
+    return tidy(prelude);
+}
+
+// An @scope rule's prelude as the object model writes it, "(start) to
+// (end)" with either part left out when the rule has none; nothing for a
+// prelude that is not one.
+std::optional<std::string> scope_prelude(std::vector<css::ComponentValue> const& prelude, Around around)
+{
+    if (!css::parse_scope_boundaries(prelude, around == Around::Style ? &any_parent() : nullptr, around == Around::Scope))
+        return std::nullopt;
+    std::string out;
+    for (css::ComponentValue const& value : prelude) {
+        if (value.is_block()) {
+            if (!out.empty())
+                out += ' ';
+            out += "(" + tidy(value.block().values) + ")";
+        } else if (value.is_token(css::Token::Type::Ident)) {
+            if (!out.empty())
+                out += ' ';
+            out += "to";
+        }
+    }
+    return out;
+}
+
+// A CSS string, written out (CSSOM §2.1, "serialize a string").
+std::string css_string(std::string_view text)
+{
+    std::string out = "\"";
+    for (char const c : text) {
+        if (c == '"' || c == '\\')
+            out += '\\';
+        out += c;
+    }
+    out += '"';
+    return out;
+}
+
+// An @import rule's prelude as the object model writes it (css-cascade-5
+// §8.1): the address as a url() of a string, then its layer, its support
+// condition, its scope and its media queries, those it has.
+std::string import_prelude_text(css::ImportPrelude const& read, std::string const& media)
+{
+    std::string out = "url(" + css_string(read.url) + ")";
+    if (read.layer)
+        out += read.layer->empty() ? " layer" : " layer(" + *read.layer + ")";
+    if (read.supports)
+        out += " supports(" + tidy(*read.supports) + ")";
+    if (read.scope)
+        out += read.scope->empty() ? " scope" : " scope(" + tidy(*read.scope) + ")";
+    if (!media.empty())
+        out += " " + media;
+    return out;
+}
+
+std::optional<css::ImportPrelude> import_prelude_of(CssomRule const& rule)
+{
+    return css::parse_import_prelude(css::parse_component_value_list(rule.prelude));
+}
+
 // A parsed rule as the object model holds it, or null for one it does not
 // show: an invalid selector, an at-rule no engine knows, @charset.
-// `in_style` says a style rule is around it, which makes a style rule's
-// selector relative and a run of declarations a rule of its own.
-RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
+// `around` says what the rule is directly inside.
+RulePtr read_rule(css::Rule const& rule, CssomRule* parent, Around around)
 {
     auto made = std::make_shared<CssomRule>();
     made->parent = parent;
     if (rule.is_nested_declarations()) {
-        if (!in_style || rule.nested_declarations().declarations.empty())
+        if (around == Around::Nothing || rule.nested_declarations().declarations.empty())
             return nullptr;
         made->kind = RuleKind::NestedDeclarations;
         made->declarations = rule.nested_declarations().declarations;
@@ -322,15 +449,14 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
             made->declarations = qualified.declarations;
             return made;
         }
-        bool const valid = in_style ? css::parse_nested_selector_list(qualified.prelude, any_parent()).has_value()
-                                    : css::parse_selector_list(qualified.prelude).has_value();
-        if (!valid)
+        std::optional<std::string> prelude = style_prelude(qualified.prelude, around);
+        if (!prelude)
             return nullptr;
         made->kind = RuleKind::Style;
-        made->prelude = tidy(qualified.prelude);
+        made->prelude = std::move(*prelude);
         made->declarations = qualified.declarations;
         for (css::Rule const& child : qualified.child_rules) {
-            if (RulePtr read = read_rule(child, made.get(), true))
+            if (RulePtr read = read_rule(child, made.get(), Around::Style))
                 made->rules.push_back(std::move(read));
         }
         return made;
@@ -340,8 +466,9 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
     made->prelude = tidy(at.prelude);
     std::string const& name = made->name;
     auto const children = [&] {
+        Around const inside = made->kind == RuleKind::Scope ? Around::Scope : around;
         for (css::Rule const& child : at.child_rules) {
-            if (RulePtr read = read_rule(child, made.get(), in_style))
+            if (RulePtr read = read_rule(child, made.get(), inside))
                 made->rules.push_back(std::move(read));
         }
     };
@@ -357,10 +484,26 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
             : name == "container"    ? RuleKind::Container
             : name == "scope"        ? RuleKind::Scope
                                      : RuleKind::StartingStyle;
+        // An @scope whose prelude is not one is dropped, as the cascade
+        // drops it (css-cascade-6 §3.5.2).
+        if (name == "scope") {
+            std::optional<std::string> prelude = scope_prelude(at.prelude, around);
+            if (!prelude)
+                return nullptr;
+            made->prelude = std::move(*prelude);
+        }
         children();
         return made;
     }
     if (name == "layer") {
+        // A statement names one layer or more, a block one or none
+        // (css-cascade-5 §6.4.1); anything else is no rule.
+        std::optional<std::vector<std::string>> const names = css::layer_rule_names(at.prelude);
+        if (!names || (at.has_block ? names->size() > 1 : names->empty()))
+            return nullptr;
+        made->prelude.clear();
+        for (std::string const& one : *names)
+            made->prelude += (made->prelude.empty() ? "" : ", ") + one;
         made->kind = at.has_block ? RuleKind::LayerBlock : RuleKind::LayerStatement;
         if (at.has_block)
             children();
@@ -372,7 +515,7 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
         made->kind = RuleKind::Keyframes;
         for (css::Rule const& child : at.child_rules) {
             if (child.is_qualified()) {
-                if (RulePtr read = read_rule(child, made.get(), false))
+                if (RulePtr read = read_rule(child, made.get(), Around::Nothing))
                     made->rules.push_back(std::move(read));
             }
         }
@@ -419,8 +562,14 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, bool in_style)
         }
         return made;
     }
-    if (!in_style && !at.has_block && (name == "import" || name == "namespace")) {
+    if (around == Around::Nothing && !at.has_block && (name == "import" || name == "namespace")) {
         made->kind = name == "import" ? RuleKind::Import : RuleKind::Namespace;
+        if (made->kind == RuleKind::Import) {
+            std::optional<css::ImportPrelude> const read = css::parse_import_prelude(at.prelude);
+            if (!read)
+                return nullptr;
+            made->prelude = import_prelude_text(*read, tidy(read->media));
+        }
         return made;
     }
     if (name == "font-feature-values" && at.has_block) {
@@ -435,7 +584,7 @@ std::vector<RulePtr> read_rules(std::string_view text)
     std::vector<RulePtr> rules;
     css::Stylesheet const sheet = css::parse_stylesheet(text);
     for (css::Rule const& rule : sheet.rules) {
-        if (RulePtr read = read_rule(rule, nullptr, false))
+        if (RulePtr read = read_rule(rule, nullptr, Around::Nothing))
             rules.push_back(std::move(read));
     }
     return rules;
@@ -728,21 +877,15 @@ std::optional<std::uint32_t> insert_rule(Realm::Internals& in, std::vector<RuleP
         return std::nullopt;
     }
     auto const index = static_cast<std::size_t>(index_number);
-    bool const in_style = parent && (parent->kind == RuleKind::Style || [&] {
-        for (CssomRule const* above = parent; above; above = above->parent) {
-            if (above->kind == RuleKind::Style)
-                return true;
-        }
-        return false;
-    }());
+    Around const around = around_of(parent);
     RulePtr made;
-    if (in_style) {
-        // A rule nested in a style rule, or a run of declarations.
+    if (around != Around::Nothing) {
+        // A rule nested in a style rule or an @scope, or a run of declarations.
         css::Stylesheet const wrapped = css::parse_stylesheet("x{" + text + "}");
         if (wrapped.rules.size() == 1 && wrapped.rules[0].is_qualified()) {
             css::QualifiedRule const& outer = wrapped.rules[0].qualified();
             if (outer.child_rules.size() == 1 && outer.declarations.empty())
-                made = read_rule(outer.child_rules[0], parent, true);
+                made = read_rule(outer.child_rules[0], parent, around);
             else if (outer.child_rules.empty() && !outer.declarations.empty()) {
                 made = std::make_shared<CssomRule>();
                 made->kind = RuleKind::NestedDeclarations;
@@ -753,7 +896,7 @@ std::optional<std::uint32_t> insert_rule(Realm::Internals& in, std::vector<RuleP
     } else {
         css::Stylesheet const parsed = css::parse_stylesheet(text);
         if (parsed.rules.size() == 1)
-            made = read_rule(parsed.rules[0], parent, false);
+            made = read_rule(parsed.rules[0], parent, Around::Nothing);
     }
     if (!made) {
         in.throw_dom_exception("SyntaxError", "Failed to parse the rule '" + text + "'.");
@@ -765,9 +908,23 @@ std::optional<std::uint32_t> insert_rule(Realm::Internals& in, std::vector<RuleP
         return std::nullopt;
     }
     if (!parent) {
-        bool const later_early = index < rules.size() && (rules[index]->kind == RuleKind::Import || rules[index]->kind == RuleKind::Namespace);
-        bool const earlier_late = index > 0 && rules[index - 1]->kind != RuleKind::Import && rules[index - 1]->kind != RuleKind::Namespace;
-        if ((early && earlier_late) || (!early && later_early)) {
+        // The rules' own order (CSSOM §6.4, css-cascade-5 §6.4.1): the
+        // imports, then the namespaces, then everything else, with @layer
+        // statements anywhere among them.
+        auto const stage = [](CssomRule const& rule) {
+            return rule.kind == RuleKind::Import ? 0 : rule.kind == RuleKind::Namespace ? 1 : rule.kind == RuleKind::LayerStatement ? -1 : 2;
+        };
+        int const mine = stage(*made);
+        bool misplaced = false;
+        if (mine >= 0) {
+            for (std::size_t i = 0; i < rules.size() && !misplaced; ++i) {
+                int const other = stage(*rules[i]);
+                if (other < 0)
+                    continue;
+                misplaced = i < index ? other > mine : other < mine;
+            }
+        }
+        if (misplaced) {
             in.throw_dom_exception("HierarchyRequestError", "Failed to insert the rule.");
             return std::nullopt;
         }
@@ -941,6 +1098,10 @@ public:
 
 std::string media_text(MediaListObject const& list)
 {
+    if (list.rule && list.rule->rule->kind == RuleKind::Import) {
+        std::optional<css::ImportPrelude> const read = import_prelude_of(*list.rule->rule);
+        return read ? tidy(read->media) : std::string();
+    }
     if (list.rule)
         return list.rule->rule->prelude;
     if (!list.sheet)
@@ -956,6 +1117,13 @@ std::string media_text(MediaListObject const& list)
 
 void set_media_text(Realm::Internals& in, MediaListObject& list, std::string text)
 {
+    if (list.rule && list.rule->rule->kind == RuleKind::Import) {
+        if (std::optional<css::ImportPrelude> const read = import_prelude_of(*list.rule->rule)) {
+            list.rule->rule->prelude = import_prelude_text(*read, text);
+            changed(*list.rule);
+        }
+        return;
+    }
     if (list.rule) {
         list.rule->rule->prelude = std::move(text);
         changed(*list.rule);
@@ -1691,13 +1859,12 @@ void install_cssom(Realm::Internals& in)
                 std::vector<css::ComponentValue> const values = css::parse_component_value_list(*text);
                 if (held.kind == RuleKind::Style) {
                     // A selector that does not parse leaves the rule as it was.
-                    bool nested = false;
-                    for (CssomRule const* above = held.parent; above; above = above->parent)
-                        nested = nested || above->kind == RuleKind::Style;
-                    bool const valid = nested ? css::parse_nested_selector_list(values, any_parent()).has_value()
-                                              : css::parse_selector_list(values).has_value();
-                    if (!valid)
+                    std::optional<std::string> prelude = style_prelude(values, around_of(held.parent));
+                    if (!prelude)
                         return js::Value::undefined();
+                    held.prelude = std::move(*prelude);
+                    changed(**rule);
+                    return js::Value::undefined();
                 }
                 held.prelude = tidy(values);
                 changed(**rule);
@@ -1759,10 +1926,15 @@ void install_cssom(Realm::Internals& in)
         std::optional<RuleObject*> const rule = this_rule(interp, this_value);
         if (!rule)
             return std::nullopt;
+        js::Interpreter::Roots const roots(interp);
         js::Object* array = interp.new_array();
+        interp.root(js::Value::object(array));
         std::uint32_t index = 0;
         for (std::string const& name : media_items((*rule)->rule->prelude))
             array->put(js::PropertyKey::index(index++), internals_of(interp).string(name));
+        // A FrozenArray (css-cascade-5 §8.2).
+        if (!js::set_integrity_level(interp, *array, true))
+            return std::nullopt;
         return js::Value::object(array);
     });
     js::Object* scope_rule = define_interface(in, "CSSScopeRule", grouping_rule);
@@ -1772,13 +1944,15 @@ void install_cssom(Realm::Internals& in)
             std::optional<RuleObject*> const rule = this_rule(interp, this_value);
             if (!rule)
                 return std::nullopt;
-            // "(.a) to (.b)": the parenthesized selectors on each side.
-            std::string const& prelude = (*rule)->rule->prelude;
-            std::size_t const to = prelude.find(") to (");
-            std::string part = start ? prelude.substr(0, to == std::string::npos ? prelude.size() : to + 1)
-                                     : (to == std::string::npos ? std::string() : prelude.substr(to + 5));
-            if (part.size() >= 2 && part.front() == '(' && part.back() == ')')
-                return internals_of(interp).string(part.substr(1, part.size() - 2));
+            // "(.a) to (.b)": the parenthesized selectors on each side of
+            // `to`, either of which may be missing.
+            bool after_to = false;
+            for (css::ComponentValue const& value : css::parse_component_value_list((*rule)->rule->prelude)) {
+                if (value.is_token(css::Token::Type::Ident))
+                    after_to = true;
+                else if (value.is_block() && after_to != start)
+                    return internals_of(interp).string(tidy(value.block().values));
+            }
             return js::Value::null();
         });
     }
@@ -1801,6 +1975,28 @@ void install_cssom(Realm::Internals& in)
             }
         }
         return internals_of(interp).string("");
+    });
+    define_getter(in, *import_rule, "media", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+        if (!rule)
+            return std::nullopt;
+        return js::Value::object(media_list(internals_of(interp), nullptr, *rule));
+    });
+    // css-cascade-5 §8.1: the layer the import names — "" for an anonymous
+    // one, null for none — and its support condition, null for none.
+    define_getter(in, *import_rule, "layerName", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+        if (!rule)
+            return std::nullopt;
+        std::optional<css::ImportPrelude> const read = import_prelude_of(*(*rule)->rule);
+        return read && read->layer ? internals_of(interp).string(*read->layer) : js::Value::null();
+    });
+    define_getter(in, *import_rule, "supportsText", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+        if (!rule)
+            return std::nullopt;
+        std::optional<css::ImportPrelude> const read = import_prelude_of(*(*rule)->rule);
+        return read && read->supports ? internals_of(interp).string(tidy(*read->supports)) : js::Value::null();
     });
     define_getter(in, *import_rule, "styleSheet", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         if (!this_rule(interp, this_value))
@@ -1834,7 +2030,7 @@ void install_cssom(Realm::Internals& in)
         if (parsed.rules.size() == 1 && parsed.rules[0].is_at_rule()) {
             for (css::Rule const& child : parsed.rules[0].at_rule().child_rules) {
                 if (child.is_qualified()) {
-                    if (RulePtr read = read_rule(child, &held, false))
+                    if (RulePtr read = read_rule(child, &held, Around::Nothing))
                         held.rules.push_back(std::move(read));
                 }
             }
