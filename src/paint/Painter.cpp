@@ -1283,14 +1283,34 @@ void paint_outer_shadows(Context& context, Fragment const& fragment, RoundedRect
         Color const color = shadow.current_color ? style.color : shadow.color;
         if (shadow.inset || color.a == 0)
             continue;
-        RoundedRect const shape = spread_shape(border_box, shadow.x, shadow.y, shadow.spread);
+        int const margin = blur_margin(shadow.blur);
+        // A piece of an inline box broken across lines casts the shadow of
+        // the box as if it were unbroken (css-break-3 §5.4): past an edge
+        // the box carries on beyond, the box is taken to run on, and the
+        // shadow is cut where the piece ends.
+        RoundedRect box = border_box;
+        float const far = static_cast<float>(margin) + std::fabs(shadow.x) + std::fabs(shadow.spread) + 2;
+        if (fragment.open_left) {
+            box.x -= far;
+            box.width += far;
+            box.top_left_x = box.top_left_y = box.bottom_left_x = box.bottom_left_y = 0;
+        }
+        if (fragment.open_right) {
+            box.width += far;
+            box.top_right_x = box.top_right_y = box.bottom_right_x = box.bottom_right_y = 0;
+        }
+        RoundedRect const shape = spread_shape(box, shadow.x, shadow.y, shadow.spread);
         if (shape.is_empty())
             continue;
-        int const margin = blur_margin(shadow.blur);
         Rect const area = shadow_work_area(context, shape.bounds(), margin);
         if (area.width <= 0 || area.height <= 0)
             continue;
-        context.target.outer_shadow(DisplayList::Shadow { shape, border_box, area, shadow.blur, false }, color);
+        DisplayList::Shadow cast { shape, box, area, shadow.blur, false, {}, {} };
+        if (fragment.open_left)
+            cast.cut_left = static_cast<int>(std::lround(border_box.x));
+        if (fragment.open_right)
+            cast.cut_right = static_cast<int>(std::lround(border_box.x + border_box.width));
+        context.target.outer_shadow(std::move(cast), color);
     }
 }
 
@@ -1310,6 +1330,17 @@ void play_outer_shadow(Bitmap& target, DisplayList::Shadow const& shadow, Color 
         for (int x = under.x; x < under.x + under.width; ++x) {
             float& a = mask[static_cast<std::size_t>(y - area.y) * static_cast<std::size_t>(area.width) + static_cast<std::size_t>(x - area.x)];
             a *= 1.0f - static_cast<float>(border_box.coverage(x, y)) / 255.0f;
+        }
+    }
+    // Cut where the box's piece ends and the box carries on.
+    if (shadow.cut_left || shadow.cut_right) {
+        int const from = shadow.cut_left.value_or(area.x);
+        int const to = shadow.cut_right.value_or(area.x + area.width);
+        for (int y = 0; y < area.height; ++y) {
+            for (int x = area.x; x < area.x + area.width; ++x) {
+                if (x < from || x >= to)
+                    mask[static_cast<std::size_t>(y) * static_cast<std::size_t>(area.width) + static_cast<std::size_t>(x - area.x)] = 0;
+            }
         }
     }
     paint_through_mask(target, mask, Rect { area.x - left, area.y - top, area.width, area.height }, color);
@@ -1334,7 +1365,7 @@ void paint_inset_shadows(Context& context, Fragment const& fragment)
         Rect const area = shadow_work_area(context, padding.bounds(), margin);
         if (area.width <= 0 || area.height <= 0)
             continue;
-        context.target.inset_shadow(DisplayList::Shadow { hole, padding, area, shadow.blur, hole.is_empty() }, color);
+        context.target.inset_shadow(DisplayList::Shadow { hole, padding, area, shadow.blur, hole.is_empty(), {}, {} }, color);
     }
 }
 

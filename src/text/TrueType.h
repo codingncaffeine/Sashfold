@@ -91,6 +91,21 @@ public:
     std::int16_t line_gap() const { return m_line_gap; }
     std::int16_t x_height() const { return m_x_height; } // 0 when the font does not say
     std::int16_t cap_height() const { return m_cap_height; }
+    // The baselines the BASE table gives for horizontal text, each where
+    // the table has it (font units above the font's zero line): the
+    // alphabetic one (romn), the ideographic em box's bottom and top (ideo,
+    // idtp), the ideographic character face's (icfb, icft), the hanging
+    // one (hang) and the mathematical one (math).
+    struct Baselines {
+        std::optional<std::int16_t> hanging;
+        std::optional<std::int16_t> math;
+        std::optional<std::int16_t> alphabetic;
+        std::optional<std::int16_t> ideographic_under;
+        std::optional<std::int16_t> ideographic_over;
+        std::optional<std::int16_t> face_under;
+        std::optional<std::int16_t> face_over;
+    };
+    Baselines const& baselines() const { return m_baselines; }
     // Where the font draws its own lines (font units; a thickness of 0 when
     // it does not say): the underline from `post`, its top edge's distance
     // from the baseline (negative below it), the strikeout from `OS/2`.
@@ -279,6 +294,7 @@ private:
     std::int16_t m_line_gap = 0;
     std::int16_t m_x_height = 0;
     std::int16_t m_cap_height = 0;
+    Baselines m_baselines;
     std::int16_t m_underline_position = 0;
     std::int16_t m_underline_thickness = 0;
     std::int16_t m_strikeout_position = 0;

@@ -210,6 +210,12 @@ struct FragmentData {
     // ones under them.
     bool positioned = false;
     bool out_of_flow = false; // absolute or fixed: only its containing blocks' overflow clips it
+    // A piece of an inline box that the box carries on past on that side:
+    // the edge is where a line ended, not an edge of the box, and what is
+    // drawn outside the box there (a shadow) runs on and is cut at it
+    // (css-break-3 §5.4, box-decoration-break: slice).
+    bool open_left = false;
+    bool open_right = false;
     // position: fixed. Laid against the viewport, which alone clips it,
     // but painted where it stands in the tree: it is kept under the nearest
     // ancestor that forms a stacking context, so a dialog written inside its

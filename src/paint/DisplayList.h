@@ -188,6 +188,11 @@ struct DisplayList {
         Rect area;
         float blur = 0;
         bool whole = false;
+        // The columns an outer shadow is kept to, when it is cut at an
+        // edge its box carries on past: from `cut_left` to before
+        // `cut_right`.
+        std::optional<int> cut_left;
+        std::optional<int> cut_right;
     };
 
     // The bands of a run's decorations: the underlines and overlines, drawn

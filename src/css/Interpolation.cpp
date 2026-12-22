@@ -296,20 +296,17 @@ std::vector<AnimatableProperty> const& property_table()
         LENGTH("column-gap", column_gap, NonNegative),
         AnimatableProperty { "text-indent", true, V::Kind::Length, Any, false, [](S const& s) { return length(s.text_indent); },
             [](V const& v, S& s, unsigned&) { s.text_indent = to_length(v.px, v.percent, Any); } },
-        // vertical-align: a length or percentage raises the box by that much;
-        // baseline is no raise at all (css-inline-3 makes it the shorthand of
-        // baseline-shift, whose initial value is 0), and the other keywords
-        // are discrete.
-        AnimatableProperty { "vertical-align", false, V::Kind::Length, Any, false,
+        // baseline-shift (css-inline-3 §4.2.3), which vertical-align is the
+        // shorthand of: a length or percentage raises the box by that much,
+        // and the keywords are discrete.
+        AnimatableProperty { "baseline-shift", false, V::Kind::Length, Any, false,
             [](S const& s) -> std::optional<V> {
-                if (s.vertical_align.kind == VerticalAlign::Kind::Baseline)
-                    return length(LengthPercent::px(0));
-                if (s.vertical_align.kind != VerticalAlign::Kind::Length)
+                if (s.vertical_align.shift != VerticalAlign::Shift::Length)
                     return std::nullopt;
                 return length(s.vertical_align.offset);
             },
             [](V const& v, S& s, unsigned&) {
-                s.vertical_align.kind = VerticalAlign::Kind::Length;
+                s.vertical_align.shift = VerticalAlign::Shift::Length;
                 s.vertical_align.offset = to_length(v.px, v.percent, Any);
             } },
         AnimatableProperty { "stroke-width", true, V::Kind::Length, NonNegative, false,
@@ -567,16 +564,6 @@ std::vector<AnimatableProperty> const& property_table()
                 else
                     s.line_height = { LineHeight::Kind::Px, static_cast<float>(std::max(0.0, v.px)) };
             } },
-        AnimatableProperty { "vertical-align", false, V::Kind::Length, Any, false,
-            [](S const& s) -> std::optional<V> {
-                if (s.vertical_align.kind != VerticalAlign::Kind::Length)
-                    return std::nullopt;
-                return length(s.vertical_align.offset);
-            },
-            [](V const& v, S& s, unsigned&) {
-                s.vertical_align.kind = VerticalAlign::Kind::Length;
-                s.vertical_align.offset = to_length(v.px, v.percent, Any);
-            } },
         // The dashes of a stroke: a list of numbers, repeated to meet.
         AnimatableProperty { "stroke-dasharray", true, V::Kind::Numbers, NonNegative, false,
             [](S const& s) -> std::optional<V> {
@@ -692,6 +679,8 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
         { "inset", { "top", "right", "bottom", "left" } },
         { "position-try", { "position-try-order", "position-try-fallbacks" } },
         { "scroll-timeline", { "scroll-timeline-name", "scroll-timeline-axis" } },
+        { "text-box", { "text-box-trim", "text-box-edge" } },
+        { "vertical-align", { "baseline-source", "alignment-baseline", "baseline-shift" } },
         { "view-timeline", { "view-timeline-name", "view-timeline-axis", "view-timeline-inset" } },
         { "animation-range", { "animation-range-start", "animation-range-end" } },
         { "animation", { "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count",

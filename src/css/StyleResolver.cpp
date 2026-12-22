@@ -6712,7 +6712,8 @@ struct Resolver {
         &ComputedStyle::font_stretch, &ComputedStyle::font_style, &ComputedStyle::font_family, &ComputedStyle::line_height,
         &ComputedStyle::direction, &ComputedStyle::writing_mode, &ComputedStyle::text_orientation, &ComputedStyle::text_align,
         &ComputedStyle::text_align_last, &ComputedStyle::text_justify, &ComputedStyle::letter_spacing,
-        &ComputedStyle::word_spacing, &ComputedStyle::text_indent, &ComputedStyle::white_space, &ComputedStyle::text_wrap_style, &ComputedStyle::text_fill_color,
+        &ComputedStyle::word_spacing, &ComputedStyle::text_indent, &ComputedStyle::white_space, &ComputedStyle::text_wrap_style, &ComputedStyle::text_box_edge, &ComputedStyle::line_fit_edge,
+        &ComputedStyle::dominant_baseline, &ComputedStyle::text_fill_color,
         &ComputedStyle::text_stroke_color, &ComputedStyle::text_stroke_width, &ComputedStyle::word_break,
         &ComputedStyle::hyphens, &ComputedStyle::hyphenate_character, &ComputedStyle::line_break,
         &ComputedStyle::overflow_wrap, &ComputedStyle::font_kerning, &ComputedStyle::font_synthesis_weight,
@@ -7433,6 +7434,16 @@ struct Resolver {
                 },
                 0 },
             { "vertical-align", false, [](S& to, S const& from) { to.vertical_align = from.vertical_align; }, 0 },
+            { "alignment-baseline", false, [](S& to, S const& from) { to.vertical_align.alignment = from.vertical_align.alignment; }, 0 },
+            { "baseline-shift", false,
+                [](S& to, S const& from) {
+                    to.vertical_align.shift = from.vertical_align.shift;
+                    to.vertical_align.offset = from.vertical_align.offset;
+                },
+                0 },
+            { "baseline-source", false, [](S& to, S const& from) { to.vertical_align.source = from.vertical_align.source; }, 0 },
+            { "dominant-baseline", true, [](S& to, S const& from) { to.dominant_baseline = from.dominant_baseline; }, 0 },
+            { "initial-letter", false, [](S& to, S const& from) { to.initial_letter = from.initial_letter; }, 0 },
             // text-align is a shorthand of text-align-all and
             // text-align-last (css-text-3 §7.1), so it carries both.
             { "text-align", true,
@@ -7462,6 +7473,15 @@ struct Resolver {
             { "text-wrap-mode", true,
                 [](S& to, S const& from) { to.white_space = with_wrap(to.white_space, wraps(from.white_space)); }, 0 },
             { "text-wrap-style", true, [](S& to, S const& from) { to.text_wrap_style = from.text_wrap_style; }, 0 },
+            { "text-box-trim", false, [](S& to, S const& from) { to.text_box_trim = from.text_box_trim; }, 0 },
+            { "text-box-edge", true, [](S& to, S const& from) { to.text_box_edge = from.text_box_edge; }, 0 },
+            { "line-fit-edge", true, [](S& to, S const& from) { to.line_fit_edge = from.line_fit_edge; }, 0 },
+            { "text-box", false,
+                [](S& to, S const& from) {
+                    to.text_box_trim = from.text_box_trim;
+                    to.text_box_edge = from.text_box_edge;
+                },
+                0 },
             { "border-image", false, [](S& to, S const& from) { to.border_image = from.border_image; }, 0 },
             { "border-image-source", false, [](S& to, S const& from) { copy_border_image(to, from, [](BorderImage& a, BorderImage const& b) { a.source = b.source; }); }, 0 },
             { "border-image-slice", false, [](S& to, S const& from) { copy_border_image(to, from, [](BorderImage& a, BorderImage const& b) { a.slice = b.slice; a.fill = b.fill; }); }, 0 },
@@ -8333,7 +8353,7 @@ struct Resolver {
         for (std::string_view const base : { "margin", "padding", "border" })
             if (is_or_under(base))
                 return true;
-        return family == "box-shadow" || family == "float";
+        return family == "box-shadow" || family == "float" || family == "initial-letter";
     }
 
     ComputedStyle cascade_with(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
@@ -8837,7 +8857,7 @@ struct Resolver {
         // Where decorations an inline box declares are drawn: at the line's
         // baseline unless it or an inline box around it is moved off it.
         style.raised_inline = style.display == Display::Inline
-            && (style.vertical_align.kind != VerticalAlign::Kind::Baseline
+            && (!style.vertical_align.on_baseline()
                 || (parent.display == Display::Inline && parent.raised_inline));
         // css-text-decor-4 §2.1: decorations reach in-flow children alone,
         // and never the inside of an atomic inline: a float, an absolutely
@@ -12244,6 +12264,101 @@ struct Resolver {
                 style.text_align_last = TextAlignLast::Justify;
             return;
         }
+        if (name == "text-box-trim" || name == "text-box-edge" || name == "line-fit-edge" || name == "text-box") {
+            // text-box-trim: none | trim-start | trim-end | trim-both
+            // text-box-edge: auto | <text-edge>; line-fit-edge: leading | <text-edge>
+            // <text-edge>: one keyword, or an over one then an under one
+            // text-box: normal | <'text-box-trim'> || <'text-box-edge'>
+            auto const trim_of = [](ComponentValue const* value) -> std::optional<std::uint8_t> {
+                return is_ident(value, "none") ? std::optional<std::uint8_t>(0)
+                    : is_ident(value, "trim-start") ? std::optional<std::uint8_t>(1)
+                    : is_ident(value, "trim-end")   ? std::optional<std::uint8_t>(2)
+                    : is_ident(value, "trim-both")  ? std::optional<std::uint8_t>(3)
+                                                    : std::nullopt;
+            };
+            auto const over_of = [](ComponentValue const* value) -> std::optional<TextEdgeOver> {
+                return is_ident(value, "text") ? std::optional(TextEdgeOver::Text)
+                    : is_ident(value, "cap")             ? std::optional(TextEdgeOver::Cap)
+                    : is_ident(value, "ex")              ? std::optional(TextEdgeOver::Ex)
+                    : is_ident(value, "ideographic")     ? std::optional(TextEdgeOver::Ideographic)
+                    : is_ident(value, "ideographic-ink") ? std::optional(TextEdgeOver::IdeographicInk)
+                                                         : std::nullopt;
+            };
+            auto const under_of = [](ComponentValue const* value) -> std::optional<TextEdgeUnder> {
+                return is_ident(value, "text") ? std::optional(TextEdgeUnder::Text)
+                    : is_ident(value, "alphabetic")      ? std::optional(TextEdgeUnder::Alphabetic)
+                    : is_ident(value, "ideographic")     ? std::optional(TextEdgeUnder::Ideographic)
+                    : is_ident(value, "ideographic-ink") ? std::optional(TextEdgeUnder::IdeographicInk)
+                                                         : std::nullopt;
+            };
+            // A <text-edge> of one or two keywords starting at `at`; how
+            // many it took, zero for none.
+            auto const edge_at = [&](std::size_t at, TextEdge& edge) -> std::size_t {
+                if (at >= values.size())
+                    return 0;
+                std::optional<TextEdgeOver> const over = over_of(values[at]);
+                std::optional<TextEdgeUnder> const under = at + 1 < values.size() ? under_of(values[at + 1]) : std::nullopt;
+                if (over && under) {
+                    edge = TextEdge { false, *over, *under };
+                    return 2;
+                }
+                if (over) {
+                    // One keyword: the same line under where there is one
+                    // of that name, the text edge under cap and ex.
+                    TextEdgeUnder const same = *over == TextEdgeOver::Ideographic ? TextEdgeUnder::Ideographic
+                        : *over == TextEdgeOver::IdeographicInk                    ? TextEdgeUnder::IdeographicInk
+                                                                                   : TextEdgeUnder::Text;
+                    edge = TextEdge { false, *over, same };
+                    return 1;
+                }
+                if (is_ident(values[at], "alphabetic")) {
+                    edge = TextEdge { false, TextEdgeOver::Text, TextEdgeUnder::Alphabetic };
+                    return 1;
+                }
+                return 0;
+            };
+            if (values.empty())
+                return;
+            if (name == "text-box-trim") {
+                if (std::optional<std::uint8_t> const trim = values.size() == 1 ? trim_of(values[0]) : std::nullopt)
+                    style.text_box_trim = *trim;
+                return;
+            }
+            if (name == "text-box-edge" || name == "line-fit-edge") {
+                TextEdge edge;
+                bool const automatic = values.size() == 1 && is_ident(values[0], name == "text-box-edge" ? "auto" : "leading");
+                if (!automatic && edge_at(0, edge) != values.size())
+                    return;
+                (name == "text-box-edge" ? style.text_box_edge : style.line_fit_edge) = edge;
+                return;
+            }
+            if (values.size() == 1 && is_ident(values[0], "normal")) {
+                style.text_box_trim = 0;
+                style.text_box_edge = TextEdge {};
+                return;
+            }
+            // The two in either order; an edge alone trims both sides.
+            std::optional<std::uint8_t> trim;
+            std::optional<TextEdge> edge;
+            for (std::size_t at = 0; at < values.size();) {
+                TextEdge read;
+                if (std::optional<std::uint8_t> const one = trim_of(values[at]); one && !trim) {
+                    trim = one;
+                    ++at;
+                } else if (is_ident(values[at], "auto") && !edge) {
+                    edge = TextEdge {};
+                    ++at;
+                } else if (std::size_t const took = edge ? 0 : edge_at(at, read)) {
+                    edge = read;
+                    at += took;
+                } else {
+                    return;
+                }
+            }
+            style.text_box_trim = trim.value_or(3);
+            style.text_box_edge = edge.value_or(TextEdge {});
+            return;
+        }
         if (name == "text-wrap" || name == "text-wrap-mode" || name == "text-wrap-style") {
             // [ wrap | nowrap ] || [ auto | balance | pretty | stable ]
             std::optional<bool> wrap;
@@ -12465,31 +12580,160 @@ struct Resolver {
                 style.text_transform = TextTransform::MathAuto;
             return;
         }
-        if (name == "vertical-align") {
-            if (values.size() != 1)
+        if (name == "initial-letter") {
+            // normal | <number [1,∞]> <integer [1,∞]> | <number [1,∞]> && [ drop | raise ]?
+            if (values.size() == 1 && is_ident(values[0], "normal")) {
+                style.initial_letter = InitialLetter {};
                 return;
-            struct Keyword {
-                std::string_view name;
-                VerticalAlign::Kind kind;
+            }
+            auto const plain_number_of = [&](ComponentValue const* value) -> std::optional<double> {
+                if (value->is_token(Token::Type::Number))
+                    return value->token().numeric_value;
+                return parse_number_value(*value);
             };
-            static constexpr Keyword keywords[] = {
-                { "baseline", VerticalAlign::Kind::Baseline },
-                { "sub", VerticalAlign::Kind::Sub },
-                { "super", VerticalAlign::Kind::Super },
-                { "text-top", VerticalAlign::Kind::TextTop },
-                { "text-bottom", VerticalAlign::Kind::TextBottom },
-                { "middle", VerticalAlign::Kind::Middle },
-                { "top", VerticalAlign::Kind::Top },
-                { "bottom", VerticalAlign::Kind::Bottom },
+            auto const sink_of = [&](ComponentValue const* value) -> std::optional<InitialLetter::Sink> {
+                if (is_ident(value, "drop"))
+                    return InitialLetter::Sink::Drop;
+                if (is_ident(value, "raise"))
+                    return InitialLetter::Sink::Raise;
+                return std::nullopt;
             };
-            for (Keyword const& keyword : keywords) {
-                if (is_ident(values[0], keyword.name)) {
-                    style.vertical_align = VerticalAlign { keyword.kind, LengthPercent::px(0) };
+            if (values.empty() || values.size() > 2)
+                return;
+            InitialLetter made;
+            std::size_t const size_at = values.size() == 2 && sink_of(values[0]) ? 1 : 0;
+            std::optional<double> const size = plain_number_of(values[size_at]);
+            if (!size || !(*size >= 1))
+                return;
+            made.size = static_cast<float>(*size);
+            if (values.size() == 2) {
+                ComponentValue const* const other = values[1 - size_at];
+                if (std::optional<InitialLetter::Sink> const keyword = sink_of(other)) {
+                    made.sink = *keyword;
+                } else if (size_at == 0) {
+                    // An integer: written as one, or a calculation rounded to one.
+                    std::optional<double> const lines = plain_number_of(other);
+                    bool const whole = !other->is_token(Token::Type::Number)
+                        || other->token().numeric_type == Token::NumericType::Integer || other->token().unit == calculated_number;
+                    if (!lines || !whole || std::round(*lines) < 1)
+                        return;
+                    made.sink = InitialLetter::Sink::Lines;
+                    made.lines = static_cast<int>(std::min(std::round(*lines), 2147483647.0));
+                } else {
                     return;
                 }
             }
-            if (auto length = parse_length_percent(*values[0], context, false))
-                style.vertical_align = VerticalAlign { VerticalAlign::Kind::Length, *length };
+            style.initial_letter = made;
+            return;
+        }
+        if (name == "vertical-align" || name == "alignment-baseline" || name == "baseline-shift" || name == "baseline-source"
+            || name == "dominant-baseline") {
+            // css-inline-3 §4: vertical-align is
+            // [ first | last ] || <'alignment-baseline'> || <'baseline-shift'>,
+            // a part left out taking its initial value.
+            auto const metric_of = [&](ComponentValue const* value, std::string_view initial) -> std::optional<BaselineMetric> {
+                struct Keyword {
+                    std::string_view name;
+                    BaselineMetric metric;
+                };
+                static constexpr Keyword keywords[] = {
+                    { "text-bottom", BaselineMetric::TextBottom },
+                    { "alphabetic", BaselineMetric::Alphabetic },
+                    { "ideographic", BaselineMetric::Ideographic },
+                    { "middle", BaselineMetric::Middle },
+                    { "central", BaselineMetric::Central },
+                    { "mathematical", BaselineMetric::Mathematical },
+                    { "hanging", BaselineMetric::Hanging },
+                    { "text-top", BaselineMetric::TextTop },
+                };
+                if (is_ident(value, initial))
+                    return BaselineMetric::Baseline;
+                for (Keyword const& keyword : keywords) {
+                    if (is_ident(value, keyword.name))
+                        return keyword.metric;
+                }
+                return std::nullopt;
+            };
+            struct Shifted {
+                VerticalAlign::Shift shift;
+                LengthPercent offset;
+            };
+            auto const shift_of = [&](ComponentValue const* value) -> std::optional<Shifted> {
+                struct Keyword {
+                    std::string_view name;
+                    VerticalAlign::Shift shift;
+                };
+                static constexpr Keyword keywords[] = {
+                    { "sub", VerticalAlign::Shift::Sub },
+                    { "super", VerticalAlign::Shift::Super },
+                    { "top", VerticalAlign::Shift::Top },
+                    { "center", VerticalAlign::Shift::Center },
+                    { "bottom", VerticalAlign::Shift::Bottom },
+                };
+                for (Keyword const& keyword : keywords) {
+                    if (is_ident(value, keyword.name))
+                        return Shifted { keyword.shift, LengthPercent::px(0) };
+                }
+                if (auto const length = parse_length_percent(*value, context, false))
+                    return Shifted { VerticalAlign::Shift::Length, *length };
+                return std::nullopt;
+            };
+            auto const source_of = [&](ComponentValue const* value) -> std::optional<VerticalAlign::Source> {
+                if (is_ident(value, "first"))
+                    return VerticalAlign::Source::First;
+                if (is_ident(value, "last"))
+                    return VerticalAlign::Source::Last;
+                return std::nullopt;
+            };
+            if (name == "dominant-baseline") {
+                if (std::optional<BaselineMetric> const metric = values.size() == 1 ? metric_of(values[0], "auto") : std::nullopt)
+                    style.dominant_baseline = *metric;
+                return;
+            }
+            if (name == "alignment-baseline") {
+                if (std::optional<BaselineMetric> const metric = values.size() == 1 ? metric_of(values[0], "baseline") : std::nullopt)
+                    style.vertical_align.alignment = *metric;
+                return;
+            }
+            if (name == "baseline-shift") {
+                if (std::optional<Shifted> const shifted = values.size() == 1 ? shift_of(values[0]) : std::nullopt) {
+                    style.vertical_align.shift = shifted->shift;
+                    style.vertical_align.offset = shifted->offset;
+                }
+                return;
+            }
+            if (name == "baseline-source") {
+                if (values.size() != 1)
+                    return;
+                if (is_ident(values[0], "auto"))
+                    style.vertical_align.source = VerticalAlign::Source::Auto;
+                else if (std::optional<VerticalAlign::Source> const source = source_of(values[0]))
+                    style.vertical_align.source = *source;
+                return;
+            }
+            std::optional<VerticalAlign::Source> source;
+            std::optional<BaselineMetric> alignment;
+            std::optional<Shifted> shifted;
+            for (ComponentValue const* value : values) {
+                if (std::optional<VerticalAlign::Source> const one = source_of(value); one && !source)
+                    source = one;
+                else if (std::optional<BaselineMetric> const metric = metric_of(value, "baseline"); metric && !alignment)
+                    alignment = metric;
+                else if (std::optional<Shifted> const moved = shift_of(value); moved && !shifted)
+                    shifted = moved;
+                else
+                    return;
+            }
+            if (values.empty())
+                return;
+            VerticalAlign made;
+            made.source = source.value_or(VerticalAlign::Source::Auto);
+            made.alignment = alignment.value_or(BaselineMetric::Baseline);
+            if (shifted) {
+                made.shift = shifted->shift;
+                made.offset = shifted->offset;
+            }
+            style.vertical_align = made;
             return;
         }
         if (name == "list-style-image") {
@@ -15037,7 +15281,9 @@ ComputedStyle const& perturbed_style_baseline()
                  "font-size: 37px; line-height: 2.5; opacity: 0.42; visibility: hidden; "
                  "overflow: scroll; z-index: 99; letter-spacing: 3px; word-spacing: 4px; "
                  "text-indent: 5px; white-space: pre; direction: rtl; "
-                 "vertical-align: top; list-style-type: square; content: 'x'; "
+                 "vertical-align: last middle top; dominant-baseline: hanging; text-box: trim-start cap; line-fit-edge: ex; "
+                 "initial-letter: 7 5; "
+                 "list-style-type: square; content: 'x'; "
                  "font-weight: 700; font-style: italic; font-stretch: 150%; font-kerning: none; "
                  "font-synthesis: none; text-transform: uppercase; text-decoration: underline; "
                  "box-sizing: border-box; pointer-events: none; word-break: break-all; "

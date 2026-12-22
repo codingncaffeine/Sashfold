@@ -1800,6 +1800,17 @@ void install_element(Realm::Internals& in, js::Object& element)
         if (!box)
             return js::Value::number(0);
         css::ComputedStyle const* const style = internals.hooks.computed_style ? internals.hooks.computed_style(e) : nullptr;
+        // An inline box has none of the four (CSSOM View §6: "if the CSS
+        // layout box is inline, return zero"); a replaced element, a control
+        // and a button are boxes of their own whatever their display says.
+        if (style && style->display == css::Display::Inline) {
+            bool own_box = e.is_svg("svg");
+            for (char const* const name : { "img", "iframe", "canvas", "video", "audio", "embed", "object", "input", "textarea", "select",
+                     "button", "meter", "progress" })
+                own_box = own_box || e.is_html(name);
+            if (!own_box)
+                return js::Value::number(0);
+        }
         float const scale = internals.hooks.device_scale > 0 ? internals.hooks.device_scale : 1.0f;
         float const left = style ? style->border_left.width / scale : 0.0f;
         float const right = style ? style->border_right.width / scale : 0.0f;

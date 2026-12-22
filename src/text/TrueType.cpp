@@ -794,6 +794,73 @@ void TrueTypeFont::load_os2()
         m_x_height = reader.i16(base + 86);
         m_cap_height = reader.i16(base + 88);
     }
+    // BASE (OpenType §BASE): the horizontal axis's baseline tags, and for
+    // the default script (DFLT, else latn, else the first there is) the
+    // coordinate of each. Every read stays inside the table.
+    std::span<std::uint8_t const> const table_bytes = table(make_tag('B', 'A', 'S', 'E'));
+    auto const u16 = [&](std::size_t at) -> std::optional<std::size_t> {
+        if (at + 2 > table_bytes.size())
+            return std::nullopt;
+        return static_cast<std::size_t>(table_bytes[at]) << 8 | table_bytes[at + 1];
+    };
+    std::optional<std::size_t> const axis = u16(4);
+    if (!axis || *axis == 0)
+        return;
+    std::optional<std::size_t> const tag_list = u16(*axis);
+    std::optional<std::size_t> const script_list = u16(*axis + 2);
+    if (!tag_list || !script_list || *tag_list == 0 || *script_list == 0)
+        return;
+    std::size_t const tags_at = *axis + *tag_list;
+    std::size_t const scripts_at = *axis + *script_list;
+    std::optional<std::size_t> const tag_count = u16(tags_at);
+    std::optional<std::size_t> const script_count = u16(scripts_at);
+    if (!tag_count || !script_count || *script_count == 0)
+        return;
+    auto const tag_at = [&](std::size_t at) -> std::uint32_t {
+        if (at + 4 > table_bytes.size())
+            return 0;
+        return make_tag(static_cast<char>(table_bytes[at]), static_cast<char>(table_bytes[at + 1]), static_cast<char>(table_bytes[at + 2]),
+            static_cast<char>(table_bytes[at + 3]));
+    };
+    std::optional<std::size_t> script;
+    int best = 0;
+    for (std::size_t i = 0; i < *script_count; ++i) {
+        std::size_t const record = scripts_at + 2 + i * 6;
+        std::uint32_t const name = tag_at(record);
+        int const rank = name == make_tag('D', 'F', 'L', 'T') ? 3 : name == make_tag('l', 'a', 't', 'n') ? 2 : 1;
+        std::optional<std::size_t> const offset = u16(record + 4);
+        if (offset && rank > best) {
+            best = rank;
+            script = scripts_at + *offset;
+        }
+    }
+    std::optional<std::size_t> const values = script ? u16(*script) : std::nullopt;
+    if (!values || *values == 0)
+        return;
+    std::size_t const values_at = *script + *values;
+    std::optional<std::size_t> const coordinates = u16(values_at + 2);
+    for (std::size_t i = 0; coordinates && i < std::min(*coordinates, *tag_count); ++i) {
+        std::optional<std::size_t> const offset = u16(values_at + 4 + i * 2);
+        std::optional<std::size_t> const coordinate = offset ? u16(values_at + *offset + 2) : std::nullopt;
+        if (!coordinate)
+            continue;
+        std::int16_t const value = static_cast<std::int16_t>(static_cast<std::uint16_t>(*coordinate));
+        std::uint32_t const name = tag_at(tags_at + 2 + i * 4);
+        if (name == make_tag('r', 'o', 'm', 'n'))
+            m_baselines.alphabetic = value;
+        else if (name == make_tag('i', 'd', 'e', 'o'))
+            m_baselines.ideographic_under = value;
+        else if (name == make_tag('i', 'd', 't', 'p'))
+            m_baselines.ideographic_over = value;
+        else if (name == make_tag('i', 'c', 'f', 'b'))
+            m_baselines.face_under = value;
+        else if (name == make_tag('i', 'c', 'f', 't'))
+            m_baselines.face_over = value;
+        else if (name == make_tag('h', 'a', 'n', 'g'))
+            m_baselines.hanging = value;
+        else if (name == make_tag('m', 'a', 't', 'h'))
+            m_baselines.math = value;
+    }
 }
 
 std::uint16_t TrueTypeFont::glyph_index(char32_t code_point) const

@@ -14,6 +14,21 @@ namespace sashfold::text {
 
 namespace {
 
+// The ideographic em box where a font does not place it (css-inline-3,
+// appendix A): one em tall, its bottom at the descent taken as a share of
+// an em of ascent and descent; the character face a twentieth of an em in.
+void made_baselines(FaceMetrics& metrics, float size)
+{
+    float const extent = metrics.ascent + metrics.descent;
+    metrics.ideographic_under = extent > 0 ? -metrics.descent * size / extent : -0.12f * size;
+    metrics.ideographic_over = metrics.ideographic_under + size;
+    metrics.ideographic_face_under = metrics.ideographic_under + 0.05f * size;
+    metrics.ideographic_face_over = metrics.ideographic_over - 0.05f * size;
+    metrics.central = (metrics.ascent - metrics.descent) / 2.0f;
+    metrics.hanging = metrics.ascent * 0.8f;
+    metrics.math = metrics.ascent * 0.5f;
+}
+
 class BuiltinFace final : public Face {
 public:
     std::string const& family() const override
@@ -34,7 +49,9 @@ public:
     FaceMetrics metrics(float size) const override
     {
         FontMetrics const mono = SashfoldMono::metrics(size);
-        return FaceMetrics { mono.ascent, mono.descent, mono.line_gap, mono.x_height };
+        FaceMetrics metrics { mono.ascent, mono.descent, mono.line_gap, mono.x_height };
+        made_baselines(metrics, size);
+        return metrics;
     }
 
     float advance(std::uint32_t, float size) const override { return SashfoldMono::advance(size); }
@@ -116,6 +133,29 @@ public:
         float const scale = size / static_cast<float>(m_font.units_per_em());
         FaceMetrics metrics { std::max(0.0f, m_font.ascender() * scale), std::max(0.0f, -m_font.descender() * scale),
             std::max(0.0f, m_font.line_gap() * scale), m_font.x_height() * scale };
+        metrics.cap_height = m_font.cap_height() * scale;
+        // The ideographic em box where the font does not place it: one em
+        // tall, its bottom at the descent taken as a share of an em of
+        // ascent and descent; the character face a twentieth of an em in.
+        TrueTypeFont::Baselines const& lines = m_font.baselines();
+        made_baselines(metrics, size);
+        if (lines.alphabetic)
+            metrics.alphabetic = *lines.alphabetic * scale;
+        if (lines.ideographic_under) {
+            metrics.ideographic_under = *lines.ideographic_under * scale;
+            metrics.ideographic_over = metrics.ideographic_under + size;
+        }
+        if (lines.ideographic_over) {
+            metrics.ideographic_over = *lines.ideographic_over * scale;
+            if (!lines.ideographic_under)
+                metrics.ideographic_under = metrics.ideographic_over - size;
+        }
+        metrics.ideographic_face_under = lines.face_under ? *lines.face_under * scale : metrics.ideographic_under + 0.05f * size;
+        metrics.ideographic_face_over = lines.face_over ? *lines.face_over * scale : metrics.ideographic_over - 0.05f * size;
+        if (lines.ideographic_under || lines.ideographic_over)
+            metrics.central = (metrics.ideographic_under + metrics.ideographic_over) / 2.0f;
+        metrics.hanging = lines.hanging ? *lines.hanging * scale : metrics.alphabetic + metrics.ascent * 0.8f;
+        metrics.math = lines.math ? *lines.math * scale : metrics.alphabetic + metrics.ascent * 0.5f;
         if (m_font.underline_thickness() > 0) {
             metrics.underline_offset = -m_font.underline_position() * scale;
             metrics.underline_thickness = m_font.underline_thickness() * scale;

@@ -205,6 +205,11 @@ struct FuzzyRange {
 };
 
 struct PageInfo {
+    // The variants the page declares: `<meta name="variant" content="?x">`,
+    // each a query or fragment to append to its URL. The suite runs the page
+    // once for each and counts each run as a test of its own, the page
+    // reading its query to decide what to show.
+    std::vector<std::string> variants;
     std::vector<Link> links;
     std::vector<std::pair<std::string, FuzzyRange>> fuzzy; // keyed by the reference's URL, or "" for all
     bool reftest_wait = false;
@@ -309,9 +314,12 @@ void gather_info(dom::Node const& node, net::Url const& page_url, PageInfo& info
             if ((rel == "match" || rel == "mismatch") && !href.empty())
                 info.links.push_back(Link { rel == "match", href });
         } else if (element.is_html("meta")) {
-            if (lowercased(trimmed(attribute_of(element, "name"))) == "fuzzy") {
+            std::string const name = lowercased(trimmed(attribute_of(element, "name")));
+            if (name == "fuzzy") {
                 if (auto fuzzy = parse_fuzzy(attribute_of(element, "content"), page_url))
                     info.fuzzy.push_back(std::move(*fuzzy));
+            } else if (name == "variant") {
+                info.variants.push_back(trimmed(attribute_of(element, "content")));
             }
         } else if (element.is_html("html")) {
             for (std::string const& token : split(attribute_of(element, "class"), ' ')) {
@@ -369,6 +377,13 @@ public:
         return path.substr(1);
     }
 
+    // The file a page's name is read from: the name without the query or
+    // fragment a variant runs it with.
+    static std::string file_of(std::string const& rel)
+    {
+        return rel.substr(0, rel.find_first_of("?#"));
+    }
+
     static std::optional<net::Url> url_for(std::string const& rel)
     {
         return net::parse_url(std::string(origin) + "/" + rel);
@@ -394,7 +409,7 @@ private:
     std::shared_ptr<Rendered const> render_uncached(std::string const& rel)
     {
         std::optional<net::Url> const url = url_for(rel);
-        std::optional<std::string> const source = read_file(m_root / rel);
+        std::optional<std::string> const source = read_file(m_root / file_of(rel));
         if (!url || !source)
             return nullptr;
         if (std::getenv("SASHFOLD_WPT_TRACE"))
@@ -687,11 +702,16 @@ Outcome evaluate(Renderer& renderer, std::string const& test_rel)
         int depth;
     };
     std::vector<Step> stack;
+    // A variant's query goes onto the test's own references as well, as the
+    // suite's manifest writes them: the reference reads it as the test does.
+    std::string const variant = test_rel.substr(Renderer::file_of(test_rel).size());
     auto const push_links = [&](std::shared_ptr<Rendered const> const& left, int depth) {
         std::vector<Link> const& links = left->info.links;
         for (std::size_t i = links.size(); i-- > 0;) {
             std::optional<net::Url> const target = net::parse_url(links[i].href, &left->url);
-            std::optional<std::string> const rel = target ? renderer.rel_path_for(*target) : std::nullopt;
+            std::optional<std::string> rel = target ? renderer.rel_path_for(*target) : std::nullopt;
+            if (rel && depth == 1)
+                *rel += variant;
             stack.push_back(Step { left, rel.value_or(std::string()), links[i].match, depth });
         }
     };
@@ -709,7 +729,12 @@ Outcome evaluate(Renderer& renderer, std::string const& test_rel)
             continue;
         }
         Difference const difference = compare(*step.left->bitmap, *right->bitmap);
-        bool const equal = equal_within(difference, fuzzy_for(step.left->info, right->url.serialize()));
+        // An allowance is keyed by the reference as the page names it,
+        // without the variant the run added.
+        std::string reference_url = right->url.serialize();
+        if (step.depth == 1 && !variant.empty() && reference_url.ends_with(variant))
+            reference_url.erase(reference_url.size() - variant.size());
+        bool const equal = equal_within(difference, fuzzy_for(step.left->info, reference_url));
         outcome.left = step.left->bitmap;
         outcome.right = right->bitmap;
         outcome.right_rel = step.right_rel;
@@ -980,7 +1005,10 @@ int main(int argc, char** argv)
             gather_info(*html::parse_document_bytes(*source), *url, info);
             if (info.links.empty())
                 continue;
-            tests.emplace_back(rel, d);
+            if (info.variants.empty())
+                tests.emplace_back(rel, d);
+            for (std::string const& variant : info.variants)
+                tests.emplace_back(rel + variant, d);
         }
     }
     std::sort(tests.begin(), tests.end());

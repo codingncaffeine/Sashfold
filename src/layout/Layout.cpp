@@ -269,6 +269,18 @@ css::Clear break_clear(dom::Element const& element, ComputedStyle const& style)
     return css::Clear::None;
 }
 
+// An inline-level box that what is inside it is aligned through
+// (css-inline-3 §4): its style, the box around it that is one too, and
+// whether it is an atomic box (a picture, a control, an inline-block)
+// rather than an inline box. A box is given one when it is moved off the
+// baseline of the box around it, or holds one that is; the boxes between
+// two of them sit on their parents' baselines and are left out.
+struct AlignNode {
+    ComputedStyle const* style = nullptr;
+    std::shared_ptr<AlignNode> parent;
+    bool atomic = false;
+};
+
 // One inline item: a word, a space, a hard break, or an image, carrying its style.
 struct InlineItem {
     enum class Kind {
@@ -303,10 +315,14 @@ struct InlineItem {
     std::shared_ptr<Bitmap const> image; // Kind::Image: the picture, or null while it is missing
     float image_density = 1; // Kind::Image: picture pixels per CSS px
     css::Clear clear = css::Clear::None; // Kind::HardBreak: the floats the next line starts below
-    // The nearest inline box around this item (itself included) whose
-    // vertical-align is not baseline: the item sits on the line by it.
-    // Null for the block's own text, which has no inline box.
-    ComputedStyle const* aligned = nullptr;
+    // The nearest inline box around this item (itself included) that it is
+    // aligned through (see AlignNode). Null for content that sits on the
+    // block's own baseline.
+    std::shared_ptr<AlignNode> aligned;
+    // The block's ::first-letter text when that asks for an initial letter
+    // (css-inline-3 §7): set as a dropped, sunken or raised capital beside
+    // the lines rather than on the first of them.
+    bool initial_letter = false;
     std::vector<dom::Node const*> nodes; // Kind::Table: the table parts the anonymous table wraps
     // Whether a line may end in front of this item (UAX #14 over the text
     // of its paragraph, see wrap_opportunities). A word is cut at the
@@ -595,15 +611,35 @@ std::vector<InlineItem> wrap_opportunities(std::vector<InlineItem> const& items,
     return out;
 }
 
-// Gives the items appended since `first` the alignment of the inline box
-// they were collected in, when they have none nearer and the box has one.
-void mark_aligned(std::vector<InlineItem>& items, std::size_t first, ComputedStyle const& box)
+// Gives the items appended since `first` the inline box they were collected
+// in as the box they are aligned through, when the box moves them off the
+// line it is on itself — `moves`: a vertical-align, a dominant baseline of
+// its own, a font whose alphabetic baseline is not its zero line — or when
+// a box inside it does, which is then aligned through this one in turn.
+void mark_aligned(std::vector<InlineItem>& items, std::size_t first, ComputedStyle const& box, bool moves)
 {
-    if (box.vertical_align.kind == css::VerticalAlign::Kind::Baseline)
+    if (first >= items.size())
         return;
+    if (!moves) {
+        bool inner = false;
+        for (std::size_t i = first; i < items.size() && !inner; ++i)
+            inner = items[i].aligned != nullptr;
+        if (!inner)
+            return;
+    }
+    auto const node = std::make_shared<AlignNode>();
+    node->style = &box;
+    node->atomic = items[first].kind != InlineItem::Kind::BoxStart;
     for (std::size_t i = first; i < items.size(); ++i) {
-        if (!items[i].aligned)
-            items[i].aligned = &box;
+        if (!items[i].aligned) {
+            items[i].aligned = node;
+            continue;
+        }
+        AlignNode* outermost = items[i].aligned.get();
+        while (outermost->parent && outermost->parent != node)
+            outermost = outermost->parent.get();
+        if (outermost != node.get() && !outermost->parent)
+            outermost->parent = node;
     }
 }
 
@@ -620,9 +656,37 @@ bool is_inline_content(InlineItem const& item)
 // Whether a run of inline items holding this one makes a line: content,
 // or a forced break, which ends a line even with nothing on it — a <br>
 // alone between two blocks is a line of its own height in every engine.
+// (So does an inline box with a margin, a border or padding at an end
+// along the line, however empty: css-inline-3 §2.1 leaves only a line
+// with none of those a phantom.)
+// Each end of the box answers for itself: where a block breaks the box in
+// two, the piece before it has the opening edge alone and the piece after
+// it the closing one. The side a box opens on is its own direction's start.
+bool has_inline_edge(ComputedStyle const& style, bool left)
+{
+    auto const some = [](LengthPercent const& length) {
+        return !length.is_auto() && !(length.kind == LengthPercent::Kind::Px && length.value == 0);
+    };
+    auto const drawn = [](css::BorderSide const& border) {
+        return border.width > 0 && border.style != css::BorderStyle::None && border.style != css::BorderStyle::Hidden;
+    };
+    return left ? some(style.margin_left) || some(style.padding_left) || drawn(style.border_left)
+                : some(style.margin_right) || some(style.padding_right) || drawn(style.border_right);
+}
+
+bool has_inline_edges(ComputedStyle const& style)
+{
+    return has_inline_edge(style, true) || has_inline_edge(style, false);
+}
+
 bool makes_line(InlineItem const& item)
 {
-    return is_inline_content(item) || item.kind == InlineItem::Kind::HardBreak;
+    if (is_inline_content(item) || item.kind == InlineItem::Kind::HardBreak)
+        return true;
+    if ((item.kind != InlineItem::Kind::BoxStart && item.kind != InlineItem::Kind::BoxEnd) || !item.style)
+        return false;
+    bool const opens = item.kind == InlineItem::Kind::BoxStart;
+    return has_inline_edge(*item.style, opens == (item.style->direction != css::Direction::Rtl));
 }
 
 // A replaced element's used size, in px.
@@ -1091,6 +1155,9 @@ struct FloatBox {
     float top = 0;
     float bottom = 0;
     bool is_left = true;
+    // An initial letter's exclusion: lines wrap around it as around a
+    // float, and a later initial letter starts below it.
+    bool initial_letter = false;
     // shape-outside: what lines keep clear of instead, within the box.
     std::shared_ptr<FloatOutline const> outline = nullptr;
     // Where the box's edge stands for a line over [y0, y1); nullopt where
@@ -1249,6 +1316,11 @@ struct BlockOptions {
     // its own size, and a side not stretched follows the picture's ratio.
     bool stretched_width = false;
     bool stretched_height = false;
+    // text-box-trim reaching in from a box around this one (css-inline-3
+    // §6.2): 1 when this box's first formatted line is that box's too, 2
+    // when its last is. The box's own border or padding on that side stops
+    // it, as does anything that is not a block container.
+    std::uint8_t trim = 0;
     bool operator==(BlockOptions const&) const = default;
 };
 
@@ -1441,6 +1513,11 @@ struct Layouter {
         // Which box of the element this is: its own, or the ::before or
         // ::after it generates — each is a box of its own to place.
         std::uint8_t generated = 0;
+        // The positioned inline box that is this box's containing block
+        // (CSS 2.1 §10.1), when the nearest positioned box around it is an
+        // inline one: the box is placed in the room between that box's
+        // first and last pieces, found once the lines are laid out.
+        dom::Element const* inline_holder = nullptr;
         // A grid container that is this box's containing block gives it the
         // grid area its placement names instead of the padding box; an edge
         // the placement leaves auto keeps the padding box's (css-grid-2 §9).
@@ -1647,6 +1724,68 @@ struct Layouter {
         return true;
     }
 
+    // The inline box that is an absolutely positioned box's containing
+    // block (CSS 2.1 §10.1): the nearest box around it that holds such
+    // boxes — a positioned one, or one a filter and its like make hold
+    // them — when that box is an inline one. The search starts at the
+    // element's parent box, or at the element itself for its own ::before
+    // and ::after.
+    dom::Element const* inline_holder_of(dom::Element const& element, bool generated) const
+    {
+        for (dom::Element const* up = generated ? &element : box_parent(element); up != nullptr; up = box_parent(*up)) {
+            ComputedStyle const* const style = style_of(*up);
+            if (!style)
+                return nullptr;
+            // (A transform or a containment does not apply to an inline
+            // box, and so makes none hold anything.)
+            if (style->display == Display::Inline && !atomic_inline_box(*up, *style) && !shows_replaced(*up) && !drawn_whole(*up)) {
+                if (holds_absolute_inline(*style))
+                    return up;
+                continue;
+            }
+            if (style->contains_absolute())
+                return nullptr;
+        }
+        return nullptr;
+    }
+    static bool holds_absolute_inline(ComputedStyle const& style)
+    {
+        return style.positioned() || style.filter != nullptr || style.backdrop_filter != nullptr;
+    }
+
+    // The padding boxes of an inline box's pieces among what `root` holds,
+    // in the order they were laid out, joined as CSS 2.1 §10.1 joins them:
+    // from the first piece's start to the last piece's end.
+    struct InlineHolderArea {
+        bool found = false;
+        float left = 0;
+        float top = 0;
+        float right = 0;
+        float bottom = 0;
+    };
+    static void add_inline_holder(InlineHolderArea& area, Box const& box, dom::Element const& holder)
+    {
+        if (box.element == &holder && box.style && box.style->display == Display::Inline && !box.out_of_flow) {
+            float const left = box.x + box.style->border_left.width;
+            float const top = box.y + box.style->border_top.width;
+            float const right = box.x + box.width - box.style->border_right.width;
+            float const bottom = box.y + box.height - box.style->border_bottom.width;
+            if (!area.found) {
+                area = InlineHolderArea { true, left, top, right, bottom };
+            } else {
+                // The first piece gives the area its start corner, the
+                // last its end corner; a piece on the same line as the one
+                // before (the box broken by a change of direction) widens
+                // the end instead.
+                area.right = top >= area.bottom ? right : std::max(area.right, right);
+                area.bottom = std::max(area.bottom, bottom);
+            }
+            return;
+        }
+        for (Box const& child : box.children)
+            add_inline_holder(area, child, holder);
+    }
+
     // Remembers an out-of-flow child for its containing block, and answers
     // with the serial of the record so a caller that is not finished with
     // the position can move it later. A scratch layout may record the same
@@ -1687,6 +1826,8 @@ struct Layouter {
             css::GeneratedBox const* const after = after_of(own);
             entry.generated = before && &before->style == &style ? 1 : after && &after->style == &style ? 2 : 0;
         }
+        if (style.position == css::Position::Absolute && !in_top_layer(element))
+            entry.inline_holder = inline_holder_of(element, entry.generated != 0);
         for (OutOfFlow& existing : list) {
             if (existing.element == &element && existing.generated == entry.generated) {
                 existing = entry;
@@ -2787,6 +2928,17 @@ struct Layouter {
             float in_y = outer_y;
             float in_width = outer_width;
             float in_height = outer_height;
+            if (box.inline_holder) {
+                InlineHolderArea area;
+                for (Box const& child : parent.children)
+                    add_inline_holder(area, child, *box.inline_holder);
+                if (area.found) {
+                    in_x = area.left;
+                    in_y = area.top;
+                    in_width = std::max(0.0f, area.right - area.left);
+                    in_height = std::max(0.0f, area.bottom - area.top);
+                }
+            }
             if (anchored && parent.style && parent.style->overflow_applies && css::scrolls(parent.style->overflow_x)) {
                 AnchorPlacing const asking(*this, box, &*anchors, outer_x, outer_y, outer_width, outer_height, cb_rtl);
                 if (asking.anchor({})) {
@@ -3868,6 +4020,9 @@ struct Layouter {
         int remaining = 0; // lines still to be kept
         std::uint32_t cut_line = 0; // the number of the last line kept
         float cut_bottom = 0; // that line's bottom as it was made
+        // What text-box-trim takes off that line's end when it is the last
+        // formatted line of a box that trims its end (css-inline-3 §6.2).
+        float cut_end_room = 0;
         std::optional<float> cut_baseline; // and the first of its runs' baseline then
         bool more = false; // a line came after it
     };
@@ -4365,11 +4520,17 @@ struct Layouter {
             to.first_line = line;
         }
         if (from.generated) {
+            // The painter reads a generated box's physical style as it does
+            // an element's: each turned one is told which it stands for.
             auto made = std::make_shared<css::GeneratedContent>(*from.generated);
-            if (made->before)
+            if (made->before) {
                 turn_style(made->before->style, from.generated->before->style, mode);
-            if (made->after)
+                physical_styles.emplace(&made->before->style, physical(&from.generated->before->style));
+            }
+            if (made->after) {
                 turn_style(made->after->style, from.generated->after->style, mode);
+                physical_styles.emplace(&made->after->style, physical(&from.generated->after->style));
+            }
             to.generated = std::move(made);
         }
     }
@@ -4767,7 +4928,8 @@ struct Layouter {
         bool const outlined = style.outline.automatic
             || (style.outline.style != css::BorderStyle::None && style.outline.width > 0);
         return style.background_color.a != 0 || style.background_images || draws(style.border_top)
-            || draws(style.border_right) || draws(style.border_bottom) || draws(style.border_left) || outlined;
+            || draws(style.border_right) || draws(style.border_bottom) || draws(style.border_left) || outlined
+            || (style.box_shadow && !style.box_shadow->empty());
     }
 
     // Whether an inline box has to be painted as a unit of its own rather
@@ -4899,6 +5061,13 @@ struct Layouter {
         InlineItem head = items[last];
         head.style = letter;
         head.text = items[last].text.substr(0, cut);
+        // initial-letter applies to the first letter of a block container
+        // (§7.3.1), not to one that is floated away.
+        if (letter->initial_letter.size >= 1 && !is_floating(*letter)) {
+            head.initial_letter = true;
+            for (std::size_t const i : leading)
+                items[i].initial_letter = true;
+        }
         if (cut == items[last].text.size()) {
             items[last] = std::move(head);
             return true;
@@ -4968,7 +5137,7 @@ struct Layouter {
             // its text and sized as its style says, as an element's is.
             std::size_t const at = items.size();
             items.push_back(InlineItem { InlineItem::Kind::Block, {}, &box.style, &element });
-            mark_aligned(items, at, box.style);
+            mark_aligned(items, at, box.style, moves_content(box.style));
             return;
         }
         bool const block = is_block_level(box.style);
@@ -4982,9 +5151,10 @@ struct Layouter {
         std::u32string const text = decode_utf8(box.text);
         if (!text.empty())
             append_text(text, &box.style, items, &element);
-        if (!block)
+        if (!block) {
             items.push_back(InlineItem { InlineItem::Kind::BoxEnd, {}, &box.style, &element });
-        mark_aligned(items, first, box.style);
+            mark_aligned(items, first, box.style, moves_content(box.style));
+        }
         if (block)
             items.push_back(InlineItem { InlineItem::Kind::SoftBreak, {}, &box.style, &element });
     }
@@ -5079,7 +5249,7 @@ struct Layouter {
                 collect_inline(element, style, items);
                 items.push_back(InlineItem { InlineItem::Kind::BoxEnd, {}, style, &element });
             }
-            mark_aligned(items, first, *style);
+            mark_aligned(items, first, *style, moves_content(*style));
         }
         if (owner && !anonymous) {
             if (css::GeneratedBox const* const after = after_of(inherited))
@@ -5707,6 +5877,68 @@ struct Layouter {
     // The used line-height: as written, or for `normal` what the primary
     // face asks for — its ascent, descent and line gap at this size (Ahem's
     // is exactly one em; a typical text face's a little over).
+    // Whether an inline-level box moves itself or what is in it off the
+    // baseline of the box around it (see mark_aligned).
+    bool moves_content(ComputedStyle const& style) const
+    {
+        return !style.vertical_align.on_baseline() || style.dominant_baseline != css::BaselineMetric::Baseline
+            || fonts_for(style).primary().metrics(style.font_size).alphabetic != 0;
+    }
+
+    // The two edges text-box-trim trims a block's lines to (css-inline-3
+    // §5.2, §6.3): how far above and below the baseline of the block's own
+    // text they lie. text-box-edge's `auto` is what line-fit-edge says, and
+    // its `leading` the text edges. On a line whose baseline is the central
+    // one both are measured from there.
+    struct TextBoxEdges {
+        float over;
+        float under;
+    };
+    TextBoxEdges text_box_edges(ComputedStyle const& style, bool central) const
+    {
+        css::TextEdge edge = style.text_box_edge;
+        if (edge.automatic)
+            edge = style.line_fit_edge;
+        if (edge.automatic)
+            edge = css::TextEdge { false, css::TextEdgeOver::Text, css::TextEdgeUnder::Text };
+        text::FaceMetrics const metrics = fonts_for(style).primary().metrics(style.font_size);
+        TextBoxEdges edges { metrics.ascent, metrics.descent };
+        switch (edge.over) {
+        case css::TextEdgeOver::Text:
+            break;
+        case css::TextEdgeOver::Cap:
+            edges.over = metrics.cap_height > 0 ? metrics.cap_height : metrics.ascent;
+            break;
+        case css::TextEdgeOver::Ex:
+            edges.over = metrics.x_height > 0 ? metrics.x_height : style.font_size / 2.0f;
+            break;
+        case css::TextEdgeOver::Ideographic:
+            edges.over = metrics.ideographic_over;
+            break;
+        case css::TextEdgeOver::IdeographicInk:
+            edges.over = metrics.ideographic_face_over;
+            break;
+        }
+        switch (edge.under) {
+        case css::TextEdgeUnder::Text:
+            break;
+        case css::TextEdgeUnder::Alphabetic:
+            edges.under = -metrics.alphabetic;
+            break;
+        case css::TextEdgeUnder::Ideographic:
+            edges.under = -metrics.ideographic_under;
+            break;
+        case css::TextEdgeUnder::IdeographicInk:
+            edges.under = -metrics.ideographic_face_under;
+            break;
+        }
+        if (central) {
+            edges.over -= metrics.central;
+            edges.under += metrics.central;
+        }
+        return edges;
+    }
+
     float line_height_of(ComputedStyle const& style) const
     {
         if (style.line_height.kind != css::LineHeight::Kind::Normal)
@@ -5974,7 +6206,8 @@ struct Layouter {
     float layout_lines(std::vector<InlineItem> const& source_items, ComputedStyle const& block_style,
         float content_x, float content_y, float content_width, Box& out,
         FloatContext& floats, int list_depth, std::optional<float> containing_height = std::nullopt,
-        bool opens_block = true, float wrap_limit = std::numeric_limits<float>::infinity()) const
+        bool opens_block = true, float wrap_limit = std::numeric_limits<float>::infinity(),
+        std::uint8_t trim = 0) const
     {
         if (block_style.text_wrap_style == css::TextWrapStyle::Balance && std::isinf(wrap_limit))
             wrap_limit = balanced_limit(source_items, block_style, content_y, content_x, content_width, floats, list_depth, containing_height, opens_block);
@@ -6041,9 +6274,9 @@ struct Layouter {
             std::optional<float> central_ascent;
             unsigned since = 0;
             unsigned until = 0;
-            // The inline box whose vertical-align places this on the line
-            // (see InlineItem::aligned); null sits on the baseline.
-            ComputedStyle const* aligned = nullptr;
+            // The inline box this is aligned through (see
+            // InlineItem::aligned); null sits on the baseline.
+            std::shared_ptr<AlignNode> aligned;
             // Where an inline box opens or closes: the entry takes the room
             // that side's margin, border and padding ask for, draws nothing
             // itself, and does not save a space in front of it at the line's
@@ -6086,6 +6319,23 @@ struct Layouter {
             std::size_t depth;
         };
         float y = content_y;
+        // text-box-trim: whether the first line has given up its start, and
+        // what the latest line would give up at its end.
+        bool trimmed_start = false;
+        std::optional<float> end_room;
+        ComputedStyle const* first_line_root = nullptr; // the first line's own style, made when it is flushed
+        // What was put beside the lines before the first was finished (the
+        // floats it met, an initial letter) stands by where that line
+        // starts, and what came after the last line by where that ends:
+        // each moves with the edge when it is trimmed.
+        std::size_t const children_at_start = out.children.size();
+        std::size_t const floats_at_start = floats.floats.size();
+        std::size_t children_after_line = out.children.size();
+        std::size_t floats_after_line = floats.floats.size();
+        // Where the latest line ends, and the floats a break after it put
+        // the block's end below: clearance stands whatever the line gives up.
+        float last_line_end = 0;
+        css::Clear end_clear = css::Clear::None;
         std::vector<Placed> line;
         // The level of the item being read, stamped onto every entry it
         // leaves on the line — which is what `place` is for.
@@ -6173,7 +6423,9 @@ struct Layouter {
         bool paragraph_rtl
             = plaintext ? paragraph_from(0) : block_style.direction == css::Direction::Rtl;
 
-        auto const indent_now = [&] { return first_line ? indent : 0.0f; };
+        // (An initial letter takes the first line's indent with it.)
+        bool indent_spent = false;
+        auto const indent_now = [&] { return first_line && !indent_spent ? indent : 0.0f; };
         // The indent is taken off the end the line starts at, so it moves
         // the left edge in only when the line reads left to right; a
         // right-to-left line keeps its left edge and loses the room at its
@@ -6191,6 +6443,101 @@ struct Layouter {
         };
         start_line();
 
+        // An initial letter (css-inline-3 §7): the block's first letter made
+        // `size` lines tall and sunk `sink` lines into the block, the lines
+        // beside it kept clear of it as of a float. Its font size is found
+        // from its font's cap height alone (§7.5.3): the capitals are as
+        // tall as from the cap height of the first line it spans to the
+        // baseline of the last, and its baseline is the baseline of the
+        // line it sinks to (§7.6.1). Its own font-size, line-height and
+        // vertical-align are not used (§7.5.1).
+        auto const place_initial_letter = [&](std::u32string text, InlineItem const& item) {
+            ComputedStyle const& asked = *item.style;
+            css::InitialLetter const& letter = asked.initial_letter;
+            float const sink = static_cast<float>(std::max(1, letter.sunk()));
+            float const line_height = line_height_of(block_style);
+            text::FaceMetrics const around = fonts_for(block_style).primary().metrics(block_style.font_size);
+            float const cap_around = around.cap_height > 0 ? around.cap_height : around.ascent;
+            float const cap_wanted = (letter.size - 1) * line_height + cap_around;
+            text::FaceMetrics const per_em = fonts_for(asked).primary().metrics(1000.0f);
+            float const cap_per_em = (per_em.cap_height > 0 ? per_em.cap_height : per_em.ascent) / 1000.0f;
+            std::shared_ptr<ComputedStyle> const sized = owned_copy(asked);
+            sized->font_size = cap_per_em > 0 ? cap_wanted / cap_per_em : asked.font_size;
+            sized->line_height = css::LineHeight {};
+            sized->vertical_align = css::VerticalAlign {};
+            float const width = measure(*sized, text);
+            // How far the letter's ink reaches below its baseline: the
+            // lines it reaches are kept clear of it too (§7.5.5).
+            float ink_below = 0;
+            text::FontStack const& stack = fonts_for(*sized);
+            for (char32_t const code_point : text) {
+                text::FontStack::Glyph const glyph = stack.glyph_for(code_point);
+                text::Face::Coverage const ink = glyph.face->coverage(glyph.glyph, sized->font_size, false, false);
+                if (ink.width > 0 && ink.height > 0)
+                    ink_below = std::max(ink_below, static_cast<float>(ink.top + ink.height) - ink.rise);
+            }
+            float const margin_top = resolve(asked.margin_top, content_width);
+            float const margin_bottom = resolve(asked.margin_bottom, content_width);
+            float const start_edge = asked.border_left.width + resolve(asked.padding_left, content_width);
+            float const end_edge = asked.border_right.width + resolve(asked.padding_right, content_width);
+            float const over_edge = asked.border_top.width + resolve(asked.padding_top, content_width);
+            float const under_edge = asked.border_bottom.width + resolve(asked.padding_bottom, content_width);
+            // A letter that stands above the line it starts on (a raised or
+            // sunken one) moves that line down by the lines it stands
+            // above; and the line starts below an earlier initial letter.
+            for (FloatBox const& box : floats.floats) {
+                if (box.initial_letter)
+                    y = std::max(y, box.bottom);
+            }
+            // (A first line trimmed at its start gives that room up too: the
+            // letter then stands above the block's edge.)
+            float const top = y;
+            if (!(trim & 1))
+                y += std::max(0.0f, std::ceil(letter.size) - sink) * line_height;
+            float baseline = y + ascent_in_line(block_style) + (sink - 1) * line_height + margin_top;
+            float box_top = baseline - cap_wanted;
+            float box_height = cap_wanted + ink_below;
+            // Down a page of upright or mixed text the lines are set on
+            // their central baselines: the letter's own central baseline
+            // stands midway between those of the first and the last line it
+            // spans, and its box is its em box. Where the lines' over side
+            // faces the block end its ascenders face that way too.
+            if ((frame_mode == css::WritingMode::VerticalRl || frame_mode == css::WritingMode::VerticalLr)
+                && block_style.text_orientation != css::TextOrientation::Sideways) {
+                text::FaceMetrics const own = stack.primary().metrics(sized->font_size);
+                float const center = y + line_height / 2.0f + (sink - 1 - (letter.size - 1) / 2.0f) * line_height + margin_top;
+                baseline = line_over_at_block_start(frame_mode) ? center + own.central : center - own.central;
+                box_top = center - (own.ascent + own.descent) / 2.0f;
+                box_height = own.ascent + own.descent;
+            }
+            FloatContext::Band const band = floats.band_at(top, content_x, content_x + content_width);
+            // The first line's indent goes before the letter, and before
+            // the letter's own content once more, as the shipping engine
+            // that sets initial letters has it.
+            float const lead = 2 * indent;
+            float const outer = lead + resolve(asked.margin_left, content_width) + start_edge + width + end_edge
+                + resolve(asked.margin_right, content_width);
+            float const outer_left = block_rtl ? band.right - outer : band.left;
+            float const glyph_x = block_rtl ? outer_left + resolve(asked.margin_left, content_width) + start_edge
+                                            : outer_left + lead + resolve(asked.margin_left, content_width) + start_edge;
+            Box box;
+            box.element = item.element;
+            box.style = sized.get();
+            box.x = glyph_x - start_edge;
+            box.y = box_top - over_edge;
+            box.width = start_edge + width + end_edge;
+            box.height = over_edge + box_height + under_edge;
+            box.floating = true;
+            box.runs.push_back(TextRun { glyph_x, baseline, std::move(text), sized.get(), item.element, &stack, width, frame_mode });
+            box.runs.back().source = item.source;
+            box.runs.back().source_from = item.source_from;
+            FloatBox excluded { outer_left, outer_left + outer, std::min(top, box.y - margin_top),
+                box.y + box.height + margin_bottom, !block_rtl };
+            excluded.initial_letter = true;
+            floats.floats.push_back(std::move(excluded));
+            out.children.push_back(std::move(box));
+            indent_spent = true;
+        };
         // A float met mid-line that does not fit beside what the line holds
         // goes under the line, once the line is complete: the line itself
         // runs on as if the float were not there.
@@ -6261,7 +6608,8 @@ struct Layouter {
             // the lowermost bottom. A box aligned top or bottom sits at the
             // line's edge once the rest is placed, and a taller one grows
             // the line.
-            using Kind = css::VerticalAlign::Kind;
+            using Shift = css::VerticalAlign::Shift;
+            using Metric = css::BaselineMetric;
             struct Extent {
                 float above;
                 float below;
@@ -6284,11 +6632,34 @@ struct Layouter {
             // Sideways text keeps the alphabetic baseline.
             bool const central = (frame_mode == css::WritingMode::VerticalRl || frame_mode == css::WritingMode::VerticalLr)
                 && block_style.text_orientation != css::TextOrientation::Sideways;
+            // The line's own text — its root inline box — is the block's,
+            // in the font ::first-line gives it on the first line
+            // (css-pseudo-4 §2.3). Its line height stays the block's own:
+            // ::first-line is an inline box inside the root one (CSS 2.1
+            // §5.12.1), so a line-height written on it is its content's,
+            // and the block's still holds the line open.
+            if (first_line && block_style.first_line && !first_line_root) {
+                if (block_style.first_line->line_height == block_style.line_height) {
+                    first_line_root = block_style.first_line.get();
+                } else {
+                    std::shared_ptr<ComputedStyle> const copy = owned_copy(*block_style.first_line);
+                    copy->line_height = block_style.line_height;
+                    first_line_root = copy.get();
+                }
+            }
+            ComputedStyle const& line_style = first_line && first_line_root ? *first_line_root : block_style;
             auto const alphabetic_below = [&](ComputedStyle const& of) {
                 if (!central)
                     return 0.0f;
-                text::FaceMetrics const metrics = fonts_for(of).primary().metrics(of.font_size);
-                return (metrics.ascent - metrics.descent) / 2.0f;
+                return fonts_for(of).primary().metrics(of.font_size).central;
+            };
+            // What an inline box's own font and line height reach above and
+            // below the baseline the line is set on (CSS 2.1 §10.8.1's
+            // strut): the ascent and descent with half the leading each,
+            // measured from the central baseline on a vertical line.
+            auto const strut_of = [&](ComputedStyle const& of) -> Extent {
+                float const ascent = ascent_in_line(of) - alphabetic_below(of);
+                return { ascent, line_height_of(of) - ascent };
             };
             auto const atomic_above = [&](Placed const& placed) {
                 if (placed.text_baseline && !css::is_vertical(frame_mode))
@@ -6308,8 +6679,7 @@ struct Layouter {
                     float const above = atomic_above(placed);
                     return { above, placed.image_height - above };
                 }
-                float const ascent = central ? line_height_of(*placed.style) / 2.0f : ascent_in_line(*placed.style);
-                Extent extent { ascent, line_height_of(*placed.style) - ascent };
+                Extent extent = strut_of(*placed.style);
                 // Under line-height: normal, text drawn from a fallback face
                 // reaches as far as that face's own metrics say (CSS 2.1
                 // §10.8.1): the line grows to hold every face on it, the
@@ -6324,83 +6694,223 @@ struct Layouter {
                             continue;
                         seen = glyph.face;
                         text::FaceMetrics const metrics = glyph.face->metrics(placed.style->font_size);
-                        // About the central baseline a face's em box is
-                        // centered: it reaches half of it each way.
-                        float const half = (metrics.ascent + metrics.descent) / 2.0f;
-                        extent.above = std::max(extent.above, (central ? half : metrics.ascent) + metrics.line_gap / 2.0f);
-                        extent.below = std::max(extent.below, (central ? half : metrics.descent) + metrics.line_gap / 2.0f);
+                        // From the central baseline a face reaches as much
+                        // less above and more below as that baseline lies
+                        // above its zero line.
+                        float const lift = central ? metrics.central : 0.0f;
+                        extent.above = std::max(extent.above, metrics.ascent - lift + metrics.line_gap / 2.0f);
+                        extent.below = std::max(extent.below, metrics.descent + lift + metrics.line_gap / 2.0f);
                     }
                 }
                 return extent;
             };
-            // The parent's metrics for text-top, text-bottom and middle:
-            // the block's face stands in for the nearest inline ancestor.
-            text::FaceMetrics const parent
-                = fonts_for(block_style).primary().metrics(block_style.font_size);
-            // How far the parent's em box reaches above and below the line's
-            // baseline: its ascent and descent, or half its height each way
-            // about the central baseline.
-            float const parent_over = central ? (parent.ascent + parent.descent) / 2.0f : parent.ascent;
-            float const parent_under = central ? (parent.ascent + parent.descent) / 2.0f : parent.descent;
-            // The alignment of a box on the line: that of the nearest
-            // inline box around it (an atomic box's own included) with a
-            // vertical-align; the block's direct text has no inline box, so
-            // the block's own vertical-align (which applies to it as a flex
-            // item or a table cell, not to its lines) never reaches it.
-            auto const alignment_of = [&](Placed const& placed) -> css::VerticalAlign const& {
-                static constexpr css::VerticalAlign baseline {};
-                return placed.aligned ? placed.aligned->vertical_align : baseline;
-            };
-            auto const shift_of = [&](Placed const& placed, Extent const& extent) -> float {
-                css::VerticalAlign const& align = alignment_of(placed);
-                switch (align.kind) {
-                case Kind::Baseline:
-                case Kind::Top:
-                case Kind::Bottom:
-                    return 0;
-                case Kind::Sub:
-                    return -block_style.font_size / 5.0f;
-                case Kind::Super:
-                    return block_style.font_size / 3.0f;
-                case Kind::TextTop:
-                    return parent_over - extent.above;
-                case Kind::TextBottom:
-                    return extent.below - parent_under;
-                case Kind::Middle:
-                    // The box's midpoint half the parent's x-height above
-                    // the baseline (the central one, on a vertical line),
-                    // the x-height its face's own or else half an em.
-                    return (parent.x_height > 0 ? parent.x_height : block_style.font_size / 2.0f) / 2.0f
-                        - (extent.above - extent.below) / 2.0f;
-                case Kind::Length:
-                    return resolve(align.offset, line_height_of(*placed.style));
+            // Baseline alignment (css-inline-3 §4): each box is set by
+            // matching one of its baselines to the same baseline of the box
+            // around it, then moved by its baseline-shift; a box with a
+            // line-relative shift (top, center, bottom) is set against the
+            // line box instead, with everything aligned through it.
+            // How far a baseline of a box's first available font lies above
+            // the baseline the line is set on: the font's zero line, or the
+            // central baseline on a vertical line.
+            auto const metric_above = [&](ComputedStyle const& of, Metric metric) {
+                text::FaceMetrics const m = fonts_for(of).primary().metrics(of.font_size);
+                float const reference = central ? m.central : 0.0f;
+                switch (metric) {
+                case Metric::TextBottom:
+                    return -m.descent - reference;
+                case Metric::Ideographic:
+                    return m.ideographic_under - reference;
+                case Metric::Central:
+                    return m.central - reference;
+                case Metric::Mathematical:
+                    return m.math - reference;
+                case Metric::Hanging:
+                    return m.hanging - reference;
+                case Metric::TextTop:
+                    return m.ascent - reference;
+                case Metric::Baseline:
+                case Metric::Alphabetic:
+                case Metric::Middle:
+                    break;
                 }
-                return 0;
+                return m.alphabetic - reference;
             };
-            float above = central ? line_height_of(block_style) / 2.0f : ascent_in_line(block_style);
-            float below = line_height_of(block_style) - above;
-            std::vector<float> shifts(line.size(), 0.0f);
+            // Half the x-height of a box's font above its baseline: where
+            // `middle` puts the midpoint of a box aligned in it (CSS 2.1
+            // §10.8.1, which every engine keeps to), the x-height its
+            // face's own or else half an em.
+            auto const x_middle = [&](ComputedStyle const& of) {
+                text::FaceMetrics const m = fonts_for(of).primary().metrics(of.font_size);
+                return (m.x_height > 0 ? m.x_height : of.font_size / 2.0f) / 2.0f;
+            };
+            // The baseline a box's content is aligned by unless it says
+            // otherwise: its dominant-baseline, `auto` being the line's own.
+            auto const dominant_of = [&](ComputedStyle const& of) {
+                return of.dominant_baseline != Metric::Baseline ? of.dominant_baseline : central ? Metric::Central : Metric::Alphabetic;
+            };
+            auto const moved_by = [&](css::VerticalAlign const& align, ComputedStyle const& own, ComputedStyle const& around) {
+                switch (align.shift) {
+                case Shift::Sub:
+                    return -around.font_size / 5.0f;
+                case Shift::Super:
+                    return around.font_size / 3.0f;
+                case Shift::Length:
+                    return resolve(align.offset, line_height_of(own));
+                case Shift::Top:
+                case Shift::Center:
+                case Shift::Bottom:
+                    break;
+                }
+                return 0.0f;
+            };
+            // How far an inline box's baseline is raised above that of the
+            // box around it. text-top and text-bottom set the edges of the
+            // box's own line height against the parent's text edges, and
+            // middle its midpoint half the parent's x-height up, as CSS 2.1
+            // has them; the other baselines are matched font to font.
+            auto const box_raised = [&](ComputedStyle const& own, ComputedStyle const& around) {
+                css::VerticalAlign const& align = own.vertical_align;
+                Metric const metric = align.alignment == Metric::Baseline ? dominant_of(around) : align.alignment;
+                Extent const extent = strut_of(own);
+                float raised = 0;
+                switch (metric) {
+                case Metric::TextTop:
+                    raised = metric_above(around, Metric::TextTop) - extent.above;
+                    break;
+                case Metric::TextBottom:
+                    raised = metric_above(around, Metric::TextBottom) + extent.below;
+                    break;
+                case Metric::Middle:
+                    raised = x_middle(around) - (extent.above - extent.below) / 2.0f;
+                    break;
+                default:
+                    raised = metric_above(around, metric) - metric_above(own, metric);
+                    break;
+                }
+                return raised + moved_by(align, own, around);
+            };
+            // The same of an atomic box, whose baselines other than the one
+            // its content gives it are made from its margin box (appendix
+            // A.3): the under edge, the middle, or the over edge.
+            auto const atomic_raised = [&](css::VerticalAlign const& align, ComputedStyle const& own, ComputedStyle const& around,
+                                           Extent const& extent) {
+                Metric const metric = align.alignment == Metric::Baseline ? dominant_of(around) : align.alignment;
+                float const middle = (extent.above - extent.below) / 2.0f;
+                float raised = 0;
+                switch (metric) {
+                case Metric::TextTop:
+                case Metric::Hanging:
+                    raised = metric_above(around, metric) - extent.above;
+                    break;
+                case Metric::TextBottom:
+                case Metric::Ideographic:
+                    raised = metric_above(around, metric) + extent.below;
+                    break;
+                case Metric::Middle:
+                    raised = x_middle(around) - middle;
+                    break;
+                case Metric::Mathematical:
+                    raised = metric_above(around, metric) - middle;
+                    break;
+                case Metric::Central:
+                    // On a vertical line the box is measured about its
+                    // central baseline already.
+                    raised = metric_above(around, metric) - (central ? 0.0f : middle);
+                    break;
+                case Metric::Baseline:
+                case Metric::Alphabetic:
+                    raised = metric_above(around, Metric::Alphabetic) + (central ? extent.below : 0.0f);
+                    break;
+                }
+                return raised + moved_by(align, own, around);
+            };
+            // Where a box stands: how far its baseline is raised above the
+            // line's — or, inside a box with a line-relative shift, above
+            // that box's (`group`).
+            struct Standing {
+                float raised = 0;
+                AlignNode const* group = nullptr;
+            };
+            std::vector<std::pair<AlignNode const*, Standing>> standings;
+            auto const standing_of = [&](auto const& self, AlignNode const* node) -> Standing {
+                if (!node)
+                    return {};
+                for (auto const& [known, standing] : standings) {
+                    if (known == node)
+                        return standing;
+                }
+                Standing standing;
+                if (node->style->vertical_align.line_relative()) {
+                    standing.group = node;
+                } else {
+                    standing = self(self, node->parent.get());
+                    standing.raised += box_raised(*node->style, node->parent ? *node->parent->style : line_style);
+                }
+                standings.emplace_back(node, standing);
+                return standing;
+            };
+            auto const entry_standing = [&](Placed const& placed) -> Standing {
+                if (!placed.block && !placed.is_image)
+                    return standing_of(standing_of, placed.aligned.get());
+                // An atomic box: its own alignment where it has one, in the
+                // box around it.
+                AlignNode const* const own = placed.aligned && placed.aligned->atomic ? placed.aligned.get() : nullptr;
+                AlignNode const* const around = own ? own->parent.get() : placed.aligned.get();
+                static constexpr css::VerticalAlign on_baseline {};
+                css::VerticalAlign const& align = own ? own->style->vertical_align : on_baseline;
+                if (own && align.line_relative())
+                    return { 0, own };
+                Standing standing = standing_of(standing_of, around);
+                standing.raised += atomic_raised(align, *placed.style, around ? *around->style : line_style, extent_of(placed));
+                return standing;
+            };
+            float above = strut_of(line_style).above;
+            float below = strut_of(line_style).below;
+            // What is aligned through each box with a line-relative shift:
+            // how far it reaches above and below that box's baseline.
+            struct Group {
+                AlignNode const* node;
+                float above;
+                float below;
+            };
+            std::vector<Group> groups;
+            auto const group_of = [&](AlignNode const* node) -> Group& {
+                for (Group& group : groups) {
+                    if (group.node == node)
+                        return group;
+                }
+                groups.push_back(Group { node, -std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity() });
+                return groups.back();
+            };
+            std::vector<Standing> stands(line.size());
             for (std::size_t i = 0; i < line.size(); ++i) {
-                Kind const kind = alignment_of(line[i]).kind;
-                if (kind == Kind::Top || kind == Kind::Bottom)
-                    continue;
+                stands[i] = entry_standing(line[i]);
                 Extent const extent = extent_of(line[i]);
-                shifts[i] = shift_of(line[i], extent);
-                above = std::max(above, extent.above + shifts[i]);
-                below = std::max(below, extent.below - shifts[i]);
+                if (stands[i].group) {
+                    Group& group = group_of(stands[i].group);
+                    group.above = std::max(group.above, extent.above + stands[i].raised);
+                    group.below = std::max(group.below, extent.below - stands[i].raised);
+                    continue;
+                }
+                above = std::max(above, extent.above + stands[i].raised);
+                below = std::max(below, extent.below - stands[i].raised);
             }
             float line_top = 0; // both relative to the top the baseline boxes set
             float line_bottom = above + below;
-            for (Placed const& placed : line) {
-                if (alignment_of(placed).kind == Kind::Top) {
-                    Extent const extent = extent_of(placed);
-                    line_bottom = std::max(line_bottom, extent.above + extent.below);
-                }
+            for (Group const& group : groups) {
+                if (group.node->style->vertical_align.shift == Shift::Top)
+                    line_bottom = std::max(line_bottom, group.above + group.below);
             }
-            for (Placed const& placed : line) {
-                if (alignment_of(placed).kind == Kind::Bottom) {
-                    Extent const extent = extent_of(placed);
-                    line_top = std::min(line_top, line_bottom - (extent.above + extent.below));
+            for (Group const& group : groups) {
+                if (group.node->style->vertical_align.shift == Shift::Bottom)
+                    line_top = std::min(line_top, line_bottom - (group.above + group.below));
+            }
+            for (Group const& group : groups) {
+                // A centered subtree taller than the line grows it evenly.
+                float const over = group.above + group.below - (line_bottom - line_top);
+                if (group.node->style->vertical_align.shift == Shift::Center && over > 0) {
+                    line_top -= over / 2.0f;
+                    line_bottom += over / 2.0f;
                 }
             }
             float const line_height = line_bottom - line_top;
@@ -6426,7 +6936,46 @@ struct Layouter {
                 y = *next;
                 start_line();
             }
+            // text-box-trim (css-inline-3 §6.2): the first line gives up
+            // what lies between its block-start edge and the edge of the
+            // block's own text that faces it, and the last line the same at
+            // its block-end edge, which is taken off the height once every
+            // line is in. Where the lines' over side is the block end
+            // (vertical-lr) the block-start edge is the line's under side.
+            if (trim) {
+                TextBoxEdges const edges = text_box_edges(line_style, central);
+                float const over_room = above - line_top - edges.over;
+                float const under_room = line_bottom - above - edges.under;
+                bool const over_first = line_over_at_block_start(frame_mode);
+                if ((trim & 1) && !trimmed_start) {
+                    trimmed_start = true;
+                    float const given_up = over_first ? over_room : under_room;
+                    y -= given_up;
+                    for (std::size_t c = children_at_start; c < out.children.size(); ++c)
+                        out.children.links()[c].shift(0, -given_up);
+                    for (std::size_t f = floats_at_start; f < floats.floats.size(); ++f) {
+                        floats.floats[f].top -= given_up;
+                        floats.floats[f].bottom -= given_up;
+                    }
+                }
+                end_room = over_first ? under_room : over_room;
+                last_line_end = y + line_height;
+                end_clear = css::Clear::None;
+            }
             float const baseline = y - line_top + above;
+            auto const baseline_of = [&](Standing const& standing) {
+                if (!standing.group)
+                    return baseline - standing.raised;
+                Group const& group = group_of(standing.group);
+                switch (standing.group->style->vertical_align.shift) {
+                case Shift::Top:
+                    return y + group.above - standing.raised;
+                case Shift::Bottom:
+                    return y + line_height - group.below - standing.raised;
+                default:
+                    return y + (line_height - (group.above + group.below)) / 2.0f + group.above - standing.raised;
+                }
+            };
             // Which alignment this line takes (css-text-3 §7.2): the block's,
             // except that the last line — and any line ended by a forced
             // break — answers to text-align-last. Its `auto` starts a
@@ -6639,14 +7188,10 @@ struct Layouter {
                 Placed& placed = line[i];
                 float const width = placed.width;
                 // Where this box's own baseline lands: the line's, raised by
-                // its shift; a top-aligned box's top at the line's top, a
-                // bottom-aligned box's bottom at its bottom.
-                Kind const kind = alignment_of(placed).kind;
-                float own_baseline = baseline - shifts[i];
-                if (kind == Kind::Top)
-                    own_baseline = y + extent_of(placed).above;
-                else if (kind == Kind::Bottom)
-                    own_baseline = y + line_height - extent_of(placed).below;
+                // its shift; with a line-relative shift, the top of what is
+                // aligned through that box at the line's top, its bottom at
+                // the line's bottom, or its middle at the line's.
+                float const own_baseline = baseline_of(stands[i]);
                 if (placed.block) {
                     // Laid out with its margin box's left edge and its
                     // border box's top at the origin: moved so the margin
@@ -6741,7 +7286,10 @@ struct Layouter {
             for (std::size_t r = 0; r < box_runs.size(); ++r) {
                 BoxRun const& run = box_runs[r];
                 ComputedStyle const& s = *run.style;
-                if (!paints_anything(s) && !inline_box_makes_layer(s))
+                // (A positioned box is kept though it draws nothing: it is
+                // the containing block of what is absolutely positioned in
+                // it, which is placed by where its pieces came to stand.)
+                if (!paints_anything(s) && !inline_box_makes_layer(s) && !holds_absolute_inline(s))
                     continue; // nothing to draw, and nothing to hold: no box at all
                 // The room the entries inside the box actually occupy. In
                 // one direction they are contiguous and this is where the
@@ -6764,10 +7312,38 @@ struct Layouter {
                 left += left_edge ? resolve(s.margin_left, content_width) : 0.0f;
                 right -= right_edge ? resolve(s.margin_right, content_width) : 0.0f;
                 text::FaceMetrics const face = fonts_for(s).primary().metrics(s.font_size);
-                float const text_baseline = baseline + alphabetic_below(s);
-                float const top = text_baseline - face.ascent - resolve(s.padding_top, content_width)
+                // The box's own baseline: where it stands when it is
+                // aligned through itself, else where the box it is in
+                // stands (see AlignNode).
+                Standing box_stands;
+                if (first < last) {
+                    AlignNode const* node = line[first].aligned.get();
+                    if (node && node->atomic)
+                        node = node->parent.get();
+                    AlignNode const* own = node;
+                    while (own && own->style != run.style)
+                        own = own->parent.get();
+                    box_stands = standing_of(standing_of, own ? own : node);
+                }
+                float const text_baseline = baseline_of(box_stands) + alphabetic_below(s);
+                // text-box-trim on an inline box (css-inline-3 §6.2): its
+                // content edge on a trimmed side is the edge text-box-edge
+                // names instead of the text's own. The block-start side is
+                // the under one where the lines' over side faces the block
+                // end.
+                float over = face.ascent;
+                float under = face.descent;
+                if (s.text_box_trim != 0) {
+                    TextBoxEdges const edges = text_box_edges(s, false);
+                    bool const over_first = line_over_at_block_start(frame_mode);
+                    if (s.text_box_trim & (over_first ? 1 : 2))
+                        over = edges.over;
+                    if (s.text_box_trim & (over_first ? 2 : 1))
+                        under = edges.under;
+                }
+                float const top = text_baseline - over - resolve(s.padding_top, content_width)
                     - s.border_top.width;
-                float const bottom = text_baseline + face.descent + resolve(s.padding_bottom, content_width)
+                float const bottom = text_baseline + under + resolve(s.padding_bottom, content_width)
                     + s.border_bottom.width;
                 // Where the box was broken it has no edge: the line it
                 // carries on to draws neither the border it never reached
@@ -6788,6 +7364,10 @@ struct Layouter {
                 box.y = top;
                 box.width = std::max(0.0f, right - left);
                 box.height = std::max(0.0f, bottom - top);
+                if (frame_mode == css::WritingMode::HorizontalTb) {
+                    box.open_left = !left_edge;
+                    box.open_right = !right_edge;
+                }
                 box_fragment[r] = out.children.size();
                 out.children.push_back(std::move(box));
             }
@@ -6803,7 +7383,12 @@ struct Layouter {
                 if (s.position != css::Position::Relative)
                     continue;
                 float const dx = relative_dx(s, content_width, block_rtl);
-                float const dy = relative_dy(s, containing_height);
+                // (Where the finished line is turned over inside its own
+                // box, below, a move across the lines is turned with it:
+                // it is made the other way here so that it ends up the
+                // way it was asked for.)
+                float const dy = line_over_at_block_start(frame_mode) ? relative_dy(s, containing_height)
+                                                                     : -relative_dy(s, containing_height);
                 if (dx == 0 && dy == 0)
                     continue;
                 std::size_t const from = std::min(run.from, line.size());
@@ -6886,6 +7471,11 @@ struct Layouter {
                     if (--clamp.remaining == 0) {
                         clamp.cut_line = line_number;
                         clamp.cut_bottom = y + line_height;
+                        {
+                            TextBoxEdges const edges = text_box_edges(line_style, central);
+                            clamp.cut_end_room = line_over_at_block_start(frame_mode) ? line_bottom - above - edges.under
+                                                                                      : above - line_top - edges.over;
+                        }
                         clamp.cut_baseline = runs_before < out.runs.size()
                             ? std::optional<float>(out.runs[runs_before].baseline_y)
                             : std::nullopt;
@@ -6990,6 +7580,8 @@ struct Layouter {
             line.clear();
             line_width = 0;
             first_line = false; // the indent was this line's alone
+            children_after_line = out.children.size();
+            floats_after_line = floats.floats.size();
             start_line();
             place_pending();
         };
@@ -7253,6 +7845,12 @@ struct Layouter {
                         index = *again - 1;
                         continue;
                     }
+                    // The first line ended in front of this item: it is
+                    // read again in its own style, not the first line's.
+                    if (first_line_item && !first_line) {
+                        --index;
+                        continue;
+                    }
                 }
                 if (opening)
                     open_boxes.push_back(OpenBox { item.style, item.element, line.size(), true });
@@ -7295,8 +7893,20 @@ struct Layouter {
                     paragraph_rtl = paragraph_from(index + 1);
                 if (item.clear != css::Clear::None) {
                     y = floats.cleared_y(item.clear, y);
+                    end_clear = item.clear;
                     start_line();
                 }
+                continue;
+            }
+            if (item.kind == InlineItem::Kind::Word && item.initial_letter && first_line && !indent_spent
+                && std::all_of(line.begin(), line.end(), [](Placed const& placed) { return placed.box_edge; })) {
+                // The block's initial letter, with the punctuation the
+                // first letter takes along.
+                std::u32string text = item.text;
+                while (index + 1 < items.size() && items[index + 1].kind == InlineItem::Kind::Word && items[index + 1].initial_letter)
+                    text += items[++index].text;
+                place_initial_letter(std::move(text), item);
+                start_line();
                 continue;
             }
             if (item.kind == InlineItem::Kind::Float) {
@@ -7336,6 +7946,12 @@ struct Layouter {
                 if (allow_wrap && !line.empty() && past_line_end(line_width + outer)) {
                     if (std::optional<std::size_t> const again = end_line_before(index)) {
                         index = *again - 1;
+                        continue;
+                    }
+                    // The first line ended in front of this item: it is
+                    // read again in its own style, not the first line's.
+                    if (first_line_item && !first_line) {
+                        --index;
                         continue;
                     }
                 }
@@ -7400,6 +8016,12 @@ struct Layouter {
                         index = *again - 1;
                         continue;
                     }
+                    // The first line ended in front of this item: it is
+                    // read again in its own style, not the first line's.
+                    if (first_line_item && !first_line) {
+                        --index;
+                        continue;
+                    }
                 }
                 if (allow_wrap)
                     widen_for(width);
@@ -7459,6 +8081,12 @@ struct Layouter {
                         index = *again - 1;
                         continue;
                     }
+                    // The first line ended in front of this item: it is
+                    // read again in its own style, not the first line's.
+                    if (first_line_item && !first_line) {
+                        --index;
+                        continue;
+                    }
                 }
                 if (allow_wrap)
                     widen_for(width);
@@ -7510,6 +8138,12 @@ struct Layouter {
             if (allow_wrap && !line.empty() && past_line_end(line_width + width - hang)) {
                 if (std::optional<std::size_t> const again = end_line_before(index)) {
                     index = *again - 1;
+                    continue;
+                }
+                // The first line ended in front of this item: it is read
+                // again in its own style, not the first line's.
+                if (first_line_item && !first_line) {
+                    --index;
                     continue;
                 }
             }
@@ -7652,6 +8286,15 @@ struct Layouter {
         if (!line.empty())
             flush_line(true);
         place_pending();
+        if ((trim & 2) && end_room) {
+            y = end_clear != css::Clear::None ? floats.cleared_y(end_clear, last_line_end - *end_room) : y - *end_room;
+            for (std::size_t c = children_after_line; c < out.children.size(); ++c)
+                out.children.links()[c].shift(0, -*end_room);
+            for (std::size_t f = floats_after_line; f < floats.floats.size(); ++f) {
+                floats.floats[f].top -= *end_room;
+                floats.floats[f].bottom -= *end_room;
+            }
+        }
         return y - content_y;
     }
 
@@ -7736,6 +8379,33 @@ struct Layouter {
         return holds_nothing_in_flow(element, inner_width);
     }
 
+    // An inline box that makes no line box by being there (css-inline-3
+    // §2.1, the phantom line box): no margin, border or padding at either
+    // end along the line, and nothing in it but blank text and boxes that
+    // make none either.
+    bool is_phantom_inline(dom::Element const& element, ComputedStyle const& style) const
+    {
+        if (style.display != Display::Inline || atomic_inline_box(element, style) || shows_replaced(element) || drawn_whole(element)
+            || element.is_html("br") || has_inline_edges(style) || before_of(&style) || after_of(&style))
+            return false;
+        for (dom::Node const* child : dom::flat_children(element)) {
+            if (child->is_text()) {
+                if (!is_blank(static_cast<dom::Text const*>(child)->data))
+                    return false;
+                continue;
+            }
+            if (!child->is_element())
+                continue;
+            auto const& inner = static_cast<dom::Element const&>(*child);
+            ComputedStyle const* const inner_style = style_of(inner);
+            if (!inner_style || inner_style->display == Display::None)
+                continue;
+            if (!is_phantom_inline(inner, *inner_style))
+                return false;
+        }
+        return true;
+    }
+
     // The children half of that: nothing but blank text, boxes out of the
     // flow and empty blocks, through display: contents children and their
     // generated boxes.
@@ -7762,6 +8432,8 @@ struct Layouter {
                 continue;
             }
             if (is_floating(*child_style) || child_style->out_of_flow())
+                continue;
+            if (is_phantom_inline(child_element, *child_style))
                 continue;
             if (!is_block_level(*child_style) || !is_empty_block(child_element, *child_style, inner_width))
                 return false;
@@ -7866,12 +8538,25 @@ struct Layouter {
             return 0;
         float const inner_width = content_width_of(style, containing_width);
         float margin = 0;
+        // A block-level ::before is the first thing in the flow, and its
+        // top margin comes through like a first child's; a block-level
+        // ::after is reached when nothing in the flow comes before it.
+        auto const generated_block = [](css::GeneratedBox const* box) {
+            return box && is_block_level(box->style) && !is_floating(box->style) && !box->style.out_of_flow()
+                && box->style.clear == css::Clear::None;
+        };
+        if (css::GeneratedBox const* const before = before_of(&style)) {
+            if (generated_block(before))
+                margin = resolve(before->style.margin_top, inner_width);
+            if (!is_contents(before->style) && !is_floating(before->style) && !before->style.out_of_flow())
+                return margin;
+        }
         for (dom::Node const* child : box_children(element)) {
             if (hidden_by_details(*child))
                 continue;
             if (child->is_text()) {
                 if (!is_blank(static_cast<dom::Text const*>(child)->data))
-                    break;
+                    return margin;
                 continue;
             }
             if (!child->is_element())
@@ -7881,15 +8566,19 @@ struct Layouter {
             if (!child_style || child_style->display == Display::None || is_floating(*child_style)
                 || child_style->out_of_flow())
                 continue;
+            if (is_phantom_inline(child_element, *child_style))
+                continue;
             if (!is_block_level(*child_style) || child_style->clear != css::Clear::None)
-                break;
+                return margin;
             margin = collapse_margins(margin,
                 collapse_margins(resolve(child_style->margin_top, inner_width),
                     collapsed_through_top(child_element, *child_style, inner_width)));
             if (!is_empty_block(child_element, *child_style, inner_width) || contains_float(child_element))
-                break;
+                return margin;
             margin = collapse_margins(margin, resolve(child_style->margin_bottom, inner_width));
         }
+        if (css::GeneratedBox const* const after = after_of(&style); generated_block(after))
+            margin = collapse_margins(margin, resolve(after->style.margin_top, inner_width));
         return margin;
     }
 
@@ -7948,6 +8637,13 @@ struct Layouter {
         Box scratch;
         FloatContext scratch_floats;
         float extent;
+        // What is out of the flow in there is recorded by the real pass,
+        // into the list of the box that holds it. A record made by this
+        // measurement would go to whichever list is open around the box
+        // and stay there, and the box would be placed a second time: the
+        // measurement's records are collected apart and dropped.
+        absolute_stack.emplace_back();
+        absolute_holds_fixed.push_back(1);
         if (is_flex_container(*inner_style)) {
             extent = layout_flex(element, *inner_style, 0, 0, inline_size, scratch, list_depth,
                 std::nullopt);
@@ -7958,6 +8654,8 @@ struct Layouter {
             extent = layout_children(element, *inner_style, 0, 0, inline_size, scratch, list_depth,
                 scratch_floats, false, false, std::nullopt);
         }
+        absolute_stack.pop_back();
+        absolute_holds_fixed.pop_back();
         if (std::optional<float> const lowest = scratch_floats.lowest_bottom())
             extent = std::max(extent, *lowest);
         frame_mode = outer_mode;
@@ -8824,11 +9522,19 @@ struct Layouter {
             content_height = layout_multicol(element, style, content_x, content_y, content_width, fragment,
                 list_depth, children_base, ceiling, options.inside_marker);
         } else {
+            // text-box-trim (css-inline-3 §6.2): the box's own, and what
+            // reaches it from a box around it wherever no border or padding
+            // of this one lies between.
+            std::uint8_t trim = style.text_box_trim;
+            if ((options.trim & 1) && padding_top == 0 && border_top == 0)
+                trim |= 1;
+            if ((options.trim & 2) && padding_bottom == 0 && border_bottom == 0)
+                trim |= 2;
             content_height = layout_children(element, style, content_x, content_y, content_width, fragment,
                 list_depth, own_context ? own_floats : floats,
                 top_edge_collapses(element, style, containing_width, options),
                 bottom_edge_collapses(element, style, containing_width, options), children_base, nullptr,
-                false, options.inside_marker);
+                false, options.inside_marker, trim);
             if (element.is_html("details") && !element.has_attribute("open"))
                 lay_out_closed_details(element, style, content_x, content_y + content_height, content_width,
                     fragment, list_depth);
@@ -8848,9 +9554,13 @@ struct Layouter {
                 fragment.skipped.push_back(std::move(lines));
             }
         }
-        if (clamps && line_clamps.back().cut_line != 0 && line_clamps.back().more)
+        if (clamps && line_clamps.back().cut_line != 0 && line_clamps.back().more) {
             content_height = cut_clamped_lines(fragment, line_clamps.back(), style, content_x, content_y, content_width,
                 content_height);
+            // The line the clamp ends at is the box's last formatted line.
+            if ((style.text_box_trim & 2) || ((options.trim & 2) && padding_bottom == 0 && border_bottom == 0))
+                content_height -= line_clamps.back().cut_end_room;
+        }
         if (ends_lines_in_ellipsis(style) && !flex && !grid && frame_mode == css::WritingMode::HorizontalTb
             && !being_edited(element))
             fragment.elision = Fragment::Elision { content_x, content_x + content_width, &fonts_for(style) };
@@ -9123,12 +9833,50 @@ struct Layouter {
     // `nodes`, when given, are the children laid out in place of the
     // element's own — an anonymous box's run — and `anonymous` leaves the
     // element's generated boxes out.
+    // Whether a node puts anything into the flow of a block container that
+    // holds block-level boxes: text that makes a line, or a box of its own.
+    // What the walk below would find, asked ahead of it.
+    bool in_flow_content(dom::Node const& node, ComputedStyle const& parent_style) const
+    {
+        if (hidden_by_details(node))
+            return false;
+        if (node.is_text()) {
+            std::u32string const text = decode_utf8(static_cast<dom::Text const&>(node).data);
+            if (text.empty())
+                return false;
+            std::vector<InlineItem> items;
+            append_text(text, text_style(node, &parent_style), items, nullptr, &node);
+            return std::ranges::any_of(items, makes_line);
+        }
+        if (!node.is_element())
+            return false;
+        auto const& element = static_cast<dom::Element const&>(node);
+        ComputedStyle const* const style = style_of(element);
+        if (!style || style->display == Display::None)
+            return false;
+        // An element's box in the flow counts whatever it holds: an empty
+        // block is a block, and an inline box between blocks is wrapped in
+        // an anonymous one that is there though it makes no line.
+        if (!is_contents(*style) || holds_only_table_parts(element))
+            return !style->out_of_flow() && !is_floating(*style);
+        if (before_of(style) || after_of(style))
+            return true;
+        for (dom::Node const* child : dom::flat_children(element)) {
+            if (in_flow_content(*child, *style))
+                return true;
+        }
+        return false;
+    }
+
+    // `trim` is text-box-trim as it stands for this box (css-inline-3
+    // §6.2): 1 trims the start of its first formatted line, 2 the end of
+    // its last, its own asking and what reaches it from around it together.
     float layout_children(dom::Element const& element, ComputedStyle const& style,
         float content_x, float content_y, float content_width, Box& fragment,
         int list_depth, FloatContext& floats, bool collapse_top = false,
         bool collapse_bottom = false, std::optional<float> containing_height = std::nullopt,
         std::vector<dom::Node const*> const* nodes = nullptr, bool no_generated = false,
-        std::u32string_view inside_marker = {}) const
+        std::u32string_view inside_marker = {}, std::uint8_t trim = 0) const
     {
         std::vector<dom::Node const*> const own_children(dom::flat_children(element).begin(), dom::flat_children(element).end());
         std::vector<dom::Node const*> const& children = nodes ? *nodes : own_children;
@@ -9153,20 +9901,26 @@ struct Layouter {
                 return 0;
             apply_first_letter(items, style);
             return layout_lines(items, style, content_x, content_y, content_width, fragment,
-                floats, list_depth, containing_height);
+                floats, list_depth, containing_height, true, std::numeric_limits<float>::infinity(), trim);
         }
 
         // Block context: inline runs between blocks wrap in anonymous boxes.
         float cursor = content_y;
         float previous_bottom_margin = 0;
         bool first_in_flow = true;
+        // text-box-trim: nothing in the flow has come yet, so what comes
+        // next holds this box's first formatted line if anything does. An
+        // empty block, or a run of inline boxes that makes no line, ends
+        // that as a line does: the first in-flow child then has no line.
+        bool trim_start_open = true;
         std::vector<InlineItem> pending_inline;
         int list_index = 0;
         // Only the first line of the block wears ::first-letter, so only the
         // first anonymous run that puts anything on a line is offered it.
         bool first_letter_owed = style.first_letter != nullptr;
 
-        auto const flush_inline = [&] {
+        // `last` is the flush after everything: its lines end the box.
+        auto const flush_inline = [&](bool last = false) {
             // Whitespace-only runs between blocks vanish.
             bool significant = false;
             for (InlineItem const& item : pending_inline) {
@@ -9177,11 +9931,18 @@ struct Layouter {
                 // No line comes of this content, so an inline-level box
                 // out of the flow among it is placed against the line that
                 // would have started here.
+                // (An inline box that opens and closes here is wrapped in
+                // an anonymous block with no line in it; one that a block
+                // breaks in two carries on into that block.)
+                bool opened = false;
                 for (InlineItem const& item : pending_inline) {
                     if (item.kind == InlineItem::Kind::Absolute && item.element && item.style)
                         record_line_start(*item.element, *item.style, style,
                             cursor + previous_bottom_margin, content_x, content_width, floats,
                             first_in_flow);
+                    opened = opened || item.kind == InlineItem::Kind::BoxStart;
+                    if (opened && item.kind == InlineItem::Kind::BoxEnd)
+                        trim_start_open = false;
                 }
                 pending_inline.clear();
                 return;
@@ -9194,7 +9955,9 @@ struct Layouter {
             anonymous.width = content_width;
             float const height = layout_lines(pending_inline, style, content_x,
                 cursor + previous_bottom_margin, content_width, anonymous, floats, list_depth,
-                containing_height, first_in_flow);
+                containing_height, first_in_flow, std::numeric_limits<float>::infinity(),
+                static_cast<std::uint8_t>((trim_start_open ? trim & 1 : 0) | (last ? trim & 2 : 0)));
+            trim_start_open = false;
             anonymous.height = height;
             cursor += previous_bottom_margin + height;
             previous_bottom_margin = 0;
@@ -9220,6 +9983,7 @@ struct Layouter {
             cursor = child.y + child.height;
             previous_bottom_margin = margin_bottom;
             first_in_flow = false;
+            trim_start_open = false;
             fragment.children.push_back(std::move(child));
         };
         // `owner` is the element the box is generated for: this one, or a
@@ -9265,10 +10029,39 @@ struct Layouter {
         // child, but a box is still one box to paint: a transparency on it
         // covers what came out of it as much as what stayed on its lines.
         std::vector<ComputedStyle const*> open_inline_boxes;
+        // Where the walk stands at each depth, so that a block child can be
+        // told whether anything in the flow comes after it: the last one
+        // takes the trim of this box's last line into itself.
+        struct WalkFrame {
+            std::vector<dom::Node const*> const* siblings;
+            std::size_t const* at;
+            ComputedStyle const* holder;
+        };
+        std::vector<WalkFrame> walk_frames;
+        auto const in_flow_follows = [&] {
+            if (after)
+                return true;
+            for (std::size_t depth = walk_frames.size(); depth-- > 0;) {
+                WalkFrame const& frame = walk_frames[depth];
+                if (depth > 0 && after_of(frame.holder))
+                    return true;
+                for (std::size_t later = *frame.at + 1; later < frame.siblings->size(); ++later) {
+                    if (in_flow_content(*(*frame.siblings)[later], *frame.holder))
+                        return true;
+                }
+            }
+            return false;
+        };
         std::function<void(std::vector<dom::Node const*> const&, dom::Element const*, ComputedStyle const&)> walk;
         walk = [&](std::vector<dom::Node const*> const& siblings, dom::Element const* parent_element,
                    ComputedStyle const& parent_style) {
-        for (std::size_t i = 0; i < siblings.size(); ++i) {
+        std::size_t i = 0;
+        walk_frames.push_back(WalkFrame { &siblings, &i, &parent_style });
+        struct Leaves {
+            std::vector<WalkFrame>& frames;
+            ~Leaves() { frames.pop_back(); }
+        } const leaves { walk_frames };
+        for (; i < siblings.size(); ++i) {
             dom::Node const* child = siblings[i];
             if (hidden_by_details(*child))
                 continue;
@@ -9310,6 +10103,7 @@ struct Layouter {
                 cursor = box.y + box.height;
                 previous_bottom_margin = 0;
                 first_in_flow = false;
+                trim_start_open = false;
                 fragment.children.push_back(std::move(box));
                 continue;
             }
@@ -9378,7 +10172,7 @@ struct Layouter {
                         append_generated(*own_after, child_element, pending_inline);
                     pending_inline.push_back(
                         InlineItem { InlineItem::Kind::BoxEnd, {}, child_style, &child_element });
-                    mark_aligned(pending_inline, first, *child_style);
+                    mark_aligned(pending_inline, first, *child_style, moves_content(*child_style));
                     continue;
                 }
                 collect_inline_element(child_element, *child_style, pending_inline);
@@ -9473,6 +10267,10 @@ struct Layouter {
                     child_options.inside_marker
                         = marker_text(*child_style, child_style->list_item_value);
             }
+            if (trim && !spanner)
+                child_options.trim = static_cast<std::uint8_t>(
+                    (trim_start_open ? trim & 1 : 0) | ((trim & 2) && !in_flow_follows() ? 2 : 0));
+            trim_start_open = false;
             Box child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                 child_width, child_list_depth, floats, child_options);
             if (establishes_bfc(*child_style) && !floats.floats.empty() && !spanner) {
@@ -9589,7 +10387,7 @@ struct Layouter {
         walk(children, &element, style);
         if (after)
             place_or_append(*after, element);
-        flush_inline();
+        flush_inline(true);
         if (collapse_bottom) {
             fragment.collapsed_bottom = previous_bottom_margin;
             return cursor - content_y;
@@ -9689,7 +10487,7 @@ struct Layouter {
             collect_inline(element, &style, items);
             items.push_back(InlineItem { InlineItem::Kind::BoxEnd, {}, &style, &element });
         }
-        mark_aligned(items, first, style);
+        mark_aligned(items, first, style, moves_content(style));
     }
 
     // The text of a list item's marker: every counter style spells one the
@@ -11243,13 +12041,14 @@ struct Layouter {
         };
 
         // The cells, laid out at the origin at their widths.
+        enum class CellAlign : std::uint8_t { Baseline, Top, Middle, Bottom };
         struct CellBox {
             Box fragment;
             float height = 0; // as laid out
             float min_height = 0; // a written height
             float baseline = 0; // the first baseline's distance from the top
             float width = 0;
-            VerticalAlign::Kind align = VerticalAlign::Kind::Baseline;
+            CellAlign align = CellAlign::Baseline;
         };
         std::vector<CellBox> boxes(structure.cells.size());
         for (std::size_t i = 0; i < structure.cells.size(); ++i) {
@@ -11295,11 +12094,14 @@ struct Layouter {
                     out.min_height = std::max(out.min_height, s.min_height.value + cell_edges);
             }
             out.height = out.fragment.height;
-            VerticalAlign::Kind const kind = cell.style->vertical_align.kind;
-            out.align = kind == VerticalAlign::Kind::Top || kind == VerticalAlign::Kind::Middle
-                    || kind == VerticalAlign::Kind::Bottom
-                ? kind
-                : VerticalAlign::Kind::Baseline;
+            // A cell's vertical-align (CSS 2.1 §17.5.3; css-inline-3 §4.2):
+            // the line-relative shifts top and bottom, and middle.
+            VerticalAlign const& cell_align = cell.style->vertical_align;
+            out.align = cell_align.shift == VerticalAlign::Shift::Top ? CellAlign::Top
+                : cell_align.shift == VerticalAlign::Shift::Bottom    ? CellAlign::Bottom
+                : cell_align.shift == VerticalAlign::Shift::Center || cell_align.alignment == css::BaselineMetric::Middle
+                    ? CellAlign::Middle
+                    : CellAlign::Baseline;
             // The cell's baseline: its first line's, else the bottom of its content.
             if (out.fragment.first_baseline) {
                 out.baseline = *out.fragment.first_baseline - out.fragment.y;
@@ -11323,7 +12125,7 @@ struct Layouter {
         }
         for (std::size_t i = 0; i < structure.cells.size(); ++i) {
             table::Cell const& cell = structure.cells[i];
-            if (cell.row_span == 1 && boxes[i].align == VerticalAlign::Kind::Baseline)
+            if (cell.row_span == 1 && boxes[i].align == CellAlign::Baseline)
                 row_baseline[at(cell.row)] = std::max(row_baseline[at(cell.row)], boxes[i].baseline);
         }
         for (std::size_t i = 0; i < structure.cells.size(); ++i) {
@@ -11331,7 +12133,7 @@ struct Layouter {
             if (cell.row_span != 1)
                 continue;
             float needed = std::max(boxes[i].height, boxes[i].min_height);
-            if (boxes[i].align == VerticalAlign::Kind::Baseline)
+            if (boxes[i].align == CellAlign::Baseline)
                 needed = std::max(needed, boxes[i].height + (row_baseline[at(cell.row)] - boxes[i].baseline));
             row_height[at(cell.row)] = std::max(row_height[at(cell.row)], needed);
         }
@@ -11462,13 +12264,13 @@ struct Layouter {
                         cell_height += row_height[at(rr)];
                     float shift = 0;
                     switch (cb.align) {
-                    case VerticalAlign::Kind::Middle:
+                    case CellAlign::Middle:
                         shift = (cell_height - cb.height) / 2;
                         break;
-                    case VerticalAlign::Kind::Bottom:
+                    case CellAlign::Bottom:
                         shift = cell_height - cb.height;
                         break;
-                    case VerticalAlign::Kind::Baseline:
+                    case CellAlign::Baseline:
                         shift = row_baseline[at(cell.row)] - cb.baseline;
                         break;
                     default:

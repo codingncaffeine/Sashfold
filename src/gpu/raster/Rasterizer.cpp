@@ -1082,6 +1082,9 @@ struct Rasterizer::State {
             put(key, box.height);
             put(key, shadow.blur);
             key.push_back(static_cast<char>(shadow.whole ? 1 : 0));
+            // Where the shadow is cut, from the area's own left edge.
+            put(key, shadow.cut_left ? *shadow.cut_left - box.x : -1);
+            put(key, shadow.cut_right ? *shadow.cut_right - box.x : -1);
             break;
         }
         case Kind::Tiles: {

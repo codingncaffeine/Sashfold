@@ -30,6 +30,8 @@ bool same(int a, int b) { return a == b; }
 bool same(bool a, bool b) { return a == b; }
 bool same(std::string const& a, std::string const& b) { return a == b; }
 bool same(Color const& a, Color const& b) { return a == b; }
+bool same(TextEdge const& a, TextEdge const& b) { return a == b; }
+bool same(InitialLetter const& a, InitialLetter const& b) { return a == b; }
 bool same(ComputedStyle::ContainIntrinsic const& a, ComputedStyle::ContainIntrinsic const& b) { return a == b; }
 bool same(GridLanesDirection const& a, GridLanesDirection const& b) { return a == b; }
 
@@ -88,7 +90,10 @@ bool same(FlowTolerance const& a, FlowTolerance const& b) { return a.kind == b.k
 
 bool same(AspectRatio const& a, AspectRatio const& b) { return a.with_auto == b.with_auto && same(a.ratio, b.ratio); }
 bool same(LineHeight const& a, LineHeight const& b) { return a.kind == b.kind && same(a.value, b.value); }
-bool same(VerticalAlign const& a, VerticalAlign const& b) { return a.kind == b.kind && same(a.offset, b.offset); }
+bool same(VerticalAlign const& a, VerticalAlign const& b)
+{
+    return a.alignment == b.alignment && a.shift == b.shift && a.source == b.source && same(a.offset, b.offset);
+}
 
 bool same(BorderSide const& a, BorderSide const& b)
 {
@@ -523,6 +528,8 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("font_family", a.font_family, b.font_family);
     field("line_height", a.line_height, b.line_height);
     field("vertical_align", a.vertical_align, b.vertical_align);
+    field("dominant_baseline", a.dominant_baseline, b.dominant_baseline);
+    field("initial_letter", a.initial_letter, b.initial_letter);
     field("direction", a.direction, b.direction);
     field("writing_mode", a.writing_mode, b.writing_mode);
     field("text_orientation", a.text_orientation, b.text_orientation);
@@ -532,6 +539,9 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("text_justify", a.text_justify, b.text_justify);
     field("white_space", a.white_space, b.white_space);
     field("text_wrap_style", a.text_wrap_style, b.text_wrap_style);
+    field("text_box_trim", a.text_box_trim, b.text_box_trim);
+    field("text_box_edge", a.text_box_edge, b.text_box_edge);
+    field("line_fit_edge", a.line_fit_edge, b.line_fit_edge);
     field("text_fill_color", a.text_fill_color, b.text_fill_color);
     field("text_stroke_color", a.text_stroke_color, b.text_stroke_color);
     field("text_stroke_width", a.text_stroke_width, b.text_stroke_width);

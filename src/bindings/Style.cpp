@@ -394,6 +394,136 @@ std::string animation_property_text(css::ComputedStyle const& style, std::string
 std::string sides_text(std::string const& top, std::string const& right, std::string const& bottom, std::string const& left);
 std::optional<std::string> part_of_shorthand(css::Declaration const& declaration, std::string const& part);
 
+// The computed text of the properties of inline layout (css-inline-3):
+// the text-box family, and vertical-align with its three longhands and
+// dominant-baseline. `written_shift`, when given, stands for the length of
+// a baseline-shift: a specified value keeps its length as it was written.
+bool is_inline_layout_property(std::string_view name)
+{
+    return name == "text-box-trim" || name == "text-box-edge" || name == "line-fit-edge" || name == "text-box"
+        || name == "vertical-align" || name == "alignment-baseline" || name == "baseline-shift" || name == "baseline-source"
+        || name == "dominant-baseline" || name == "initial-letter";
+}
+
+std::string inline_layout_text(css::ComputedStyle const& style, std::string const& name, std::string const* written_shift = nullptr)
+{
+    if (name == "text-box-trim" || name == "text-box-edge" || name == "line-fit-edge" || name == "text-box") {
+    static constexpr std::string_view trims[] = { "none", "trim-start", "trim-end", "trim-both" };
+    static constexpr std::string_view overs[] = { "text", "cap", "ex", "ideographic", "ideographic-ink" };
+    static constexpr std::string_view unders[] = { "text", "alphabetic", "ideographic", "ideographic-ink" };
+    // A <text-edge> in its shortest form: one keyword where the other
+    // is what that keyword alone means.
+    auto const edge_text = [](css::TextEdge const& edge, std::string_view automatic) {
+        if (edge.automatic)
+            return std::string(automatic);
+        std::string_view const over = overs[static_cast<std::size_t>(edge.over)];
+        std::string_view const under = unders[static_cast<std::size_t>(edge.under)];
+        if (over == under || (under == "text" && (over == "cap" || over == "ex")))
+            return std::string(over);
+        if (over == "text" && under == "alphabetic")
+            return std::string(under);
+        return std::string(over) + " " + std::string(under);
+    };
+    std::string const trim(trims[style.text_box_trim & 3]);
+    if (name == "text-box-trim")
+        return trim;
+    if (name == "text-box-edge")
+        return edge_text(style.text_box_edge, "auto");
+    if (name == "line-fit-edge")
+        return edge_text(style.line_fit_edge, "leading");
+    if (style.text_box_edge.automatic)
+        return style.text_box_trim == 0 ? "normal" : trim;
+    std::string const edge = edge_text(style.text_box_edge, "auto");
+    return style.text_box_trim == 3 ? edge : trim + " " + edge;
+    }
+    if (name == "initial-letter") {
+        css::InitialLetter const& letter = style.initial_letter;
+        if (letter.size < 1)
+            return "normal";
+        // The size in six significant digits, as a number is written.
+        char digits[32];
+        std::snprintf(digits, sizeof digits, "%.6g", static_cast<double>(letter.size));
+        std::string out = digits;
+        switch (letter.sink) {
+        case css::InitialLetter::Sink::Omitted: break;
+        case css::InitialLetter::Sink::Drop: out += " drop"; break;
+        case css::InitialLetter::Sink::Raise: out += " raise"; break;
+        case css::InitialLetter::Sink::Lines: out += " " + std::to_string(letter.lines); break;
+        }
+        return out;
+    }
+    static constexpr std::string_view metrics[] = { "baseline", "text-bottom", "alphabetic", "ideographic", "middle", "central",
+        "mathematical", "hanging", "text-top" };
+    if (name == "dominant-baseline")
+        return style.dominant_baseline == css::BaselineMetric::Baseline ? "auto"
+                                                                         : std::string(metrics[static_cast<std::size_t>(style.dominant_baseline)]);
+    css::VerticalAlign const& align = style.vertical_align;
+    std::string const alignment(metrics[static_cast<std::size_t>(align.alignment)]);
+    std::string const source = align.source == css::VerticalAlign::Source::First ? "first"
+        : align.source == css::VerticalAlign::Source::Last                         ? "last"
+                                                                                   : "auto";
+    std::string shift;
+    switch (align.shift) {
+    case css::VerticalAlign::Shift::Length: shift = written_shift ? *written_shift : length_text(align.offset); break;
+    case css::VerticalAlign::Shift::Sub: shift = "sub"; break;
+    case css::VerticalAlign::Shift::Super: shift = "super"; break;
+    case css::VerticalAlign::Shift::Top: shift = "top"; break;
+    case css::VerticalAlign::Shift::Center: shift = "center"; break;
+    case css::VerticalAlign::Shift::Bottom: shift = "bottom"; break;
+    }
+    if (name == "alignment-baseline")
+        return alignment;
+    if (name == "baseline-shift")
+        return shift;
+    if (name == "baseline-source")
+        return source;
+    // The shorthand: each part that is not its initial value, in the
+    // grammar's order; `baseline` when every one is.
+    std::string out;
+    auto const add = [&out](std::string const& part) { out += (out.empty() ? "" : " ") + part; };
+    if (source != "auto")
+        add(source);
+    if (alignment != "baseline")
+        add(alignment);
+    bool const unmoved = align.shift == css::VerticalAlign::Shift::Length && align.offset.kind == css::LengthPercent::Kind::Px
+        && align.offset.value == 0;
+    if (!unmoved)
+        add(shift);
+    return out.empty() ? "baseline" : out;
+}
+
+// The same of a declaration as it was specified: its keywords in their
+// canonical order and shortest form, a length as written.
+std::string inline_layout_specified(css::Declaration const& declaration, std::string const& name)
+{
+    auto const waits = [](auto const& self, std::vector<css::ComponentValue> const& values) -> bool {
+        return std::any_of(values.begin(), values.end(), [&](css::ComponentValue const& value) {
+            if (value.is_function())
+                return ascii_ci_equals(value.function().name, "var") || self(self, value.function().values);
+            return value.is_block() && self(self, value.block().values);
+        });
+    };
+    if (waits(waits, declaration.value))
+        return name == declaration.name ? value_text(declaration) : std::string();
+    // An initial letter's numbers stay as written where one is calculated.
+    if (name == "initial-letter"
+        && std::any_of(declaration.value.begin(), declaration.value.end(), [](css::ComponentValue const& value) { return value.is_function(); }))
+        return value_text(declaration);
+    css::ComputedStyle style;
+    css::apply_declaration_alone(style, declaration);
+    if (name == "initial-letter")
+        return inline_layout_text(style, name);
+    std::string written;
+    for (css::ComponentValue const& value : declaration.value) {
+        if (value.is_token(css::Token::Type::Whitespace) || value.is_token(css::Token::Type::Ident))
+            continue;
+        serialize_values({ value }, written);
+        if (value.is_token(css::Token::Type::Number))
+            written += "px"; // only a zero is a length without a unit
+    }
+    return inline_layout_text(style, name, written.empty() ? nullptr : &written);
+}
+
 // A specified value in its canonical form where that is what it computes to
 // — keywords, px and percentages, for the properties of the modules whose
 // values are kept in files of their own — and as written otherwise.
@@ -435,6 +565,8 @@ std::string specified_text(css::Declaration const& declaration)
             }
         }
     }
+    if (is_inline_layout_property(name))
+        return inline_layout_specified(declaration, name);
     if (asks_anchor(asks_anchor, declaration.value)) {
         // A shorthand: each side as its longhand writes it.
         if (std::optional<std::vector<std::string>> const parts = shorthand_parts(name)) {
@@ -552,6 +684,17 @@ std::optional<std::string> part_of_shorthand(css::Declaration const& declaration
         css::ComputedStyle style;
         css::apply_declaration_alone(style, declaration);
         return css::anchor_property_text(style, part);
+    }
+    // text-box and vertical-align (css-inline-3 §6.1, §4.2): each part as
+    // the whole sets it.
+    if ((declaration.name == "text-box" && (part == "text-box-trim" || part == "text-box-edge"))
+        || (declaration.name == "vertical-align" && (part == "alignment-baseline" || part == "baseline-shift" || part == "baseline-source"))) {
+        std::string const whole = value_text(declaration);
+        for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" }) {
+            if (ascii_ci_equals(whole, wide))
+                return whole;
+        }
+        return inline_layout_specified(declaration, part);
     }
     // The shorthands of timelines and animations: each part as the whole
     // computes it.
@@ -1938,19 +2081,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
             return start == end ? start : start + " " + end;
         }
     }
-    if (name == "vertical-align") {
-        switch (style.vertical_align.kind) {
-        case VerticalAlign::Kind::Baseline: return "baseline";
-        case VerticalAlign::Kind::Sub: return "sub";
-        case VerticalAlign::Kind::Super: return "super";
-        case VerticalAlign::Kind::TextTop: return "text-top";
-        case VerticalAlign::Kind::TextBottom: return "text-bottom";
-        case VerticalAlign::Kind::Middle: return "middle";
-        case VerticalAlign::Kind::Top: return "top";
-        case VerticalAlign::Kind::Bottom: return "bottom";
-        case VerticalAlign::Kind::Length: return length_text(style.vertical_align.offset);
-        }
-    }
+    if (is_inline_layout_property(name))
+        return inline_layout_text(style, name);
     if (name == "writing-mode") {
         switch (style.writing_mode) {
         case WritingMode::HorizontalTb: return "horizontal-tb";
@@ -2843,11 +2975,11 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
 // shipping engines list theirs in: what its length counts and item() names,
 // before the custom properties in force.
 constexpr std::string_view computed_longhands[] = {
-    "align-content", "align-items", "align-self", "anchor-name", "anchor-scope", "animation-composition", "animation-delay", "animation-direction",
+    "align-content", "align-items", "align-self", "alignment-baseline", "anchor-name", "anchor-scope", "animation-composition", "animation-delay", "animation-direction",
     "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
     "animation-play-state", "animation-range-end", "animation-range-start", "animation-timeline", "animation-timing-function", "appearance", "aspect-ratio",
     "backdrop-filter", "backface-visibility", "background-attachment", "background-blend-mode", "background-clip", "background-color", "background-image",
-    "background-origin", "background-position", "background-repeat", "background-size", "block-size",
+    "background-origin", "background-position", "background-repeat", "background-size", "baseline-shift", "baseline-source", "block-size",
     "border-block-end-color", "border-block-end-style", "border-block-end-width", "border-block-start-color",
     "border-block-start-style", "border-block-start-width", "border-bottom-color", "border-bottom-left-radius",
     "border-bottom-right-radius", "border-bottom-style", "border-bottom-width", "border-collapse",
@@ -2861,7 +2993,7 @@ constexpr std::string_view computed_longhands[] = {
     "column-rule-color", "column-rule-style", "column-rule-width", "column-span", "column-width",
     "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size",
     "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",
-    "counter-increment", "counter-reset", "counter-set", "cursor", "direction", "display", "empty-cells", "fill",
+    "counter-increment", "counter-reset", "counter-set", "cursor", "direction", "display", "dominant-baseline", "empty-cells", "fill",
     "fill-opacity", "fill-rule", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap",
     "float", "flow-tolerance", "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size",
     "font-stretch", "font-style", "font-synthesis-position", "font-synthesis-small-caps", "font-synthesis-style",
@@ -2869,9 +3001,9 @@ constexpr std::string_view computed_longhands[] = {
     "font-variant-ligatures", "font-variant-numeric", "font-variant-position", "font-weight", "grid-auto-columns",
     "grid-auto-flow", "grid-auto-rows", "grid-column-end", "grid-column-start", "grid-lanes-direction", "grid-lanes-pack", "grid-row-end", "grid-row-start",
     "grid-template-areas", "grid-template-columns", "grid-template-rows", "height", "hyphenate-character", "hyphens",
-    "inline-size", "inset-block-end", "inset-block-start", "inset-inline-end", "inset-inline-start", "interactivity",
+    "initial-letter", "inline-size", "inset-block-end", "inset-block-start", "inset-inline-end", "inset-inline-start", "interactivity",
     "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break",
-    "line-height", "list-style-image", "list-style-position", "list-style-type", "margin-block-end",
+    "line-fit-edge", "line-height", "list-style-image", "list-style-position", "list-style-type", "margin-block-end",
     "margin-block-start", "margin-bottom", "margin-inline-end", "margin-inline-start", "margin-left", "margin-right",
     "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position",
     "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-width", "min-block-size",
@@ -2887,12 +3019,12 @@ constexpr std::string_view computed_longhands[] = {
     "scroll-padding-left", "scroll-padding-right", "scroll-padding-top", "scroll-snap-align", "scroll-snap-stop",
     "scroll-snap-type", "scroll-timeline-axis", "scroll-timeline-name", "shape-image-threshold", "shape-margin", "shape-outside", "stop-color", "stop-opacity", "stroke",
     "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
-    "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-decoration-color",
+    "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-box-edge", "text-box-trim", "text-decoration-color",
     "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness",
     "text-indent", "text-justify", "text-orientation", "text-overflow", "text-shadow", "text-transform",
     "text-underline-offset", "text-underline-position", "text-wrap-mode", "text-wrap-style", "timeline-scope", "top", "transform", "transform-box", "transform-origin",
     "transform-style", "transition-behavior", "transition-delay", "transition-duration", "transition-property",
-    "transition-timing-function", "translate", "unicode-bidi", "user-select", "vertical-align", "view-timeline-axis", "view-timeline-inset", "view-timeline-name", "visibility",
+    "transition-timing-function", "translate", "unicode-bidi", "user-select", "view-timeline-axis", "view-timeline-inset", "view-timeline-name", "visibility",
     "white-space", "widows", "width", "will-change", "word-break", "word-spacing", "writing-mode", "z-index", "-webkit-text-fill-color", "-webkit-text-stroke-color",
     "-webkit-text-stroke-width" };
 

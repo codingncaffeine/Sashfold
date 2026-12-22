@@ -743,6 +743,20 @@ enum class TextJustify : std::uint8_t {
     InterCharacter,
 };
 
+// text-box-edge and line-fit-edge (css-inline-3 §5.2, §5.3): the metrics of
+// its font a box's first and last lines are trimmed to, over and under.
+// `automatic` is text-box-edge's `auto` (what line-fit-edge says) and
+// line-fit-edge's `leading` (the line-height's own edges; for trimming,
+// the text edges).
+enum class TextEdgeOver : std::uint8_t { Text, Cap, Ex, Ideographic, IdeographicInk };
+enum class TextEdgeUnder : std::uint8_t { Text, Alphabetic, Ideographic, IdeographicInk };
+struct TextEdge {
+    bool automatic = true;
+    TextEdgeOver over = TextEdgeOver::Text;
+    TextEdgeUnder under = TextEdgeUnder::Text;
+    bool operator==(TextEdge const&) const = default;
+};
+
 // text-wrap-style (css-text-4 §6.4). `pretty` and `stable` say how much care
 // to take and leave the how to the engine; lines break here as under auto.
 enum class TextWrapStyle : std::uint8_t {
@@ -1002,23 +1016,76 @@ struct LineHeight {
     bool operator==(LineHeight const&) const = default;
 };
 
-// How an inline-level box sits on its line: on the baseline; raised or
-// lowered by a keyword or a length (a percentage of the box's own line
-// height); or at the line box's top or bottom.
+// initial-letter (css-inline-3 §7.3): how many lines tall the first letter
+// is made, and how many it sinks into: as many as it is tall (a dropped
+// initial, which is also what leaving the sink out means), one (a raised
+// initial) or a number of its own. A size of 0 is `normal`: no initial
+// letter. The computed value keeps the keyword as written.
+struct InitialLetter {
+    enum class Sink : std::uint8_t { Omitted, Drop, Raise, Lines };
+    float size = 0;
+    Sink sink = Sink::Omitted;
+    int lines = 0;
+    constexpr int sunk() const
+    {
+        if (sink == Sink::Lines)
+            return lines;
+        return sink == Sink::Raise ? 1 : size < 2 ? 1 : static_cast<int>(size);
+    }
+    bool operator==(InitialLetter const&) const = default;
+};
+
+// The baselines a box can be aligned by (css-inline-3 §4.1, the
+// <baseline-metric>s). `Baseline` is alignment-baseline's own keyword, the
+// dominant baseline of the box around, and dominant-baseline's `auto`: the
+// alphabetic baseline, or the central one down a page of upright text.
+enum class BaselineMetric : std::uint8_t {
+    Baseline,
+    TextBottom,
+    Alphabetic,
+    Ideographic,
+    Middle,
+    Central,
+    Mathematical,
+    Hanging,
+    TextTop,
+};
+
+// How an inline-level box sits on its line (css-inline-3 §4.2), the three
+// longhands vertical-align is the shorthand of: which of its baselines is
+// matched to the same one of the box around it (alignment-baseline); how
+// it is moved from there (baseline-shift) — raised by a length (a
+// percentage of its own line height) or to the superscript or subscript
+// position, or set against the line box's top, center or bottom instead;
+// and which of an atomic box's baseline sets it is aligned by
+// (baseline-source).
 struct VerticalAlign {
-    enum class Kind : std::uint8_t {
-        Baseline,
+    enum class Shift : std::uint8_t {
+        Length, // raised by `offset`; negative lowers
         Sub,
         Super,
-        TextTop,
-        TextBottom,
-        Middle,
         Top,
+        Center,
         Bottom,
-        Length, // raised by `offset`; negative lowers
     };
-    Kind kind = Kind::Baseline;
+    enum class Source : std::uint8_t {
+        Auto,
+        First,
+        Last,
+    };
+    BaselineMetric alignment = BaselineMetric::Baseline;
+    Shift shift = Shift::Length;
     LengthPercent offset = LengthPercent::px(0);
+    Source source = Source::Auto;
+    // Set against the line box rather than a baseline.
+    constexpr bool line_relative() const { return shift == Shift::Top || shift == Shift::Center || shift == Shift::Bottom; }
+    // On the baseline of the box around it, unmoved: the initial value
+    // (which of an atomic box's baselines that is, is beside the point).
+    constexpr bool on_baseline() const
+    {
+        return alignment == BaselineMetric::Baseline && shift == Shift::Length && offset.kind == LengthPercent::Kind::Px
+            && offset.value == 0;
+    }
 };
 
 // --- Grid ---------------------------------------------------------------------
@@ -1882,6 +1949,8 @@ struct ComputedStyle {
     std::shared_ptr<std::vector<std::string> const> font_family;
     LineHeight line_height;
     VerticalAlign vertical_align; // not inherited
+    BaselineMetric dominant_baseline = BaselineMetric::Baseline; // inherited; Baseline is `auto`
+    InitialLetter initial_letter; // not inherited
     Direction direction = Direction::Ltr;
     WritingMode writing_mode = WritingMode::HorizontalTb;
     TextOrientation text_orientation = TextOrientation::Mixed;
@@ -1891,6 +1960,11 @@ struct ComputedStyle {
     TextJustify text_justify = TextJustify::Auto;
     WhiteSpace white_space = WhiteSpace::Normal;
     TextWrapStyle text_wrap_style = TextWrapStyle::Auto;
+    // text-box-trim (css-inline-3 §5.1; not inherited): 1 trims the start
+    // of the box's first line, 2 the end of its last, 3 both.
+    std::uint8_t text_box_trim = 0;
+    TextEdge text_box_edge; // inherited
+    TextEdge line_fit_edge; // inherited
     // -webkit-text-fill-color, -webkit-text-stroke-color and -width (the
     // Compatibility Standard §4.3): what the glyphs are filled with and
     // outlined in, currentColor when none is given. All inherited.

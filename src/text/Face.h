@@ -27,6 +27,27 @@ struct FaceMetrics {
     // Zero when the face does not say, and the caller falls back to the half
     // of the font size the specification allows.
     float x_height = 0;
+    // The height of a capital letter, px; zero when the face does not say
+    // (the ascent then stands for it).
+    float cap_height = 0;
+    // Other baselines of the face, px above the line its glyphs stand on
+    // (css-inline-3 §4.2, appendix A): the alphabetic one — which a font
+    // may keep off its own zero line — and the bottom and top of the
+    // ideographic em box and of the ideographic character face. Where the
+    // font has no BASE table they are made from its ascent and descent.
+    float alphabetic = 0;
+    float ideographic_under = 0;
+    float ideographic_over = 0;
+    float ideographic_face_under = 0;
+    float ideographic_face_over = 0;
+    // The central baseline (halfway up the ideographic em box where the
+    // font places one, else halfway between the descent and the ascent),
+    // the hanging one and the mathematical one, px above the same line.
+    // The last two stand four fifths and half of the ascent above the
+    // alphabetic baseline where the font does not say.
+    float central = 0;
+    float hanging = 0;
+    float math = 0;
     // The font's own lines, px: the underline's top edge below the
     // baseline and its thickness, the strikeout's top edge above it and its
     // thickness. A thickness of 0 is a font that does not say.
