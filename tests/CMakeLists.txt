@@ -517,6 +517,11 @@ add_test(NAME shell_devtools
 add_test(NAME shell_scroll
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/scroll.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+# An anchored box follows its anchor through a pane the reader wheels, and
+# takes its fallback place when the first no longer fits.
+add_test(NAME shell_anchored
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/anchored.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_frames
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/frames.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)

@@ -797,6 +797,13 @@ struct Browser::Impl {
         layout::ScrollOffsets scrolls;
         layout::ScrollOffsets applied;
         layout::ScrollOffset applied_page; // and how much of the page's own scroll it carries
+        // Where things were scrolled to when the page was laid out, and
+        // whether a box the layout placed by that (an anchored box that may
+        // flip, layout::LayoutResult::scroll_placed) has had its scroller
+        // moved since: the page is then laid out again before it is read.
+        layout::ScrollOffsets laid_scrolls;
+        int laid_scroll_y = 0;
+        bool scroll_stale = false;
         // The box the keyboard moves — the one the reader last took a wheel
         // or a scrollbar to. Null means the page itself.
         dom::Element const* scroller = nullptr;
@@ -4273,6 +4280,18 @@ struct Browser::Impl {
             static_cast<float>(std::max(1, c.content.height)),
             layout::ScrollOffset { 0, static_cast<float>(tab.scroll_y) }, tab.applied_page,
             &tab.applied);
+        // A scroll that can place a box elsewhere asks for another layout.
+        layout::LayoutResult::ScrollPlaced const& placed = tab.layout.scroll_placed;
+        if (placed.page && tab.laid_scroll_y != tab.scroll_y)
+            tab.scroll_stale = true;
+        for (dom::Element const* const scroller : placed.scrollers) {
+            auto const now = tab.scrolls.find(scroller);
+            auto const then = tab.laid_scrolls.find(scroller);
+            layout::ScrollOffset const a = now == tab.scrolls.end() ? layout::ScrollOffset {} : now->second;
+            layout::ScrollOffset const b = then == tab.laid_scrolls.end() ? layout::ScrollOffset {} : then->second;
+            if (a.x != b.x || a.y != b.y)
+                tab.scroll_stale = true;
+        }
     }
 
     // --- Boxes that scroll ---------------------------------------------------------
@@ -4763,6 +4782,9 @@ struct Browser::Impl {
             // Where the reader has things scrolled to: what follows an
             // anchor through a scroller is placed by it.
             layout::LaidOutScrolls const scrolled { &tab.scrolls, { 0, static_cast<float>(tab.scroll_y) } };
+            tab.laid_scrolls = tab.scrolls;
+            tab.laid_scroll_y = tab.scroll_y;
+            tab.scroll_stale = false;
             tab.layout = layout::layout_document(*tab.document, tab.styles,
                 static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
                 static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds,
@@ -5745,6 +5767,11 @@ struct Browser::Impl {
         if (tab.realm && tab.page_mutations != tab.realm->tree_mutation_count()) {
             if (!restyle_alone(tab))
                 refresh_page(tab); // styles and layout both, for the viewport as it is
+            dirty.covered();
+            return;
+        }
+        if (tab.scroll_stale) {
+            relayout(tab);
             dirty.covered();
             return;
         }

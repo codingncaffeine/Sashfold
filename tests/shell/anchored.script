@@ -1,0 +1,32 @@
+# A box placed by an anchor inside a pane that scrolls: it follows the anchor
+# as the pane is wheeled, and takes its fallback place below the anchor once
+# the place above it would run out of the block that contains it.
+#
+# The content area starts 76 px down. The pane fills a 300x200 block at the
+# page's corner; the anchor is a 40 px blue square 150 px down the pane's
+# content, the box a red one of the same size above it. No colour may be
+# written as #rgb here: a # in a data URL starts its fragment.
+resize 800 500
+open data:text/html,<title>Anchored</title><style>body{margin:0}.cb{position:relative;width:300px;height:200px}.pane{width:300px;height:200px;overflow:auto}.gap{height:150px}.anchor{anchor-name:--a;width:40px;height:40px;background:blue}.fill{height:600px}.tip{position:absolute;position-anchor:--a;width:40px;height:40px;background:red;left:anchor(left);bottom:anchor(top);position-try-fallbacks:--below}@position-try --below{bottom:auto;top:anchor(bottom)}</style><div class="cb"><div class="pane"><div class="gap"></div><div class="anchor"></div><div class="fill"></div></div><div class="tip"></div></div>
+assert-title Anchored
+assert-pixel 20 206 #ff0000
+assert-pixel 20 246 #0000ff
+
+# One notch moves the pane 60: the anchor comes up to 90, the box with it.
+wheel-at 150 150 -1
+assert-box-scroll 150 150 0 60
+assert-pixel 20 146 #ff0000
+assert-pixel 20 186 #0000ff
+
+# Two more leave the anchor 10 px of the pane's top: there is no room above
+# it, and the box is below it.
+wheel-at 150 150 -1
+wheel-at 150 150 -1
+assert-box-scroll 150 150 0 180
+assert-pixel 20 81 #0000ff
+assert-pixel 20 106 #ff0000
+
+# Back at the start the place above fits again once the one below does not.
+key Home
+assert-box-scroll 150 150 0 0
+assert-pixel 20 246 #0000ff
