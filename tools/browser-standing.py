@@ -10,6 +10,11 @@ Sashfold's side is the two committed lists, tests/wpt/passing.txt and
 tests/wpt/harness-passing.txt, so nothing is run here. A test counts when it
 is in the directories Sashfold runs and both Chrome and Firefox have a result.
 
+After the totals come the areas furthest behind, a table for each suite. An
+area that is among the furthest behind in one suite is listed in the other
+table as well, when it has tests there. Then every area with its two suites
+side by side, pictures and scripted, one area to a line.
+
 Copies of a test for a worker (.any.worker.html and its like) are left out:
 Sashfold's runner does not run them, which says nothing of whether they would
 pass. How many were left out is printed.
@@ -78,6 +83,27 @@ def table(rows, header):
     widths = [max(len(str(row[i])) for row in [header, *rows]) for i in range(len(header))]
     for row in [header, ["-" * w for w in widths], *rows]:
         print("  " + "  ".join(str(cell).ljust(w) if i == 0 else str(cell).rjust(w) for i, (cell, w) in enumerate(zip(row, widths))))
+
+
+def side_by_side(summary, who, rate):
+    """Every area on one line: its pictures and its scripted assertions."""
+    (_, picture_total, picture_passed, _), (_, scripted_total, scripted_passed, _) = summary
+    known = sorted({area for t in (picture_total, scripted_total) for area in t if isinstance(area, str) and area})
+    cells = lambda t, p, area: [rate(t, p, area, name) if t[area] else "-" for name in who]
+    rows = [[area, *cells(picture_total, picture_passed, area), *cells(scripted_total, scripted_passed, area)] for area in known]
+    rows.append(["all areas", *cells(picture_total, picture_passed, ""), *cells(scripted_total, scripted_passed, "")])
+    header = ["area", *who, *who]
+    widths = [max(len(str(row[i])) for row in [header, *rows]) for i in range(len(header))]
+    block = sum(widths[1:1 + len(who)]) + 2 * (len(who) - 1)
+    print("\nEvery area, both suites (\"-\": the area has no tests of that kind)")
+    print("  " + " " * widths[0] + "  " + "pictures".center(block, "-") + "  " + "scripted".center(block, "-"))
+    line = lambda row: print("  " + "  ".join(str(cell).ljust(w) if i == 0 else str(cell).rjust(w) for i, (cell, w) in enumerate(zip(row, widths))))
+    line(header)
+    line(["-" * w for w in widths])
+    for row in rows[:-1]:
+        line(row)
+    line(["-" * w for w in widths])
+    line(rows[-1])
 
 
 def compare(areas, leads):
@@ -155,16 +181,23 @@ def compare(areas, leads):
     # A browser is scored over the tests it has a result for.
     rate = lambda t, p, area, name: percent(p[area, name], t[area] if name == "sashfold" else t[area, name])
     table([[title, f"{t['']:,}", *(rate(t, p, "", name) for name in who)] for title, t, p, _ in summary], ["", "compared", *who])
+    # The areas furthest behind in either suite are listed in both, so that
+    # an area's pictures are never shown without its scripted tests.
+    listed = set()
+    for _, t, p, _ in summary:
+        behind = lambda area: max(p[area, "chrome"], p[area, "firefox"]) - p[area, "sashfold"]
+        listed.update(sorted((area for area in t if isinstance(area, str) and area), key=behind, reverse=True)[:areas])
     for title, t, p, unit in summary:
         report[unit] = {name: {"passed": p["", name], "of": t[""] if name == "sashfold" else t["", name]} for name in who}
         behind = lambda area: max(p[area, "chrome"], p[area, "firefox"]) - p[area, "sashfold"]
         known = [area for area in t if isinstance(area, str) and area]
-        print(f"\n{title}: the areas furthest behind the better of Chrome and Firefox")
-        table([[area, f"{behind(area):,}", *(rate(t, p, area, name) for name in who)] for area in sorted(known, key=behind, reverse=True)[:areas]],
+        print(f"\n{title}: the areas furthest behind the better of Chrome and Firefox in either suite")
+        table([[area, f"{behind(area):,}", *(rate(t, p, area, name) for name in who)] for area in sorted((a for a in known if a in listed), key=behind, reverse=True)],
               ["area", f"{unit} behind", *who])
         ahead = [area for area in known if t[area] >= 50 and p[area, "sashfold"] >= max(p[area, "chrome"], p[area, "firefox"])]
         if ahead:
             print("  level with or ahead of both:", ", ".join(sorted(ahead)))
+    side_by_side(summary, who, rate)
     if leads:
         print("\nScripted files where Sashfold passes nothing")
         table([[path, f"{count:,}"] for count, path in sorted(nothing, reverse=True)[:leads]], ["file", "chrome passes"])
@@ -231,7 +264,7 @@ def speed():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--areas", type=int, default=12, help="how many areas to list for each suite")
+    parser.add_argument("--areas", type=int, default=12, help="how many of the areas furthest behind to take from each suite")
     parser.add_argument("--leads", type=int, default=15, help="how many files that pass nothing to list (0: none)")
     parser.add_argument("--speed", action="store_true", help="time the JavaScript engine against Node's too")
     parser.add_argument("--json", type=Path, help="write the totals here as well")
