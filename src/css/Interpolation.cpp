@@ -416,8 +416,20 @@ std::vector<AnimatableProperty> const& property_table()
         LENGTH("bottom", bottom, Any),
         LENGTH("left", left, Any),
         LENGTH("flex-basis", flex_basis, NonNegative),
-        LENGTH("row-gap", row_gap, NonNegative),
-        LENGTH("column-gap", column_gap, NonNegative),
+        // A gutter: `normal` is no length, and a change to or from it is a
+        // step (css-align-3 §8.1).
+        AnimatableProperty { "row-gap", false, V::Kind::Length, NonNegative, false,
+            [](S const& s) -> std::optional<V> { return s.row_gap_normal ? std::nullopt : length(s.row_gap); },
+            [](V const& v, S& s, unsigned&) {
+                s.row_gap = to_length(v.px, v.percent, NonNegative);
+                s.row_gap_normal = false;
+            } },
+        AnimatableProperty { "column-gap", false, V::Kind::Length, NonNegative, false,
+            [](S const& s) -> std::optional<V> { return s.column_gap_normal ? std::nullopt : length(s.column_gap); },
+            [](V const& v, S& s, unsigned&) {
+                s.column_gap = to_length(v.px, v.percent, NonNegative);
+                s.column_gap_normal = false;
+            } },
         AnimatableProperty { "text-indent", true, V::Kind::Length, Any, false, [](S const& s) { return length(s.text_indent); },
             [](V const& v, S& s, unsigned&) { s.text_indent = to_length(v.px, v.percent, Any); } },
         // baseline-shift (css-inline-3 §4.2.3), which vertical-align is the
@@ -900,7 +912,9 @@ std::vector<std::string_view> const* shorthand_longhands(std::string_view name)
         { "container", { "container-name", "container-type" } },
         { "contain-intrinsic-size", { "contain-intrinsic-width", "contain-intrinsic-height" } },
         { "gap", { "row-gap", "column-gap" } },
-        { "grid-gap", { "row-gap", "column-gap" } },
+        { "place-content", { "align-content", "justify-content" } },
+        { "place-items", { "align-items", "justify-items" } },
+        { "place-self", { "align-self", "justify-self" } },
         { "overflow", { "overflow-x", "overflow-y" } },
         { "background",
             { "background-color", "background-image", "background-position", "background-size", "background-repeat",

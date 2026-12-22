@@ -830,7 +830,7 @@ int repetitions_that_fit(float available, bool is_minimum, float fixed, int fixe
 }
 
 TrackPositions distribute_tracks(std::vector<float> const& sizes, std::vector<bool> const& collapsed, float gap,
-    std::optional<float> available, Distribution distribution)
+    std::optional<float> available, Distribution distribution, bool safe)
 {
     TrackPositions result;
     std::size_t const n = sizes.size();
@@ -849,6 +849,8 @@ TrackPositions distribute_tracks(std::vector<float> const& sizes, std::vector<bo
     float cursor = 0;
     float between = gap;
     auto const n_tracks = static_cast<float>(count);
+    if (safe && free < 0)
+        distribution = Distribution::Start;
     switch (distribution) {
     case Distribution::Start:
     case Distribution::Stretch:

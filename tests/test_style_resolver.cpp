@@ -1,5 +1,6 @@
 #include "Test.h"
 
+#include "css/Alignment.h"
 #include "css/StyleResolver.h"
 #include "dom/Dom.h"
 #include "html/TreeBuilder.h"
@@ -1840,6 +1841,75 @@ int main()
         CHECK(!e.column_width);
         CHECK_EQ(e.orphans, 2);
         CHECK(!e.multicol());
+    }
+
+    // The alignment properties (css-align-3): each keeps the words it was
+    // written with, folds its keyword for layout, and takes only what its
+    // grammar says.
+    {
+        auto const document = html::parse_document(R"HTML(<!DOCTYPE html><style>
+  #a { align-content: unsafe end; justify-content: safe left; align-items: last baseline; align-self: first baseline }
+  #b { place-content: baseline; place-items: center legacy right; place-self: safe self-end unsafe start }
+  #c { align-content: left; justify-content: baseline; align-items: legacy; justify-self: legacy; align-self: safe stretch; justify-items: legacy start }
+  #p { justify-items: left legacy }
+  #pc2 { justify-items: start }
+  #q { justify-items: center }
+  #g { row-gap: calc(5px - 9px); column-gap: -3px; grid-gap: 7px 9px }
+</style><div id=a></div><div id=b></div><div id=c></div>
+<div id=p><div id=pc><div id=pcc></div></div><div id=pc2><div id=pc2c></div></div></div>
+<div id=q><div id=qc style="justify-items: legacy"></div></div><div id=g></div>)HTML");
+        css::StyleMap const styles = css::resolve_styles(*document);
+        auto const style = [&](std::string_view id) -> ComputedStyle const& { return styles.at(find_by_id(*document, id)); };
+        using K = css::AlignmentKeyword;
+        ComputedStyle const& a = style("a");
+        CHECK(a.align_content_word.keyword == K::End && a.align_content_word.unsafe && !a.align_content_word.safe);
+        CHECK(a.align_content == css::AlignContent::FlexEnd);
+        CHECK(a.justify_content_word.keyword == K::Left && a.justify_content_word.safe);
+        CHECK(a.align_items_word.keyword == K::Baseline && a.align_items_word.last);
+        CHECK(a.align_items == css::AlignItems::Baseline);
+        CHECK(a.align_self_word.keyword == K::Baseline && !a.align_self_word.last);
+        CHECK_EQ(css::alignment_text(a.align_self_word), "baseline"); // `first` is never written
+        CHECK_EQ(css::alignment_text(a.align_content_word), "unsafe end");
+        // A shorthand's second value left out is the first again, but
+        // `start` after a baseline in place-content.
+        ComputedStyle const& b = style("b");
+        CHECK(b.align_content_word.keyword == K::Baseline && b.justify_content_word.keyword == K::Start);
+        CHECK(b.align_items_word.keyword == K::Center);
+        CHECK(b.justify_items_word.keyword == K::Right && b.justify_items_word.legacy);
+        CHECK_EQ(css::alignment_text(b.justify_items_word), "legacy right");
+        CHECK(b.align_self_word.keyword == K::SelfEnd && b.align_self_word.safe);
+        CHECK(b.justify_self_word.keyword == K::Start && b.justify_self_word.unsafe);
+        CHECK_EQ(css::place_text(b.align_self_word, b.justify_self_word), "safe self-end unsafe start");
+        CHECK_EQ(css::place_text(a.align_items_word, a.align_items_word), "last baseline");
+        // What a grammar does not take leaves the initial value.
+        ComputedStyle const& c = style("c");
+        CHECK(c.align_content_word == css::AlignmentWord {});
+        CHECK(c.justify_content_word == css::AlignmentWord {});
+        CHECK(c.align_items_word == css::AlignmentWord {});
+        CHECK(c.justify_self_word.keyword == K::Auto && c.align_self_word.keyword == K::Auto);
+        CHECK(c.justify_items_word == css::AlignmentWord {});
+        // justify-items: legacy is handed on while each child keeps it, and
+        // alone it is normal where the parent's has no `legacy`.
+        CHECK(style("pc").justify_items_word.keyword == K::Left && style("pc").justify_items_word.legacy);
+        CHECK(style("pc").justify_items == css::AlignItems::FlexStart);
+        CHECK(style("pcc").justify_items_word.legacy);
+        CHECK(style("pc2").justify_items_word.keyword == K::Start && !style("pc2").justify_items_word.legacy);
+        CHECK(style("pc2c").justify_items_word == css::AlignmentWord {});
+        CHECK(style("qc").justify_items_word == css::AlignmentWord {});
+        // A gutter: math that comes to less than nothing is nothing, a
+        // negative length is no value, and the grid- names are the same
+        // properties.
+        ComputedStyle const& g = style("g");
+        CHECK(!g.row_gap_normal && close(g.row_gap.value, 7.0f));
+        CHECK(!g.column_gap_normal && close(g.column_gap.value, 9.0f));
+    }
+    {
+        auto const document = html::parse_document(
+            "<!DOCTYPE html><div id=g style='row-gap: calc(5px - 9px); column-gap: -3px'></div>");
+        css::StyleMap const styles = css::resolve_styles(*document);
+        ComputedStyle const& g = styles.at(find_by_id(*document, "g"));
+        CHECK(!g.row_gap_normal && close(g.row_gap.value, 0.0f));
+        CHECK(g.column_gap_normal);
     }
 
     return sashfold::test::report("style-resolver");

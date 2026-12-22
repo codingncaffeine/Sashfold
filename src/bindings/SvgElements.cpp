@@ -2866,24 +2866,7 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
     }
     // Its style sheet (CSSOM §6.3's LinkStyle), and whether that is off.
     element_getter(in, *style, "sheet", [](Realm::Internals& internals, dom::Element& e) -> Native { return style_sheet_of(internals, e); });
-    element_accessor(
-        in, *style, "disabled",
-        [](Realm::Internals& internals, dom::Element& e) -> Native {
-            js::Value const sheet = style_sheet_of(internals, e);
-            if (!sheet.is_object())
-                return js::Value::boolean(false);
-            return internals.interpreter.get(*sheet.as_object(), internals.interpreter.key("disabled"));
-        },
-        [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
-            js::Value const sheet = style_sheet_of(internals, e);
-            if (sheet.is_object()) {
-                js::Interpreter::Roots const roots(internals.interpreter);
-                internals.interpreter.root(sheet);
-                if (!internals.interpreter.set(*sheet.as_object(), internals.interpreter.key("disabled"), js::Value::boolean(js::Interpreter::to_boolean(value)), true))
-                    return std::nullopt;
-            }
-            return js::Value::undefined();
-        });
+    install_style_sheet_disabled(in, *style);
     js::Object* script = interface(in, "SVGScriptElement", "SVGElement");
     animated_attribute<Kind::AnimatedString>(in, *script, "href", "href", "SVGAnimatedString");
 

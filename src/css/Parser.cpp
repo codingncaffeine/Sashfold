@@ -191,10 +191,10 @@ struct Parser {
             return false;
         }
         out.name = input.consume().value;
-        // A vendor-prefixed alias is the standard property under another
-        // name: read, cascaded and serialized as that property, as other
-        // browsers treat it.
-        if (out.name.size() > 8 && out.name[0] == '-') {
+        // A vendor-prefixed alias, or a gutter's old grid- name, is the
+        // standard property under another name: read, cascaded and
+        // serialized as that property, as other browsers treat it.
+        if ((out.name.size() > 8 && out.name[0] == '-') || (out.name.size() >= 8 && (out.name[0] == 'g' || out.name[0] == 'G'))) {
             std::string lowered;
             for (char const c : out.name)
                 lowered += static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));

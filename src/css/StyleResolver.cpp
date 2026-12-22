@@ -1,5 +1,6 @@
 #include "svg/Smil.h"
 #include "svg/Svg.h"
+#include "css/Alignment.h"
 #include "css/AnchorStyle.h"
 #include "css/RegisteredProperties.h"
 #include "css/ShapeOutside.h"
@@ -220,7 +221,8 @@ nobr { white-space: nowrap }
 a:link { color: rgb(0, 0, 238); text-decoration: underline }
 s, strike, del { text-decoration: line-through }
 u, ins { text-decoration: underline }
-center, caption, th { text-align: center }
+center { text-align: -webkit-center }
+caption, th { text-align: center }
 hr { color: gray; border-style: inset; border-width: 1px; margin-block: 0.5em; margin-inline: auto; overflow: hidden }
 mark { background-color: yellow }
 input, textarea, select, button { font-size: 13.333px; line-height: normal; font-family: sans-serif }
@@ -963,12 +965,15 @@ std::string presentational_hints(dom::Element const& element)
                 add("margin-left", "auto");
         } else if (tag == "div" || tag == "p" || heading || cell || row || row_group || column
             || tag == "caption" || tag == "legend" || tag == "figcaption") {
+            // A div and the parts of a table align what is inside them as
+            // well as their text (HTML §15.3.4, §15.3.8).
+            bool const descendants = tag == "div" || cell || row || row_group;
             if (left)
-                add("text-align", "left");
+                add("text-align", descendants ? "-webkit-left" : "left");
             else if (right)
-                add("text-align", "right");
+                add("text-align", descendants ? "-webkit-right" : "right");
             else if (center)
-                add("text-align", "center");
+                add("text-align", descendants ? "-webkit-center" : "center");
             else if (ascii_ci_equals(value, "justify"))
                 add("text-align", "justify");
         }
@@ -7474,7 +7479,7 @@ struct Resolver {
     using InheritedFields = StyleFields<&ComputedStyle::color, &ComputedStyle::font_size, &ComputedStyle::font_weight,
         &ComputedStyle::font_stretch, &ComputedStyle::font_style, &ComputedStyle::font_family, &ComputedStyle::line_height,
         &ComputedStyle::direction, &ComputedStyle::writing_mode, &ComputedStyle::text_orientation, &ComputedStyle::text_align,
-        &ComputedStyle::text_align_last, &ComputedStyle::text_justify, &ComputedStyle::letter_spacing,
+        &ComputedStyle::text_align_blocks, &ComputedStyle::text_align_last, &ComputedStyle::text_justify, &ComputedStyle::letter_spacing,
         &ComputedStyle::word_spacing, &ComputedStyle::text_indent, &ComputedStyle::white_space, &ComputedStyle::text_wrap_style, &ComputedStyle::text_box_edge, &ComputedStyle::line_fit_edge,
         &ComputedStyle::dominant_baseline, &ComputedStyle::text_fill_color,
         &ComputedStyle::text_stroke_color, &ComputedStyle::text_stroke_width, &ComputedStyle::word_break,
@@ -7503,6 +7508,10 @@ struct Resolver {
         ComputedStyle style;
         InheritedFields::copy(style, parent);
         style.decorations = propagated_decorations(parent);
+        // justify-items starts as `legacy`: the parent's value where that
+        // carries the word (css-align-3 §6.3).
+        if (parent.justify_items_word.legacy)
+            copy_alignment(style, parent, AlignmentProperty::JustifyItems);
         return style;
     }
 
@@ -8045,32 +8054,10 @@ struct Resolver {
                     to.flex_wrap = from.flex_wrap;
                 },
                 0 },
-            { "justify-content", false,
-                [](S& to, S const& from) {
-                    to.justify_content = from.justify_content;
-                    to.justify_content_keyword = from.justify_content_keyword;
-                },
-                0 },
-            { "align-items", false,
-                [](S& to, S const& from) {
-                    to.align_items = from.align_items;
-                    to.align_items_keyword = from.align_items_keyword;
-                },
-                0 },
-            { "align-self", false,
-                [](S& to, S const& from) {
-                    to.align_self = from.align_self;
-                    to.align_self_keyword = from.align_self_keyword;
-                    to.align_self_safe = from.align_self_safe;
-                    to.align_self_last = from.align_self_last;
-                },
-                0 },
-            { "align-content", false,
-                [](S& to, S const& from) {
-                    to.align_content = from.align_content;
-                    to.align_content_keyword = from.align_content_keyword;
-                },
-                0 },
+            { "justify-content", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::JustifyContent); }, 0 },
+            { "align-items", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::AlignItems); }, 0 },
+            { "align-self", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::AlignSelf); }, 0 },
+            { "align-content", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::AlignContent); }, 0 },
             { "flex-grow", false, [](S& to, S const& from) { to.flex_grow = from.flex_grow; }, 0 },
             { "flex-shrink", false, [](S& to, S const& from) { to.flex_shrink = from.flex_shrink; }, 0 },
             { "flex-basis", false, [](S& to, S const& from) { to.flex_basis = from.flex_basis; }, 0 },
@@ -8101,26 +8088,6 @@ struct Resolver {
                     to.column_gap_normal = from.column_gap_normal;
                 },
                 0 },
-            { "grid-row-gap", false,
-                [](S& to, S const& from) {
-                    to.row_gap = from.row_gap;
-                    to.row_gap_normal = from.row_gap_normal;
-                },
-                0 },
-            { "grid-column-gap", false,
-                [](S& to, S const& from) {
-                    to.column_gap = from.column_gap;
-                    to.column_gap_normal = from.column_gap_normal;
-                },
-                0 },
-            { "grid-gap", false,
-                [](S& to, S const& from) {
-                    to.row_gap = from.row_gap;
-                    to.row_gap_normal = from.row_gap_normal;
-                    to.column_gap = from.column_gap;
-                    to.column_gap_normal = from.column_gap_normal;
-                },
-                0 },
             { "order", false, [](S& to, S const& from) { to.order = from.order; }, 0 },
             { "border-collapse", true, [](S& to, S const& from) { to.border_collapse = from.border_collapse; }, 0 },
             { "border-spacing", true,
@@ -8132,48 +8099,11 @@ struct Resolver {
             { "caption-side", true, [](S& to, S const& from) { to.caption_side = from.caption_side; }, 0 },
             { "empty-cells", true, [](S& to, S const& from) { to.empty_cells = from.empty_cells; }, 0 },
             { "table-layout", false, [](S& to, S const& from) { to.table_layout = from.table_layout; }, 0 },
-            { "justify-items", false,
-                [](S& to, S const& from) {
-                    to.justify_items = from.justify_items;
-                    to.justify_items_keyword = from.justify_items_keyword;
-                },
-                0 },
-            { "justify-self", false,
-                [](S& to, S const& from) {
-                    to.justify_self = from.justify_self;
-                    to.justify_self_keyword = from.justify_self_keyword;
-                    to.justify_self_safe = from.justify_self_safe;
-                    to.justify_self_last = from.justify_self_last;
-                },
-                0 },
-            { "place-items", false,
-                [](S& to, S const& from) {
-                    to.align_items = from.align_items;
-                    to.align_items_keyword = from.align_items_keyword;
-                    to.justify_items = from.justify_items;
-                    to.justify_items_keyword = from.justify_items_keyword;
-                },
-                0 },
-            { "place-self", false,
-                [](S& to, S const& from) {
-                    to.align_self = from.align_self;
-                    to.align_self_keyword = from.align_self_keyword;
-                    to.align_self_safe = from.align_self_safe;
-                    to.align_self_last = from.align_self_last;
-                    to.justify_self = from.justify_self;
-                    to.justify_self_keyword = from.justify_self_keyword;
-                    to.justify_self_safe = from.justify_self_safe;
-                    to.justify_self_last = from.justify_self_last;
-                },
-                0 },
-            { "place-content", false,
-                [](S& to, S const& from) {
-                    to.align_content = from.align_content;
-                    to.align_content_keyword = from.align_content_keyword;
-                    to.justify_content = from.justify_content;
-                    to.justify_content_keyword = from.justify_content_keyword;
-                },
-                0 },
+            { "justify-items", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::JustifyItems); }, 0 },
+            { "justify-self", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::JustifySelf); }, 0 },
+            { "place-items", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::AlignItems); copy_alignment(to, from, AlignmentProperty::JustifyItems); }, 0 },
+            { "place-self", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::AlignSelf); copy_alignment(to, from, AlignmentProperty::JustifySelf); }, 0 },
+            { "place-content", false, [](S& to, S const& from) { copy_alignment(to, from, AlignmentProperty::AlignContent); copy_alignment(to, from, AlignmentProperty::JustifyContent); }, 0 },
             { "grid-template-columns", false,
                 [](S& to, S const& from) { to.grid_template_columns = from.grid_template_columns; }, 0 },
             { "grid-template-rows", false,
@@ -8303,6 +8233,7 @@ struct Resolver {
             { "text-align", true,
                 [](S& to, S const& from) {
                     to.text_align = from.text_align;
+                    to.text_align_blocks = from.text_align_blocks;
                     to.text_align_last = from.text_align_last;
                 },
                 0 },
@@ -8460,6 +8391,11 @@ struct Resolver {
             style.font_size = settled_font_size;
             if (from_parent && !property.inherited)
                 style.inherits_explicitly = true;
+            // justify-items starts as `legacy`, which is the parent's value
+            // where that carries the word (css-align-3 §6.3).
+            if (!from_parent && (property.name == "justify-items" || property.name == "place-items")
+                && parent.justify_items_word.legacy)
+                copy_alignment(style, parent, AlignmentProperty::JustifyItems);
             // A parent's border color that was currentColor inherits as the
             // keyword: this element's own color, settled at the end.
             if (property.border_colors & 1)
@@ -8482,8 +8418,7 @@ struct Resolver {
                     || property.name == "inset"
                     || property.name == "flex-flow" || property.name == "flex" || property.name == "gap"
                     || property.name == "container" || property.name == "contain-intrinsic-size"
-                    || property.name == "grid-gap" || property.name == "grid-row-gap"
-                    || property.name == "grid-column-gap" || property.name == "place-items"
+                    || property.name == "place-items"
                     || property.name == "place-self" || property.name == "place-content"
                     || property.name == "grid-template" || property.name == "grid"
                     || property.name == "grid-lanes" || property.name == "fit-tolerance"
@@ -10242,6 +10177,7 @@ struct Resolver {
             if (side->style == BorderStyle::None || side->style == BorderStyle::Hidden)
                 side->width = 0;
         }
+        settle_legacy_justify_items(style, parent);
         // The legacy flexible box, now that its orientation and its clamp
         // are known (css-overflow-4 §6.1, as Firefox and Chrome lay it out):
         // vertical with a -webkit-line-clamp it is a block container whose
@@ -12363,244 +12299,16 @@ struct Resolver {
             style.flex_wrap = wrap.value_or(FlexWrap::NoWrap);
             return;
         }
-        // The alignment keywords, with an optional safe/unsafe or
-        // first/last word in front. `safe` hands a box that does not fit
-        // its start edge back; `last` sends a baseline that cannot be
-        // found to the far end instead of the near one. The other two
-        // words say what happens anyway.
-        struct AlignmentWords {
-            std::string_view keyword;
-            bool safe = false;
-            bool last = false;
-        };
-        auto const alignment_words
-            = [&](std::size_t first, std::size_t count) -> std::optional<AlignmentWords> {
-            if (count == 0 || count > 2)
-                return std::nullopt;
-            for (std::size_t i = first; i < first + count; ++i) {
-                if (!values[i]->is_token(Token::Type::Ident))
-                    return std::nullopt;
-            }
-            if (count == 2) {
-                std::string_view const prefix = values[first]->token().value;
-                AlignmentWords words { values[first + 1]->token().value, false, false };
-                // An overflow word goes before a position, a baseline
-                // word before baseline alone (css-align-3 §4.4, §9.3).
-                bool const baseline = ascii_ci_equals(words.keyword, "baseline");
-                bool const position = !baseline && !ascii_ci_equals(words.keyword, "normal")
-                    && !ascii_ci_equals(words.keyword, "stretch") && !ascii_ci_equals(words.keyword, "auto")
-                    && !ascii_ci_equals(words.keyword, "legacy") && !ascii_ci_equals(words.keyword, "space-between")
-                    && !ascii_ci_equals(words.keyword, "space-around")
-                    && !ascii_ci_equals(words.keyword, "space-evenly");
-                if (ascii_ci_equals(prefix, "safe") && position)
-                    words.safe = true;
-                else if (ascii_ci_equals(prefix, "last") && baseline)
-                    words.last = true;
-                else if (!(ascii_ci_equals(prefix, "unsafe") && position)
-                    && !(ascii_ci_equals(prefix, "first") && baseline))
-                    return std::nullopt;
-                return words;
-            }
-            return AlignmentWords { values[first]->token().value, false, false };
-        };
-        auto const keyword_of = [](std::string_view keyword) {
-            for (std::size_t i = 0; i < std::size(alignment_keywords); ++i) {
-                if (ascii_ci_equals(keyword, alignment_keywords[i]))
-                    return static_cast<AlignmentKeyword>(i);
-            }
-            return AlignmentKeyword::Normal; // unreachable: every keyword parsed is in the table
-        };
-        auto const justify_content_of = [](std::string_view keyword) -> std::optional<JustifyContent> {
-            if (ascii_ci_equals(keyword, "normal"))
-                return JustifyContent::Normal;
-            if (ascii_ci_equals(keyword, "stretch"))
-                return JustifyContent::Stretch;
-            if (ascii_ci_equals(keyword, "flex-start") || ascii_ci_equals(keyword, "start")
-                || ascii_ci_equals(keyword, "left"))
-                return JustifyContent::FlexStart;
-            if (ascii_ci_equals(keyword, "flex-end") || ascii_ci_equals(keyword, "end")
-                || ascii_ci_equals(keyword, "right"))
-                return JustifyContent::FlexEnd;
-            if (ascii_ci_equals(keyword, "center"))
-                return JustifyContent::Center;
-            if (ascii_ci_equals(keyword, "space-between"))
-                return JustifyContent::SpaceBetween;
-            if (ascii_ci_equals(keyword, "space-around"))
-                return JustifyContent::SpaceAround;
-            if (ascii_ci_equals(keyword, "space-evenly"))
-                return JustifyContent::SpaceEvenly;
-            return std::nullopt;
-        };
-        auto const align_content_of = [](std::string_view keyword) -> std::optional<AlignContent> {
-            if (ascii_ci_equals(keyword, "stretch") || ascii_ci_equals(keyword, "normal"))
-                return AlignContent::Stretch;
-            if (ascii_ci_equals(keyword, "flex-start") || ascii_ci_equals(keyword, "start"))
-                return AlignContent::FlexStart;
-            if (ascii_ci_equals(keyword, "flex-end") || ascii_ci_equals(keyword, "end"))
-                return AlignContent::FlexEnd;
-            if (ascii_ci_equals(keyword, "center"))
-                return AlignContent::Center;
-            if (ascii_ci_equals(keyword, "space-between"))
-                return AlignContent::SpaceBetween;
-            if (ascii_ci_equals(keyword, "space-around"))
-                return AlignContent::SpaceAround;
-            if (ascii_ci_equals(keyword, "space-evenly"))
-                return AlignContent::SpaceEvenly;
-            return std::nullopt;
-        };
-        if (name == "justify-content") {
-            auto const keyword = alignment_words(0, values.size());
-            if (!keyword)
-                return;
-            if (std::optional<JustifyContent> const justify = justify_content_of(keyword->keyword)) {
-                style.justify_content = *justify;
-                style.justify_content_keyword = keyword_of(keyword->keyword);
-            }
+        // The alignment properties and their shorthands (css-align-3).
+        if (std::optional<AlignmentProperty> const property = alignment_property(name)) {
+            if (std::optional<AlignmentWord> const word = parse_alignment(*property, values))
+                set_alignment(style, *property, *word);
             return;
         }
-        // left and right name the inline axis's ends, and so are
-        // justify-items' and justify-self's alone.
-        auto const alignment_of = [](std::string_view keyword, bool inline_axis) -> std::optional<AlignItems> {
-            if (!inline_axis && (ascii_ci_equals(keyword, "left") || ascii_ci_equals(keyword, "right")))
-                return std::nullopt;
-            if (ascii_ci_equals(keyword, "normal"))
-                return AlignItems::Normal;
-            if (ascii_ci_equals(keyword, "stretch"))
-                return AlignItems::Stretch;
-            if (ascii_ci_equals(keyword, "flex-start") || ascii_ci_equals(keyword, "start")
-                || ascii_ci_equals(keyword, "self-start") || ascii_ci_equals(keyword, "left"))
-                return AlignItems::FlexStart;
-            if (ascii_ci_equals(keyword, "flex-end") || ascii_ci_equals(keyword, "end")
-                || ascii_ci_equals(keyword, "self-end") || ascii_ci_equals(keyword, "right"))
-                return AlignItems::FlexEnd;
-            if (ascii_ci_equals(keyword, "center"))
-                return AlignItems::Center;
-            if (ascii_ci_equals(keyword, "baseline"))
-                return AlignItems::Baseline;
-            return std::nullopt;
-        };
-        // *-items takes an alignment; *-self takes auto or an alignment.
-        auto const items_of = [&](std::string_view keyword, bool inline_axis) -> std::optional<AlignItems> {
-            if (ascii_ci_equals(keyword, "auto"))
-                return std::nullopt;
-            return alignment_of(keyword, inline_axis);
-        };
-        auto const self_of = [&](std::string_view keyword, bool inline_axis) -> std::optional<AlignItems> {
-            if (ascii_ci_equals(keyword, "auto"))
-                return AlignItems::Auto;
-            // Centred over the anchor where there is one; else centred.
-            if (ascii_ci_equals(keyword, "anchor-center"))
-                return AlignItems::Center;
-            return alignment_of(keyword, inline_axis);
-        };
-        if (name == "align-items" || name == "justify-items" || name == "align-self"
-            || name == "justify-self") {
-            auto const keyword = alignment_words(0, values.size());
-            if (!keyword)
-                return;
-            bool const self = name == "align-self" || name == "justify-self";
-            bool const inline_axis = name == "justify-items" || name == "justify-self";
-            std::optional<AlignItems> const alignment
-                = self ? self_of(keyword->keyword, inline_axis) : items_of(keyword->keyword, inline_axis);
-            if (!alignment)
-                return;
-            AlignmentKeyword const written = keyword_of(keyword->keyword);
-            if (name == "align-items") {
-                style.align_items = *alignment;
-                style.align_items_keyword = written;
-            } else if (name == "justify-items") {
-                style.justify_items = *alignment;
-                style.justify_items_keyword = written;
-            } else if (name == "align-self") {
-                style.align_self = *alignment;
-                style.align_self_keyword = written;
-                style.align_self_safe = keyword->safe;
-                style.align_self_last = keyword->last;
-            } else {
-                style.justify_self = *alignment;
-                style.justify_self_keyword = written;
-                style.justify_self_safe = keyword->safe;
-                style.justify_self_last = keyword->last;
-            }
-            return;
-        }
-        if (name == "place-items" || name == "place-self") {
-            // The block-axis value, then the inline-axis one; one value
-            // stands for both. Each may carry a prefix word.
-            bool const self = name == "place-self";
-            std::optional<AlignmentWords> first;
-            std::optional<AlignmentWords> second;
-            if (values.size() <= 2)
-                first = alignment_words(0, values.size());
-            if (first) {
-                second = first;
-            } else {
-                for (std::size_t split = 1; split < values.size() && !first; ++split) {
-                    first = alignment_words(0, split);
-                    second = alignment_words(split, values.size() - split);
-                    if (!second)
-                        first = std::nullopt;
-                }
-            }
-            if (!first || !second)
-                return;
-            std::optional<AlignItems> const block
-                = self ? self_of(first->keyword, false) : items_of(first->keyword, false);
-            std::optional<AlignItems> const inline_axis
-                = self ? self_of(second->keyword, true) : items_of(second->keyword, true);
-            if (!block || !inline_axis)
-                return;
-            if (self) {
-                style.align_self = *block;
-                style.align_self_keyword = keyword_of(first->keyword);
-                style.align_self_safe = first->safe;
-                style.align_self_last = first->last;
-                style.justify_self = *inline_axis;
-                style.justify_self_keyword = keyword_of(second->keyword);
-                style.justify_self_safe = second->safe;
-                style.justify_self_last = second->last;
-            } else {
-                style.align_items = *block;
-                style.align_items_keyword = keyword_of(first->keyword);
-                style.justify_items = *inline_axis;
-                style.justify_items_keyword = keyword_of(second->keyword);
-            }
-            return;
-        }
-        if (name == "place-content") {
-            std::optional<AlignmentWords> first;
-            std::optional<AlignmentWords> second;
-            if (values.size() <= 2)
-                first = alignment_words(0, values.size());
-            if (first) {
-                second = first;
-            } else {
-                for (std::size_t split = 1; split < values.size() && !first; ++split) {
-                    first = alignment_words(0, split);
-                    second = alignment_words(split, values.size() - split);
-                    if (!second)
-                        first = std::nullopt;
-                }
-            }
-            if (!first || !second)
-                return;
-            std::optional<AlignContent> const align = align_content_of(first->keyword);
-            std::optional<JustifyContent> const justify = justify_content_of(second->keyword);
-            if (!align || !justify)
-                return;
-            style.align_content = *align;
-            style.align_content_keyword = keyword_of(first->keyword);
-            style.justify_content = *justify;
-            style.justify_content_keyword = keyword_of(second->keyword);
-            return;
-        }
-        if (name == "align-content") {
-            if (values.size() != 1 || !values[0]->is_token(Token::Type::Ident))
-                return;
-            std::string_view const keyword = values[0]->token().value;
-            if (std::optional<AlignContent> const align = align_content_of(keyword)) {
-                style.align_content = *align;
-                style.align_content_keyword = keyword_of(keyword);
+        if (auto const shorthand = place_shorthand(name)) {
+            if (auto const words = parse_place(*shorthand, values)) {
+                set_alignment(style, shorthand->first, words->first);
+                set_alignment(style, shorthand->second, words->second);
             }
             return;
         }
@@ -12699,9 +12407,9 @@ struct Resolver {
             style.flex_basis = basis.value_or(grow ? LengthPercent::px(0) : LengthPercent::auto_value());
             return;
         }
-        if (name == "gap" || name == "row-gap" || name == "column-gap" || name == "grid-gap"
-            || name == "grid-row-gap" || name == "grid-column-gap") {
-            // The grid-prefixed names are the old spellings of the same properties.
+        if (name == "gap" || name == "row-gap" || name == "column-gap") {
+            // A negative gutter is no value; a math function that comes
+            // to one is a gutter of nothing (css-values-4 §10.12).
             auto const gap_of = [&](ComponentValue const& value) -> std::optional<LengthPercent> {
                 if (is_ident(&value, "normal"))
                     return LengthPercent::px(0);
@@ -12709,11 +12417,14 @@ struct Resolver {
                 if (!length)
                     return std::nullopt;
                 if ((length->kind == LengthPercent::Kind::Px || length->kind == LengthPercent::Kind::Percent)
-                    && length->value < 0)
-                    return std::nullopt;
+                    && length->value < 0) {
+                    if (!value.is_function())
+                        return std::nullopt;
+                    length->value = 0;
+                }
                 return length;
             };
-            if (name == "gap" || name == "grid-gap") {
+            if (name == "gap") {
                 if (values.size() > 2)
                     return;
                 ComponentValue const& column_value = *values[values.size() == 2 ? 1 : 0];
@@ -12730,7 +12441,7 @@ struct Resolver {
             if (values.size() != 1)
                 return;
             if (std::optional<LengthPercent> const gap = gap_of(*values[0])) {
-                bool const row = name == "row-gap" || name == "grid-row-gap";
+                bool const row = name == "row-gap";
                 (row ? style.row_gap : style.column_gap) = *gap;
                 (row ? style.row_gap_normal : style.column_gap_normal) = is_ident(values[0], "normal");
             }
@@ -13891,9 +13602,18 @@ struct Resolver {
             // and a `text-align-last` declared after this one still wins.
             // `match-parent` needs a direction to resolve start and end
             // against, so it is not read.
+            bool blocks = false;
             if (is_ident(values[0], "start"))
                 style.text_align = TextAlign::Start;
-            else if (is_ident(values[0], "end"))
+            else if (is_ident(values[0], "-webkit-left") || is_ident(values[0], "-webkit-right")
+                || is_ident(values[0], "-webkit-center")) {
+                // The lines as left, right or center, and the block-level
+                // boxes inside with them.
+                style.text_align = is_ident(values[0], "-webkit-left") ? TextAlign::Left
+                    : is_ident(values[0], "-webkit-right")             ? TextAlign::Right
+                                                                       : TextAlign::Center;
+                blocks = true;
+            } else if (is_ident(values[0], "end"))
                 style.text_align = TextAlign::End;
             else if (is_ident(values[0], "match-parent"))
                 style.text_align = TextAlign::MatchParent;
@@ -13911,6 +13631,7 @@ struct Resolver {
                 return;
             } else
                 return;
+            style.text_align_blocks = blocks;
             style.text_align_last = TextAlignLast::Auto;
             return;
         }
@@ -16289,6 +16010,10 @@ struct Updater {
     static bool inherited_differ(ComputedStyle const& before, ComputedStyle const& after)
     {
         if (!Resolver::InheritedFields::same(before, after))
+            return true;
+        // justify-items: legacy is handed to the children (css-align-3 §6.3).
+        if ((before.justify_items_word.legacy || after.justify_items_word.legacy)
+            && !(before.justify_items_word == after.justify_items_word))
             return true;
         // The decorations a box hands its children follow from fields that
         // do not inherit (its own text-decoration): compared as lists.

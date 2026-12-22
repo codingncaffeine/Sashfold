@@ -507,11 +507,25 @@ enum class AlignmentKeyword : std::uint8_t {
     SpaceAround,
     SpaceEvenly,
     AnchorCenter, // a positioned box centred on its anchor (css-anchor-position-1 §5.1)
+    Legacy, // justify-items: legacy with no direction, until it is settled against the parent's value
 };
 inline constexpr char const* alignment_keywords[] = { "normal", "auto", "stretch", "start", "end", "flex-start",
     "flex-end", "self-start", "self-end", "left", "right", "center", "baseline", "space-between", "space-around",
-    "space-evenly", "anchor-center" };
-static_assert(std::size(alignment_keywords) == static_cast<std::size_t>(AlignmentKeyword::AnchorCenter) + 1);
+    "space-evenly", "anchor-center", "legacy" };
+static_assert(std::size(alignment_keywords) == static_cast<std::size_t>(AlignmentKeyword::Legacy) + 1);
+
+// One alignment property's value (css-align-3 §4): its keyword and the
+// words that may stand with it. `safe` and `unsafe` say what happens when
+// the subject overflows (§4.4), `last` picks the last baseline (§4.2), and
+// `legacy` (justify-items alone, §6.3) hands the value on to the children.
+struct AlignmentWord {
+    AlignmentKeyword keyword = AlignmentKeyword::Normal;
+    bool safe = false;
+    bool unsafe = false;
+    bool last = false;
+    bool legacy = false;
+    bool operator==(AlignmentWord const&) const = default;
+};
 
 enum class Float : std::uint8_t {
     None,
@@ -2001,21 +2015,16 @@ struct ComputedStyle {
     // grid item sits across its area's width.
     AlignItems justify_items = AlignItems::Normal;
     AlignItems justify_self = AlignItems::Auto;
-    // The word in front of a self-alignment: `safe` gives the start edge
-    // back when the box does not fit, and `last` picks the far edge when a
-    // baseline cannot be found. Both are dropped for the container-wide
-    // properties, which have nowhere to overflow from.
-    bool align_self_safe = false;
-    bool align_self_last = false;
-    bool justify_self_safe = false;
-    bool justify_self_last = false;
-    // The six as written, for their computed values.
-    AlignmentKeyword justify_content_keyword = AlignmentKeyword::Normal;
-    AlignmentKeyword align_content_keyword = AlignmentKeyword::Normal;
-    AlignmentKeyword align_items_keyword = AlignmentKeyword::Normal;
-    AlignmentKeyword justify_items_keyword = AlignmentKeyword::Normal;
-    AlignmentKeyword align_self_keyword = AlignmentKeyword::Auto;
-    AlignmentKeyword justify_self_keyword = AlignmentKeyword::Auto;
+    // The six as written, which is what each computes to: the keyword the
+    // enums above fold, and the words beside it. `safe` gives the start
+    // edge back when the subject does not fit, and `last` picks the far
+    // edge when a baseline cannot be found.
+    AlignmentWord justify_content_word;
+    AlignmentWord align_content_word;
+    AlignmentWord align_items_word;
+    AlignmentWord justify_items_word;
+    AlignmentWord align_self_word { AlignmentKeyword::Auto };
+    AlignmentWord justify_self_word { AlignmentKeyword::Auto };
     float flex_grow = 0;
     float flex_shrink = 1;
     LengthPercent flex_basis = LengthPercent::auto_value();
@@ -2104,6 +2113,10 @@ struct ComputedStyle {
     TextOrientation text_orientation = TextOrientation::Mixed;
     UnicodeBidi unicode_bidi = UnicodeBidi::Normal; // not inherited
     TextAlign text_align = TextAlign::Start;
+    // text-align: -webkit-left, -webkit-center or -webkit-right, as <center>
+    // and the align attribute say it (HTML §15.3.4): the block-level boxes
+    // inside are aligned that way too, not the lines alone.
+    bool text_align_blocks = false;
     TextAlignLast text_align_last = TextAlignLast::Auto;
     TextJustify text_justify = TextJustify::Auto;
     WhiteSpace white_space = WhiteSpace::Normal;

@@ -147,8 +147,9 @@ struct TrackPositions {
     float extent = 0;
 };
 
+// `safe`: tracks that overflow their room start at its start edge (css-align-3 §4.4).
 TrackPositions distribute_tracks(std::vector<float> const& sizes, std::vector<bool> const& collapsed, float gap,
-    std::optional<float> available, Distribution distribution);
+    std::optional<float> available, Distribution distribution, bool safe = false);
 
 // css-grid-3 §4.4: grid lanes placement. Every item goes where the lanes
 // it would span are least filled: each lane keeps a running position along

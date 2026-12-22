@@ -31,6 +31,7 @@ bool same(bool a, bool b) { return a == b; }
 bool same(std::string const& a, std::string const& b) { return a == b; }
 bool same(Color const& a, Color const& b) { return a == b; }
 bool same(TextEdge const& a, TextEdge const& b) { return a == b; }
+bool same(AlignmentWord const& a, AlignmentWord const& b) { return a == b; }
 bool same(InitialLetter const& a, InitialLetter const& b) { return a == b; }
 bool same(ComputedStyle::ContainIntrinsic const& a, ComputedStyle::ContainIntrinsic const& b) { return a == b; }
 bool same(GridLanesDirection const& a, GridLanesDirection const& b) { return a == b; }
@@ -490,16 +491,12 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("align_content", a.align_content, b.align_content);
     field("justify_items", a.justify_items, b.justify_items);
     field("justify_self", a.justify_self, b.justify_self);
-    field("align_self_safe", a.align_self_safe, b.align_self_safe);
-    field("align_self_last", a.align_self_last, b.align_self_last);
-    field("justify_self_safe", a.justify_self_safe, b.justify_self_safe);
-    field("justify_self_last", a.justify_self_last, b.justify_self_last);
-    field("justify_content_keyword", a.justify_content_keyword, b.justify_content_keyword);
-    field("align_content_keyword", a.align_content_keyword, b.align_content_keyword);
-    field("align_items_keyword", a.align_items_keyword, b.align_items_keyword);
-    field("justify_items_keyword", a.justify_items_keyword, b.justify_items_keyword);
-    field("align_self_keyword", a.align_self_keyword, b.align_self_keyword);
-    field("justify_self_keyword", a.justify_self_keyword, b.justify_self_keyword);
+    field("justify_content_word", a.justify_content_word, b.justify_content_word);
+    field("align_content_word", a.align_content_word, b.align_content_word);
+    field("align_items_word", a.align_items_word, b.align_items_word);
+    field("justify_items_word", a.justify_items_word, b.justify_items_word);
+    field("align_self_word", a.align_self_word, b.align_self_word);
+    field("justify_self_word", a.justify_self_word, b.justify_self_word);
     field("flex_grow", a.flex_grow, b.flex_grow);
     field("flex_shrink", a.flex_shrink, b.flex_shrink);
     field("flex_basis", a.flex_basis, b.flex_basis);
@@ -548,6 +545,7 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("text_orientation", a.text_orientation, b.text_orientation);
     field("unicode_bidi", a.unicode_bidi, b.unicode_bidi);
     field("text_align", a.text_align, b.text_align);
+    field("text_align_blocks", a.text_align_blocks, b.text_align_blocks);
     field("text_align_last", a.text_align_last, b.text_align_last);
     field("text_justify", a.text_justify, b.text_justify);
     field("white_space", a.white_space, b.white_space);

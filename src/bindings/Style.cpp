@@ -12,6 +12,7 @@
 #include "css/FontFeatures.h"
 #include "css/Parser.h"
 #include "bindings/SpecifiedValue.h"
+#include "css/Alignment.h"
 #include "css/AnchorStyle.h"
 #include "css/RegisteredProperties.h"
 #include "css/ShapeOutside.h"
@@ -20,6 +21,7 @@
 #include "css/Token.h"
 
 #include <algorithm>
+#include <functional>
 #include <cctype>
 #include <cmath>
 #include <string>
@@ -149,13 +151,96 @@ std::string value_text(css::Declaration const& declaration)
     return out.substr(start, end - start);
 }
 
-std::string serialize_declarations(std::vector<css::Declaration> const& declarations)
+std::optional<std::vector<std::string>> shorthand_parts(std::string const& name);
+std::string specified_text(css::Declaration const& declaration);
+std::string sides_text(std::string const& top, std::string const& right, std::string const& bottom, std::string const& left);
+
+// The shorthand that says what the declarations `at` begins say one part at
+// a time (CSSOM §6.7.2, "serialize a CSS declaration block"): every part of
+// it written by itself in this block with one importance, none of them
+// waiting on a var(), and a CSS-wide keyword only where all of them carry
+// it. The shorthand's name, its text, and the places of its parts.
+struct CollapsedShorthand {
+    std::string name;
+    std::string text;
+    std::vector<std::size_t> parts;
+};
+
+std::optional<CollapsedShorthand> collapsed_shorthand(std::vector<css::Declaration> const& declarations, std::size_t at)
+{
+    static std::vector<std::string> const shorthands = [] {
+        std::vector<std::string> names { "inset", "inset-block", "inset-inline", "border-width", "border-style", "border-color",
+            "overflow", "overscroll-behavior", "gap", "place-content", "place-items", "place-self" };
+        for (std::string_view const box : { "margin", "padding", "scroll-margin", "scroll-padding" }) {
+            names.push_back(std::string(box));
+            names.push_back(std::string(box) + "-block");
+            names.push_back(std::string(box) + "-inline");
+        }
+        return names;
+    }();
+    std::string const& name = declarations[at].name;
+    for (std::string const& shorthand : shorthands) {
+        std::vector<std::string> const parts = *shorthand_parts(shorthand);
+        if (std::find(parts.begin(), parts.end(), name) == parts.end())
+            continue;
+        CollapsedShorthand found { shorthand, {}, {} };
+        std::vector<std::string> texts;
+        std::size_t wide = 0;
+        for (std::string const& part : parts) {
+            std::size_t place = declarations.size();
+            for (std::size_t i = declarations.size(); i-- > 0;) {
+                if (declarations[i].name == part) {
+                    place = i;
+                    break;
+                }
+            }
+            if (place == declarations.size() || declarations[place].important != declarations[at].important)
+                return std::nullopt;
+            css::Declaration const& declaration = declarations[place];
+            for (css::ComponentValue const& value : declaration.value) {
+                if (value.is_function() || value.is_block())
+                    return std::nullopt; // a var() cannot be shared out; other functions are left as written
+            }
+            texts.push_back(specified_text(declaration));
+            for (std::string_view const keyword : { "inherit", "initial", "unset", "revert", "revert-layer", "revert-rule" })
+                wide += ascii_ci_equals(texts.back(), keyword) ? 1 : 0;
+            found.parts.push_back(place);
+        }
+        if (wide != 0 && (wide != texts.size() || std::adjacent_find(texts.begin(), texts.end(), std::not_equal_to<>()) != texts.end()))
+            return std::nullopt;
+        // A later declaration of the shorthand itself has the last word on them.
+        for (std::size_t i = at; i < declarations.size(); ++i) {
+            if (declarations[i].name == shorthand)
+                return std::nullopt;
+        }
+        found.text = texts.size() == 4 ? sides_text(texts[0], texts[1], texts[2], texts[3])
+            : texts[0] == texts[1]     ? texts[0]
+                                       : texts[0] + " " + texts[1];
+        return found;
+    }
+    return std::nullopt;
+}
+
+// `collapse`: longhands that a shorthand can say are written as it (the text
+// a script reads). The style attribute keeps the declarations one by one,
+// since it is where they are kept.
+std::string serialize_declarations(std::vector<css::Declaration> const& declarations, bool collapse = false)
 {
     std::string out;
-    for (css::Declaration const& declaration : declarations) {
+    std::vector<bool> written(declarations.size(), false);
+    for (std::size_t at = 0; at < declarations.size(); ++at) {
+        if (written[at])
+            continue;
+        css::Declaration const& declaration = declarations[at];
         if (!out.empty())
             out += ' ';
-        out += declaration.name + ": " + value_text(declaration);
+        if (std::optional<CollapsedShorthand> const whole = collapse ? collapsed_shorthand(declarations, at) : std::nullopt) {
+            for (std::size_t const part : whole->parts)
+                written[part] = true;
+            out += whole->name + ": " + whole->text;
+        } else {
+            out += declaration.name + ": " + value_text(declaration);
+        }
         if (declaration.important)
             out += " !important";
         out += ';';
@@ -424,7 +509,24 @@ std::optional<std::vector<std::string>> shorthand_parts(std::string const& name)
         return std::vector { name + "-x", name + "-y" };
     if (name == "gap")
         return std::vector<std::string> { "row-gap", "column-gap" };
+    if (name == "place-content")
+        return std::vector<std::string> { "align-content", "justify-content" };
+    if (name == "place-items")
+        return std::vector<std::string> { "align-items", "justify-items" };
+    if (name == "place-self")
+        return std::vector<std::string> { "align-self", "justify-self" };
     return std::nullopt;
+}
+
+// A declaration's component values without the white space between them.
+std::vector<css::ComponentValue const*> significant_values(css::Declaration const& declaration)
+{
+    std::vector<css::ComponentValue const*> values;
+    for (css::ComponentValue const& value : declaration.value) {
+        if (!value.is_token(css::Token::Type::Whitespace))
+            values.push_back(&value);
+    }
+    return values;
 }
 
 std::string length_text(css::LengthPercent const& length);
@@ -634,6 +736,37 @@ std::string specified_text(css::Declaration const& declaration)
     }
     if (is_inline_layout_property(name))
         return inline_layout_specified(declaration, name);
+    // The alignment properties in their shortest form (css-align-3): no
+    // `first`, `legacy` before its direction, a shorthand's one value where
+    // both of its parts say the same.
+    if (std::optional<css::AlignmentProperty> const property = css::alignment_property(name)) {
+        std::optional<css::AlignmentWord> const word = css::parse_alignment(*property, significant_values(declaration));
+        return word ? css::alignment_text(*word) : value_text(declaration);
+    }
+    if (auto const shorthand = css::place_shorthand(name)) {
+        auto const words = css::parse_place(*shorthand, significant_values(declaration));
+        return words ? css::place_text(words->first, words->second) : value_text(declaration);
+    }
+    // A gutter (css-align-3 §8): a zero is a length, and one value stands
+    // for both where they are the same.
+    if (name == "row-gap" || name == "column-gap" || name == "gap") {
+        std::vector<css::ComponentValue const*> const values = significant_values(declaration);
+        std::vector<std::string> texts;
+        for (css::ComponentValue const* const value : values) {
+            if (value->is_token(Type::Number) && value->token().numeric_value == 0) {
+                texts.push_back("0px");
+                continue;
+            }
+            std::string text;
+            serialize_values({ *value }, text);
+            texts.push_back(std::move(text));
+        }
+        if (texts.size() == 1 || (name == "gap" && texts.size() == 2 && texts[0] == texts[1]))
+            return texts[0];
+        if (name == "gap" && texts.size() == 2)
+            return texts[0] + " " + texts[1];
+        return value_text(declaration);
+    }
     if (asks_anchor(asks_anchor, declaration.value)) {
         // A shorthand: each side as its longhand writes it.
         if (std::optional<std::vector<std::string>> const parts = shorthand_parts(name)) {
@@ -787,6 +920,23 @@ std::optional<std::string> part_of_shorthand(css::Declaration const& declaration
     auto const found = std::find(parts->begin(), parts->end(), part);
     if (found == parts->end())
         return std::nullopt;
+    // place-content, place-items and place-self: a part may be two words,
+    // and the second part left out is not always the first again.
+    if (auto const shorthand = css::place_shorthand(declaration.name)) {
+        std::string const whole = value_text(declaration);
+        for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" }) {
+            if (ascii_ci_equals(whole, wide))
+                return whole;
+        }
+        for (css::ComponentValue const& value : declaration.value) {
+            if (value.is_function() && ascii_ci_equals(value.function().name, "var"))
+                return std::string();
+        }
+        auto const words = css::parse_place(*shorthand, significant_values(declaration));
+        if (!words)
+            return std::nullopt;
+        return css::alignment_text(found == parts->begin() ? words->first : words->second);
+    }
     std::vector<css::ComponentValue> values;
     for (css::ComponentValue const& value : declaration.value) {
         if (value.is_function() && ascii_ci_equals(value.function().name, "var"))
@@ -1426,14 +1576,6 @@ std::string grid_lanes_text(css::ComputedStyle const& style)
     if (out.empty() && style.grid_lanes_direction == css::GridLanesDirection { css::GridLanesDirection::Axis::Column })
         return "none";
     return out + (out.empty() ? "" : " ") + grid_lanes_direction_text(style.grid_lanes_direction);
-}
-
-std::string alignment_text(css::AlignmentKeyword keyword, bool safe = false, bool last = false)
-{
-    std::string const word = css::alignment_keywords[static_cast<std::size_t>(keyword)];
-    if (last && keyword == css::AlignmentKeyword::Baseline)
-        return "last baseline";
-    return safe ? "safe " + word : word;
 }
 
 std::string gap_text(css::LengthPercent const& gap, bool normal) { return normal ? "normal" : length_text(gap); }
@@ -2121,6 +2263,8 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         }
     }
     if (name == "text-align") {
+        if (style.text_align_blocks)
+            return style.text_align == TextAlign::Left ? "-webkit-left" : style.text_align == TextAlign::Right ? "-webkit-right" : "-webkit-center";
         switch (style.text_align) {
         case TextAlign::Start: return "start";
         case TextAlign::End: return "end";
@@ -2676,17 +2820,10 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "flex") return number_text(style.flex_grow) + " " + number_text(style.flex_shrink) + " " + length_text(style.flex_basis);
     if (name == "order") return std::to_string(style.order);
     // Alignment, as written.
-    if (name == "justify-content") return alignment_text(style.justify_content_keyword);
-    if (name == "align-content") return alignment_text(style.align_content_keyword);
-    if (name == "align-items") return alignment_text(style.align_items_keyword);
-    if (name == "justify-items") return alignment_text(style.justify_items_keyword);
-    if (name == "align-self") return alignment_text(style.align_self_keyword, style.align_self_safe, style.align_self_last);
-    if (name == "justify-self") return alignment_text(style.justify_self_keyword, style.justify_self_safe, style.justify_self_last);
-    if (name == "place-content") return pair_text(alignment_text(style.align_content_keyword), alignment_text(style.justify_content_keyword));
-    if (name == "place-items") return pair_text(alignment_text(style.align_items_keyword), alignment_text(style.justify_items_keyword));
-    if (name == "place-self")
-        return pair_text(alignment_text(style.align_self_keyword, style.align_self_safe, style.align_self_last),
-            alignment_text(style.justify_self_keyword, style.justify_self_safe, style.justify_self_last));
+    if (std::optional<css::AlignmentProperty> const property = css::alignment_property(name))
+        return css::alignment_text(css::alignment_of(style, *property));
+    if (auto const shorthand = css::place_shorthand(name))
+        return css::place_text(css::alignment_of(style, shorthand->first), css::alignment_of(style, shorthand->second));
     // The gutters.
     if (name == "row-gap" || name == "grid-row-gap") return gap_text(style.row_gap, style.row_gap_normal);
     if (name == "column-gap" || name == "grid-column-gap") return gap_text(style.column_gap, style.column_gap_normal);
@@ -3919,7 +4056,7 @@ void install_style(Realm::Internals& in)
                 return std::nullopt;
             if (!(*s)->writable())
                 return internals_of(interp).string("");
-            return internals_of(interp).string(serialize_declarations(declarations_of(**s)));
+            return internals_of(interp).string(serialize_declarations(declarations_of(**s), true));
         },
         [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
             std::optional<StyleDeclarationObject*> const s = this_style(interp, this_value);
@@ -4205,7 +4342,7 @@ namespace sashfold::bindings {
 
 std::string css_declarations_text(std::vector<css::Declaration> const& declarations)
 {
-    return serialize_declarations(declarations);
+    return serialize_declarations(declarations, true);
 }
 
 std::string css_values_text(std::vector<css::ComponentValue> const& values)

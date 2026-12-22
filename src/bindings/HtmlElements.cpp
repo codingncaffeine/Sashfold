@@ -3211,6 +3211,7 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             });
         js::Object& style = proto_of("HTMLStyleElement");
         element_getter(in, style, "sheet", [](Realm::Internals& internals, dom::Element& e) -> Native { return style_sheet_of(internals, e); });
+        install_style_sheet_disabled(in, style);
         js::Object& link = proto_of("HTMLLinkElement");
         element_forwarding_getter(
             in, link, "relList", [](Realm::Internals& internals, dom::Element& e) -> Native { return make_token_list(internals, e, "rel"); }, "value");
@@ -3546,6 +3547,28 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             return js::Value::boolean(*type == "classic" || *type == "module" || *type == "importmap");
         });
     }
+}
+
+void install_style_sheet_disabled(Realm::Internals& in, js::Object& prototype)
+{
+    element_accessor(
+        in, prototype, "disabled",
+        [](Realm::Internals& internals, dom::Element& e) -> Native {
+            js::Value const sheet = style_sheet_of(internals, e);
+            if (!sheet.is_object())
+                return js::Value::boolean(false);
+            return internals.interpreter.get(*sheet.as_object(), internals.interpreter.key("disabled"));
+        },
+        [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+            js::Value const sheet = style_sheet_of(internals, e);
+            if (sheet.is_object()) {
+                js::Interpreter::Roots const roots(internals.interpreter);
+                internals.interpreter.root(sheet);
+                if (!internals.interpreter.set(*sheet.as_object(), internals.interpreter.key("disabled"), js::Value::boolean(js::Interpreter::to_boolean(value)), true))
+                    return std::nullopt;
+            }
+            return js::Value::undefined();
+        });
 }
 
 }

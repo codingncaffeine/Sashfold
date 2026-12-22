@@ -663,7 +663,6 @@ void install_reflected_attributes(Realm::Internals& in)
         js::Object& proto = *in.prototype("HTMLStyleElement");
         reflect_string(in, proto, "media", "media");
         reflect_string(in, proto, "type", "type");
-        reflect_boolean(in, proto, "disabled", "disabled");
     }
     {
         js::Object& proto = *in.prototype("HTMLTableCaptionElement");

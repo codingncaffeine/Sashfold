@@ -2413,6 +2413,9 @@ void write_inline_declaration(Realm::Internals&, dom::Element&, std::string cons
 // first time it is asked for and the same object after; null for an
 // element that carries none (Cssom.cpp).
 js::Value style_sheet_of(Realm::Internals&, dom::Element&);
+// The `disabled` of a style element, HTML's or SVG's (HTML §4.2.6): its
+// style sheet's disabled flag, false and unwritable while it has no sheet.
+void install_style_sheet_disabled(Realm::Internals&, js::Object& prototype);
 // document.styleSheets: the document's sheets in tree order.
 js::Value style_sheet_list(Realm::Internals&, dom::Document&);
 js::Value make_dataset(Realm::Internals&, dom::Element&);

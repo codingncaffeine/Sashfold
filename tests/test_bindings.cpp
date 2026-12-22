@@ -1524,6 +1524,44 @@ void test_element_scrolling()
     CHECK_EQ(page.console, "");
 }
 
+// The alignment properties as a script reads and writes them (css-align-3):
+// each value in its shortest form, the place- shorthands sharing their
+// values out, longhands that a shorthand can say written back as it, and
+// the gutters' old names.
+void test_alignment_properties()
+{
+    LaidOutPage laid(R"HTML(<!DOCTYPE html><head><style id=st>#d { height: 10px }</style></head>
+<body><div id=p style="justify-items: legacy center"><div id=d></div></div><div id=e></div></body>)HTML");
+    Page& page = *laid.page;
+    page.eval("var d = document.getElementById('d'), e = document.getElementById('e'), cs = getComputedStyle(d);");
+    CHECK_EQ(page.string("d.style.alignSelf = 'first baseline'; d.style.alignSelf"), "baseline");
+    CHECK_EQ(page.string("d.style.justifyItems = 'left legacy'; d.style.justifyItems"), "legacy left");
+    CHECK_EQ(page.string("d.style.alignContent = 'unsafe end'; cs.alignContent"), "unsafe end");
+    CHECK_EQ(page.string("d.style.alignItems = 'anchor-center'; d.style.alignItems = 'left'; d.style.alignItems"), "");
+    CHECK_EQ(page.string("d.style.justifySelf = 'safe anchor-center'; cs.justifySelf"), "safe anchor-center");
+    // A shorthand's parts, and its text from them.
+    CHECK_EQ(page.string("e.style.placeItems = 'normal legacy right'; e.style.alignItems + '|' + e.style.justifyItems"), "normal|legacy right");
+    CHECK_EQ(page.string("e.style.placeContent = 'baseline'; e.style.alignContent + '|' + e.style.justifyContent + '|' + e.style.placeContent"),
+        "baseline|start|baseline start");
+    CHECK_EQ(page.string("e.style.placeSelf = 'center center'; e.style.placeSelf"), "center");
+    CHECK_EQ(page.string("e.style.cssText = 'align-self: end; justify-self: end'; e.style.placeSelf + '|' + e.style.cssText"), "end|place-self: end;");
+    CHECK_EQ(page.string("e.style.cssText = 'row-gap: 10px; column-gap: normal'; e.style.cssText"), "gap: 10px normal;");
+    CHECK_EQ(page.string("e.style.cssText = 'row-gap: 10px; column-gap: 10px !important'; e.style.cssText"), "row-gap: 10px; column-gap: 10px !important;");
+    // The style attribute keeps the declarations one by one.
+    CHECK_EQ(page.string("e.style.cssText = ''; e.style.rowGap = '0'; e.style.columnGap = '0'; e.getAttribute('style') + '|' + e.style.gap"),
+        "row-gap: 0; column-gap: 0;|0px");
+    CHECK_EQ(page.string("e.style.cssText = 'grid-gap: 3px 4px'; e.style.gap + '|' + e.style.cssText + '|' + e.style.getPropertyValue('grid-row-gap')"),
+        "3px 4px|gap: 3px 4px;|3px");
+    // justify-items: legacy, the initial value, is the parent's where that
+    // carries the word, and follows it when it changes.
+    CHECK_EQ(page.string("d.style.cssText = ''; cs.justifyItems"), "legacy center");
+    CHECK_EQ(page.string("document.getElementById('p').style.justifyItems = 'legacy left'; cs.justifyItems"), "legacy left");
+    CHECK_EQ(page.string("document.getElementById('p').style.justifyItems = 'left'; cs.justifyItems"), "normal");
+    // A style element's `disabled` is its sheet's.
+    CHECK(page.boolean("var st = document.getElementById('st'); st.disabled === false && d.offsetHeight === 10"));
+    CHECK(page.boolean("st.disabled = true, st.sheet.disabled === true && st.disabled === true && !st.hasAttribute('disabled') && d.offsetHeight === 0"));
+}
+
 // The CSS object model's sheets (CSSOM §6), as the style-in-script
 // libraries use them: emotion and styled-components put a page's whole
 // style in through insertRule on a <style> they made, and find its sheet
@@ -7748,6 +7786,7 @@ int main()
     test_layout_and_style_hooks();
     test_computed_style_restyled_by_its_layout();
     test_cssom_sheets();
+    test_alignment_properties();
     test_element_scrolling();
     test_offset_parent();
     test_containing_properties();

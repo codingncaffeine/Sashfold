@@ -572,7 +572,7 @@ interface HTMLSpanElement : HTMLElement {
 interface HTMLStyleElement : HTMLElement {
   [Reflect] attribute DOMString media;
   [Reflect] attribute DOMString type;
-  [Reflect] attribute boolean disabled;
+  // disabled is its style sheet's flag, not an attribute: installed by hand.
 };
 
 [Tags=(caption)]

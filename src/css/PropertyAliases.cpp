@@ -12,6 +12,10 @@ std::optional<std::string_view> property_alias_of(std::string_view name)
     // (line-clamp, box-orient, the mask longhands, appearance) are read
     // where those are.
     static constexpr std::pair<std::string_view, std::string_view> aliases[] = {
+        // The gutters' first names, from when only grids had them (css-align-3 §8.4).
+        { "grid-column-gap", "column-gap" },
+        { "grid-gap", "gap" },
+        { "grid-row-gap", "row-gap" },
         { "-webkit-align-content", "align-content" },
         { "-webkit-align-items", "align-items" },
         { "-webkit-align-self", "align-self" },

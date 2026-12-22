@@ -3502,6 +3502,151 @@ x</div>
         std::vector<layout::Fragment const*> const floated = pieces_of(indented, "f");
         if (CHECK_EQ(floated.size(), 1u))
             CHECK_EQ(floated[0]->width, 36.0f);
+
+        // Box alignment (css-align-3). `at` reads the one box an id made.
+        auto const at = [&](Page const& page, std::string_view id) -> layout::Fragment const* {
+            std::vector<layout::Fragment const*> const found = pieces_of(page, id);
+            return found.size() == 1 ? found[0] : nullptr;
+        };
+        // An absolutely positioned box between two offsets: a self-alignment
+        // that names a place leaves it its fit-content size and puts it there
+        // in the room the offsets leave (§6.1.2, §6.2.2).
+        Page const aligned_abs = lay_out("<!DOCTYPE html><style>.cb { position: relative; width: 100px; height: 100px }"
+                                    " .cb > div { position: absolute }</style><body style='margin:0'>"
+                                    "<div class=cb><div id=a style='inset:0; justify-self:center; align-self:end'>"
+                                    "<div style='width:30px; height:20px'></div></div></div>"
+                                    "<div class=cb><div id=b style='inset:0'><div style='width:30px; height:20px'></div></div></div>"
+                                    // Centered in a room it is wider than: held, as asked, or started.
+                                    "<div class=cb><div id=c style='left:20px; right:10px; width:95px; height:10px; justify-self:center'></div></div>"
+                                    "<div class=cb><div id=d style='left:20px; right:10px; width:95px; height:10px; justify-self:unsafe center'></div></div>"
+                                    "<div class=cb><div id=e style='left:20px; right:10px; width:95px; height:10px; justify-self:safe center'></div></div>",
+            400);
+        if (layout::Fragment const* const a = at(aligned_abs, "a"); CHECK(a != nullptr)) {
+            CHECK_EQ(a->width, 30.0f);
+            CHECK_EQ(a->height, 20.0f);
+            CHECK_EQ(a->x, 35.0f);
+            CHECK_EQ(a->y, 80.0f);
+        }
+        if (layout::Fragment const* const b = at(aligned_abs, "b"); CHECK(b != nullptr)) {
+            CHECK_EQ(b->width, 100.0f); // normal fills the room
+            CHECK_EQ(b->height, 100.0f);
+        }
+        // The default: held inside the room and the containing block
+        // together (§4.4); `unsafe` centers it as asked, `safe` starts it.
+        if (layout::Fragment const* const c = at(aligned_abs, "c"); CHECK(c != nullptr))
+            CHECK_EQ(c->x, 5.0f);
+        if (layout::Fragment const* const d = at(aligned_abs, "d"); CHECK(d != nullptr))
+            CHECK_EQ(d->x, 7.5f);
+        if (layout::Fragment const* const e = at(aligned_abs, "e"); CHECK(e != nullptr))
+            CHECK_EQ(e->x, 20.0f);
+
+        // With its insets auto it is aligned in its static-position
+        // rectangle: as wide as the block it would have stood in, and of no
+        // height (css-position-3 §4.2).
+        Page const aligned_static = lay_out("<!DOCTYPE html><body style='margin:0'>"
+                                      "<div style='position:relative; width:100px; height:100px'><div style='width:80px; padding-top:10px'>"
+                                      "<div id=s style='position:absolute; width:50px; height:20px; justify-self:end; align-self:center'></div>"
+                                      "</div></div>",
+            400);
+        if (layout::Fragment const* const s = at(aligned_static, "s"); CHECK(s != nullptr)) {
+            CHECK_EQ(s->x, 30.0f);
+            CHECK_EQ(s->y, 0.0f);
+        }
+
+        // justify-self on a block-level box in flow (§6.1.1): fit-content
+        // wide and placed in its containing block; an auto margin takes the
+        // room first, and a box that does not fit starts at the start unless
+        // it is `unsafe`. `auto` is the parent's justify-items.
+        Page const aligned_blocks = lay_out("<!DOCTYPE html><style>.w { width: 200px } .w > div { height: 10px }</style><body style='margin:0'>"
+                                    "<div class=w><div id=a style='justify-self:end'><div style='width:50px'></div></div>"
+                                    "<div id=b style='width:60px; justify-self:center'></div>"
+                                    "<div id=c style='width:60px; justify-self:end; margin-right:auto'></div>"
+                                    "<div id=d style='width:260px; justify-self:end'></div>"
+                                    "<div id=e style='width:260px; justify-self:unsafe end'></div>"
+                                    "<div id=f style='justify-self:stretch'></div></div>"
+                                    "<div class=w style='justify-items:center'><div id=g style='width:60px'></div>"
+                                    "<span><div id=h style='width:60px'></div></span></div>",
+            400);
+        if (layout::Fragment const* const a = at(aligned_blocks, "a"); CHECK(a != nullptr)) {
+            CHECK_EQ(a->width, 50.0f);
+            CHECK_EQ(a->x, 150.0f);
+        }
+        if (layout::Fragment const* const b = at(aligned_blocks, "b"); CHECK(b != nullptr))
+            CHECK_EQ(b->x, 70.0f);
+        if (layout::Fragment const* const c = at(aligned_blocks, "c"); CHECK(c != nullptr))
+            CHECK_EQ(c->x, 0.0f);
+        if (layout::Fragment const* const d = at(aligned_blocks, "d"); CHECK(d != nullptr))
+            CHECK_EQ(d->x, 0.0f);
+        if (layout::Fragment const* const e = at(aligned_blocks, "e"); CHECK(e != nullptr))
+            CHECK_EQ(e->x, -60.0f);
+        if (layout::Fragment const* const f = at(aligned_blocks, "f"); CHECK(f != nullptr))
+            CHECK_EQ(f->width, 200.0f);
+        if (layout::Fragment const* const g = at(aligned_blocks, "g"); CHECK(g != nullptr))
+            CHECK_EQ(g->x, 70.0f);
+        // justify-items says nothing of a block inside an inline box.
+        if (layout::Fragment const* const h = at(aligned_blocks, "h"); CHECK(h != nullptr))
+            CHECK_EQ(h->x, 0.0f);
+
+        // align-content on a block container (§5.1.1): what it holds moves
+        // as one, its margins kept inside; content that does not fit starts
+        // at the start unless `unsafe` says otherwise.
+        Page const aligned_content = lay_out("<!DOCTYPE html><style>.c { height: 100px; margin-bottom: 20px } .c > div { height: 20px; margin-top: 10px }"
+                                     " .s { height: 10px }</style><body style='margin:0'>"
+                                     "<div class=c style='align-content:center'><div id=a></div></div>"
+                                     "<div class=c style='align-content:end'><div id=b></div></div>"
+                                     "<div class='c s' style='align-content:center'><div id=c></div></div>"
+                                     "<div class='c s' style='align-content:unsafe center'><div id=d></div></div>"
+                                     "<div class=c style='columns:2; align-content:end'><div id=e style='margin:0'></div><div style='margin:0'></div></div>",
+            400);
+        if (layout::Fragment const* const a = at(aligned_content, "a"); CHECK(a != nullptr))
+            CHECK_EQ(a->y, 45.0f); // (100 - 30) / 2, below its own margin
+        if (layout::Fragment const* const b = at(aligned_content, "b"); CHECK(b != nullptr))
+            CHECK_EQ(b->y, 120.0f + 70.0f + 10.0f);
+        if (layout::Fragment const* const c = at(aligned_content, "c"); CHECK(c != nullptr))
+            CHECK_EQ(c->y, 240.0f + 10.0f);
+        if (layout::Fragment const* const d = at(aligned_content, "d"); CHECK(d != nullptr))
+            CHECK_EQ(d->y, 270.0f + 10.0f - 10.0f);
+        if (layout::Fragment const* const e = at(aligned_content, "e"); CHECK(e != nullptr))
+            CHECK_EQ(e->y, 300.0f + 80.0f); // the columns and all in them, as one
+
+        // A flex item: `safe` gives one that does not fit its line the
+        // start, and start and end are the writing mode's ends whichever
+        // way the lines wrap.
+        Page const aligned_flex = lay_out("<!DOCTYPE html><style>.f { display: flex; width: 30px; height: 30px; margin-bottom: 30px }"
+                                    " .f > div { flex: none; width: 100% }</style><body style='margin:0'>"
+                                    "<div class=f><div id=a style='height:40px; align-self:end'></div></div>"
+                                    "<div class=f><div id=b style='height:40px; align-self:safe end'></div></div>"
+                                    "<div class=f style='flex-wrap:wrap-reverse'><div id=c style='height:10px; align-self:start'></div></div>"
+                                    "<div class=f style='flex-wrap:wrap-reverse'><div id=d style='height:10px; align-self:flex-start'></div></div>",
+            400);
+        if (layout::Fragment const* const a = at(aligned_flex, "a"); CHECK(a != nullptr))
+            CHECK_EQ(a->y, -10.0f);
+        if (layout::Fragment const* const b = at(aligned_flex, "b"); CHECK(b != nullptr))
+            CHECK_EQ(b->y, 60.0f);
+        if (layout::Fragment const* const c = at(aligned_flex, "c"); CHECK(c != nullptr))
+            CHECK_EQ(c->y, 120.0f);
+        if (layout::Fragment const* const d = at(aligned_flex, "d"); CHECK(d != nullptr))
+            CHECK_EQ(d->y, 180.0f + 20.0f);
+
+        // A block-level ::before with a width of its own is part of what
+        // its box holds when that is measured.
+        Page const measured_before = lay_out("<!DOCTYPE html><style>#f { float: left } #f::before { content: ''; display: block; width: 20px; height: 5px }"
+                                       "</style><body style='margin:0'><div id=f></div>",
+            400);
+        // (The generated box is the element's too: the first is its own.)
+        if (std::vector<layout::Fragment const*> const f = pieces_of(measured_before, "f"); CHECK_EQ(f.size(), 2u))
+            CHECK_EQ(f[0]->width, 20.0f);
+
+        // In a vertical box of a definite width a child's percentage block
+        // size is of that width.
+        Page const vertical_percent = lay_out("<!DOCTYPE html><body style='margin:0'>"
+                                      "<div style='writing-mode:vertical-rl; width:100px; height:100px'>"
+                                      "<div id=v style='width:75%; height:50%'></div></div>",
+            400);
+        if (layout::Fragment const* const v = at(vertical_percent, "v"); CHECK(v != nullptr)) {
+            CHECK_EQ(v->width, 75.0f);
+            CHECK_EQ(v->height, 50.0f);
+        }
     }
 
     return test::report("layout");
