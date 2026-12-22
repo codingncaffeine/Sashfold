@@ -432,5 +432,29 @@ int main()
         CHECK(!held.find("b.example", at).has_value());
     }
 
+    // A peer that has gone away fails the send; it does not end the
+    // program (a write to a closed connection raises SIGPIPE unless the
+    // socket is told otherwise).
+    {
+        auto listener = platform::TcpListener::listen_loopback();
+        CHECK(listener.has_value());
+        if (listener) {
+            auto client = platform::TcpSocket::connect("127.0.0.1", listener->port());
+            auto served = listener->accept();
+            CHECK(client.has_value() && served.has_value());
+            if (client && served) {
+                served->close();
+                std::vector<std::uint8_t> const chunk(64 * 1024, 0x5A);
+                bool failed = false;
+                for (int i = 0; i < 400 && !failed; ++i) {
+                    failed = !client->send_all(chunk.data(), chunk.size());
+                    if (!failed)
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+                CHECK(failed);
+            }
+        }
+    }
+
     return sashfold::test::report("connections");
 }

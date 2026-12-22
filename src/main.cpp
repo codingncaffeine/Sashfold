@@ -59,6 +59,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -3376,6 +3377,12 @@ int main(int argc, char** argv)
     install_waiting_release(argc, argv);
 #endif
     trace_seconds(); // the trace clock's origin is the start of the process
+#ifndef _WIN32
+    // A pipe whose reader has gone away (a paste or a drop another program
+    // stopped reading, a print job the portal closed) fails the write; it
+    // does not end the browser.
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
     // Before anything runs script on this thread: the room a page's
     // recursion has is the room V8 gives it, and every realm made here
     // reads the stack it is on for its budget.

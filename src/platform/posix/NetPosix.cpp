@@ -27,6 +27,25 @@ int fd_of(std::uintptr_t handle)
     return static_cast<int>(handle);
 }
 
+// A send to a peer that has gone away fails with an error. Left alone it
+// raises SIGPIPE, which ends the program: Linux takes the wish with each
+// send, the BSDs and macOS as an option of the socket.
+#ifdef MSG_NOSIGNAL
+constexpr int send_flags = MSG_NOSIGNAL;
+#else
+constexpr int send_flags = 0;
+#endif
+
+void no_signal_on_send(int handle)
+{
+#ifdef SO_NOSIGPIPE
+    int enable = 1;
+    ::setsockopt(handle, SOL_SOCKET, SO_NOSIGPIPE, &enable, sizeof enable);
+#else
+    static_cast<void>(handle);
+#endif
+}
+
 // Each address gets this long to answer the SYN. A route that swallows it
 // — an IPv6 address on a machine with an IPv6 address of its own but no
 // way out is the everyday case — would otherwise hold the connect for the
@@ -117,6 +136,7 @@ std::optional<TcpSocket> TcpSocket::connect(std::string const& host, std::uint16
         handle = ::socket(address.family, address.socktype, address.protocol);
         if (handle < 0)
             continue;
+        no_signal_on_send(handle);
         if (connect_with_deadline(handle, reinterpret_cast<sockaddr const*>(&target), length))
             break;
         ::close(handle);
@@ -184,7 +204,7 @@ bool TcpSocket::send_all(std::uint8_t const* data, std::size_t size)
         return false;
     std::size_t sent = 0;
     while (sent < size) {
-        ssize_t const result = ::send(fd_of(m_handle), data + sent, size - sent, 0);
+        ssize_t const result = ::send(fd_of(m_handle), data + sent, size - sent, send_flags);
         if (result <= 0) {
             if (result < 0 && errno == EINTR)
                 continue;
@@ -279,8 +299,10 @@ std::optional<TcpSocket> TcpListener::accept()
         return std::nullopt;
     while (true) {
         int const client = ::accept(fd_of(m_handle), nullptr, nullptr);
-        if (client >= 0)
+        if (client >= 0) {
+            no_signal_on_send(client);
             return TcpSocket(static_cast<std::uintptr_t>(client));
+        }
         if (errno != EINTR)
             return std::nullopt;
     }
