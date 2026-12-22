@@ -1,7 +1,7 @@
 {
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
   "date": "2026-12-22",
-  "passed": 419744,
+  "passed": 419799,
   "total": 489676,
   "files": 12874,
   "completed": 12836,
@@ -71,7 +71,7 @@
     { "path": "css/css-text-decor", "passed": 653, "total": 1292, "files": 48, "completed": 48 },
     { "path": "WebCryptoAPI", "passed": 26309, "total": 33769, "files": 125, "completed": 125 },
     { "path": "FileAPI", "passed": 668, "total": 900, "files": 66, "completed": 66 },
-    { "path": "svg", "passed": 5187, "total": 5925, "files": 725, "completed": 725 },
+    { "path": "svg", "passed": 5242, "total": 5925, "files": 725, "completed": 725 },
     { "path": "css/cssom-view", "passed": 1483, "total": 2590, "files": 225, "completed": 224 },
     { "path": "html/semantics/forms", "passed": 3579, "total": 5156, "files": 452, "completed": 452 },
     { "path": "html/semantics/embedded-content/the-img-element", "passed": 475, "total": 1812, "files": 110, "completed": 110 },
