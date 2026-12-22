@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 
 namespace sashfold::icc {
@@ -17,7 +18,19 @@ constexpr Vec3 k_perceptual_black { 0.00336, 0.0034731, 0.00287 };
 
 double clamp01(double v)
 {
-    return v < 0 ? 0 : v > 1 ? 1 : v; // NaN goes to 1 here; inputs are checked finite where they enter
+    return v > 0 ? (v < 1 ? v : 1) : 0; // NaN goes to 0
+}
+
+// A curve's value as a sampled table keeps it. A curve may run past every
+// number (a negative exponent close to zero): such a tone is kept as the
+// largest a float holds, so what is read between two of those samples is
+// a number still, and clips where the curve's own value would.
+float curve_sample(double v)
+{
+    double const top = static_cast<double>(std::numeric_limits<float>::max());
+    if (v != v)
+        return 0;
+    return static_cast<float>(v > -top ? (v < top ? v : top) : -top);
 }
 
 constexpr std::uint32_t sig(char const (&s)[5])
@@ -555,7 +568,7 @@ struct Profile::Lut {
         for (auto const* list : { &a, &m, &b }) {
             for (Curve const& curve : *list) {
                 for (std::size_t i = 0; i < steps; ++i)
-                    sampled[at + i] = static_cast<float>(curve.eval(static_cast<double>(i) / k_curve_steps));
+                    sampled[at + i] = curve_sample(curve.eval(static_cast<double>(i) / k_curve_steps));
                 at += steps;
             }
         }
@@ -1347,7 +1360,7 @@ void Transform::finish_shaper()
     m_curve_tables.resize(m_curves.size() * steps);
     for (std::size_t c = 0; c < m_curves.size(); ++c) {
         for (std::size_t i = 0; i < steps; ++i)
-            m_curve_tables[c * steps + i] = static_cast<float>(m_curves[c].eval(static_cast<double>(i) / k_curve_steps));
+            m_curve_tables[c * steps + i] = curve_sample(m_curves[c].eval(static_cast<double>(i) / k_curve_steps));
     }
     // An sRGB profile (by its numbers, whatever its name): the transform
     // moves no value, along the ramps of each primary and of gray and over

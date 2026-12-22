@@ -363,6 +363,51 @@ Bytes rgb_mab_profile()
     return p.bytes();
 }
 
+// A gray profile whose table is a lutAToBType of one input: `a_curve`,
+// then a CLUT of two nodes from black to the PCS white, then identity B
+// curves; no M curves and no matrix.
+Bytes gray_mab_profile(Bytes const& a_curve)
+{
+    Bytes b;
+    put_sig(b, "mAB ");
+    put32(b, 0);
+    b.push_back(1);
+    b.push_back(3);
+    put16(b, 0);
+    std::size_t const offsets_at = b.size();
+    for (int i = 0; i < 5; ++i)
+        put32(b, 0);
+    auto const set_offset = [&](int which, std::size_t at) {
+        for (int i = 0; i < 4; ++i)
+            b[offsets_at + static_cast<std::size_t>(which) * 4 + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(at >> (24 - 8 * i));
+    };
+    set_offset(0, b.size()); // B
+    for (int i = 0; i < 3; ++i) {
+        Bytes const one = identity_curve();
+        b.insert(b.end(), one.begin(), one.end());
+        pad4(b);
+    }
+    set_offset(3, b.size()); // CLUT
+    for (int i = 0; i < 16; ++i)
+        b.push_back(i < 1 ? 2 : 0);
+    b.push_back(2);
+    b.push_back(0);
+    b.push_back(0);
+    b.push_back(0);
+    for (double v : { 0.0, 0.0, 0.0, 0.9642, 1.0, 0.8249 })
+        put16(b, static_cast<unsigned>(std::lround(v * 32768.0)));
+    pad4(b);
+    set_offset(4, b.size()); // A
+    b.insert(b.end(), a_curve.begin(), a_curve.end());
+    pad4(b);
+    ProfileWriter p;
+    p.profile_class = "scnr";
+    p.space = "GRAY";
+    p.add("wtpt", xyz_tag(0.9642, 1.0, 0.8249));
+    p.add("A2B0", b);
+    return p.bytes();
+}
+
 struct Case {
     std::vector<float> in;
     int intent;
@@ -553,6 +598,87 @@ void test_broken_profiles()
     }
 }
 
+// A curve that runs past every number: a negative exponent close to zero
+// (x to the -20th is over a float's range below 0.0118, and over a
+// double's with -200 below 0.029). The exact evaluation clips such a tone
+// to the top of its range, which this table takes to white; the sampled
+// curve the fast path reads says the same, between two samples that are
+// both out of range as well as at one.
+void test_unbounded_curves()
+{
+    for (double exponent : { -20.0, -200.0 }) {
+        auto const profile = icc::Profile::parse(gray_mab_profile(parametric(0, { exponent })));
+        if (!CHECK(profile != nullptr))
+            continue;
+        // A plain curve through the same table first: mid gray is mid gray.
+        auto const plain = icc::Profile::parse(gray_mab_profile(parametric(0, { 1.0 })));
+        if (CHECK(plain != nullptr)) {
+            auto const t = plain->transform(icc::Intent::RelativeColorimetric);
+            float const half = 0.5f;
+            std::uint8_t rgb[3] {};
+            if (CHECK(t != nullptr)) {
+                t->to_srgb8(&half, 1, rgb);
+                CHECK(rgb[0] > 180 && rgb[0] < 195 && rgb[0] == rgb[1] && rgb[1] == rgb[2]); // linear 0.5 is 188 encoded
+            }
+        }
+        for (int intent = 0; intent < 4; ++intent) {
+            auto const t = profile->transform(static_cast<icc::Intent>(intent));
+            if (!CHECK(t != nullptr))
+                continue;
+            for (float gray : { 0.0f, 0.0001f, 0.001f, 0.005f, 0.0117f, 0.02f, 0.5f, 1.0f }) {
+                double const in = static_cast<double>(gray);
+                double exact[3] {};
+                t->to_srgb_exact(&in, exact);
+                float one[3] {};
+                t->to_srgb(&gray, one);
+                std::uint8_t bytes[3] {};
+                t->to_srgb8(&gray, 1, bytes);
+                // Black at zero (the curve is zero there), white past it.
+                int const expected = gray == 0.0f ? 0 : 255;
+                for (int k = 0; k < 3; ++k) {
+                    bool const ok = std::isfinite(exact[k]) && std::isfinite(one[k]) && std::abs(std::lround(exact[k] * 255) - expected) <= 1
+                        && std::abs(std::lround(static_cast<double>(one[k]) * 255) - expected) <= 1 && std::abs(bytes[k] - expected) <= 1;
+                    if (!CHECK(ok))
+                        std::fprintf(stderr, "  exponent %g intent %d gray %g channel %d: exact %g, fast %g / %d, expected %d\n", exponent, intent,
+                            static_cast<double>(gray), k, exact[k], static_cast<double>(one[k]), bytes[k], expected);
+                }
+            }
+        }
+    }
+    // The same curves on a matrix profile: three tones past every number
+    // through a matrix of both signs are no number at all (infinity less
+    // infinity). A color in range comes out all the same.
+    for (double exponent : { -20.0, -200.0 }) {
+        ProfileWriter p;
+        p.add("wtpt", xyz_tag(0.9642, 1.0, 0.8249));
+        p.add("rXYZ", xyz_tag(0.4360747, 0.2225045, 0.0139322));
+        p.add("gXYZ", xyz_tag(0.3850649, 0.7168786, 0.0971045));
+        p.add("bXYZ", xyz_tag(0.1430804, 0.0606169, 0.7141733));
+        for (char const* tag : { "rTRC", "gTRC", "bTRC" })
+            p.add(tag, parametric(0, { exponent }));
+        auto const profile = icc::Profile::parse(p.bytes());
+        if (!CHECK(profile != nullptr))
+            continue;
+        auto const t = profile->transform(icc::Intent::RelativeColorimetric);
+        if (!CHECK(t != nullptr))
+            continue;
+        for (float tone : { 0.0f, 0.0001f, 0.005f, 0.02f, 0.5f, 1.0f }) {
+            float const in[3] = { tone, tone * 0.5f, tone };
+            double const exact_in[3] = { static_cast<double>(in[0]), static_cast<double>(in[1]), static_cast<double>(in[2]) };
+            double exact[3] {};
+            t->to_srgb_exact(exact_in, exact);
+            float one[3] {};
+            t->to_srgb(in, one);
+            std::uint8_t bytes[3] {};
+            t->to_srgb8(in, 1, bytes);
+            for (int k = 0; k < 3; ++k) {
+                CHECK(std::isfinite(exact[k]) && exact[k] >= 0 && exact[k] <= 1);
+                CHECK(std::isfinite(one[k]) && one[k] >= 0 && one[k] <= 1);
+            }
+        }
+    }
+}
+
 void test_color_math()
 {
     // Bradford from a white to itself is the identity; D65 to D50 takes D65 to D50.
@@ -691,6 +817,7 @@ void dump(std::string const& dir)
     write("gray-lut8.icc", gray_lut8_profile());
     write("cmyk-lut16.icc", cmyk_profile());
     write("rgb-mab.icc", rgb_mab_profile());
+    write("gray-mab.icc", gray_mab_profile(parametric(0, { 2.2 })));
 }
 
 }
@@ -706,6 +833,7 @@ int main(int argc, char** argv)
     test_lut_profiles();
     test_intents_and_black_points();
     test_broken_profiles();
+    test_unbounded_curves();
     test_pdf_pages();
     return sashfold::test::report("test_icc");
 }
