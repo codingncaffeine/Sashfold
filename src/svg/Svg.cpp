@@ -1,5 +1,7 @@
 #include "svg/Svg.h"
 
+#include "svg/Smil.h"
+
 #include "core/Bmp.h"
 #include "core/Gif.h"
 #include "core/Jpeg.h"
@@ -64,6 +66,15 @@ struct Scanner {
 
     bool number(float& out)
     {
+        double value = 0;
+        if (!real(value))
+            return false;
+        out = static_cast<float>(value);
+        return true;
+    }
+
+    bool real(double& out)
+    {
         std::size_t i = pos;
         if (i < text.size() && (text[i] == '+' || text[i] == '-'))
             ++i;
@@ -97,7 +108,7 @@ struct Scanner {
         double const value = std::strtod(piece.c_str(), &end);
         if (!std::isfinite(value))
             return false;
-        out = static_cast<float>(value);
+        out = value;
         pos = i;
         return true;
     }
@@ -128,6 +139,39 @@ std::vector<float> parse_numbers(std::string_view text)
     }
     return out;
 }
+
+}
+
+std::vector<std::pair<double, double>> parse_point_pairs(std::string_view text)
+{
+    std::vector<std::pair<double, double>> out;
+    Scanner scanner { text };
+    scanner.skip_space();
+    while (!scanner.at_end()) {
+        std::pair<double, double> point {};
+        if (!scanner.real(point.first))
+            return {};
+        scanner.skip_separator();
+        // A last coordinate alone ends the list where it was.
+        if (scanner.at_end())
+            break;
+        if (!scanner.real(point.second))
+            return {};
+        out.push_back(point);
+        scanner.skip_separator();
+    }
+    return out;
+}
+
+std::vector<Point> parse_points(std::string_view text)
+{
+    std::vector<Point> out;
+    for (auto const& [x, y] : parse_point_pairs(text))
+        out.push_back(Point { static_cast<float>(x), static_cast<float>(y) });
+    return out;
+}
+
+namespace {
 
 // A length in SVG's units to px. `percent_base` is what a percentage is
 // of; `em` the font size. A bare number is px (user units).
@@ -625,6 +669,12 @@ namespace {
 
 std::string_view attribute(dom::Element const& element, std::string_view name)
 {
+    // What a SMIL animation makes of the attribute at this moment, when
+    // one animates it.
+    if (element.document().smil) {
+        if (std::optional<std::string_view> const animated = SmilTimeline::find(element.document())->animated_attribute(element, name))
+            return *animated;
+    }
     dom::Attr const* const found = element.find_attribute(name);
     return found ? std::string_view(found->value) : std::string_view();
 }
@@ -828,10 +878,52 @@ void collect_ids(Context& context, dom::Node const& node)
         collect_ids(context, *child);
 }
 
+// The first element of each id in a whole document, kept for as long as
+// the document stays as it is: what a reference out of the <svg> being
+// drawn is looked up in.
+std::unordered_map<std::string, dom::Element const*> const& document_ids(dom::Document const& document)
+{
+    struct Kept {
+        dom::Document const* document = nullptr;
+        std::uint64_t tree = 0;
+        std::uint64_t attributes = 0;
+        std::unordered_map<std::string, dom::Element const*> ids;
+    };
+    thread_local Kept kept;
+    if (kept.document != &document || kept.tree != document.tree_version() || kept.attributes != document.attribute_version()
+        || kept.ids.empty()) {
+        kept.document = &document;
+        kept.tree = document.tree_version();
+        kept.attributes = document.attribute_version();
+        kept.ids.clear();
+        std::vector<dom::Node const*> pending { &document };
+        while (!pending.empty()) {
+            dom::Node const* const node = pending.back();
+            pending.pop_back();
+            if (node->is_element()) {
+                auto const& element = static_cast<dom::Element const&>(*node);
+                if (dom::Attr const* const id = element.find_attribute("id"); id && !id->value.empty())
+                    kept.ids.try_emplace(id->value, &element);
+            }
+            std::vector<dom::Node*> const& children = node->children();
+            for (auto child = children.rbegin(); child != children.rend(); ++child)
+                pending.push_back(*child);
+        }
+    }
+    return kept.ids;
+}
+
+// An element a reference names: one inside the <svg> being drawn, else
+// one anywhere in its document (a <use> of a symbol kept in another,
+// hidden <svg>, as pages keep their icons).
 dom::Element const* element_by_id(Context const& context, std::string const& id)
 {
     auto const it = context.ids.find(id);
-    return it == context.ids.end() ? nullptr : it->second;
+    if (it != context.ids.end())
+        return it->second;
+    auto const& all = document_ids(context.root.document());
+    auto const found = all.find(id);
+    return found == all.end() ? nullptr : found->second;
 }
 
 float diagonal_base(State const& state)
@@ -1583,13 +1675,12 @@ Path ellipse_path(float cx, float cy, float rx, float ry)
 Path points_path(std::string_view text, bool closed)
 {
     Path path;
-    std::vector<float> const numbers = parse_numbers(text);
-    for (std::size_t i = 0; i + 1 < numbers.size(); i += 2) {
-        Point const p { numbers[i], numbers[i + 1] };
+    std::vector<Point> const points = parse_points(text);
+    for (std::size_t i = 0; i < points.size(); ++i) {
         if (i == 0)
-            path.move_to(p);
+            path.move_to(points[i]);
         else
-            path.line_to(p);
+            path.line_to(points[i]);
     }
     if (closed && !path.empty())
         path.close();
@@ -2124,7 +2215,7 @@ void render_element(Context& context, State state, dom::Element const& element)
     if (element.namespace_uri() != dom::ns::svg)
         return;
     css::ComputedStyle const* const style = style_of(context, element);
-    if (!style || style->display == css::Display::None)
+    if (!style || style->display == css::Display::None || !conditions_pass(element))
         return;
     std::string const& name = element.local_name();
     // Never rendered directly: the definitions, the paint servers, the
@@ -2148,7 +2239,17 @@ void render_element(Context& context, State state, dom::Element const& element)
         render_viewport(context, state, element, *style, x, y, width, height);
         return;
     }
-    if (name == "g" || name == "a" || name == "switch") {
+    if (name == "switch") {
+        // The first child that passes its conditions, and no other.
+        state.clip = clip_for(context, state, element, std::nullopt);
+        if (dom::Element const* const chosen = switch_choice(element)) {
+            State inner = state;
+            inner.depth = state.depth + 1;
+            render_element(context, inner, *chosen);
+        }
+        return;
+    }
+    if (name == "g" || name == "a") {
         state.clip = clip_for(context, state, element, std::nullopt);
         render_children(context, state, element);
         return;
@@ -2240,6 +2341,24 @@ namespace {
 
 // A <view> element (SVG 2 §8.3), when a picture's URL names one, takes the
 // place of the root's viewBox and preserveAspectRatio.
+// The zoom and pan a script gave an <svg> (currentScale, then
+// currentTranslate), which come after the viewBox's fit; `device_x` and
+// `device_y` are how many pixels of the picture one CSS pixel is. They move
+// only an SVG document's own root: an <svg> inside an HTML page keeps the
+// numbers and is drawn as it was.
+Matrix zoom_and_pan(dom::Element const& root, float device_x = 1, float device_y = 1)
+{
+    auto const& all = root.document().svg_zoom_and_pan;
+    if (all.empty() || root.parent() == nullptr || root.parent()->is_element())
+        return Matrix {};
+    auto const found = all.find(&root);
+    if (found == all.end())
+        return Matrix {};
+    float const scale = static_cast<float>(found->second.scale);
+    return Matrix::scale(scale, scale)
+        .then(Matrix::translate(static_cast<float>(found->second.x) * device_x, static_cast<float>(found->second.y) * device_y));
+}
+
 Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float css_width, float css_height,
     Pictures const* pictures, float zoom_x, float zoom_y, dom::Element const* view)
 {
@@ -2261,7 +2380,7 @@ Bitmap render_zoomed(dom::Element const& svg, css::StyleMap const& styles, float
     dom::Element const& framing = view && parse_view_box(attribute(*view, "viewBox")) ? *view : svg;
     std::optional<ViewBox> const box = parse_view_box(attribute(framing, "viewBox"));
     AspectRatio const ratio = parse_aspect_ratio(attribute(framing, "preserveAspectRatio"));
-    state.ctm = box ? view_box_transform(box, ratio, 0, 0, width, height) : Matrix::scale(zoom_x, zoom_y);
+    state.ctm = (box ? view_box_transform(box, ratio, 0, 0, width, height) : Matrix::scale(zoom_x, zoom_y)).then(zoom_and_pan(svg, zoom_x, zoom_y));
     state.viewport_width = box ? box->width : css_width;
     state.viewport_height = box ? box->height : css_height;
     state.opacity = 1; // the element's own opacity is the box's, painted by the page
@@ -2465,13 +2584,22 @@ bool never_rendered(std::string const& name)
 {
     return name == "defs" || name == "symbol" || name == "clipPath" || name == "mask" || name == "marker" || name == "pattern"
         || name == "linearGradient" || name == "radialGradient" || name == "title" || name == "desc" || name == "metadata"
-        || name == "style" || name == "script" || name == "filter" || name == "stop";
+        || name == "style" || name == "script" || name == "filter" || name == "stop" || name == "animate" || name == "set"
+        || name == "animateTransform" || name == "animateMotion" || name == "mpath";
 }
 
 bool displayed(dom::Element const& element, StyleOf const& style_of)
 {
     css::ComputedStyle const* const style = style_of ? style_of(element) : nullptr;
-    return !style || style->display != css::Display::None;
+    if (style && style->display == css::Display::None)
+        return false;
+    if (!conditions_pass(element))
+        return false;
+    // A <switch> shows one child.
+    dom::Node const* const parent = element.parent();
+    if (parent && parent->is_element() && static_cast<dom::Element const&>(*parent).is_svg("switch"))
+        return switch_choice(static_cast<dom::Element const&>(*parent)) == &element;
+    return true;
 }
 
 float em_for(dom::Element const& element, StyleOf const& style_of)
@@ -2667,6 +2795,79 @@ Box local_bbox(dom::Element const& element, float viewport_width, float viewport
 
 }
 
+bool conditions_pass(dom::Element const& element)
+{
+    // (Read as written: an animation of these attributes changes nothing.)
+    if (dom::Attr const* const extensions = element.find_attribute("requiredExtensions")) {
+        // Every extension named has to be one that is understood here:
+        // XHTML and MathML content. A list of none fails.
+        bool any = false;
+        std::string_view rest = extensions->value;
+        while (!rest.empty()) {
+            while (!rest.empty() && is_space(rest.front()))
+                rest.remove_prefix(1);
+            std::size_t end = 0;
+            while (end < rest.size() && !is_space(rest[end]))
+                ++end;
+            if (end == 0)
+                break;
+            std::string_view const name = rest.substr(0, end);
+            if (name != dom::ns::html && name != dom::ns::mathml)
+                return false;
+            any = true;
+            rest.remove_prefix(end);
+        }
+        if (!any)
+            return false;
+    }
+    if (dom::Attr const* const languages = element.find_attribute("systemLanguage")) {
+        // One of the languages listed has to be the user's: the same tag,
+        // one that goes on from it after a hyphen (BCP 47's basic
+        // filtering: "en-US-x" for "en-US"), or the language alone that the
+        // user's tag begins with ("en" for "en-US", as SVG 1.1 had it and a
+        // user who reads en-US reads).
+        constexpr std::string_view user = "en-US";
+        auto const same = [](std::string_view a, std::string_view b) {
+            return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+                auto const lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+                return lower(x) == lower(y);
+            });
+        };
+        bool matched = false;
+        std::string_view rest = languages->value;
+        while (!matched) {
+            std::size_t const comma = rest.find(',');
+            std::string_view tag = rest.substr(0, comma);
+            while (!tag.empty() && is_space(tag.front()))
+                tag.remove_prefix(1);
+            while (!tag.empty() && is_space(tag.back()))
+                tag.remove_suffix(1);
+            if (!tag.empty()
+                && (same(tag, user) || (tag.size() < user.size() && user[tag.size()] == '-' && same(tag, user.substr(0, tag.size())))
+                    || (tag.size() > user.size() && tag[user.size()] == '-' && same(tag.substr(0, user.size()), user))))
+                matched = true;
+            if (comma == std::string_view::npos)
+                break;
+            rest.remove_prefix(comma + 1);
+        }
+        if (!matched)
+            return false;
+    }
+    return true;
+}
+
+dom::Element const* switch_choice(dom::Element const& switch_element)
+{
+    for (dom::Node const* child : switch_element.children()) {
+        if (!child->is_element())
+            continue;
+        auto const& element = static_cast<dom::Element const&>(*child);
+        if (element.namespace_uri() == dom::ns::svg && conditions_pass(element))
+            return &element;
+    }
+    return nullptr;
+}
+
 dom::Element const* outermost_svg(dom::Element const& element)
 {
     dom::Element const* found = element.is_svg("svg") ? &element : nullptr;
@@ -2697,7 +2898,7 @@ std::optional<UserSpace> user_space(dom::Element const& root, dom::Element const
         return std::nullopt;
     UserSpace space;
     std::optional<ViewBox> const box = parse_view_box(attribute(root, "viewBox"));
-    space.ctm = view_box_transform(box, parse_aspect_ratio(attribute(root, "preserveAspectRatio")), 0, 0, width, height);
+    space.ctm = view_box_transform(box, parse_aspect_ratio(attribute(root, "preserveAspectRatio")), 0, 0, width, height).then(zoom_and_pan(root));
     space.viewport_width = box ? box->width : width;
     space.viewport_height = box ? box->height : height;
     for (std::size_t i = chain.size() - 1; i-- > 0;) {
@@ -2930,7 +3131,7 @@ dom::Element const* element_at(dom::Element const& root, float width, float heig
     if (!root.is_svg("svg"))
         return nullptr;
     std::optional<ViewBox> const box = parse_view_box(attribute(root, "viewBox"));
-    Matrix const fit = view_box_transform(box, parse_aspect_ratio(attribute(root, "preserveAspectRatio")), 0, 0, width, height);
+    Matrix const fit = view_box_transform(box, parse_aspect_ratio(attribute(root, "preserveAspectRatio")), 0, 0, width, height).then(zoom_and_pan(root));
     std::optional<Matrix> const inverse = fit.inverse();
     if (!inverse)
         return nullptr;

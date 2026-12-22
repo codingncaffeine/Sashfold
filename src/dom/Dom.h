@@ -227,6 +227,8 @@ public:
         , m_namespace_uri(std::move(namespace_uri))
         , m_local_name(std::move(local_name))
     {
+        if (m_namespace_uri == ns::svg)
+            note_svg_element_made();
     }
 
     std::string const& namespace_uri() const { return m_namespace_uri; }
@@ -337,6 +339,9 @@ private:
         std::vector<Node*> manually_assigned_nodes;
     };
     Slotting& slotting();
+    // Tells the document when the element is one of SMIL's animation
+    // elements (out of line: the document is not declared yet).
+    void note_svg_element_made();
     std::string m_namespace_uri;
     std::string m_local_name;
     std::string m_prefix;
@@ -477,11 +482,25 @@ struct DocumentAnimationsBase {
     virtual ~DocumentAnimationsBase() = default;
 };
 
+// What a document's SMIL animations hang on (svg::SmilTimeline).
+class Element;
+struct DocumentSmilBase {
+    virtual ~DocumentSmilBase() = default;
+    // The element's class as an animation has it at this moment; null
+    // when none animates it.
+    virtual std::string const* animated_class(Element const&) const = 0;
+};
+
 // What a document's scripts registered with CSS.registerProperty hangs on
 // (css::RegisteredProperties.h).
 struct DocumentRegistrationsBase {
     virtual ~DocumentRegistrationsBase() = default;
 };
+
+// An element's class as its style sees it: what a SMIL animation makes of
+// the attribute while one animates it (selectors match the animated
+// value), else what is written. Null for none.
+std::string const* style_class(Element const& element);
 
 class Document : public Node {
 public:
@@ -504,6 +523,20 @@ public:
     std::uint64_t script_font_faces_version = 0;
     // The document's animations, made when something first animates here.
     std::unique_ptr<DocumentAnimationsBase> animations;
+    // Its SMIL animations (<animate> and its kin), made when one of those
+    // elements is first seen at work; `has_smil_elements` says one was ever
+    // made for this document, which is all a document without any pays.
+    std::unique_ptr<DocumentSmilBase> smil;
+    bool has_smil_elements = false;
+    // The zoom and pan a script gave an outermost <svg> (SVG 2 §5.1.6:
+    // currentScale and currentTranslate), for those it gave one.
+    struct SvgZoomAndPan {
+        double scale = 1;
+        double x = 0;
+        double y = 0;
+    };
+    std::unordered_map<Element const*, SvgZoomAndPan> svg_zoom_and_pan;
+    std::function<void()> on_smil_element_made;
     std::unique_ptr<DocumentRegistrationsBase> registered_properties;
     // Told when they are made, by a style or a script: what a realm hears to
     // give them its clock and run their frames.

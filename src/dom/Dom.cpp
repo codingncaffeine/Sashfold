@@ -980,10 +980,34 @@ Node* clone_subtree(Node const& node, Document& document)
     return document.create<DocumentFragment>();
 }
 
+std::string const* style_class(Element const& element)
+{
+    if (DocumentSmilBase const* const smil = element.document().smil.get()) {
+        if (std::string const* const animated = smil->animated_class(element))
+            return animated;
+    }
+    Attr const* const written = element.find_attribute("class");
+    return written ? &written->value : nullptr;
+}
+
+void Element::note_svg_element_made()
+{
+    if (m_local_name == "animate" || m_local_name == "set" || m_local_name == "animateTransform"
+        || m_local_name == "animateMotion") {
+        Document& owner = document();
+        if (owner.has_smil_elements)
+            return;
+        owner.has_smil_elements = true;
+        if (owner.on_smil_element_made)
+            owner.on_smil_element_made();
+    }
+}
+
 Document::~Document()
 {
     // The animations first, while the elements they target are whole.
     animations.reset();
+    smil.reset();
     // A node lives as long as its document, so a range still holding one of
     // this document's nodes lets go of both its boundaries.
     std::vector<Range*> const ranges = m_ranges;

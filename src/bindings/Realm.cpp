@@ -1,4 +1,5 @@
 #include "bindings/Internal.h"
+#include "svg/Smil.h"
 
 #include "bindings/Fetching.h"
 
@@ -347,6 +348,16 @@ void attribute_written(Realm::Internals& in, dom::Element& element, std::string_
         in.realm.note_mutation();
         if (reaches_layout_through_styles_alone(element, namespace_uri, local_name))
             ++in.style_mutations;
+    }
+    // What a SMIL animation element says changed: what it animates is
+    // brought up to date at once, for a script that reads the target next.
+    if (in.document->smil && &element.document() == in.document && element.is_connected()
+        && svg::SmilTimeline::is_animation_element(element)) {
+        svg::SmilTimeline& timeline = *svg::SmilTimeline::find(*in.document);
+        if (timeline.started() && timeline.update(in.now() / 1000)) {
+            ++in.mutations;
+            ++in.style_mutations;
+        }
     }
     // An observer hears of every attribute, of any namespace, with the value
     // it had before (DOM §4.9.3 "handle attribute changes").
@@ -1046,6 +1057,13 @@ void Realm::Internals::give_document_states()
     };
     if (document->animations)
         animations_made(*this);
+    // And its SMIL animations, from the first animation element made.
+    document->on_smil_element_made = [here, self] {
+        if (!here.expired())
+            smil_timeline(*self, true);
+    };
+    if (document->has_smil_elements)
+        smil_timeline(*this, true);
 }
 
 js::Object* Realm::Internals::prototype(std::string_view name) const
@@ -3126,6 +3144,34 @@ void Realm::document_parsed()
     dispatch_event(in.document, "readystatechange");
     in.navigation_timing.dom_complete = in.now() - in.time_origin;
     in.navigation_timing.load_start = in.navigation_timing.dom_complete;
+    // The document's SMIL animations begin (SVG Animations §2.5: the
+    // document begin is the load), so that a load listener already finds
+    // their clocks running.
+    smil_document_loaded(in);
+    // Each outermost <svg> hears a load of its own (SVG 2 §5.1.2, as every
+    // engine sends it: the event an <svg onload="…"> waits for), which
+    // does not bubble.
+    {
+        std::vector<dom::Element*> roots;
+        std::vector<dom::Node*> pending { in.document };
+        while (!pending.empty()) {
+            dom::Node* const node = pending.back();
+            pending.pop_back();
+            if (node->is_element() && static_cast<dom::Element*>(node)->is_svg("svg")) {
+                roots.push_back(static_cast<dom::Element*>(node));
+                continue; // an <svg> inside it is not outermost
+            }
+            std::vector<dom::Node*> const& children = node->children();
+            for (auto child = children.rbegin(); child != children.rend(); ++child)
+                pending.push_back(*child);
+        }
+        for (dom::Element* const root : roots) {
+            if (in.interpreter.terminated())
+                break;
+            if (root->is_connected())
+                dispatch_event(root, "load");
+        }
+    }
     dispatch_event(nullptr, "load");
     in.navigation_timing.load_end = in.now() - in.time_origin;
     performance_navigation_done(in);

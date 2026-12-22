@@ -23,6 +23,8 @@
 #include "dom/Dom.h"
 #include "js/Object.h"
 #include "js/Strings.h"
+#include "css/Interpolation.h"
+#include "svg/Smil.h"
 #include "svg/Svg.h"
 
 #include <algorithm>
@@ -288,6 +290,16 @@ LengthContext length_context(Realm::Internals& in, dom::Element const& element)
     return context;
 }
 
+}
+
+SmilLengthContext smil_length_context_of(Realm::Internals& in, dom::Element const& element)
+{
+    LengthContext const context = length_context(in, element);
+    return SmilLengthContext { context.em, context.viewport_width, context.viewport_height };
+}
+
+namespace {
+
 double user_units(Length const& length, Direction direction, LengthContext const& context)
 {
     switch (length.unit) {
@@ -429,6 +441,31 @@ public:
         , kind(the_kind)
         , attribute(std::move(the_attribute))
     {
+        if (is_list())
+            mark_uncacheable();
+    }
+    bool is_list() const
+    {
+        return kind == Kind::TransformList || kind == Kind::NumberList || kind == Kind::LengthList || kind == Kind::StringList
+            || kind == Kind::PointList;
+    }
+    // A list's items by index (its supported property indices are 0 to
+    // numberOfItems − 1), each what getItem gives.
+    std::optional<js::Value> get(js::Interpreter& interpreter, js::PropertyKey const& key, js::Value const& receiver) override
+    {
+        if (!is_list() || !key.is_index())
+            return Object::get(interpreter, key, receiver);
+        js::Value const self = js::Value::object(this);
+        std::optional<js::Value> const count = Object::get(interpreter, interpreter.key("numberOfItems"), self);
+        if (!count)
+            return std::nullopt;
+        if (!count->is_number() || static_cast<double>(key.as_index()) >= count->as_number())
+            return js::Value::undefined();
+        std::optional<js::Value> const item = Object::get(interpreter, interpreter.key("getItem"), self);
+        if (!item)
+            return std::nullopt;
+        js::Value const place = js::Value::number(static_cast<double>(key.as_index()));
+        return interpreter.call(*item, self, std::span<js::Value const>(&place, 1));
     }
     Kind kind;
     std::string attribute;
@@ -475,6 +512,69 @@ bool has_attribute(dom::Element const& element, std::string_view name)
     return element.find_attribute(name) != nullptr;
 }
 
+// An attribute as the element's SMIL animations have it at this moment:
+// what an animVal reads. Nullopt when none animates it, and the animVal is
+// the base value. An attribute that is a property (a rect's width) is
+// animated in the element's computed style and read from there.
+std::optional<std::string> animated_text(Realm::Internals& in, dom::Element const& element, std::string_view name)
+{
+    if (!element.document().smil)
+        return std::nullopt;
+    svg::SmilTimeline const& timeline = *svg::SmilTimeline::find(element.document());
+    if (std::optional<std::string_view> const text = timeline.animated_value(element, name))
+        return std::string(*text);
+    std::vector<svg::SmilSandwich> const* const sandwiches = timeline.property_sandwiches(element);
+    if (!sandwiches)
+        return std::nullopt;
+    for (svg::SmilSandwich const& sandwich : *sandwiches) {
+        if (sandwich.attribute != name)
+            continue;
+        css::ComputedStyle const* const style = in.hooks.computed_style ? in.hooks.computed_style(element) : nullptr;
+        css::AnimatableProperty const* const property = css::animatable_property(name);
+        if (!style || !property)
+            return std::nullopt;
+        std::optional<css::AnimatedValue> const value = css::read_animated(*property, *style);
+        if (!value)
+            return std::nullopt;
+        // A length with a percentage in it, in user units.
+        if (value->kind == css::AnimatedValue::Kind::Length && value->percent != 0) {
+            Length whole { value->percent, unit::percentage };
+            return number_text(value->px + user_units(whole, direction_of(name), length_context(in, element)));
+        }
+        return css::serialize_animated(*property, *value);
+    }
+    return std::nullopt;
+}
+
+std::string attribute_text(Realm::Internals& in, dom::Element const& element, std::string_view name, bool animated)
+{
+    if (animated) {
+        if (std::optional<std::string> text = animated_text(in, element, name))
+            return std::move(*text);
+    }
+    return attribute_text(element, name);
+}
+
+bool has_attribute(Realm::Internals& in, dom::Element const& element, std::string_view name, bool animated)
+{
+    return has_attribute(element, name) || (animated && animated_text(in, element, name).has_value());
+}
+
+// The same for a value object, whose animVal objects are the read-only ones.
+std::string attribute_text(SvgValueObject const& object, dom::Element const& element)
+{
+    if (object.read_only && object.wrapper)
+        return attribute_text(object.wrapper->realm().internals(), element, object.attribute, true);
+    return attribute_text(element, object.attribute);
+}
+
+bool has_attribute(SvgValueObject const& object, dom::Element const& element)
+{
+    if (object.read_only && object.wrapper)
+        return has_attribute(object.wrapper->realm().internals(), element, object.attribute, true);
+    return has_attribute(element, object.attribute);
+}
+
 // The [SameObject] child of a value object or of an element: made once with
 // the realm's interface, kept on the element's wrapper by key.
 SvgValueObject* kept_value(Realm::Internals& in, NodeWrapper& wrapper, std::string const& key, std::string_view interface, Kind kind,
@@ -500,11 +600,11 @@ Length length_of(SvgValueObject const& object)
 {
     if (object.in_list) {
         dom::Element const* const element = object.element();
-        std::vector<std::string> const items = element ? list_items(attribute_text(*element, object.attribute), false, ' ') : std::vector<std::string> {};
+        std::vector<std::string> const items = element ? list_items(attribute_text(object, *element), false, ' ') : std::vector<std::string> {};
         return object.index < items.size() ? parse_length(items[object.index]).value_or(Length {}) : Length {};
     }
     if (dom::Element const* const element = object.element()) {
-        if (std::optional<Length> const parsed = parse_length(attribute_text(*element, object.attribute)); parsed && has_attribute(*element, object.attribute))
+        if (std::optional<Length> const parsed = parse_length(attribute_text(object, *element)); parsed && has_attribute(object, *element))
             return *parsed;
         if (!object.fallback_text.empty())
             return parse_length(object.fallback_text).value_or(Length {});
@@ -683,7 +783,7 @@ TransformData data_of(TransformItem const& item)
 std::optional<TransformData> transform_data(SvgValueObject const& object)
 {
     if (dom::Element const* const element = object.element()) {
-        std::vector<TransformItem> const items = parse_transform_items(attribute_text(*element, object.attribute));
+        std::vector<TransformItem> const items = parse_transform_items(attribute_text(object, *element));
         if (object.index >= items.size())
             return std::nullopt;
         return data_of(items[object.index]);
@@ -772,7 +872,7 @@ constexpr std::string_view channel_keywords[] = { "R", "G", "B", "A" };
 constexpr std::string_view morphology_keywords[] = { "erode", "dilate" };
 constexpr std::string_view turbulence_keywords[] = { "fractalNoise", "turbulence" };
 constexpr std::string_view stitch_keywords[] = { "stitch", "noStitch" };
-constexpr std::string_view orient_keywords[] = { "auto", "0" };
+constexpr std::string_view orient_keywords[] = { "auto", "0", "auto-start-reverse" };
 
 EnumTable const blend_mode { "mode", blend_keywords, 1 };
 EnumTable const color_matrix_type { "type", color_matrix_keywords, 1 };
@@ -786,12 +886,15 @@ EnumTable const turbulence_type { "type", turbulence_keywords, 2 };
 EnumTable const stitch_tiles { "stitchTiles", stitch_keywords, 2 };
 EnumTable const marker_orient { "orient", orient_keywords, 2 };
 
-int enumeration_value(SvgValueObject const& object)
+int enumeration_value(SvgValueObject const& object, bool animated = false)
 {
     dom::Element const* const element = object.element();
-    if (!element || !has_attribute(*element, object.attribute))
+    if (!element || !object.wrapper)
         return object.table->missing;
-    std::string const text = attribute_text(*element, object.attribute);
+    Realm::Internals& in = object.wrapper->realm().internals();
+    if (!has_attribute(in, *element, object.attribute, animated))
+        return object.table->missing;
+    std::string const text = attribute_text(in, *element, object.attribute, animated);
     if (object.table == &marker_orient) {
         // orient: auto, auto-start-reverse (which the interface has no
         // settled number for: unknown), or an angle.
@@ -799,7 +902,7 @@ int enumeration_value(SvgValueObject const& object)
         if (trimmed == "auto")
             return 1;
         if (trimmed == "auto-start-reverse")
-            return 0;
+            return 3;
         return 2;
     }
     for (std::size_t i = 0; i < object.table->keywords.size(); ++i) {
@@ -814,9 +917,10 @@ int enumeration_value(SvgValueObject const& object)
 constexpr std::string_view align_keywords[] = { "none", "xMinYMin", "xMidYMin", "xMaxYMin", "xMinYMid", "xMidYMid", "xMaxYMid",
     "xMinYMax", "xMidYMax", "xMaxYMax" };
 
-std::pair<int, int> aspect_ratio_of(dom::Element const* element, std::string const& attribute)
+std::pair<int, int> aspect_ratio_of(SvgValueObject const& object)
 {
-    std::string const text = element ? std::string(trim(attribute_text(*element, attribute))) : std::string();
+    dom::Element const* const element = object.element();
+    std::string const text = element ? std::string(trim(attribute_text(object, *element))) : std::string();
     int align = 6; // xMidYMid
     int meet_or_slice = 1; // meet
     std::size_t const space = text.find(' ');
@@ -902,7 +1006,7 @@ double number_of(SvgValueObject const& object)
     if (!object.in_list)
         return object.own_number;
     dom::Element const* const element = object.element();
-    std::vector<std::string> const items = element ? list_items(attribute_text(*element, object.attribute), false, ' ') : std::vector<std::string> {};
+    std::vector<std::string> const items = element ? list_items(attribute_text(object, *element), false, ' ') : std::vector<std::string> {};
     std::size_t used = 0;
     return object.index < items.size() ? parse_number_prefix(items[object.index], used).value_or(0) : 0;
 }
@@ -914,7 +1018,7 @@ std::vector<std::string> items_of(SvgValueObject const& list)
     dom::Element const* const element = list.element();
     if (!element)
         return {};
-    std::vector<std::string> items = list_items(attribute_text(*element, list.attribute), list.kind == Kind::StringList, list.separator);
+    std::vector<std::string> items = list_items(attribute_text(list, *element), list.kind == Kind::StringList, list.separator);
     for (std::string const& item : items) {
         std::size_t used = 0;
         if (list.kind == Kind::NumberList && (!parse_number_prefix(item, used) || used != item.size()))
@@ -1115,7 +1219,7 @@ double degrees_per(int unit)
 Angle angle_of(SvgValueObject const& object)
 {
     if (dom::Element const* const element = object.element())
-        return parse_angle(attribute_text(*element, object.attribute)).value_or(Angle {});
+        return parse_angle(attribute_text(object, *element)).value_or(Angle {});
     return Angle { object.own_number, object.own_type };
 }
 
@@ -1254,6 +1358,8 @@ void animated_attribute(Realm::Internals& in, js::Object& prototype, std::string
         object->table = table;
         object->pair = pair;
         object->separator = separator;
+        // (A polygon's animatedPoints: its points as they are animated.)
+        object->read_only = key == "svg:animatedPoints";
         return js::Value::object(object);
     });
 }
@@ -1427,12 +1533,15 @@ void install_types(Realm::Internals& in)
     for (Kind const kind : { Kind::AnimatedNumber, Kind::AnimatedInteger, Kind::AnimatedBoolean }) {
         std::string_view const name = kind == Kind::AnimatedNumber ? "SVGAnimatedNumber" : kind == Kind::AnimatedInteger ? "SVGAnimatedInteger" : "SVGAnimatedBoolean";
         js::Object* animated = define_interface(in, name, nullptr);
-        auto const read = [kind](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        auto const read_as = [kind](bool animation) {
+          return [kind, animation](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
             std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, kind);
             if (!self)
                 return std::nullopt;
             dom::Element const* const element = (*self)->element();
-            std::string const text = element ? std::string(trim(attribute_text(*element, (*self)->attribute))) : std::string();
+            std::string const text = element
+                ? std::string(trim(attribute_text(internals_of(interp), *element, (*self)->attribute, animation)))
+                : std::string();
             if (kind == Kind::AnimatedBoolean)
                 return js::Value::boolean(text == "true");
             if ((*self)->pair != 0) {
@@ -1447,8 +1556,9 @@ void install_types(Realm::Internals& in)
             if (!number || (used < text.size() && text[used] != '%'))
                 number = (*self)->fallback;
             return js::Value::number(kind == Kind::AnimatedInteger ? std::trunc(*number) : *number);
+          };
         };
-        define_getter(in, *animated, "baseVal", read, [kind](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        define_getter(in, *animated, "baseVal", read_as(false), [kind](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
             std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, kind);
             if (!self)
                 return std::nullopt;
@@ -1476,13 +1586,8 @@ void install_types(Realm::Internals& in)
                 set_attribute(internals_of(interp), *element, (*self)->attribute, text);
             return js::Value::undefined();
         });
-        define_getter(in, *animated, "animVal", read);
+        define_getter(in, *animated, "animVal", read_as(true));
     }
-
-    // SVGAnimatedString (Node.cpp made it for href; className and the rest
-    // read their attribute here).
-    js::Object* animated_string = in.prototype("SVGAnimatedString");
-    (void)animated_string;
 
     // SVGAnimatedEnumeration (§4.6.10).
     js::Object* enumeration = define_interface(in, "SVGAnimatedEnumeration", nullptr);
@@ -1513,37 +1618,61 @@ void install_types(Realm::Internals& in)
         std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::AnimatedEnumeration);
         if (!self)
             return std::nullopt;
-        return js::Value::number(enumeration_value(**self));
+        return js::Value::number(enumeration_value(**self, true));
     });
 
-    // SVGAnimatedRect (§4.6.12): the viewBox as a DOMRect, null without one.
+    // SVGAnimatedRect (§4.6.12): the viewBox as a DOMRect that stays the
+    // same object and follows the attribute, all zeros without one; writing
+    // a number of baseVal writes the attribute, and animVal is read only.
     js::Object* animated_rect = define_interface(in, "SVGAnimatedRect", nullptr);
     for (std::string_view const name : { "baseVal", "animVal" }) {
-        define_getter(in, *animated_rect, name, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        bool const animation = name == "animVal";
+        define_getter(in, *animated_rect, name, [animation](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
             std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::AnimatedRect);
             if (!self)
                 return std::nullopt;
-            dom::Element const* const element = (*self)->element();
-            if (!element || !has_attribute(*element, (*self)->attribute))
+            NodeWrapper* const wrapper = (*self)->wrapper;
+            if (!wrapper)
                 return js::Value::null();
-            std::string const text = attribute_text(*element, (*self)->attribute);
-            std::vector<double> numbers;
-            std::string_view rest = text;
-            for (;;) {
-                while (!rest.empty() && (rest.front() == ' ' || rest.front() == ',' || rest.front() == '\t' || rest.front() == '\n'))
-                    rest.remove_prefix(1);
-                if (rest.empty())
-                    break;
-                std::size_t used = 0;
-                std::optional<double> const number = parse_number_prefix(rest, used);
-                if (!number)
-                    break;
-                numbers.push_back(*number);
-                rest.remove_prefix(used);
+            std::string const attribute = (*self)->attribute;
+            std::string const key = "svg:" + attribute + (animation ? ":anim" : ":base");
+            if (js::Object* const kept = wrapper->same_object(key))
+                return js::Value::object(kept);
+            js::Interpreter::Roots const roots(interp);
+            interp.root(js::Value::object(wrapper));
+            auto read = [wrapper, attribute, animation]() -> std::array<double, 4> {
+                std::array<double, 4> numbers {};
+                if (wrapper->detached())
+                    return numbers;
+                std::string const text = attribute_text(wrapper->realm().internals(), static_cast<dom::Element const&>(wrapper->node()), attribute, animation);
+                std::string_view rest = text;
+                std::size_t count = 0;
+                for (;;) {
+                    while (!rest.empty() && (rest.front() == ' ' || rest.front() == ',' || rest.front() == '\t' || rest.front() == '\n' || rest.front() == '\r'))
+                        rest.remove_prefix(1);
+                    if (rest.empty())
+                        break;
+                    std::size_t used = 0;
+                    std::optional<double> const number = parse_number_prefix(rest, used);
+                    if (!number || count == 4)
+                        return std::array<double, 4> {};
+                    numbers[count++] = *number;
+                    rest.remove_prefix(used);
+                }
+                return count == 4 ? numbers : std::array<double, 4> {};
+            };
+            std::function<void(std::array<double, 4> const&)> write;
+            if (!animation) {
+                write = [wrapper, attribute](std::array<double, 4> const& numbers) {
+                    if (wrapper->detached())
+                        return;
+                    set_attribute(wrapper->realm().internals(), static_cast<dom::Element&>(wrapper->node()), attribute,
+                        number_text(numbers[0]) + " " + number_text(numbers[1]) + " " + number_text(numbers[2]) + " " + number_text(numbers[3]));
+                };
             }
-            if (numbers.size() != 4)
-                return make_rect(internals_of(interp), 0, 0, 0, 0);
-            return make_rect(internals_of(interp), numbers[0], numbers[1], numbers[2], numbers[3]);
+            js::Value const made = make_bound_rect(wrapper->realm().internals(), *wrapper, std::move(read), std::move(write));
+            wrapper->keep_same_object(key, made.as_object());
+            return made;
         });
     }
 
@@ -1559,18 +1688,42 @@ void install_types(Realm::Internals& in)
         aspect->put(interpreter.key(name), js::Value::number(value), js::Enumerable);
         aspect_constructor.as_object()->put(interpreter.key(name), js::Value::number(value), js::Enumerable);
     }
-    define_getter(in, *aspect, "align", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-        std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PreserveAspectRatio);
-        if (!self)
-            return std::nullopt;
-        return js::Value::number(aspect_ratio_of((*self)->element(), (*self)->attribute).first);
-    });
-    define_getter(in, *aspect, "meetOrSlice", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-        std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PreserveAspectRatio);
-        if (!self)
-            return std::nullopt;
-        return js::Value::number(aspect_ratio_of((*self)->element(), (*self)->attribute).second);
-    });
+    // Writing either writes the attribute whole; a number that names no
+    // keyword is refused, and so is a write to an animVal.
+    for (bool const slice : { false, true }) {
+        define_getter(
+            in, *aspect, slice ? "meetOrSlice" : "align",
+            [slice](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+                std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PreserveAspectRatio);
+                if (!self)
+                    return std::nullopt;
+                std::pair<int, int> const now = aspect_ratio_of(**self);
+                return js::Value::number(slice ? now.second : now.first);
+            },
+            [slice](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+                std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PreserveAspectRatio);
+                if (!self)
+                    return std::nullopt;
+                std::optional<std::uint32_t> const number = interp.to_uint32(js::argument(args, 0));
+                if (!number)
+                    return std::nullopt;
+                Realm::Internals& internals = internals_of(interp);
+                if ((*self)->read_only)
+                    return no_modification(interp);
+                std::uint32_t const value = *number & 0xFFFFu;
+                if (value == 0 || value > (slice ? 2u : 10u))
+                    return internals.throw_dom_exception("NotSupportedError", "The value is not one of the interface's constants.");
+                std::pair<int, int> now = aspect_ratio_of(**self);
+                (slice ? now.second : now.first) = static_cast<int>(value);
+                if (dom::Element* const element = (*self)->element()) {
+                    std::string text(align_keywords[static_cast<std::size_t>(now.first) - 1]);
+                    if (now.second == 2)
+                        text += " slice";
+                    set_attribute(internals, *element, (*self)->attribute, std::move(text));
+                }
+                return js::Value::undefined();
+            });
+    }
     js::Object* animated_aspect = define_interface(in, "SVGAnimatedPreserveAspectRatio", nullptr);
     animated_pair(in, *animated_aspect, Kind::AnimatedPreserveAspectRatio, Kind::PreserveAspectRatio, "SVGPreserveAspectRatio");
 
@@ -1641,7 +1794,7 @@ void install_types(Realm::Internals& in)
     js::Object* list = define_interface(in, "SVGTransformList", nullptr);
     auto const items_of = [](SvgValueObject const& self) {
         dom::Element const* const element = self.element();
-        return element ? parse_transform_items(attribute_text(*element, self.attribute)) : std::vector<TransformItem> {};
+        return element ? parse_transform_items(attribute_text(self, *element)) : std::vector<TransformItem> {};
     };
     for (std::string_view const name : { "numberOfItems", "length" }) {
         define_getter(in, *list, name, [items_of](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
@@ -1769,50 +1922,180 @@ void install_types(Realm::Internals& in)
     js::Object* animated_list = define_interface(in, "SVGAnimatedTransformList", nullptr);
     animated_pair(in, *animated_list, Kind::AnimatedTransformList, Kind::TransformList, "SVGTransformList");
 
-    // SVGPointList (§10.7.2): the points as DOMPoints, read only here.
+    // SVGPointList (§10.7.2, with §4.6.4's list operations): the points as
+    // DOMPoints that follow the list, each the same object for its place;
+    // writing one's x or y writes the attribute. animatedPoints is the list
+    // as it is animated, and read only.
     js::Object* points = define_interface(in, "SVGPointList", nullptr);
-    auto const points_of = [](SvgValueObject const& self) {
-        std::vector<double> numbers;
-        if (dom::Element const* const element = self.element()) {
-            std::string const text = attribute_text(*element, self.attribute);
-            std::string_view rest = text;
-            for (;;) {
-                while (!rest.empty() && (rest.front() == ' ' || rest.front() == ',' || rest.front() == '\t' || rest.front() == '\n' || rest.front() == '\r'))
-                    rest.remove_prefix(1);
-                if (rest.empty())
-                    break;
-                std::size_t used = 0;
-                std::optional<double> const number = parse_number_prefix(rest, used);
-                if (!number)
-                    break;
-                numbers.push_back(*number);
-                rest.remove_prefix(used);
-            }
+    using PointPairs = std::vector<std::pair<double, double>>;
+    auto const points_of = [](SvgValueObject const& self) -> PointPairs {
+        dom::Element const* const element = self.element();
+        return element ? svg::parse_point_pairs(attribute_text(self, *element)) : PointPairs {};
+    };
+    auto const points_text = [](PointPairs const& pairs) {
+        std::string out;
+        for (auto const& [x, y] : pairs) {
+            if (!out.empty())
+                out += ' ';
+            out += number_text(x) + "," + number_text(y);
         }
-        if (numbers.size() % 2 == 1)
-            numbers.pop_back();
-        return numbers;
+        return out;
+    };
+    auto const point_item = [points_text](SvgValueObject& of_list, std::size_t index) -> js::Value {
+        NodeWrapper* const wrapper = of_list.wrapper;
+        Realm::Internals& owner = wrapper->realm().internals();
+        bool const animated = of_list.read_only;
+        std::string const attribute = of_list.attribute;
+        std::string const key = "svg:" + attribute + (animated ? ":anim" : ":base") + ":point:" + std::to_string(index);
+        if (js::Object* const kept = wrapper->same_object(key))
+            return js::Value::object(kept);
+        js::Interpreter::Roots const roots(owner.interpreter);
+        owner.interpreter.root(js::Value::object(wrapper));
+        auto read = [wrapper, attribute, animated, index]() -> std::optional<std::pair<double, double>> {
+            if (wrapper->detached())
+                return std::nullopt;
+            PointPairs const pairs = svg::parse_point_pairs(
+                attribute_text(wrapper->realm().internals(), static_cast<dom::Element const&>(wrapper->node()), attribute, animated));
+            if (index >= pairs.size())
+                return std::nullopt;
+            return pairs[index];
+        };
+        std::function<void(double, double)> write;
+        if (!animated) {
+            write = [wrapper, attribute, index, points_text](double x, double y) {
+                if (wrapper->detached())
+                    return;
+                dom::Element& element = static_cast<dom::Element&>(wrapper->node());
+                PointPairs pairs = svg::parse_point_pairs(attribute_text(element, attribute));
+                if (index >= pairs.size())
+                    return;
+                pairs[index] = { x, y };
+                set_attribute(wrapper->realm().internals(), element, attribute, points_text(pairs));
+            };
+        }
+        js::Value const made = new_bound_dom_point(owner, *wrapper, std::move(read), std::move(write));
+        wrapper->keep_same_object(key, made.as_object());
+        return made;
+    };
+    // The point an operation was given: a DOMPoint and nothing else.
+    auto const given_point = [](js::Interpreter& interp, js::Value const& value) -> std::optional<std::pair<double, double>> {
+        Realm::Internals& internals = internals_of(interp);
+        bool is_point = false;
+        if (value.is_object()) {
+            for (js::Object const* at = value.as_object()->prototype(); at != nullptr && !is_point; at = at->prototype())
+                is_point = at == internals.prototype("DOMPointReadOnly");
+        }
+        if (!is_point) {
+            interp.throw_type_error("The item is not a DOMPoint.");
+            return std::nullopt;
+        }
+        std::optional<std::array<double, 4>> const numbers = dom_point_from_init(internals, value);
+        if (!numbers)
+            return std::nullopt;
+        return std::pair { (*numbers)[0], (*numbers)[1] };
     };
     for (std::string_view const name : { "numberOfItems", "length" }) {
         define_getter(in, *points, name, [points_of](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
             std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PointList);
             if (!self)
                 return std::nullopt;
-            return js::Value::number(static_cast<double>(points_of(**self).size() / 2));
+            return js::Value::number(static_cast<double>(points_of(**self).size()));
         });
     }
-    define_operation(interpreter, *points, "getItem", 1, [points_of](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+    define_operation(interpreter, *points, "getItem", 1, [points_of, point_item](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
         std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PointList);
         if (!self)
             return std::nullopt;
+        if (args.empty())
+            return interp.throw_type_error("Failed to execute 'getItem' on 'SVGPointList': 1 argument required.");
         std::optional<std::uint32_t> const index = interp.to_uint32(js::argument(args, 0));
         if (!index)
             return std::nullopt;
-        std::vector<double> const numbers = points_of(**self);
-        if (*index >= numbers.size() / 2)
+        if (*index >= points_of(**self).size())
             return internals_of(interp).throw_dom_exception("IndexSizeError", "The index provided is greater than or equal to the number of items.");
-        std::size_t const at = static_cast<std::size_t>(*index) * 2;
-        return new_dom_point(internals_of(interp), numbers[at], numbers[at + 1]);
+        return point_item(**self, *index);
+    });
+    define_operation(interpreter, *points, "clear", 0, [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PointList);
+        if (!self)
+            return std::nullopt;
+        if ((*self)->read_only)
+            return no_modification(interp);
+        if (dom::Element* const element = (*self)->element())
+            set_attribute(internals_of(interp), *element, (*self)->attribute, std::string());
+        return js::Value::undefined();
+    });
+    // initialize, appendItem, insertItemBefore and replaceItem: the list
+    // with the point put in, and the point of that place given back.
+    enum class Put : std::uint8_t { Initialize, Append, Insert, Replace };
+    for (auto const& [name, put] : { std::pair { "initialize", Put::Initialize }, std::pair { "appendItem", Put::Append },
+             std::pair { "insertItemBefore", Put::Insert }, std::pair { "replaceItem", Put::Replace } }) {
+        int const arity = put == Put::Insert || put == Put::Replace ? 2 : 1;
+        std::string const operation(name);
+        define_operation(interpreter, *points, name, arity,
+            [put, arity, operation, points_of, points_text, point_item, given_point](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+                std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PointList);
+                if (!self)
+                    return std::nullopt;
+                if (args.size() < static_cast<std::size_t>(arity))
+                    return interp.throw_type_error("Failed to execute '" + operation + "' on 'SVGPointList': not enough arguments.");
+                std::optional<std::pair<double, double>> const point = given_point(interp, args[0]);
+                if (!point)
+                    return std::nullopt;
+                std::uint32_t index = 0;
+                if (arity == 2) {
+                    std::optional<std::uint32_t> const given = interp.to_uint32(args[1]);
+                    if (!given)
+                        return std::nullopt;
+                    index = *given;
+                }
+                if ((*self)->read_only)
+                    return no_modification(interp);
+                PointPairs pairs = points_of(**self);
+                switch (put) {
+                case Put::Initialize:
+                    pairs.assign(1, *point);
+                    index = 0;
+                    break;
+                case Put::Append:
+                    pairs.push_back(*point);
+                    index = static_cast<std::uint32_t>(pairs.size() - 1);
+                    break;
+                case Put::Insert:
+                    index = static_cast<std::uint32_t>(std::min<std::size_t>(index, pairs.size()));
+                    pairs.insert(pairs.begin() + index, *point);
+                    break;
+                case Put::Replace:
+                    if (index >= pairs.size())
+                        return internals_of(interp).throw_dom_exception("IndexSizeError", "The index provided is greater than or equal to the number of items.");
+                    pairs[index] = *point;
+                    break;
+                }
+                if (dom::Element* const element = (*self)->element())
+                    set_attribute(internals_of(interp), *element, (*self)->attribute, points_text(pairs));
+                return point_item(**self, index);
+            });
+    }
+    // removeItem gives the point back as one of its own.
+    define_operation(interpreter, *points, "removeItem", 1, [points_of, points_text](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::PointList);
+        if (!self)
+            return std::nullopt;
+        if (args.empty())
+            return interp.throw_type_error("Failed to execute 'removeItem' on 'SVGPointList': 1 argument required.");
+        std::optional<std::uint32_t> const index = interp.to_uint32(args[0]);
+        if (!index)
+            return std::nullopt;
+        if ((*self)->read_only)
+            return no_modification(interp);
+        PointPairs pairs = points_of(**self);
+        if (*index >= pairs.size())
+            return internals_of(interp).throw_dom_exception("IndexSizeError", "The index provided is greater than or equal to the number of items.");
+        std::pair<double, double> const removed = pairs[*index];
+        pairs.erase(pairs.begin() + *index);
+        if (dom::Element* const element = (*self)->element())
+            set_attribute(internals_of(interp), *element, (*self)->attribute, points_text(pairs));
+        return new_dom_point(internals_of(interp), removed.first, removed.second);
     });
 
     // SVGNumber (§4.6.1): createSVGNumber's object, a value of its own.
@@ -1865,7 +2148,7 @@ void install_types(Realm::Internals& in)
 // className (SVG 2 §4.4.1): an SVGAnimatedString over class.
 void install_class_name(Realm::Internals& in, js::Object& svg_element)
 {
-    animated_attribute<Kind::AnimatedString>(in, svg_element, "className", "class", "SVGAnimatedStringOfAttribute");
+    animated_attribute<Kind::AnimatedString>(in, svg_element, "className", "class", "SVGAnimatedString");
 }
 
 }
@@ -1908,10 +2191,10 @@ std::optional<LayoutBox> svg_client_box(Realm::Internals& in, dom::Element const
 void install_svg(Realm::Internals& in)
 {
     install_svg_elements(in, *in.prototype("SVGElement"));
-    install_svg_anchor(in, *in.prototype("SVGGraphicsElement"));
-    // An <a>'s own attributes (§16.2.2), beside the href it was made with.
-    js::Object& anchor = *in.prototype("SVGAElement");
-    animated_attribute<Kind::AnimatedString>(in, anchor, "target", "target", "SVGAnimatedStringOfAttribute");
+    // An <a> (§16.2.2): what a hyperlink's origin is read from is its href.
+    js::Object& anchor = *interface(in, "SVGAElement", "SVGGraphicsElement");
+    animated_attribute<Kind::AnimatedString>(in, anchor, "href", "href", "SVGAnimatedString");
+    animated_attribute<Kind::AnimatedString>(in, anchor, "target", "target", "SVGAnimatedString");
     for (std::string_view const name : { "download", "ping", "rel", "hreflang", "type" })
         reflect_string(in, anchor, name, name);
     reflect_string(in, anchor, "referrerPolicy", "referrerpolicy");
@@ -1936,25 +2219,34 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
     js::Interpreter& interpreter = in.interpreter;
     install_types(in);
 
-    // SVGAnimatedString of an attribute other than href: its own interface
-    // object is Node.cpp's SVGAnimatedString; these read and write their
-    // attribute through the same prototype's members, which look for href.
-    // So className gets a prototype of its own under the same name's
-    // members: written here as a plain pair over the attribute.
-    js::Object* string_of_attribute = interpreter.new_object(in.prototype("SVGAnimatedString"));
-    in.prototypes.emplace("SVGAnimatedStringOfAttribute", string_of_attribute);
+    // SVGAnimatedString (SVG 2 §4.6.7): baseVal reads and writes the
+    // attribute reflected, and animVal reads it as it is animated. An href
+    // is the href in no namespace, else the one in the XLink namespace
+    // (§16.1.1), and is written where it was read.
+    js::Object* animated_string = define_interface(in, "SVGAnimatedString", nullptr);
     for (bool const animation : { false, true }) {
-        auto const read = [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        auto const read = [animation](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
             std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::AnimatedString);
             if (!self)
                 return std::nullopt;
             dom::Element const* const element = (*self)->element();
-            return internals_of(interp).string(element ? attribute_text(*element, (*self)->attribute) : std::string());
+            Realm::Internals& internals = internals_of(interp);
+            if (!element)
+                return internals.string(std::string());
+            if ((*self)->attribute == "href") {
+                if (animation) {
+                    if (std::optional<std::string> text = animated_text(internals, *element, "href"))
+                        return internals.string(std::move(*text));
+                }
+                std::string const* const href = svg_href(*element);
+                return internals.string(href ? *href : std::string());
+            }
+            return internals.string(attribute_text(internals, *element, (*self)->attribute, animation));
         };
         if (animation) {
-            define_getter(in, *string_of_attribute, "animVal", read);
+            define_getter(in, *animated_string, "animVal", read);
         } else {
-            define_getter(in, *string_of_attribute, "baseVal", read, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            define_getter(in, *animated_string, "baseVal", read, [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
                 std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::AnimatedString);
                 if (!self)
                     return std::nullopt;
@@ -1962,8 +2254,14 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
                 std::optional<std::string> value = internals.to_utf8(js::argument(args, 0));
                 if (!value)
                     return std::nullopt;
-                if (dom::Element* const element = (*self)->element())
-                    set_attribute(internals, *element, (*self)->attribute, std::move(*value));
+                // A mutation of the element's own document's realm.
+                if (dom::Element* const element = (*self)->element()) {
+                    Realm::Internals& owner = (*self)->wrapper ? (*self)->wrapper->realm().internals() : internals;
+                    if ((*self)->attribute == "href")
+                        set_svg_href(owner, *element, std::move(*value));
+                    else
+                        set_attribute(owner, *element, (*self)->attribute, std::move(*value));
+                }
                 return js::Value::undefined();
             });
         }
@@ -2068,7 +2366,7 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
     }
     animated_attribute<Kind::AnimatedPreserveAspectRatio>(in, *image, "preserveAspectRatio", "preserveAspectRatio", "SVGAnimatedPreserveAspectRatio");
     for (js::Object* linked : { use, image })
-        animated_attribute<Kind::AnimatedString>(in, *linked, "href", "href", "SVGAnimatedStringOfAttribute");
+        animated_attribute<Kind::AnimatedString>(in, *linked, "href", "href", "SVGAnimatedString");
 
     // SVGSVGElement's own members (§5.2.2).
     element_method(in, *svg, "createSVGPoint", 0, [](Realm::Internals& internals, dom::Element&, Args) -> Native { return new_dom_point(internals, 0, 0); });
@@ -2112,22 +2410,115 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
         }
         return js::Value::null();
     });
-    // No animation timeline runs: paused never, the time ever zero.
-    for (std::string_view const name : { "pauseAnimations", "unpauseAnimations", "setCurrentTime", "unsuspendRedraw", "unsuspendRedrawAll", "forceRedraw" })
-        element_method(in, *svg, name, 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::undefined(); });
+    // The fragment's animation clock (SVG 2 §5.1.4 and SVG Animations
+    // §2.13): its outermost <svg>'s, whichever <svg> of it is asked.
+    element_method(in, *svg, "pauseAnimations", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        if (svg::SmilTimeline* const timeline = &e.document() == internals.document ? smil_timeline(internals, true) : nullptr)
+            timeline->pause(e, internals.now() / 1000);
+        return js::Value::undefined();
+    });
+    element_method(in, *svg, "unpauseAnimations", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        if (svg::SmilTimeline* const timeline = &e.document() == internals.document ? smil_timeline(internals, true) : nullptr)
+            timeline->unpause(e, internals.now() / 1000);
+        return js::Value::undefined();
+    });
+    element_method(in, *svg, "setCurrentTime", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+        std::optional<double> const seconds = internals.interpreter.to_number(js::argument(args, 0));
+        if (!seconds)
+            return std::nullopt;
+        if (!std::isfinite(*seconds))
+            return internals.interpreter.throw_type_error("The provided float value is non-finite.");
+        if (svg::SmilTimeline* const timeline = &e.document() == internals.document ? smil_timeline(internals, true) : nullptr) {
+            timeline->set_current_time(e, *seconds, internals.now() / 1000);
+            ++internals.mutations;
+            ++internals.style_mutations;
+        }
+        return js::Value::undefined();
+    });
+    for (std::string_view const name : { "unsuspendRedraw", "unsuspendRedrawAll", "forceRedraw" }) {
+        element_method(in, *svg, name, name == "unsuspendRedraw" ? 1 : 0, [name](Realm::Internals& internals, dom::Element&, Args args) -> Native {
+            if (name == "unsuspendRedraw" && args.empty())
+                return internals.interpreter.throw_type_error("Failed to execute 'unsuspendRedraw' on 'SVGSVGElement': 1 argument required.");
+            return js::Value::undefined();
+        });
+    }
     // deselectAll(): the document's selection emptied, wherever it was.
     element_method(in, *svg, "deselectAll", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
         if (&e.document() == internals.document)
             internals.realm.clear_selection();
         return js::Value::undefined();
     });
-    element_method(in, *svg, "animationsPaused", 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::boolean(false); });
-    element_method(in, *svg, "getCurrentTime", 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::number(0); });
+    element_method(in, *svg, "animationsPaused", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        svg::SmilTimeline const* const timeline = &e.document() == internals.document ? smil_timeline(internals, false) : nullptr;
+        return js::Value::boolean(timeline && timeline->paused(e));
+    });
+    element_method(in, *svg, "getCurrentTime", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        svg::SmilTimeline const* const timeline = &e.document() == internals.document ? smil_timeline(internals, false) : nullptr;
+        return js::Value::number(timeline ? timeline->current_time(e, internals.now() / 1000) : 0.0);
+    });
     element_method(in, *svg, "suspendRedraw", 1, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::number(0); });
     element_method(in, *svg, "checkIntersection", 2, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::boolean(false); });
     element_method(in, *svg, "checkEnclosure", 2, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::boolean(false); });
-    element_getter(in, *svg, "currentScale", [](Realm::Internals&, dom::Element&) -> Native { return js::Value::number(1); });
-    element_getter(in, *svg, "currentTranslate", [](Realm::Internals& internals, dom::Element&) -> Native { return new_dom_point(internals, 0, 0); });
+    // currentScale and currentTranslate (§5.1.6): an outermost <svg>'s zoom
+    // and pan, kept by its document and drawn with; another <svg> has none
+    // (1, and a point that moves nothing).
+    auto const zoom_changed = [](Realm::Internals& internals, dom::Element& e) {
+        e.document().note_attribute_change();
+        ++internals.mutations;
+        ++internals.style_mutations;
+    };
+    element_accessor(
+        in, *svg, "currentScale",
+        [](Realm::Internals&, dom::Element& e) -> Native {
+            auto const& all = e.document().svg_zoom_and_pan;
+            auto const found = all.find(&e);
+            return js::Value::number(found != all.end() && svg::outermost_svg(e) == &e ? found->second.scale : 1.0);
+        },
+        [zoom_changed](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+            std::optional<double> const scale = internals.interpreter.to_number(value);
+            if (!scale)
+                return std::nullopt;
+            if (!std::isfinite(*scale))
+                return internals.interpreter.throw_type_error("The provided float value is non-finite.");
+            if (svg::outermost_svg(e) != &e)
+                return js::Value::undefined();
+            e.document().svg_zoom_and_pan[&e].scale = *scale;
+            zoom_changed(internals, e);
+            return js::Value::undefined();
+        });
+    element_getter(in, *svg, "currentTranslate", [zoom_changed](Realm::Internals& internals, dom::Element& e) -> Native {
+        js::Interpreter::Roots const roots(internals.interpreter);
+        NodeWrapper& wrapper = wrapper_for(internals, e);
+        internals.interpreter.root(js::Value::object(&wrapper));
+        if (js::Object* const kept = wrapper.same_object("svg:currentTranslate"))
+            return js::Value::object(kept);
+        NodeWrapper* const held = &wrapper;
+        js::Value const made = new_bound_dom_point(
+            wrapper.realm().internals(), wrapper,
+            [held]() -> std::optional<std::pair<double, double>> {
+                if (held->detached())
+                    return std::nullopt;
+                dom::Element const& element = static_cast<dom::Element const&>(held->node());
+                auto const& all = element.document().svg_zoom_and_pan;
+                auto const found = all.find(&element);
+                if (found == all.end() || svg::outermost_svg(element) != &element)
+                    return std::nullopt;
+                return std::pair { found->second.x, found->second.y };
+            },
+            [held, zoom_changed](double x, double y) {
+                if (held->detached())
+                    return;
+                dom::Element& element = static_cast<dom::Element&>(held->node());
+                if (svg::outermost_svg(element) != &element)
+                    return;
+                dom::Document::SvgZoomAndPan& zoom = element.document().svg_zoom_and_pan[&element];
+                zoom.x = x;
+                zoom.y = y;
+                zoom_changed(held->realm().internals(), element);
+            });
+        wrapper.keep_same_object("svg:currentTranslate", made.as_object());
+        return made;
+    });
 
     // Text (§11).
     js::Object* text_content = interface(in, "SVGTextContentElement", "SVGGraphicsElement");
@@ -2165,7 +2556,7 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
     animated_attribute<Kind::AnimatedLength>(in, *text_path, "startOffset", "startOffset", "SVGAnimatedLength");
     animated_attribute<Kind::AnimatedEnumeration>(in, *text_path, "method", "method", "SVGAnimatedEnumeration", 0, {}, &text_path_method);
     animated_attribute<Kind::AnimatedEnumeration>(in, *text_path, "spacing", "spacing", "SVGAnimatedEnumeration", 0, {}, &text_path_spacing);
-    animated_attribute<Kind::AnimatedString>(in, *text_path, "href", "href", "SVGAnimatedStringOfAttribute");
+    animated_attribute<Kind::AnimatedString>(in, *text_path, "href", "href", "SVGAnimatedString");
 
     // Descriptive and document elements (§5.9, §6, §15).
     for (std::string_view const name : { "SVGTitleElement", "SVGDescElement", "SVGMetadataElement", "SVGMPathElement" })
@@ -2184,7 +2575,7 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
             });
     }
     js::Object* script = interface(in, "SVGScriptElement", "SVGElement");
-    animated_attribute<Kind::AnimatedString>(in, *script, "href", "href", "SVGAnimatedStringOfAttribute");
+    animated_attribute<Kind::AnimatedString>(in, *script, "href", "href", "SVGAnimatedString");
 
     // Paint servers (§14).
     js::Object* gradient = interface(in, "SVGGradientElement", "SVGElement");
@@ -2197,7 +2588,7 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
     animated_attribute<Kind::AnimatedEnumeration>(in, *gradient, "gradientUnits", "gradientUnits", "SVGAnimatedEnumeration", 0, {}, &units_bounding_box);
     animated_attribute<Kind::AnimatedTransformList>(in, *gradient, "gradientTransform", "gradientTransform", "SVGAnimatedTransformList");
     animated_attribute<Kind::AnimatedEnumeration>(in, *gradient, "spreadMethod", "spreadMethod", "SVGAnimatedEnumeration", 0, {}, &spread_method);
-    animated_attribute<Kind::AnimatedString>(in, *gradient, "href", "href", "SVGAnimatedStringOfAttribute");
+    animated_attribute<Kind::AnimatedString>(in, *gradient, "href", "href", "SVGAnimatedString");
     lengths(in, *interface(in, "SVGLinearGradientElement", "SVGGradientElement"), { "x1", "y1", "x2", "y2" });
     lengths(in, *interface(in, "SVGRadialGradientElement", "SVGGradientElement"), { "cx", "cy", "r", "fx", "fy", "fr" });
     js::Object* stop = interface(in, "SVGStopElement", "SVGElement");
@@ -2208,7 +2599,7 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
     animated_attribute<Kind::AnimatedEnumeration>(in, *pattern, "patternContentUnits", "patternContentUnits", "SVGAnimatedEnumeration", 0, {}, &units_user_space);
     animated_attribute<Kind::AnimatedTransformList>(in, *pattern, "patternTransform", "patternTransform", "SVGAnimatedTransformList");
     animated_attribute<Kind::AnimatedRect>(in, *pattern, "viewBox", "viewBox", "SVGAnimatedRect");
-    animated_attribute<Kind::AnimatedString>(in, *pattern, "href", "href", "SVGAnimatedStringOfAttribute");
+    animated_attribute<Kind::AnimatedString>(in, *pattern, "href", "href", "SVGAnimatedString");
 
     // Clipping, masking and markers (CSS Masking §14, SVG 2 §11.6).
     js::Object* clip_path = interface(in, "SVGClipPathElement", "SVGElement");
@@ -2244,18 +2635,103 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
             lengths(in, *primitive, { "x", "y", "width", "height" });
     }
 
-    // Animation (§16 of SVG 1.1, kept by SVG 2): the elements and their
-    // timing methods, with no timeline behind them.
+    // TimeEvent (SVG Animations §2.14): what a SMIL animation's begin, end
+    // and each repeat are told with; `detail` is the iteration of a repeat.
+    {
+        js::Object* const time_event = interface(in, "TimeEvent", "Event");
+        auto const event_of = [](js::Interpreter& interp, js::Value const& this_value) -> EventObject* {
+            EventObject* const event = this_value.is_object() ? dynamic_cast<EventObject*>(this_value.as_object()) : nullptr;
+            if (!event)
+                interp.throw_type_error("Illegal invocation");
+            return event;
+        };
+        define_getter(in, *time_event, "view", [event_of](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            if (!event_of(interp, this_value))
+                return std::nullopt;
+            return js::Value::object(internals_of(interp).window_proxy());
+        });
+        define_getter(in, *time_event, "detail", [event_of](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            EventObject const* const event = event_of(interp, this_value);
+            if (!event)
+                return std::nullopt;
+            return js::Value::number(event->detail);
+        });
+        define_operation(interpreter, *time_event, "initTimeEvent", 1, [event_of](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            EventObject* const event = event_of(interp, this_value);
+            if (!event)
+                return std::nullopt;
+            if (args.empty())
+                return interp.throw_type_error("Failed to execute 'initTimeEvent' on 'TimeEvent': 1 argument required.");
+            std::optional<std::string> type = internals_of(interp).to_utf8(js::argument(args, 0));
+            if (!type)
+                return std::nullopt;
+            std::optional<std::int32_t> const detail = interp.to_int32(js::argument(args, 2));
+            if (!detail)
+                return std::nullopt;
+            if (event->dispatching)
+                return js::Value::undefined();
+            event->type = std::move(*type);
+            event->detail = *detail;
+            event->initialized = true;
+            return js::Value::undefined();
+        });
+    }
+
+    // Animation (SVG Animations §2.13): the elements and their timing
+    // methods, on the document's SMIL timeline.
     js::Object* animation = interface(in, "SVGAnimationElement", "SVGElement");
-    for (std::string_view const name : { "beginElement", "endElement" })
-        element_method(in, *animation, name, 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::undefined(); });
-    for (std::string_view const name : { "beginElementAt", "endElementAt" })
-        element_method(in, *animation, name, 1, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::undefined(); });
-    for (std::string_view const name : { "getStartTime", "getCurrentTime", "getSimpleDuration" })
-        element_method(in, *animation, name, 0, [](Realm::Internals&, dom::Element&, Args) -> Native { return js::Value::number(0); });
+    for (bool const begins : { true, false }) {
+        for (bool const at : { false, true }) {
+            std::string_view const name = begins ? (at ? "beginElementAt" : "beginElement") : (at ? "endElementAt" : "endElement");
+            element_method(in, *animation, name, at ? 1 : 0, [begins, at](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+                double offset = 0;
+                if (at) {
+                    std::optional<double> const seconds = internals.interpreter.to_number(js::argument(args, 0));
+                    if (!seconds)
+                        return std::nullopt;
+                    if (!std::isfinite(*seconds))
+                        return internals.interpreter.throw_type_error("The provided float value is non-finite.");
+                    offset = *seconds;
+                }
+                svg::SmilTimeline* const timeline = &e.document() == internals.document ? smil_timeline(internals, true) : nullptr;
+                if (!timeline)
+                    return js::Value::undefined();
+                if (begins)
+                    timeline->begin_element_at(e, offset, internals.now() / 1000);
+                else
+                    timeline->end_element_at(e, offset, internals.now() / 1000);
+                return js::Value::undefined();
+            });
+        }
+    }
+    element_method(in, *animation, "getStartTime", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        svg::SmilTimeline* const timeline = &e.document() == internals.document ? smil_timeline(internals, true) : nullptr;
+        std::optional<double> const start = timeline ? timeline->start_time(e, internals.now() / 1000) : std::nullopt;
+        if (!start)
+            return internals.throw_dom_exception("InvalidStateError", "No current interval.");
+        return js::Value::number(*start);
+    });
+    element_method(in, *animation, "getCurrentTime", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        svg::SmilTimeline const* const timeline = &e.document() == internals.document ? smil_timeline(internals, false) : nullptr;
+        return js::Value::number(timeline ? timeline->element_time(e, internals.now() / 1000) : 0.0);
+    });
+    element_method(in, *animation, "getSimpleDuration", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        svg::SmilTimeline* const timeline = &e.document() == internals.document ? smil_timeline(internals, true) : nullptr;
+        std::optional<double> const duration = timeline ? timeline->simple_duration(e) : std::nullopt;
+        if (!duration)
+            return internals.throw_dom_exception("NotSupportedError", "No simple duration defined.");
+        return js::Value::number(*duration);
+    });
     element_getter(in, *animation, "targetElement", [](Realm::Internals& internals, dom::Element& e) -> Native {
-        dom::Node* const parent = e.parent();
-        return parent && parent->is_element() ? js::Value::object(internals.wrap(*parent)) : js::Value::null();
+        svg::SmilTimeline* const timeline = &e.document() == internals.document ? smil_timeline(internals, true) : nullptr;
+        dom::Element const* target = nullptr;
+        if (timeline) {
+            static_cast<void>(timeline->start_time(e, internals.now() / 1000)); // (reads the tree as it is now)
+            target = timeline->target_of(e);
+        } else if (dom::Node const* const parent = e.parent(); parent && parent->is_element()) {
+            target = static_cast<dom::Element const*>(parent);
+        }
+        return target ? js::Value::object(internals.wrap(*const_cast<dom::Element*>(target))) : js::Value::null();
     });
     for (std::string_view const name : { "SVGAnimateElement", "SVGSetElement", "SVGAnimateMotionElement", "SVGAnimateTransformElement" })
         interface(in, name, "SVGAnimationElement");
@@ -2280,7 +2756,7 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
         animated_attribute<Kind::AnimatedInteger>(in, prototype, name, attribute.empty() ? name : attribute, "SVGAnimatedInteger", fallback, {}, nullptr, pair);
     };
     auto const string = [&](js::Object& prototype, std::string_view name, std::string_view attribute = {}) {
-        animated_attribute<Kind::AnimatedString>(in, prototype, name, attribute.empty() ? name : attribute, "SVGAnimatedStringOfAttribute");
+        animated_attribute<Kind::AnimatedString>(in, prototype, name, attribute.empty() ? name : attribute, "SVGAnimatedString");
     };
     auto const enumerated = [&](js::Object& prototype, std::string_view name, EnumTable const& table, std::string_view attribute = {}) {
         animated_attribute<Kind::AnimatedEnumeration>(in, prototype, name, attribute.empty() ? name : attribute, "SVGAnimatedEnumeration", 0, {}, &table);

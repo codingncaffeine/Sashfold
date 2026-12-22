@@ -111,6 +111,30 @@ public:
     double y = 0;
     double z = 0;
     double w = 1;
+
+    // A point that is a view of something an element holds (one point of
+    // an SVG points list, an <svg>'s currentTranslate): its x and y are
+    // read from there before each read, unless it is gone, and given back
+    // after each write; with no `written`, a write is refused. `owner`
+    // lives as long as the point does.
+    js::Object* owner = nullptr;
+    std::function<std::optional<std::pair<double, double>>()> refresh;
+    std::function<void(double, double)> written;
+    void bring_up_to_date()
+    {
+        if (!refresh)
+            return;
+        if (std::optional<std::pair<double, double>> const now = refresh()) {
+            x = now->first;
+            y = now->second;
+        }
+    }
+    void trace(js::Tracer& tracer) override
+    {
+        Object::trace(tracer);
+        if (owner)
+            tracer.visit(owner);
+    }
 };
 
 std::optional<DomMatrixObject*> this_matrix(js::Interpreter& interp, js::Value const& this_value)
@@ -125,8 +149,10 @@ std::optional<DomMatrixObject*> this_matrix(js::Interpreter& interp, js::Value c
 std::optional<DomPointObject*> this_point(js::Interpreter& interp, js::Value const& this_value)
 {
     if (this_value.is_object()) {
-        if (auto* point = dynamic_cast<DomPointObject*>(this_value.as_object()))
+        if (auto* point = dynamic_cast<DomPointObject*>(this_value.as_object())) {
+            point->bring_up_to_date();
             return point;
+        }
     }
     return interp.throw_type_error("Illegal invocation");
 }
@@ -780,7 +806,11 @@ void install_geometry(Realm::Internals& in)
                 std::optional<double> const value = interp.to_number(js::argument(args, 0));
                 if (!value)
                     return std::nullopt;
+                if ((*self)->refresh && !(*self)->written)
+                    return internals_of(interp).throw_dom_exception("NoModificationAllowedError", "The object is read only.");
                 (*self)->*field = *value;
+                if ((*self)->written)
+                    (*self)->written((*self)->x, (*self)->y);
                 return js::Value::undefined();
             });
     }
@@ -1132,11 +1162,26 @@ js::Value new_dom_point(Realm::Internals& in, double x, double y)
     return new_point(in, p, true);
 }
 
+js::Value new_bound_dom_point(Realm::Internals& in, js::Object& owner, std::function<std::optional<std::pair<double, double>>()> read,
+    std::function<void(double, double)> write)
+{
+    js::Heap::NoCollect const guard(in.interpreter.heap());
+    double const p[4] = { 0, 0, 0, 1 };
+    js::Value const made = new_point(in, p, true);
+    auto* const point = static_cast<DomPointObject*>(made.as_object());
+    point->owner = &owner;
+    point->refresh = std::move(read);
+    point->written = std::move(write);
+    return made;
+}
+
 std::optional<std::array<double, 4>> dom_point_from_init(Realm::Internals& in, js::Value const& value)
 {
     if (value.is_object()) {
-        if (auto const* given = dynamic_cast<DomPointObject const*>(value.as_object()))
+        if (auto* given = dynamic_cast<DomPointObject*>(value.as_object())) {
+            given->bring_up_to_date();
             return std::array<double, 4> { given->x, given->y, given->z, given->w };
+        }
     }
     return point_from_init(in, value);
 }

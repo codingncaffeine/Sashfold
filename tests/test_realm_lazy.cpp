@@ -212,7 +212,8 @@ int main()
         // 2026-12-21: 607 with the Typed OM's math values and their array
         // (nine interfaces, their constructors).
         // 2026-12-22: 614 with the SVG DOM's lists of numbers, lengths and
-        // strings, their animated pairs, and SVGAngle with its animated pair.
+        // strings, their animated pairs, and SVGAngle with its animated pair;
+        // 615 with TimeEvent, which the SVG group makes.
         std::fprintf(stderr, "  natives made at once, %s: %llu\n", "every group installed", static_cast<unsigned long long>(census.natives_made_at_once));
         CHECK(census.natives_made_at_once <= 616);
     }
@@ -260,8 +261,10 @@ int main()
         // the names of the scroll timelines, snap events and Typed OM values;
         // 3,438 later that day with the Typed OM's math values (CSSMathSum
         // and the rest, CSSNumericArray: nine interfaces).
+        // 2026-12-22: 3,446 with the names of the SVG DOM's lists and of
+        // TimeEvent.
         std::fprintf(stderr, "  cells of a realm at birth: %llu\n", static_cast<unsigned long long>(heap.cell_count()));
-        CHECK(heap.cell_count() <= 3445);
+        CHECK(heap.cell_count() <= 3450);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;

@@ -19,13 +19,13 @@ dirs=$(grep -c '"path":' docs/wpt.json)
 # Each of these must match exactly one line: the stat tiles sit next to
 # three other figures that are not this one.
 count() { grep -c "$1" "$2" || true; }
-[ "$(count '| WPT CSS reference tests |' README.md)" = 1 ] || { printf 'README reference-test row moved\n'; exit 1; }
-[ "$(count 'WPT CSS reference tests</a>' docs/index.html)" = 1 ] || { printf 'the score tile moved\n'; exit 1; }
+[ "$(count '| WPT reference tests |' README.md)" = 1 ] || { printf 'README reference-test row moved\n'; exit 1; }
+[ "$(count 'WPT reference tests</a>' docs/index.html)" = 1 ] || { printf 'the score tile moved\n'; exit 1; }
 
-sed -i -E "/\| WPT CSS reference tests \|/ s|\*\*[0-9]+ / [0-9]+ \([0-9.]+%\)\*\*|**${passed} / ${total} (${pct}%)**|" README.md
-sed -i -E "/WPT CSS reference tests<\/a>/ s|[0-9]+ / [0-9]+|${passed} / ${total}|; /WPT CSS reference tests<\/a>/ s|[0-9.]+%, by directory|${pct}%, by directory|" docs/index.html
+sed -i -E "/\| WPT reference tests \|/ s|\*\*[0-9]+ / [0-9]+ \([0-9.]+%\)\*\*|**${passed} / ${total} (${pct}%)**|" README.md
+sed -i -E "/WPT reference tests<\/a>/ s|[0-9]+ / [0-9]+|${passed} / ${total}|; /WPT reference tests<\/a>/ s|[0-9.]+%, by directory|${pct}%, by directory|" docs/index.html
 
-printf '%s / %s (%s%%) over %s directories (CSS2 and %s css-* ones)\n' "$passed" "$total" "$pct" "$dirs" "$((dirs - 1))"
+printf '%s / %s (%s%%) over %s directories\n' "$passed" "$total" "$pct" "$dirs"
 grep -n "$passed / $total" README.md docs/index.html
 
 # The scripted suite, scored by subtest: its own table, row and tile.

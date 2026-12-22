@@ -82,6 +82,14 @@ struct UserSpace {
     float viewport_height = 0;
 };
 
+// Conditional processing (SVG 2 §5.9): whether an element's
+// requiredExtensions and systemLanguage attributes let it be rendered. An
+// element that fails is not rendered, and nothing in it is; a <switch>
+// renders the first of its children that passes, which `switch_choice`
+// names (null when none does).
+bool conditions_pass(dom::Element const& element);
+dom::Element const* switch_choice(dom::Element const& switch_element);
+
 // The outermost <svg> of the SVG fragment an element is in (the element
 // itself when it is one with no <svg> above it), or null.
 dom::Element const* outermost_svg(dom::Element const& element);
@@ -145,5 +153,11 @@ int path_command_arity(char command);
 std::vector<PathSegment> path_segments(std::string_view data, bool* whole = nullptr);
 std::string path_segments_text(std::span<PathSegment const> segments);
 Matrix parse_transform(std::string_view text);
+// A polyline's or polygon's points (SVG 2 §10.5): coordinates in pairs,
+// with spaces or one comma between any two. A last coordinate without its
+// pair is dropped; anything that is not a number where one belongs leaves
+// no points at all.
+std::vector<Point> parse_points(std::string_view text);
+std::vector<std::pair<double, double>> parse_point_pairs(std::string_view text); // the same, as written
 
 }

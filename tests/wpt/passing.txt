@@ -1,4 +1,4 @@
-# WPT CSS reference tests passing (17086 of 23796) at WPT revision (unrecorded),
+# WPT reference tests passing (17103 of 23796) at WPT revision (unrecorded),
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -10829,6 +10829,7 @@ css/css-masking/clip-path/animations/clip-path-animation-inset-rounded-100-perce
 css/css-masking/clip-path/animations/clip-path-animation-missing-0-percent.html
 css/css-masking/clip-path/animations/clip-path-animation-mixed-calc.html
 css/css-masking/clip-path/animations/clip-path-animation-mixed-interpolation.html
+css/css-masking/clip-path/animations/clip-path-animation-neutral-keyframe-svg-smil.html
 css/css-masking/clip-path/animations/clip-path-animation-no-inherit-clip-after-remove.html?force-repaint
 css/css-masking/clip-path/animations/clip-path-animation-no-inherit-clip-after-remove.html?skip-repaint
 css/css-masking/clip-path/animations/clip-path-animation-non-keyframe-timing-function.html
@@ -16809,9 +16810,19 @@ scroll-animations/scroll-timelines/two-animations-attach-to-same-scroll-timeline
 scroll-animations/scroll-timelines/two-animations-attach-to-same-scroll-timeline.html
 svg/animations/animate-display-to-none-001.html
 svg/animations/animate-fill-underlying-value-change.html
+svg/animations/animate-rewind-freeze-indefinite.svg
 svg/animations/conditional-processing-01.html
+svg/animations/invalid-attribute-type-does-not-block-other-animations.html
+svg/animations/invalid-attribute-type-does-not-block-same-group-animation.html
+svg/animations/scripted/animateMotion-animated-line.svg
+svg/animations/scripted/clear-mapped-animation.svg
 svg/animations/set-animation-end-1.html
 svg/animations/set-animation-end-2.html
+svg/animations/stop-animation-01.html
+svg/animations/switch-animation-01.html
+svg/animations/switch-animation-02.html
+svg/animations/use-animate-display-none-symbol-2.html
+svg/animations/use-animate-display-none-symbol.html
 svg/coordinate-systems/abspos.html
 svg/coordinate-systems/out-of-flow-svg-root.html
 svg/coordinate-systems/outer-svg-intrinsic-size-003.html
@@ -16887,6 +16898,7 @@ svg/linking/reftests/use-descendant-combinator-002.html
 svg/linking/reftests/use-hidden-attr-change.html
 svg/linking/reftests/use-keyframes.html
 svg/linking/reftests/use-symbol-rendered-001.html
+svg/linking/reftests/use-template.html
 svg/painting/animated-dashoffset-odd-dasharray.html
 svg/painting/color-interpolation-001.svg
 svg/painting/color-mix-currentcolor-fill-stroke-repaint.html
@@ -16959,9 +16971,11 @@ svg/pservers/reftests/stroke-fallback-invalid-uri.svg
 svg/render/order/clip-path-filter-order.svg
 svg/render/reftests/blending-svg-foreign-object.html
 svg/render/reftests/blending-svg-root.html
+svg/render/reftests/change-sync-for-nested-use.html
 svg/render/reftests/filter-effects-on-pattern.html
 svg/render/reftests/nested-svg-overflow-clip.html
 svg/render/reftests/overflow-clip.html
+svg/render/reftests/render-sync-with-font-size.html
 svg/scripted/script-style-attribute-csp.html
 svg/shapes/circle-01.svg
 svg/shapes/ellipse-01.svg
@@ -16988,6 +17002,7 @@ svg/shapes/reftests/pathlength-004a.svg
 svg/shapes/reftests/pathlength-004b.svg
 svg/shapes/reftests/polygon-with-filtered-marker.html
 svg/struct/reftests/currentScale-change-repaint.html
+svg/struct/reftests/currentScale.svg
 svg/struct/reftests/gradient-in-symbol.svg
 svg/struct/reftests/image-symbol.svg
 svg/struct/reftests/inner-svg-css-transform.svg
@@ -16995,6 +17010,7 @@ svg/struct/reftests/inner-svg-rotate-transform.svg
 svg/struct/reftests/inner-svg-transform-and-viewbox.svg
 svg/struct/reftests/inner-svg-transform.svg
 svg/struct/reftests/nested-svg-through-display-contents.svg
+svg/struct/reftests/requiredextensions-empty-string.svg
 svg/struct/reftests/svg-getIntersectionList-001.svg
 svg/struct/reftests/use-a.svg
 svg/struct/reftests/use-cross-origin.svg
@@ -17003,6 +17019,7 @@ svg/struct/reftests/use-data-url-setAttribute.tentative.html
 svg/struct/reftests/use-data-url.tentative.svg
 svg/struct/reftests/use-image-href-mutating.svg
 svg/struct/reftests/use-no-tspan.svg
+svg/struct/reftests/use-referencing-non-svg-fragment-element.html
 svg/struct/reftests/use-svg-inline-css.svg
 svg/struct/reftests/use-switch.svg
 svg/struct/reftests/use-symbol-inline-css-001.svg

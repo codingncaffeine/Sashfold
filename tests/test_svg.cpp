@@ -90,6 +90,24 @@ int main()
         CHECK_EQ(broken.segments.size(), std::size_t(2));
         CHECK(svg::parse_path_data("").empty());
         CHECK(svg::parse_path_data("10 10").empty());
+
+        // A points list (§10.5): pairs with spaces or one comma between
+        // any two coordinates; a last coordinate alone is dropped, and
+        // anything that is not a number where one belongs leaves nothing.
+        std::vector<svg::Point> const points = svg::parse_points(" 10,10 70 10\t40,50 ");
+        if (CHECK_EQ(points.size(), std::size_t(3)))
+            CHECK(near(points[1].x, 70) && near(points[1].y, 10) && near(points[2].x, 40) && near(points[2].y, 50));
+        CHECK_EQ(svg::parse_points("10,10 70,10 40,50 20").size(), std::size_t(3));
+        CHECK_EQ(svg::parse_points("0,0 100,0 20,").size(), std::size_t(2));
+        CHECK(svg::parse_points("0,0 100,0 INVALID").empty());
+        CHECK(svg::parse_points("bogus 10,10 70,10").empty());
+        CHECK(svg::parse_points(",10,10 70,10 40,50").empty());
+        CHECK(svg::parse_points("10,,10").empty());
+        CHECK(svg::parse_points(",").empty());
+        CHECK(svg::parse_points("   ").empty());
+        std::vector<std::pair<double, double>> const exact = svg::parse_point_pairs("0.1,1e2");
+        if (CHECK_EQ(exact.size(), std::size_t(1)))
+            CHECK(exact[0].first == 0.1 && exact[0].second == 100.0);
     }
 
     // --- Transforms -----------------------------------------------------------

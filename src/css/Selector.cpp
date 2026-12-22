@@ -1282,8 +1282,8 @@ bool matches_simple(SimpleSelector const& simple, dom::Element const& element)
             return ascii_ci_equals(simple.name, element.local_name());
         return simple.name == element.local_name();
     case SimpleSelector::Kind::Class: {
-        dom::Attr const* attribute = element.find_attribute("class");
-        return attribute && class_list_contains(attribute->value, simple.name, quirks);
+        std::string const* const classes = dom::style_class(element);
+        return classes && class_list_contains(*classes, simple.name, quirks);
     }
     case SimpleSelector::Kind::Id: {
         dom::Attr const* attribute = element.find_attribute("id");

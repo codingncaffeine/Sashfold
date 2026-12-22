@@ -14,6 +14,7 @@
 #include "css/Parser.h"
 #include "css/StyleResolver.h"
 #include "js/Runtime.h"
+#include "svg/Smil.h"
 
 #include <algorithm>
 #include <cmath>
@@ -316,7 +317,8 @@ css::DocumentAnimations& animations_of(Realm::Internals& in, dom::Document& docu
         animations.on_change = [owner] { ++owner->mutations; };
         animations.measure = [owner](css::AnimationTimeline const& timeline) { return measure_timeline(*owner, timeline); };
         wish_for_frames(in.agent, in.now());
-        in.agent.animated_realms.emplace_back(in.alive, &in);
+        if (std::none_of(in.agent.animated_realms.begin(), in.agent.animated_realms.end(), [&](auto const& entry) { return entry.second == &in; }))
+            in.agent.animated_realms.emplace_back(in.alive, &in);
     }
     return animations;
 }
@@ -1493,6 +1495,36 @@ js::Value animations_array(Realm::Internals& in, dom::Document& document, dom::N
 
 // --- The rendering update ---------------------------------------------------------------------
 
+// --- SMIL ---------------------------------------------------------------------------------
+
+// A realm whose document animates is one the rendering update visits.
+void visit_at_frames(Realm::Internals& in)
+{
+    wish_for_frames(in.agent, in.now());
+    if (std::none_of(in.agent.animated_realms.begin(), in.agent.animated_realms.end(), [&](auto const& entry) { return entry.second == &in; }))
+        in.agent.animated_realms.emplace_back(in.alive, &in);
+}
+
+void dispatch_smil_events(Realm::Internals& owner, svg::SmilTimeline& timeline)
+{
+    js::Interpreter& interp = owner.interpreter;
+    for (svg::SmilEvent const& told : timeline.take_events()) {
+        if (owner.ended || interp.terminated())
+            return;
+        js::Interpreter::Roots const roots(interp);
+        js::Object* const target = owner.wrap(*told.target);
+        interp.root(js::Value::object(target));
+        std::string_view const type = told.kind == svg::SmilEvent::Kind::Begin ? "beginEvent"
+            : told.kind == svg::SmilEvent::Kind::End                             ? "endEvent"
+                                                                                 : "repeatEvent";
+        EventObject* const event = owner.new_event("TimeEvent", type, false, false);
+        interp.root(js::Value::object(event));
+        event->is_trusted = true;
+        event->detail = told.detail;
+        owner.dispatch(*event, target);
+    }
+}
+
 bool frame_wanted(Agent const& agent)
 {
     if (!agent.animation_frame_callbacks.empty())
@@ -1506,6 +1538,9 @@ bool frame_wanted(Agent const& agent)
             continue;
         css::DocumentAnimations const* const animations = css::DocumentAnimations::find(*owner->document);
         if (animations && animations->wants_frame())
+            return true;
+        svg::SmilTimeline const* const smil = svg::SmilTimeline::find(*owner->document);
+        if (smil && smil->wants_frame())
             return true;
     }
     return false;
@@ -1622,6 +1657,20 @@ bool run_rendering_update(Realm::Internals& page, double now)
     // timelines moved on (the pending tasks, the finished states, what was
     // replaced) with the promise reactions run, then its events.
     for (Realm::Internals* const owner : realms) {
+        // The document's SMIL animations brought to this frame's time, and
+        // the events that came of it.
+        if (svg::SmilTimeline* const smil = svg::SmilTimeline::find(*owner->document)) {
+            {
+                Realm::Internals::Entry const entry(*owner);
+                if (smil->update(now / 1000)) {
+                    ++owner->mutations;
+                    ++owner->style_mutations;
+                }
+            }
+            dispatch_smil_events(*owner, *smil);
+            if (agent.interpreter.terminated())
+                return true;
+        }
         css::DocumentAnimations* const animations = css::DocumentAnimations::find(*owner->document);
         if (!animations)
             continue;
@@ -1686,6 +1735,58 @@ void wish_for_scroll_frames(Realm::Internals& in)
 void animations_made(Realm::Internals& in)
 {
     animations_of(in, *in.document);
+}
+
+svg::SmilTimeline* smil_timeline(Realm::Internals& in, bool make)
+{
+    if (in.document->smil)
+        return svg::SmilTimeline::find(*in.document);
+    if (!make)
+        return nullptr;
+    svg::SmilTimeline& timeline = svg::SmilTimeline::of(*in.document);
+    Realm::Internals* const owner = &in;
+    timeline.length_context = [owner](dom::Element const& element) {
+        SmilLengthContext const from = smil_length_context_of(*owner, element);
+        svg::SmilTimeline::LengthContext context;
+        context.font_size = from.font_size;
+        context.x_height = from.font_size / 2;
+        context.viewport_width = from.viewport_width;
+        context.viewport_height = from.viewport_height;
+        return context;
+    };
+    visit_at_frames(in);
+    if (in.smil_may_start) {
+        timeline.start(in.now() / 1000);
+        ++in.mutations;
+        ++in.style_mutations;
+    }
+    return &timeline;
+}
+
+void smil_document_loaded(Realm::Internals& in)
+{
+    in.smil_may_start = true;
+    if (svg::SmilTimeline* const timeline = smil_timeline(in, in.document->has_smil_elements)) {
+        timeline->start(in.now() / 1000);
+        ++in.mutations;
+        ++in.style_mutations;
+    }
+}
+
+void smil_event_dispatched(Realm::Internals& in, EventObject const& event, dom::Node const* target)
+{
+    svg::SmilTimeline* const timeline = svg::SmilTimeline::find(*in.document);
+    if (!timeline || !target)
+        return;
+    double const now = in.now() / 1000;
+    if (!timeline->waits_for(event.type, now))
+        return;
+    // As a listener on the element it names would hear it: at the element
+    // itself, and from inside it when the event bubbles.
+    for (dom::Node const* node = target; node; node = event.bubbles ? node->parent() : nullptr) {
+        if (node->is_element())
+            timeline->event_fired(static_cast<dom::Element const&>(*node), event.type, now);
+    }
 }
 
 int request_animation_frame(Realm::Internals& in, js::Value const& callback)

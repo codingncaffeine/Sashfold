@@ -345,6 +345,11 @@ std::optional<std::vector<std::string>> layer_rule_names(std::vector<ComponentVa
 // as itself.
 std::vector<std::string> physical_property_names(std::string_view name, ComputedStyle const& style);
 
+// Whether an attribute of an element is one of SVG's presentation
+// attributes there (SVG 2 §15.2): the property of the same name, which a
+// SMIL animation of the attribute then animates.
+bool svg_presentation_attribute(dom::Element const& element, std::string_view name);
+
 // Whether the cascade understands `property` and takes `value` for it, as
 // CSS.supports(property, value) answers.
 bool declaration_is_supported(std::string_view property, std::vector<ComponentValue> const& value);

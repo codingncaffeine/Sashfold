@@ -28,6 +28,10 @@
 #include <utility>
 #include <vector>
 
+namespace sashfold::svg {
+class SmilTimeline; // svg/Smil.h
+}
+
 namespace sashfold::bindings {
 
 struct FetchOutcome; // Fetching.h
@@ -1602,6 +1606,9 @@ struct Realm::Internals {
     // document's parse; it is not opened again.
     bool parser_aborted = false;
     std::string ready_state = "loading";
+    // The window's load event has gone out: the document's SMIL clocks run
+    // from then, and one made later starts at once.
+    bool smil_may_start = false;
     // Autofocus (HTML §6.6.7): an [autofocus] element may be waiting (the
     // parser has added to the tree since the last look, or a script
     // inserted one); once one has been taken, or the reader or a script
@@ -1972,9 +1979,8 @@ void install_file_reader(Realm::Internals&); // FileReader.cpp: FileReader, inst
 // <svg>, which has a layout box, and for anything not in an <svg>).
 void install_svg_elements(Realm::Internals&, js::Object& svg_element);
 // The group that installs them, SVGAElement among them (an SVG <a> is an
-// SVGGraphicsElement; Node.cpp keeps its href).
+// SVGGraphicsElement).
 void install_svg(Realm::Internals&);
-void install_svg_anchor(Realm::Internals&, js::Object& graphics_element);
 std::string_view svg_interface_for(std::string_view local_name);
 std::optional<LayoutBox> svg_client_box(Realm::Internals&, dom::Element const&);
 void install_ranges(Realm::Internals&); // Range.cpp: AbstractRange, Range, StaticRange
@@ -2105,6 +2111,17 @@ js::Value new_dom_matrix_2d(Realm::Internals&, Matrix2D const&);
 // A new DOMPoint (x, y, 0, 1), and the four numbers of a DOMPointInit or a
 // point (a TypeError pending on nullopt) (Geometry.cpp).
 js::Value new_dom_point(Realm::Internals&, double x, double y);
+// A DOMPoint that is a view of something `owner` holds: `read` gives its x
+// and y before each read (nullopt once what it viewed is gone: it keeps the
+// numbers it has), `write` takes them after each write; with no `write`,
+// writing one is a NoModificationAllowedError (Geometry.cpp).
+js::Value new_bound_dom_point(Realm::Internals&, js::Object& owner, std::function<std::optional<std::pair<double, double>>()> read,
+    std::function<void(double, double)> write);
+// A DOMRect that is a view of something `owner` holds: `read` gives its four
+// numbers before each read, `write` takes them after each write; with no
+// `write`, writing one is a NoModificationAllowedError (Node.cpp).
+js::Value make_bound_rect(Realm::Internals&, js::Object& owner, std::function<std::array<double, 4>()> read,
+    std::function<void(std::array<double, 4> const&)> write);
 std::optional<std::array<double, 4>> dom_point_from_init(Realm::Internals&, js::Value const&);
 // Custom elements (CustomElements.cpp, HTML §4.13): the registry, the
 // HTMLElement constructor a page's class calls through, and the callbacks
@@ -2153,6 +2170,21 @@ void cancel_animation_frame(Realm::Internals&, int id);
 // anything wants one; and the update itself, run from the page's realm
 // when it is due — true when it ran.
 std::optional<double> next_rendering_update(Agent const&);
+// The document's SMIL timeline (Animations.cpp): made, with `make`, when
+// there is none yet; told that the document has loaded, which starts its
+// clocks; and told of every event on its way to an element, for the
+// animations that begin or end by events.
+svg::SmilTimeline* smil_timeline(Realm::Internals&, bool make);
+void smil_document_loaded(Realm::Internals&);
+void smil_event_dispatched(Realm::Internals&, EventObject const&, dom::Node const* target);
+// What a length written on an SVG element needs to become user units
+// (SvgElements.cpp): its font size and the viewport its percentages are of.
+struct SmilLengthContext {
+    double font_size = 16;
+    double viewport_width = 0;
+    double viewport_height = 0;
+};
+SmilLengthContext smil_length_context_of(Realm::Internals&, dom::Element const&);
 bool run_rendering_update(Realm::Internals& page, double now);
 // What the tree tells the observers: children added or taken away, an
 // attribute written, a text node changed.
@@ -2360,6 +2392,9 @@ Origin document_origin(Realm::Internals&);
 // The value of an SVG element's href attribute in no namespace, else of its
 // href in the XLink namespace (SVG 2 §16.1.1); null for neither (Node.cpp).
 std::string const* svg_href(dom::Element const&);
+// Writes it: to the attribute svg_href reads, in that attribute's namespace,
+// and to an href in no namespace when the element has neither (Node.cpp).
+void set_svg_href(Realm::Internals&, dom::Element&, std::string value);
 
 // Objects the style file makes for the node bindings.
 js::Value make_token_list(Realm::Internals&, dom::Element&, std::string attribute); // classList, relList

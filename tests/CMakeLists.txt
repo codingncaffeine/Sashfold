@@ -44,6 +44,8 @@ sashfold_test(test_glsl)
 sashfold_test(test_svg)
 # The XML parser: well-formed documents, what is refused and where.
 sashfold_test(test_xml)
+# SMIL animation: timing, events, the sandwich, attributes and properties.
+sashfold_test(test_smil)
 # The generated bindings must be what the IDL generates: regenerate with
 # the bindings-regen target when this fails.
 add_test(NAME bindings_generated_current
@@ -764,7 +766,7 @@ target_link_libraries(test_layout PRIVATE sashfold_core sashfold_warnings sashfo
 add_test(NAME test_layout
   COMMAND test_layout ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fonts/SashfoldMono.ttf)
 
-# The Web Platform Tests' CSS reference tests, scored against the checkout
+# The Web Platform Tests' reference tests, scored against the checkout
 # tools/wpt-fetch.sh makes at wpt/ (a fresh clone has none: fetch it to run
 # this one). The baseline names every passing test and only grows.
 add_executable(wpt_reftest wpt_reftest.cpp)

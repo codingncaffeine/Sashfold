@@ -1,3 +1,4 @@
+#include "svg/Smil.h"
 #include "svg/Svg.h"
 #include "css/AnchorStyle.h"
 #include "css/RegisteredProperties.h"
@@ -653,8 +654,10 @@ void edit_svg_geometry(ComputedStyle& style, Edit const& edit)
 // the same name, as an author declaration of the lowest precedence, so a
 // stylesheet rule wins over it. The value goes in as written; a value the
 // property's grammar rejects is dropped there, as any declaration is.
-std::string svg_presentational_hints(dom::Element const& element)
+bool is_svg_presentation_attribute(dom::Element const& element, std::string_view name)
 {
+    if (element.namespace_uri() != dom::ns::svg)
+        return false;
     static constexpr std::string_view names[] = { "alignment-baseline", "baseline-shift", "clip-path", "clip-rule", "color",
         "color-interpolation", "color-interpolation-filters", "cursor", "direction", "display", "dominant-baseline", "fill",
         "fill-opacity", "fill-rule", "filter", "flood-color", "flood-opacity", "font-family", "font-size", "font-size-adjust",
@@ -664,29 +667,40 @@ std::string svg_presentational_hints(dom::Element const& element)
         "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-decoration",
         "text-overflow", "text-rendering", "transform-box", "transform-origin", "unicode-bidi", "vector-effect", "visibility",
         "white-space", "word-spacing", "writing-mode" };
+    if (std::find(std::begin(names), std::end(names), name) != std::end(names))
+        return true;
     // The geometry properties are presentation attributes of the elements
     // they shape and of no other (SVG 2 §7.1).
     std::string const& tag = element.local_name();
-    auto const geometry = [&](std::string_view name) {
-        if (name == "cx" || name == "cy")
-            return tag == "circle" || tag == "ellipse";
-        if (name == "r")
-            return tag == "circle";
-        if (name == "rx" || name == "ry")
-            return tag == "ellipse" || tag == "rect";
-        if (name == "x" || name == "y" || name == "width" || name == "height")
-            return tag == "svg" || tag == "rect" || tag == "image" || tag == "foreignObject";
-        if (name == "d")
-            return tag == "path";
-        return false;
-    };
+    if (name == "cx" || name == "cy")
+        return tag == "circle" || tag == "ellipse";
+    if (name == "r")
+        return tag == "circle";
+    if (name == "rx" || name == "ry")
+        return tag == "ellipse" || tag == "rect";
+    if (name == "x" || name == "y" || name == "width" || name == "height")
+        return tag == "svg" || tag == "rect" || tag == "image" || tag == "foreignObject";
+    if (name == "d")
+        return tag == "path";
+    return false;
+}
+
+std::optional<std::string> svg_presentation_declaration(std::string_view name, std::string_view value)
+{
+    // A stray brace or semicolon would end the declaration early and
+    // start another: neither belongs in any of these values.
+    if (value.empty() || value.find_first_of(";{}") != std::string_view::npos)
+        return std::nullopt;
+    if (name == "d") {
+        // Path data is the string of the property's path(); an error in
+        // the attribute keeps the segments before it (SVG 2 §9.5.4),
+        // where the property would take nothing.
+        return "path(\"" + svg::path_segments_text(svg::path_segments(value)) + "\")";
+    }
     // A number with no unit is a length in user units where an attribute
     // gives a length (SVG 2 §4.2.1), which a declaration never allows.
-    auto const takes_length = [](std::string_view name) {
-        static constexpr std::string_view lengths[] = { "cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "font-size",
-            "letter-spacing", "word-spacing", "baseline-shift" };
-        return std::find(std::begin(lengths), std::end(lengths), name) != std::end(lengths);
-    };
+    static constexpr std::string_view lengths[] = { "cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "font-size",
+        "letter-spacing", "word-spacing", "baseline-shift" };
     auto const is_number = [](std::string_view text) {
         auto const space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; };
         while (!text.empty() && space(text.front()))
@@ -718,29 +732,26 @@ std::string svg_presentational_hints(dom::Element const& element)
         }
         return i == text.size();
     };
+    std::string css(value);
+    if (std::find(std::begin(lengths), std::end(lengths), name) != std::end(lengths) && is_number(value))
+        css += "px";
+    return css;
+}
+
+std::string svg_presentational_hints(dom::Element const& element)
+{
     std::string css;
     for (dom::Attr const& attribute : element.attributes()) {
         if (!attribute.prefix.empty() || !attribute.namespace_uri.empty() || attribute.value.empty())
             continue;
-        std::string_view const name = attribute.local_name;
-        if (std::find(std::begin(names), std::end(names), name) == std::end(names) && !geometry(name))
+        if (!is_svg_presentation_attribute(element, attribute.local_name))
             continue;
-        // A stray brace or semicolon would end the declaration early and
-        // start another: neither belongs in any of these values.
-        if (attribute.value.find_first_of(";{}") != std::string::npos)
+        std::optional<std::string> const value = svg_presentation_declaration(attribute.local_name, attribute.value);
+        if (!value)
             continue;
         css += attribute.local_name;
         css += ':';
-        if (name == "d") {
-            // Path data is the string of the property's path(); an error in
-            // the attribute keeps the segments before it (SVG 2 §9.5.4),
-            // where the property would take nothing.
-            css += "path(\"" + svg::path_segments_text(svg::path_segments(attribute.value)) + "\")";
-        } else {
-            css += attribute.value;
-            if (takes_length(name) && is_number(attribute.value))
-                css += "px";
-        }
+        css += *value;
         css += ';';
     }
     return css;
@@ -6916,8 +6927,8 @@ struct Resolver {
             };
             if (dom::Attr const* id = element.find_attribute("id"))
                 bucket(rules.by_id, RuleSet::lowercased(id->value));
-            if (dom::Attr const* classes = element.find_attribute("class")) {
-                std::string_view const value = classes->value;
+            if (std::string const* const classes = dom::style_class(element)) {
+                std::string_view const value = *classes;
                 std::size_t start = 0;
                 while (start < value.size()) {
                     while (start < value.size()
@@ -7002,8 +7013,8 @@ struct Resolver {
         hashes.push_back(fnv1a(RuleSet::lowercased(element.local_name())));
         if (dom::Attr const* id = element.find_attribute("id"))
             hashes.push_back(fnv1a("#" + RuleSet::lowercased(id->value)));
-        if (dom::Attr const* classes = element.find_attribute("class")) {
-            std::string_view const value = classes->value;
+        if (std::string const* const classes = dom::style_class(element)) {
+            std::string_view const value = *classes;
             std::size_t start = 0;
             while (start < value.size()) {
                 while (start < value.size()
@@ -9198,12 +9209,339 @@ struct Resolver {
     // own (with its style attribute) or one of its generated boxes — and,
     // when the box animates, again with what its animations and its
     // transitions come to over that first result.
+    // A SMIL animation's values for a property, as the typed values CSS
+    // animations combine: each written value computed over the box's base
+    // style, as a presentation attribute of that value would be.
+    struct SmilStyleOperations {
+        using PathData = std::vector<svg::PathSegment>;
+        struct Value {
+            std::optional<AnimatedValue> typed;
+            std::shared_ptr<ComputedStyle const> style; // the base style with the value declared
+            // Path data (the d property), combined as SVG's path animation
+            // has it: empty for none.
+            std::optional<PathData> path;
+        };
+
+        // Path data with every coordinate absolute (the letters kept), and
+        // back: a lowercase command's coordinates relative to where the path
+        // stands again.
+        static PathData with_absolute_coordinates(PathData data, bool to_absolute)
+        {
+            float x = 0, y = 0, start_x = 0, start_y = 0;
+            for (svg::PathSegment& segment : data) {
+                bool const relative = segment.command >= 'a' && segment.command <= 'z';
+                char const kind = relative ? static_cast<char>(segment.command - 32) : segment.command;
+                float const dx = relative ? (to_absolute ? x : -x) : 0;
+                float const dy = relative ? (to_absolute ? y : -y) : 0;
+                float end_x = x, end_y = y;
+                auto const pair = [&](std::size_t at, bool end) {
+                    float const absolute_x = to_absolute ? segment.values[at] + dx : segment.values[at];
+                    float const absolute_y = to_absolute ? segment.values[at + 1] + dy : segment.values[at + 1];
+                    segment.values[at] += dx;
+                    segment.values[at + 1] += dy;
+                    if (end) {
+                        end_x = absolute_x;
+                        end_y = absolute_y;
+                    }
+                };
+                switch (kind) {
+                case 'M':
+                case 'L':
+                case 'T':
+                    pair(0, true);
+                    break;
+                case 'H': {
+                    float const absolute = to_absolute ? segment.values[0] + dx : segment.values[0];
+                    segment.values[0] += dx;
+                    end_x = absolute;
+                    break;
+                }
+                case 'V': {
+                    float const absolute = to_absolute ? segment.values[0] + dy : segment.values[0];
+                    segment.values[0] += dy;
+                    end_y = absolute;
+                    break;
+                }
+                case 'C':
+                    pair(0, false);
+                    pair(2, false);
+                    pair(4, true);
+                    break;
+                case 'S':
+                case 'Q':
+                    pair(0, false);
+                    pair(2, true);
+                    break;
+                case 'A':
+                    pair(5, true);
+                    break;
+                default:
+                    break;
+                }
+                if (kind == 'Z') {
+                    x = start_x;
+                    y = start_y;
+                } else {
+                    x = end_x;
+                    y = end_y;
+                    if (kind == 'M') {
+                        start_x = x;
+                        start_y = y;
+                    }
+                }
+            }
+            return data;
+        }
+        // Two paths of the same commands (absolute or relative, either way)
+        // joined number by number in absolute coordinates, and written with
+        // the first's letters or the second's. Nullopt when they differ.
+        template <typename Joined>
+        static std::optional<Value> joined_paths(PathData const& a, PathData const& b, bool first_letters, Joined const& joined)
+        {
+            if (a.size() != b.size())
+                return std::nullopt;
+            for (std::size_t i = 0; i < a.size(); ++i) {
+                if ((a[i].command | 0x20) != (b[i].command | 0x20))
+                    return std::nullopt;
+            }
+            PathData const from = with_absolute_coordinates(a, true);
+            PathData const to = with_absolute_coordinates(b, true);
+            PathData out = first_letters ? a : b;
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                if (out[i].command == 'z')
+                    out[i].command = 'Z';
+                bool const arc = (out[i].command | 0x20) == 'a';
+                for (std::size_t v = 0; v < out[i].values.size(); ++v) {
+                    // (An arc's two flags are not numbers to join.)
+                    if (arc && (v == 3 || v == 4))
+                        continue;
+                    out[i].values[v] = static_cast<float>(joined(static_cast<double>(from[i].values[v]), static_cast<double>(to[i].values[v])));
+                }
+            }
+            Value value;
+            value.path = with_absolute_coordinates(std::move(out), false);
+            return value;
+        }
+        AnimatableProperty const* property;
+        std::string const& name;
+        KeyframeComputer& computer;
+
+        void enter(svg::SmilFunction const&) { }
+        bool interpolates() const { return property != nullptr; }
+        std::optional<Value> parse(std::string_view written)
+        {
+            if (name == "d") {
+                while (!written.empty() && is_tokenizer_whitespace(static_cast<unsigned char>(written.front())))
+                    written.remove_prefix(1);
+                while (!written.empty() && is_tokenizer_whitespace(static_cast<unsigned char>(written.back())))
+                    written.remove_suffix(1);
+                // Path data: all of it or the animation is in error; no
+                // data is no path. inherit and its kin are the path the
+                // style then has.
+                Value value;
+                bool keyword = false;
+                for (std::string_view const wide : { "inherit", "initial", "unset", "revert", "revert-layer" })
+                    keyword = keyword || ascii_ci_equals(written, wide);
+                if (keyword) {
+                    std::vector<Declaration> declarations = parse_declaration_list("d:" + std::string(written));
+                    if (declarations.size() != 1)
+                        return std::nullopt;
+                    ComputedStyle const with = computer.computed_with(declarations[0]);
+                    value.path = with.svg && with.svg->d ? svg::path_segments(*with.svg->d) : PathData {};
+                } else {
+                    if (!written.empty() && !svg::path_data_valid(written))
+                        return std::nullopt;
+                    value.path = svg::path_segments(written);
+                }
+                for (svg::PathSegment& segment : *value.path) {
+                    if (segment.command == 'z')
+                        segment.command = 'Z';
+                }
+                return value;
+            }
+            std::optional<std::string> const css = svg_presentation_declaration(name, written);
+            if (!css)
+                return std::nullopt;
+            std::vector<Declaration> declarations = parse_declaration_list(name + ":" + *css);
+            if (declarations.size() != 1)
+                return std::nullopt;
+            // Whether the property takes the value, remembered: an
+            // animation asks about the same few values at every frame.
+            thread_local std::unordered_map<std::string, bool> known;
+            std::string key = name + ":" + *css;
+            auto found = known.find(key);
+            if (found == known.end()) {
+                if (known.size() > 4096)
+                    known.clear();
+                found = known.emplace(std::move(key), declaration_is_supported(name, declarations[0].value)).first;
+            }
+            if (!found->second)
+                return std::nullopt;
+            Value value;
+            value.style = std::make_shared<ComputedStyle const>(computer.computed_with(declarations[0]));
+            if (property) {
+                value.typed = read_animated(*property, *value.style);
+                // currentcolor is the element's color at this moment.
+                if (!value.typed && is_current_color(*property, *value.style)) {
+                    if (AnimatableProperty const* const color = animatable_property("color"))
+                        value.typed = read_animated(*color, *value.style);
+                }
+            }
+            return value;
+        }
+        // SMIL combines colors channel by channel as they are written,
+        // alpha among them (SVG Animations: a color is four numbers), where
+        // CSS would weigh the channels by alpha.
+        static bool colors(Value const& a, Value const& b)
+        {
+            return a.typed && b.typed && a.typed->kind == AnimatedValue::Kind::Color && b.typed->kind == AnimatedValue::Kind::Color;
+        }
+        template <typename Joined>
+        static Value joined_colors(Value const& a, Value const& b, Joined const& joined)
+        {
+            AnimatedValue out = *a.typed;
+            out.r = joined(a.typed->r, b.typed->r);
+            out.g = joined(a.typed->g, b.typed->g);
+            out.b = joined(a.typed->b, b.typed->b);
+            out.a = joined(a.typed->a, b.typed->a);
+            return Value { out, nullptr, std::nullopt };
+        }
+        std::optional<Value> interpolate(Value const& a, Value const& b, double p)
+        {
+            if (a.path && b.path) {
+                if (a.path->empty() && b.path->empty())
+                    return a;
+                // (Written with the letters of the value it is on its way to.)
+                return joined_paths(*a.path, *b.path, false, [p](double from, double to) { return from + (to - from) * p; });
+            }
+            if (!property || !a.typed || !b.typed)
+                return std::nullopt;
+            // (visibility has an interpolation rule of CSS's own; to SMIL
+            // it is a keyword, taken one value at a time.)
+            if (a.typed->kind == AnimatedValue::Kind::Visibility)
+                return std::nullopt;
+            if (colors(a, b))
+                return joined_colors(a, b, [p](double from, double to) { return from + (to - from) * p; });
+            std::optional<AnimatedValue> between = interpolate_animated(*property, *a.typed, *b.typed, p);
+            return between ? std::optional<Value>(Value { std::move(between), nullptr, std::nullopt }) : std::nullopt;
+        }
+        std::optional<Value> accumulate(Value const& a, Value const& b, double count)
+        {
+            if (a.path && b.path) {
+                if (b.path->empty())
+                    return a;
+                if (a.path->empty())
+                    return std::nullopt;
+                return joined_paths(*a.path, *b.path, true, [count](double under, double more) { return under + more * count; });
+            }
+            if (!property || !a.typed || !b.typed)
+                return std::nullopt;
+            if (colors(a, b))
+                return joined_colors(a, b, [count](double under, double more) { return under + more * count; });
+            std::optional<AnimatedValue> sum = accumulate_animated(*property, *a.typed, *b.typed, count);
+            return sum ? std::optional<Value>(Value { std::move(sum), nullptr, std::nullopt }) : std::nullopt;
+        }
+        std::optional<Value> add(Value const& under, Value const& value)
+        {
+            if (under.path && value.path) {
+                // No path adds nothing, and nothing is added to no path.
+                if (value.path->empty() || under.path->empty())
+                    return under;
+                return joined_paths(*under.path, *value.path, true, [](double below, double more) { return below + more; });
+            }
+            if (!property || !under.typed || !value.typed)
+                return std::nullopt;
+            if (colors(under, value))
+                return joined_colors(under, value, [](double below, double more) { return below + more; });
+            std::optional<AnimatedValue> sum = add_animated(*property, *under.typed, *value.typed);
+            return sum ? std::optional<Value>(Value { std::move(sum), nullptr, std::nullopt }) : std::nullopt;
+        }
+        std::optional<double> distance(Value const& a, Value const& b)
+        {
+            if (!a.typed || !b.typed || a.typed->kind != b.typed->kind)
+                return std::nullopt;
+            switch (a.typed->kind) {
+            case AnimatedValue::Kind::Number:
+                return std::abs(a.typed->number - b.typed->number);
+            case AnimatedValue::Kind::Length:
+                return std::abs(a.typed->px - b.typed->px) + std::abs(a.typed->percent - b.typed->percent);
+            case AnimatedValue::Kind::Color:
+                return std::sqrt((a.typed->r - b.typed->r) * (a.typed->r - b.typed->r) + (a.typed->g - b.typed->g) * (a.typed->g - b.typed->g)
+                    + (a.typed->b - b.typed->b) * (a.typed->b - b.typed->b));
+            default:
+                return std::nullopt;
+            }
+        }
+    };
+
+    // What the SMIL animations of a box's properties come to over its base
+    // style, one value a property (a shorthand's, one for each longhand).
+    std::vector<AnimatedProperty> smil_properties(std::vector<svg::SmilSandwich> const& sandwiches, ComputedStyle const& base,
+        KeyframeComputer& computer)
+    {
+        std::vector<AnimatedProperty> out;
+        for (svg::SmilSandwich const& sandwich : sandwiches) {
+            SmilStyleOperations operations { animatable_property(sandwich.attribute), sandwich.attribute, computer };
+            SmilStyleOperations::Value underlying;
+            if (sandwich.attribute == "d")
+                underlying.path = base.svg && base.svg->d ? svg::path_segments(*base.svg->d) : SmilStyleOperations::PathData {};
+            else if (operations.property)
+                underlying.typed = read_animated(*operations.property, base);
+            std::optional<SmilStyleOperations::Value> value = svg::compose(sandwich, std::optional(underlying), operations);
+            if (!value)
+                continue;
+            if (value->path) {
+                // Path data goes in as the declaration it amounts to.
+                std::vector<Declaration> parsed = parse_declaration_list(
+                    value->path->empty() ? std::string("d:none") : "d:path(\"" + svg::path_segments_text(*value->path) + "\")");
+                if (parsed.size() != 1)
+                    continue;
+                value->style = std::make_shared<ComputedStyle const>(computer.computed_with(parsed[0]));
+                value->typed.reset();
+            }
+            if (value->typed && operations.property) {
+                AnimatedProperty animated;
+                animated.name = sandwich.attribute;
+                animated.property = operations.property;
+                animated.value = value->typed;
+                out.push_back(std::move(animated));
+            } else if (value->style) {
+                std::vector<std::string_view> const* const longhands = shorthand_longhands(sandwich.attribute);
+                std::vector<std::string_view> const own { sandwich.attribute };
+                for (std::string_view const longhand : longhands ? *longhands : own) {
+                    AnimatedProperty animated;
+                    animated.name = std::string(longhand);
+                    animated.discrete = value->style;
+                    out.push_back(std::move(animated));
+                }
+            }
+        }
+        return out;
+    }
+
     ComputedStyle cascade(std::size_t target, dom::Element const& element, ComputedStyle const& parent,
         bool with_style_attribute)
     {
         ComputedStyle base = cascade_with(target, element, parent, with_style_attribute, nullptr);
         if (target > 2)
             return base;
+        // SMIL animations of the element's properties (SVG Animations
+        // §2.11): over its base style, as declarations after its style
+        // attribute's; CSS animations and transitions then run over that.
+        std::vector<AnimatedProperty> smil;
+        if (target == 0 && element.document().smil) {
+            svg::SmilTimeline const* const timeline = svg::SmilTimeline::find(element.document());
+            if (std::vector<svg::SmilSandwich> const* const sandwiches = timeline->property_sandwiches(element)) {
+                KeyframeContext context(*this, base, parent, target, element);
+                smil = smil_properties(*sandwiches, base, context);
+                if (!smil.empty()) {
+                    AnimatedLayers const layers { nullptr, nullptr, &smil };
+                    base = cascade_with(target, element, parent, with_style_attribute, &layers);
+                    // A value may read the parent (inherit, em, currentColor).
+                    base.inherits_explicitly = true;
+                }
+            }
+        }
         DocumentAnimations* animations = DocumentAnimations::find(element.document());
         PseudoElement const pseudo = target == 1 ? PseudoElement::Before
             : target == 2                       ? PseudoElement::After
@@ -9229,7 +9567,7 @@ struct Resolver {
         std::vector<AnimatedProperty> const transitioned = animations->sample(element, pseudo, base, context, true);
         if (animated.empty() && transitioned.empty())
             return base;
-        AnimatedLayers const layers { &animated, &transitioned };
+        AnimatedLayers const layers { &animated, &transitioned, smil.empty() ? nullptr : &smil };
         ComputedStyle style = cascade_with(target, element, parent, with_style_attribute, &layers);
         // A keyframe may read the parent (inherit, em, currentColor): a box
         // that animates is computed again whenever its parent is.
@@ -9238,8 +9576,9 @@ struct Resolver {
     }
 
     struct AnimatedLayers {
-        std::vector<AnimatedProperty> const* animations;
-        std::vector<AnimatedProperty> const* transitions;
+        std::vector<AnimatedProperty> const* animations = nullptr;
+        std::vector<AnimatedProperty> const* transitions = nullptr;
+        std::vector<AnimatedProperty> const* smil = nullptr;
     };
 
     // The properties that apply to ::first-line (css-pseudo-4 §2.3.1: the
@@ -9390,11 +9729,16 @@ struct Resolver {
         // own origin; a custom property's is a declaration like any other.
         std::vector<Declaration> animated_names;
         if (layers) {
-            animated_names.reserve(layers->animations->size() + layers->transitions->size());
+            animated_names.reserve((layers->animations ? layers->animations->size() : 0)
+                + (layers->transitions ? layers->transitions->size() : 0) + (layers->smil ? layers->smil->size() : 0));
+            int smil_order = 1 << 21;
             auto const add = [&](std::vector<AnimatedProperty> const& properties, CascadeRank rank) {
                 for (AnimatedProperty const& property : properties) {
                     MatchedDeclaration entry;
                     entry.rank = static_cast<int>(rank);
+                    // (SMIL's: after every declaration of the style attribute.)
+                    if (rank == CascadeRank::StyleAttributeNormal)
+                        entry.order = smil_order++;
                     if (property.custom) {
                         entry.declaration = &*property.custom;
                     } else {
@@ -9407,8 +9751,12 @@ struct Resolver {
                     matched.push_back(entry);
                 }
             };
-            add(*layers->animations, CascadeRank::Animation);
-            add(*layers->transitions, CascadeRank::Transition);
+            if (layers->smil)
+                add(*layers->smil, CascadeRank::StyleAttributeNormal);
+            if (layers->animations)
+                add(*layers->animations, CascadeRank::Animation);
+            if (layers->transitions)
+                add(*layers->transitions, CascadeRank::Transition);
         }
 
         std::stable_sort(matched.begin(), matched.end(), cascades_before);
@@ -16865,6 +17213,11 @@ void apply_declaration_alone(ComputedStyle& style, Declaration const& declaratio
     Resolver resolver(scratch);
     bool a = false, b = false, c = false, d = false;
     resolver.apply(style, declaration, nullptr, a, b, c, d);
+}
+
+bool svg_presentation_attribute(dom::Element const& element, std::string_view name)
+{
+    return is_svg_presentation_attribute(element, name);
 }
 
 bool declaration_is_supported(std::string_view property, std::vector<ComponentValue> const& value)

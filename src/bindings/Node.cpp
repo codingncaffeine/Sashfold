@@ -781,9 +781,29 @@ public:
     double width;
     double height;
 
+    // A rectangle that is a view of something an element holds (an SVG
+    // viewBox): its numbers are read from there before each read and given
+    // back after each write; with no `written`, a write is refused. `owner`
+    // lives as long as the rectangle does.
+    js::Object* owner = nullptr;
+    std::function<std::array<double, 4>()> refresh;
+    std::function<void(std::array<double, 4> const&)> written;
+
 private:
     js::RealmRecord* m_realm;
 };
+
+js::Value make_bound_rect(Realm::Internals& in, js::Object& owner, std::function<std::array<double, 4>()> read,
+    std::function<void(std::array<double, 4> const&)> write)
+{
+    js::Interpreter& interpreter = in.interpreter;
+    js::Heap::NoCollect const guard(interpreter.heap());
+    RectObject* const rect = interpreter.heap().allocate<RectObject>(in.prototype("DOMRect"), in.realm_record, 0.0, 0.0, 0.0, 0.0);
+    rect->owner = &owner;
+    rect->refresh = std::move(read);
+    rect->written = std::move(write);
+    return js::Value::object(rect);
+}
 
 js::Value make_rect(Realm::Internals& in, LayoutBox const& box)
 {
@@ -811,6 +831,8 @@ void RectObject::trace(js::Tracer& tracer)
 {
     Object::trace(tracer);
     tracer.visit(m_realm);
+    if (owner)
+        tracer.visit(owner);
 }
 
 // --- Argument helpers ---------------------------------------------------------------------
@@ -2109,82 +2131,13 @@ std::string const* svg_href(dom::Element const& element)
     return href ? &href->value : nullptr;
 }
 
-namespace {
-
-// An SVGAnimatedString (SVG 2 §4.4.7) over an element's href: baseVal reads
-// and writes the attribute reflected, and animVal, with no animation running,
-// reads what baseVal does.
-class AnimatedStringObject final : public ElementBackedObject {
-public:
-    AnimatedStringObject(js::Object* prototype, NodeWrapper& the_wrapper)
-        : ElementBackedObject(prototype, &the_wrapper)
-    {
-    }
-};
-
-std::optional<AnimatedStringObject*> this_animated_string(js::Interpreter& interp, js::Value const& this_value)
+void set_svg_href(Realm::Internals& in, dom::Element& element, std::string value)
 {
-    if (this_value.is_object()) {
-        if (auto* animated = dynamic_cast<AnimatedStringObject*>(this_value.as_object()))
-            return animated;
-    }
-    return interp.throw_type_error("Illegal invocation");
-}
-
-// The SVG <a> element's interface, SVGAElement, as far as its href: what a
-// hyperlink's origin is read from. Its parent is SVGGraphicsElement.
-void install_svg_anchor_element(Realm::Internals& in, js::Object& graphics_element)
-{
-    js::Object* animated_string = define_interface(in, "SVGAnimatedString", nullptr);
-    js::NativeFunction::Callback const read = [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-        std::optional<AnimatedStringObject*> const found = this_animated_string(interp, this_value);
-        if (!found)
-            return std::nullopt;
-        dom::Element const* const element = (*found)->element();
-        std::string const* const href = element ? svg_href(*element) : nullptr;
-        return internals_of(interp).string(href ? *href : std::string());
-    };
-    define_getter(in, *animated_string, "baseVal", read,
-        [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
-            std::optional<AnimatedStringObject*> const found = this_animated_string(interp, this_value);
-            if (!found)
-                return std::nullopt;
-            std::optional<std::string> value = internals_of(interp).to_utf8(js::argument(args, 0));
-            if (!value)
-                return std::nullopt;
-            // The write goes to the attribute reflected — an xlink:href while
-            // there is no href, else href, made in no namespace when there is
-            // neither — as a mutation of the element's own document's realm.
-            if (dom::Element* const element = (*found)->element()) {
-                dom::Attr const* const reflected = reflected_href(*element);
-                std::string const namespace_uri = reflected ? reflected->namespace_uri : std::string();
-                set_attribute_ns((*found)->wrapper->realm().internals(), *element, namespace_uri, "", "href", std::move(*value));
-            }
-            return js::Value::undefined();
-        });
-    define_getter(in, *animated_string, "animVal", read);
-
-    // href is [SameObject]: the one SVGAnimatedString is made the first time,
-    // with the intrinsics of the element's realm, and its wrapper keeps it.
-    js::Object* anchor = define_interface(in, "SVGAElement", &graphics_element);
-    element_getter(in, *anchor, "href", [](Realm::Internals& internals, dom::Element& e) -> Native {
-        js::Interpreter::Roots const roots(internals.interpreter);
-        NodeWrapper& wrapper = wrapper_for(internals, e);
-        internals.interpreter.root(js::Value::object(&wrapper));
-        if (js::Object* const kept = wrapper.same_object("href"))
-            return js::Value::object(kept);
-        js::Object* const animated = internals.interpreter.heap().allocate<AnimatedStringObject>(
-            wrapper.realm().internals().prototype("SVGAnimatedString"), wrapper);
-        wrapper.keep_same_object("href", animated);
-        return js::Value::object(animated);
-    });
-}
-
-} // namespace
-
-void install_svg_anchor(Realm::Internals& in, js::Object& graphics_element)
-{
-    install_svg_anchor_element(in, graphics_element);
+    // The write goes to the attribute reflected — an xlink:href while there
+    // is no href, else href, made in no namespace when there is neither.
+    dom::Attr const* const reflected = reflected_href(element);
+    std::string const namespace_uri = reflected ? reflected->namespace_uri : std::string();
+    set_attribute_ns(in, element, namespace_uri, "", "href", std::move(value));
 }
 
 // --- install_nodes ---------------------------------------------------------------------------------
@@ -2398,8 +2351,16 @@ void install_nodes(Realm::Internals& in)
     // derived from them; fromRect on both interface objects.
     auto const this_rect = [](js::Interpreter& interp, js::Value const& this_value) -> std::optional<RectObject*> {
         if (this_value.is_object()) {
-            if (auto* rect = dynamic_cast<RectObject*>(this_value.as_object()))
+            if (auto* rect = dynamic_cast<RectObject*>(this_value.as_object())) {
+                if (rect->refresh) {
+                    std::array<double, 4> const now = rect->refresh();
+                    rect->x = now[0];
+                    rect->y = now[1];
+                    rect->width = now[2];
+                    rect->height = now[3];
+                }
                 return rect;
+            }
         }
         return interp.throw_type_error("Illegal invocation");
     };
@@ -2440,7 +2401,11 @@ void install_nodes(Realm::Internals& in)
             std::optional<double> const number = interp.to_number(js::argument(args, 0));
             if (!number)
                 return std::nullopt;
+            if ((*r)->refresh && !(*r)->written)
+                return internals_of(interp).throw_dom_exception("NoModificationAllowedError", "The object is read only.");
             (*r)->*member = *number;
+            if ((*r)->written)
+                (*r)->written({ (*r)->x, (*r)->y, (*r)->width, (*r)->height });
             return js::Value::undefined();
         };
     };

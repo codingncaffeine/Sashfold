@@ -1,6 +1,7 @@
 #include "bindings/Internal.h"
 #include "bindings/NodeSupport.h"
 #include "js/Runtime.h"
+#include "svg/Smil.h"
 
 // Events (DOM §2): the dispatch algorithm over the capture, target and
 // bubble phases, addEventListener and its options, the on<type> handlers
@@ -174,7 +175,19 @@ js::Value handler_value(Realm::Internals& in, js::Object* target, std::string_vi
 // return cancels the event (§8.1.8.1 step 5, except for error events).
 void call_handler(Realm::Internals& in, js::Object* target, EventObject& event)
 {
-    js::Value const handler = handler_value(in, target, event.type);
+    // SVG Animations §2.14: an animation element's onbegin, onend and
+    // onrepeat are the handlers of beginEvent, endEvent and repeatEvent,
+    // and of no event named begin, end or repeat.
+    std::string_view type = event.type;
+    if (type == "beginEvent" || type == "endEvent" || type == "repeatEvent" || type == "begin" || type == "end" || type == "repeat") {
+        dom::Element const* const element = element_of(in, target);
+        if (element && svg::SmilTimeline::is_animation_element(*element)) {
+            if (!type.ends_with("Event"))
+                return;
+            type.remove_suffix(5);
+        }
+    }
+    js::Value const handler = handler_value(in, target, type);
     if (!handler.is_object())
         return;
     js::Interpreter& interpreter = in.interpreter;
@@ -1026,6 +1039,9 @@ bool Realm::Internals::dispatch(EventObject& event, js::Object* target)
         NodeWrapper* const wrapper = object != nullptr ? wrapper_of(js::Value::object(object)) : nullptr;
         return wrapper != nullptr ? &wrapper->node() : nullptr;
     };
+    // A SMIL animation may begin or end by this event.
+    if (document->smil)
+        smil_event_dispatched(*this, event, node_of(target));
     auto const in_shadow_tree = [](dom::Node const* node) { return node != nullptr && node->root().is_shadow_root(); };
     auto const holds = [](dom::Node const& ancestor, dom::Node const& node) {
         for (dom::Node const* at = &node; at != nullptr; at = at->parent_or_host()) {

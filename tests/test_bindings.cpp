@@ -2904,6 +2904,57 @@ void test_the_origin_interface()
     CHECK(page->boolean("(function () { var a = document.createElementNS('http://www.w3.org/2000/svg', 'a'); a.href.expando = 'kept';"
                         " for (var i = 0; i < 64; i++) [i, {}]; var first = a.href; a.setAttribute('href', 'https://same.example/');"
                         " return a.href === first && first.expando === 'kept' && first.baseVal === 'https://same.example/'; })()"));
+    // Every SVGAnimatedString is the one interface, whatever attribute it
+    // reflects: className over class, a <use>'s href with its XLink form.
+    CHECK(page->boolean("(function () { var ns = 'http://www.w3.org/2000/svg'; var use = document.createElementNS(ns, 'use'); var a = document.createElementNS(ns, 'a');"
+                        " var proto = SVGAnimatedString.prototype;"
+                        " if (Object.getPrototypeOf(use.className) !== proto || Object.getPrototypeOf(use.href) !== proto || Object.getPrototypeOf(a.href) !== proto"
+                        " || Object.getPrototypeOf(a.target) !== proto || String(a.target) !== '[object SVGAnimatedString]') return false;"
+                        " use.className.baseVal = 'one two'; use.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#old');"
+                        " if (use.getAttribute('class') !== 'one two' || use.className.animVal !== 'one two' || use.href.baseVal !== '#old') return false;"
+                        " use.href.baseVal = '#new';"
+                        " return use.getAttributeNS('http://www.w3.org/1999/xlink', 'href') === '#new' && !use.hasAttribute('href') && use.className === use.className; })()"));
+    // A viewBox's rectangle is one object that follows the attribute, all
+    // zeros without it; writing a number of baseVal writes the attribute
+    // and animVal refuses.
+    CHECK(page->boolean("(function () { var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); var base = svg.viewBox.baseVal;"
+                        " if (!(base instanceof SVGRect) || base !== svg.viewBox.baseVal || base.width !== 0 || svg.hasAttribute('viewBox')) return false;"
+                        " svg.setAttribute('viewBox', '1 2 3 4'); if (base.x !== 1 || base.height !== 4 || svg.viewBox.animVal.right !== 4) return false;"
+                        " base.width = 30; if (svg.getAttribute('viewBox') !== '1 2 30 4') return false;"
+                        " try { svg.viewBox.animVal.x = 5; return false; } catch (e) { if (e.name !== 'NoModificationAllowedError') return false; }"
+                        " svg.removeAttribute('viewBox'); return base.x === 0 && base.width === 0 && svg.viewBox.animVal.x === 0; })()"));
+    // preserveAspectRatio: either number written writes the attribute whole.
+    CHECK(page->boolean("(function () { var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); var ratio = svg.preserveAspectRatio.baseVal;"
+                        " ratio.align = SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMAXYMIN; if (svg.getAttribute('preserveAspectRatio') !== 'xMaxYMin') return false;"
+                        " ratio.meetOrSlice = SVGPreserveAspectRatio.SVG_MEETORSLICE_SLICE;"
+                        " if (svg.getAttribute('preserveAspectRatio') !== 'xMaxYMin slice' || ratio.align !== 4 || ratio.meetOrSlice !== 2) return false;"
+                        " try { ratio.align = 11; return false; } catch (e) { if (e.name !== 'NotSupportedError') return false; }"
+                        " try { svg.preserveAspectRatio.animVal.align = 2; return false; } catch (e) { return e.name === 'NoModificationAllowedError'; } })()"));
+    // A points list: its points are objects of their places that follow
+    // the attribute and write it; the operations edit the list; what is
+    // not a list of numbers is no points.
+    CHECK(page->boolean("(function () { var poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); poly.setAttribute('points', '1,2 3,4');"
+                        " var list = poly.points; var first = list.getItem(0);"
+                        " if (list.numberOfItems !== 2 || first !== list[0] || first.x !== 1 || first.y !== 2) return false;"
+                        " first.x = 10; if (poly.getAttribute('points') !== '10,2 3,4') return false;"
+                        " poly.setAttribute('points', '7,8 3,4'); if (first.x !== 7 || first.y !== 8) return false;"
+                        " var made = new DOMPoint(5, 6); var appended = list.appendItem(made);"
+                        " if (appended === made || appended.x !== 5 || list.numberOfItems !== 3 || poly.getAttribute('points') !== '7,8 3,4 5,6') return false;"
+                        " list.insertItemBefore(new DOMPoint(0, 0), 0); list.replaceItem(new DOMPoint(9, 9), 1); var removed = list.removeItem(2);"
+                        " if (poly.getAttribute('points') !== '0,0 9,9 5,6' || removed.x !== 3 || removed.y !== 4) return false;"
+                        " try { list.appendItem({ x: 1, y: 1 }); return false; } catch (e) { if (!(e instanceof TypeError)) return false; }"
+                        " try { list.getItem(3); return false; } catch (e) { if (e.name !== 'IndexSizeError') return false; }"
+                        " try { poly.animatedPoints.clear(); return false; } catch (e) { if (e.name !== 'NoModificationAllowedError') return false; }"
+                        " list.initialize(new DOMPoint(1, 1)); if (poly.getAttribute('points') !== '1,1') return false;"
+                        " list.clear(); if (list.numberOfItems !== 0) return false;"
+                        " poly.setAttribute('points', '0,0 100,0 INVALID'); return list.numberOfItems === 0; })()"));
+    // currentScale and currentTranslate: an outermost <svg>'s own, the
+    // point one object; an <svg> inside another has neither.
+    CHECK(page->boolean("(function () { var ns = 'http://www.w3.org/2000/svg'; var outer = document.createElementNS(ns, 'svg'); var inner = document.createElementNS(ns, 'svg');"
+                        " outer.appendChild(inner); document.body.appendChild(outer); var point = outer.currentTranslate;"
+                        " outer.currentScale = 2; point.x = 42; inner.currentScale = 5;"
+                        " var ok = outer.currentScale === 2 && outer.currentTranslate === point && outer.currentTranslate.x === 42 && inner.currentScale === 1;"
+                        " outer.remove(); return ok; })()"));
     // A window of this origin: its document's origin; an Origin made by
     // another realm's from is that realm's, and compares all the same.
     CHECK(page->boolean("!Origin.from(window).opaque && Origin.from(window).isSameOrigin(Origin.from('https://example.test'))"

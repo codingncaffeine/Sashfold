@@ -13,6 +13,7 @@
 #include "net/DataUrl.h"
 #include "net/Url.h"
 #include "paint/Painter.h"
+#include "svg/Smil.h"
 #include "text/FontManager.h"
 #include "ui/Frames.h"
 #include "ui/PageImages.h"
@@ -37,7 +38,7 @@
 #include <unordered_map>
 #include <vector>
 
-// Scores the engine on the Web Platform Tests' CSS reference tests. Every
+// Scores the engine on the Web Platform Tests' reference tests. Every
 // test under the listed directories that names a reference with
 // <link rel="match"> or <link rel="mismatch"> is rendered at WPT's 800x600
 // viewport, and so is each reference, from the same checkout with the
@@ -509,10 +510,13 @@ private:
             realm = std::make_unique<bindings::Realm>(*document, *url, std::move(hooks));
             oracle.set_realm(realm.get());
         }
-        if (realm)
+        if (realm) {
             realm->parse_document(*source, content_type_for(rel));
-        else
+        } else {
             xml::parse_document_of_type(*document, *source, content_type_for(rel));
+            // No script and no clock: SMIL animations as they begin.
+            svg::SmilTimeline::begin_still(*document);
+        }
         if (realm) {
             realm->document_parsed();
             auto const settle = [&] {
@@ -888,7 +892,7 @@ void write_html(std::filesystem::path const& path, std::vector<DirectoryScore> c
     out << "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
            "<title>Sashfold — Web Platform Tests</title>\n"
-           "<meta name=\"description\" content=\"Sashfold's pass rate on the Web Platform Tests' CSS reference tests, by directory.\">\n"
+           "<meta name=\"description\" content=\"Sashfold's pass rate on the Web Platform Tests' reference tests, by directory.\">\n"
            "<link rel=\"icon\" type=\"image/png\" href=\"icon-160.png\">\n"
            "<link rel=\"canonical\" href=\"https://sashfold.com/wpt.html\">\n"
            "<style>\n"
@@ -927,7 +931,7 @@ void write_html(std::filesystem::path const& path, std::vector<DirectoryScore> c
            "Every test and every reference is rendered by Sashfold itself, headless, at the suite's 800×600 viewport, "
            "with the built-in face and the fonts the tests bring along. The comparison follows the suite's own rules "
            "(pixel-identical unless a test declares a fuzziness allowance; references may chain).</p>\n";
-    out << "<div class=\"stat\"><span class=\"big\">" << passed << " / " << total << "</span><span class=\"what\">CSS reference tests passing — "
+    out << "<div class=\"stat\"><span class=\"big\">" << passed << " / " << total << "</span><span class=\"what\">reference tests passing — "
         << percent_of(passed, total) << "</span></div>\n";
     out << "<table>\n<thead><tr><th>Directory</th><th></th><th>Passing</th><th>Rate</th></tr></thead>\n<tbody>\n";
     for (DirectoryScore const& score : scores) {
@@ -1177,7 +1181,7 @@ int main(int argc, char** argv)
         for (std::string const& rel : regressions)
             std::cout << "  lost " << rel << "\n";
         std::ofstream out(baseline_file, std::ios::binary);
-        out << "# WPT CSS reference tests passing (" << passed << " of " << total << ") at WPT revision "
+        out << "# WPT reference tests passing (" << passed << " of " << total << ") at WPT revision "
             << (revision.empty() ? std::string("(unrecorded)") : revision) << ",\n"
             << "# viewport " << viewport_width << "x" << viewport_height
             << ". One test per line; a listed test that fails is a regression.\n"
