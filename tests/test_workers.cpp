@@ -1062,15 +1062,25 @@ void test_webassembly_compiles_off_the_thread()
             for (var i = 0; i < length; ++i) body.push(0x41, 1, 0x6a);
             body.push(0x0b);
             var sized = leb(body.length).concat(body);
-            var code = leb(count);
+            // The code section is the count and then the same function that
+            // many times over. Each copy is written straight to its place:
+            // appending to a growing array would copy all of it every time,
+            // which took the test a minute and a half before the compile
+            // it is about had begun.
+            var counted = leb(count);
+            var code = new Uint8Array(counted.length + count * sized.length);
+            code.set(counted, 0);
             var functions = leb(count);
-            for (var f = 0; f < count; ++f) { code = code.concat(sized); functions.push(0); }
-            var bytes = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
+            for (var f = 0; f < count; ++f) { code.set(sized, counted.length + f * sized.length); functions.push(0); }
+            var head = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
                 .concat(section(1, [1, 0x60, 0, 1, 0x7f]))
                 .concat(section(3, functions))
                 .concat(section(7, [1, 3, 0x6f, 0x6e, 0x65, 0, 0]))
-                .concat(section(10, code));
-            return new Uint8Array(bytes);
+                .concat([10], leb(code.length));
+            var bytes = new Uint8Array(head.length + code.length);
+            bytes.set(head, 0);
+            bytes.set(code, head.length);
+            return bytes;
         }
         var bytes = big(3000, 300);
         var log = [];

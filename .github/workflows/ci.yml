@@ -222,8 +222,22 @@ jobs:
           ./build/sashfold --render tests/fixtures/deep-recursion.html -o build/deep.png --dump-live-dom build/deep;
           grep -q ">depth 10000<" build/deep.html'
 
+  # Every test under the address and undefined-behavior sanitizers. The
+  # tests run several times slower there, so two machines build the same
+  # tree and share them: one runs the parts of the longest test side by
+  # side, and the other takes every test that pattern does not name, so a
+  # new test cannot fall between them.
   linux-sanitizers:
+    name: linux-sanitizers (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: restyle
+            tests: -j 4 -R '^test_incremental_restyle_[0-9]+$'
+          - part: rest
+            tests: -E '^test_incremental_restyle_[0-9]+$'
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 500M
@@ -233,7 +247,9 @@ jobs:
       UBSAN_OPTIONS: print_stacktrace=1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # One cache for the two machines, which build the same thing: both
+      # read it, and one saves it.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
           key: ccache-${{ github.job }}-${{ github.sha }}
@@ -246,7 +262,12 @@ jobs:
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
       - run: cmake --build build
       - run: ccache --show-stats
-      - run: ctest --test-dir build --output-on-failure
+      - if: matrix.part == 'rest'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+      - run: ctest --test-dir build --output-on-failure --no-tests=error ${{ matrix.tests }}
 
   linux-fuzz-smoke:
     runs-on: ubuntu-latest
