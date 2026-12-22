@@ -226,8 +226,15 @@ bool read_header_markers(Reader& r, Codestream& cs, Defaults& d, bool main, int 
                 if (c.depth > 24 || c.dx == 0 || c.dy == 0)
                     return false;
             }
-            if (cs.x1 <= cs.x0 || cs.y1 <= cs.y0 || cs.tw <= 0 || cs.th <= 0 || cs.tx0 > cs.x0 || cs.ty0 > cs.y0
-                || cs.x1 < 0 || cs.y1 < 0)
+            // Offsets and sizes are kept in ints: one of 2^31 or more (read
+            // here as negative) is refused. T.800 A.5.1: the image area is
+            // not empty, the tile grid starts at or before the image's
+            // corner, and the first tile reaches into the image (a grid
+            // whose first tile ends before the image begins has tiles of
+            // no samples, which is no codestream).
+            if (cs.x0 < 0 || cs.y0 < 0 || cs.tx0 < 0 || cs.ty0 < 0 || cs.x1 <= cs.x0 || cs.y1 <= cs.y0 || cs.tw <= 0 || cs.th <= 0
+                || cs.tx0 > cs.x0 || cs.ty0 > cs.y0 || static_cast<std::int64_t>(cs.tx0) + cs.tw <= cs.x0
+                || static_cast<std::int64_t>(cs.ty0) + cs.th <= cs.y0)
                 return false;
             d.coding.assign(n, CodingStyle {});
             d.quantization.assign(n, Quantization {});
@@ -1050,10 +1057,16 @@ bool decode_tile(Codestream const& cs, int tile, Defaults const& d, std::vector<
     int const across = ceil_div(cs.x1 - cs.tx0, cs.tw);
     int const p = tile % across;
     int const q = tile / across;
-    int const tx0 = std::max(cs.tx0 + p * cs.tw, cs.x0);
-    int const ty0 = std::max(cs.ty0 + q * cs.th, cs.y0);
-    int const tx1 = std::min(cs.tx0 + (p + 1) * cs.tw, cs.x1);
-    int const ty1 = std::min(cs.ty0 + (q + 1) * cs.th, cs.y1);
+    // B.3: the tile on the reference grid, cut to the image area. A tile's
+    // far edge on the grid may lie past what an int holds (a tile as large
+    // as the grid allows); cut to the image it is within it again.
+    auto const edge = [](int origin, int tiles, int size, int low, int high) {
+        return static_cast<int>(std::clamp<std::int64_t>(origin + static_cast<std::int64_t>(tiles) * size, low, high));
+    };
+    int const tx0 = edge(cs.tx0, p, cs.tw, cs.x0, cs.x1);
+    int const ty0 = edge(cs.ty0, q, cs.th, cs.y0, cs.y1);
+    int const tx1 = edge(cs.tx0, p + 1, cs.tw, cs.x0, cs.x1);
+    int const ty1 = edge(cs.ty0, q + 1, cs.th, cs.y0, cs.y1);
     std::vector<TileComponent> components(cs.components.size());
     for (std::size_t c = 0; c < components.size(); ++c) {
         TileComponent& tc = components[c];

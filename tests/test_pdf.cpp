@@ -1506,6 +1506,30 @@ void test_jpx(std::string const& fixtures)
         }
     }
     CHECK(!pdf::decode_jpx(tiles, std::numeric_limits<std::size_t>::max()));
+    // A tile grid whose first tile ends before the image begins (T.800
+    // A.5.1 wants XTOsiz + XTsiz > XOsiz, and the same down), and offsets
+    // of 2^31 or more: declined, each a tile of less than no samples
+    // otherwise. The fields from the SIZ marker: Xsiz 6, Ysiz 10, XOsiz 14,
+    // YOsiz 18, XTsiz 22, YTsiz 26, XTOsiz 30, YTOsiz 34.
+    struct Field {
+        std::size_t at;
+        std::uint32_t value;
+    };
+    for (std::vector<Field> const& fields : {
+             std::vector<Field> { { 10, 10524 }, { 18, 512 }, { 26, 16 } }, // 16 rows a tile, the image 512 rows down
+             std::vector<Field> { { 6, 1040 }, { 14, 1000 }, { 22, 40 } }, // the first tile ends where the image begins
+             std::vector<Field> { { 30, 0xFFFF0000u } }, // XTOsiz
+             std::vector<Field> { { 34, 0xFFFE0000u } }, // YTOsiz
+             std::vector<Field> { { 14, 0x80000000u }, { 6, 0x80000028u } }, // XOsiz, and Xsiz past it
+         }) {
+        Bytes grid = read_file(fixtures + "/jpx/jpx-poc.j2k");
+        CHECK(grid.size() > 42 && grid[2] == 0xFF && grid[3] == 0x51);
+        for (Field const& field : fields) {
+            for (int b = 0; b < 4; ++b)
+                grid[2 + field.at + static_cast<std::size_t>(b)] = static_cast<std::uint8_t>(field.value >> (24 - 8 * b));
+        }
+        CHECK(!pdf::decode_jpx(grid, 1u << 24));
+    }
 }
 
 // The standard 14 fonts' widths are the reader's own, not the machine's: a
