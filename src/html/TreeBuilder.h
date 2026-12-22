@@ -27,6 +27,10 @@ class ScriptRunner {
 public:
     virtual ~ScriptRunner() = default;
     virtual void run_script(dom::Element& script, TreeBuilder& builder) = 0;
+    // The same from a parser that is not this one — an XML document's —
+    // for a script element of HTML's or of SVG's: there is no insertion
+    // point, and document.write has nothing to write into.
+    virtual void run_script(dom::Element&) { }
     // An iframe or frame the parser inserted, before the next token: the
     // insertion steps that give it its initial document. Nothing by default.
     virtual void frame_inserted(dom::Element&) { }

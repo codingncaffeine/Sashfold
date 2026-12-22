@@ -362,6 +362,54 @@ struct SvgPaint {
 enum class FillRule : std::uint8_t { NonZero, EvenOdd };
 enum class StrokeLineCap : std::uint8_t { Butt, Round, Square };
 enum class StrokeLineJoin : std::uint8_t { Miter, Round, Bevel };
+// color-interpolation and color-interpolation-filters (SVG 2 §13.10.1,
+// filter-effects-1 §11.1): the color space colors are mixed in.
+enum class SvgColorSpace : std::uint8_t { Auto, Srgb, LinearRgb };
+enum class ShapeRendering : std::uint8_t { Auto, OptimizeSpeed, CrispEdges, GeometricPrecision };
+enum class TextRendering : std::uint8_t { Auto, OptimizeSpeed, OptimizeLegibility, GeometricPrecision };
+enum class TextAnchor : std::uint8_t { Start, Middle, End };
+enum class VectorEffect : std::uint8_t { None, NonScalingStroke, NonScalingSize, NonRotation, FixedPosition };
+// paint-order (SVG 2 §13.9), as its shortest spelling: the parts named are
+// painted first, in that order, and the rest after them in the usual one
+// (fill, stroke, markers). `fill` paints as `normal` does and is said back
+// as written.
+enum class PaintOrder : std::uint8_t { Normal, Fill, FillMarkers, Stroke, StrokeMarkers, Markers, MarkersStroke };
+
+// The SVG properties that are not inherited and that few elements write:
+// the geometry properties (SVG 2 §7.1: a circle's center and radius, a
+// rectangle's corner and corner radii), a path's data, the two filter
+// colors, and vector-effect. A style holds none of this while every one is
+// at its initial value.
+struct SvgGeometry {
+    LengthPercent cx = LengthPercent::px(0);
+    LengthPercent cy = LengthPercent::px(0);
+    LengthPercent r = LengthPercent::px(0);
+    LengthPercent rx = LengthPercent::auto_value();
+    LengthPercent ry = LengthPercent::auto_value();
+    LengthPercent x = LengthPercent::px(0);
+    LengthPercent y = LengthPercent::px(0);
+    // d: the path data in its canonical spelling ("M 0 0 L 1 1"); null: none.
+    std::shared_ptr<std::string const> d;
+    Color flood_color = Color::rgb(0, 0, 0);
+    bool flood_color_current = false;
+    float flood_opacity = 1;
+    Color lighting_color = Color::rgb(255, 255, 255);
+    bool lighting_color_current = false;
+    VectorEffect vector_effect = VectorEffect::None;
+
+    bool operator==(SvgGeometry const& other) const
+    {
+        return cx == other.cx && cy == other.cy && r == other.r && rx == other.rx && ry == other.ry && x == other.x && y == other.y
+            && (d == other.d || (d && other.d && *d == *other.d)) && flood_color == other.flood_color
+            && flood_color_current == other.flood_color_current && flood_opacity == other.flood_opacity
+            && lighting_color == other.lighting_color && lighting_color_current == other.lighting_color_current
+            && vector_effect == other.vector_effect;
+    }
+};
+
+// The marker a vertex is drawn with (SVG 2 §13.8.4): the URL as written,
+// null for none.
+using MarkerReference = std::shared_ptr<std::string const>;
 
 enum class BorderCollapse : std::uint8_t {
     Separate,
@@ -2235,6 +2283,27 @@ struct ComputedStyle {
     float stroke_dashoffset = 0;
     Color stop_color = Color::rgb(0, 0, 0); // not inherited
     float stop_opacity = 1; // not inherited
+    // The rest of SVG's inherited properties: what the renderer is told
+    // about quality, how text is anchored, the order a shape's parts are
+    // painted in, and the markers on its vertices.
+    FillRule clip_rule = FillRule::NonZero;
+    SvgColorSpace color_interpolation = SvgColorSpace::Srgb;
+    SvgColorSpace color_interpolation_filters = SvgColorSpace::LinearRgb;
+    ShapeRendering shape_rendering = ShapeRendering::Auto;
+    TextRendering text_rendering = TextRendering::Auto;
+    TextAnchor text_anchor = TextAnchor::Start;
+    PaintOrder paint_order = PaintOrder::Normal;
+    MarkerReference marker_start;
+    MarkerReference marker_mid;
+    MarkerReference marker_end;
+    // And those that are not inherited; null while all are initial.
+    std::shared_ptr<SvgGeometry const> svg;
+    // What they come to, for a reader: the element's own or the initial ones.
+    SvgGeometry const& svg_geometry() const
+    {
+        static SvgGeometry const initial;
+        return svg ? *svg : initial;
+    }
 
     bool bold() const { return font_weight >= 600; }
     bool slanted() const { return font_style != FontStyle::Normal; }

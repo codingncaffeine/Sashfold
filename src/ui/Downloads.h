@@ -21,6 +21,9 @@ namespace sashfold::ui {
 // all, which is a download. No type at all is tried as a page.
 enum class DocumentKind { Page, Text, Image, Media, Download };
 DocumentKind document_kind(std::string_view content_type);
+// The same with the bytes in hand: an XML document that holds XHTML or SVG
+// elements, or names a stylesheet, is a page rather than text.
+DocumentKind document_kind(std::string_view content_type, std::string_view bytes);
 
 // Whether the shell shows this content type itself rather than downloading it.
 bool is_renderable_content_type(std::string const& content_type);

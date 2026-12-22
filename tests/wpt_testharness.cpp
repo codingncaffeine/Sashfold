@@ -853,7 +853,8 @@ std::vector<std::string> test_ids_for(std::filesystem::path const& root, std::st
     }
     if (lower.ends_with(".window.js"))
         return { rel.substr(0, rel.size() - 10) + ".window.html" };
-    if (!(lower.ends_with(".html") || lower.ends_with(".htm") || lower.ends_with(".xhtml") || lower.ends_with(".xht")))
+    if (!(lower.ends_with(".html") || lower.ends_with(".htm") || lower.ends_with(".xhtml") || lower.ends_with(".xht")
+            || lower.ends_with(".svg")))
         return {};
     std::string const stem = std::filesystem::path(filename).stem().string();
     if (stem.ends_with("-manual") || stem.ends_with("-ref"))
@@ -1132,7 +1133,7 @@ TestResult run_test(Server const& server, std::string const& id)
             accessibility = std::make_unique<a11y::Tree>(*document, &accessibility_source);
         return a11y::automation_answer(accessibility->semantics(), accessibility.get(), command, node, argument);
     });
-    html::parse_document_bytes_into(*document, page->body, realm.get());
+    realm->parse_document(page->body, page->content_type);
     realm->document_parsed();
     // The event loop on a virtual clock: the tasks and due timers, then the
     // clock moved to the next timer, until the harness reports, nothing is

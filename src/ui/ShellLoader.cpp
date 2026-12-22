@@ -262,8 +262,12 @@ std::string content_type_for(std::string const& path)
     std::string extension = dot == std::string::npos ? "" : path.substr(dot + 1);
     for (char& c : extension)
         c = static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
-    if (extension == "html" || extension == "htm" || extension == "xhtml")
+    if (extension == "html" || extension == "htm")
         return "text/html; charset=utf-8";
+    if (extension == "xhtml" || extension == "xht")
+        return "application/xhtml+xml";
+    if (extension == "xml")
+        return "text/xml";
     if (extension == "txt" || extension == "md" || extension == "log" || extension == "text")
         return "text/plain; charset=utf-8";
     if (extension == "css")

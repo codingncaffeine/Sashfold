@@ -186,6 +186,8 @@ tbody { display: table-row-group; vertical-align: middle }
 thead { display: table-header-group; vertical-align: middle }
 tfoot { display: table-footer-group; vertical-align: middle }
 tr { display: table-row; vertical-align: inherit }
+table > tr { vertical-align: middle }
+marker { overflow: hidden }
 col { display: table-column }
 colgroup { display: table-column-group }
 td, th { display: table-cell; vertical-align: inherit; padding: 1px }
@@ -633,6 +635,16 @@ std::u32string auto_direction_text(dom::Element const& element)
     return text;
 }
 
+// The style's rarely written SVG properties, for writing: its own copy of
+// them, made from the ones it shares when it has not one yet.
+template<typename Edit>
+void edit_svg_geometry(ComputedStyle& style, Edit const& edit)
+{
+    SvgGeometry geometry = style.svg_geometry();
+    edit(geometry);
+    style.svg = geometry == SvgGeometry {} ? nullptr : std::make_shared<SvgGeometry const>(std::move(geometry));
+}
+
 // The HTML rendering section's mappings of attributes to properties, as
 // declarations: sizes and colors of tables, cells, images and rules; the
 // alignment attributes; a table's cellspacing, cellpadding and border,
@@ -643,22 +655,75 @@ std::u32string auto_direction_text(dom::Element const& element)
 // property's grammar rejects is dropped there, as any declaration is.
 std::string svg_presentational_hints(dom::Element const& element)
 {
-    static constexpr std::string_view names[] = { "fill", "stroke", "stroke-width", "fill-opacity",
-        "stroke-opacity", "fill-rule", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
-        "stroke-dasharray", "stroke-dashoffset", "opacity", "color", "stop-color", "stop-opacity",
-        "display", "visibility", "font-size", "font-family", "font-weight", "font-style", "overflow", "transform-origin" };
+    static constexpr std::string_view names[] = { "alignment-baseline", "baseline-shift", "clip-path", "clip-rule", "color",
+        "color-interpolation", "color-interpolation-filters", "cursor", "direction", "display", "dominant-baseline", "fill",
+        "fill-opacity", "fill-rule", "filter", "flood-color", "flood-opacity", "font-family", "font-size", "font-size-adjust",
+        "font-stretch", "font-style", "font-variant", "font-weight", "image-rendering", "letter-spacing", "lighting-color",
+        "marker-end", "marker-mid", "marker-start", "mask", "mask-type", "opacity", "overflow", "paint-order", "pointer-events",
+        "shape-rendering", "stop-color", "stop-opacity", "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap",
+        "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-decoration",
+        "text-overflow", "text-rendering", "transform-box", "transform-origin", "unicode-bidi", "vector-effect", "visibility",
+        "white-space", "word-spacing", "writing-mode" };
+    // The geometry properties are presentation attributes of the elements
+    // they shape and of no other (SVG 2 §7.1).
+    std::string const& tag = element.local_name();
+    auto const geometry = [&](std::string_view name) {
+        if (name == "cx" || name == "cy")
+            return tag == "circle" || tag == "ellipse";
+        if (name == "r")
+            return tag == "circle";
+        if (name == "rx" || name == "ry")
+            return tag == "ellipse" || tag == "rect";
+        if (name == "x" || name == "y" || name == "width" || name == "height")
+            return tag == "svg" || tag == "rect" || tag == "image" || tag == "foreignObject";
+        if (name == "d")
+            return tag == "path";
+        return false;
+    };
+    // A number with no unit is a length in user units where an attribute
+    // gives a length (SVG 2 §4.2.1), which a declaration never allows.
+    auto const takes_length = [](std::string_view name) {
+        static constexpr std::string_view lengths[] = { "cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "font-size",
+            "letter-spacing", "word-spacing", "baseline-shift" };
+        return std::find(std::begin(lengths), std::end(lengths), name) != std::end(lengths);
+    };
+    auto const is_number = [](std::string_view text) {
+        auto const space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; };
+        while (!text.empty() && space(text.front()))
+            text.remove_prefix(1);
+        while (!text.empty() && space(text.back()))
+            text.remove_suffix(1);
+        std::size_t i = 0;
+        if (i < text.size() && (text[i] == '+' || text[i] == '-'))
+            ++i;
+        std::size_t digits = 0;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9')
+            ++i, ++digits;
+        if (i < text.size() && text[i] == '.') {
+            ++i;
+            while (i < text.size() && text[i] >= '0' && text[i] <= '9')
+                ++i, ++digits;
+        }
+        if (digits == 0)
+            return false;
+        if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+            std::size_t j = i + 1;
+            if (j < text.size() && (text[j] == '+' || text[j] == '-'))
+                ++j;
+            std::size_t exponent = 0;
+            while (j < text.size() && text[j] >= '0' && text[j] <= '9')
+                ++j, ++exponent;
+            if (exponent > 0)
+                i = j;
+        }
+        return i == text.size();
+    };
     std::string css;
     for (dom::Attr const& attribute : element.attributes()) {
-        if (!attribute.prefix.empty() || attribute.value.empty())
+        if (!attribute.prefix.empty() || !attribute.namespace_uri.empty() || attribute.value.empty())
             continue;
-        bool known = false;
-        for (std::string_view const name : names) {
-            if (attribute.local_name == name) {
-                known = true;
-                break;
-            }
-        }
-        if (!known)
+        std::string_view const name = attribute.local_name;
+        if (std::find(std::begin(names), std::end(names), name) == std::end(names) && !geometry(name))
             continue;
         // A stray brace or semicolon would end the declaration early and
         // start another: neither belongs in any of these values.
@@ -666,7 +731,16 @@ std::string svg_presentational_hints(dom::Element const& element)
             continue;
         css += attribute.local_name;
         css += ':';
-        css += attribute.value;
+        if (name == "d") {
+            // Path data is the string of the property's path(); an error in
+            // the attribute keeps the segments before it (SVG 2 §9.5.4),
+            // where the property would take nothing.
+            css += "path(\"" + svg::path_segments_text(svg::path_segments(attribute.value)) + "\")";
+        } else {
+            css += attribute.value;
+            if (takes_length(name) && is_number(attribute.value))
+                css += "px";
+        }
         css += ';';
     }
     return css;
@@ -7404,7 +7478,10 @@ struct Resolver {
         &ComputedStyle::fill, &ComputedStyle::stroke, &ComputedStyle::fill_opacity, &ComputedStyle::stroke_opacity,
         &ComputedStyle::stroke_width, &ComputedStyle::fill_rule, &ComputedStyle::stroke_linecap,
         &ComputedStyle::stroke_linejoin, &ComputedStyle::stroke_miterlimit, &ComputedStyle::stroke_dasharray,
-        &ComputedStyle::stroke_dashoffset, &ComputedStyle::undisplayed, &ComputedStyle::text_underline_offset,
+        &ComputedStyle::stroke_dashoffset, &ComputedStyle::clip_rule, &ComputedStyle::color_interpolation,
+        &ComputedStyle::color_interpolation_filters, &ComputedStyle::shape_rendering, &ComputedStyle::text_rendering,
+        &ComputedStyle::text_anchor, &ComputedStyle::paint_order, &ComputedStyle::marker_start, &ComputedStyle::marker_mid,
+        &ComputedStyle::marker_end, &ComputedStyle::undisplayed, &ComputedStyle::text_underline_offset,
         &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink, &ComputedStyle::orphans,
         &ComputedStyle::widows>;
 
@@ -7505,6 +7582,12 @@ struct Resolver {
         unsigned border_colors; // bits: 1 top, 2 right, 4 bottom, 8 left
     };
 
+    // One of SVG's rarely written properties copied, the others kept.
+    template<auto Member>
+    static void copy_svg_geometry(ComputedStyle& to, ComputedStyle const& from)
+    {
+        edit_svg_geometry(to, [&](SvgGeometry& geometry) { geometry.*Member = from.svg_geometry().*Member; });
+    }
     // One animation-* or transition-* list copied, the others kept.
     template<auto Member>
     static void copy_animation_list(ComputedStyle& to, ComputedStyle const& from)
@@ -7822,6 +7905,50 @@ struct Resolver {
                 [](S& to, S const& from) { to.stroke_dashoffset = from.stroke_dashoffset; }, 0 },
             { "stop-color", false, [](S& to, S const& from) { to.stop_color = from.stop_color; }, 0 },
             { "stop-opacity", false, [](S& to, S const& from) { to.stop_opacity = from.stop_opacity; }, 0 },
+            { "clip-rule", true, [](S& to, S const& from) { to.clip_rule = from.clip_rule; }, 0 },
+            { "color-interpolation", true, [](S& to, S const& from) { to.color_interpolation = from.color_interpolation; }, 0 },
+            { "color-interpolation-filters", true,
+                [](S& to, S const& from) { to.color_interpolation_filters = from.color_interpolation_filters; }, 0 },
+            { "shape-rendering", true, [](S& to, S const& from) { to.shape_rendering = from.shape_rendering; }, 0 },
+            { "text-rendering", true, [](S& to, S const& from) { to.text_rendering = from.text_rendering; }, 0 },
+            { "text-anchor", true, [](S& to, S const& from) { to.text_anchor = from.text_anchor; }, 0 },
+            { "paint-order", true, [](S& to, S const& from) { to.paint_order = from.paint_order; }, 0 },
+            { "marker-start", true, [](S& to, S const& from) { to.marker_start = from.marker_start; }, 0 },
+            { "marker-mid", true, [](S& to, S const& from) { to.marker_mid = from.marker_mid; }, 0 },
+            { "marker-end", true, [](S& to, S const& from) { to.marker_end = from.marker_end; }, 0 },
+            { "marker", true,
+                [](S& to, S const& from) {
+                    to.marker_start = from.marker_start;
+                    to.marker_mid = from.marker_mid;
+                    to.marker_end = from.marker_end;
+                },
+                0 },
+            { "cx", false, &copy_svg_geometry<&SvgGeometry::cx>, 0 },
+            { "cy", false, &copy_svg_geometry<&SvgGeometry::cy>, 0 },
+            { "r", false, &copy_svg_geometry<&SvgGeometry::r>, 0 },
+            { "rx", false, &copy_svg_geometry<&SvgGeometry::rx>, 0 },
+            { "ry", false, &copy_svg_geometry<&SvgGeometry::ry>, 0 },
+            { "x", false, &copy_svg_geometry<&SvgGeometry::x>, 0 },
+            { "y", false, &copy_svg_geometry<&SvgGeometry::y>, 0 },
+            { "d", false, &copy_svg_geometry<&SvgGeometry::d>, 0 },
+            { "flood-color", false,
+                [](S& to, S const& from) {
+                    edit_svg_geometry(to, [&](SvgGeometry& g) {
+                        g.flood_color = from.svg_geometry().flood_color;
+                        g.flood_color_current = from.svg_geometry().flood_color_current;
+                    });
+                },
+                0 },
+            { "flood-opacity", false, &copy_svg_geometry<&SvgGeometry::flood_opacity>, 0 },
+            { "lighting-color", false,
+                [](S& to, S const& from) {
+                    edit_svg_geometry(to, [&](SvgGeometry& g) {
+                        g.lighting_color = from.svg_geometry().lighting_color;
+                        g.lighting_color_current = from.svg_geometry().lighting_color_current;
+                    });
+                },
+                0 },
+            { "vector-effect", false, &copy_svg_geometry<&SvgGeometry::vector_effect>, 0 },
             { "animation", false, [](S& to, S const& from) { to.animation = from.animation; }, 0 },
             { "animation-name", false, &copy_animation_list<&AnimationLists::names>, 0 },
             { "animation-duration", false, &copy_animation_list<&AnimationLists::durations>, 0 },
@@ -11389,6 +11516,176 @@ struct Resolver {
         }
         if (name == "stop-color") {
             (void)one_color(style.stop_color);
+            return;
+        }
+        // --- The rest of SVG's properties -------------------------------------------
+        auto const one_of = [&](std::span<std::string_view const> keywords) -> std::optional<std::size_t> {
+            if (values.size() != 1 || !values[0]->is_token(Token::Type::Ident))
+                return std::nullopt;
+            for (std::size_t i = 0; i < keywords.size(); ++i) {
+                if (ascii_ci_equals(values[0]->token().value, keywords[i]))
+                    return i;
+            }
+            return std::nullopt;
+        };
+        if (name == "clip-rule") {
+            static constexpr std::string_view keywords[] = { "nonzero", "evenodd" };
+            if (std::optional<std::size_t> const which = one_of(keywords))
+                style.clip_rule = static_cast<FillRule>(*which);
+            return;
+        }
+        if (name == "color-interpolation" || name == "color-interpolation-filters") {
+            static constexpr std::string_view keywords[] = { "auto", "srgb", "linearrgb" };
+            if (std::optional<std::size_t> const which = one_of(keywords))
+                (name == "color-interpolation" ? style.color_interpolation : style.color_interpolation_filters) = static_cast<SvgColorSpace>(*which);
+            return;
+        }
+        if (name == "shape-rendering") {
+            static constexpr std::string_view keywords[] = { "auto", "optimizespeed", "crispedges", "geometricprecision" };
+            if (std::optional<std::size_t> const which = one_of(keywords))
+                style.shape_rendering = static_cast<ShapeRendering>(*which);
+            return;
+        }
+        if (name == "text-rendering") {
+            static constexpr std::string_view keywords[] = { "auto", "optimizespeed", "optimizelegibility", "geometricprecision" };
+            if (std::optional<std::size_t> const which = one_of(keywords))
+                style.text_rendering = static_cast<TextRendering>(*which);
+            return;
+        }
+        if (name == "text-anchor") {
+            static constexpr std::string_view keywords[] = { "start", "middle", "end" };
+            if (std::optional<std::size_t> const which = one_of(keywords))
+                style.text_anchor = static_cast<TextAnchor>(*which);
+            return;
+        }
+        if (name == "vector-effect") {
+            static constexpr std::string_view keywords[] = { "none", "non-scaling-stroke", "non-scaling-size", "non-rotation",
+                "fixed-position" };
+            if (std::optional<std::size_t> const which = one_of(keywords))
+                edit_svg_geometry(style, [&](SvgGeometry& g) { g.vector_effect = static_cast<VectorEffect>(*which); });
+            return;
+        }
+        if (name == "paint-order") {
+            // normal | [ fill || stroke || markers ]
+            if (values.size() == 1 && is_ident(values[0], "normal")) {
+                style.paint_order = PaintOrder::Normal;
+                return;
+            }
+            std::vector<int> parts; // 0 fill, 1 stroke, 2 markers
+            for (ComponentValue const* const value : values) {
+                int const part = is_ident(value, "fill") ? 0 : is_ident(value, "stroke") ? 1 : is_ident(value, "markers") ? 2 : -1;
+                if (part < 0 || std::find(parts.begin(), parts.end(), part) != parts.end())
+                    return;
+                parts.push_back(part);
+            }
+            if (parts.empty())
+                return;
+            // The parts not named follow in the usual order; the spelling
+            // kept is the shortest that says the same order.
+            for (int part = 0; part < 3; ++part) {
+                if (std::find(parts.begin(), parts.end(), part) == parts.end())
+                    parts.push_back(part);
+            }
+            style.paint_order = parts[0] == 0 ? (parts[1] == 1 ? PaintOrder::Fill : PaintOrder::FillMarkers)
+                : parts[0] == 1               ? (parts[1] == 0 ? PaintOrder::Stroke : PaintOrder::StrokeMarkers)
+                                              : (parts[1] == 0 ? PaintOrder::Markers : PaintOrder::MarkersStroke);
+            return;
+        }
+        if (name == "marker" || name == "marker-start" || name == "marker-mid" || name == "marker-end") {
+            // none | <url>
+            if (values.size() != 1)
+                return;
+            MarkerReference reference;
+            if (!is_ident(values[0], "none")) {
+                std::optional<std::string> const url = url_of(*values[0]);
+                if (!url)
+                    return;
+                reference = std::make_shared<std::string const>(*url);
+            }
+            if (name == "marker" || name == "marker-start")
+                style.marker_start = reference;
+            if (name == "marker" || name == "marker-mid")
+                style.marker_mid = reference;
+            if (name == "marker" || name == "marker-end")
+                style.marker_end = reference;
+            return;
+        }
+        if (name == "cx" || name == "cy" || name == "x" || name == "y" || name == "r" || name == "rx" || name == "ry") {
+            // <length-percentage>, and for the two corner radii `auto`; a
+            // radius is never negative.
+            if (values.size() != 1)
+                return;
+            bool const radius = name == "r" || name == "rx" || name == "ry";
+            std::optional<LengthPercent> length = parse_length_percent(*values[0], context, name == "rx" || name == "ry");
+            if (!length)
+                return;
+            if (radius && (length->kind == LengthPercent::Kind::Px || length->kind == LengthPercent::Kind::Percent) && length->value < 0) {
+                // Written below zero it is no value; worked out below zero
+                // by a calc(), it is zero.
+                if (!values[0]->is_function())
+                    return;
+                length->value = 0;
+            }
+            edit_svg_geometry(style, [&](SvgGeometry& g) {
+                (name == "cx" ? g.cx : name == "cy" ? g.cy : name == "x" ? g.x : name == "y" ? g.y : name == "r" ? g.r : name == "rx" ? g.rx : g.ry)
+                    = *length;
+            });
+            return;
+        }
+        if (name == "d") {
+            // none | path(<string>)
+            if (values.size() != 1)
+                return;
+            if (is_ident(values[0], "none")) {
+                edit_svg_geometry(style, [](SvgGeometry& g) { g.d = nullptr; });
+                return;
+            }
+            if (!values[0]->is_function() || !ascii_ci_equals(values[0]->function().name, "path"))
+                return;
+            std::string const* data = nullptr;
+            for (ComponentValue const& inner : values[0]->function().values) {
+                if (inner.is_token(Token::Type::Whitespace))
+                    continue;
+                if (!inner.is_token(Token::Type::String) || data != nullptr)
+                    return;
+                data = &inner.token().value;
+            }
+            if (data == nullptr)
+                return;
+            // An empty path is none; one that is not whole is no value.
+            std::optional<std::string> canonical = svg::canonical_path_data(*data);
+            if (!canonical)
+                return;
+            edit_svg_geometry(style, [&](SvgGeometry& g) {
+                g.d = canonical->empty() ? nullptr : std::make_shared<std::string const>(std::move(*canonical));
+            });
+            return;
+        }
+        if (name == "flood-color" || name == "lighting-color") {
+            if (values.size() != 1)
+                return;
+            bool const current = is_ident(values[0], "currentcolor");
+            std::optional<Color> const color = parse_color_component(*values[0], style.color);
+            if (!color)
+                return;
+            edit_svg_geometry(style, [&](SvgGeometry& g) {
+                (name == "flood-color" ? g.flood_color : g.lighting_color) = *color;
+                (name == "flood-color" ? g.flood_color_current : g.lighting_color_current) = current;
+            });
+            return;
+        }
+        if (name == "flood-opacity") {
+            if (values.size() != 1 || !values[0]->is_token())
+                return;
+            Token const& token = values[0]->token();
+            double amount;
+            if (token.type == Token::Type::Number)
+                amount = token.numeric_value;
+            else if (token.type == Token::Type::Percentage)
+                amount = token.numeric_value / 100.0;
+            else
+                return;
+            edit_svg_geometry(style, [&](SvgGeometry& g) { g.flood_opacity = static_cast<float>(std::clamp(amount, 0.0, 1.0)); });
             return;
         }
         if (name == "position") {
@@ -15908,7 +16205,9 @@ struct Updater {
             "background_sizes", "background_origins", "background_clips", "background_blends", "background_attachments", "mix_blend",
             "text_fill_color", "text_stroke_color", "text_stroke_width", "border_image", "fill", "stroke", "fill_opacity",
             "stroke_opacity", "stroke_width", "fill_rule", "stroke_linecap", "stroke_linejoin", "stroke_miterlimit",
-            "stroke_dasharray", "stroke_dashoffset", "stop_color", "stop_opacity", "custom", "animation",
+            "stroke_dasharray", "stroke_dashoffset", "stop_color", "stop_opacity", "clip_rule", "color_interpolation",
+            "color_interpolation_filters", "shape_rendering", "text_rendering", "text_anchor", "paint_order", "marker_start",
+            "marker_mid", "marker_end", "svg", "custom", "animation",
             "transition", "cursor", "selector_features", "scroll",
         };
         return painted;
@@ -16404,6 +16703,10 @@ ComputedStyle const& perturbed_style_baseline()
                  "fill-opacity: 0.5; stroke-opacity: 0.5; stroke-linecap: round; stroke-linejoin: round; "
                  "stroke-miterlimit: 7; stroke-dasharray: 1 2; stroke-dashoffset: 3; fill-rule: evenodd; "
                  "stop-color: rgb(10, 11, 12); stop-opacity: 0.5; border-spacing: 2px; translate: 1px; "
+                 "clip-rule: evenodd; color-interpolation: linearrgb; color-interpolation-filters: srgb; shape-rendering: crispedges; "
+                 "text-rendering: optimizespeed; text-anchor: end; paint-order: markers stroke; marker: url(#perturbed); "
+                 "cx: 7px; cy: 7px; r: 7px; rx: 7px; ry: 7px; x: 7px; y: 7px; d: path('M 7 7'); flood-color: rgb(1, 2, 3); "
+                 "flood-opacity: 0.5; lighting-color: rgb(1, 2, 3); vector-effect: non-scaling-stroke; "
                  "aspect-ratio: 2; grid-auto-flow: column; border-color: rgb(13, 14, 15); "
                  "font-variant: no-common-ligatures small-caps historical-forms oldstyle-nums jis78 super; "
                  "font-feature-settings: \"zero\" 3; font-language-override: \"TRK\"; font-family: monospace; quotes: none; counter-reset: x; "

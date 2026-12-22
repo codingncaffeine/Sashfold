@@ -224,6 +224,7 @@ void Path::arc_to(float rx, float ry, float rotation_degrees, bool large_arc, bo
         Point const c2 = to_page(rx * (cos2 + k * sin2), ry * (sin2 - k * cos2));
         Point const end = i + 1 == pieces ? point : to_page(rx * cos2, ry * sin2);
         cubic_to(c1, c2, end);
+        segments.back().continues = i > 0;
         theta += step;
     }
 }
@@ -239,7 +240,7 @@ Path Path::transformed(Matrix const& m) const
     Path out;
     out.segments.reserve(segments.size());
     for (Segment const& s : segments)
-        out.segments.push_back(Segment { s.verb, m.apply(s.p1), m.apply(s.p2), m.apply(s.p3) });
+        out.segments.push_back(Segment { s.verb, m.apply(s.p1), m.apply(s.p2), m.apply(s.p3), s.continues });
     return out;
 }
 

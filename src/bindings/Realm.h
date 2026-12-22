@@ -698,10 +698,18 @@ public:
     // The global object, which is the window.
     js::Object* window() const;
 
+    // --- The document's own parse -------------------------------------------
+    // Parses the realm's document from a response's bytes by the parser its
+    // content type asks for (XML's for an XML type, HTML's for any other),
+    // this realm running the scripts unless `scripting` is off, and records
+    // the type as the one the document reports. An empty type is text/html.
+    void parse_document(std::string_view bytes, std::string_view content_type, bool scripting = true);
+
     // --- Scripts ------------------------------------------------------------
     // The parser's hook: prepares the script element (§4.12.1.1) and runs a
     // classic inline or external script now, or queues a deferred one.
     void run_script(dom::Element& script, html::TreeBuilder& builder) override;
+    void run_script(dom::Element& script) override;
     // The parser's other hook: an iframe it inserted gets its initial
     // about:blank document, and that document's load, before the next token.
     void frame_inserted(dom::Element& iframe) override;

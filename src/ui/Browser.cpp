@@ -7567,7 +7567,7 @@ struct Browser::Impl {
         std::string const& type = entry->content_type;
         std::string generated;
         std::string_view source = bytes_view(entry->bytes);
-        DocumentKind const shown_as = document_kind(type);
+        DocumentKind const shown_as = document_kind(type, source);
         bool const html = shown_as == DocumentKind::Page;
         if (!html) {
             std::string const shown_url = entry->final_url.serialize();
@@ -7654,8 +7654,8 @@ struct Browser::Impl {
             ask_ahead_for_markup(tab, entry->final_url, source, tab.policy.get());
         tab.realm = make_realm(tab, entry->final_url, shown_as == DocumentKind::Media);
         script_started = std::chrono::steady_clock::now();
-        html::parse_document_bytes_into(*tab.document, source,
-            tab.policy->sandbox_allows_scripts() ? tab.realm.get() : nullptr);
+        tab.realm->parse_document(source, html ? std::string_view(type) : std::string_view("text/html"),
+            tab.policy->sandbox_allows_scripts());
         tab.realm->document_parsed();
         refresh_page(tab);
         if (entry->scroll_y == 0 && entry->final_url.fragment && !entry->final_url.fragment->empty())

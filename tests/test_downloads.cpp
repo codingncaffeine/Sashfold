@@ -62,7 +62,14 @@ int main()
     CHECK(document_kind("text/xml") == DocumentKind::Text);
     CHECK(document_kind("application/javascript") == DocumentKind::Text);
     CHECK(document_kind("text/css") == DocumentKind::Text);
-    CHECK(document_kind("image/svg+xml") == DocumentKind::Image);
+    // An SVG file opened on its own is a document with scripts and styles.
+    CHECK(document_kind("image/svg+xml") == DocumentKind::Page);
+    CHECK(document_kind("Image/SVG+XML; charset=utf-8") == DocumentKind::Page);
+    // Other XML is a page only when it holds something to draw.
+    CHECK(document_kind("text/xml", "<?xml version=\"1.0\"?><feed><entry/></feed>") == DocumentKind::Text);
+    CHECK(document_kind("text/xml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"/>") == DocumentKind::Page);
+    CHECK(document_kind("application/xml", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>") == DocumentKind::Page);
+    CHECK(document_kind("application/rss+xml", "<?xml-stylesheet href=\"a.css\"?><rss/>") == DocumentKind::Page);
     CHECK(document_kind("IMAGE/JPEG") == DocumentKind::Image);
     CHECK(document_kind("image/webp") == DocumentKind::Image);
     CHECK(document_kind("image/x-photoshop") == DocumentKind::Download);

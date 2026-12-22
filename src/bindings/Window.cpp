@@ -641,25 +641,26 @@ std::string platform_name()
 }
 
 // The elements a name picks out for the window (HTML's named access on the
-// Window object): an HTML element whose id is the name, and an embed, form,
+// Window object): an element whose id is the name, and an embed, form,
 // img or object whose name attribute is, in tree order.
 void collect_named(dom::Node& node, std::string_view name, std::vector<dom::Node*>& out)
 {
     for (dom::Node* const child : node.children()) {
         if (child->is_element()) {
             auto const& element = static_cast<dom::Element const&>(*child);
-            if (element.is_html()) {
-                dom::Attr const* const id = element.find_attribute("id");
-                bool named = id && id->value == name;
-                if (!named
-                    && (element.is_html("embed") || element.is_html("form") || element.is_html("img")
-                        || element.is_html("object"))) {
-                    dom::Attr const* const attribute = element.find_attribute("name");
-                    named = attribute && attribute->value == name;
-                }
-                if (named)
-                    out.push_back(child);
+            // HTML's text says "HTML elements" for the id; Chrome and Firefox
+            // both answer for an element of any namespace (an <svg id>), and
+            // the SVG tests reach their elements this way.
+            dom::Attr const* const id = element.find_attribute("id");
+            bool named = id && id->value == name;
+            if (!named
+                && (element.is_html("embed") || element.is_html("form") || element.is_html("img")
+                    || element.is_html("object"))) {
+                dom::Attr const* const attribute = element.find_attribute("name");
+                named = attribute && attribute->value == name;
             }
+            if (named)
+                out.push_back(child);
         }
         collect_named(*child, name, out);
     }

@@ -51,6 +51,9 @@ struct Path {
         Point p1; // Line: the end; Cubic: the first control point
         Point p2; // Cubic: the second control point
         Point p3; // Cubic: the end
+        // A cubic that goes on with the curve the segment before it began:
+        // an arc is written as several, and is one segment of its path.
+        bool continues = false;
     };
     std::vector<Segment> segments;
 

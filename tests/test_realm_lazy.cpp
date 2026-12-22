@@ -211,8 +211,10 @@ int main()
         // 2026-12-18: 590 with WebGL's eighteen interfaces (their constructors).
         // 2026-12-21: 607 with the Typed OM's math values and their array
         // (nine interfaces, their constructors).
+        // 2026-12-22: 614 with the SVG DOM's lists of numbers, lengths and
+        // strings, their animated pairs, and SVGAngle with its animated pair.
         std::fprintf(stderr, "  natives made at once, %s: %llu\n", "every group installed", static_cast<unsigned long long>(census.natives_made_at_once));
-        CHECK(census.natives_made_at_once <= 610);
+        CHECK(census.natives_made_at_once <= 616);
     }
 
     // --- What a realm is born with.

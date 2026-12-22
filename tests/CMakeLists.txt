@@ -42,6 +42,8 @@ sashfold_test(test_gpu_raster)
 # tools/glsl-validate.sh hands the modules it writes to spirv-val.
 sashfold_test(test_glsl)
 sashfold_test(test_svg)
+# The XML parser: well-formed documents, what is refused and where.
+sashfold_test(test_xml)
 # The generated bindings must be what the IDL generates: regenerate with
 # the bindings-regen target when this fails.
 add_test(NAME bindings_generated_current

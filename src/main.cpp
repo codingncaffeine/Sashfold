@@ -17,6 +17,7 @@
 #include "html/DocumentBase.h"
 #include "html/Serializer.h"
 #include "html/TreeBuilder.h"
+#include "xml/Parser.h"
 #include "html/TreeDump.h"
 #include "js/Runtime.h"
 #include "layout/Layout.h"
@@ -262,6 +263,8 @@ int fetch_url(std::string const& input, std::optional<std::string> const& profil
 
 struct LoadedPage {
     std::string bytes;
+    // The type the bytes are parsed as: empty for markup the shell made.
+    std::string content_type;
     net::Url url; // where it landed: the base for the page's references
     std::shared_ptr<ui::ShellLoader> loader; // fetches the page's stylesheets with the same session
     // The page's Content Security Policy, from its headers and then its
@@ -612,10 +615,12 @@ std::optional<RenderLoad> load_for_render(std::string const& source, std::shared
     if (url->scheme != "file")
         std::cerr << "fetched " << response.final_url.serialize() << " (" << response.status << ", "
                   << response.body.size() << " bytes)\n";
-    ui::DocumentKind const kind = ui::document_kind(load.content_type);
+    ui::DocumentKind const kind = ui::document_kind(load.content_type,
+        std::string_view(reinterpret_cast<char const*>(response.body.data()), response.body.size()));
     std::string const address = response.final_url.serialize();
     if (kind == ui::DocumentKind::Page) {
         load.page.bytes.assign(response.body.begin(), response.body.end());
+        load.page.content_type = load.content_type;
     } else if (kind == ui::DocumentKind::Text) {
         load.outcome = "text";
         load.page.bytes = ui::text_page(address, response.body);
@@ -1095,8 +1100,10 @@ int render_page(std::string const& path, std::string const& output, int viewport
     }
     // A document sandboxed without allow-scripts parses with scripting off.
     turn_started = clock::now();
-    html::parse_document_bytes_into(*document, loaded.bytes,
-        loaded.policy->sandbox_allows_scripts() ? realm.get() : nullptr);
+    if (realm)
+        realm->parse_document(loaded.bytes, loaded.content_type, loaded.policy->sandbox_allows_scripts());
+    else
+        xml::parse_document_of_type(*document, loaded.bytes, loaded.content_type);
     if (realm) {
         realm->document_parsed();
         // The page's timers run until its virtual time is spent. The count

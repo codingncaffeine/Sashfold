@@ -1,9 +1,12 @@
 #include "css/Interpolation.h"
 
+#include "svg/Svg.h"
+
 #include "css/Parser.h"
 #include "css/ShapeOutside.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <unordered_map>
@@ -212,6 +215,88 @@ void write_shadows(V const& v, std::shared_ptr<Shadows const>& to)
     to = std::make_shared<Shadows const>(std::move(list));
 }
 
+// A path as an animation sees it: every command made absolute (a relative
+// one is where it lands), an arc's flags among its numbers.
+V path_value(std::string const& data)
+{
+    V value;
+    value.kind = V::Kind::Path;
+    double x = 0, y = 0, start_x = 0, start_y = 0;
+    for (svg::PathSegment const& segment : svg::path_segments(data)) {
+        bool const relative = segment.command >= 'a' && segment.command <= 'z';
+        char const command = relative ? static_cast<char>(segment.command - 32) : segment.command;
+        int const arity = svg::path_command_arity(command);
+        std::array<double, 7> numbers {};
+        for (int i = 0; i < arity; ++i)
+            numbers[static_cast<std::size_t>(i)] = static_cast<double>(segment.values[static_cast<std::size_t>(i)]);
+        if (relative) {
+            if (command == 'H') {
+                numbers[0] += x;
+            } else if (command == 'V') {
+                numbers[0] += y;
+            } else if (command == 'A') {
+                numbers[5] += x;
+                numbers[6] += y;
+            } else {
+                for (int i = 0; i + 1 < arity; i += 2) {
+                    numbers[static_cast<std::size_t>(i)] += x;
+                    numbers[static_cast<std::size_t>(i + 1)] += y;
+                }
+            }
+        }
+        if (command == 'H') {
+            x = numbers[0];
+        } else if (command == 'V') {
+            y = numbers[0];
+        } else if (command == 'Z') {
+            x = start_x;
+            y = start_y;
+        } else {
+            x = numbers[static_cast<std::size_t>(arity - 2)];
+            y = numbers[static_cast<std::size_t>(arity - 1)];
+            if (command == 'M') {
+                start_x = x;
+                start_y = y;
+            }
+        }
+        value.commands += command;
+        for (int i = 0; i < arity; ++i)
+            value.numbers.push_back(numbers[static_cast<std::size_t>(i)]);
+    }
+    return value;
+}
+
+std::string path_text(V const& value)
+{
+    std::vector<svg::PathSegment> segments;
+    std::size_t at = 0;
+    for (char const command : value.commands) {
+        svg::PathSegment segment;
+        segment.command = command;
+        int const arity = svg::path_command_arity(command);
+        for (int i = 0; i < arity && at < value.numbers.size(); ++i, ++at) {
+            double number = value.numbers[at];
+            // An arc's flags are on or off: mixed, the nearer of the two.
+            if (command == 'A' && (i == 3 || i == 4))
+                number = number >= 0.5 ? 1 : 0;
+            segment.values[static_cast<std::size_t>(i)] = static_cast<float>(number);
+        }
+        segments.push_back(segment);
+    }
+    return svg::path_segments_text(segments);
+}
+
+#define SVG_LENGTH(css, member, range)                                                                                \
+    AnimatableProperty                                                                                                \
+    {                                                                                                                 \
+        css, false, V::Kind::Length, range, false, [](S const& s) { return length(s.svg_geometry().member); },       \
+            [](V const& v, S& s, unsigned&) {                                                                         \
+                SvgGeometry geometry = s.svg_geometry();                                                              \
+                geometry.member = to_length(v.px, v.percent, range);                                                  \
+                s.svg = std::make_shared<SvgGeometry const>(std::move(geometry));                                     \
+            }                                                                                                         \
+    }
+
 #define LENGTH(css, member, range)                                                                                    \
     AnimatableProperty                                                                                                \
     {                                                                                                                 \
@@ -347,6 +432,24 @@ std::vector<AnimatableProperty> const& property_table()
             [](V const& v, S& s, unsigned&) {
                 s.vertical_align.shift = VerticalAlign::Shift::Length;
                 s.vertical_align.offset = to_length(v.px, v.percent, Any);
+            } },
+        SVG_LENGTH("cx", cx, Any),
+        SVG_LENGTH("cy", cy, Any),
+        SVG_LENGTH("x", x, Any),
+        SVG_LENGTH("y", y, Any),
+        SVG_LENGTH("r", r, NonNegative),
+        SVG_LENGTH("rx", rx, NonNegative),
+        SVG_LENGTH("ry", ry, NonNegative),
+        AnimatableProperty { "d", false, V::Kind::Path, Any, false,
+            [](S const& s) -> std::optional<V> {
+                if (!s.svg_geometry().d)
+                    return std::nullopt;
+                return path_value(*s.svg_geometry().d);
+            },
+            [](V const& v, S& s, unsigned&) {
+                SvgGeometry geometry = s.svg_geometry();
+                geometry.d = std::make_shared<std::string const>(path_text(v));
+                s.svg = std::make_shared<SvgGeometry const>(std::move(geometry));
             } },
         AnimatableProperty { "stroke-width", true, V::Kind::Length, NonNegative, false,
             [](S const& s) { return length(s.stroke_width); },
@@ -932,6 +1035,15 @@ std::optional<AnimatedValue> interpolate_animated(AnimatableProperty const& prop
     case V::Kind::Shape:
         out.shape = interpolate_shapes(*a.shape, *b.shape, p);
         return out.shape ? std::optional(out) : std::nullopt;
+    case V::Kind::Path:
+        // Paths of the same commands mix number by number (SVG 2 §9.3.2);
+        // any others do not mix.
+        if (a.commands != b.commands || a.numbers.size() != b.numbers.size())
+            return std::nullopt;
+        out.commands = a.commands;
+        for (std::size_t i = 0; i < a.numbers.size(); ++i)
+            out.numbers.push_back(mix(a.numbers[i], b.numbers[i], p));
+        return out;
     case V::Kind::Number:
         out.number = mix(a.number, b.number, p);
         if (property.integer)
@@ -1060,6 +1172,7 @@ std::optional<AnimatedValue> accumulate_animated(AnimatableProperty const& prope
         return out;
     }
     case V::Kind::Visibility:
+    case V::Kind::Path:
     case V::Kind::Shape: return std::nullopt;
     case V::Kind::Transform:
         out.transform = accumulate(a.transform, b.transform, count);
@@ -1106,6 +1219,7 @@ bool same_animated(AnimatedValue const& a, AnimatedValue const& b)
     case V::Kind::Numbers: return a.numbers == b.numbers;
     case V::Kind::Visibility: return a.visible == b.visible;
     case V::Kind::ShadowList: return a.shadows == b.shadows;
+    case V::Kind::Path: return a.commands == b.commands && a.numbers == b.numbers;
     case V::Kind::Shape: {
         // Equal when they are written alike.
         auto const text = [](V const& v) {
@@ -1220,6 +1334,7 @@ std::string serialize_animated(AnimatableProperty const& property, AnimatedValue
     }
     case V::Kind::Visibility: return value.visible ? "visible" : "hidden";
     case V::Kind::Transform: return value.transform ? serialize(*value.transform) : "none";
+    case V::Kind::Path: return "path(\"" + path_text(value) + "\")";
     case V::Kind::Shape:
         return clip_path_text(*value.shape, property.name == "shape-outside" ? ClipPath::Box::Margin : ClipPath::Box::Border, [](LengthPercent const& l) {
             V one;

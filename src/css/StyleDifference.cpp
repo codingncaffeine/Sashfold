@@ -34,6 +34,7 @@ bool same(TextEdge const& a, TextEdge const& b) { return a == b; }
 bool same(InitialLetter const& a, InitialLetter const& b) { return a == b; }
 bool same(ComputedStyle::ContainIntrinsic const& a, ComputedStyle::ContainIntrinsic const& b) { return a == b; }
 bool same(GridLanesDirection const& a, GridLanesDirection const& b) { return a == b; }
+bool same(SvgGeometry const& a, SvgGeometry const& b) { return a == b; }
 
 template<typename Enum>
     requires std::is_enum_v<Enum>
@@ -622,6 +623,17 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("stroke_dashoffset", a.stroke_dashoffset, b.stroke_dashoffset);
     field("stop_color", a.stop_color, b.stop_color);
     field("stop_opacity", a.stop_opacity, b.stop_opacity);
+    field("clip_rule", a.clip_rule, b.clip_rule);
+    field("color_interpolation", a.color_interpolation, b.color_interpolation);
+    field("color_interpolation_filters", a.color_interpolation_filters, b.color_interpolation_filters);
+    field("shape_rendering", a.shape_rendering, b.shape_rendering);
+    field("text_rendering", a.text_rendering, b.text_rendering);
+    field("text_anchor", a.text_anchor, b.text_anchor);
+    field("paint_order", a.paint_order, b.paint_order);
+    field("marker_start", a.marker_start, b.marker_start);
+    field("marker_mid", a.marker_mid, b.marker_mid);
+    field("marker_end", a.marker_end, b.marker_end);
+    field("svg", a.svg, b.svg);
     return found;
 }
 

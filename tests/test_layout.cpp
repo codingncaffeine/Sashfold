@@ -3381,5 +3381,128 @@ x</div>
         CHECK(held.back() <= held[1]);
     }
 
+    // --- Inline boxes that blocks break, and the order nested ones are made in.
+    {
+        manager.set_system_fonts(false);
+        // Every fragment an element with the id made, in the order they
+        // are painted (the tree's own order).
+        auto const pieces_of = [](Page const& page, std::string_view id) {
+            std::vector<layout::Fragment const*> found;
+            std::function<void(layout::Fragment const&)> const look = [&](layout::Fragment const& box) {
+                dom::Attr const* const attribute = box.element ? box.element->find_attribute("id") : nullptr;
+                if (attribute && attribute->value == id)
+                    found.push_back(&box);
+                for (layout::Fragment const& child : box.children)
+                    look(child);
+            };
+            look(page.result.root);
+            return found;
+        };
+        auto const run_of = [](Page const& page, std::u32string_view text) -> layout::TextRun const* {
+            std::vector<layout::TextRun const*> runs;
+            collect(page.result.root, runs);
+            for (layout::TextRun const* run : runs) {
+                if (run->text == text)
+                    return run;
+            }
+            return nullptr;
+        };
+
+        // CSS 2.1 §9.2.1.1: a box broken around two blocks has a piece
+        // before them, one between and one after. Each wears the top and
+        // bottom borders; only the first has the left one and only the
+        // last the right one.
+        Page const broken = lay_out("<!DOCTYPE html><body style='margin:0'>"
+                                    "<span id=s style='border:3px solid blue'>one<div>two</div>three<div>four</div>five</span>",
+            400);
+        std::vector<layout::Fragment const*> const pieces = pieces_of(broken, "s");
+        if (CHECK_EQ(pieces.size(), 3u)) {
+            CHECK(!pieces[0]->open_left && pieces[0]->open_right);
+            CHECK(pieces[1]->open_left && pieces[1]->open_right);
+            CHECK(pieces[2]->open_left && !pieces[2]->open_right);
+            layout::TextRun const* const three = run_of(broken, U"three");
+            if (CHECK(three != nullptr)) {
+                CHECK_EQ(pieces[1]->x, three->x);
+                CHECK_EQ(pieces[1]->width, three->width);
+                CHECK(pieces[1]->y < three->baseline_y && three->baseline_y < pieces[1]->y + pieces[1]->height);
+            }
+            CHECK(pieces[1]->style && pieces[1]->style->border_top.width == 3.0f
+                && pieces[1]->style->border_bottom.width == 3.0f);
+            CHECK(pieces[0]->y < pieces[1]->y && pieces[1]->y < pieces[2]->y);
+        }
+
+        // A piece after the block that takes several lines is one box a
+        // line, each open on the sides the box carries on from.
+        Page const wrapped = lay_out("<!DOCTYPE html><body style='margin:0'>"
+                                     "<span id=s style='border:3px solid blue'>one<div>two</div>three four five six seven</span>",
+            80);
+        std::vector<layout::Fragment const*> const lines = pieces_of(wrapped, "s");
+        if (CHECK(lines.size() >= 3)) {
+            for (std::size_t i = 1; i + 1 < lines.size(); ++i)
+                CHECK(lines[i]->open_left && lines[i]->open_right);
+            CHECK(lines.back()->open_left && !lines.back()->open_right);
+        }
+
+        // A block-level generated box of the inline box's own breaks it as
+        // a block child does: its text wears none of the box's borders.
+        Page const generated = lay_out("<!DOCTYPE html><style>#g { border: 2px solid } #g::after { display: block; content: 'three' }"
+                                       "</style><body style='margin:0'><span id=g>one</span>",
+            400);
+        layout::TextRun const* const one = run_of(generated, U"one");
+        layout::TextRun const* const generated_three = run_of(generated, U"three");
+        if (CHECK(one != nullptr) && CHECK(generated_three != nullptr)) {
+            CHECK(generated_three->baseline_y > one->baseline_y);
+            CHECK_EQ(generated_three->x, 0.0f);
+            int around_text = 0;
+            for (layout::Fragment const* piece : pieces_of(generated, "g")) {
+                bool const bordered = piece->style && piece->style->border_top.width == 2.0f;
+                bool const holds = piece->y < generated_three->baseline_y
+                    && generated_three->baseline_y < piece->y + piece->height;
+                around_text += bordered && holds && piece->width > 4.0f;
+            }
+            CHECK_EQ(around_text, 0);
+        }
+
+        // CSS 2.1 Appendix E: an inline box is painted after the one it is
+        // inside, so the inner box's background and borders are on top.
+        Page const nested = lay_out("<!DOCTYPE html><body style='margin:0'><span id=o style='background:yellow'>a"
+                                    "<span id=i style='background:red'>x</span>b</span>"
+                                    "<span id=o style='background:yellow'><span id=i style='background:red'>y</span></span>",
+            400);
+        std::vector<std::string> order;
+        std::function<void(layout::Fragment const&)> const read = [&](layout::Fragment const& box) {
+            dom::Attr const* const attribute = box.element ? box.element->find_attribute("id") : nullptr;
+            if (attribute)
+                order.push_back(attribute->value);
+            for (layout::Fragment const& child : box.children)
+                read(child);
+        };
+        read(nested.result.root);
+        CHECK(order == (std::vector<std::string> { "o", "i", "o", "i" }));
+
+        // A table's baseline is its first row's, also where the cell is an
+        // anonymous one around a block: an inline-table sits on the line by
+        // it, not by its bottom edge.
+        Page const table = lay_out("<!DOCTYPE html><body style='margin:0'><div>x"
+                                   "<div style='display:inline-table'><div style='padding-bottom:20px'>y</div></div></div>",
+            400);
+        layout::TextRun const* const x = run_of(table, U"x");
+        layout::TextRun const* const y = run_of(table, U"y");
+        if (CHECK(x != nullptr) && CHECK(y != nullptr))
+            CHECK_EQ(x->baseline_y, y->baseline_y);
+
+        // A negative text-indent can make the one long line shorter than a
+        // piece on a line of its own; the widest line is never less than
+        // the narrowest, so a shrink-to-fit box still holds that piece.
+        Page const indented = lay_out("<!DOCTYPE html><style>i { display: inline-block; height: 10px }</style>"
+                                      "<body style='margin:0; width:1px'>"
+                                      "<div id=f style='float:left; text-indent:-36px'><i style='width:12px'></i>&#8203;"
+                                      "<i style='width:36px'></i></div>",
+            400);
+        std::vector<layout::Fragment const*> const floated = pieces_of(indented, "f");
+        if (CHECK_EQ(floated.size(), 1u))
+            CHECK_EQ(floated[0]->width, 36.0f);
+    }
+
     return test::report("layout");
 }

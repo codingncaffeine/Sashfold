@@ -9,6 +9,7 @@
 #include "dom/Dom.h"
 #include "html/DocumentBase.h"
 #include "html/TreeBuilder.h"
+#include "xml/Parser.h"
 #include "net/DataUrl.h"
 #include "paint/Painter.h"
 #include "text/FontManager.h"
@@ -202,13 +203,13 @@ std::shared_ptr<Bitmap const> render_frame(FrameResponse const& frame, bool srcd
 {
     // Markup is drawn; a picture or plain text sent to a frame is not yet.
     std::string_view const type = frame.content_type;
-    if (!type.empty() && !starts_with_ci(type, "text/html") && !starts_with_ci(type, "application/xhtml"))
+    if (!type.empty() && !starts_with_ci(type, "text/html") && !xml::is_xml_type(type))
         return nullptr;
     auto const document = std::make_unique<dom::Document>();
     if (srcdoc)
         html::parse_document_into(*document, decode_utf8(text_of(frame.bytes))); // text, not bytes to sniff
     else
-        html::parse_document_bytes_into(*document, text_of(frame.bytes));
+        xml::parse_document_of_type(*document, text_of(frame.bytes), type);
     bindings::adopt_meta_policies(policy, *document);
     return render_document(*document, frame.url, policy, width, height, walk, depth, nullptr, nullptr).bitmap;
 }

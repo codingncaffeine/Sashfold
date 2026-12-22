@@ -318,6 +318,75 @@ double user_units(Length const& length, Direction direction, LengthContext const
     }
 }
 
+// One number, or two with white space or a comma between (SVG's
+// <number-optional-number>): the second is the first when only one is
+// written. Nothing when the text is not that.
+std::optional<std::pair<double, double>> number_pair(std::string_view text)
+{
+    text = trim(text);
+    std::size_t used = 0;
+    std::optional<double> const first = parse_number_prefix(text, used);
+    if (!first)
+        return std::nullopt;
+    std::string_view rest = text.substr(used);
+    bool comma = false;
+    while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t' || rest.front() == '\n' || rest.front() == '\r' || (rest.front() == ',' && !comma))) {
+        comma = comma || rest.front() == ',';
+        rest.remove_prefix(1);
+    }
+    if (rest.empty())
+        return comma ? std::nullopt : std::optional(std::pair { *first, *first });
+    std::optional<double> const second = parse_number_prefix(rest, used);
+    if (!second || used != rest.size())
+        return std::nullopt;
+    return std::pair { *first, *second };
+}
+
+// The items of a list attribute as written: split at white space and
+// commas (a list of numbers or lengths), or at the one separator a string
+// list has, each item trimmed.
+std::vector<std::string> list_items(std::string_view text, bool strings, char separator)
+{
+    std::vector<std::string> items;
+    if (strings && separator == ',') {
+        while (!text.empty()) {
+            std::size_t const end = text.find(',');
+            std::string_view const item = trim(text.substr(0, end));
+            if (!item.empty())
+                items.emplace_back(item);
+            if (end == std::string_view::npos)
+                break;
+            text.remove_prefix(end + 1);
+        }
+        return items;
+    }
+    std::string current;
+    for (char const c : text) {
+        bool const space = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+        if (space || (!strings && c == ',')) {
+            if (!current.empty())
+                items.push_back(std::move(current));
+            current.clear();
+        } else {
+            current += c;
+        }
+    }
+    if (!current.empty())
+        items.push_back(std::move(current));
+    return items;
+}
+
+std::string join_items(std::vector<std::string> const& items, char separator)
+{
+    std::string text;
+    for (std::string const& item : items) {
+        if (!text.empty())
+            text += separator == ',' ? ", " : " ";
+        text += item;
+    }
+    return text;
+}
+
 // ---- the value objects
 
 // What an object over an attribute is.
@@ -336,6 +405,13 @@ enum class Kind : std::uint8_t {
     PointList,
     AnimatedBoolean,
     AnimatedInteger,
+    AnimatedNumberList,
+    NumberList,
+    AnimatedLengthList,
+    LengthList,
+    StringList,
+    AnimatedAngle,
+    Angle,
 };
 
 struct EnumTable {
@@ -360,7 +436,16 @@ public:
     double fallback = 0; // a number's or a length's value with the attribute absent
     std::string fallback_text; // a length's, as written (an <svg>'s 100%)
     EnumTable const* table = nullptr;
-    std::size_t index = 0; // a transform's place in its list
+    std::size_t index = 0; // a transform's place in its list, or a list item's
+    // Which number of a pair written in one attribute ("stdDeviation" has
+    // two): 1 the first, 2 the second, which is the first when only one is
+    // written; 0 for an attribute that is one number.
+    int pair = 0;
+    // An item of a list attribute (a number list's SVGNumber, a length
+    // list's SVGLength), at `index`.
+    bool in_list = false;
+    // What separates a string list's items when it is written.
+    char separator = ' ';
     // A detached value: a length, a number or a transform of its own.
     Length own_length;
     double own_number = 0;
@@ -413,6 +498,11 @@ Native no_modification(js::Interpreter& interp)
 
 Length length_of(SvgValueObject const& object)
 {
+    if (object.in_list) {
+        dom::Element const* const element = object.element();
+        std::vector<std::string> const items = element ? list_items(attribute_text(*element, object.attribute), false, ' ') : std::vector<std::string> {};
+        return object.index < items.size() ? parse_length(items[object.index]).value_or(Length {}) : Length {};
+    }
     if (dom::Element const* const element = object.element()) {
         if (std::optional<Length> const parsed = parse_length(attribute_text(*element, object.attribute)); parsed && has_attribute(*element, object.attribute))
             return *parsed;
@@ -436,6 +526,16 @@ Native write_length(Realm::Internals& in, SvgValueObject& object, Length const& 
 {
     if (object.read_only)
         return no_modification(in.interpreter);
+    if (object.in_list) {
+        if (dom::Element* const element = object.element()) {
+            std::vector<std::string> items = list_items(attribute_text(*element, object.attribute), false, ' ');
+            if (object.index < items.size()) {
+                items[object.index] = serialize(length);
+                set_attribute(in, *element, object.attribute, join_items(items, ' '));
+            }
+        }
+        return js::Value::undefined();
+    }
     if (dom::Element* const element = object.element())
         set_attribute(in, *element, object.attribute, serialize(length));
     else
@@ -660,12 +760,48 @@ EnumTable const marker_units { "markerUnits", marker_unit_keywords, 2 };
 EnumTable const text_path_method { "method", method_keywords, 1 };
 EnumTable const text_path_spacing { "spacing", spacing_keywords, 2 };
 
+// The filter primitives' enumerations (Filter Effects §9), and a marker's
+// orientation.
+constexpr std::string_view blend_keywords[] = { "normal", "multiply", "screen", "darken", "lighten", "overlay", "color-dodge",
+    "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity" };
+constexpr std::string_view color_matrix_keywords[] = { "matrix", "saturate", "hueRotate", "luminanceToAlpha" };
+constexpr std::string_view transfer_keywords[] = { "identity", "table", "discrete", "linear", "gamma" };
+constexpr std::string_view composite_keywords[] = { "over", "in", "out", "atop", "xor", "arithmetic" };
+constexpr std::string_view edge_keywords[] = { "duplicate", "wrap", "none" };
+constexpr std::string_view channel_keywords[] = { "R", "G", "B", "A" };
+constexpr std::string_view morphology_keywords[] = { "erode", "dilate" };
+constexpr std::string_view turbulence_keywords[] = { "fractalNoise", "turbulence" };
+constexpr std::string_view stitch_keywords[] = { "stitch", "noStitch" };
+constexpr std::string_view orient_keywords[] = { "auto", "0" };
+
+EnumTable const blend_mode { "mode", blend_keywords, 1 };
+EnumTable const color_matrix_type { "type", color_matrix_keywords, 1 };
+EnumTable const transfer_type { "type", transfer_keywords, 1 };
+EnumTable const composite_operator { "operator", composite_keywords, 1 };
+EnumTable const edge_duplicate { "edgeMode", edge_keywords, 1 };
+EnumTable const edge_none { "edgeMode", edge_keywords, 3 };
+EnumTable const channel_selector { "", channel_keywords, 4 };
+EnumTable const morphology_operator { "operator", morphology_keywords, 1 };
+EnumTable const turbulence_type { "type", turbulence_keywords, 2 };
+EnumTable const stitch_tiles { "stitchTiles", stitch_keywords, 2 };
+EnumTable const marker_orient { "orient", orient_keywords, 2 };
+
 int enumeration_value(SvgValueObject const& object)
 {
     dom::Element const* const element = object.element();
     if (!element || !has_attribute(*element, object.attribute))
         return object.table->missing;
     std::string const text = attribute_text(*element, object.attribute);
+    if (object.table == &marker_orient) {
+        // orient: auto, auto-start-reverse (which the interface has no
+        // settled number for: unknown), or an angle.
+        std::string_view const trimmed = trim(text);
+        if (trimmed == "auto")
+            return 1;
+        if (trimmed == "auto-start-reverse")
+            return 0;
+        return 2;
+    }
     for (std::size_t i = 0; i < object.table->keywords.size(); ++i) {
         if (text == object.table->keywords[i])
             return static_cast<int>(i) + 1;
@@ -758,6 +894,341 @@ std::size_t utf16_length(std::string const& utf8)
     return units;
 }
 
+// ---- lists of numbers, lengths and strings (§4.6.5 to §4.6.9)
+
+// An SVGNumber's value: a list item's as the attribute has it, else its own.
+double number_of(SvgValueObject const& object)
+{
+    if (!object.in_list)
+        return object.own_number;
+    dom::Element const* const element = object.element();
+    std::vector<std::string> const items = element ? list_items(attribute_text(*element, object.attribute), false, ' ') : std::vector<std::string> {};
+    std::size_t used = 0;
+    return object.index < items.size() ? parse_number_prefix(items[object.index], used).value_or(0) : 0;
+}
+
+// A list's items as written; a list of numbers or of lengths with an item
+// that is neither is no list at all (§4.2.3: the attribute is in error).
+std::vector<std::string> items_of(SvgValueObject const& list)
+{
+    dom::Element const* const element = list.element();
+    if (!element)
+        return {};
+    std::vector<std::string> items = list_items(attribute_text(*element, list.attribute), list.kind == Kind::StringList, list.separator);
+    for (std::string const& item : items) {
+        std::size_t used = 0;
+        if (list.kind == Kind::NumberList && (!parse_number_prefix(item, used) || used != item.size()))
+            return {};
+        if (list.kind == Kind::LengthList && !parse_length(item))
+            return {};
+    }
+    return items;
+}
+
+// The object for a list's item: a string itself, an SVGNumber or an
+// SVGLength over the item's place, the same object each time it is asked
+// for.
+js::Value item_object(Realm::Internals& in, SvgValueObject& list, std::size_t index, std::vector<std::string> const& items)
+{
+    if (list.kind == Kind::StringList)
+        return in.string(items[index]);
+    bool const numbers = list.kind == Kind::NumberList;
+    std::string const key = "svg:" + list.attribute + (list.read_only ? ":anim" : ":base") + ":item:" + std::to_string(index);
+    SvgValueObject* const item = kept_value(in, *list.wrapper, key, numbers ? "SVGNumber" : "SVGLength", numbers ? Kind::AnimatedNumber : Kind::Length, list.attribute);
+    item->in_list = true;
+    item->index = index;
+    item->read_only = list.read_only;
+    return js::Value::object(item);
+}
+
+// What a script hands a list to hold, as the item it is written as: an
+// SVGNumber's or an SVGLength's value, any string.
+std::optional<std::string> item_text(js::Interpreter& interp, SvgValueObject const& list, js::Value const& value)
+{
+    Realm::Internals& in = internals_of(interp);
+    if (list.kind == Kind::StringList)
+        return in.to_utf8(value);
+    auto* const object = value.is_object() ? dynamic_cast<SvgValueObject*>(value.as_object()) : nullptr;
+    if (list.kind == Kind::NumberList && object && object->kind == Kind::AnimatedNumber && object->table == nullptr && (object->in_list || !object->wrapper))
+        return number_text(number_of(*object));
+    if (list.kind == Kind::LengthList && object && object->kind == Kind::Length)
+        return serialize(length_of(*object));
+    interp.throw_type_error(list.kind == Kind::NumberList ? "The item is not an SVGNumber." : "The item is not an SVGLength.");
+    return std::nullopt;
+}
+
+// A value of its own holding what an item held: what removeItem returns.
+js::Value detached_item(Realm::Internals& in, SvgValueObject const& list, std::string const& text)
+{
+    if (list.kind == Kind::StringList)
+        return in.string(text);
+    bool const numbers = list.kind == Kind::NumberList;
+    auto* const made = in.interpreter.heap().allocate<SvgValueObject>(in.prototype(numbers ? "SVGNumber" : "SVGLength"), nullptr,
+        numbers ? Kind::AnimatedNumber : Kind::Length, std::string());
+    std::size_t used = 0;
+    if (numbers)
+        made->own_number = parse_number_prefix(text, used).value_or(0);
+    else
+        made->own_length = parse_length(text).value_or(Length {});
+    return js::Value::object(made);
+}
+
+void install_list(Realm::Internals& in, std::string_view name, Kind kind)
+{
+    js::Interpreter& interpreter = in.interpreter;
+    js::Object* const list = define_interface(in, name, nullptr);
+    for (std::string_view const member : { "numberOfItems", "length" }) {
+        define_getter(in, *list, member, [kind](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, kind);
+            if (!self)
+                return std::nullopt;
+            return js::Value::number(static_cast<double>(items_of(**self).size()));
+        });
+    }
+    // What changes the list: `change` is given the items and answers with
+    // what the operation returns, or throws.
+    auto const write = [](Realm::Internals& internals, SvgValueObject& self, std::vector<std::string> const& items) {
+        if (dom::Element* const element = self.element())
+            set_attribute(internals, *element, self.attribute, join_items(items, self.separator));
+    };
+    define_operation(interpreter, *list, "clear", 0, [kind, write](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, kind);
+        if (!self)
+            return std::nullopt;
+        if ((*self)->read_only)
+            return no_modification(interp);
+        write(internals_of(interp), **self, {});
+        return js::Value::undefined();
+    });
+    define_operation(interpreter, *list, "getItem", 1, [kind](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, kind);
+        if (!self)
+            return std::nullopt;
+        std::optional<std::uint32_t> const index = interp.to_uint32(js::argument(args, 0));
+        if (!index)
+            return std::nullopt;
+        Realm::Internals& internals = internals_of(interp);
+        std::vector<std::string> const items = items_of(**self);
+        if (*index >= items.size())
+            return internals.throw_dom_exception("IndexSizeError", "The index provided is greater than or equal to the number of items.");
+        return item_object(internals, **self, *index, items);
+    });
+    // initialize, appendItem: one item; insertItemBefore, replaceItem: an item and a place.
+    for (std::string_view const member : { "initialize", "appendItem", "insertItemBefore", "replaceItem" }) {
+        bool const placed = member == "insertItemBefore" || member == "replaceItem";
+        define_operation(interpreter, *list, member, placed ? 2 : 1, [kind, write, member = std::string(member), placed](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, kind);
+            if (!self)
+                return std::nullopt;
+            if (args.size() < (placed ? 2u : 1u))
+                return interp.throw_type_error("Not enough arguments.");
+            Realm::Internals& internals = internals_of(interp);
+            if ((*self)->read_only)
+                return no_modification(interp);
+            std::optional<std::string> text = item_text(interp, **self, args[0]);
+            if (!text)
+                return std::nullopt;
+            std::vector<std::string> items = member == "initialize" ? std::vector<std::string> {} : items_of(**self);
+            std::size_t at = items.size();
+            if (placed) {
+                std::optional<std::uint32_t> const index = interp.to_uint32(args[1]);
+                if (!index)
+                    return std::nullopt;
+                if (member == "replaceItem") {
+                    if (*index >= items.size())
+                        return internals.throw_dom_exception("IndexSizeError", "The index provided is greater than or equal to the number of items.");
+                    at = *index;
+                    items[at] = std::move(*text);
+                } else {
+                    at = std::min<std::size_t>(*index, items.size());
+                    items.insert(items.begin() + static_cast<std::ptrdiff_t>(at), std::move(*text));
+                }
+            } else {
+                items.push_back(std::move(*text));
+            }
+            write(internals, **self, items);
+            return item_object(internals, **self, at, items);
+        });
+    }
+    define_operation(interpreter, *list, "removeItem", 1, [kind, write](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+        std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, kind);
+        if (!self)
+            return std::nullopt;
+        std::optional<std::uint32_t> const index = interp.to_uint32(js::argument(args, 0));
+        if (!index)
+            return std::nullopt;
+        Realm::Internals& internals = internals_of(interp);
+        if ((*self)->read_only)
+            return no_modification(interp);
+        std::vector<std::string> items = items_of(**self);
+        if (*index >= items.size())
+            return internals.throw_dom_exception("IndexSizeError", "The index provided is greater than or equal to the number of items.");
+        std::string const removed = std::move(items[*index]);
+        items.erase(items.begin() + static_cast<std::ptrdiff_t>(*index));
+        write(internals, **self, items);
+        return detached_item(internals, **self, removed);
+    });
+}
+
+void animated_pair(Realm::Internals& in, js::Object& prototype, Kind animated, Kind child, std::string_view child_interface);
+
+void install_lists(Realm::Internals& in)
+{
+    install_list(in, "SVGNumberList", Kind::NumberList);
+    install_list(in, "SVGLengthList", Kind::LengthList);
+    install_list(in, "SVGStringList", Kind::StringList);
+    animated_pair(in, *define_interface(in, "SVGAnimatedNumberList", nullptr), Kind::AnimatedNumberList, Kind::NumberList, "SVGNumberList");
+    animated_pair(in, *define_interface(in, "SVGAnimatedLengthList", nullptr), Kind::AnimatedLengthList, Kind::LengthList, "SVGLengthList");
+}
+
+// ---- angles (§4.6.3): a marker's orient, or a value of its own
+
+struct Angle {
+    double number = 0;
+    int unit = 1; // SVG_ANGLETYPE_UNSPECIFIED; 2 deg, 3 rad, 4 grad
+};
+
+constexpr std::string_view angle_suffixes[] = { "", "", "deg", "rad", "grad" };
+
+std::optional<Angle> parse_angle(std::string_view text)
+{
+    text = trim(text);
+    std::size_t used = 0;
+    std::optional<double> const number = parse_number_prefix(text, used);
+    if (!number)
+        return std::nullopt;
+    std::string_view const rest = text.substr(used);
+    if (rest.empty())
+        return Angle { *number, 1 };
+    for (int unit = 2; unit <= 4; ++unit) {
+        if (rest == angle_suffixes[unit])
+            return Angle { *number, unit };
+    }
+    return std::nullopt;
+}
+
+double degrees_per(int unit)
+{
+    return unit == 3 ? 180.0 / 3.14159265358979323846 : unit == 4 ? 0.9 : 1.0;
+}
+
+Angle angle_of(SvgValueObject const& object)
+{
+    if (dom::Element const* const element = object.element())
+        return parse_angle(attribute_text(*element, object.attribute)).value_or(Angle {});
+    return Angle { object.own_number, object.own_type };
+}
+
+Native write_angle(Realm::Internals& in, SvgValueObject& object, Angle const& angle)
+{
+    if (object.read_only)
+        return no_modification(in.interpreter);
+    if (dom::Element* const element = object.element()) {
+        set_attribute(in, *element, object.attribute, number_text(angle.number) + std::string(angle_suffixes[angle.unit]));
+    } else {
+        object.own_number = angle.number;
+        object.own_type = angle.unit;
+    }
+    return js::Value::undefined();
+}
+
+void install_angle(Realm::Internals& in)
+{
+    js::Interpreter& interpreter = in.interpreter;
+    js::Object* const angle_proto = define_interface(in, "SVGAngle", nullptr);
+    js::Value const constructor = *interpreter.get(*interpreter.global(), interpreter.key("SVGAngle"));
+    for (auto const& [name, value] : { std::pair { "SVG_ANGLETYPE_UNKNOWN", 0 }, std::pair { "SVG_ANGLETYPE_UNSPECIFIED", 1 },
+             std::pair { "SVG_ANGLETYPE_DEG", 2 }, std::pair { "SVG_ANGLETYPE_RAD", 3 }, std::pair { "SVG_ANGLETYPE_GRAD", 4 } }) {
+        angle_proto->put(interpreter.key(name), js::Value::number(value), js::Enumerable);
+        constructor.as_object()->put(interpreter.key(name), js::Value::number(value), js::Enumerable);
+    }
+    define_getter(in, *angle_proto, "unitType", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+        std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::Angle);
+        if (!self)
+            return std::nullopt;
+        return js::Value::number(angle_of(**self).unit);
+    });
+    for (bool const specified : { false, true }) {
+        define_getter(
+            in, *angle_proto, specified ? "valueInSpecifiedUnits" : "value",
+            [specified](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+                std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::Angle);
+                if (!self)
+                    return std::nullopt;
+                Angle const angle = angle_of(**self);
+                return js::Value::number(specified ? angle.number : angle.number * degrees_per(angle.unit));
+            },
+            [specified](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+                std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::Angle);
+                if (!self)
+                    return std::nullopt;
+                std::optional<double> const number = interp.to_number(js::argument(args, 0));
+                if (!number)
+                    return std::nullopt;
+                if (!std::isfinite(*number))
+                    return interp.throw_type_error("The provided value is non-finite.");
+                Angle angle = angle_of(**self);
+                angle.number = specified ? *number : *number / degrees_per(angle.unit);
+                return write_angle(internals_of(interp), **self, angle);
+            });
+    }
+    define_getter(
+        in, *angle_proto, "valueAsString",
+        [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::Angle);
+            if (!self)
+                return std::nullopt;
+            Angle const angle = angle_of(**self);
+            return internals_of(interp).string(number_text(angle.number) + std::string(angle_suffixes[angle.unit]));
+        },
+        [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::Angle);
+            if (!self)
+                return std::nullopt;
+            Realm::Internals& internals = internals_of(interp);
+            std::optional<std::string> const text = internals.to_utf8(js::argument(args, 0));
+            if (!text)
+                return std::nullopt;
+            std::optional<Angle> const parsed = parse_angle(*text);
+            if (!parsed)
+                return internals.throw_dom_exception("SyntaxError", "The value is not an angle.");
+            return write_angle(internals, **self, *parsed);
+        });
+    for (bool const convert : { false, true }) {
+        define_operation(interpreter, *angle_proto, convert ? "convertToSpecifiedUnits" : "newValueSpecifiedUnits", convert ? 1 : 2,
+            [convert](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+                std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::Angle);
+                if (!self)
+                    return std::nullopt;
+                if (args.size() < (convert ? 1u : 2u))
+                    return interp.throw_type_error("Not enough arguments.");
+                std::optional<std::uint32_t> const unit = interp.to_uint32(args[0]);
+                if (!unit)
+                    return std::nullopt;
+                Realm::Internals& internals = internals_of(interp);
+                Angle angle = angle_of(**self);
+                std::uint32_t const type = *unit & 0xFFFFu;
+                if (convert) {
+                    if (type < 1 || type > 4)
+                        return internals.throw_dom_exception("NotSupportedError", "The unit type is not one an angle has.");
+                    angle.number = angle.number * degrees_per(angle.unit) / degrees_per(static_cast<int>(type));
+                } else {
+                    std::optional<double> const number = interp.to_number(args[1]);
+                    if (!number)
+                        return std::nullopt;
+                    if (!std::isfinite(*number))
+                        return interp.throw_type_error("The provided value is non-finite.");
+                    if (type < 1 || type > 4)
+                        return internals.throw_dom_exception("NotSupportedError", "The unit type is not one an angle has.");
+                    angle.number = *number;
+                }
+                angle.unit = static_cast<int>(type);
+                return write_angle(internals, **self, angle);
+            });
+    }
+    animated_pair(in, *define_interface(in, "SVGAnimatedAngle", nullptr), Kind::AnimatedAngle, Kind::Angle, "SVGAngle");
+}
+
 // ---- installing
 
 js::Object* interface(Realm::Internals& in, std::string_view name, std::string_view parent)
@@ -768,18 +1239,21 @@ js::Object* interface(Realm::Internals& in, std::string_view name, std::string_v
 // An SVGAnimated* attribute of an element: the one object for it, kept.
 template<Kind kind>
 void animated_attribute(Realm::Internals& in, js::Object& prototype, std::string_view name, std::string_view attribute,
-    std::string_view interface_name, double fallback = 0, std::string_view fallback_text = {}, EnumTable const* table = nullptr)
+    std::string_view interface_name, double fallback = 0, std::string_view fallback_text = {}, EnumTable const* table = nullptr,
+    int pair = 0, char separator = ' ')
 {
     std::string const key = "svg:" + std::string(name);
     std::string const attribute_name(attribute);
     std::string const interface_string(interface_name);
     std::string const fallback_string(fallback_text);
-    element_getter(in, prototype, name, [key, attribute_name, interface_string, fallback, fallback_string, table](Realm::Internals& internals, dom::Element& e) -> Native {
+    element_getter(in, prototype, name, [key, attribute_name, interface_string, fallback, fallback_string, table, pair, separator](Realm::Internals& internals, dom::Element& e) -> Native {
         NodeWrapper& wrapper = wrapper_for(internals, e);
         SvgValueObject* const object = kept_value(internals, wrapper, key, interface_string, kind, attribute_name);
         object->fallback = fallback;
         object->fallback_text = fallback_string;
         object->table = table;
+        object->pair = pair;
+        object->separator = separator;
         return js::Value::object(object);
     });
 }
@@ -804,7 +1278,8 @@ void animated_pair(Realm::Internals& in, js::Object& prototype, Kind animated, K
                 if (!(*self)->wrapper)
                     return js::Value::null();
                 Realm::Internals& internals = internals_of(interp);
-                std::string const key = "svg:" + (*self)->attribute + (animation ? ":anim" : ":base") + (child == Kind::TransformList ? ":list" : "");
+                bool const list = child == Kind::TransformList || child == Kind::NumberList || child == Kind::LengthList;
+                std::string const key = "svg:" + (*self)->attribute + (animation ? ":anim" : ":base") + (list ? ":list" : "");
                 SvgValueObject* const made = kept_value(internals, *(*self)->wrapper, key, child_name, child, (*self)->attribute);
                 made->read_only = animation;
                 made->fallback = (*self)->fallback;
@@ -960,6 +1435,11 @@ void install_types(Realm::Internals& in)
             std::string const text = element ? std::string(trim(attribute_text(*element, (*self)->attribute))) : std::string();
             if (kind == Kind::AnimatedBoolean)
                 return js::Value::boolean(text == "true");
+            if ((*self)->pair != 0) {
+                std::optional<std::pair<double, double>> const both = number_pair(text);
+                double const number = both ? ((*self)->pair == 1 ? both->first : both->second) : (*self)->fallback;
+                return js::Value::number(kind == Kind::AnimatedInteger ? std::trunc(number) : number);
+            }
             std::size_t used = 0;
             std::optional<double> number = parse_number_prefix(text, used);
             if (number && kind == Kind::AnimatedNumber && used < text.size() && text[used] == '%')
@@ -984,7 +1464,15 @@ void install_types(Realm::Internals& in)
                     return interp.throw_type_error("The provided value is non-finite.");
                 text = number_text(kind == Kind::AnimatedInteger ? std::trunc(*number) : *number);
             }
-            if (dom::Element* const element = (*self)->element())
+            dom::Element* const element = (*self)->element();
+            if (element && (*self)->pair != 0) {
+                // The other number of the pair stays what it was.
+                std::pair<double, double> both = number_pair(trim(attribute_text(*element, (*self)->attribute)))
+                    .value_or(std::pair { (*self)->fallback, (*self)->fallback });
+                std::string const other = number_text((*self)->pair == 1 ? both.second : both.first);
+                text = (*self)->pair == 1 ? text + " " + other : other + " " + text;
+            }
+            if (element)
                 set_attribute(internals_of(interp), *element, (*self)->attribute, text);
             return js::Value::undefined();
         });
@@ -1335,7 +1823,7 @@ void install_types(Realm::Internals& in)
             std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::AnimatedNumber);
             if (!self)
                 return std::nullopt;
-            return js::Value::number((*self)->own_number);
+            return js::Value::number(number_of(**self));
         },
         [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
             std::optional<SvgValueObject*> const self = this_value_object(interp, this_value, Kind::AnimatedNumber);
@@ -1344,9 +1832,25 @@ void install_types(Realm::Internals& in)
             std::optional<double> const value = interp.to_number(js::argument(args, 0));
             if (!value)
                 return std::nullopt;
+            if (!std::isfinite(*value))
+                return interp.throw_type_error("The provided value is non-finite.");
+            if ((*self)->read_only)
+                return no_modification(interp);
+            if ((*self)->in_list) {
+                if (dom::Element* const element = (*self)->element()) {
+                    std::vector<std::string> items = list_items(attribute_text(*element, (*self)->attribute), false, ' ');
+                    if ((*self)->index < items.size()) {
+                        items[(*self)->index] = number_text(*value);
+                        set_attribute(internals_of(interp), *element, (*self)->attribute, join_items(items, ' '));
+                    }
+                }
+                return js::Value::undefined();
+            }
             (*self)->own_number = *value;
             return js::Value::undefined();
         });
+    install_lists(in);
+    install_angle(in);
 
     // SVGUnitTypes (§4.7): constants only.
     js::Object* unit_types = define_interface(in, "SVGUnitTypes", nullptr);
@@ -1405,6 +1909,26 @@ void install_svg(Realm::Internals& in)
 {
     install_svg_elements(in, *in.prototype("SVGElement"));
     install_svg_anchor(in, *in.prototype("SVGGraphicsElement"));
+    // An <a>'s own attributes (§16.2.2), beside the href it was made with.
+    js::Object& anchor = *in.prototype("SVGAElement");
+    animated_attribute<Kind::AnimatedString>(in, anchor, "target", "target", "SVGAnimatedStringOfAttribute");
+    for (std::string_view const name : { "download", "ping", "rel", "hreflang", "type" })
+        reflect_string(in, anchor, name, name);
+    reflect_string(in, anchor, "referrerPolicy", "referrerpolicy");
+    element_forwarding_getter(
+        in, anchor, "relList",
+        [](Realm::Internals& internals, dom::Element& e) -> Native {
+            // [SameObject]: the one list, kept on the element's wrapper.
+            js::Interpreter::Roots const roots(internals.interpreter);
+            NodeWrapper& wrapper = wrapper_for(internals, e);
+            internals.interpreter.root(js::Value::object(&wrapper));
+            if (js::Object* const kept = wrapper.same_object("relList"))
+                return js::Value::object(kept);
+            js::Value const made = make_token_list(internals, e, "rel");
+            wrapper.keep_same_object("relList", made.as_object());
+            return made;
+        },
+        "value");
 }
 
 void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
@@ -1464,11 +1988,11 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
         return new_dom_matrix_2d(internals, to_2d(*matrix));
     });
     // SVGTests: what a <switch> picks by — every feature here.
-    for (std::string_view const name : { "requiredExtensions", "systemLanguage" }) {
-        element_getter(in, *graphics, name, [](Realm::Internals& internals, dom::Element&) -> Native {
-            return js::Value::object(internals.interpreter.new_array());
-        });
-    }
+    auto const tests = [&](js::Object& prototype) {
+        animated_attribute<Kind::StringList>(in, prototype, "requiredExtensions", "requiredExtensions", "SVGStringList");
+        animated_attribute<Kind::StringList>(in, prototype, "systemLanguage", "systemLanguage", "SVGStringList", 0, {}, nullptr, 0, ',');
+    };
+    tests(*graphics);
 
     animated_attribute<Kind::AnimatedNumber>(in, *geometry, "pathLength", "pathLength", "SVGAnimatedNumber");
     element_method(in, *geometry, "getTotalLength", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
@@ -1735,6 +2259,213 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
     });
     for (std::string_view const name : { "SVGAnimateElement", "SVGSetElement", "SVGAnimateMotionElement", "SVGAnimateTransformElement" })
         interface(in, name, "SVGAnimationElement");
+    tests(*animation);
+    static constexpr std::string_view animation_events[] = { "begin", "end", "repeat" };
+    define_event_handlers(in, *animation, animation_events);
+
+    // --- What the interfaces above still owed ---------------------------------
+    js::Object* const global = interpreter.global();
+    auto const constants = [&](std::string_view interface_name, std::initializer_list<std::pair<char const*, int>> list) {
+        js::Object* const prototype = in.prototype(interface_name);
+        js::Object* const constructor = interpreter.get(*global, interpreter.key(interface_name))->as_object();
+        for (auto const& [name, value] : list) {
+            prototype->put(interpreter.key(name), js::Value::number(value), js::Enumerable);
+            constructor->put(interpreter.key(name), js::Value::number(value), js::Enumerable);
+        }
+    };
+    auto const number = [&](js::Object& prototype, std::string_view name, double fallback = 0, std::string_view attribute = {}, int pair = 0) {
+        animated_attribute<Kind::AnimatedNumber>(in, prototype, name, attribute.empty() ? name : attribute, "SVGAnimatedNumber", fallback, {}, nullptr, pair);
+    };
+    auto const integer = [&](js::Object& prototype, std::string_view name, double fallback = 0, std::string_view attribute = {}, int pair = 0) {
+        animated_attribute<Kind::AnimatedInteger>(in, prototype, name, attribute.empty() ? name : attribute, "SVGAnimatedInteger", fallback, {}, nullptr, pair);
+    };
+    auto const string = [&](js::Object& prototype, std::string_view name, std::string_view attribute = {}) {
+        animated_attribute<Kind::AnimatedString>(in, prototype, name, attribute.empty() ? name : attribute, "SVGAnimatedStringOfAttribute");
+    };
+    auto const enumerated = [&](js::Object& prototype, std::string_view name, EnumTable const& table, std::string_view attribute = {}) {
+        animated_attribute<Kind::AnimatedEnumeration>(in, prototype, name, attribute.empty() ? name : attribute, "SVGAnimatedEnumeration", 0, {}, &table);
+    };
+    auto const numbers = [&](js::Object& prototype, std::string_view name) {
+        animated_attribute<Kind::AnimatedNumberList>(in, prototype, name, name, "SVGAnimatedNumberList");
+    };
+    auto const proto = [&](std::string_view name) -> js::Object& { return *in.prototype(name); };
+
+    // The filter primitives (Filter Effects §9.3 on).
+    for (std::string_view const name : { "SVGFEBlendElement", "SVGFEColorMatrixElement", "SVGFEComponentTransferElement", "SVGFECompositeElement",
+             "SVGFEConvolveMatrixElement", "SVGFEDiffuseLightingElement", "SVGFEDisplacementMapElement", "SVGFEDropShadowElement",
+             "SVGFEFloodElement", "SVGFEGaussianBlurElement", "SVGFEImageElement", "SVGFEMergeElement", "SVGFEMorphologyElement",
+             "SVGFEOffsetElement", "SVGFESpecularLightingElement", "SVGFETileElement", "SVGFETurbulenceElement" })
+        string(proto(name), "result");
+    for (std::string_view const name : { "SVGFEBlendElement", "SVGFEColorMatrixElement", "SVGFEComponentTransferElement", "SVGFECompositeElement",
+             "SVGFEConvolveMatrixElement", "SVGFEDiffuseLightingElement", "SVGFEDisplacementMapElement", "SVGFEDropShadowElement",
+             "SVGFEGaussianBlurElement", "SVGFEMergeNodeElement", "SVGFEMorphologyElement", "SVGFEOffsetElement",
+             "SVGFESpecularLightingElement", "SVGFETileElement" })
+        string(proto(name), "in1", "in");
+    for (std::string_view const name : { "SVGFEBlendElement", "SVGFECompositeElement", "SVGFEDisplacementMapElement" })
+        string(proto(name), "in2");
+    enumerated(proto("SVGFEBlendElement"), "mode", blend_mode);
+    constants("SVGFEBlendElement", { { "SVG_FEBLEND_MODE_UNKNOWN", 0 }, { "SVG_FEBLEND_MODE_NORMAL", 1 }, { "SVG_FEBLEND_MODE_MULTIPLY", 2 },
+        { "SVG_FEBLEND_MODE_SCREEN", 3 }, { "SVG_FEBLEND_MODE_DARKEN", 4 }, { "SVG_FEBLEND_MODE_LIGHTEN", 5 }, { "SVG_FEBLEND_MODE_OVERLAY", 6 },
+        { "SVG_FEBLEND_MODE_COLOR_DODGE", 7 }, { "SVG_FEBLEND_MODE_COLOR_BURN", 8 }, { "SVG_FEBLEND_MODE_HARD_LIGHT", 9 },
+        { "SVG_FEBLEND_MODE_SOFT_LIGHT", 10 }, { "SVG_FEBLEND_MODE_DIFFERENCE", 11 }, { "SVG_FEBLEND_MODE_EXCLUSION", 12 },
+        { "SVG_FEBLEND_MODE_HUE", 13 }, { "SVG_FEBLEND_MODE_SATURATION", 14 }, { "SVG_FEBLEND_MODE_COLOR", 15 }, { "SVG_FEBLEND_MODE_LUMINOSITY", 16 } });
+    enumerated(proto("SVGFEColorMatrixElement"), "type", color_matrix_type);
+    numbers(proto("SVGFEColorMatrixElement"), "values");
+    constants("SVGFEColorMatrixElement", { { "SVG_FECOLORMATRIX_TYPE_UNKNOWN", 0 }, { "SVG_FECOLORMATRIX_TYPE_MATRIX", 1 },
+        { "SVG_FECOLORMATRIX_TYPE_SATURATE", 2 }, { "SVG_FECOLORMATRIX_TYPE_HUEROTATE", 3 }, { "SVG_FECOLORMATRIX_TYPE_LUMINANCETOALPHA", 4 } });
+    js::Object& transfer = proto("SVGComponentTransferFunctionElement");
+    enumerated(transfer, "type", transfer_type);
+    numbers(transfer, "tableValues");
+    number(transfer, "slope", 1);
+    number(transfer, "intercept");
+    number(transfer, "amplitude", 1);
+    number(transfer, "exponent", 1);
+    number(transfer, "offset");
+    constants("SVGComponentTransferFunctionElement", { { "SVG_FECOMPONENTTRANSFER_TYPE_UNKNOWN", 0 }, { "SVG_FECOMPONENTTRANSFER_TYPE_IDENTITY", 1 },
+        { "SVG_FECOMPONENTTRANSFER_TYPE_TABLE", 2 }, { "SVG_FECOMPONENTTRANSFER_TYPE_DISCRETE", 3 }, { "SVG_FECOMPONENTTRANSFER_TYPE_LINEAR", 4 },
+        { "SVG_FECOMPONENTTRANSFER_TYPE_GAMMA", 5 } });
+    js::Object& composite = proto("SVGFECompositeElement");
+    enumerated(composite, "operator", composite_operator);
+    for (std::string_view const name : { "k1", "k2", "k3", "k4" })
+        number(composite, name);
+    constants("SVGFECompositeElement", { { "SVG_FECOMPOSITE_OPERATOR_UNKNOWN", 0 }, { "SVG_FECOMPOSITE_OPERATOR_OVER", 1 },
+        { "SVG_FECOMPOSITE_OPERATOR_IN", 2 }, { "SVG_FECOMPOSITE_OPERATOR_OUT", 3 }, { "SVG_FECOMPOSITE_OPERATOR_ATOP", 4 },
+        { "SVG_FECOMPOSITE_OPERATOR_XOR", 5 }, { "SVG_FECOMPOSITE_OPERATOR_ARITHMETIC", 6 } });
+    js::Object& convolve = proto("SVGFEConvolveMatrixElement");
+    integer(convolve, "orderX", 3, "order", 1);
+    integer(convolve, "orderY", 3, "order", 2);
+    numbers(convolve, "kernelMatrix");
+    number(convolve, "divisor", 1);
+    number(convolve, "bias");
+    integer(convolve, "targetX");
+    integer(convolve, "targetY");
+    enumerated(convolve, "edgeMode", edge_duplicate);
+    number(convolve, "kernelUnitLengthX", 0, "kernelUnitLength", 1);
+    number(convolve, "kernelUnitLengthY", 0, "kernelUnitLength", 2);
+    animated_attribute<Kind::AnimatedBoolean>(in, convolve, "preserveAlpha", "preserveAlpha", "SVGAnimatedBoolean");
+    for (std::string_view const name : { "SVGFEConvolveMatrixElement", "SVGFEGaussianBlurElement" })
+        constants(name, { { "SVG_EDGEMODE_UNKNOWN", 0 }, { "SVG_EDGEMODE_DUPLICATE", 1 }, { "SVG_EDGEMODE_WRAP", 2 }, { "SVG_EDGEMODE_NONE", 3 } });
+    for (std::string_view const name : { "SVGFEDiffuseLightingElement", "SVGFESpecularLightingElement" }) {
+        number(proto(name), "surfaceScale", 1);
+        number(proto(name), "kernelUnitLengthX", 0, "kernelUnitLength", 1);
+        number(proto(name), "kernelUnitLengthY", 0, "kernelUnitLength", 2);
+    }
+    number(proto("SVGFEDiffuseLightingElement"), "diffuseConstant", 1);
+    number(proto("SVGFESpecularLightingElement"), "specularConstant", 1);
+    number(proto("SVGFESpecularLightingElement"), "specularExponent", 1);
+    number(proto("SVGFEDistantLightElement"), "azimuth");
+    number(proto("SVGFEDistantLightElement"), "elevation");
+    for (std::string_view const name : { "SVGFEPointLightElement", "SVGFESpotLightElement" }) {
+        for (std::string_view const member : { "x", "y", "z" })
+            number(proto(name), member);
+    }
+    for (std::string_view const member : { "pointsAtX", "pointsAtY", "pointsAtZ", "limitingConeAngle" })
+        number(proto("SVGFESpotLightElement"), member);
+    number(proto("SVGFESpotLightElement"), "specularExponent", 1);
+    js::Object& displacement = proto("SVGFEDisplacementMapElement");
+    number(displacement, "scale");
+    enumerated(displacement, "xChannelSelector", channel_selector);
+    enumerated(displacement, "yChannelSelector", channel_selector);
+    constants("SVGFEDisplacementMapElement", { { "SVG_CHANNEL_UNKNOWN", 0 }, { "SVG_CHANNEL_R", 1 }, { "SVG_CHANNEL_G", 2 }, { "SVG_CHANNEL_B", 3 },
+        { "SVG_CHANNEL_A", 4 } });
+    for (std::string_view const name : { "SVGFEDropShadowElement", "SVGFEGaussianBlurElement" }) {
+        double const initial = name == "SVGFEDropShadowElement" ? 2 : 0;
+        number(proto(name), "stdDeviationX", initial, "stdDeviation", 1);
+        number(proto(name), "stdDeviationY", initial, "stdDeviation", 2);
+        element_method(in, proto(name), "setStdDeviation", 2, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+            if (args.size() < 2)
+                return internals.interpreter.throw_type_error("Not enough arguments.");
+            std::optional<double> const x = internals.interpreter.to_number(args[0]);
+            std::optional<double> const y = x ? internals.interpreter.to_number(args[1]) : std::nullopt;
+            if (!y)
+                return std::nullopt;
+            if (!std::isfinite(*x) || !std::isfinite(*y))
+                return internals.interpreter.throw_type_error("The provided value is non-finite.");
+            set_attribute(internals, e, "stdDeviation", number_text(*x) + " " + number_text(*y));
+            return js::Value::undefined();
+        });
+    }
+    number(proto("SVGFEDropShadowElement"), "dx", 2);
+    number(proto("SVGFEDropShadowElement"), "dy", 2);
+    enumerated(proto("SVGFEGaussianBlurElement"), "edgeMode", edge_none);
+    js::Object& fe_image = proto("SVGFEImageElement");
+    animated_attribute<Kind::AnimatedPreserveAspectRatio>(in, fe_image, "preserveAspectRatio", "preserveAspectRatio", "SVGAnimatedPreserveAspectRatio");
+    string(fe_image, "crossOrigin", "crossorigin");
+    string(fe_image, "href");
+    js::Object& morphology = proto("SVGFEMorphologyElement");
+    enumerated(morphology, "operator", morphology_operator);
+    number(morphology, "radiusX", 0, "radius", 1);
+    number(morphology, "radiusY", 0, "radius", 2);
+    constants("SVGFEMorphologyElement", { { "SVG_MORPHOLOGY_OPERATOR_UNKNOWN", 0 }, { "SVG_MORPHOLOGY_OPERATOR_ERODE", 1 },
+        { "SVG_MORPHOLOGY_OPERATOR_DILATE", 2 } });
+    number(proto("SVGFEOffsetElement"), "dx");
+    number(proto("SVGFEOffsetElement"), "dy");
+    js::Object& turbulence = proto("SVGFETurbulenceElement");
+    number(turbulence, "baseFrequencyX", 0, "baseFrequency", 1);
+    number(turbulence, "baseFrequencyY", 0, "baseFrequency", 2);
+    integer(turbulence, "numOctaves", 1);
+    number(turbulence, "seed");
+    enumerated(turbulence, "stitchTiles", stitch_tiles);
+    enumerated(turbulence, "type", turbulence_type);
+    constants("SVGFETurbulenceElement", { { "SVG_TURBULENCE_TYPE_UNKNOWN", 0 }, { "SVG_TURBULENCE_TYPE_FRACTALNOISE", 1 },
+        { "SVG_TURBULENCE_TYPE_TURBULENCE", 2 }, { "SVG_STITCHTYPE_UNKNOWN", 0 }, { "SVG_STITCHTYPE_STITCH", 1 }, { "SVG_STITCHTYPE_NOSTITCH", 2 } });
+
+    // A marker's orientation (§13.8.1).
+    constants("SVGMarkerElement", { { "SVG_MARKERUNITS_UNKNOWN", 0 }, { "SVG_MARKERUNITS_USERSPACEONUSE", 1 }, { "SVG_MARKERUNITS_STROKEWIDTH", 2 },
+        { "SVG_MARKER_ORIENT_UNKNOWN", 0 }, { "SVG_MARKER_ORIENT_AUTO", 1 }, { "SVG_MARKER_ORIENT_ANGLE", 2 },
+        { "SVG_MARKER_ORIENT_AUTO_START_REVERSE", 3 } });
+    enumerated(*marker, "orientType", marker_orient, "orient");
+    animated_attribute<Kind::AnimatedAngle>(in, *marker, "orientAngle", "orient", "SVGAnimatedAngle");
+    reflect_string(in, *marker, "orient", "orient");
+    element_method(in, *marker, "setOrientToAuto", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
+        set_attribute(internals, e, "orient", "auto");
+        return js::Value::undefined();
+    });
+    element_method(in, *marker, "setOrientToAngle", 1, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+        js::Value const value = js::argument(args, 0);
+        auto* const angle = value.is_object() ? dynamic_cast<SvgValueObject*>(value.as_object()) : nullptr;
+        if (!angle || angle->kind != Kind::Angle)
+            return internals.interpreter.throw_type_error("The argument is not an SVGAngle.");
+        Angle const given = angle_of(*angle);
+        set_attribute(internals, e, "orient", number_text(given.number) + std::string(angle_suffixes[given.unit]));
+        return js::Value::undefined();
+    });
+    constants("SVGTextPathElement", { { "TEXTPATH_METHODTYPE_UNKNOWN", 0 }, { "TEXTPATH_METHODTYPE_ALIGN", 1 }, { "TEXTPATH_METHODTYPE_STRETCH", 2 },
+        { "TEXTPATH_SPACINGTYPE_UNKNOWN", 0 }, { "TEXTPATH_SPACINGTYPE_AUTO", 1 }, { "TEXTPATH_SPACINGTYPE_EXACT", 2 } });
+
+    // Where each glyph of a text goes (§11.2.1): lists of lengths, and of
+    // the turns.
+    for (std::string_view const name : { "x", "y", "dx", "dy" })
+        animated_attribute<Kind::AnimatedLengthList>(in, *positioning, name, name, "SVGAnimatedLengthList");
+    numbers(*positioning, "rotate");
+
+    // The rest: an attribute each.
+    string(proto("SVGMPathElement"), "href");
+    animated_attribute<Kind::AnimatedPreserveAspectRatio>(in, *pattern, "preserveAspectRatio", "preserveAspectRatio", "SVGAnimatedPreserveAspectRatio");
+    reflect_string(in, *script, "type", "type");
+    for (js::Object* const fetched : { script, image })
+        element_accessor(
+            in, *fetched, "crossOrigin",
+            [](Realm::Internals& internals, dom::Element& e) -> Native {
+                dom::Attr const* const attr = e.find_attribute("crossorigin");
+                if (!attr)
+                    return js::Value::null();
+                return internals.string(ascii_ci_equals(attr->value, "use-credentials") ? "use-credentials" : "anonymous");
+            },
+            [](Realm::Internals& internals, dom::Element& e, js::Value const& value) -> Native {
+                if (value.is_nullish()) {
+                    remove_attribute(internals, e, "crossorigin");
+                    return js::Value::undefined();
+                }
+                std::optional<std::string> text = internals.to_utf8(value);
+                if (!text)
+                    return std::nullopt;
+                set_attribute(internals, e, "crossorigin", std::move(*text));
+                return js::Value::undefined();
+            });
+    element_method(in, *svg, "createSVGAngle", 0, [](Realm::Internals& internals, dom::Element&, Args) -> Native {
+        return js::Value::object(internals.interpreter.heap().allocate<SvgValueObject>(internals.prototype("SVGAngle"), nullptr, Kind::Angle, std::string()));
+    });
 }
 
 }

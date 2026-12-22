@@ -2364,6 +2364,55 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         return js::number_to_utf8(static_cast<double>(style.stroke_miterlimit));
     if (name == "stroke-dashoffset")
         return px(style.stroke_dashoffset);
+    if (name == "clip-rule")
+        return style.clip_rule == FillRule::NonZero ? "nonzero" : "evenodd";
+    if (name == "color-interpolation" || name == "color-interpolation-filters") {
+        css::SvgColorSpace const space = name == "color-interpolation" ? style.color_interpolation : style.color_interpolation_filters;
+        return space == css::SvgColorSpace::Auto ? "auto" : space == css::SvgColorSpace::Srgb ? "srgb" : "linearrgb";
+    }
+    if (name == "shape-rendering") {
+        static constexpr char const* words[] = { "auto", "optimizespeed", "crispedges", "geometricprecision" };
+        return words[static_cast<std::size_t>(style.shape_rendering)];
+    }
+    if (name == "text-rendering") {
+        static constexpr char const* words[] = { "auto", "optimizespeed", "optimizelegibility", "geometricprecision" };
+        return words[static_cast<std::size_t>(style.text_rendering)];
+    }
+    if (name == "text-anchor") {
+        static constexpr char const* words[] = { "start", "middle", "end" };
+        return words[static_cast<std::size_t>(style.text_anchor)];
+    }
+    if (name == "paint-order") {
+        static constexpr char const* words[] = { "normal", "fill", "fill markers", "stroke", "stroke markers", "markers", "markers stroke" };
+        return words[static_cast<std::size_t>(style.paint_order)];
+    }
+    if (name == "marker-start" || name == "marker-mid" || name == "marker-end" || name == "marker") {
+        auto const text = [](css::MarkerReference const& marker) { return marker ? "url(\"" + *marker + "\")" : std::string("none"); };
+        if (name == "marker") {
+            // The shorthand has a value when the three agree.
+            std::string const start = text(style.marker_start);
+            return start == text(style.marker_mid) && start == text(style.marker_end) ? start : std::string();
+        }
+        return text(name == "marker-start" ? style.marker_start : name == "marker-mid" ? style.marker_mid : style.marker_end);
+    }
+    if (name == "cx" || name == "cy" || name == "r" || name == "rx" || name == "ry" || name == "x" || name == "y") {
+        css::SvgGeometry const& g = style.svg_geometry();
+        return length_text(name == "cx" ? g.cx : name == "cy" ? g.cy : name == "r" ? g.r : name == "rx" ? g.rx : name == "ry" ? g.ry
+                : name == "x"                                                                                            ? g.x
+                                                                                                                         : g.y);
+    }
+    if (name == "d")
+        return style.svg_geometry().d ? "path(\"" + *style.svg_geometry().d + "\")" : std::string("none");
+    if (name == "flood-color")
+        return color_text(style.svg_geometry().flood_color_current ? style.color : style.svg_geometry().flood_color);
+    if (name == "lighting-color")
+        return color_text(style.svg_geometry().lighting_color_current ? style.color : style.svg_geometry().lighting_color);
+    if (name == "flood-opacity")
+        return js::number_to_utf8(static_cast<double>(style.svg_geometry().flood_opacity));
+    if (name == "vector-effect") {
+        static constexpr char const* words[] = { "none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position" };
+        return words[static_cast<std::size_t>(style.svg_geometry().vector_effect)];
+    }
     if (name == "stroke-dasharray") {
         if (!style.stroke_dasharray || style.stroke_dasharray->empty())
             return "none";
@@ -3161,43 +3210,43 @@ constexpr std::string_view computed_longhands[] = {
     "border-left-width", "border-right-color", "border-right-style", "border-right-width", "border-spacing",
     "border-top-color", "border-top-left-radius", "border-top-right-radius", "border-top-style", "border-top-width",
     "bottom", "box-decoration-break", "box-shadow", "box-sizing", "break-after", "break-before", "break-inside",
-    "caption-side", "clear", "clip", "clip-path", "color", "column-count", "column-fill", "column-gap",
+    "caption-side", "clear", "clip", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "column-count", "column-fill", "column-gap",
     "column-rule-color", "column-rule-style", "column-rule-width", "column-span", "column-width",
     "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size",
     "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",
-    "counter-increment", "counter-reset", "counter-set", "cursor", "direction", "display", "dominant-baseline", "empty-cells", "fill",
+    "counter-increment", "counter-reset", "counter-set", "cursor", "cx", "cy", "d", "direction", "display", "dominant-baseline", "empty-cells", "fill",
     "fill-opacity", "fill-rule", "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap",
-    "float", "flow-tolerance", "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size",
+    "float", "flood-color", "flood-opacity", "flow-tolerance", "font-family", "font-feature-settings", "font-kerning", "font-language-override", "font-size",
     "font-stretch", "font-style", "font-synthesis-position", "font-synthesis-small-caps", "font-synthesis-style",
     "font-synthesis-weight", "font-variant-alternates", "font-variant-caps", "font-variant-east-asian",
     "font-variant-ligatures", "font-variant-numeric", "font-variant-position", "font-weight", "grid-auto-columns",
     "grid-auto-flow", "grid-auto-rows", "grid-column-end", "grid-column-start", "grid-lanes-direction", "grid-lanes-pack", "grid-row-end", "grid-row-start",
     "grid-template-areas", "grid-template-columns", "grid-template-rows", "height", "hyphenate-character", "hyphens",
     "image-orientation", "image-rendering", "image-resolution", "initial-letter", "inline-size", "inset-block-end", "inset-block-start", "inset-inline-end", "inset-inline-start", "interactivity",
-    "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break",
+    "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "lighting-color", "line-break",
     "line-fit-edge", "line-height", "list-style-image", "list-style-position", "list-style-type", "margin-block-end",
     "margin-block-start", "margin-bottom", "margin-inline-end", "margin-inline-start", "margin-left", "margin-right",
-    "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position",
+    "margin-top", "marker-end", "marker-mid", "marker-start", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position",
     "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-width", "min-block-size",
     "min-height", "min-inline-size", "min-width", "mix-blend-mode", "object-fit", "object-position", "object-view-box", "opacity", "order",
     "orphans", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap", "overflow-x", "overflow-y",
     "overscroll-behavior-block", "overscroll-behavior-inline", "overscroll-behavior-x", "overscroll-behavior-y",
     "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
-    "padding-left", "padding-right", "padding-top", "perspective", "perspective-origin", "pointer-events",
-    "position", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "quotes", "right", "rotate", "row-gap", "scale", "scroll-behavior",
+    "padding-left", "padding-right", "padding-top", "paint-order", "perspective", "perspective-origin", "pointer-events",
+    "position", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "quotes", "r", "right", "rotate", "row-gap", "rx", "ry", "scale", "scroll-behavior",
     "scroll-margin-block-end", "scroll-margin-block-start", "scroll-margin-bottom", "scroll-margin-inline-end",
     "scroll-margin-inline-start", "scroll-margin-left", "scroll-margin-right", "scroll-margin-top", "scroll-padding-block-end",
     "scroll-padding-block-start", "scroll-padding-bottom", "scroll-padding-inline-end", "scroll-padding-inline-start",
     "scroll-padding-left", "scroll-padding-right", "scroll-padding-top", "scroll-snap-align", "scroll-snap-stop",
-    "scroll-snap-type", "scroll-timeline-axis", "scroll-timeline-name", "shape-image-threshold", "shape-margin", "shape-outside", "stop-color", "stop-opacity", "stroke",
+    "scroll-snap-type", "scroll-timeline-axis", "scroll-timeline-name", "shape-image-threshold", "shape-margin", "shape-outside", "shape-rendering", "stop-color", "stop-opacity", "stroke",
     "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
-    "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-box-edge", "text-box-trim", "text-decoration-color",
+    "stroke-opacity", "stroke-width", "table-layout", "text-align", "text-align-last", "text-anchor", "text-box-edge", "text-box-trim", "text-decoration-color",
     "text-decoration-line", "text-decoration-skip-ink", "text-decoration-style", "text-decoration-thickness",
-    "text-indent", "text-justify", "text-orientation", "text-overflow", "text-shadow", "text-transform",
+    "text-indent", "text-justify", "text-orientation", "text-overflow", "text-rendering", "text-shadow", "text-transform",
     "text-underline-offset", "text-underline-position", "text-wrap-mode", "text-wrap-style", "timeline-scope", "top", "transform", "transform-box", "transform-origin",
     "transform-style", "transition-behavior", "transition-delay", "transition-duration", "transition-property",
-    "transition-timing-function", "translate", "unicode-bidi", "user-select", "view-timeline-axis", "view-timeline-inset", "view-timeline-name", "visibility",
-    "white-space", "widows", "width", "will-change", "word-break", "word-spacing", "writing-mode", "z-index", "-webkit-text-fill-color", "-webkit-text-stroke-color",
+    "transition-timing-function", "translate", "unicode-bidi", "user-select", "vector-effect", "view-timeline-axis", "view-timeline-inset", "view-timeline-name", "visibility",
+    "white-space", "widows", "width", "will-change", "word-break", "word-spacing", "writing-mode", "x", "y", "z-index", "-webkit-text-fill-color", "-webkit-text-stroke-color",
     "-webkit-text-stroke-width" };
 
 // Whether getComputedStyle's second argument leaves a style to answer

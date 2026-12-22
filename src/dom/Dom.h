@@ -231,6 +231,13 @@ public:
 
     std::string const& namespace_uri() const { return m_namespace_uri; }
     std::string const& local_name() const { return m_local_name; }
+    // The namespace prefix the element was written or made with (DOM §4.9):
+    // empty for none, which is every element the HTML parser makes.
+    std::string const& prefix() const { return m_prefix; }
+    void set_prefix(std::string prefix) { m_prefix = std::move(prefix); }
+    // The qualified name: the prefix and a colon before the local name
+    // when there is a prefix.
+    std::string qualified_name() const { return m_prefix.empty() ? m_local_name : m_prefix + ":" + m_local_name; }
 
     bool is_html() const { return m_namespace_uri == ns::html; }
     bool is_html(std::string_view name) const { return is_html() && m_local_name == name; }
@@ -332,6 +339,7 @@ private:
     Slotting& slotting();
     std::string m_namespace_uri;
     std::string m_local_name;
+    std::string m_prefix;
     std::vector<Attr> m_attributes;
     Node* m_template_content = nullptr;
     std::unique_ptr<Slotting> m_slotting;

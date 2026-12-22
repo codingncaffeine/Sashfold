@@ -932,6 +932,7 @@ Node* clone_subtree(Node const& node, Document& document)
     case NodeType::Element: {
         auto const& element = static_cast<Element const&>(node);
         Element* clone = document.create<Element>(element.namespace_uri(), element.local_name());
+        clone->set_prefix(element.prefix());
         clone->attributes() = element.attributes();
         if (Node* content = element.template_content())
             clone->set_template_content(clone_subtree(*content, document));

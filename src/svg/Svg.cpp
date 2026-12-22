@@ -4,6 +4,7 @@
 #include "core/Gif.h"
 #include "core/Jpeg.h"
 #include "core/Png.h"
+#include "css/LengthMath.h"
 #include "dom/Dom.h"
 #include "html/TreeBuilder.h"
 #include "net/DataUrl.h"
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -324,6 +326,137 @@ bool path_data_valid(std::string_view data)
             }
         }
     }
+}
+
+int path_command_arity(char command)
+{
+    switch (command) {
+    case 'M': case 'm': case 'L': case 'l': case 'T': case 't': return 2;
+    case 'H': case 'h': case 'V': case 'v': return 1;
+    case 'C': case 'c': return 6;
+    case 'S': case 's': case 'Q': case 'q': return 4;
+    case 'A': case 'a': return 7;
+    case 'Z': case 'z': return 0;
+    default: return -1;
+    }
+}
+
+std::vector<PathSegment> path_segments(std::string_view data, bool* whole)
+{
+    std::vector<PathSegment> segments;
+    if (whole)
+        *whole = false;
+    Scanner scanner { data };
+    scanner.skip_space();
+    char command = '\0';
+    bool first = true;
+    while (true) {
+        scanner.skip_space();
+        if (scanner.at_end()) {
+            if (whole)
+                *whole = true;
+            return segments;
+        }
+        char const c = scanner.peek();
+        bool repeated = false;
+        if (path_command_arity(c) >= 0) {
+            command = c;
+            ++scanner.pos;
+        } else if (command == '\0' || command == 'Z' || command == 'z') {
+            return segments; // numbers with no command to take them
+        } else {
+            // Another set of numbers for the command before: after a
+            // moveto they are linetos.
+            repeated = true;
+            if (command == 'M')
+                command = 'L';
+            else if (command == 'm')
+                command = 'l';
+        }
+        if (first && command != 'M' && command != 'm')
+            return {}; // path data begins with a moveto
+        first = false;
+        PathSegment segment;
+        segment.command = command;
+        int const arity = path_command_arity(command);
+        Scanner const before = scanner;
+        bool read = true;
+        for (int i = 0; i < arity && read; ++i) {
+            // A comma may stand between numbers, never before the first.
+            if (i > 0 || repeated)
+                scanner.skip_separator();
+            else
+                scanner.skip_space();
+            if ((command == 'A' || command == 'a') && (i == 3 || i == 4)) {
+                bool flag = false;
+                read = scanner.flag(flag);
+                segment.values[static_cast<std::size_t>(i)] = flag ? 1.0f : 0.0f;
+            } else {
+                read = scanner.number(segment.values[static_cast<std::size_t>(i)]);
+            }
+        }
+        if (!read) {
+            // White space, or a comma, after the last whole segment is no
+            // error; anything else is.
+            Scanner rest = before;
+            rest.skip_space();
+            if (rest.at_end() && repeated && whole)
+                *whole = true;
+            return segments;
+        }
+        segments.push_back(segment);
+    }
+}
+
+namespace {
+
+// A number as CSS says it back: the shortest text that reads back as the
+// same float, with no exponent for the sizes path data holds.
+std::string number_text(float value)
+{
+    if (value == 0)
+        return "0";
+    char buffer[64];
+    int const written = std::snprintf(buffer, sizeof buffer, "%.6g", static_cast<double>(value));
+    std::string text(buffer, static_cast<std::size_t>(written > 0 ? written : 0));
+    if (text.find('e') != std::string::npos) {
+        std::snprintf(buffer, sizeof buffer, "%.6f", static_cast<double>(value));
+        text = buffer;
+        while (text.find('.') != std::string::npos && (text.back() == '0' || text.back() == '.')) {
+            bool const dot = text.back() == '.';
+            text.pop_back();
+            if (dot)
+                break;
+        }
+    }
+    return text;
+}
+
+}
+
+std::string path_segments_text(std::span<PathSegment const> segments)
+{
+    std::string text;
+    for (PathSegment const& segment : segments) {
+        if (!text.empty())
+            text += ' ';
+        text += segment.command;
+        int const arity = path_command_arity(segment.command);
+        for (int i = 0; i < arity; ++i) {
+            text += ' ';
+            text += number_text(segment.values[static_cast<std::size_t>(i)]);
+        }
+    }
+    return text;
+}
+
+std::optional<std::string> canonical_path_data(std::string_view data)
+{
+    bool whole = false;
+    std::vector<PathSegment> const segments = path_segments(data, &whole);
+    if (!whole)
+        return std::nullopt;
+    return path_segments_text(segments);
 }
 
 Path parse_path_data(std::string_view data)
@@ -708,9 +841,61 @@ float diagonal_base(State const& state)
     return std::sqrt((state.viewport_width * state.viewport_width + state.viewport_height * state.viewport_height) / 2);
 }
 
-float length_attribute(dom::Element const& element, std::string_view name, float percent_base, float em,
-    float fallback = 0)
+// What a computed length comes to against the size its percentage is of.
+float resolved(css::LengthPercent const& length, float percent_base)
 {
+    switch (length.kind) {
+    case css::LengthPercent::Kind::Px: return length.value;
+    case css::LengthPercent::Kind::Percent: return length.value / 100 * percent_base;
+    case css::LengthPercent::Kind::Calc: return length.value + length.percent / 100 * percent_base;
+    case css::LengthPercent::Kind::Math: return css::resolve_expression(length.expression, percent_base);
+    default: return 0;
+    }
+}
+
+// The geometry property an attribute of this element is (SVG 2 §7.1), in
+// the element's style: a circle's cx, a rectangle's width. Null when the
+// attribute is no property on this element (a <use>'s x, a line's x1).
+css::LengthPercent const* geometry_property(dom::Element const& element, std::string_view name, css::ComputedStyle const& style)
+{
+    std::string const& tag = element.local_name();
+    css::SvgGeometry const& geometry = style.svg_geometry();
+    // A nested <svg> is placed and sized by its attributes alone: the
+    // width and height properties do not apply to it (svgwg #1059), as
+    // Chrome and Firefox both have it.
+    bool const box = tag == "rect" || tag == "image" || tag == "foreignObject";
+    if (name == "cx" && (tag == "circle" || tag == "ellipse"))
+        return &geometry.cx;
+    if (name == "cy" && (tag == "circle" || tag == "ellipse"))
+        return &geometry.cy;
+    if (name == "r" && tag == "circle")
+        return &geometry.r;
+    if (name == "rx" && (tag == "ellipse" || tag == "rect"))
+        return &geometry.rx;
+    if (name == "ry" && (tag == "ellipse" || tag == "rect"))
+        return &geometry.ry;
+    if (name == "x" && box)
+        return &geometry.x;
+    if (name == "y" && box)
+        return &geometry.y;
+    if (name == "width" && box)
+        return &style.width;
+    if (name == "height" && box)
+        return &style.height;
+    return nullptr;
+}
+
+// A length an element's geometry is given by: its geometry property where
+// the element has a style and the attribute is one (the attribute is in
+// the style then, as a presentation attribute, under whatever a stylesheet
+// says), else what the attribute says. `fallback` for none, and for `auto`.
+float length_attribute(dom::Element const& element, std::string_view name, float percent_base, float em,
+    float fallback = 0, css::ComputedStyle const* style = nullptr)
+{
+    if (style != nullptr) {
+        if (css::LengthPercent const* const property = geometry_property(element, name, *style))
+            return property->is_auto() ? fallback : resolved(*property, percent_base);
+    }
     std::string_view const text = attribute(element, name);
     if (text.empty())
         return fallback;
@@ -1054,7 +1239,225 @@ std::vector<Polygon> fill_polygons(std::vector<Polyline> const& lines)
 }
 
 // Fills and strokes a path in user space, as the style says.
-void draw_path(Context& context, State const& state, css::ComputedStyle const& style, Path const& path)
+float stroke_width_of(State const& state, css::ComputedStyle const& style)
+{
+    if (style.stroke_width.kind == css::LengthPercent::Kind::Percent)
+        return style.stroke_width.value / 100 * diagonal_base(state);
+    return resolved(style.stroke_width, diagonal_base(state));
+}
+
+void render_viewport(Context& context, State const& state, dom::Element const& element, css::ComputedStyle const& style, float x, float y,
+    float width, float height, bool clipped = true);
+
+// --- Markers (SVG 2 §13.8) --------------------------------------------------------
+
+// A vertex of a path and the way the path runs through it, in degrees.
+struct MarkerVertex {
+    Point at;
+    float angle = 0;
+};
+
+float angle_of(Point from, Point to)
+{
+    return std::atan2(to.y - from.y, to.x - from.x) * 180.0f / 3.14159265f;
+}
+
+// The direction half way between two, the short way round.
+float bisect(float in, float out)
+{
+    float difference = out - in;
+    while (difference > 180)
+        difference -= 360;
+    while (difference < -180)
+        difference += 360;
+    return in + difference / 2;
+}
+
+// Every vertex of the path with its direction (§13.8.6): a subpath's first
+// vertex runs the way its first segment leaves, its last the way its last
+// segment arrives, one in between half way; where a subpath is closed, its
+// join runs half way between the closing line and the first segment.
+std::vector<MarkerVertex> marker_vertices(Path const& path)
+{
+    struct Leg {
+        Point from;
+        Point to;
+        float out = 0; // the direction it leaves `from`
+        float in = 0; // the direction it arrives at `to`
+        bool flat = false; // a segment of no length: it has no direction
+    };
+    std::vector<MarkerVertex> vertices;
+    std::vector<Leg> legs;
+    std::size_t first_vertex = 0;
+    Point pen {};
+    Point start {};
+    auto const direction = [](Point a, Point b, Point c, Point d, bool leaving) {
+        // The first pair of the curve's points, from the end asked, that
+        // are apart.
+        Point const points[] = { a, b, c, d };
+        if (leaving) {
+            for (int k = 1; k < 4; ++k) {
+                if (points[k].x != a.x || points[k].y != a.y)
+                    return angle_of(a, points[k]);
+            }
+        } else {
+            for (int k = 2; k >= 0; --k) {
+                if (points[k].x != d.x || points[k].y != d.y)
+                    return angle_of(points[k], d);
+            }
+        }
+        return 0.0f;
+    };
+    auto const finish = [&](bool closed) {
+        // The vertices of the subpath just ended, from its legs.
+        std::size_t const count = legs.size();
+        if (count == 0)
+            return;
+        for (std::size_t k = 0; k < count; ++k) {
+            // A leg of no length takes its neighbours' direction.
+            if (legs[k].flat) {
+                for (std::size_t other = 1; other < count; ++other) {
+                    Leg const& before = legs[(k + count - other) % count];
+                    if (!before.flat && (closed || k >= other)) {
+                        legs[k].in = legs[k].out = before.in;
+                        break;
+                    }
+                    Leg const& after = legs[(k + other) % count];
+                    if (!after.flat && (closed || k + other < count)) {
+                        legs[k].in = legs[k].out = after.out;
+                        break;
+                    }
+                }
+            }
+        }
+        vertices[first_vertex].angle = closed ? bisect(legs[count - 1].in, legs[0].out) : legs[0].out;
+        for (std::size_t k = 0; k < count; ++k) {
+            float const angle = k + 1 < count ? bisect(legs[k].in, legs[k + 1].out) : closed ? bisect(legs[k].in, legs[0].out) : legs[k].in;
+            vertices[first_vertex + 1 + k].angle = angle;
+        }
+        legs.clear();
+    };
+    bool closed_last = false;
+    for (Path::Segment const& segment : path.segments) {
+        switch (segment.verb) {
+        case Path::Verb::Move:
+            finish(false);
+            first_vertex = vertices.size();
+            vertices.push_back({ segment.p1, 0 });
+            pen = start = segment.p1;
+            closed_last = false;
+            break;
+        case Path::Verb::Line:
+        case Path::Verb::Cubic: {
+            if (closed_last) {
+                // A segment after a close begins a subpath where the last began.
+                first_vertex = vertices.size();
+                vertices.push_back({ start, 0 });
+                closed_last = false;
+            }
+            bool const cubic = segment.verb == Path::Verb::Cubic;
+            Point const end = cubic ? segment.p3 : segment.p1;
+            if (cubic && segment.continues && !legs.empty()) {
+                // More of the curve the segment before began (an arc is
+                // several): one leg, ending here.
+                legs.back().to = end;
+                legs.back().in = direction(pen, segment.p1, segment.p2, end, false);
+                vertices.back().at = end;
+                pen = end;
+                break;
+            }
+            Leg leg { pen, end };
+            if (cubic) {
+                leg.out = direction(pen, segment.p1, segment.p2, end, true);
+                leg.in = direction(pen, segment.p1, segment.p2, end, false);
+                leg.flat = pen.x == end.x && pen.y == end.y && segment.p1.x == pen.x && segment.p1.y == pen.y && segment.p2.x == pen.x
+                    && segment.p2.y == pen.y;
+            } else {
+                leg.flat = pen.x == end.x && pen.y == end.y;
+                leg.out = leg.in = leg.flat ? 0.0f : angle_of(pen, end);
+            }
+            legs.push_back(leg);
+            vertices.push_back({ end, 0 });
+            pen = end;
+            break;
+        }
+        case Path::Verb::Close: {
+            Leg leg { pen, start };
+            leg.flat = pen.x == start.x && pen.y == start.y;
+            leg.out = leg.in = leg.flat ? 0.0f : angle_of(pen, start);
+            legs.push_back(leg);
+            vertices.push_back({ start, 0 });
+            finish(true);
+            pen = start;
+            closed_last = true;
+            break;
+        }
+        }
+    }
+    finish(false);
+    return vertices;
+}
+
+void draw_markers(Context& context, State const& state, css::ComputedStyle const& style, Path const& path)
+{
+    if (!style.marker_start && !style.marker_mid && !style.marker_end)
+        return;
+    if (state.depth > 8)
+        return;
+    std::vector<MarkerVertex> const vertices = marker_vertices(path);
+    float const stroke_width = stroke_width_of(state, style);
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        css::MarkerReference const& reference = i == 0 ? style.marker_start : i + 1 == vertices.size() ? style.marker_end : style.marker_mid;
+        if (!reference || context.budget-- <= 0)
+            continue;
+        std::string const id = reference_of(*reference);
+        dom::Element const* const marker = id.empty() ? nullptr : element_by_id(context, id);
+        css::ComputedStyle const* const marker_style = marker && marker->is_svg("marker") ? style_of(context, *marker) : nullptr;
+        if (!marker_style)
+            continue;
+        float const em = marker_style->font_size;
+        float const width = length_attribute(*marker, "markerWidth", state.viewport_width, em, 3);
+        float const height = length_attribute(*marker, "markerHeight", state.viewport_height, em, 3);
+        if (width <= 0 || height <= 0)
+            continue;
+        float const units = trimmed(attribute(*marker, "markerUnits")) == "userSpaceOnUse" ? 1.0f : stroke_width;
+        std::string_view const orient = trimmed(attribute(*marker, "orient"));
+        float angle = 0;
+        if (orient == "auto")
+            angle = vertices[i].angle;
+        else if (orient == "auto-start-reverse")
+            angle = vertices[i].angle + (i == 0 ? 180.0f : 0.0f);
+        else if (!orient.empty()) {
+            float number = 0;
+            Scanner scanner { orient };
+            if (scanner.number(number)) {
+                std::string_view const unit = orient.substr(scanner.pos);
+                angle = unit == "rad" ? number * 180.0f / 3.14159265f : unit == "grad" ? number * 0.9f : number;
+            }
+        }
+        // The reference point, as the marker's own viewport has it.
+        std::optional<ViewBox> const box = parse_view_box(attribute(*marker, "viewBox"));
+        if (view_box_disables(attribute(*marker, "viewBox")))
+            continue;
+        Matrix const fitted = view_box_transform(box, parse_aspect_ratio(attribute(*marker, "preserveAspectRatio")), 0, 0, width, height);
+        float const box_width = box ? box->width : width;
+        float const box_height = box ? box->height : height;
+        Point const reference_point = fitted.apply(
+            Point { length_attribute(*marker, "refX", box_width, em), length_attribute(*marker, "refY", box_height, em) });
+        State inner = state;
+        inner.depth = state.depth + 1;
+        inner.ctm = Matrix::translate(-reference_point.x, -reference_point.y)
+                        .then(Matrix::scale(units, units))
+                        .then(Matrix::rotate(angle))
+                        .then(Matrix::translate(vertices[i].at.x, vertices[i].at.y))
+                        .then(state.ctm);
+        inner.opacity = state.opacity * std::clamp(marker_style->opacity, 0.0f, 1.0f);
+        render_viewport(context, inner, *marker, *marker_style, 0, 0, width, height,
+            marker_style->overflow_x != css::Overflow::Visible && marker_style->overflow_x != css::Overflow::Auto);
+    }
+}
+
+void draw_path(Context& context, State const& state, css::ComputedStyle const& style, Path const& path, bool markers = false)
 {
     if (context.budget-- <= 0)
         return;
@@ -1063,8 +1466,9 @@ void draw_path(Context& context, State const& state, css::ComputedStyle const& s
     std::vector<Polyline> const user_lines = flatten(path, 0.1f / std::max(state.ctm.scale_factor(), 0.001f));
     std::vector<Polygon> const user_polygons = fill_polygons(user_lines);
     std::optional<Box> const bbox = bounds_of(user_polygons);
-    // The fill.
-    if (style.fill.kind != css::SvgPaint::Kind::None) {
+    auto const fill = [&] {
+        if (style.fill.kind == css::SvgPaint::Kind::None)
+            return;
         std::vector<Polygon> device;
         for (Polygon const& polygon : user_polygons) {
             Polygon moved;
@@ -1077,17 +1481,14 @@ void draw_path(Context& context, State const& state, css::ComputedStyle const& s
         if (!paint.none)
             paint_mask(context, state, rasterize_in(context, device, to_rule(style.fill_rule)), paint,
                 state.opacity * std::clamp(style.fill_opacity, 0.0f, 1.0f));
-    }
+    };
     // The stroke, built in user space so a transform scales it as it
     // scales the shape, then moved to the device.
-    if (style.stroke.kind != css::SvgPaint::Kind::None) {
+    auto const stroke_it = [&] {
+        if (style.stroke.kind == css::SvgPaint::Kind::None)
+            return;
         StrokeStyle stroke_style;
-        float width = 1;
-        if (style.stroke_width.kind == css::LengthPercent::Kind::Px)
-            width = style.stroke_width.value;
-        else if (style.stroke_width.kind == css::LengthPercent::Kind::Percent)
-            width = style.stroke_width.value / 100 * diagonal_base(state);
-        stroke_style.width = width;
+        stroke_style.width = stroke_width_of(state, style);
         stroke_style.cap = style.stroke_linecap == css::StrokeLineCap::Round ? LineCap::Round
             : style.stroke_linecap == css::StrokeLineCap::Square             ? LineCap::Square
                                                                              : LineCap::Butt;
@@ -1098,17 +1499,31 @@ void draw_path(Context& context, State const& state, css::ComputedStyle const& s
         if (style.stroke_dasharray)
             stroke_style.dashes = *style.stroke_dasharray;
         stroke_style.dash_offset = style.stroke_dashoffset;
-        if (stroke_style.width > 0) {
-            std::vector<Polygon> outline = stroke(user_lines, stroke_style);
-            for (Polygon& polygon : outline) {
-                for (Point& p : polygon)
-                    p = state.ctm.apply(p);
-            }
-            ResolvedPaint const paint = resolve_paint(context, state, style.stroke, &style, bbox);
-            if (!paint.none)
-                paint_mask(context, state, rasterize_in(context, outline, FillRule::NonZero), paint,
-                    state.opacity * std::clamp(style.stroke_opacity, 0.0f, 1.0f));
+        if (stroke_style.width <= 0)
+            return;
+        std::vector<Polygon> outline = stroke(user_lines, stroke_style);
+        for (Polygon& polygon : outline) {
+            for (Point& p : polygon)
+                p = state.ctm.apply(p);
         }
+        ResolvedPaint const paint = resolve_paint(context, state, style.stroke, &style, bbox);
+        if (!paint.none)
+            paint_mask(context, state, rasterize_in(context, outline, FillRule::NonZero), paint,
+                state.opacity * std::clamp(style.stroke_opacity, 0.0f, 1.0f));
+    };
+    auto const mark = [&] {
+        if (markers)
+            draw_markers(context, state, style, path);
+    };
+    // paint-order (§13.9): the parts named first, the rest in the usual order.
+    switch (style.paint_order) {
+    case css::PaintOrder::Normal:
+    case css::PaintOrder::Fill: fill(), stroke_it(), mark(); break;
+    case css::PaintOrder::FillMarkers: fill(), mark(), stroke_it(); break;
+    case css::PaintOrder::Stroke: stroke_it(), fill(), mark(); break;
+    case css::PaintOrder::StrokeMarkers: stroke_it(), mark(), fill(); break;
+    case css::PaintOrder::Markers: mark(), fill(), stroke_it(); break;
+    case css::PaintOrder::MarkersStroke: mark(), stroke_it(), fill(); break;
     }
 }
 
@@ -1189,25 +1604,29 @@ std::optional<Path> shape_path(State const& state, dom::Element const& element, 
     float const vw = state.viewport_width;
     float const vh = state.viewport_height;
     std::string const& name = element.local_name();
-    if (name == "path")
+    if (name == "path") {
+        // The d property, which the attribute is in when there is a style.
+        if (style != nullptr)
+            return style->svg_geometry().d ? parse_path_data(*style->svg_geometry().d) : Path {};
         return parse_path_data(attribute(element, "d"));
+    }
     if (name == "rect") {
-        return rect_path(length_attribute(element, "x", vw, em), length_attribute(element, "y", vh, em),
-            length_attribute(element, "width", vw, em), length_attribute(element, "height", vh, em),
-            length_attribute(element, "rx", vw, em, -1), length_attribute(element, "ry", vh, em, -1));
+        return rect_path(length_attribute(element, "x", vw, em, 0, style), length_attribute(element, "y", vh, em, 0, style),
+            length_attribute(element, "width", vw, em, 0, style), length_attribute(element, "height", vh, em, 0, style),
+            length_attribute(element, "rx", vw, em, -1, style), length_attribute(element, "ry", vh, em, -1, style));
     }
     if (name == "circle") {
-        float const r = length_attribute(element, "r", diagonal_base(state), em);
-        return ellipse_path(length_attribute(element, "cx", vw, em), length_attribute(element, "cy", vh, em), r, r);
+        float const r = length_attribute(element, "r", diagonal_base(state), em, 0, style);
+        return ellipse_path(length_attribute(element, "cx", vw, em, 0, style), length_attribute(element, "cy", vh, em, 0, style), r, r);
     }
     if (name == "ellipse") {
-        float rx = length_attribute(element, "rx", vw, em, -1);
-        float ry = length_attribute(element, "ry", vh, em, -1);
+        float rx = length_attribute(element, "rx", vw, em, -1, style);
+        float ry = length_attribute(element, "ry", vh, em, -1, style);
         if (rx < 0)
             rx = ry;
         if (ry < 0)
             ry = rx;
-        return ellipse_path(length_attribute(element, "cx", vw, em), length_attribute(element, "cy", vh, em), rx, ry);
+        return ellipse_path(length_attribute(element, "cx", vw, em, 0, style), length_attribute(element, "cy", vh, em, 0, style), rx, ry);
     }
     if (name == "line") {
         Path path;
@@ -1263,7 +1682,7 @@ void clip_polygons(Context& context, State const& state, dom::Element const& ele
                     device.push_back(std::move(polygon));
                 }
                 css::ComputedStyle const* const used_style = style_of(context, *target);
-                out.emplace_back(std::move(device), used_style ? to_rule(used_style->fill_rule) : FillRule::NonZero);
+                out.emplace_back(std::move(device), used_style ? to_rule(used_style->clip_rule) : FillRule::NonZero);
             }
             continue;
         }
@@ -1278,7 +1697,7 @@ void clip_polygons(Context& context, State const& state, dom::Element const& ele
                     p = inner.ctm.apply(p);
                 device.push_back(std::move(polygon));
             }
-            out.emplace_back(std::move(device), style ? to_rule(style->fill_rule) : FillRule::NonZero);
+            out.emplace_back(std::move(device), style ? to_rule(style->clip_rule) : FillRule::NonZero);
         }
     }
 }
@@ -1355,15 +1774,14 @@ std::optional<Box> bbox_of(Path const& path)
 // The text-anchor in force: the nearest ancestor that writes one.
 std::string_view text_anchor_of(Context const& context, dom::Element const& element)
 {
-    dom::Node const* node = &element;
-    while (node && node->is_element()) {
-        auto const& current = static_cast<dom::Element const&>(*node);
-        std::string_view const anchor = trimmed(attribute(current, "text-anchor"));
-        if (!anchor.empty())
-            return anchor;
-        if (&current == &context.root)
-            break;
-        node = node->parent();
+    // The property, which the attribute is in as a presentation attribute
+    // and which is inherited.
+    if (css::ComputedStyle const* const style = style_of(context, element)) {
+        switch (style->text_anchor) {
+        case css::TextAnchor::Start: return "start";
+        case css::TextAnchor::Middle: return "middle";
+        case css::TextAnchor::End: return "end";
+        }
     }
     return "start";
 }
@@ -1532,10 +1950,10 @@ void render_image(Context& context, State const& state, dom::Element const& elem
     if (!picture || picture->width() <= 0 || picture->height() <= 0)
         return;
     float const em = style.font_size;
-    float const x = length_attribute(element, "x", state.viewport_width, em);
-    float const y = length_attribute(element, "y", state.viewport_height, em);
-    float width = length_attribute(element, "width", state.viewport_width, em, -1);
-    float height = length_attribute(element, "height", state.viewport_height, em, -1);
+    float const x = length_attribute(element, "x", state.viewport_width, em, 0, &style);
+    float const y = length_attribute(element, "y", state.viewport_height, em, 0, &style);
+    float width = length_attribute(element, "width", state.viewport_width, em, -1, &style);
+    float height = length_attribute(element, "height", state.viewport_height, em, -1, &style);
     if (width < 0 && height < 0) {
         width = static_cast<float>(picture->width());
         height = static_cast<float>(picture->height());
@@ -1618,7 +2036,7 @@ void render_children(Context& context, State const& state, dom::Element const& e
 // reached through <use>. Its content is fitted by its viewBox and clipped
 // to the viewport's rectangle.
 void render_viewport(Context& context, State const& state, dom::Element const& element,
-    css::ComputedStyle const& style, float x, float y, float width, float height)
+    css::ComputedStyle const& style, float x, float y, float width, float height, bool clipped)
 {
     if (width <= 0 || height <= 0)
         return;
@@ -1632,7 +2050,8 @@ void render_viewport(Context& context, State const& state, dom::Element const& e
     // Clipped to the viewport's rectangle, as the user-agent rules for a
     // nested viewport say; the style's overflow is not consulted, since
     // no user-agent rule of ours sets it and the initial value is visible.
-    {
+    // (A marker says for itself whether it is clipped.)
+    if (clipped) {
         Path frame;
         frame.move_to(Point { x, y });
         frame.line_to(Point { x + width, y });
@@ -1686,9 +2105,9 @@ void render_use(Context& context, State const& state, dom::Element const& elemen
     css::ComputedStyle const* target_style = style_of(context, *target);
     if (target->is_svg("symbol") || target->is_svg("svg")) {
         float const width = length_attribute(element, "width", state.viewport_width, em,
-            length_attribute(*target, "width", state.viewport_width, em, state.viewport_width));
+            length_attribute(*target, "width", state.viewport_width, em, state.viewport_width, target_style));
         float const height = length_attribute(element, "height", state.viewport_height, em,
-            length_attribute(*target, "height", state.viewport_height, em, state.viewport_height));
+            length_attribute(*target, "height", state.viewport_height, em, state.viewport_height, target_style));
         if (!target_style)
             return;
         // The symbol's own transform, then the use's.
@@ -1721,10 +2140,10 @@ void render_element(Context& context, State state, dom::Element const& element)
         return;
     if (name == "svg") {
         float const em = style->font_size;
-        float const x = length_attribute(element, "x", state.viewport_width, em);
-        float const y = length_attribute(element, "y", state.viewport_height, em);
-        float const width = length_attribute(element, "width", state.viewport_width, em, state.viewport_width);
-        float const height = length_attribute(element, "height", state.viewport_height, em, state.viewport_height);
+        float const x = length_attribute(element, "x", state.viewport_width, em, 0, style);
+        float const y = length_attribute(element, "y", state.viewport_height, em, 0, style);
+        float const width = length_attribute(element, "width", state.viewport_width, em, state.viewport_width, style);
+        float const height = length_attribute(element, "height", state.viewport_height, em, state.viewport_height, style);
         state.clip = clip_for(context, state, element, std::nullopt);
         render_viewport(context, state, element, *style, x, y, width, height);
         return;
@@ -1755,7 +2174,9 @@ void render_element(Context& context, State state, dom::Element const& element)
         if (path->empty())
             return;
         state.clip = clip_for(context, state, element, bbox_of(*path));
-        draw_path(context, state, *style, *path);
+        // Markers go on the vertices of a path, a line, a polyline and a
+        // polygon (§13.8.2), not on the other shapes.
+        draw_path(context, state, *style, *path, name == "path" || name == "line" || name == "polyline" || name == "polygon");
         return;
     }
     // An element this subset does not know: what it holds may still be
@@ -2060,12 +2481,13 @@ float em_for(dom::Element const& element, StyleOf const& style_of)
 
 // A nested <svg>'s viewport within its parent: its rectangle and the
 // matrix that fits its viewBox into it; `viewport` becomes the one inside.
-Matrix nested_viewport(dom::Element const& element, float em, float& viewport_width, float& viewport_height)
+Matrix nested_viewport(dom::Element const& element, float em, float& viewport_width, float& viewport_height,
+    css::ComputedStyle const* style)
 {
-    float const x = length_attribute(element, "x", viewport_width, em);
-    float const y = length_attribute(element, "y", viewport_height, em);
-    float const width = length_attribute(element, "width", viewport_width, em, viewport_width);
-    float const height = length_attribute(element, "height", viewport_height, em, viewport_height);
+    float const x = length_attribute(element, "x", viewport_width, em, 0, style);
+    float const y = length_attribute(element, "y", viewport_height, em, 0, style);
+    float const width = length_attribute(element, "width", viewport_width, em, viewport_width, style);
+    float const height = length_attribute(element, "height", viewport_height, em, viewport_height, style);
     std::optional<ViewBox> const box = parse_view_box(attribute(element, "viewBox"));
     viewport_width = box ? box->width : width;
     viewport_height = box ? box->height : height;
@@ -2079,7 +2501,7 @@ Matrix local_transform(dom::Element const& child, float em, float& viewport_widt
     Matrix const own
         = element_transform(child, style_of ? style_of(child) : nullptr, viewport_width, viewport_height, style_of);
     if (child.is_svg("svg"))
-        return nested_viewport(child, em, viewport_width, viewport_height).then(own);
+        return nested_viewport(child, em, viewport_width, viewport_height, style_of ? style_of(child) : nullptr).then(own);
     return own;
 }
 
@@ -2209,9 +2631,11 @@ Box local_bbox(dom::Element const& element, float viewport_width, float viewport
     if (name == "text")
         return text_box(element, style_of);
     if (name == "image" || name == "foreignObject") {
-        float const x = length_attribute(element, "x", viewport_width, em);
-        float const y = length_attribute(element, "y", viewport_height, em);
-        return Box { x, y, x + length_attribute(element, "width", viewport_width, em), y + length_attribute(element, "height", viewport_height, em) };
+        css::ComputedStyle const* const own = style_of ? style_of(element) : nullptr;
+        float const x = length_attribute(element, "x", viewport_width, em, 0, own);
+        float const y = length_attribute(element, "y", viewport_height, em, 0, own);
+        return Box { x, y, x + length_attribute(element, "width", viewport_width, em, 0, own),
+            y + length_attribute(element, "height", viewport_height, em, 0, own) };
     }
     if (name == "use") {
         std::string const id = reference_of(href_of(element));

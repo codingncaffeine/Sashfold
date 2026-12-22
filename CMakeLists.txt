@@ -330,6 +330,7 @@ add_library(sashfold_core STATIC
   src/pdf/Type1.cpp
   src/svg/Raster.cpp
   src/svg/Svg.cpp
+  src/xml/Parser.cpp
   src/text/Cff.cpp
   src/text/CharacterProperties.cpp
   src/text/Spell.cpp

@@ -13,6 +13,7 @@
 #include "platform/Memory.h"
 #include "platform/ScriptThread.h"
 #include "wasm/Types.h"
+#include "xml/Parser.h"
 
 #include <algorithm>
 #include <iterator>
@@ -1446,6 +1447,24 @@ std::string trimmed(std::string_view text)
 
 } // namespace
 
+// The attribute that names a script's file: src for HTML's script; for
+// SVG's (SVG 2 §6.4) href, the plain one before XLink's under any prefix.
+dom::Attr const* script_source(dom::Element const& script)
+{
+    if (!script.is_svg("script"))
+        return script.find_attribute("src");
+    dom::Attr const* xlink = nullptr;
+    for (dom::Attr const& attribute : script.attributes()) {
+        if (attribute.local_name != "href")
+            continue;
+        if (attribute.namespace_uri.empty())
+            return &attribute;
+        if (attribute.namespace_uri == dom::ns::xlink)
+            xlink = &attribute;
+    }
+    return xlink;
+}
+
 void Realm::Internals::run_inserted_scripts()
 {
     while (!inserted_scripts.empty()) {
@@ -1514,7 +1533,7 @@ void Realm::Internals::prepare_script(dom::Element& script, bool from_parser)
         return;
     }
     std::string const nonce = attribute_or_empty(script, "nonce");
-    if (dom::Attr const* src = script.find_attribute("src")) {
+    if (dom::Attr const* src = script_source(script)) {
         // The address is settled now, against the base as it stands.
         std::optional<net::Url> const resolved = src->value.empty() ? std::nullopt : net::parse_url(src->value, &base_url());
         auto fetch_and_run = [this, &script, resolved, written = src->value, nonce, from_parser] {
@@ -1574,7 +1593,7 @@ void Realm::Internals::execute_script(dom::Element& script, std::string const& s
     dom::Element* const previous = current_script;
     current_script = &script;
     ++stats.scripts_run;
-    bool const from_file = script.has_attribute("src");
+    bool const from_file = script_source(script) != nullptr;
     if (from_file)
         ++ignore_destructive_writes;
     js::Outcome const outcome = realm.run(source, name);
@@ -1583,7 +1602,7 @@ void Realm::Internals::execute_script(dom::Element& script, std::string const& s
     if (!outcome.ok)
         ++stats.scripts_failed;
     current_script = previous;
-    if (script.has_attribute("src") && !interpreter.terminated())
+    if (from_file && !interpreter.terminated())
         realm.dispatch_event(&script, "load");
 }
 
@@ -2885,6 +2904,26 @@ void Realm::run_script(dom::Element& script, html::TreeBuilder& builder)
     in.active_parser = previous;
 }
 
+void Realm::parse_document(std::string_view bytes, std::string_view content_type, bool scripting)
+{
+    Internals& in = *m_internals;
+    in.document_content_type = content_type.empty() ? std::string("text/html") : mime_essence(content_type);
+    in.document->xml = xml::is_xml_type(in.document_content_type);
+    xml::parse_document_of_type(*in.document, bytes, content_type, scripting ? this : nullptr);
+}
+
+void Realm::run_script(dom::Element& script)
+{
+    Internals& in = *m_internals;
+    Internals::HostEntry const host(in.agent);
+    js::Interpreter::RealmScope const inside(in.interpreter, in.realm_record);
+    html::TreeBuilder* const previous = in.active_parser;
+    in.active_parser = nullptr;
+    note_mutation();
+    in.prepare_script(script, true);
+    in.active_parser = previous;
+}
+
 void Realm::run_inserted_script(dom::Element& script)
 {
     Internals::HostEntry const host(m_internals->agent);
@@ -3410,7 +3449,7 @@ void Realm::Internals::open_frame_document(dom::Element& iframe, FrameDocument a
     if (answer.srcdoc)
         html::parse_document_into(opened_document, decode_utf8(text), &opened_realm);
     else
-        html::parse_document_bytes_into(opened_document, text, &opened_realm);
+        xml::parse_document_of_type(opened_document, text, type, &opened_realm);
     opened_realm.document_parsed();
 }
 
@@ -3497,7 +3536,7 @@ void Realm::Internals::reuse_frame_window(ChildFrame& frame, FrameDocument answe
     if (answer.srcdoc)
         html::parse_document_into(new_document, decode_utf8(text), &frame_realm);
     else
-        html::parse_document_bytes_into(new_document, text, &frame_realm);
+        xml::parse_document_of_type(new_document, text, type, &frame_realm);
     frame_realm.document_parsed();
 }
 

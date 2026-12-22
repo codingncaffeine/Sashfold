@@ -1,5 +1,7 @@
 #include "ui/Downloads.h"
 
+#include "xml/Parser.h"
+
 #include "core/Ascii.h"
 #include "ui/SourceSet.h"
 
@@ -139,10 +141,9 @@ DocumentKind document_kind(std::string_view content_type)
     std::string_view essence = trim_ows(content_type.substr(0, content_type.find(';')));
     if (essence.empty())
         return DocumentKind::Page; // no type: the sniffless default is to try it as a page
-    if (ascii_ci_equals(essence, "text/html") || ascii_ci_equals(essence, "application/xhtml+xml"))
+    if (ascii_ci_equals(essence, "text/html") || ascii_ci_equals(essence, "application/xhtml+xml")
+        || ascii_ci_equals(essence, "image/svg+xml"))
         return DocumentKind::Page;
-    if (ascii_ci_equals(essence, "image/svg+xml"))
-        return DocumentKind::Image;
     auto const ends_ci = [&](std::string_view tail) {
         return essence.size() > tail.size() && ascii_ci_equals(essence.substr(essence.size() - tail.size()), tail);
     };
@@ -161,6 +162,20 @@ DocumentKind document_kind(std::string_view content_type)
             return DocumentKind::Media;
     }
     return DocumentKind::Download;
+}
+
+DocumentKind document_kind(std::string_view content_type, std::string_view bytes)
+{
+    DocumentKind const kind = document_kind(content_type);
+    if (kind != DocumentKind::Text || !xml::is_xml_type(content_type))
+        return kind;
+    // An XML document with something to draw in it — XHTML or SVG elements,
+    // or a stylesheet of its own — is a page; any other is shown as its text.
+    for (std::string_view const sign : { "http://www.w3.org/1999/xhtml", "http://www.w3.org/2000/svg", "<?xml-stylesheet" }) {
+        if (bytes.find(sign) != std::string_view::npos)
+            return DocumentKind::Page;
+    }
+    return kind;
 }
 
 bool is_renderable_content_type(std::string const& content_type)

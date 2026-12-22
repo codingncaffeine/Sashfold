@@ -32,6 +32,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -334,6 +335,9 @@ struct InlineItem {
     // opportunities inside it before it is laid out, so every piece after
     // the first carries true.
     bool break_before = true;
+    // Kind::BoxStart: the box opened before a block broke it (CSS 2.1
+    // §9.2.1.1) and carries on here, with no edge on this side.
+    bool resumed = false;
     // A word's or a space's text node, and the code point of its data the
     // item's first character came from (TextRun::source).
     dom::Node const* source = nullptr;
@@ -920,6 +924,14 @@ std::optional<ReplacedSize> sized_box(dom::Element const& element, ComputedStyle
         if (height.is_auto()) {
             if (std::optional<LengthPercent> const attribute = attribute_length(element, "height"))
                 height = *attribute;
+        }
+        // The <svg> that is its document's element fills the viewport where
+        // it says nothing else (SVG 2 §8.2: an auto size there is 100%).
+        if (element.parent() == &element.document()) {
+            if (width.is_auto())
+                width = LengthPercent::percent_of(100);
+            if (height.is_auto())
+                height = LengthPercent::percent_of(100);
         }
     }
     float const intrinsic_width = intrinsic ? intrinsic->width : 0;
@@ -6511,6 +6523,12 @@ struct Layouter {
             // deeper of two has to be packed first so that it travels
             // inside the shallower rather than being left on the line.
             std::size_t depth;
+            // Where the box stands in tree order among the boxes of this
+            // content: the count of boxes opened before it. A box is
+            // painted after the one it is inside (CSS 2.1 Appendix E), so
+            // the fragments of a line are made in this order, not in the
+            // order the boxes closed.
+            std::ptrdiff_t order;
         };
         float y = content_y;
         // text-box-trim: whether the first line has given up its start, and
@@ -6578,8 +6596,13 @@ struct Layouter {
             dom::Element const* element;
             std::size_t from;
             bool opened_here;
+            std::ptrdiff_t order;
         };
         std::vector<OpenBox> open_boxes;
+        std::ptrdiff_t boxes_opened = 0;
+        // Boxes that close here without having opened in these items
+        // opened before all of them, the later to close the earlier.
+        std::ptrdiff_t boxes_closed_unopened = 0;
         std::vector<BoxRun> box_runs; // finished on the line being built
         // Where the line being built could last have ended: the item a line
         // may end in front of, and what the line held — its entries, its
@@ -7470,14 +7493,18 @@ struct Layouter {
             for (std::size_t d = 0; d < open_boxes.size(); ++d) {
                 OpenBox const& box = open_boxes[d];
                 box_runs.push_back(BoxRun { box.style, box.element, box.from, line.size(),
-                    box.opened_here, false, d });
+                    box.opened_here, false, d, box.order });
             }
             // Which fragment each box run left in `out.children`, so a
             // relatively positioned one can be shifted with its content once
             // every run on the line has its box. Absent when the box draws
             // nothing — it is still shifted, through its content.
             std::vector<std::optional<std::size_t>> box_fragment(box_runs.size());
-            for (std::size_t r = 0; r < box_runs.size(); ++r) {
+            std::vector<std::size_t> paint_order(box_runs.size());
+            std::iota(paint_order.begin(), paint_order.end(), std::size_t { 0 });
+            std::stable_sort(paint_order.begin(), paint_order.end(),
+                [&](std::size_t a, std::size_t b) { return box_runs[a].order < box_runs[b].order; });
+            for (std::size_t const r : paint_order) {
                 BoxRun const& run = box_runs[r];
                 ComputedStyle const& s = *run.style;
                 // (A positioned box is kept though it draws nothing: it is
@@ -8032,6 +8059,10 @@ struct Layouter {
                 // that neither spaces nor draws is invisible to the line; the
                 // run's ends still bracket what is inside it either way.
                 bool const opening = item.kind == InlineItem::Kind::BoxStart;
+                if (opening && item.resumed) {
+                    open_boxes.push_back(OpenBox { item.style, item.element, line.size(), false, boxes_opened++ });
+                    continue;
+                }
                 float const edge = inline_edge(*item.style, opening, content_width);
                 note_opportunity(index);
                 if (allow_wrap && edge > 0 && !line.empty() && past_line_end(line_width + edge)) {
@@ -8047,7 +8078,7 @@ struct Layouter {
                     }
                 }
                 if (opening)
-                    open_boxes.push_back(OpenBox { item.style, item.element, line.size(), true });
+                    open_boxes.push_back(OpenBox { item.style, item.element, line.size(), true, boxes_opened++ });
                 if (edge > 0) {
                     Placed placed({}, item.style, false, edge, item.element);
                     placed.box_edge = true;
@@ -8061,13 +8092,13 @@ struct Layouter {
                         OpenBox const box = open_boxes.back();
                         open_boxes.pop_back();
                         box_runs.push_back(BoxRun { box.style, box.element, box.from, line.size(),
-                            box.opened_here, true, open_boxes.size() });
+                            box.opened_here, true, open_boxes.size(), box.order });
                     } else {
                         // A box that opened before these items: CSS 2.1
                         // §9.2.1.1 broke it around a block, and this run is
                         // what comes after. It closes here without opening.
                         box_runs.push_back(BoxRun { item.style, item.element, 0, line.size(), false,
-                            true, open_boxes.size() });
+                            true, open_boxes.size(), --boxes_closed_unopened });
                     }
                 }
                 continue;
@@ -8694,11 +8725,18 @@ struct Layouter {
 
     // An inline box that a block inside it splits: a plain inline element
     // (not a control, a replaced box, an inline-block or a br) holding a
-    // block-level descendant.
+    // block-level descendant, or a block-level generated box of its own.
     bool splits_around_blocks(dom::Element const& element, ComputedStyle const& style) const
     {
-        return !is_block_level(style) && !is_control(element) && !shows_replaced(element)
-            && !is_atomic_inline(style) && !element.is_html("br") && contains_block_descendant(element);
+        if (is_block_level(style) || is_control(element) || shows_replaced(element) || is_atomic_inline(style)
+            || element.is_html("br"))
+            return false;
+        auto const block_in_flow = [](css::GeneratedBox const* box) {
+            return box && !is_contents(box->style) && !box->style.out_of_flow() && !is_floating(box->style)
+                && is_block_level(box->style);
+        };
+        return block_in_flow(before_of(&style)) || block_in_flow(after_of(&style))
+            || contains_block_descendant(element);
     }
 
     // Whether a float lives anywhere inside the element: an empty box that
@@ -10122,6 +10160,16 @@ struct Layouter {
         // first anonymous run that puts anything on a line is offered it.
         bool first_letter_owed = style.first_letter != nullptr;
 
+        // The inline boxes standing open around whatever the walk is
+        // reading, outermost first. §9.2.1.1 splits them around a block
+        // child, but a box is still one box to paint: a transparency on it
+        // covers what came out of it as much as what stayed on its lines.
+        struct OpenInline {
+            ComputedStyle const* style;
+            dom::Element const* element;
+        };
+        std::vector<OpenInline> open_inline_boxes;
+
         // `last` is the flush after everything: its lines end the box.
         auto const flush_inline = [&](bool last = false) {
             // Whitespace-only runs between blocks vanish.
@@ -10152,6 +10200,43 @@ struct Layouter {
             }
             if (first_letter_owed && apply_first_letter(pending_inline, style))
                 first_letter_owed = false;
+            // The inline boxes a block broke before this content carry on
+            // through it: each is opened again in front, without an edge,
+            // so that its lines here wear its top and bottom borders and
+            // its background like the lines before the block did. Those
+            // are the boxes that close here without having opened here
+            // and, around them, the ones still standing open that did not
+            // open here either.
+            {
+                std::vector<OpenInline> closing; // innermost first
+                std::size_t depth = 0;
+                for (InlineItem const& item : pending_inline) {
+                    if (item.kind == InlineItem::Kind::BoxStart)
+                        ++depth;
+                    else if (item.kind == InlineItem::Kind::BoxEnd) {
+                        if (depth > 0)
+                            --depth;
+                        else
+                            closing.push_back(OpenInline { item.style, item.element });
+                    }
+                }
+                std::size_t const carried = open_inline_boxes.size() > depth ? open_inline_boxes.size() - depth : 0;
+                if (carried > 0 || !closing.empty()) {
+                    std::vector<InlineItem> resumed;
+                    resumed.reserve(carried + closing.size() + pending_inline.size());
+                    auto const resume = [&](OpenInline const& box) {
+                        resumed.push_back(InlineItem { InlineItem::Kind::BoxStart, {}, box.style, box.element });
+                        resumed.back().resumed = true;
+                    };
+                    for (std::size_t i = 0; i < carried; ++i)
+                        resume(open_inline_boxes[i]);
+                    for (auto box = closing.rbegin(); box != closing.rend(); ++box)
+                        resume(*box);
+                    for (InlineItem& item : pending_inline)
+                        resumed.push_back(std::move(item));
+                    pending_inline = std::move(resumed);
+                }
+            }
             Box anonymous;
             anonymous.x = content_x;
             anonymous.y = cursor + previous_bottom_margin;
@@ -10227,11 +10312,6 @@ struct Layouter {
         // block child — at any depth through inline boxes, which CSS 2.1
         // §9.2.1.1 breaks around it, their content before and after it
         // staying inline (their generated boxes at either end).
-        // The inline boxes standing open around whatever the walk is
-        // reading, outermost first. §9.2.1.1 splits them around a block
-        // child, but a box is still one box to paint: a transparency on it
-        // covers what came out of it as much as what stayed on its lines.
-        std::vector<ComputedStyle const*> open_inline_boxes;
         // Where the walk stands at each depth, so that a block child can be
         // told whether anything in the flow comes after it: the last one
         // takes the trim of this box's last line into itself.
@@ -10364,15 +10444,17 @@ struct Layouter {
                     std::size_t const first = pending_inline.size();
                     pending_inline.push_back(
                         InlineItem { InlineItem::Kind::BoxStart, {}, child_style, &child_element });
+                    // (A block-level generated box of its own breaks it as
+                    // a block child does.)
+                    open_inline_boxes.push_back(OpenInline { child_style, &child_element });
                     if (css::GeneratedBox const* const own_before = before_of(child_style))
-                        append_generated(*own_before, child_element, pending_inline);
+                        place_or_append(*own_before, child_element);
                     std::vector<dom::Node const*> const grandchildren(dom::flat_children(child_element).begin(),
                         dom::flat_children(child_element).end());
-                    open_inline_boxes.push_back(child_style);
                     walk(grandchildren, &child_element, *child_style);
-                    open_inline_boxes.pop_back();
                     if (css::GeneratedBox const* const own_after = after_of(child_style))
-                        append_generated(*own_after, child_element, pending_inline);
+                        place_or_append(*own_after, child_element);
+                    open_inline_boxes.pop_back();
                     pending_inline.push_back(
                         InlineItem { InlineItem::Kind::BoxEnd, {}, child_style, &child_element });
                     mark_aligned(pending_inline, first, *child_style, moves_content(*child_style));
@@ -10519,9 +10601,9 @@ struct Layouter {
             {
                 float fade = 1;
                 bool filtered = false;
-                for (ComputedStyle const* open : open_inline_boxes) {
-                    fade *= open->opacity;
-                    filtered = filtered || open->filter != nullptr;
+                for (OpenInline const& open : open_inline_boxes) {
+                    fade *= open.style->opacity;
+                    filtered = filtered || open.style->filter != nullptr;
                 }
                 if (fade < 1 || filtered) {
                     std::shared_ptr<ComputedStyle> const joined = owned_copy(*child_style);
@@ -10529,8 +10611,8 @@ struct Layouter {
                     if (filtered) {
                         css::FilterList list = child_style->filter ? *child_style->filter : css::FilterList {};
                         for (auto open = open_inline_boxes.rbegin(); open != open_inline_boxes.rend(); ++open) {
-                            if ((*open)->filter)
-                                list.insert(list.end(), (*open)->filter->begin(), (*open)->filter->end());
+                            if (open->style->filter)
+                                list.insert(list.end(), open->style->filter->begin(), open->style->filter->end());
                         }
                         joined->filter = std::make_shared<css::FilterList const>(std::move(list));
                     }
@@ -10989,7 +11071,10 @@ struct Layouter {
             }
             }
         }
-        result.max = std::max(result.max, line);
+        // (A negative indent can leave the one long line shorter than a
+        // later piece on a line of its own: the widest is never less than
+        // the narrowest.)
+        result.max = std::max({ result.max, line, result.min });
         return result;
     }
 
@@ -12277,6 +12362,14 @@ struct Layouter {
                     float const height = layout_children(*holder, *cell.style, cell_x, 0, width, anon, list_depth,
                         scratch, false, false, std::nullopt, &cell.nodes, true);
                     anon.height = std::max(height, scratch.lowest_bottom().value_or(0.0f));
+                }
+                // Its baseline is its first in-flow child's, as a cell
+                // with an element has it from its block.
+                for (Box const& child : anon.children) {
+                    if (anon.first_baseline)
+                        break;
+                    if (!child.floating && !child.out_of_flow && child.first_baseline)
+                        anon.first_baseline = child.first_baseline;
                 }
                 out.fragment = std::move(anon);
             } else {
@@ -16161,10 +16254,14 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     result.viewport_width = viewport_width;
     result.viewport_height = viewport_height;
 
+    // The document element, whatever it is: HTML's html, the <svg> of an
+    // SVG document, the root of any other XML document.
     dom::Element const* html = nullptr;
     for (dom::Node const* child : document.children()) {
-        if (child->is_element() && static_cast<dom::Element const*>(child)->is_html("html"))
+        if (child->is_element()) {
             html = static_cast<dom::Element const*>(child);
+            break;
+        }
     }
     if (!html)
         return result;

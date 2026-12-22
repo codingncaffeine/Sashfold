@@ -994,8 +994,8 @@ void test_frame_load_events()
 
 void test_named_access_on_the_window()
 {
-    // An HTML element's id, and the name of an embed, form, img or object,
-    // is a property of the window: one element as itself, several as a
+    // An element's id (in any namespace, as browsers have it), and the name
+    // of an embed, form, img or object, is a property of the window: one element as itself, several as a
     // collection in tree order — behind the window's own properties, those
     // of Object.prototype and every variable a script declares, and read
     // from the tree as it stands at each lookup.
@@ -1011,7 +1011,7 @@ void test_named_access_on_the_window()
         "object:DIV:true");
     CHECK_EQ(page->string("twice.length + ':' + twice[0].tagName + ':' + twice[1].tagName"), "2:P:SPAN");
     CHECK_EQ(page->string("login.tagName + ':' + logo.tagName + ':' + typeof anchor + ':' + typeof drawn"),
-        "FORM:IMG:undefined:undefined");
+        "FORM:IMG:undefined:object");
     CHECK_EQ(page->string("(window.document === document) + ':' + typeof toString + ':' + declared"), "true:function:5");
     CHECK_EQ(page->string("early + ':' + ('lone' in window) + ':' + window.hasOwnProperty('lone')"), "undefined:true:false");
     // A name the tree stops holding stops answering, and one a script sets

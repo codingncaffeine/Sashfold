@@ -8,6 +8,7 @@
 #include "dom/Dom.h"
 #include "html/DocumentBase.h"
 #include "html/TreeBuilder.h"
+#include "xml/Parser.h"
 #include "layout/Layout.h"
 #include "net/DataUrl.h"
 #include "net/Url.h"
@@ -134,7 +135,38 @@ std::string percent_decode(std::string_view text)
 
 bool is_markup_extension(std::string const& extension)
 {
-    return extension == ".html" || extension == ".htm" || extension == ".xht" || extension == ".xhtml";
+    return extension == ".html" || extension == ".htm" || extension == ".xht" || extension == ".xhtml" || extension == ".svg";
+}
+
+// The content type the test server gives a file, by its name: what decides
+// which parser reads it.
+std::string content_type_for(std::string const& path)
+{
+    std::string const lower = lowercased(path.substr(0, path.find_first_of("?#")));
+    if (lower.ends_with(".xht") || lower.ends_with(".xhtml"))
+        return "application/xhtml+xml";
+    if (lower.ends_with(".svg"))
+        return "image/svg+xml";
+    if (lower.ends_with(".xml"))
+        return "text/xml";
+    if (lower.ends_with(".html") || lower.ends_with(".htm"))
+        return "text/html";
+    return {};
+}
+
+// A file's document with no script run, for what it declares about itself.
+std::unique_ptr<dom::Document> parse_for_info(std::string const& source, std::string const& path)
+{
+    auto document = std::make_unique<dom::Document>();
+    std::string const type = content_type_for(path);
+    if (xml::is_xml_type(type)) {
+        xml::Options options;
+        options.on_error = xml::OnError::Keep;
+        (void)xml::parse_bytes_into(*document, source, options);
+    } else {
+        html::parse_document_bytes_into(*document, source);
+    }
+    return document;
 }
 
 // reference_file_re: (^|[-_])(not)?ref[0-9]*([-_]|$) over the name without its extension.
@@ -321,7 +353,8 @@ void gather_info(dom::Node const& node, net::Url const& page_url, PageInfo& info
             } else if (name == "variant") {
                 info.variants.push_back(trimmed(attribute_of(element, "content")));
             }
-        } else if (element.is_html("html")) {
+        }
+        if (element.parent() == &element.document()) {
             for (std::string const& token : split(attribute_of(element, "class"), ' ')) {
                 if (token == "reftest-wait")
                     info.reftest_wait = true;
@@ -437,7 +470,8 @@ private:
         bindings::LayoutOracle oracle(*document, *url, fetch_sheet, media);
         double script_clock = 0;
         if (std::string const lower = lowercased(*source);
-            lower.find("<script") != std::string::npos || lower.find("onload") != std::string::npos) {
+            lower.find("<script") != std::string::npos || lower.find(":script") != std::string::npos
+            || lower.find("onload") != std::string::npos) {
             bindings::HostHooks hooks;
             hooks.fetch_script = [this](net::Url const& target, net::RequestGuard const&) { return read_url(target); };
             hooks.fetch_resource = [this](net::Url const& target, net::ResourceRequest const& request,
@@ -475,7 +509,10 @@ private:
             realm = std::make_unique<bindings::Realm>(*document, *url, std::move(hooks));
             oracle.set_realm(realm.get());
         }
-        html::parse_document_bytes_into(*document, *source, realm.get());
+        if (realm)
+            realm->parse_document(*source, content_type_for(rel));
+        else
+            xml::parse_document_of_type(*document, *source, content_type_for(rel));
         if (realm) {
             realm->document_parsed();
             auto const settle = [&] {
@@ -613,9 +650,7 @@ private:
             if (path.ends_with(".css"))
                 type = "text/css";
             else if (kind == net::ResourceKind::Subdocument || kind == net::ResourceKind::Object)
-                type = path.ends_with(".html") || path.ends_with(".htm") || path.ends_with(".xht") || path.ends_with(".xhtml")
-                    ? "text/html"
-                    : "application/octet-stream";
+                type = content_type_for(path).empty() ? std::string("application/octet-stream") : content_type_for(path);
             return ui::FrameResponse { std::vector<std::uint8_t>(bytes->begin(), bytes->end()), type, target, {}, 200 };
         };
     }
@@ -1011,7 +1046,7 @@ int main(int argc, char** argv)
             if (!url)
                 continue;
             PageInfo info;
-            gather_info(*html::parse_document_bytes(*source), *url, info);
+            gather_info(*parse_for_info(*source, rel), *url, info);
             if (info.links.empty())
                 continue;
             if (info.variants.empty())

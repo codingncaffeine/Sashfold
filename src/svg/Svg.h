@@ -12,11 +12,14 @@
 #include "css/StyleResolver.h"
 #include "svg/Raster.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -121,6 +124,26 @@ Path parse_path_data(std::string_view data);
 // Whether path data is whole: a moveto first, each command with the
 // numbers it takes, nothing left over — what CSS's path() asks of its string.
 bool path_data_valid(std::string_view data);
+// Path data in its canonical spelling, as the `d` property says it back
+// (SVG 2 §9.3.2, css-shapes-1 §3.1.3): each command's letter as written,
+// one command per segment, its numbers after it, single spaces between
+// ("M 0 0 L 1 1 Z"). Empty for no data; nullopt when the data is not whole.
+std::optional<std::string> canonical_path_data(std::string_view data);
+// Path data as its segments (SVG 2 §9.3, the SVG Paths module's path
+// segments): one per command, a command's further sets of numbers each a
+// segment of their own (after a moveto, linetos), the letters as written.
+// An arc's two flags are 0 or 1 among its seven values.
+struct PathSegment {
+    char command = 'M';
+    std::array<float, 7> values {};
+    bool operator==(PathSegment const&) const = default;
+};
+// How many numbers a command's letter takes; -1 for a letter that is none.
+int path_command_arity(char command);
+// The segments read up to the first error; `whole` says whether there was
+// none (an empty string is whole).
+std::vector<PathSegment> path_segments(std::string_view data, bool* whole = nullptr);
+std::string path_segments_text(std::span<PathSegment const> segments);
 Matrix parse_transform(std::string_view text);
 
 }
