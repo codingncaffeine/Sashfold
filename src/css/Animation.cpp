@@ -101,7 +101,7 @@ ComputedTiming compute_timing(EffectTiming const& timing, std::optional<double> 
         return out;
     double const local = *local_time;
     double const active = out.active_duration;
-    // Â§4.6.3: the phases, with the boundaries clamped into [0, end time].
+    // §4.6.3: the phases, with the boundaries clamped into [0, end time].
     double const before_active = std::max(std::min(timing.delay, out.end_time), 0.0);
     double const active_after = std::max(std::min(timing.delay + active, out.end_time), 0.0);
     if (local < before_active || (backwards && local == before_active && !inclusive_end))
@@ -110,7 +110,7 @@ ComputedTiming compute_timing(EffectTiming const& timing, std::optional<double> 
         out.phase = AnimationPhase::After;
     else
         out.phase = AnimationPhase::Active;
-    // Â§4.8.3.1: the active time.
+    // §4.8.3.1: the active time.
     bool const fills_backwards = out.fill == FillMode::Backwards || out.fill == FillMode::Both;
     bool const fills_forwards = out.fill == FillMode::Forwards || out.fill == FillMode::Both;
     switch (out.phase) {
@@ -128,19 +128,19 @@ ComputedTiming compute_timing(EffectTiming const& timing, std::optional<double> 
     if (!out.active_time)
         return out;
     double const active_time = *out.active_time;
-    // Â§4.8.3.2: the overall progress.
+    // §4.8.3.2: the overall progress.
     double overall;
     if (out.duration == 0)
         overall = out.phase == AnimationPhase::Before ? 0 : timing.iterations;
     else
         overall = active_time / out.duration;
     overall += timing.iteration_start;
-    // Â§4.8.3.3: the simple iteration progress.
+    // §4.8.3.3: the simple iteration progress.
     double simple = std::isinf(overall) ? std::fmod(timing.iteration_start, 1.0) : std::fmod(overall, 1.0);
     if (simple == 0 && (out.phase == AnimationPhase::Active || out.phase == AnimationPhase::After)
         && active_time == active && timing.iterations != 0)
         simple = 1.0;
-    // Â§4.8.4: the current iteration.
+    // §4.8.4: the current iteration.
     double current_iteration;
     if (out.phase == AnimationPhase::After && std::isinf(timing.iterations))
         current_iteration = infinity;
@@ -149,7 +149,7 @@ ComputedTiming compute_timing(EffectTiming const& timing, std::optional<double> 
     else
         current_iteration = std::floor(overall);
     out.current_iteration = current_iteration;
-    // Â§4.9.1: the direction of this iteration, and the directed progress.
+    // §4.9.1: the direction of this iteration, and the directed progress.
     bool forwards = true;
     switch (timing.direction) {
     case PlaybackDirection::Normal: forwards = true; break;
@@ -164,7 +164,7 @@ ComputedTiming compute_timing(EffectTiming const& timing, std::optional<double> 
     }
     }
     double const directed = forwards ? simple : 1.0 - simple;
-    // Â§4.10.1: the transformed progress.
+    // §4.10.1: the transformed progress.
     out.before_flag = (out.phase == AnimationPhase::Before && forwards) || (out.phase == AnimationPhase::After && !forwards);
     out.progress = timing.easing.apply(directed, out.before_flag);
     return out;
@@ -259,7 +259,7 @@ std::optional<double> AnimationTimeline::time_in(TimelineRange const& start, Tim
 void KeyframeEffect::set_keyframes(std::vector<Keyframe> keyframes)
 {
     m_keyframes = std::move(keyframes);
-    // Â§5.3.3, "compute missing keyframe offsets".
+    // §5.3.3, "compute missing keyframe offsets".
     std::size_t const n = m_keyframes.size();
     for (Keyframe& keyframe : m_keyframes)
         keyframe.computed_offset = keyframe.offset.value_or(std::numeric_limits<double>::quiet_NaN());
@@ -280,7 +280,7 @@ void KeyframeEffect::set_keyframes(std::vector<Keyframe> keyframes)
             m_keyframes[k].computed_offset = from + (to - from) * static_cast<double>(k - i + 1) / gaps;
         i = end;
     }
-    // Â§5.3.4: the longhands each keyframe sets, and from which of its values.
+    // §5.3.4: the longhands each keyframe sets, and from which of its values.
     m_expanded.assign(n, {});
     std::vector<std::string> properties;
     for (std::size_t k = 0; k < n; ++k) {
@@ -365,7 +365,7 @@ Animation::~Animation()
 
 std::optional<double> Animation::current_time_with(std::optional<double> hold) const
 {
-    // Â§4.4.4.
+    // §4.4.4.
     if (hold)
         return hold;
     std::optional<double> const now = timeline ? timeline_time() : std::nullopt;
@@ -413,7 +413,7 @@ double Animation::effect_end() const { return effect ? end_time(effective(effect
 
 PlayState Animation::play_state() const
 {
-    // Â§4.4.17.
+    // §4.4.17.
     std::optional<double> const current = current_time();
     if (!current && !start_time && !pending())
         return PlayState::Idle;
@@ -481,7 +481,7 @@ void Animation::apply_pending_playback_rate()
 
 void Animation::reset_pending_tasks()
 {
-    // Â§4.4.? "reset an animation's pending tasks".
+    // §4.4.? "reset an animation's pending tasks".
     if (!pending())
         return;
     pending_play = false;
@@ -497,7 +497,7 @@ void Animation::reset_pending_tasks()
 
 void Animation::silently_set_current_time(std::optional<double> seek_time)
 {
-    // Â§4.4.5, "silently set the current time" (the unresolved case is the
+    // §4.4.5, "silently set the current time" (the unresolved case is the
     // caller's).
     if (!seek_time)
         return;
@@ -533,7 +533,7 @@ std::optional<Animation::Refusal> Animation::set_current_time(std::optional<doub
 
 void Animation::set_start_time(std::optional<double> new_start_time)
 {
-    // Â§4.4.6.
+    // §4.4.6.
     std::optional<double> const timeline_now = timeline ? timeline_time() : std::nullopt;
     if (!timeline_now && new_start_time)
         hold_time.reset();
@@ -557,7 +557,7 @@ void Animation::set_start_time(std::optional<double> new_start_time)
 
 std::optional<Animation::Refusal> Animation::play(bool auto_rewind)
 {
-    // Â§4.4.8.
+    // §4.4.8.
     bool const aborted_pause = pending_pause;
     bool has_pending_ready = false;
     std::optional<double> seek_time;
@@ -599,7 +599,7 @@ std::optional<Animation::Refusal> Animation::play(bool auto_rewind)
 
 std::optional<Animation::Refusal> Animation::pause()
 {
-    // Â§4.4.10.
+    // §4.4.10.
     if (pending_pause)
         return std::nullopt;
     if (play_state() == PlayState::Paused)
@@ -644,7 +644,7 @@ void Animation::run_pending_task(double ready_time)
         return;
     }
     if (pending_play) {
-        // Â§4.4.8, the pending play task.
+        // §4.4.8, the pending play task.
         if (hold_time) {
             apply_pending_playback_rate();
             double const new_start = playback_rate == 0 ? ready_time : ready_time - *hold_time / playback_rate;
@@ -667,7 +667,7 @@ void Animation::run_pending_task(double ready_time)
         return;
     }
     if (pending_pause) {
-        // Â§4.4.10, the pending pause task.
+        // §4.4.10, the pending pause task.
         if (start_time && !hold_time)
             hold_time = (ready_time - *start_time) * playback_rate;
         apply_pending_playback_rate();
@@ -680,7 +680,7 @@ void Animation::run_pending_task(double ready_time)
 
 void Animation::update_finished_state(bool did_seek, bool synchronously_notify)
 {
-    // Â§4.4.13.
+    // §4.4.13.
     std::optional<double> const unconstrained = did_seek ? current_time() : current_time_with(std::nullopt);
     if (unconstrained && start_time && !pending()) {
         double const end = effect_end();
@@ -749,7 +749,7 @@ void Animation::finish_notification()
 
 std::optional<Animation::Refusal> Animation::finish()
 {
-    // Â§4.4.14.
+    // §4.4.14.
     double const rate = effective_playback_rate();
     if (rate == 0)
         return Refusal { "InvalidStateError", "Failed to execute 'finish' on 'Animation': Cannot finish Animation with a playbackRate of 0." };
@@ -776,8 +776,8 @@ std::optional<Animation::Refusal> Animation::finish()
 
 void Animation::cancel()
 {
-    // Â§4.4.15.
-    // A CSS animation that had begun says so (css-animations-2 Â§4.2), with
+    // §4.4.15.
+    // A CSS animation that had begun says so (css-animations-2 §4.2), with
     // how far into its active interval it was.
     if (kind != Kind::Script && owning_element && document && effect && css_phase != AnimationPhase::Idle) {
         AnimationEvent event;
@@ -816,7 +816,7 @@ void Animation::cancel()
 
 std::optional<Animation::Refusal> Animation::reverse()
 {
-    // Â§4.4.18.
+    // §4.4.18.
     if (!timeline_active())
         return Refusal { "InvalidStateError", "Failed to execute 'reverse' on 'Animation': Cannot reverse an animation with no active timeline" };
     std::optional<double> const original = pending_playback_rate;
@@ -836,7 +836,7 @@ void Animation::persist()
 
 void Animation::set_playback_rate(double rate)
 {
-    // Â§4.4.16.1.
+    // §4.4.16.1.
     pending_playback_rate.reset();
     std::optional<double> const previous = current_time();
     playback_rate = rate;
@@ -847,7 +847,7 @@ void Animation::set_playback_rate(double rate)
 
 void Animation::update_playback_rate(double rate)
 {
-    // Â§4.4.16.2.
+    // §4.4.16.2.
     PlayState const previous = play_state();
     pending_playback_rate = rate;
     if (pending()) {
@@ -886,7 +886,7 @@ void Animation::set_timeline(std::shared_ptr<AnimationTimeline> new_timeline)
 
 void Animation::set_effect(std::shared_ptr<KeyframeEffect> new_effect)
 {
-    // Â§4.4.2.
+    // §4.4.2.
     if (new_effect == effect)
         return;
     if (document && effect)
@@ -1099,7 +1099,7 @@ bool DocumentAnimations::wants_frame() const
 
 void DocumentAnimations::remove_replaced()
 {
-    // Â§5.5.2: a finished script animation whose every property is set, on
+    // §5.5.2: a finished script animation whose every property is set, on
     // the same box, by a later replaceable animation is removed.
     auto const replaceable = [](Animation const& animation) {
         return animation.kind == Animation::Kind::Script || !animation.owning_element
@@ -1217,7 +1217,7 @@ std::string pseudo_name_of(PseudoElement pseudo)
 // is `easing`: one for each offset each selector names, with its own easing
 // or the animation's; those at one offset with one easing and one composite
 // operation are one keyframe, a later value of a property winning
-// (css-animations-1 Â§5, css-animations-2 Â§5.3).
+// (css-animations-1 §5, css-animations-2 §5.3).
 std::vector<Keyframe> keyframes_from(KeyframesRule const& rule, Easing const& easing)
 {
     std::vector<Keyframe> placed;
@@ -1478,7 +1478,7 @@ void DocumentAnimations::update_css_animations(dom::Element& element, PseudoElem
             kept.push_back(animation);
         }
     }
-    // What the lists no longer name ends (css-animations-1 Â§3).
+    // What the lists no longer name ends (css-animations-1 §3).
     for (std::shared_ptr<Animation> const& gone : old) {
         gone->cancel();
         gone->owning_element = nullptr;
@@ -1538,7 +1538,7 @@ void DocumentAnimations::queue_css_animation_events(Animation& animation)
         events.push_back(std::move(event));
     };
     if (transition) {
-        // css-transitions-2 Â§6.1's table.
+        // css-transitions-2 §6.1's table.
         bool const from_idle = was == AnimationPhase::Idle;
         if (from_idle && phase != AnimationPhase::Idle)
             queue("transitionrun", interval_start);
@@ -1563,7 +1563,7 @@ void DocumentAnimations::queue_css_animation_events(Animation& animation)
             queue_event(std::move(event));
         return;
     }
-    // css-animations-2 Â§4.2's table, from where it was to where it is.
+    // css-animations-2 §4.2's table, from where it was to where it is.
     bool const was_early = was == AnimationPhase::Idle || was == AnimationPhase::Before;
     if (phase == AnimationPhase::Active && was_early) {
         queue("animationstart", interval_start);
@@ -1800,7 +1800,7 @@ void DocumentAnimations::update_transitions(dom::Element& element, PseudoElement
         static_cast<void>(transition->play());
         kept.push_back(std::move(transition));
     };
-    // css-transitions-1 Â§3, the running transitions first: one the list no
+    // css-transitions-1 §3, the running transitions first: one the list no
     // longer names ends; one whose end changed ends, and a new one runs from
     // where it had got to â shortened when it runs back to where it began.
     for (std::shared_ptr<Animation> const& transition : running) {
@@ -2071,7 +2071,7 @@ std::vector<std::pair<std::string, std::string>> physical_longhands(KeyframeComp
     return out;
 }
 
-// Â§5.3.5 "the effect value of a keyframe effect", for one property.
+// §5.3.5 "the effect value of a keyframe effect", for one property.
 // `named` is the property as the keyframes name it, `longhand` the physical
 // longhand of this box it sets.
 StackValue effect_value(KeyframeEffect const& effect, ComputedTiming const& timing, std::string const& named,
@@ -2174,7 +2174,7 @@ StackValue effect_value(KeyframeEffect const& effect, ComputedTiming const& timi
         }
     }
     // display: between none and a box, the box throughout the interval
-    // (css-display-4 Â§2.9), so that a fade to display: none is seen.
+    // (css-display-4 §2.9), so that a fade to display: none is seen.
     if (longhand == "display" && from.value.style && to.value.style && eased > 0 && eased < 1) {
         bool const from_none = from.value.style->display == Display::None;
         bool const to_none = to.value.style->display == Display::None;
