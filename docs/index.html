@@ -1,227 +1,464 @@
 <!doctype html>
 <!--
-  sashfold.com — hand-written HTML and CSS, no frameworks, no JavaScript,
-  no trackers, no fonts fetched from anywhere. The page practices what the
-  engine preaches. View source freely; that is what it is for.
+  sashfold.com is hand-written HTML and CSS. It uses no frameworks and no
+  JavaScript, has no trackers, and loads nothing from other sites.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sashfold — a web browser engine written from scratch</title>
-<meta name="description" content="Sashfold is a web browser engine written from scratch in C++23 — HTML, CSS, layout, fonts, networking, TLS policy, PNG, all of it in one repository. Graded in public, byte-identical on three operating systems.">
+<title>Sashfold: an independent, open-source web browser</title>
+<meta name="description" content="Sashfold is a free, open-source web browser for Linux and Windows with an engine written from scratch. It has no telemetry, blocks third-party cookies by default, and can use themes made for Firefox and Chrome.">
 <link rel="icon" type="image/png" href="icon-160.png">
 <link rel="canonical" href="https://sashfold.com/">
 <meta property="og:title" content="Sashfold">
-<meta property="og:description" content="A web browser written from scratch, in one repository, graded in public.">
+<meta property="og:description" content="A free, open-source web browser for Linux and Windows with an engine written from scratch.">
 <meta property="og:image" content="https://sashfold.com/banner.jpg">
 <meta property="og:url" content="https://sashfold.com/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <style>
   :root {
-    --bg: #f7f9fc;
+    --bg: #f6f9fd;
     --panel: #ffffff;
     --ink: #16233c;
     --muted: #4e5d78;
-    --navy: #16305e;
-    --blue: #1e63c4;
-    --sky: #37b6e8;
-    --accent: #f49c3c;
+    --navy: #14284f;
+    --blue: #1b66c9;
+    --sky: #2fa8de;
     --line: #d8e1ee;
-    --code-bg: #eef3fa;
+    --tint: #e9f1fb;
+    --code-bg: #eaf0f8;
+    --shadow: rgba(20, 40, 79, 0.16);
+    --on-blue: #ffffff;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0d1524;
       --panel: #131e33;
       --ink: #e6edf7;
-      --muted: #9fb0c9;
-      --navy: #a8c4ef;
-      --blue: #5b9bea;
-      --sky: #4cc3ef;
-      --accent: #f5aa55;
+      --muted: #a3b3cb;
+      --navy: #b4ccf2;
+      --blue: #64a3ee;
+      --sky: #58c6f0;
       --line: #24334f;
+      --tint: #16233b;
       --code-bg: #1a2740;
+      --shadow: rgba(0, 0, 0, 0.5);
+      --on-blue: #0d1524;
     }
   }
   * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font: 17px/1.65 system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 17px/1.6 system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
-  main { max-width: 880px; margin: 0 auto; padding: 0 20px 64px; }
   a { color: var(--blue); }
   a:hover { color: var(--sky); }
-  h1, h2 { color: var(--navy); line-height: 1.2; }
-  h2 { margin-top: 2.6em; font-size: 1.5rem; }
-  code, .mono {
+  h1, h2, h3 { color: var(--navy); line-height: 1.2; }
+  h2 { font-size: 1.8rem; margin: 0 0 12px; }
+  h3 { font-size: 1.15rem; margin: 0 0 8px; }
+  p { margin: 0 0 14px; }
+  code, kbd {
     font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 0.9em;
     background: var(--code-bg);
     padding: 1px 6px;
     border-radius: 4px;
-    font-size: 0.92em;
+    white-space: nowrap;
   }
-  header.hero { text-align: center; padding: 56px 0 8px; }
-  header.hero img { width: 120px; height: 120px; }
-  header.hero h1 { font-size: 2.6rem; margin: 12px 0 6px; letter-spacing: 0.5px; }
-  .tagline { font-size: 1.25rem; color: var(--muted); margin: 0 0 4px; }
-  .tagline b { color: var(--ink); }
-  .links { margin: 22px 0 8px; }
-  .links a {
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  .top { border-bottom: 1px solid var(--line); background: var(--panel); }
+  .top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 26px; padding-top: 12px; padding-bottom: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.2rem; color: var(--navy); text-decoration: none; }
+  .brand img { width: 36px; height: 36px; }
+  .top nav { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-left: auto; }
+  .top nav a { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 0.95rem; }
+  .top nav a:hover { color: var(--blue); }
+
+  .hero { text-align: center; padding: 64px 0 24px; }
+  .hero h1 { font-size: 2.9rem; margin: 0 auto 18px; max-width: 760px; letter-spacing: -0.5px; }
+  .lead { font-size: 1.22rem; color: var(--muted); max-width: 740px; margin: 0 auto 26px; }
+  .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 12px; }
+  .button {
     display: inline-block;
-    margin: 6px 8px;
-    padding: 10px 22px;
+    padding: 12px 26px;
     border-radius: 8px;
-    text-decoration: none;
-    font-weight: 600;
     border: 1px solid var(--blue);
+    text-decoration: none;
+    font-weight: 650;
   }
-  .links a.primary { background: var(--blue); color: #fff; }
-  .links a.primary:hover { background: var(--sky); border-color: var(--sky); color: #fff; }
-  .pledge {
+  .button.primary { background: var(--blue); color: var(--on-blue); }
+  .button.primary:hover { background: var(--sky); border-color: var(--sky); color: var(--on-blue); }
+  .fine { color: var(--muted); font-size: 0.92rem; }
+  .fine.after { margin-top: 18px; }
+
+  figure { margin: 34px 0 0; }
+  figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 12px 36px var(--shadow);
+  }
+  figcaption { color: var(--muted); font-size: 0.92rem; margin-top: 12px; text-align: center; }
+
+  section { padding: 56px 0 0; }
+  .intro { max-width: 760px; color: var(--muted); font-size: 1.08rem; }
+
+  .note {
+    margin-top: 44px;
+    background: var(--tint);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px 22px;
+  }
+  .note p:last-child { margin-bottom: 0; }
+
+  .name { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 40px; }
+  .name img { width: 150px; height: 150px; flex: none; }
+  .name div { flex: 1 1 420px; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 24px; }
+  .cards.two { grid-template-columns: repeat(2, 1fr); }
+  .card {
     background: var(--panel);
     border: 1px solid var(--line);
-    border-left: 4px solid var(--accent);
     border-radius: 10px;
-    padding: 20px 24px;
-    margin-top: 40px;
+    padding: 20px 22px;
   }
-  .pledge p.line { font-size: 1.18rem; font-weight: 650; color: var(--navy); margin: 0 0 10px; }
-  ul.anti { list-style: none; padding: 0; columns: 2; gap: 28px; }
-  ul.anti li { padding: 5px 0 5px 26px; position: relative; break-inside: avoid; }
-  ul.anti li::before { content: "✕"; position: absolute; left: 2px; color: var(--accent); font-weight: 700; }
-  ul.have { list-style: none; padding: 0; }
-  ul.have li { padding: 5px 0 5px 26px; position: relative; }
-  ul.have li::before { content: "✓"; position: absolute; left: 2px; color: var(--blue); font-weight: 700; }
-  .numbers { display: flex; flex-wrap: wrap; gap: 14px; margin: 20px 0; }
-  .numbers .stat {
-    flex: 1 1 180px;
+  .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+  .card ul { margin: 0 0 14px; padding-left: 20px; }
+  .card li { margin: 4px 0; }
+
+  ul.never { list-style: none; padding: 0; margin: 0; }
+  ul.never li { padding: 3px 0 3px 26px; position: relative; }
+  ul.never li::before { content: "✕"; position: absolute; left: 2px; color: var(--sky); font-weight: 700; }
+
+  .split { display: grid; grid-template-columns: 5fr 6fr; gap: 36px; align-items: center; }
+  .split figure { margin: 0; }
+
+  .numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 24px 0; }
+  .stat {
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 10px;
     padding: 14px 16px;
   }
-  .stat .big { font-size: 1.5rem; font-weight: 700; color: var(--blue); display: block; }
+  .stat .big { font-size: 1.45rem; font-weight: 700; color: var(--blue); display: block; }
   .stat .what { color: var(--muted); font-size: 0.92rem; }
-  figure { margin: 26px 0; }
-  figure img {
-    max-width: 100%;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: #fff;
-  }
-  figcaption { color: var(--muted); font-size: 0.92rem; margin-top: 8px; }
-  .road { border-left: 3px solid var(--line); padding-left: 22px; }
-  .road p { margin: 14px 0; }
-  .road .done::before { content: "✓ "; color: var(--blue); font-weight: 700; }
-  .road .next::before { content: "→ "; color: var(--accent); font-weight: 700; }
+
   footer {
-    margin-top: 64px;
-    padding-top: 20px;
+    margin-top: 72px;
+    padding: 26px 0 40px;
     border-top: 1px solid var(--line);
     color: var(--muted);
     font-size: 0.92rem;
     text-align: center;
   }
-  @media (max-width: 620px) { ul.anti { columns: 1; } }
+  footer p { margin: 0 0 6px; }
+
+  @media (max-width: 900px) {
+    .cards, .numbers { grid-template-columns: repeat(2, 1fr); }
+    .split { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 620px) {
+    .cards, .cards.two, .numbers { grid-template-columns: 1fr; }
+    .hero { padding-top: 40px; }
+    .hero h1 { font-size: 2.1rem; }
+    .top nav { margin-left: 0; }
+  }
 </style>
 </head>
 <body>
-<main>
 
-<header class="hero">
-  <img src="icon-160.png" alt="Sashfold" width="160" height="160">
-  <h1>Sashfold</h1>
-  <p class="tagline">A web browser written from scratch. <b>Held to the best of them.</b></p>
-  <p class="tagline">HTML, CSS, layout, fonts, networking, image codecs — one repository, three operating systems.</p>
-  <nav class="links">
-    <a class="primary" href="https://github.com/codingncaffeine/Sashfold">Source on GitHub</a>
-    <a href="https://github.com/codingncaffeine/Sashfold#what-works-today">Status &amp; numbers</a>
-  </nav>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="icon-160.png" alt="" width="36" height="36">Sashfold</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#name">The name</a>
+      <a href="#engine">The engine</a>
+      <a href="#progress">Progress</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/codingncaffeine/Sashfold">GitHub</a>
+    </nav>
+  </div>
 </header>
 
-<section class="pledge">
-  <p class="line">Every feature at least what the shipping browsers offer — and whatever can be written from scratch, written here.</p>
-  <p>Two rules, in that order. The bar for a feature is the industry’s standard at the least,
-  and better where it can be: where Sashfold is short of it today the work is not done yet, and
-  nothing was decided against. And the code that ships in a Sashfold binary is written in this
-  repository — no vendored libraries, no “temporary” borrowed code. The binary links the
-  operating system and the language runtime, the things every program on the machine already
-  stands on, and a CI gate reads its import table and fails the build if anything else appears.
-  On Linux that goes a long way down: no GTK, no Qt, no SDL, not even libwayland — Wayland, the
-  sound server and the desktop’s bus are protocols over a socket, and Sashfold speaks them
-  directly, the same way it speaks HTTP. Where a thing cannot be written here — a graphics
-  card’s driver, the operating system’s own TLS on Windows and macOS — Sashfold uses what the
-  platform provides, as every browser does. Writing it ourselves is how Sashfold is built; it
-  is never the reason a feature falls short.</p>
+<main class="wrap">
+
+<div class="hero">
+  <h1>A web browser with an engine of its own</h1>
+  <p class="lead">Sashfold is a free, open-source browser for Linux and Windows. Nearly every
+  browser today is built on the engine from Chrome, Firefox or Safari. Sashfold’s engine was
+  written from scratch, and the browser around it is private by default: it has no telemetry,
+  no account and no sponsored content.</p>
+  <div class="buttons">
+    <a class="button primary" href="#download">Download Sashfold</a>
+    <a class="button" href="https://github.com/codingncaffeine/Sashfold">View the source on GitHub</a>
+  </div>
+  <p class="fine">Free and open source under the BSD 2-Clause license.</p>
+  <figure>
+    <img src="screenshot-window.webp" width="2400" height="1500" alt="The Sashfold window with four tabs and a bookmarks bar, showing Wikipedia’s article on sash windows">
+    <figcaption>Sashfold on Linux, showing Wikipedia’s article on sash windows. The colored lines mark tabs that are open in containers.</figcaption>
+  </figure>
+</div>
+
+<div class="note">
+  <p>Sashfold is still early. It loads about 80 of the 100 popular sites it’s
+  tested against every night, plays video and opens PDFs, but you’ll run into
+  pages that look wrong or don’t work yet. You also can’t search from the address bar yet,
+  because Sashfold won’t pick a search engine for you and the setting for choosing one isn’t
+  finished. What’s still missing is listed on the
+  <a href="https://github.com/codingncaffeine/Sashfold/wiki/Not-written-yet">Not written yet</a>
+  page.</p>
+</div>
+
+<section id="name">
+  <div class="name">
+    <img src="icon-160.png" alt="The Sashfold logo" width="160" height="160">
+    <div>
+      <h2>Why it’s called Sashfold</h2>
+      <p>The sash is the window. It’s the frame that holds the glass, and in a sash window
+      it’s the part you slide open. In a browser, that’s the page you’re looking at.</p>
+      <p>The fold is how you manage what’s behind it: the tabs you have open, the containers
+      that keep your accounts apart, your bookmarks, and the session that comes back the next
+      time you start the browser. They stay folded away until you need them.</p>
+    </div>
+  </div>
 </section>
 
-<h2>What Sashfold will never do</h2>
-<ul class="anti">
-  <li>No telemetry</li>
-  <li>No sponsored tiles</li>
-  <li>No default-search auction</li>
-  <li>No account requirement</li>
-  <li>No cloud AI</li>
-  <li>No feature-removal churn</li>
-  <li>No silent updates</li>
-  <li>No settings outside human-readable files</li>
-</ul>
-<p>Writing it here is also a security stance: no supply chain to poison, no vendored CVE lag,
-nothing to audit but the one repository. Every parser is fuzzed from the week it is born.</p>
+<section id="features">
+  <h2>Private by default</h2>
+  <p class="intro">Sashfold doesn’t collect anything about you, and its privacy protections
+  are turned on from the start.</p>
+  <div class="cards">
+    <div class="card">
+      <h3>What you won’t find in Sashfold</h3>
+      <ul class="never">
+        <li>Telemetry or usage reports</li>
+        <li>Ads or sponsored tiles</li>
+        <li>A search engine picked by the highest bidder</li>
+        <li>An account you have to create</li>
+        <li>AI features that send your browsing to a server</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Protection that’s already on</h3>
+      <p>Third-party cookies are blocked, so advertisers can’t use them to follow you from
+      site to site. Sashfold tries HTTPS before HTTP, stops at a certificate it can’t trust and
+      explains what’s wrong, and sends the Global Privacy Control signal that tells sites not
+      to sell or share your data.</p>
+    </div>
+    <div class="card">
+      <h3>Containers</h3>
+      <p>A tab opened in a container gets its own cookies and site storage. You can stay
+      signed in to two accounts on the same site, or keep your bank separate from everything
+      else. Sashfold starts you off with Personal, Work, Banking and Shopping.</p>
+    </div>
+    <div class="card">
+      <h3>Ad and tracker blocking</h3>
+      <p>Sashfold reads filter lists in the same format as EasyList. Put a list in the
+      blocklists folder, and Sashfold blocks matching requests before they leave your computer.
+      The check happens on your machine, so nobody is told which sites you visit.</p>
+    </div>
+    <div class="card">
+      <h3>Phishing and malware lists</h3>
+      <p>Lists of known phishing and malware sites work the same way. If a site is on one of your lists,
+      Sashfold won’t open it, and it tells you which list and which line blocked it.</p>
+    </div>
+    <div class="card">
+      <h3>Settings you can read</h3>
+      <p>Your settings, bookmarks, cookies and session are kept in plain text files in your
+      profile folder. You can read them, edit them, back them up, or delete them.</p>
+    </div>
+  </div>
+</section>
 
-<h2>Graded in public</h2>
-<p>Compatibility is never vibes here — it is numbers against fixed public yardsticks, enforced
-by baselines in CI that only ratchet upward.</p>
-<div class="numbers">
-  <div class="stat"><span class="big">7032 / 7032</span><span class="what">html5lib tokenizer tests — 100%</span></div>
-  <div class="stat"><span class="big">1784 / 1784</span><span class="what">html5lib tree construction — 100%</span></div>
-  <div class="stat"><span class="big">893 / 893</span><span class="what">WPT URL parsing — 100%</span></div>
-  <div class="stat"><span class="big">861,948</span><span class="what">Unicode bidi conformance cases — 100%</span></div>
-  <div class="stat"><span class="big">16202 / 23148</span><span class="what"><a href="wpt.html">WPT CSS reference tests</a> — 70.0%, by directory</span></div>
-  <div class="stat"><span class="big">411752 / 485736</span><span class="what"><a href="wpt-harness.html">WPT scripted tests</a> — 84.8%, by directory</span></div>
-  <div class="stat"><span class="big">42455 / 45860</span><span class="what"><a href="test262.html">test262, the ECMAScript conformance suite</a> — 92.6%, by directory</span></div>
-  <div class="stat"><span class="big">100 pages</span><span class="what"><a href="sashfold100/">the Sashfold 100</a> — the live web, rendered nightly on Windows and <a href="sashfold100/linux/">on Linux</a>, every picture published</span></div>
-  <div class="stat"><span class="big">3 OSes</span><span class="what">byte-identical rendering, proven in CI</span></div>
-</div>
-<p>The renderer is deterministic by construction — its own font parser and integer-only
-rasterization in place of each system’s text stack — so a page set in the same fonts renders to
-the <em>same bytes</em> on Windows, Linux, and macOS.
-Reference screenshots are compared byte-for-byte on every commit, and so are screenshots of the browser chrome itself: a script drives the same shell the window uses, headlessly, on all three OSes. A live HTTPS page fetches,
-decompresses, parses, and renders to pixels in about a quarter of a second, through Sashfold’s
-own URL parser, HTTP/1.1 and HTTP/2 client, TLS on Linux, and inflate. Every night the engine renders a hundred pages of
-the live web — drawn from the Tranco list of the most visited domains — and the pictures go up
-unretouched, each with what its load cost: <a href="sashfold100/">the Sashfold 100</a>, rendered by the Windows build
-and, through the engine’s own TLS client, <a href="sashfold100/linux/">by the Linux build</a>.</p>
+<section>
+  <h2>Everyday browsing</h2>
+  <p class="intro">Here’s what Sashfold does today.</p>
+  <div class="cards">
+    <div class="card">
+      <h3>Tabs that don’t hold each other up</h3>
+      <p>Every tab runs on its own thread, so a busy page doesn’t freeze the window or your
+      other tabs. On Linux, pages are drawn by the graphics card, and a video keeps playing
+      smoothly while the page around it is still loading.</p>
+    </div>
+    <div class="card">
+      <h3>Tabs and sessions</h3>
+      <p>You can pin tabs, duplicate them, and reopen the last 25 you closed. When you start
+      Sashfold again, your tabs come back with their history and scroll positions.</p>
+    </div>
+    <div class="card">
+      <h3>Bookmarks</h3>
+      <p>Bookmarks live in a bookmarks bar and a full manager with folders, search and daily
+      backups. You can import them from Firefox, Chrome, Brave, Edge, Vivaldi or Opera with
+      one click, and export them to a file any browser can read.</p>
+    </div>
+    <div class="card">
+      <h3>Reader mode and PDFs</h3>
+      <p>Reader mode shows just the article, without the menus and sidebars around it. PDFs
+      open in the tab, where you can search them, fill in forms, save and print.</p>
+    </div>
+    <div class="card">
+      <h3>Video and sound</h3>
+      <p>Sashfold plays WebM and MP4 video and the common audio formats with its own decoders,
+      and uses the graphics card’s video decoder when there is one. Video and sound work on
+      Linux today. Streaming services that require DRM don’t play yet.</p>
+    </div>
+    <div class="card">
+      <h3>Built for the keyboard</h3>
+      <p>Press <kbd>Ctrl+Shift+P</kbd> to open a command palette that lists everything the
+      browser can do. Press <kbd>F</kbd> to put a label on every link on the page, then type a
+      label to follow its link.</p>
+    </div>
+  </div>
+  <div class="cards two">
+    <div class="card">
+      <h3>Also built in</h3>
+      <ul>
+        <li>Find in page, and spell checking as you type</li>
+        <li>Developer tools for inspecting a page’s elements, boxes and styles</li>
+        <li>Site notifications, which a site can show only after you allow it</li>
+        <li>Sign-in with USB security keys and passkeys (Linux)</li>
+        <li>Screen reader support (Linux)</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Security</h3>
+      <ul>
+        <li>Downloads are saved and never opened automatically.</li>
+        <li>On Linux, Sashfold gives up the ability to start other programs and to write
+        outside its own folders as soon as it launches, which leaves a malicious page with
+        less to work with.</li>
+        <li>Updates are verified against a signing key built into the browser, and an update
+        that fails to start is rolled back.</li>
+      </ul>
+    </div>
+  </div>
+</section>
 
-<figure>
-  <img src="first-light.png" alt="A page rendered by Sashfold: headings, wrapped paragraphs, bold, italic and linked text, a blockquote, bulleted and numbered lists, a bordered box, centered text and preformatted text" width="720">
-  <figcaption>Rendered by Sashfold: parser → cascade → layout → paint, every stage in-repo.</figcaption>
-</figure>
+<section>
+  <div class="split">
+    <div>
+      <h2>Make it yours</h2>
+      <p>Sashfold comes with five themes, including light, dark and high-contrast ones, and it
+      can use themes made for Firefox and Chrome. Pick a Firefox theme from the gallery on the
+      built-in themes page, or paste the address of a Chrome theme, and Sashfold converts it
+      and applies it.</p>
+      <p>A Sashfold theme is a single text file that sets every color and size in the window.
+      If you edit the file while the browser is open, the window updates as you save.</p>
+    </div>
+    <figure>
+      <img src="screenshot-themes.webp" width="2400" height="1500" alt="Sashfold in its light theme with the command palette open, listing the available themes">
+      <figcaption>The light theme, with the command palette listing the other themes.</figcaption>
+    </figure>
+  </div>
+</section>
 
-<figure>
-  <img src="font-sampler.png" alt="The Sashfold Mono typeface sampler: uppercase, lowercase, digits, punctuation, and weight and slant variants at several sizes" width="720">
-  <figcaption>Sashfold Mono — an original typeface authored as coordinate tables in the source,
-  needing no font file at all. It is the last fallback: pages are set in the fonts already on the
-  machine, read and rasterized by Sashfold’s own TrueType stack, and Sashfold Mono draws an
-  honest box for anything none of them has.</figcaption>
-</figure>
+<section id="engine">
+  <h2>An engine written from scratch</h2>
+  <p class="intro">Sashfold doesn’t use Chromium, Gecko or WebKit, and it doesn’t use
+  third-party libraries either.</p>
+  <div class="cards two">
+    <div class="card">
+      <h3>What’s in it</h3>
+      <p>The HTML parser, CSS and layout, the JavaScript engine and its compiler, WebAssembly,
+      WebGL, networking, fonts and text shaping, and the image, video, audio and PDF decoders
+      were all written for Sashfold and live in one repository. On Linux that includes the TLS
+      that secures your connections and the code that talks to the desktop, so Sashfold needs
+      no toolkit such as GTK or Qt.</p>
+      <p>The finished program links only to the operating system and the C++ runtime, and an
+      automated check fails the build if anything else shows up. Where something can’t be
+      written from scratch, such as a graphics driver or the TLS built into Windows, Sashfold
+      uses what the platform provides, as every browser does.</p>
+    </div>
+    <div class="card">
+      <h3>Why build it this way</h3>
+      <p>The web is better off with more than three engines. A browser whose code is all in
+      one place is also easier to audit, and it has no chain of outside libraries that could
+      be compromised or fall behind on security fixes.</p>
+      <p>Writing everything from scratch is never an excuse for a missing feature. The goal
+      for every feature is to match what the major browsers do, or to do better. Where Sashfold
+      falls short today, the work isn’t finished yet, and it’s on the
+      <a href="https://github.com/codingncaffeine/Sashfold/wiki/Not-written-yet">list of what’s left to do</a>.</p>
+    </div>
+  </div>
+</section>
 
-<h2>Why another engine</h2>
-<p>Because the web deserves a fast, private, transparent browser whose every feature stands
-beside the best of them or ahead — and because an engine written in one place is an engine
-anyone can learn from, audit, or embed without dragging three hundred megabytes behind it.
-What is not there yet is work to do, listed in public; none of it is a line Sashfold has
-drawn.</p>
+<section id="progress">
+  <h2>Progress you can check</h2>
+  <p class="intro">Sashfold is scored against the same public test suites the major browsers
+  use. These scores are enforced on every change: if a test that used to pass stops passing,
+  the build fails.</p>
+  <div class="numbers">
+    <div class="stat"><span class="big">16202 / 23148</span><span class="what"><a href="wpt.html">WPT CSS reference tests</a> — 70.0%, by directory</span></div>
+    <div class="stat"><span class="big">411752 / 485736</span><span class="what"><a href="wpt-harness.html">WPT scripted tests</a> — 84.8%, by directory</span></div>
+    <div class="stat"><span class="big">42455 / 45860</span><span class="what"><a href="test262.html">test262, the ECMAScript conformance suite</a> — 92.6%, by directory</span></div>
+    <div class="stat"><span class="big">66322 / 66330</span><span class="what">WebAssembly specification tests — 99.99%</span></div>
+    <div class="stat"><span class="big">98.2% and 94.5%</span><span class="what">Khronos WebGL 1.0 and 2.0 conformance pages</span></div>
+    <div class="stat"><span class="big">100%</span><span class="what">html5lib HTML parsing, WPT URL parsing, and Unicode bidirectional text and line breaking</span></div>
+  </div>
+  <p>Every night, Sashfold also loads 100 of the most visited sites on the web and publishes a
+  screenshot of each one, along with how long it took. You can browse the results from
+  <a href="sashfold100/">the Windows build</a> and <a href="sashfold100/linux/">the Linux
+  build</a>. Sashfold draws text with its own font code, so a page set in the same fonts renders
+  identically, pixel for pixel, on Windows, Linux and macOS, and every change is tested that
+  way.</p>
+</section>
 
-<footer>
-  <p>BSD-2 licensed · <a href="https://github.com/codingncaffeine/Sashfold">github.com/codingncaffeine/Sashfold</a></p>
-  <p>This page is hand-written HTML with no scripts, no trackers, and no external requests.</p>
-</footer>
+<section id="download">
+  <h2>Download Sashfold</h2>
+  <p class="intro">Sashfold is free. The latest release is always on the
+  <a href="https://github.com/codingncaffeine/Sashfold/releases/latest">releases page</a>.</p>
+  <div class="cards">
+    <div class="card">
+      <h3>Linux</h3>
+      <p>On Arch, install <code>sashfold-bin</code> from the AUR. On Debian and Ubuntu,
+      download the <code>.deb</code> package. On any other distribution, download the x64
+      tarball.</p>
+      <p>The Linux build is the furthest along. It has video and sound, security keys and
+      screen reader support, and it draws pages on the GPU by default.</p>
+    </div>
+    <div class="card">
+      <h3>Windows</h3>
+      <p>Download the x64 zip, unzip it anywhere, and run <code>sashfold.exe</code>. There’s
+      nothing to install.</p>
+      <p>There’s no macOS app yet. The engine builds and passes its tests on macOS, but it
+      doesn’t have a window there.</p>
+    </div>
+    <div class="card">
+      <h3>Build it yourself</h3>
+      <p>All you need is CMake, Ninja and a C++23 compiler. The
+      <a href="https://github.com/codingncaffeine/Sashfold#building">README</a> has the three
+      commands, and the
+      <a href="https://github.com/codingncaffeine/Sashfold/wiki">wiki</a> explains how each
+      part of the browser works.</p>
+    </div>
+  </div>
+  <p class="fine after">A build from the releases page checks for a new
+  release once a day and installs it the next time you start the browser. You can turn that
+  off with <code>--no-update-check</code>.</p>
+</section>
 
 </main>
+
+<footer>
+  <div class="wrap">
+    <p>Sashfold is free software under the BSD 2-Clause license.</p>
+    <p><a href="https://github.com/codingncaffeine/Sashfold">Source code</a> ·
+    <a href="https://github.com/codingncaffeine/Sashfold/wiki">Wiki</a> ·
+    <a href="https://github.com/codingncaffeine/Sashfold/issues">Report a problem</a></p>
+    <p>This page is plain HTML and CSS. It has no scripts or trackers, and it loads nothing from other sites.</p>
+  </div>
+</footer>
+
 </body>
 </html>
