@@ -97,7 +97,46 @@ std::optional<V> pair(LengthPercent const& x, LengthPercent const& y)
     V value;
     value.kind = V::Kind::Lengths;
     value.lengths = { { a->px, a->percent }, { b->px, b->percent } };
+    value.percentages = (x.kind != LengthPercent::Kind::Px ? 1u : 0u) | (y.kind != LengthPercent::Kind::Px ? 2u : 0u);
     return value;
+}
+
+// One length of a list written back: a percentage where nothing but a
+// percentage went into it.
+LengthPercent listed_length(V const& v, std::size_t i, Range range)
+{
+    if (v.lengths[i].first == 0 && (v.percentages >> i & 1u) != 0)
+        return LengthPercent::percent_of(static_cast<float>(clamp_to(range == Unit ? Any : range, v.lengths[i].second)));
+    return to_length(v.lengths[i].first, v.lengths[i].second, range);
+}
+
+// An object-view-box as an animation sees it: its four lengths, and which
+// function they are of; nullopt for none and for a rect() with an auto.
+std::optional<V> view_box_value(std::shared_ptr<ObjectViewBox const> const& box)
+{
+    if (!box)
+        return std::nullopt;
+    V value;
+    value.kind = V::Kind::Lengths;
+    for (std::size_t i = 0; i < 4; ++i) {
+        std::optional<V> const side = box->automatic[i] ? std::nullopt : length(box->values[i]);
+        if (!side)
+            return std::nullopt;
+        value.lengths.emplace_back(side->px, side->percent);
+        if (box->values[i].kind != LengthPercent::Kind::Px)
+            value.percentages |= 1u << i;
+    }
+    value.numbers = { static_cast<double>(box->kind) };
+    return value;
+}
+
+ObjectViewBox view_box_of(V const& v)
+{
+    ObjectViewBox box;
+    box.kind = static_cast<ObjectViewBox::Kind>(static_cast<int>(v.numbers.empty() ? 0 : v.numbers[0]));
+    for (std::size_t i = 0; i < 4 && i < v.lengths.size(); ++i)
+        box.values[i] = listed_length(v, i, Any);
+    return box;
 }
 
 std::optional<V> color(Color const& c)
@@ -412,8 +451,54 @@ std::vector<AnimatableProperty> const& property_table()
             [](V const& v, S& s, unsigned&) {
                 if (v.lengths.size() != 2)
                     return;
-                s.object_position_x = to_length(v.lengths[0].first, v.lengths[0].second, Any);
-                s.object_position_y = to_length(v.lengths[1].first, v.lengths[1].second, Any);
+                s.object_position_x = listed_length(v, 0, Any);
+                s.object_position_y = listed_length(v, 1, Any);
+            } },
+        // A border image's slices (css-backgrounds-3 §6.2): four numbers or
+        // percentages, then which of them are percentages and whether the
+        // middle is kept, which two values must share to be mixed.
+        AnimatableProperty { "border-image-slice", false, V::Kind::Numbers, NonNegative, false,
+            [](S const& s) -> std::optional<V> {
+                BorderImage const initial;
+                BorderImage const& image = s.border_image ? *s.border_image : initial;
+                V value;
+                value.kind = V::Kind::Numbers;
+                double percentages = 0;
+                for (std::size_t i = 0; i < 4; ++i) {
+                    BorderImage::Measure const& side = image.slice[i];
+                    if (side.kind == BorderImage::Measure::Kind::Number) {
+                        value.numbers.push_back(static_cast<double>(side.number));
+                    } else if (side.kind == BorderImage::Measure::Kind::Length && side.length.kind == LengthPercent::Kind::Percent) {
+                        value.numbers.push_back(static_cast<double>(side.length.value));
+                        percentages += static_cast<double>(1u << i);
+                    } else {
+                        return std::nullopt;
+                    }
+                }
+                value.numbers.push_back(percentages);
+                value.numbers.push_back(image.fill ? 1 : 0);
+                return value;
+            },
+            [](V const& v, S& s, unsigned&) {
+                if (v.numbers.size() != 6)
+                    return;
+                BorderImage const initial;
+                BorderImage whole = s.border_image ? *s.border_image : initial;
+                unsigned const percentages = static_cast<unsigned>(v.numbers[4]);
+                for (std::size_t i = 0; i < 4; ++i) {
+                    auto const amount = static_cast<float>(std::max(0.0, v.numbers[i]));
+                    whole.slice[i] = (percentages >> i & 1u) != 0
+                        ? BorderImage::Measure { BorderImage::Measure::Kind::Length, 0, LengthPercent::percent_of(amount) }
+                        : BorderImage::Measure { BorderImage::Measure::Kind::Number, amount, {} };
+                }
+                whole.fill = v.numbers[5] != 0;
+                s.border_image = std::make_shared<BorderImage const>(std::move(whole));
+            } },
+        AnimatableProperty { "object-view-box", false, V::Kind::Lengths, Any, false,
+            [](S const& s) { return view_box_value(s.object_view_box); },
+            [](V const& v, S& s, unsigned&) {
+                if (v.lengths.size() == 4)
+                    s.object_view_box = std::make_shared<ObjectViewBox const>(view_box_of(v));
             } },
         AnimatableProperty { "border-spacing", true, V::Kind::Lengths, NonNegative, false,
             [](S const& s) { return pair(s.border_spacing_horizontal, s.border_spacing_vertical); },
@@ -831,6 +916,15 @@ std::optional<AnimatedValue> interpolate_animated(AnimatableProperty const& prop
         out.numbers = { turned.x, turned.y, turned.z, turned.degrees };
         return out;
     }
+    if (property.name == "border-image-slice") {
+        if (a.numbers.size() != 6 || b.numbers.size() != 6 || a.numbers[4] != b.numbers[4] || a.numbers[5] != b.numbers[5])
+            return std::nullopt;
+        for (std::size_t i = 0; i < 4; ++i)
+            out.numbers.push_back(mix(a.numbers[i], b.numbers[i], p));
+        out.numbers.push_back(a.numbers[4]);
+        out.numbers.push_back(a.numbers[5]);
+        return out;
+    }
     switch (a.kind) {
     case V::Kind::Transform:
         out.transform = interpolate(a.transform, b.transform, p);
@@ -871,9 +965,14 @@ std::optional<AnimatedValue> interpolate_animated(AnimatableProperty const& prop
             right.lengths = lists->second;
             return interpolate_animated(property, left, right, p);
         }
+        // (An object-view-box of one function does not become one of another.)
+        if (a.numbers != b.numbers)
+            return std::nullopt;
         for (std::size_t i = 0; i < a.lengths.size(); ++i)
             out.lengths.emplace_back(mix(a.lengths[i].first, b.lengths[i].first, p),
                 mix(a.lengths[i].second, b.lengths[i].second, p));
+        out.percentages = a.percentages | b.percentages;
+        out.numbers = a.numbers;
         return out;
     }
     case V::Kind::Numbers: {
@@ -940,9 +1039,13 @@ std::optional<AnimatedValue> accumulate_animated(AnimatableProperty const& prope
     case V::Kind::Lengths: {
         if (a.lengths.size() != b.lengths.size())
             return std::nullopt;
+        if (a.numbers != b.numbers)
+            return std::nullopt;
         for (std::size_t i = 0; i < a.lengths.size(); ++i)
             out.lengths.emplace_back(a.lengths[i].first + b.lengths[i].first * count,
                 a.lengths[i].second + b.lengths[i].second * count);
+        out.percentages = a.percentages | b.percentages;
+        out.numbers = a.numbers;
         return out;
     }
     case V::Kind::Numbers:
@@ -1069,6 +1172,25 @@ std::string serialize_animated(AnimatableProperty const& property, AnimatedValue
         return serialize(TranslateValue { { value.lengths[0].first, value.lengths[0].second },
             { value.lengths[1].first, value.lengths[1].second }, value.lengths[2].first });
     }
+    if (property.name == "border-image-slice" && value.numbers.size() == 6) {
+        unsigned const percentages = static_cast<unsigned>(value.numbers[4]);
+        std::string side[4];
+        for (std::size_t i = 0; i < 4; ++i)
+            side[i] = number_text(std::max(0.0, value.numbers[i])) + ((percentages >> i & 1u) != 0 ? "%" : "");
+        std::size_t count = 4;
+        if (side[3] == side[1])
+            count = side[2] != side[0] ? 3 : side[1] != side[0] ? 2 : 1;
+        std::string text = side[0];
+        for (std::size_t i = 1; i < count; ++i)
+            text += " " + side[i];
+        return value.numbers[5] != 0 ? text + " fill" : text;
+    }
+    if (property.name == "object-view-box" && value.lengths.size() == 4) {
+        return object_view_box_text(view_box_of(value), [](LengthPercent const& l) {
+            return length_text(l.kind == LengthPercent::Kind::Percent ? 0 : static_cast<double>(l.value),
+                static_cast<double>(l.kind == LengthPercent::Kind::Percent ? l.value : l.percent));
+        });
+    }
     switch (value.kind) {
     case V::Kind::Number:
         return number_text(property.integer ? round_half_up(value.number) : value.number);
@@ -1083,8 +1205,11 @@ std::string serialize_animated(AnimatableProperty const& property, AnimatedValue
     }
     case V::Kind::Lengths: {
         std::string text;
-        for (auto const& [px, percent] : value.lengths)
-            text += (text.empty() ? "" : " ") + length_text(px, percent);
+        for (std::size_t i = 0; i < value.lengths.size(); ++i) {
+            auto const& [px, percent] = value.lengths[i];
+            bool const percentage = px == 0 && i < 32 && (value.percentages >> i & 1u) != 0;
+            text += (text.empty() ? "" : " ") + (percentage ? number_text(percent) + "%" : length_text(px, percent));
+        }
         return text;
     }
     case V::Kind::Numbers: {

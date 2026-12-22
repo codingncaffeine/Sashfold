@@ -118,6 +118,9 @@ struct FragmentData {
         // A video's frame: opaque, and scaled smoothly, as browsers draw
         // video (a picture of an <img> keeps the painter's own filtering).
         bool video = false;
+        // image-rendering: crisp-edges or pixelated: each pixel of the
+        // picture stays a block of one color however large it is drawn.
+        bool crisp = false;
     };
     std::optional<ImageBox> image;
 
@@ -437,6 +440,13 @@ struct LayoutResult {
 struct PageImage {
     std::shared_ptr<Bitmap const> bitmap;
     float density = 1;
+    // Fetched from another origin than the page's: shown the way round its
+    // Exif block says whatever image-orientation asks (css-images-3 §6.2),
+    // so that a page cannot learn the block from the picture's shape.
+    bool cross_origin = false;
+    // A video's poster: a still picture, drawn as one (a frame of the video
+    // is opaque and always smoothed).
+    bool poster = false;
 };
 
 // Decoded images by element, supplied by whoever fetched them.

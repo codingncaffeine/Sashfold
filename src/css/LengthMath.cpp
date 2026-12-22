@@ -57,7 +57,7 @@ std::size_t hash_of(LengthExpression const& e)
 bool is_math_function(std::string_view name)
 {
     static constexpr std::string_view names[] = { "calc", "min", "max", "clamp", "round", "mod", "rem", "sin", "cos", "tan", "asin",
-        "acos", "atan", "atan2", "pow", "sqrt", "hypot", "log", "exp", "abs", "sign" };
+        "acos", "atan", "atan2", "pow", "sqrt", "hypot", "log", "exp", "abs", "sign", "progress" };
     auto const same = [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a + 32 : a) == b; };
     return std::any_of(std::begin(names), std::end(names),
         [&](std::string_view known) { return std::equal(name.begin(), name.end(), known.begin(), known.end(), same); });

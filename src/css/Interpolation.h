@@ -52,6 +52,10 @@ struct AnimatedValue {
     double percent = 0;
     double r = 0, g = 0, b = 0, a = 0;
     std::vector<std::pair<double, double>> lengths; // (px, percent)
+    // Which of them have a percentage part, even one of zero, a bit for
+    // each from the first: a value that comes back with no length part is
+    // then a percentage again (0%, not 0px).
+    std::uint32_t percentages = 0;
     std::vector<double> numbers;
     bool visible = true;
     std::vector<AnimatedShadow> shadows;

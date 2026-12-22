@@ -1,4 +1,6 @@
 #include "layout/Layout.h"
+
+#include "core/Exif.h"
 #include "css/AnchorStyle.h"
 #include "css/ShapeOutside.h"
 #include "layout/FloatOutline.h"
@@ -1030,6 +1032,53 @@ bool keeps_ratio(dom::Element const& element, Bitmap const* picture)
     return keeps_ratio(element) || (picture != nullptr && element.is_html("video"));
 }
 
+// The part of a picture object-view-box frames (css-images-5 §2), in the
+// picture's own px from its corner; nullopt when it frames nothing (an
+// empty rectangle is as no view box at all).
+struct ViewRect {
+    float x = 0;
+    float y = 0;
+    float width = 0;
+    float height = 0;
+};
+
+std::optional<ViewRect> view_rect(css::ObjectViewBox const& box, float picture_width, float picture_height)
+{
+    auto const across = [&](std::size_t i) { return resolve(box.values[i], picture_width); };
+    auto const down = [&](std::size_t i) { return resolve(box.values[i], picture_height); };
+    float left = 0;
+    float top = 0;
+    float right = picture_width;
+    float bottom = picture_height;
+    switch (box.kind) {
+    case css::ObjectViewBox::Kind::Inset:
+        top = down(0);
+        right = picture_width - across(1);
+        bottom = picture_height - down(2);
+        left = across(3);
+        break;
+    case css::ObjectViewBox::Kind::Rect:
+        if (!box.automatic[0])
+            top = down(0);
+        if (!box.automatic[1])
+            right = across(1);
+        if (!box.automatic[2])
+            bottom = down(2);
+        if (!box.automatic[3])
+            left = across(3);
+        break;
+    case css::ObjectViewBox::Kind::Xywh:
+        left = across(0);
+        top = down(1);
+        right = left + across(2);
+        bottom = top + down(3);
+        break;
+    }
+    if (!(right > left) || !(bottom > top))
+        return std::nullopt;
+    return ViewRect { left, top, right - left, bottom - top };
+}
+
 // An image box: the picture's pixels over the density its source was
 // chosen at give the intrinsic size. An embedded element with no picture
 // of its own has none, and CSS 2.1 §10.3.2 gives it 300 by 150. An <svg>
@@ -1047,7 +1096,13 @@ std::optional<ReplacedSize> replaced_size(dom::Element const& element, ComputedS
     std::optional<ReplacedSize> intrinsic;
     // A canvas's picture is its bitmap, which its attributes size: those,
     // in CSS px, are its size whatever picture it shows.
-    if (image && !element.is_html("canvas")) {
+    if (image && !image->natural.width && !image->natural.height && !image->natural.ratio
+        && (element.is_html("object") || element.is_html("embed"))) {
+        // A drawing with no size or ratio of its own, shown as a document
+        // would be: as wide as there is room (its width is 100%), and the
+        // 150 px a height of `auto` comes to (CSS 2 §10.6.2).
+        intrinsic = ReplacedSize { containing_width > 0 ? containing_width : 300 * scale, 150 * scale };
+    } else if (image && !element.is_html("canvas")) {
         float const px_per_pixel = density > 0 ? 1.0f / density : 1.0f;
         intrinsic = ReplacedSize { static_cast<float>(image->width()) * px_per_pixel,
             static_cast<float>(image->height()) * px_per_pixel };
@@ -1115,12 +1170,43 @@ std::optional<ReplacedSize> replaced_size(dom::Element const& element, ComputedS
     } else if (is_replaced(element)) {
         intrinsic = no_content ? ReplacedSize { 0, 0 } : ReplacedSize { 300 * scale, 150 * scale };
     }
+    // The part object-view-box frames is the picture's size from here on.
+    if (style.object_view_box && intrinsic && !element.is_svg("svg") && intrinsic->width > 0 && intrinsic->height > 0
+        && (!image || (image->natural.width && image->natural.height))) {
+        if (std::optional<ViewRect> const view = view_rect(*style.object_view_box, intrinsic->width, intrinsic->height))
+            intrinsic = ReplacedSize { view->width, view->height };
+    }
     // A natural size is the picture's own, across and down the page; laid
     // out in a vertical frame, whose inline axis runs down it, the two are
     // taken the other way round (css-writing-modes-4 §7.1: a replaced
     // box's natural dimensions are physical).
     if (turned && intrinsic)
         std::swap(intrinsic->width, intrinsic->height);
+    // Size containment (css-contain-2 §3.2): the box is sized as if its
+    // content had no size or ratio of its own — its contain-intrinsic
+    // size, where it has one. The picture inside is fitted as it is.
+    std::optional<float> const held_width = contained_size(style, &element, true, turned);
+    std::optional<float> const held_height = contained_size(style, &element, false, turned);
+    if (intrinsic && (held_width || held_height)) {
+        if (held_width)
+            intrinsic->width = *held_width;
+        if (held_height)
+            intrinsic->height = *held_height;
+        // The ratio its width and height attributes give (HTML §15.4.3:
+        // `aspect-ratio: auto w / h`) is no longer behind one of its own.
+        std::optional<LengthPercent> const wide = attribute_length(element, "width");
+        std::optional<LengthPercent> const tall = attribute_length(element, "height");
+        // (With neither side written the two sizes it is given stand.)
+        if (style.aspect_ratio.ratio <= 0 && held_width && held_height && !(style.width.is_auto() && style.height.is_auto()) && wide && tall
+            && wide->kind == LengthPercent::Kind::Px
+            && tall->kind == LengthPercent::Kind::Px && wide->value > 0 && tall->value > 0
+            && (element.is_html("img") || element.is_html("video") || element.is_html("canvas") || element.is_html("input"))) {
+            ComputedStyle with_ratio = style;
+            with_ratio.aspect_ratio = css::AspectRatio { false, wide->value / tall->value };
+            return sized_box(element, with_ratio, intrinsic, containing_width, false, containing_height);
+        }
+        return sized_box(element, style, intrinsic, containing_width, false, containing_height);
+    }
     return sized_box(element, style, intrinsic, containing_width, keeps_ratio(element, image), containing_height);
 }
 
@@ -3972,7 +4058,19 @@ struct Layouter {
         if (!images)
             return {};
         auto const it = images->find(&element);
-        return it == images->end() ? PageImage {} : it->second;
+        if (it == images->end())
+            return {};
+        PageImage image = it->second;
+        // image-orientation: none (css-images-3 §6.2): the picture as it was
+        // stored, the turn its Exif block asked for taken back.
+        ComputedStyle const* const style = image.bitmap ? style_of(element) : nullptr;
+        if (style && style->image_orientation_none && image.bitmap->natural.orientation > 1 && !image.cross_origin)
+            image.bitmap = as_stored(image.bitmap);
+        // image-resolution (css-images-4 §5.1): so many of a raster
+        // picture's pixels to the CSS px, beside what its source says.
+        if (style && !style->image_resolution.usual() && !image.bitmap->natural.vector && element.is_html("img"))
+            image.density *= style->image_resolution.of(image.bitmap->natural.resolution, device_scale);
+        return image;
     }
 
     // Whether an element is laid out as a replaced box, as HTML's rendering
@@ -4090,8 +4188,8 @@ struct Layouter {
         svg::Pictures const fetched = [this](dom::Element const& image) -> std::shared_ptr<Bitmap const> {
             if (!images)
                 return nullptr;
-            auto const had = images->find(&image);
-            return had == images->end() ? nullptr : had->second.bitmap;
+            // (image_for: as stored where image-orientation says none.)
+            return image_for(image).bitmap;
         };
         auto picture = std::make_shared<Bitmap const>(
             svg::render(element, styles, static_cast<float>(w), static_cast<float>(h), &fetched));
@@ -4125,8 +4223,10 @@ struct Layouter {
     // covering it, at its own size, or the smaller of the first and the
     // last — and then object-position says where in the box it stands, a
     // percentage lining that point of the picture up with the same point of
-    // the box. Only a picture of an <img> or a <video> that reads across the
-    // page: an <svg> is drawn at its box's size, and a frame's box is its
+    // the box. A picture with no size of its own, or none on one side, takes
+    // the box's there (§5.2, the default sizing algorithm), and a vector
+    // picture is drawn again at the size it is given. Not an <svg> in the
+    // page, which is drawn at its box's size, nor a frame, whose box is its
     // document's.
     Fragment::ImageBox fitted_picture(dom::Element const& element, ComputedStyle const& style,
         std::shared_ptr<Bitmap const> bitmap, float density, float x, float y, float width, float height) const
@@ -4137,29 +4237,116 @@ struct Layouter {
             bitmap.reset();
         Fragment::ImageBox box { std::move(bitmap), x, y, width, height, std::nullopt };
         box.video = element.is_html("video");
-        if (!box.bitmap || style.object_fit == css::ObjectFit::Fill || !(element.is_html("img") || element.is_html("video")) || width <= 0
-            || height <= 0 || css::is_vertical(frame_mode))
+        if (box.video && images) {
+            // (Its poster is a still picture, not a frame.)
+            if (auto const held = images->find(&element); held != images->end() && held->second.poster)
+                box.video = false;
+        }
+        box.crisp = style.image_rendering == css::ImageRendering::CrispEdges || style.image_rendering == css::ImageRendering::Pixelated;
+        bool const scripted = element.is_html("canvas"); // a picture in CSS px, whatever the screen
+        bool const fitted = scripted || element.is_html("video") || element.is_html("img") || element.is_html("embed") || element.is_html("object")
+            || element.is_html("input");
+        if (!box.bitmap || !fitted || width <= 0 || height <= 0)
             return box;
-        float const per_pixel = density > 0 ? 1.0f / density : 1.0f;
-        float const natural_width = static_cast<float>(box.bitmap->width()) * per_pixel;
-        float const natural_height = static_cast<float>(box.bitmap->height()) * per_pixel;
-        if (natural_width <= 0 || natural_height <= 0)
+        // A picture is fitted across and down the page: in a vertical frame,
+        // laid out turned, the box's width there is its height on the page.
+        bool const turned = css::is_vertical(frame_mode);
+        float const wide = turned ? height : width;
+        float const tall = turned ? width : height;
+        Bitmap::NaturalSize const& own = box.bitmap->natural;
+        float const per_pixel = scripted ? device_scale : density > 0 ? 1.0f / density : 1.0f;
+        float const picture_width = static_cast<float>(box.bitmap->width()) * per_pixel;
+        float const picture_height = static_cast<float>(box.bitmap->height()) * per_pixel;
+        if (picture_width <= 0 || picture_height <= 0)
             return box;
-        float const contain = std::min(width / natural_width, height / natural_height);
-        float const cover = std::max(width / natural_width, height / natural_height);
-        float by = 1;
+        // The part of the picture that is its content: all of it, or what
+        // object-view-box frames, which then has a size and a ratio whatever
+        // the picture has.
+        // (A picture with no size of its own has nothing for it to frame.)
+        std::optional<ViewRect> const view = style.object_view_box && own.width && own.height
+            ? view_rect(*style.object_view_box, picture_width, picture_height)
+            : std::nullopt;
+        if (!view && style.object_fit == css::ObjectFit::Fill && style.object_position_x.kind == LengthPercent::Kind::Percent
+            && style.object_position_y.kind == LengthPercent::Kind::Percent)
+            return box; // stretched over the box, wherever it is put
+        float const natural_width = view ? view->width : picture_width;
+        float const natural_height = view ? view->height : picture_height;
+        bool const has_width = view || own.width;
+        bool const has_height = view || own.height;
+        bool const has_ratio = view || own.ratio;
+        struct Size {
+            float width;
+            float height;
+        };
+        Size const whole { wide, tall };
+        // The largest size of the picture's ratio inside the box, or the
+        // smallest that covers it; the box itself for one with no ratio.
+        auto const constrained = [&](bool covering) {
+            if (!has_ratio)
+                return whole;
+            float const across = wide / natural_width;
+            float const down = tall / natural_height;
+            float const by = covering ? std::max(across, down) : std::min(across, down);
+            return Size { natural_width * by, natural_height * by };
+        };
+        auto const unscaled = [&] {
+            if (has_width && has_height)
+                return Size { natural_width, natural_height };
+            if (has_width)
+                return Size { natural_width, tall };
+            if (has_height)
+                return Size { wide, natural_height };
+            return constrained(false);
+        };
+        // The smaller of two sizes of one shape.
+        auto const lesser = [](Size const& a, Size const& b) { return a.width <= b.width && a.height <= b.height ? a : b; };
+        Size size = whole;
         switch (style.object_fit) {
-        case css::ObjectFit::Contain: by = contain; break;
-        case css::ObjectFit::Cover: by = cover; break;
-        case css::ObjectFit::None: by = 1; break;
-        case css::ObjectFit::ScaleDown: by = std::min(1.0f, contain); break;
+        case css::ObjectFit::Contain: size = constrained(false); break;
+        case css::ObjectFit::Cover: size = constrained(true); break;
+        case css::ObjectFit::None: size = unscaled(); break;
+        case css::ObjectFit::ScaleDown: size = lesser(unscaled(), constrained(false)); break;
+        case css::ObjectFit::CoverScaleDown: size = lesser(unscaled(), constrained(true)); break;
         case css::ObjectFit::Fill: break;
         }
+        // Where it stands, from the box's corner on the page.
         Fragment::ImageBox::Drawn drawn;
-        drawn.width = natural_width * by;
-        drawn.height = natural_height * by;
-        drawn.x = x + resolve(style.object_position_x, width - drawn.width);
-        drawn.y = y + resolve(style.object_position_y, height - drawn.height);
+        drawn.width = size.width;
+        drawn.height = size.height;
+        drawn.x = resolve(style.object_position_x, wide - drawn.width);
+        drawn.y = resolve(style.object_position_y, tall - drawn.height);
+        if (view) {
+            // The whole picture, at the scale that puts the framed part there.
+            float const across = size.width / view->width;
+            float const down = size.height / view->height;
+            drawn.x -= view->x * across;
+            drawn.y -= view->y * down;
+            drawn.width = picture_width * across;
+            drawn.height = picture_height * down;
+        }
+        if (own.vector && std::isfinite(drawn.width) && std::isfinite(drawn.height)) {
+            int const w = static_cast<int>(std::lround(drawn.width));
+            int const h = static_cast<int>(std::lround(drawn.height));
+            if (w > 0 && h > 0 && static_cast<long long>(w) * h <= 32'000'000 && (w != box.bitmap->width() || h != box.bitmap->height())) {
+                if (std::shared_ptr<Bitmap const> again = own.vector->at(w, h))
+                    box.bitmap = std::move(again);
+            }
+        }
+        if (turned) {
+            // Into the frame's own axes, as its boxes are kept until the
+            // frame is turned onto the page: across the page is the block
+            // axis (stacking leftward in the -rl modes), down it the inline
+            // axis (running upward in sideways-lr).
+            bool const leftward = frame_mode == css::WritingMode::VerticalRl || frame_mode == css::WritingMode::SidewaysRl;
+            bool const upward = frame_mode == css::WritingMode::SidewaysLr;
+            Fragment::ImageBox::Drawn const on_page = drawn;
+            drawn.width = on_page.height;
+            drawn.height = on_page.width;
+            drawn.x = upward ? width - on_page.height - on_page.y : on_page.y;
+            drawn.y = leftward ? height - on_page.width - on_page.x : on_page.x;
+        }
+        drawn.x += x;
+        drawn.y += y;
         box.drawn = drawn;
         return box;
     }
@@ -7936,9 +8123,9 @@ struct Layouter {
                 // An inline-block: shrink-to-fit wide like a float, laid
                 // out at the origin now and moved onto the line at flush;
                 // its margin box is what the line holds, and it sits on the
-                // baseline of its last line box (CSS 2.2 §10.8.1) — its
-                // bottom margin edge when it has no line; when it clips its
-                // overflow, the higher of the two. An anonymous inline-table
+                // baseline of its last line box (CSS 2.1 §10.8.1) — its
+                // bottom margin edge when it has no line or clips its
+                // overflow. An anonymous inline-table
                 // is the same box, shrink-to-fit from its own measures.
                 bool const anonymous_table = item.kind == InlineItem::Kind::Table;
                 FloatWidth measure;
@@ -7995,7 +8182,16 @@ struct Layouter {
                         line_ascent = margin_height - line_ascent;
                     bool const clips = item.style->overflow != css::Overflow::Visible
                         && item.style->overflow_applies;
-                    placed.ascent = clips ? std::min(line_ascent, margin_height) : line_ascent;
+                    // One that clips its overflow sits on its bottom margin
+                    // edge, as CSS 2.1 §10.8.1 has it and every shipping
+                    // engine does (CSS 2.2's "the higher of the two" is
+                    // followed by none of them). A button keeps the
+                    // baseline of what it holds either way, and so does a
+                    // box whose baseline-source names one of its lines
+                    // (css-inline-3 §4.3).
+                    bool const own_line = (item.element && (item.element->is_html("button") || item.element->is_html("input")))
+                        || item.style->vertical_align.source != css::VerticalAlign::Source::Auto;
+                    placed.ascent = !clips ? line_ascent : own_line ? std::min(line_ascent, margin_height) : margin_height;
                     // Its lines' central baseline, where they run the way the
                     // line it sits on does: half of what its font's ascent
                     // exceeds its descent by above the alphabetic one.
@@ -10544,10 +10740,12 @@ struct Layouter {
         if (style.list_style_image && !style.list_style_image->url.empty() && css_images) {
             auto const found = css_images->find(style.list_style_image->url);
             if (found != css_images->end() && found->second && found->second->width() > 0 && found->second->height() > 0) {
+                // (image-orientation: none shows it as it was stored.)
+                std::shared_ptr<Bitmap const> const shown = style.image_orientation_none ? as_stored(found->second) : found->second;
                 // Its natural size, a side it lacks taken from the other by
                 // its ratio, else from the default object size of 1em square
                 // (css-images-3 §5.2): an SVG picture may give no size.
-                Bitmap const& bitmap = *found->second;
+                Bitmap const& bitmap = *shown;
                 Bitmap::NaturalSize const& natural = bitmap.natural;
                 float const per_pixel = device_scale / (natural.density > 0 ? natural.density : 1.0f);
                 float const ratio = static_cast<float>(bitmap.width()) / static_cast<float>(bitmap.height());
@@ -10573,7 +10771,7 @@ struct Layouter {
                 picture.y = baseline - height;
                 picture.width = width;
                 picture.height = height;
-                picture.image = Fragment::ImageBox { found->second, x, baseline - height, width, height, std::nullopt };
+                picture.image = Fragment::ImageBox { shown, x, baseline - height, width, height, std::nullopt };
                 item_fragment.children.insert(item_fragment.children.begin(), std::move(picture));
                 return;
             }

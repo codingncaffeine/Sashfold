@@ -1176,7 +1176,7 @@ int render_page(std::string const& path, std::string const& output, int viewport
             images[frame.element] = layout::PageImage { frame.bitmap, 1 };
     }
     layout::BackgroundImages backgrounds
-        = ui::collect_background_images(styles, image_fetcher(loaded, &image_failures), nullptr, decodes.get());
+        = ui::collect_background_images(styles, image_fetcher(loaded, &image_failures), nullptr, decodes.get(), &loaded.url);
     auto const t4 = clock::now();
     // Where the page's scripts left its boxes scrolled: what follows an
     // anchor through one is placed by it. The picture is of the whole page,
@@ -1188,7 +1188,7 @@ int render_page(std::string const& path, std::string const& output, int viewport
     // Container queries answered against the boxes the layout made.
     layout::settle_containers(style_set, page, [&] {
         styles = css::resolve_styles(*document, style_set);
-        backgrounds = ui::collect_background_images(styles, image_fetcher(loaded, &image_failures), nullptr, decodes.get());
+        backgrounds = ui::collect_background_images(styles, image_fetcher(loaded, &image_failures), nullptr, decodes.get(), &loaded.url);
         page = layout::layout_document(*document, styles, static_cast<float>(viewport_width), &images, nullptr,
             static_cast<float>(viewport_height), g_device_scale, realm ? &embedded : nullptr, &backgrounds, nullptr, &laid_scrolls);
     });

@@ -28,6 +28,10 @@ void edit_shape_outside(ComputedStyle& style, std::function<void(ShapeOutside&)>
 // without saying.
 std::string clip_path_text(ClipPath const& clip, ClipPath::Box usual, std::function<std::string(LengthPercent const&)> const& length_text);
 
+// An object-view-box as it is written back: inset() in its shortest form,
+// rect() and xywh() with their four values.
+std::string object_view_box_text(ObjectViewBox const& box, std::function<std::string(LengthPercent const&)> const& length_text);
+
 // `a` toward `b` by `p` (css-shapes-1 §3.3); null when the two do not mix.
 std::shared_ptr<ClipPath const> interpolate_shapes(ClipPath const& a, ClipPath const& b, double p);
 

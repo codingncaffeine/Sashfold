@@ -1,5 +1,7 @@
 #include "bindings/SpecifiedValue.h"
 
+#include "css/ColorSpaces.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -599,6 +601,221 @@ std::optional<std::string> shape_text(css::FunctionValue const& call, Written co
     return std::nullopt;
 }
 
+}
+
+std::optional<std::string> position_value_text(std::vector<ComponentValue> const& values, Written const& as_written)
+{
+    return position_text(significant(values), as_written);
+}
+
+namespace {
+
+using Items = std::vector<ComponentValue const*>;
+
+std::string joined(Items const& items, Written const& as_written)
+{
+    std::string out;
+    for (ComponentValue const* item : items)
+        out += (out.empty() ? "" : " ") + as_written(*item);
+    return out;
+}
+
+std::vector<Items> split_at_commas(Items const& items)
+{
+    std::vector<Items> parts(1);
+    for (ComponentValue const* item : items) {
+        if (item->is_token(Token::Type::Comma))
+            parts.emplace_back();
+        else
+            parts.back().push_back(item);
+    }
+    return parts;
+}
+
+// `in <space> [<method> hue]` as it is written back: xyz by its other
+// name, the shorter way round left unsaid.
+std::string method_text(css::InterpolationMethod const& method)
+{
+    static constexpr std::string_view spaces[] = { "srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020",
+        "xyz-d50", "xyz-d65", "lab", "lch", "oklab", "oklch", "hsl", "hwb" };
+    static constexpr std::string_view hues[] = { "", " longer hue", " increasing hue", " decreasing hue" };
+    return "in " + std::string(spaces[static_cast<std::size_t>(method.space)]) + std::string(hues[static_cast<std::size_t>(method.hue)]);
+}
+
+// One gradient function, canonical; nullopt when it is not one, or says
+// nothing that is written back differently.
+std::optional<std::string> gradient_text(css::FunctionValue const& call, Written const& as_written)
+{
+    std::string name = lower(call.name);
+    std::string_view kind = name;
+    if (kind.starts_with("repeating-"))
+        kind.remove_prefix(10);
+    if (kind != "linear-gradient" && kind != "radial-gradient" && kind != "conic-gradient")
+        return std::nullopt;
+    std::vector<Items> arguments = split_at_commas(significant(call.values));
+    if (arguments.empty() || arguments[0].empty())
+        return std::nullopt;
+    Items head = arguments[0];
+    std::optional<css::InterpolationMethod> method;
+    for (std::size_t at = 0; at < head.size(); ++at) {
+        std::size_t end = at;
+        if (std::optional<css::InterpolationMethod> const found = css::parse_interpolation_method(head, end)) {
+            method = found;
+            head.erase(head.begin() + static_cast<std::ptrdiff_t>(at), head.begin() + static_cast<std::ptrdiff_t>(end));
+            break;
+        }
+    }
+    // What is left of the first argument is the direction or the shape when
+    // it begins as one does: a length or an angle, or one of their words.
+    bool configured = false;
+    if (!head.empty()) {
+        ComponentValue const& first = *head[0];
+        std::optional<std::string> const word = ident(&first);
+        configured = first.is_token(Token::Type::Dimension) || first.is_token(Token::Type::Percentage)
+            || first.is_token(Token::Type::Number) || (first.is_function() && is_math_function(first.function().name))
+            || word == "to" || word == "at" || word == "from" || word == "circle" || word == "ellipse" || word == "closest-side"
+            || word == "closest-corner" || word == "farthest-side" || word == "farthest-corner";
+    }
+    bool rewritten = method.has_value();
+    std::string config;
+    if (configured) {
+        // The shape and size, then `at` and the position.
+        std::size_t at = 0;
+        while (at < head.size() && ident(head[at]) != "at")
+            ++at;
+        Items before(head.begin(), head.begin() + static_cast<std::ptrdiff_t>(at));
+        if (kind == "radial-gradient") {
+            // A size says which shape it is: one length a circle, two an ellipse.
+            std::size_t sizes = 0;
+            for (ComponentValue const* item : before)
+                sizes += item->is_token(Token::Type::Ident) ? 0u : 1u;
+            Items kept;
+            for (ComponentValue const* item : before) {
+                std::optional<std::string> const word = ident(item);
+                if ((word == "ellipse" && sizes == 2) || (word == "circle" && sizes == 1)) {
+                    rewritten = true;
+                    continue;
+                }
+                kept.push_back(item);
+            }
+            before = std::move(kept);
+        }
+        config = joined(before, as_written);
+        if (at < head.size()) {
+            std::optional<std::string> const position
+                = position_text(Items(head.begin() + static_cast<std::ptrdiff_t>(at) + 1, head.end()), as_written);
+            if (!position)
+                return std::nullopt;
+            std::string const written = joined(Items(head.begin() + static_cast<std::ptrdiff_t>(at) + 1, head.end()), as_written);
+            rewritten = rewritten || written != *position;
+            config += (config.empty() ? "" : " ") + std::string("at ") + *position;
+        }
+    }
+    if (!rewritten)
+        return std::nullopt;
+    std::size_t const first_stop = configured || head.empty() ? 1 : 0;
+    if (method) {
+        // Left out when it is what these stops mix in anyway (css-color-4 §12.2).
+        css::InterpolationMethod usual;
+        for (std::size_t a = first_stop; a < arguments.size(); ++a) {
+            if (!arguments[a].empty() && css::is_non_legacy_color(*arguments[a][0]))
+                usual.space = css::InterpolationSpace::Oklab;
+        }
+        if (method->space != usual.space || method->hue != usual.hue)
+            config += (config.empty() ? "" : " ") + method_text(*method);
+    }
+    std::string out = name + "(" + config;
+    for (std::size_t a = first_stop; a < arguments.size(); ++a)
+        out += (out.back() == '(' ? "" : ", ") + joined(arguments[a], as_written);
+    if (first_stop == 0 && !head.empty()) {
+        // (The method stood in the first stop's argument: that stop is what is left of it.)
+        out = name + "(" + config + (config.empty() ? "" : ", ") + joined(head, as_written);
+        for (std::size_t a = 1; a < arguments.size(); ++a)
+            out += ", " + joined(arguments[a], as_written);
+    }
+    return out + ")";
+}
+
+}
+
+namespace {
+
+// A string as CSS writes one.
+std::string quoted(std::string_view text)
+{
+    std::string out = "\"";
+    for (char const c : text) {
+        if (c == '"' || c == '\\')
+            out += '\\';
+        out += c;
+    }
+    return out + "\"";
+}
+
+std::optional<std::string> image_function_text(css::FunctionValue const& call, Written const& as_written);
+
+// image-set() in its canonical form (css-images-4 §2.4): under its own
+// name, each option's image (a string as the url() it stands for), its
+// resolution, 1x where none was written, then its type.
+std::optional<std::string> image_set_text(css::FunctionValue const& call, Written const& as_written)
+{
+    std::string out = "image-set(";
+    for (Items const& option : split_at_commas(significant(call.values))) {
+        if (option.empty())
+            return std::nullopt;
+        std::string image;
+        std::string resolution = "1x";
+        std::string type;
+        for (std::size_t i = 0; i < option.size(); ++i) {
+            ComponentValue const& part = *option[i];
+            if (i == 0) {
+                if (part.is_token(Token::Type::String) || part.is_token(Token::Type::Url)) {
+                    image = "url(" + quoted(part.token().value) + ")";
+                } else if (part.is_function()) {
+                    std::optional<std::string> const inner = image_function_text(part.function(), as_written);
+                    image = inner ? *inner : as_written(part);
+                } else {
+                    return std::nullopt;
+                }
+            } else if (part.is_function() && lower(part.function().name) == "type") {
+                type = " " + as_written(part);
+            } else {
+                resolution = as_written(part);
+            }
+        }
+        out += (out.back() == '(' ? "" : ", ") + image + " " + resolution + type;
+    }
+    return out + ")";
+}
+
+std::optional<std::string> image_function_text(css::FunctionValue const& call, Written const& as_written)
+{
+    std::string const name = lower(call.name);
+    if (name == "image-set" || name == "-webkit-image-set")
+        return image_set_text(call, as_written);
+    return gradient_text(call, as_written);
+}
+
+}
+
+std::optional<std::string> image_list_text(std::vector<ComponentValue> const& values, Written const& as_written)
+{
+    std::vector<Items> const layers = split_at_commas(significant(values));
+    std::string out;
+    bool rewritten = false;
+    for (Items const& layer : layers) {
+        std::string text;
+        if (layer.size() == 1 && layer[0]->is_function()) {
+            if (std::optional<std::string> const canonical = image_function_text(layer[0]->function(), as_written)) {
+                text = *canonical;
+                rewritten = true;
+            }
+        }
+        if (text.empty())
+            text = joined(layer, as_written);
+        out += (out.empty() ? "" : ", ") + text;
+    }
+    return rewritten ? std::optional(out) : std::nullopt;
 }
 
 std::optional<std::string> basic_shape_value_text(std::vector<ComponentValue> const& values, Written const& as_written)

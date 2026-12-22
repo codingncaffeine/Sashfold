@@ -8,6 +8,23 @@
 
 namespace sashfold::css {
 
+std::string object_view_box_text(ObjectViewBox const& box, std::function<std::string(LengthPercent const&)> const& length_text)
+{
+    std::string side[4];
+    for (std::size_t i = 0; i < 4; ++i)
+        side[i] = box.automatic[i] ? std::string("auto") : length_text(box.values[i]);
+    if (box.kind != ObjectViewBox::Kind::Inset)
+        return std::string(box.kind == ObjectViewBox::Kind::Rect ? "rect(" : "xywh(") + side[0] + " " + side[1] + " " + side[2] + " " + side[3] + ")";
+    std::string out = "inset(" + side[0];
+    if (side[3] != side[1])
+        out += " " + side[1] + " " + side[2] + " " + side[3];
+    else if (side[2] != side[0])
+        out += " " + side[1] + " " + side[2];
+    else if (side[1] != side[0])
+        out += " " + side[1];
+    return out + ")";
+}
+
 std::string clip_path_text(ClipPath const& clip, ClipPath::Box usual, std::function<std::string(LengthPercent const&)> const& length_text)
 {
     using Shape = ClipPath::Shape;

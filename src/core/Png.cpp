@@ -1,5 +1,7 @@
 #include "core/Png.h"
 
+#include "core/Exif.h"
+
 #include "core/Bitmap.h"
 #include "core/Inflate.h"
 
@@ -646,7 +648,11 @@ std::optional<Bitmap> decode_png(std::vector<std::uint8_t> const& bytes, std::si
     std::optional<Parsed> const parsed = parse(bytes, max_pixels, true);
     if (!parsed)
         return std::nullopt;
-    return decode_pixels(parsed->format, parsed->width, parsed->height, parsed->idat);
+    std::optional<Bitmap> decoded = decode_pixels(parsed->format, parsed->width, parsed->height, parsed->idat);
+    if (!decoded)
+        return std::nullopt;
+    decoded->natural.resolution = png_resolution(bytes);
+    return oriented(std::move(*decoded), png_orientation(bytes));
 }
 
 std::optional<Apng> scan_apng(std::vector<std::uint8_t> const& bytes, std::size_t max_pixels)

@@ -67,7 +67,9 @@ layout::ImageMap collect_images(dom::Document const& document, net::Url const* b
 // resolved), fetched once each and decoded, for the painter; bounded per
 // pass. Those in `known` are left as they are, and the map returned holds
 // the new ones only. `decodes` as for an ImagePass.
+// `page` is the document's own URL: a picture of another origin is kept the
+// way round its Exif block says whatever image-orientation asks.
 layout::BackgroundImages collect_background_images(css::StyleMap const& styles, ImageFetcher const& fetch,
-    layout::BackgroundImages const* known = nullptr, PictureDecodes const* decodes = nullptr);
+    layout::BackgroundImages const* known = nullptr, PictureDecodes const* decodes = nullptr, net::Url const* page = nullptr);
 
 }

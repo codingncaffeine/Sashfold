@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <memory>
@@ -537,6 +538,28 @@ enum class ObjectFit : std::uint8_t {
     Cover, // covering it, its ratio kept, the rest cut off
     None, // at its own size
     ScaleDown, // the smaller of none and contain
+    CoverScaleDown, // covering it, but never made larger than it is (css-images-4 §4.1)
+};
+
+// image-rendering (css-images-3 §6.1): how a picture is scaled. The first
+// three ask for a smooth picture; crisp-edges and pixelated keep each of
+// its pixels a block of one color when it is made larger.
+enum class ImageRendering : std::uint8_t { Auto, Smooth, HighQuality, CrispEdges, Pixelated };
+
+// object-view-box (css-images-5 §2): the part of a replaced element's
+// picture that is its content, as an SVG viewBox is of a drawing: the
+// rectangle is the picture's own size from then on, fitted and placed by
+// object-fit and object-position. Written as one of the three rectangle
+// functions and kept as written: inset() holds top, right, bottom, left
+// from each edge; rect() the same four edges from the top and the left
+// (`automatic` where one is auto: the picture's own edge); xywh() a corner
+// and a size.
+struct ObjectViewBox {
+    enum class Kind : std::uint8_t { Inset, Rect, Xywh };
+    Kind kind = Kind::Inset;
+    LengthPercent values[4] = { LengthPercent::px(0), LengthPercent::px(0), LengthPercent::px(0), LengthPercent::px(0) };
+    bool automatic[4] = { false, false, false, false };
+    bool operator==(ObjectViewBox const&) const = default;
 };
 
 enum class Overflow : std::uint8_t {
@@ -1285,7 +1308,16 @@ struct Gradient {
     // written in a color syntax past the legacy ones.
     std::uint8_t interpolation_space = 0;
     std::uint8_t hue_interpolation = 0;
+    // Whether the method is said back: one that was written and is not
+    // what its stops would have had without it.
+    bool method_said = false;
+    // Written with one color stop alone (css-images-4 §3.5): a flat color,
+    // kept as two stops of it for the painter.
+    bool single_stop = false;
 };
+
+struct ImageSet;
+struct CrossFade;
 
 // One background image: a picture by its resolved URL, or a gradient;
 // neither for none.
@@ -1295,11 +1327,45 @@ struct BackgroundImage {
     // How many of the picture's pixels make one of its own px, where
     // image-set() says.
     float resolution = 1;
+    // image(<color>) (css-images-4 §2.3): a picture of one color with no
+    // size of its own, kept as the gradient of that one stop.
+    bool flat = false;
+    // What an image-set() was written with: the option chosen is the image
+    // above, the rest are kept to be said back.
+    std::shared_ptr<ImageSet const> set;
+    // A cross-fade() of pictures. One of colors alone is the gradient above,
+    // of the color they make.
+    std::shared_ptr<CrossFade const> fade;
 
     bool none() const { return url.empty() && !gradient; }
     // The same URL, or the very same gradient: two gradients written alike
     // apart compare unequal, which costs a restyle and nothing else.
-    bool operator==(BackgroundImage const& other) const { return url == other.url && gradient == other.gradient && resolution == other.resolution; }
+    bool operator==(BackgroundImage const& other) const
+    {
+        return url == other.url && gradient == other.gradient && resolution == other.resolution && set == other.set && fade == other.fade;
+    }
+};
+
+// image-set() (css-images-4 §2.4) as written: each option's image, its
+// resolution in dppx and the type it claims.
+struct ImageSet {
+    struct Option {
+        BackgroundImage image;
+        float resolution = 1;
+        std::optional<std::string> type;
+    };
+    std::vector<Option> options;
+};
+
+// cross-fade() (css-images-4 §2.6): images laid over one another, each at
+// its percentage where it has one.
+struct CrossFade {
+    struct Part {
+        BackgroundImage image; // a color is the flat picture of it
+        bool color = false; // written as a color, not as image()
+        std::optional<float> percent;
+    };
+    std::vector<Part> parts;
 };
 
 enum class BackgroundRepeat : std::uint8_t {
@@ -1507,6 +1573,35 @@ struct ComputedStyle {
     ObjectFit object_fit = ObjectFit::Fill;
     LengthPercent object_position_x = LengthPercent::percent_of(50);
     LengthPercent object_position_y = LengthPercent::percent_of(50);
+    std::shared_ptr<ObjectViewBox const> object_view_box; // null for none
+    // Inherited: how the element's pictures are scaled, and whether they
+    // are shown as stored, whatever way round their Exif block says they
+    // were taken (image-orientation: none; from-image otherwise).
+    ImageRendering image_rendering = ImageRendering::Auto;
+    bool image_orientation_none = false;
+    // image-resolution (css-images-4 §5.1), inherited: how many of a raster
+    // picture's pixels make one CSS px. `from_image` takes what the picture
+    // says of itself where it says anything; `snap` moves the answer to the
+    // nearest that puts its pixels on whole device pixels.
+    struct ImageResolution {
+        float dppx = 1;
+        bool from_image = false;
+        bool snap = false;
+        bool operator==(ImageResolution const&) const = default;
+        // The pixels per CSS px of a picture that says `own` of itself (0
+        // for nothing), on a screen of `device` device px per CSS px.
+        float of(float own, float device) const
+        {
+            float resolution = from_image && own > 0 ? own : dppx > 0 ? dppx : 1.0f;
+            if (snap && device > 0) {
+                float const each = device / resolution; // device px to one of its pixels
+                resolution = each >= 1 ? device / std::round(each) : device * std::max(1.0f, std::round(1 / each));
+            }
+            return resolution;
+        }
+        bool usual() const { return dppx == 1 && !from_image && !snap; }
+    };
+    ImageResolution image_resolution;
     LengthPercent margin_top = LengthPercent::px(0);
     LengthPercent margin_right = LengthPercent::px(0);
     LengthPercent margin_bottom = LengthPercent::px(0);

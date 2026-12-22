@@ -1,5 +1,7 @@
 #include "paint/Painter.h"
 
+#include "core/Exif.h"
+
 #include "core/Unicode.h"
 #include "css/ColorSpaces.h"
 #include "dom/Dom.h"
@@ -379,6 +381,10 @@ Color gradient_color(std::vector<std::pair<float, Color>> const& stops, float t,
             t = first + std::fmod(t - first, span);
             if (t < first)
                 t += span;
+        } else {
+            // Stops all at one place repeat over no length at all: the
+            // color the last of them leaves (css-images-3 §3.5).
+            return stops.back().second;
         }
     }
     if (t <= stops.front().first)
@@ -429,9 +435,12 @@ std::vector<std::pair<float, Color>> settle_stops(css::Gradient const& gradient,
         }
         float const px = resolve_length(*stop.position, length);
         float const at = length > 0 ? px / length : 0.0f;
-        // One that resolved to no number is placed as if unwritten.
+        // One that resolved to no number is placed as if unwritten; one
+        // past every number, as far that way as a place can be.
         if (std::isfinite(at))
             positions.emplace_back(at);
+        else if (std::isinf(at))
+            positions.emplace_back(at > 0 ? 1e9f : -1e9f);
         else
             positions.emplace_back();
     }
@@ -893,7 +902,8 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
             auto const it = context.backgrounds->find(image.url);
             if (it == context.backgrounds->end() || !it->second)
                 continue;
-            bitmap = it->second;
+            // image-orientation: none (css-images-3 §6.2): as it was stored.
+            bitmap = style.image_orientation_none ? as_stored(it->second) : it->second;
         }
         css::BackgroundRepeatPair const repeat
             = pick(style.background_repeats.get(), n, css::BackgroundRepeatPair {});
@@ -932,7 +942,14 @@ void paint_background_layers(Context& context, Fragment const& fragment, Rect co
             if (!curve.is_rectangular())
                 context.target.push_round_clip(curve);
         }
-        paint_image_layer(context, image, bitmap, repeat, position, size, area, painting, clip_rect);
+        if (bitmap && !bitmap->natural.vector && !style.image_resolution.usual()) {
+            // image-resolution (css-images-4 §5.1) over what image-set() says.
+            css::BackgroundImage resolved = image;
+            resolved.resolution *= style.image_resolution.of(bitmap->natural.resolution, context.device_scale);
+            paint_image_layer(context, resolved, bitmap, repeat, position, size, area, painting, clip_rect);
+        } else {
+            paint_image_layer(context, image, bitmap, repeat, position, size, area, painting, clip_rect);
+        }
         context.target.truncate_round_clips(rounds);
         context.target.set_clip(saved);
     }
@@ -1443,8 +1460,8 @@ bool paint_border_image(Context& context, Fragment const& fragment)
         auto const it = context.backgrounds->find(image.source.url);
         if (it == context.backgrounds->end() || !it->second)
             return false;
-        recorded.picture = it->second;
-        size = Size { it->second->width(), it->second->height() };
+        recorded.picture = style.image_orientation_none ? as_stored(it->second) : it->second;
+        size = Size { recorded.picture->width(), recorded.picture->height() };
         per_px = (it->second->natural.density > 0 ? it->second->natural.density : 1.0f) * (image.source.resolution > 0 ? image.source.resolution : 1.0f);
     }
     recorded.width = size.across;
@@ -2967,7 +2984,7 @@ void draw_picture(Context& context, Fragment::ImageBox const& box, Rect drawn)
     if (apart)
         context.target.punch(drawn);
     else
-        context.target.picture(box.bitmap, drawn, box.video);
+        context.target.picture(box.bitmap, drawn, box.video && !box.crisp);
     note_picture(context, *box.bitmap, drawn);
     // SASHFOLD_PAINT_TRACE=1: every picture drawn — its size, where, and
     // how many of its pixels are not transparent — the instrument for an
@@ -4114,7 +4131,7 @@ void record_mask_layers(Context const& context, Fragment const& root, Rect const
             if (!image.url.empty() && context.backgrounds) {
                 auto const it = context.backgrounds->find(image.url);
                 if (it != context.backgrounds->end())
-                    bitmap = it->second;
+                    bitmap = root.style->image_orientation_none ? as_stored(it->second) : it->second;
             }
         }
         if (layer.fill == DisplayList::Group::Fill::Everything || (!bitmap && !image.gradient)) {

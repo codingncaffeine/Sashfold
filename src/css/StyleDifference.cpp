@@ -62,6 +62,8 @@ bool same(FontVariant const& a, FontVariant const& b) { return a == b; }
 bool same(FilterFunction const& a, FilterFunction const& b) { return a == b; }
 bool same(Transforms const& a, Transforms const& b) { return a == b; }
 bool same(ClipPath const& a, ClipPath const& b);
+bool same(ObjectViewBox const& a, ObjectViewBox const& b) { return a == b; }
+bool same(ComputedStyle::ImageResolution const& a, ComputedStyle::ImageResolution const& b) { return a == b; }
 bool same(Masks const& a, Masks const& b);
 bool same(ShapeOutside const& a, ShapeOutside const& b);
 bool same(ContentItem const& a, ContentItem const& b);
@@ -213,7 +215,12 @@ bool same(Gradient const& a, Gradient const& b)
 template<typename T>
 bool same(std::shared_ptr<T const> const& a, std::shared_ptr<T const> const& b);
 
-bool same(BackgroundImage const& a, BackgroundImage const& b) { return a.url == b.url && same(a.resolution, b.resolution) && same(a.gradient, b.gradient); }
+bool same(BackgroundImage const& a, BackgroundImage const& b)
+{
+    // (What an image-set() or a cross-fade() was written with is compared by which object holds it.)
+    return a.url == b.url && same(a.resolution, b.resolution) && same(a.gradient, b.gradient) && a.flat == b.flat && a.set == b.set
+        && a.fade == b.fade;
+}
 bool same(BorderImage const& a, BorderImage const& b)
 {
     auto const sides = [](std::array<BorderImage::Measure, 4> const& x, std::array<BorderImage::Measure, 4> const& y) {
@@ -384,6 +391,10 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("object_fit", a.object_fit, b.object_fit);
     field("object_position_x", a.object_position_x, b.object_position_x);
     field("object_position_y", a.object_position_y, b.object_position_y);
+    field("object_view_box", a.object_view_box, b.object_view_box);
+    field("image_rendering", a.image_rendering, b.image_rendering);
+    field("image_orientation_none", a.image_orientation_none, b.image_orientation_none);
+    field("image_resolution", a.image_resolution, b.image_resolution);
     field("margin_top", a.margin_top, b.margin_top);
     field("margin_right", a.margin_right, b.margin_right);
     field("margin_bottom", a.margin_bottom, b.margin_bottom);

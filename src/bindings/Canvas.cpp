@@ -1,4 +1,6 @@
 #include "bindings/Internal.h"
+
+#include "core/Exif.h"
 #include "ui/SourceSet.h"
 #include "bindings/NodeSupport.h"
 
@@ -224,6 +226,10 @@ public:
     // Its colors not multiplied by alpha, for one made with
     // premultiplyAlpha "none": what a texture made of it is given.
     std::shared_ptr<Bitmap const> straight;
+    // The picture it is the whole of, when that one was turned by its Exif
+    // block: the turn stays on record, for a canvas that asks for the
+    // picture as it was stored (image-orientation: none).
+    std::shared_ptr<Bitmap const> turned;
     int width = 0;
     int height = 0;
     bool origin_clean = true;
@@ -684,6 +690,7 @@ Native source_picture(Realm::Internals& in, js::Value const& value, SourcePictur
         if (!bitmap->surface)
             return in.throw_dom_exception("InvalidStateError", "The ImageBitmap has been closed.");
         out.surface = bitmap->surface;
+        out.straight = bitmap->turned;
         out.origin_clean = bitmap->origin_clean;
         out.usable = true;
         return js::Value::undefined();
@@ -1911,6 +1918,16 @@ void install_context(Realm::Internals& in)
             return std::nullopt;
         if (!all_finite(*v) || !picture.usable || !picture.surface)
             return js::Value::undefined();
+        // image-orientation: none on the canvas (css-images-3 §6.2): a
+        // picture its Exif block turned is drawn as it was stored.
+        if (picture.straight && picture.straight->natural.orientation > 1 && picture.origin_clean) {
+            dom::Element* const element = canvas_element(*c.owner);
+            css::ComputedStyle const* const style = element && internals.hooks.computed_style && &element->root() == internals.document
+                ? internals.hooks.computed_style(*element)
+                : nullptr;
+            if (style && style->image_orientation_none)
+                picture.surface = std::make_shared<Surface const>(Surface::from_bitmap(*as_stored(picture.straight)));
+        }
         Surface const& source = *picture.surface;
         double sx = 0, sy = 0, sw = source.width, sh = source.height;
         double dx = 0, dy = 0, dw = sw, dh = sh;
@@ -2575,6 +2592,20 @@ void install_image_bitmap(Realm::Internals& in)
         }
         if (picture->width == 0 || picture->height == 0)
             return internals.throw_dom_exception("InvalidStateError", "The source image has no pixels.");
+        // imageOrientation: "none", as the engines read it: the picture as
+        // it was stored, the turn its Exif block asked for not made.
+        if (straight_source && straight_source->natural.orientation > 1 && clean && options_at < args.size() && args[options_at].is_object()) {
+            std::optional<js::Value> const orientation = interp.get(*args[options_at].as_object(), interp.key("imageOrientation"));
+            if (!orientation)
+                return std::nullopt;
+            std::optional<std::string> const word = orientation->is_undefined() ? std::optional<std::string>(std::string()) : internals.to_utf8(*orientation);
+            if (!word)
+                return std::nullopt;
+            if (*word == "none") {
+                straight_source = as_stored(straight_source);
+                picture = std::make_shared<Surface const>(Surface::from_bitmap(*straight_source));
+            }
+        }
         bool ok = false;
         std::shared_ptr<Bitmap const> straight_result;
         std::optional<Surface> result = cropped(internals, *picture, args, options_at, ok, straight_source.get(), &straight_result);
@@ -2583,7 +2614,14 @@ void install_image_bitmap(Realm::Internals& in)
         js::Interpreter::Roots const roots(interp);
         js::Value const made = new_image_bitmap(internals, std::make_shared<Surface const>(std::move(*result)), clean);
         interp.root(made);
-        static_cast<ImageBitmapObject*>(made.as_object())->straight = std::move(straight_result);
+        auto* const bitmap_object = static_cast<ImageBitmapObject*>(made.as_object());
+        bitmap_object->straight = std::move(straight_result);
+        // The whole of a picture its Exif block turned, as it is: the turn
+        // stays on record, for a canvas that asks for it as it was stored.
+        if (straight_source && straight_source->natural.orientation > 1 && bitmap_object->surface
+            && bitmap_object->surface->width == picture->width && bitmap_object->surface->height == picture->height
+            && bitmap_object->surface->pixels == picture->pixels)
+            bitmap_object->turned = straight_source;
         return resolved_promise(interp, made);
     });
 }
@@ -2789,8 +2827,7 @@ Native texture_picture(Realm::Internals& in, js::Value const& source, TexturePic
         // An ImageBitmap's pixels are a texture's as they stand: which way
         // up and whether multiplied by alpha were settled when it was made.
         out.as_is = true;
-        if (bitmap->straight)
-            found.straight = bitmap->straight;
+        found.straight = bitmap->straight; // (null unless it was made unmultiplied)
     }
     if (found.straight) {
         out.width = found.straight->width();

@@ -5514,7 +5514,10 @@ struct Browser::Impl {
         std::unordered_map<Bitmap const*, std::shared_ptr<media::VideoPipeline>> layers;
         for (bindings::VideoFrame const& video : pictures) {
             auto const before = tab.videos_seen.find(video.element);
-            if (before == tab.videos_seen.end() || before->second.first != video.shape || !tab.images.contains(video.element)) {
+            // (A picture held for it that is not this one is its poster.)
+            auto const held = tab.images.find(video.element);
+            if (before == tab.videos_seen.end() || before->second.first != video.shape || held == tab.images.end()
+                || held->second.bitmap != video.bitmap) {
                 tab.images[video.element] = layout::PageImage { video.bitmap, 1 };
                 lay_out = true;
             } else if (before->second.second != video.frames && !video.layer) {
@@ -6594,6 +6597,12 @@ struct Browser::Impl {
             auto const& element = static_cast<dom::Element const&>(node);
             if (element.is_html("img") && !images.contains(&element))
                 return true;
+            // A video's poster, until the video has a frame of its own.
+            if (element.is_html("video") && !images.contains(&element)) {
+                dom::Attr const* const poster = element.find_attribute("poster");
+                if (poster && !poster->value.empty())
+                    return true;
+            }
             // An inline SVG's <image> that names a resource is fetched too.
             if (element.is_svg("image") && !images.contains(&element)) {
                 for (dom::Attr const& attribute : element.attributes()) {
@@ -7472,7 +7481,7 @@ struct Browser::Impl {
                 tab.images_owed = more;
             }
             // The backgrounds the styles name now that were not had before.
-            for (auto& [url, bitmap] : collect_background_images(tab.styles, fetch_image, &tab.backgrounds, tab.pictures_ahead.get()))
+            for (auto& [url, bitmap] : collect_background_images(tab.styles, fetch_image, &tab.backgrounds, tab.pictures_ahead.get(), &page_url))
                 tab.backgrounds[url] = std::move(bitmap);
         }
         lap("pictures");

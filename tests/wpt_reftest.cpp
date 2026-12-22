@@ -548,7 +548,7 @@ private:
         // map of its own, and without it every background-image in the suite
         // is a blank box.
         layout::BackgroundImages backgrounds
-            = ui::collect_background_images(styles, fetch_image);
+            = ui::collect_background_images(styles, fetch_image, nullptr, nullptr, &*url);
         // Where the page's scripts left things scrolled: what follows an anchor
         // through a scroller is placed by it, and the page is shown from there.
         float const page_scrolled = oracle.page_scroll();
@@ -559,7 +559,7 @@ private:
         // Container queries answered against the boxes the layout made.
         layout::settle_containers(style_set, page, [&] {
             styles = css::resolve_styles(*document, style_set);
-            backgrounds = ui::collect_background_images(styles, fetch_image);
+            backgrounds = ui::collect_background_images(styles, fetch_image, nullptr, nullptr, &*url);
             page = layout::layout_document(*document, styles, static_cast<float>(viewport_width), &images, nullptr,
                 static_cast<float>(viewport_height), 1, realm ? &embedded : nullptr, &backgrounds, nullptr, &laid_scrolls);
         });

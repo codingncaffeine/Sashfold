@@ -117,6 +117,12 @@ public:
         // that a picture shown larger than it was decoded stays sharp;
         // null for a raster picture.
         std::shared_ptr<VectorSource const> vector;
+        // The Exif orientation its decoder turned it by (core/Exif.h): 1
+        // when the pixels are as they were stored.
+        std::uint8_t orientation = 1;
+        // The resolution the file gives for itself, in pixels per CSS px
+        // (a PNG's pHYs, a JPEG's JFIF density); 0 when it gives none.
+        float resolution = 0;
     };
     NaturalSize natural;
 

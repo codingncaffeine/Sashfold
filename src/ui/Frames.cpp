@@ -270,12 +270,12 @@ Rendered render_document(dom::Document& document, net::Url const& document_url, 
     // A frame's pictures come in one pass of the page's size; the rest of a
     // long frame are left to its alt text until frames load in passes too.
     layout::ImageMap images = collect_images(document, &document_url, fetch_image, media, decided, ImagePass { nullptr, 64, nullptr, {} });
-    layout::BackgroundImages backgrounds = collect_background_images(styles, fetch_image);
+    layout::BackgroundImages backgrounds = collect_background_images(styles, fetch_image, nullptr, nullptr, &document_url);
     layout::LayoutResult page = layout::layout_document(document, styles, static_cast<float>(width), &images,
         realm ? walk.controls : nullptr, static_cast<float>(height), walk.device_scale, decided, &backgrounds);
     layout::settle_containers(style_set, page, [&] {
         styles = css::resolve_styles(document, style_set);
-        backgrounds = collect_background_images(styles, fetch_image);
+        backgrounds = collect_background_images(styles, fetch_image, nullptr, nullptr, &document_url);
         page = layout::layout_document(document, styles, static_cast<float>(width), &images,
             realm ? walk.controls : nullptr, static_cast<float>(height), walk.device_scale, decided, &backgrounds);
     });

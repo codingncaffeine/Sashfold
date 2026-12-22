@@ -152,6 +152,7 @@ add_library(sashfold_core STATIC
   src/core/Gif.cpp
   src/core/Brotli.cpp
   src/core/Inflate.cpp
+  src/core/Exif.cpp
   src/core/Jpeg.cpp
   src/core/Webp.cpp
   src/core/Json.cpp

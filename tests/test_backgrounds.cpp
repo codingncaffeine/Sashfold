@@ -97,7 +97,7 @@ int main()
   #b { background: #123 url("b.png") no-repeat right bottom / 40px 30px padding-box content-box }
   #c { background: radial-gradient(circle closest-side at 20% 80%, white, black), linear-gradient(45deg, #000, #fff) }
   #d { background-image: none; background-clip: content-box; background-origin: border-box }
-  #bad { background-image: url(x.png); background-image: linear-gradient(red); background-repeat: sideways }
+  #bad { background-image: url(x.png); background-image: linear-gradient(red, 20%); background-repeat: sideways }
 </style>
 <div id="a"></div><div id="b"></div><div id="c"></div><div id="d"></div><div id="bad"></div>)HTML"), &*url);
         css::ComputedStyle const* a = style_of(page, "a");
@@ -150,7 +150,7 @@ int main()
         }
         css::ComputedStyle const* bad = style_of(page, "bad");
         if (CHECK(bad)) {
-            // A gradient with one stop is invalid; the earlier url stands.
+            // A gradient that ends on a hint is invalid; the earlier url stands.
             CHECK(bad->background_images && (*bad->background_images)[0].url == "https://example.org/css/x.png");
             CHECK(!bad->background_repeats);
         }

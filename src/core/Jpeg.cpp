@@ -1,5 +1,7 @@
 #include "core/Jpeg.h"
 
+#include "core/Exif.h"
+
 #include <algorithm>
 #include <array>
 
@@ -861,7 +863,9 @@ std::optional<Bitmap> decode_jpeg(std::vector<std::uint8_t> const& bytes, std::s
             in += samples->components;
         }
     }
-    return out;
+    out.natural.resolution = jpeg_resolution(bytes);
+    // Shown the way its Exif block says the camera was held.
+    return oriented(std::move(out), jpeg_orientation(bytes));
 }
 
 }

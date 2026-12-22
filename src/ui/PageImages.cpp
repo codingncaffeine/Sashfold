@@ -57,6 +57,7 @@ struct Collector {
     std::map<std::string, float> by_url_density; // the factor an SVG was drawn at
     std::size_t fetched = 0;
     std::size_t decoded_bytes = 0;
+    net::Url const* page = nullptr; // the document's own URL: its origin
 
     void visit(dom::Node const& node)
     {
@@ -66,8 +67,10 @@ struct Collector {
                 consider(element);
             else if (element.is_svg("image"))
                 consider_svg_image(element);
-            else if (embedded && (element.is_html("object") || element.is_html("embed")))
+            else if (element.is_html("object") || element.is_html("embed"))
                 consider_embedded(element);
+            else if (element.is_html("video"))
+                consider_poster(element);
             // The pictures of a shadow tree are the page's too.
             if (dom::ShadowRoot const* const shadow = element.shadow_root())
                 visit(*shadow);
@@ -105,14 +108,32 @@ struct Collector {
     // the realm of its document has decided that it shows that as an image.
     void consider_embedded(dom::Element const& element)
     {
-        auto const state = embedded->find(&element);
-        if (state == embedded->end() || state->second != layout::Embedded::Image)
-            return;
+        // A page with no realm decided nothing: what is named is asked for,
+        // and is the element's picture when it reads as one.
+        if (embedded) {
+            auto const state = embedded->find(&element);
+            if (state == embedded->end() || state->second != layout::Embedded::Image)
+                return;
+        }
         dom::Attr const* const given = element.find_attribute(element.is_html("object") ? "data" : "src");
         if (!given || given->value.empty())
             return;
         if (std::optional<net::Url> const url = net::parse_url(given->value, base))
             take(element, *url, 1);
+    }
+
+    // A video's poster (HTML §4.8.8): the picture shown in its place until
+    // it has a frame of its own to show.
+    void consider_poster(dom::Element const& element)
+    {
+        dom::Attr const* const given = element.find_attribute("poster");
+        if (!given || given->value.empty())
+            return;
+        if (std::optional<net::Url> const url = net::parse_url(given->value, base)) {
+            take(element, *url, 1);
+            if (auto const taken = out.find(&element); taken != out.end())
+                taken->second.poster = true;
+        }
     }
 
     void take(dom::Element const& element, net::Url const& url, float source_density)
@@ -123,8 +144,11 @@ struct Collector {
         // A picture's density to the layout is its pixels per device px:
         // the source's pixels per CSS px, over the device's scale.
         float const scale = media.device_scale > 0 ? media.device_scale : 1.0f;
+        // Another origin's picture (a data: or blob: URL is the page's own).
+        bool const foreign = page && url.scheme != "data" && url.scheme != "blob"
+            && (url.scheme != page->scheme || url.host != page->host || url.port != page->port);
         if (auto const it = by_url.find(key); it != by_url.end()) {
-            out.emplace(&element, layout::PageImage { it->second, source_density * by_url_density[key] / scale });
+            out.emplace(&element, layout::PageImage { it->second, source_density * by_url_density[key] / scale, foreign });
             return;
         }
         if (pass.budget > 0 && fetched >= pass.budget) {
@@ -152,7 +176,7 @@ struct Collector {
         by_url_density[key] = drawn_at;
         // Entered either way: a picture that could not be had is known as
         // one, and no pass asks for it again.
-        out.emplace(&element, layout::PageImage { std::move(image), source_density * drawn_at / scale });
+        out.emplace(&element, layout::PageImage { std::move(image), source_density * drawn_at / scale, foreign });
     }
 };
 
@@ -192,12 +216,13 @@ layout::ImageMap collect_images(dom::Document const& document, net::Url const* b
     std::optional<net::Url> const named_against
         = base ? std::optional<net::Url>(html::document_base_url(document, *base)) : std::nullopt;
     Collector collector { named_against ? &*named_against : nullptr, media, fetch, images, embedded, pass, {}, {}, 0, 0 };
+    collector.page = base;
     collector.visit(document);
     return images;
 }
 
 layout::BackgroundImages collect_background_images(css::StyleMap const& styles, ImageFetcher const& fetch,
-    layout::BackgroundImages const* known, PictureDecodes const* decodes)
+    layout::BackgroundImages const* known, PictureDecodes const* decodes, net::Url const* page)
 {
     layout::BackgroundImages out;
     std::size_t fetched = 0;
@@ -224,6 +249,14 @@ layout::BackgroundImages collect_background_images(css::StyleMap const& styles, 
                     bitmap = decode_fetched(*bytes, url->serialize(true), decodes, &density);
                 }
             }
+        }
+        // Another origin's picture: turned for good (the turn is no longer
+        // on record, so nothing takes it back).
+        if (bitmap && bitmap->natural.orientation > 1 && page && url->scheme != "data" && url->scheme != "blob"
+            && (url->scheme != page->scheme || url->host != page->host || url->port != page->port)) {
+            Bitmap turned = *bitmap;
+            turned.natural.orientation = 1;
+            bitmap = std::make_shared<Bitmap const>(std::move(turned));
         }
         out.emplace(image.url, std::move(bitmap));
     };

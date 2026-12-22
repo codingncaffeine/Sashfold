@@ -439,8 +439,91 @@ input { color: rgb(9, 9, 9) }
 
 } // namespace
 
+// The image values and the properties of css-images: a <position> in its
+// forms, object-fit's two keywords, the view box, the inherited rendering
+// hints, and what the functions that make an image of others come to.
+void test_image_values()
+{
+    std::unique_ptr<dom::Document> document = html::parse_document(std::string_view(R"(<!doctype html>
+<style>
+  #edges { object-position: bottom 10% right 20px }
+  #three { object-position: 30px 40px; object-position: left 4px top }
+  #fit { object-fit: scale-down cover }
+  #fit-alone { object-fit: cover; object-fit: fill contain }
+  #view { object-view-box: xywh(1px 2px 30% 40px) }
+  #view-bad { object-view-box: inset(5px); object-view-box: circle(3px) }
+  #hints { image-rendering: pixelated; image-orientation: none; image-resolution: snap 192dpi }
+  #one { background-image: linear-gradient(green) }
+  #method { background-image: linear-gradient(in oklch longer hue, red, blue), linear-gradient(in srgb, red, blue) }
+  #late { background-image: radial-gradient(at top 0px, red, blue) }
+  #flat { background-image: image(rgb(0 128 0)) }
+  #set { background-image: image-set("a.png" calc(2x * 3), url(b.png) type("image/x-nothing"), url(c.png) 1x) }
+  #set-bad { background-image: image-set(url(a.png) calc(2 * 3)) }
+  #fade { background-image: cross-fade(25% red, blue) }
+  #slice { border-image-slice: calc(sign(5px) * 30%) fill }
+</style>
+<div id=edges></div><div id=three></div><div id=fit></div><div id=fit-alone></div><div id=view></div><div id=view-bad></div>
+<div id=hints><p id=hinted></p></div><div id=one></div><div id=method></div><div id=late></div><div id=flat></div>
+<div id=set></div><div id=set-bad></div><div id=fade></div><div id=slice></div>)"));
+    css::StyleMap const styles = css::resolve_styles(*document);
+    auto const of = [&](std::string_view id) -> ComputedStyle const& { return styles.at(find_by_id(*document, id)); };
+    using Kind = css::LengthPercent::Kind;
+    // An edge with its offset is measured from that edge.
+    CHECK(of("edges").object_position_x.kind == Kind::Calc && close(of("edges").object_position_x.value, -20)
+        && close(of("edges").object_position_x.percent, 100));
+    CHECK(of("edges").object_position_y.kind == Kind::Percent && close(of("edges").object_position_y.value, 90));
+    // A position has no three-value form: the declaration before it stands.
+    CHECK(close(of("three").object_position_x.value, 30) && close(of("three").object_position_y.value, 40));
+    CHECK(of("fit").object_fit == css::ObjectFit::CoverScaleDown);
+    CHECK(of("fit-alone").object_fit == css::ObjectFit::Cover);
+    CHECK(of("view").object_view_box && of("view").object_view_box->kind == css::ObjectViewBox::Kind::Xywh
+        && of("view").object_view_box->values[2].kind == Kind::Percent && close(of("view").object_view_box->values[3].value, 40));
+    CHECK(of("view-bad").object_view_box && of("view-bad").object_view_box->kind == css::ObjectViewBox::Kind::Inset);
+    // The three hints are inherited.
+    ComputedStyle const& hinted = of("hinted");
+    CHECK(hinted.image_rendering == css::ImageRendering::Pixelated && hinted.image_orientation_none);
+    CHECK(hinted.image_resolution.snap && close(hinted.image_resolution.dppx, 2) && !hinted.image_resolution.from_image);
+    CHECK(close(hinted.image_resolution.of(0, 1), 2) && close(hinted.image_resolution.of(0, 3), 1.5f));
+    CHECK(!of("edges").image_orientation_none && of("edges").image_resolution.usual());
+    // One stop alone is a flat color, kept as two for the painter.
+    ComputedStyle const& one = of("one");
+    CHECK(one.background_images && one.background_images->size() == 1 && one.background_images->front().gradient
+        && one.background_images->front().gradient->single_stop && one.background_images->front().gradient->stops.size() == 2);
+    // A method is said back when it is not what the stops mix in anyway.
+    ComputedStyle const& method = of("method");
+    CHECK(method.background_images && method.background_images->size() == 2);
+    if (method.background_images && method.background_images->size() == 2) {
+        CHECK((*method.background_images)[0].gradient->method_said);
+        CHECK(!(*method.background_images)[1].gradient->method_said);
+    }
+    // Nothing follows the position of a radial gradient.
+    CHECK(!of("late").background_images);
+    ComputedStyle const& flat = of("flat");
+    CHECK(flat.background_images && flat.background_images->front().flat && flat.background_images->front().gradient
+        && flat.background_images->front().gradient->stops.front().color == Color::rgb(0, 128, 0));
+    // Every option of a set is kept; the one shown is the least that is
+    // enough of those that can be read.
+    ComputedStyle const& set = of("set");
+    CHECK(set.background_images && set.background_images->front().set && set.background_images->front().set->options.size() == 3);
+    if (set.background_images && set.background_images->front().set && set.background_images->front().set->options.size() == 3) {
+        css::BackgroundImage const& shown = set.background_images->front();
+        CHECK(shown.url.ends_with("c.png") && close(shown.resolution, 1));
+        CHECK(close(shown.set->options[0].resolution, 6) && shown.set->options[1].type == std::optional<std::string>("image/x-nothing"));
+    }
+    CHECK(!of("set-bad").background_images); // a number is no resolution
+    // Colors alone fade into the one color they make.
+    ComputedStyle const& fade = of("fade");
+    CHECK(fade.background_images && fade.background_images->front().fade && fade.background_images->front().fade->parts.size() == 2);
+    if (fade.background_images && fade.background_images->front().gradient)
+        CHECK(fade.background_images->front().gradient->stops.front().color == Color::rgb(64, 0, 191));
+    ComputedStyle const& slice = of("slice");
+    CHECK(slice.border_image && slice.border_image->fill && slice.border_image->slice[0].length.kind == Kind::Percent
+        && close(slice.border_image->slice[0].length.value, 30));
+}
+
 int main()
 {
+    test_image_values();
     test_prepared_sheets_from_many_threads();
     test_nesting_and_layers();
     test_rollback_and_scope();

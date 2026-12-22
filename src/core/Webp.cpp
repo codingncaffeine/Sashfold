@@ -1,5 +1,7 @@
 #include "core/Webp.h"
 
+#include "core/Exif.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -2194,7 +2196,10 @@ std::optional<Bitmap> decode_webp(std::vector<std::uint8_t> const& bytes, std::s
         return Bitmap(canvas_width, canvas_height, std::move(canvas));
     }
     std::vector<Chunk> rest(chunks.begin() + 1, chunks.end());
-    return decode_frame(rest, max_pixels);
+    std::optional<Bitmap> picture = decode_frame(rest, max_pixels);
+    if (!picture)
+        return std::nullopt;
+    return oriented(std::move(*picture), webp_orientation(bytes));
 }
 
 }

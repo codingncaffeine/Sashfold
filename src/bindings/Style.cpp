@@ -163,12 +163,50 @@ std::string serialize_declarations(std::vector<css::Declaration> const& declarat
     return out;
 }
 
+// A declaration block's text as the declarations it holds (css-syntax-3
+// §5.4.4 with CSSOM §6.6): one that is not a valid value of a property
+// read here is no declaration at all, and is never seen again. One that
+// waits on a var() cannot be judged and stays. The last texts read are
+// kept: a script reads an element's style many times over between changes.
+std::vector<css::Declaration> valid_declarations(std::string_view text)
+{
+    struct Kept {
+        std::string text;
+        std::vector<css::Declaration> declarations;
+    };
+    thread_local std::vector<Kept> kept;
+    for (std::size_t i = 0; i < kept.size(); ++i) {
+        if (kept[i].text == text) {
+            if (i != 0)
+                std::rotate(kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(i), kept.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            return kept.front().declarations;
+        }
+    }
+    std::vector<css::Declaration> declarations = css::parse_declaration_list(text);
+    auto const waits = [](auto const& self, std::vector<css::ComponentValue> const& values) -> bool {
+        return std::any_of(values.begin(), values.end(), [&](css::ComponentValue const& value) {
+            if (value.is_function())
+                return ascii_ci_equals(value.function().name, "var") || ascii_ci_equals(value.function().name, "env")
+                    || ascii_ci_equals(value.function().name, "attr") || self(self, value.function().values);
+            return value.is_block() && self(self, value.block().values);
+        });
+    };
+    std::erase_if(declarations, [&](css::Declaration const& declaration) {
+        return !declaration.name.starts_with("--") && !declaration.value.empty() && !waits(waits, declaration.value)
+            && !css::declaration_is_supported(declaration.name, declaration.value);
+    });
+    if (kept.size() >= 32)
+        kept.pop_back();
+    kept.insert(kept.begin(), Kept { std::string(text), declarations });
+    return declarations;
+}
+
 std::vector<css::Declaration> declarations_of(dom::Element const& element)
 {
     dom::Attr const* attribute = element.find_attribute("style");
     if (!attribute)
         return {};
-    return css::parse_declaration_list(attribute->value);
+    return valid_declarations(attribute->value);
 }
 
 void write_declarations(Realm::Internals& in, dom::Element& element, std::vector<css::Declaration> const& declarations)
@@ -545,6 +583,35 @@ std::string specified_text(css::Declaration const& declaration)
         if (std::optional<std::string> const text = basic_shape_value_text(declaration.value, one))
             return *text;
     }
+    if (name == "object-position" || name == "background-image" || name == "mask-image" || name == "-webkit-mask-image"
+        || name == "border-image-source" || name == "list-style-image" || name == "object-fit" || name == "content" || name == "cursor") {
+        auto const one = [](css::ComponentValue const& value) {
+            std::string out;
+            serialize_values({ value }, out);
+            return out;
+        };
+        bool waits = false;
+        for (css::ComponentValue const& value : declaration.value)
+            waits = waits || (value.is_function() && ascii_ci_equals(value.function().name, "var"));
+        if (waits)
+            return value_text(declaration);
+        if (name == "object-fit") {
+            // Its keywords in their order, `contain` unsaid beside scale-down.
+            css::ComputedStyle style;
+            style.object_fit = css::ObjectFit::CoverScaleDown;
+            css::apply_declaration_alone(style, declaration);
+            css::ComputedStyle other;
+            css::apply_declaration_alone(other, declaration);
+            if (style.object_fit != other.object_fit)
+                return value_text(declaration);
+            static constexpr std::string_view words[] = { "fill", "contain", "cover", "none", "scale-down", "cover scale-down" };
+            return std::string(words[static_cast<std::size_t>(style.object_fit)]);
+        }
+        if (std::optional<std::string> const text
+            = name == "object-position" ? position_value_text(declaration.value, one) : image_list_text(declaration.value, one))
+            return *text;
+        return value_text(declaration);
+    }
     // A length that asks an anchor: as the length is written back, its
     // query in canonical order (css-anchor-position-1 §2.2).
     auto const asks_anchor = [](auto const& self, std::vector<css::ComponentValue> const& values) -> bool {
@@ -880,6 +947,47 @@ std::string length_text(css::LengthPercent const& length)
 // URL as resolved, or the gradient with its colors computed.
 std::string image_text(css::BackgroundImage const& image)
 {
+    // A resolution in the digits a float keeps.
+    auto const resolution_number = [](float value) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%.7g", static_cast<double>(value));
+        return std::string(text);
+    };
+    auto const quoted = [](std::string const& text) {
+        std::string out = "\"";
+        for (char const c : text) {
+            if (c == '"' || c == '\\')
+                out += '\\';
+            out += c;
+        }
+        return out + "\"";
+    };
+    if (image.set) {
+        // Every option as it was written, its resolution in dppx.
+        std::string out = "image-set(";
+        for (css::ImageSet::Option const& option : image.set->options) {
+            if (out.back() != '(')
+                out += ", ";
+            out += (option.image.none() && !option.image.set ? std::string("url(\"\")") : image_text(option.image)) + " "
+                + resolution_number(option.resolution) + "dppx";
+            if (option.type)
+                out += " type(" + quoted(*option.type) + ")";
+        }
+        return out + ")";
+    }
+    if (image.fade) {
+        std::string out = "cross-fade(";
+        for (css::CrossFade::Part const& part : image.fade->parts) {
+            if (out.back() != '(')
+                out += ", ";
+            out += part.color ? color_text(part.image.gradient->stops.front().color) : image_text(part.image);
+            if (part.percent)
+                out += " " + js::number_to_utf8(static_cast<double>(*part.percent)) + "%";
+        }
+        return out + ")";
+    }
+    if (image.flat && image.gradient)
+        return "image(" + color_text(image.gradient->stops.front().color) + ")";
     if (!image.url.empty()) {
         std::string out = "url(\"";
         for (char const c : image.url) {
@@ -895,6 +1003,14 @@ std::string image_text(css::BackgroundImage const& image)
     using G = css::Gradient;
     std::string out = gradient.repeating ? "repeating-" : "";
     std::vector<std::string> parts;
+    // The color interpolation method, after the direction or the shape.
+    std::string method;
+    if (gradient.method_said) {
+        static constexpr std::string_view spaces[] = { "srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020",
+            "xyz-d50", "xyz-d65", "lab", "lch", "oklab", "oklch", "hsl", "hwb" };
+        static constexpr std::string_view hues[] = { "", " longer hue", " increasing hue", " decreasing hue" };
+        method = "in " + std::string(spaces[gradient.interpolation_space]) + std::string(hues[gradient.hue_interpolation]);
+    }
     if (gradient.kind == G::Kind::Linear) {
         out += "linear-gradient(";
         switch (gradient.corner) {
@@ -939,7 +1055,14 @@ std::string image_text(css::BackgroundImage const& image)
         if (!shape.empty())
             parts.push_back(shape);
     }
-    for (css::GradientStop const& stop : gradient.stops) {
+    if (!method.empty()) {
+        if (parts.empty())
+            parts.push_back(method);
+        else
+            parts.back() += " " + method;
+    }
+    for (std::size_t i = 0; i < gradient.stops.size() - (gradient.single_stop ? 1 : 0); ++i) {
+        css::GradientStop const& stop = gradient.stops[i];
         if (stop.hint)
             parts.push_back(length_text(*stop.position));
         else
@@ -1943,7 +2066,23 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
         case ObjectFit::Cover: return "cover";
         case ObjectFit::None: return "none";
         case ObjectFit::ScaleDown: return "scale-down";
+        case ObjectFit::CoverScaleDown: return "cover scale-down";
         }
+    }
+    if (name == "object-view-box")
+        return style.object_view_box ? css::object_view_box_text(*style.object_view_box, length_text) : "none";
+    if (name == "image-rendering") {
+        static constexpr std::string_view words[] = { "auto", "smooth", "high-quality", "crisp-edges", "pixelated" };
+        return std::string(words[static_cast<std::size_t>(style.image_rendering)]);
+    }
+    if (name == "image-orientation")
+        return style.image_orientation_none ? "none" : "from-image";
+    if (name == "image-resolution") {
+        css::ComputedStyle::ImageResolution const& resolution = style.image_resolution;
+        std::string out = resolution.from_image ? "from-image" : "";
+        if (!resolution.from_image || resolution.dppx != 1)
+            out += (out.empty() ? "" : " ") + js::number_to_utf8(static_cast<double>(resolution.dppx)) + "dppx";
+        return resolution.snap ? out + " snap" : out;
     }
     if (name == "object-position")
         return length_text(style.object_position_x) + " " + length_text(style.object_position_y);
@@ -3034,13 +3173,13 @@ constexpr std::string_view computed_longhands[] = {
     "font-variant-ligatures", "font-variant-numeric", "font-variant-position", "font-weight", "grid-auto-columns",
     "grid-auto-flow", "grid-auto-rows", "grid-column-end", "grid-column-start", "grid-lanes-direction", "grid-lanes-pack", "grid-row-end", "grid-row-start",
     "grid-template-areas", "grid-template-columns", "grid-template-rows", "height", "hyphenate-character", "hyphens",
-    "initial-letter", "inline-size", "inset-block-end", "inset-block-start", "inset-inline-end", "inset-inline-start", "interactivity",
+    "image-orientation", "image-rendering", "image-resolution", "initial-letter", "inline-size", "inset-block-end", "inset-block-start", "inset-inline-end", "inset-inline-start", "interactivity",
     "isolation", "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-break",
     "line-fit-edge", "line-height", "list-style-image", "list-style-position", "list-style-type", "margin-block-end",
     "margin-block-start", "margin-bottom", "margin-inline-end", "margin-inline-start", "margin-left", "margin-right",
     "margin-top", "mask-clip", "mask-composite", "mask-image", "mask-mode", "mask-origin", "mask-position",
     "mask-repeat", "mask-size", "max-block-size", "max-height", "max-inline-size", "max-width", "min-block-size",
-    "min-height", "min-inline-size", "min-width", "mix-blend-mode", "object-fit", "object-position", "opacity", "order",
+    "min-height", "min-inline-size", "min-width", "mix-blend-mode", "object-fit", "object-position", "object-view-box", "opacity", "order",
     "orphans", "outline-color", "outline-offset", "outline-style", "outline-width", "overflow-wrap", "overflow-x", "overflow-y",
     "overscroll-behavior-block", "overscroll-behavior-inline", "overscroll-behavior-x", "overscroll-behavior-y",
     "padding-block-end", "padding-block-start", "padding-bottom", "padding-inline-end", "padding-inline-start",
@@ -3743,7 +3882,7 @@ void install_style(Realm::Internals& in)
             std::optional<std::string> const text = internals.to_utf8(js::argument(args, 0));
             if (!text)
                 return std::nullopt;
-            write_declarations(internals, **s, css::parse_declaration_list(*text));
+            write_declarations(internals, **s, valid_declarations(*text));
             return js::Value::undefined();
         });
     // An indexed getter makes the interface iterable, with the array's own

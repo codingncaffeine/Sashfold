@@ -2195,6 +2195,15 @@ private:
         }
         if (name == "sign")
             return values.size() == 1 && plain ? number(first > 0 ? 1 : first < 0 ? -1 : 0) : std::nullopt;
+        if (name == "progress") {
+            // progress( value, from, to ) (css-values-5 §3.1): how far the
+            // first is of the way from the second to the third, a number.
+            if (values.size() != 3 || !plain)
+                return std::nullopt;
+            auto const of = [&](CalcValue const& v) { return static_cast<double>(numbers ? v.scalar : v.px); };
+            double const span = of(values[2]) - of(values[1]);
+            return number(span == 0 ? 0 : (of(values[0]) - of(values[1])) / span);
+        }
         if (name == "sin" || name == "cos" || name == "tan") {
             if (values.size() != 1)
                 return std::nullopt;
@@ -2789,7 +2798,7 @@ std::optional<Shadows> parse_shadows(Values const& values, LengthContext const& 
 
 std::optional<float> parse_angle(ComponentValue const& value);
 std::optional<BackgroundPosition> parse_background_position(Values const& values, std::size_t from,
-    LengthContext const& context, std::size_t& taken);
+    LengthContext const& context, std::size_t& taken, bool three_values = true);
 
 // A <filter-value-list> (filter-effects-1 §11): `none`, or the filter
 // functions in a row. Nullopt when the declaration is not one — a
@@ -2883,6 +2892,56 @@ std::optional<FilterList> parse_filter_list(Values const& values, LengthContext 
     if (list.empty())
         return std::nullopt;
     return list;
+}
+
+// An object-view-box's rectangle (css-images-5 §2): inset(), rect() or
+// xywh(), with no corners to round.
+std::optional<ObjectViewBox> parse_object_view_box(Values const& values, LengthContext const& context)
+{
+    if (values.size() != 1 || !values[0]->is_function())
+        return std::nullopt;
+    std::string const name = lowercase_name(values[0]->function().name);
+    Values const arguments = significant(values[0]->function().values);
+    ObjectViewBox box;
+    std::vector<LengthPercent> given;
+    std::vector<bool> automatic;
+    for (ComponentValue const* argument : arguments) {
+        if (name == "rect" && is_ident(argument, "auto")) {
+            given.push_back(LengthPercent::px(0));
+            automatic.push_back(true);
+            continue;
+        }
+        std::optional<LengthPercent> const length = parse_length_percent(*argument, context, false, true);
+        if (!length)
+            return std::nullopt;
+        given.push_back(*length);
+        automatic.push_back(false);
+    }
+    if (name == "inset") {
+        if (given.empty() || given.size() > 4)
+            return std::nullopt;
+        box.kind = ObjectViewBox::Kind::Inset;
+        for (std::size_t side = 0; side < 4; ++side) {
+            switch (given.size()) {
+            case 1: box.values[side] = given[0]; break;
+            case 2: box.values[side] = given[side % 2]; break;
+            case 3: box.values[side] = side == 3 ? given[1] : given[side]; break;
+            default: box.values[side] = given[side]; break;
+            }
+        }
+        return box;
+    }
+    if ((name != "rect" && name != "xywh") || given.size() != 4)
+        return std::nullopt;
+    box.kind = name == "rect" ? ObjectViewBox::Kind::Rect : ObjectViewBox::Kind::Xywh;
+    for (std::size_t i = 0; i < 4; ++i) {
+        // A size is not below zero.
+        if (name == "xywh" && i >= 2 && !arguments[i]->is_function() && (given[i].value < 0 || given[i].percent < 0))
+            return std::nullopt;
+        box.values[i] = given[i];
+        box.automatic[i] = automatic[i];
+    }
+    return box;
 }
 
 // A clip-path (css-masking-1 §5.1): `none`, or a basic shape of css-shapes-1
@@ -3316,7 +3375,8 @@ std::optional<std::shared_ptr<ClipPath const>> parse_clip_path(Values const& val
 bool all_none(std::vector<BackgroundImage> const& images)
 {
     for (BackgroundImage const& image : images) {
-        if (!image.none())
+        // (An image-set() none of whose options is shown is still said back.)
+        if (!image.none() || image.set)
             return false;
     }
     return true;
@@ -3740,7 +3800,7 @@ LengthPercent offset_from_edge(PositionKeyword edge, std::optional<LengthPercent
 // either order. `taken` is how many values it used; nullopt when the values
 // from `from` are not one of these forms.
 std::optional<BackgroundPosition> parse_edge_offset_position(Values const& values, std::size_t from,
-    LengthContext const& context, std::size_t& taken)
+    LengthContext const& context, std::size_t& taken, bool three_values = true)
 {
     struct Part {
         PositionKeyword keyword;
@@ -3766,6 +3826,10 @@ std::optional<BackgroundPosition> parse_edge_offset_position(Values const& value
     }
     if (parts.size() != 2 || (!parts[0].offset && !parts[1].offset))
         return std::nullopt;
+    // A <position> has no three-value form (css-values-4 §9.1): both edges
+    // have their offsets, or neither.
+    if (!three_values && (!parts[0].offset || !parts[1].offset))
+        return std::nullopt;
     // Which part goes across: the one that says so, or the other one's other.
     int const first_axis = parts[0].keyword.axis >= 0 ? parts[0].keyword.axis
         : parts[1].keyword.axis >= 0                  ? 1 - parts[1].keyword.axis
@@ -3786,12 +3850,12 @@ std::optional<BackgroundPosition> parse_edge_offset_position(Values const& value
 // when both are keywords), or the three- and four-value edge-and-offset
 // forms. `taken` is how many values it used.
 std::optional<BackgroundPosition> parse_background_position(Values const& values, std::size_t from,
-    LengthContext const& context, std::size_t& taken)
+    LengthContext const& context, std::size_t& taken, bool three_values)
 {
     taken = 0;
     if (from >= values.size())
         return std::nullopt;
-    if (std::optional<BackgroundPosition> const edged = parse_edge_offset_position(values, from, context, taken))
+    if (std::optional<BackgroundPosition> const edged = parse_edge_offset_position(values, from, context, taken, three_values))
         return edged;
     taken = 0;
     bool key_a = false;
@@ -3827,6 +3891,18 @@ std::optional<BackgroundPosition> parse_background_position(Values const& values
         position.x = LengthPercent::percent_of(50);
         position.y = *a_y;
     }
+    return position;
+}
+
+// A <position> (css-values-4 §9.1) that is all of the values from `from`:
+// one or two values, or two edges each with its offset. Two values are a
+// horizontal one then a vertical one unless both are keywords.
+std::optional<BackgroundPosition> parse_position(Values const& values, std::size_t from, LengthContext const& context)
+{
+    std::size_t taken = 0;
+    std::optional<BackgroundPosition> const position = parse_background_position(values, from, context, taken, false);
+    if (!position || from + taken != values.size())
+        return std::nullopt;
     return position;
 }
 
@@ -4092,14 +4168,13 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
             } else if (is_ident(&item, "farthest-corner")) {
                 gradient.extent = Gradient::Extent::FarthestCorner;
             } else if (is_ident(&item, "at")) {
-                std::size_t taken = 0;
-                std::optional<BackgroundPosition> const center
-                    = parse_background_position(head, i + 1, context, taken);
+                // The position is the last of it.
+                std::optional<BackgroundPosition> const center = parse_position(head, i + 1, context);
                 if (!center)
                     return std::nullopt;
                 gradient.center_x = center->x;
                 gradient.center_y = center->y;
-                i += 1 + taken;
+                i = head.size();
                 consumed = true;
                 continue;
             } else if (std::optional<LengthPercent> const radius = parse_length_percent(item, context, false); radius && !gradient.radius_y) {
@@ -4139,13 +4214,12 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
             i = 2;
         }
         if (i < head.size() && is_ident(head[i], "at")) {
-            std::size_t taken = 0;
-            std::optional<BackgroundPosition> const center = parse_background_position(head, i + 1, context, taken);
+            std::optional<BackgroundPosition> const center = parse_position(head, i + 1, context);
             if (!center)
                 return std::nullopt;
             gradient.center_x = center->x;
             gradient.center_y = center->y;
-            i += 1 + taken;
+            i = head.size();
         }
         if (i > 0) {
             if (i != head.size())
@@ -4155,13 +4229,47 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
     }
     // A position along the line: a length or a percentage; around a cone an
     // angle or a percentage, kept as a share of the turn.
+    // A calculation that mixes angles and percentages: worked as one of
+    // lengths and percentages with each angle written as its degrees, which
+    // gives the two parts apart.
+    std::function<ComponentValue(ComponentValue const&)> const angles_as_lengths = [&](ComponentValue const& part) {
+        ComponentValue copy = part;
+        if (part.is_token(Token::Type::Dimension)) {
+            if (std::optional<float> const degrees = angle_token(part)) {
+                Token token = part.token();
+                token.numeric_value = static_cast<double>(*degrees);
+                token.unit = "px";
+                copy.value = std::move(token);
+            }
+        } else if (part.is_function()) {
+            FunctionValue call = part.function();
+            for (ComponentValue& inner : call.values)
+                inner = angles_as_lengths(inner);
+            copy.value = std::move(call);
+        } else if (part.is_block()) {
+            SimpleBlock block = part.block();
+            for (ComponentValue& inner : block.values)
+                inner = angles_as_lengths(inner);
+            copy.value = std::move(block);
+        }
+        return copy;
+    };
     auto const stop_position = [&](ComponentValue const& written) -> std::optional<LengthPercent> {
         if (!conic)
             return parse_length_percent(written, context, false);
         if (std::optional<float> const angle = parse_angle(written))
             return LengthPercent::percent_of(*angle / 3.6f);
         std::optional<LengthPercent> const share = parse_length_percent(written, context, false);
-        return share && share->kind == LengthPercent::Kind::Percent ? share : std::nullopt;
+        if (share && share->kind == LengthPercent::Kind::Percent)
+            return share;
+        if (!written.is_function())
+            return std::nullopt;
+        LengthContext unscaled = context;
+        unscaled.device_scale = 1;
+        std::optional<LengthPercent> const mixed = parse_length_percent(angles_as_lengths(written), unscaled, false);
+        if (!mixed || (mixed->kind != LengthPercent::Kind::Calc && mixed->kind != LengthPercent::Kind::Px))
+            return std::nullopt;
+        return LengthPercent::percent_of(mixed->value / 3.6f + (mixed->kind == LengthPercent::Kind::Calc ? mixed->percent : 0.0f));
     };
     for (std::size_t a = first_stop; a < args.size(); ++a) {
         Values const& arg = args[a];
@@ -4199,77 +4307,180 @@ std::optional<Gradient> parse_gradient(ComponentValue const& value, LengthContex
             gradient.stops.push_back(second);
         }
     }
-    if (std::count_if(gradient.stops.begin(), gradient.stops.end(), [](GradientStop const& stop) { return !stop.hint; }) < 2)
+    if (gradient.stops.empty())
         return std::nullopt;
+    if (gradient.stops.size() == 1) {
+        // One color stop alone (css-images-4 §3.5): that color everywhere.
+        gradient.single_stop = true;
+        gradient.stops.push_back(gradient.stops.front());
+    }
     if (method && first_stop == 0)
         return std::nullopt; // a method and nothing else read as a direction or shape
-    if (!method) {
-        // OKLab when any stop is written past the legacy syntaxes (css-color-4 §12.2).
-        for (std::size_t a = first_stop; a < args.size() && !method; ++a) {
-            if (!args[a].empty() && is_non_legacy_color(*args[a][0]))
-                method = InterpolationMethod { InterpolationSpace::Oklab, HueInterpolation::Shorter };
-        }
+    // OKLab when any stop is written past the legacy syntaxes (css-color-4 §12.2).
+    InterpolationMethod usual;
+    for (std::size_t a = first_stop; a < args.size(); ++a) {
+        if (!args[a].empty() && is_non_legacy_color(*args[a][0]))
+            usual.space = InterpolationSpace::Oklab;
     }
-    if (method) {
-        gradient.interpolation_space = static_cast<std::uint8_t>(method->space);
-        gradient.hue_interpolation = static_cast<std::uint8_t>(method->hue);
-    }
+    gradient.method_said = method && (method->space != usual.space || method->hue != usual.hue);
+    if (!method)
+        method = usual;
+    gradient.interpolation_space = static_cast<std::uint8_t>(method->space);
+    gradient.hue_interpolation = static_cast<std::uint8_t>(method->hue);
     return gradient;
 }
 
 std::optional<BackgroundImage> parse_background_image(ComponentValue const& value, LengthContext const& context,
     Color current, net::Url const* base);
 
+// A <resolution> in dppx: a dimension, or a calculation in the resolution
+// units (css-values-4 §10: sums of resolutions, products and quotients by
+// numbers). nullopt for anything else. `known` is cleared when the value
+// is a calculation that cannot be worked out here (one that asks the
+// element something): it is then valid, and taken as 1.
+std::optional<double> resolution_dppx(ComponentValue const& value, bool& known)
+{
+    struct Term {
+        double value = 0;
+        bool resolution = false;
+    };
+    auto const of_dimension = [](Token const& token) -> std::optional<double> {
+        std::string_view const unit = token.unit;
+        if (ascii_ci_equals(unit, "x") || ascii_ci_equals(unit, "dppx"))
+            return token.numeric_value;
+        if (ascii_ci_equals(unit, "dpi"))
+            return token.numeric_value / 96.0;
+        if (ascii_ci_equals(unit, "dpcm"))
+            return token.numeric_value * 2.54 / 96.0;
+        return std::nullopt;
+    };
+    if (value.is_token(Token::Type::Dimension))
+        return of_dimension(value.token());
+    if (!value.is_function() || !ascii_ci_equals(value.function().name, "calc"))
+        return std::nullopt;
+    // sum := product [ ('+' | '-') product ]*, product := unit [ ('*' | '/') unit ]*
+    struct Reader {
+        std::function<std::optional<double>(Token const&)> dimension;
+        bool* known;
+        std::optional<Term> unit(ComponentValue const& item)
+        {
+            if (item.is_token(Token::Type::Number))
+                return Term { item.token().numeric_value, false };
+            if (item.is_token(Token::Type::Dimension)) {
+                std::optional<double> const dppx = dimension(item.token());
+                return dppx ? std::optional(Term { *dppx, true }) : std::nullopt;
+            }
+            if (item.is_block() && item.block().open == Token::Type::OpenParen)
+                return sum(significant(item.block().values));
+            if (item.is_function() && ascii_ci_equals(item.function().name, "calc"))
+                return sum(significant(item.function().values));
+            if (item.is_function()) {
+                // sign(), sibling-index() and their like: a number this does not work out.
+                *known = false;
+                return Term { 1, false };
+            }
+            return std::nullopt;
+        }
+        std::optional<Term> product(Values const& items, std::size_t& at)
+        {
+            if (at >= items.size())
+                return std::nullopt;
+            std::optional<Term> left = unit(*items[at++]);
+            while (left && at < items.size() && items[at]->is_token(Token::Type::Delim)
+                && (items[at]->token().delim == U'*' || items[at]->token().delim == U'/')) {
+                bool const times = items[at]->token().delim == U'*';
+                if (++at >= items.size())
+                    return std::nullopt;
+                std::optional<Term> const right = unit(*items[at++]);
+                if (!right || (right->resolution && (left->resolution || !times)))
+                    return std::nullopt;
+                if (!times && right->value == 0)
+                    return std::nullopt;
+                left = Term { times ? left->value * right->value : left->value / right->value, left->resolution || right->resolution };
+            }
+            return left;
+        }
+        std::optional<Term> sum(Values const& items)
+        {
+            std::size_t at = 0;
+            std::optional<Term> left = product(items, at);
+            while (left && at < items.size()) {
+                if (!items[at]->is_token(Token::Type::Delim) || (items[at]->token().delim != U'+' && items[at]->token().delim != U'-'))
+                    return std::nullopt;
+                bool const plus = items[at]->token().delim == U'+';
+                ++at;
+                std::optional<Term> const right = product(items, at);
+                if (!right || right->resolution != left->resolution)
+                    return std::nullopt;
+                left = Term { plus ? left->value + right->value : left->value - right->value, left->resolution };
+            }
+            return left;
+        }
+    };
+    Reader reader { of_dimension, &known };
+    std::optional<Term> const whole = reader.sum(significant(value.function().values));
+    if (!whole || !whole->resolution)
+        return std::nullopt;
+    return std::max(0.0, whole->value); // a calculation below nothing is held at it
+}
+
 // image-set() (css-images-4 §2.4): the picture whose resolution suits the
 // screen best — the least that is enough, else the most there is — of the
-// ones in a format that is read here.
+// ones in a format that is read here. Every option is kept as written.
 std::optional<BackgroundImage> parse_image_set(FunctionValue const& set, LengthContext const& context, Color current, net::Url const* base)
 {
     std::optional<BackgroundImage> best;
+    auto written = std::make_shared<ImageSet>();
     std::vector<std::vector<ComponentValue const*>> const options = split_commas(significant(set.values));
+    if (options.empty())
+        return std::nullopt;
     for (std::vector<ComponentValue const*> const& option : options) {
         std::optional<BackgroundImage> image;
         std::optional<float> resolution;
+        std::optional<std::string> type;
         bool readable = true;
-        bool typed = false;
         for (ComponentValue const* part : option) {
             if (!image) {
                 if (part->is_token(Token::Type::String)) {
                     Token url = part->token();
                     url.type = Token::Type::Url;
                     image = parse_background_image(ComponentValue { std::move(url) }, context, current, base);
-                } else if (!part->is_function() || !ascii_ci_equals(part->function().name, "image-set")) {
+                } else if (std::optional<std::string> const named = url_of(*part); named && named->empty()) {
+                    image = BackgroundImage {}; // url(""): an option that names nothing
+                } else if (!part->is_function()
+                    || (!ascii_ci_equals(part->function().name, "image-set") && !ascii_ci_equals(part->function().name, "-webkit-image-set")
+                        && !ascii_ci_equals(part->function().name, "cross-fade") && !ascii_ci_equals(part->function().name, "image"))) {
                     image = parse_background_image(*part, context, current, base);
+                    if (image && image->none())
+                        return std::nullopt; // `none` is not an image
                 }
-                if (!image || image->none())
+                if (!image)
                     return std::nullopt;
                 continue;
             }
-            if (part->is_function() && ascii_ci_equals(part->function().name, "type") && !typed) {
+            if (part->is_function() && ascii_ci_equals(part->function().name, "type") && !type) {
                 std::vector<ComponentValue const*> const name = significant(part->function().values);
                 if (name.size() != 1 || !name[0]->is_token(Token::Type::String))
                     return std::nullopt;
-                typed = true;
+                type = name[0]->token().value;
                 static constexpr std::string_view known[] = { "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/svg+xml", "image/bmp", "image/x-icon" };
-                readable = std::any_of(std::begin(known), std::end(known), [&](std::string_view type) { return ascii_ci_equals(name[0]->token().value, type); });
+                readable = std::any_of(std::begin(known), std::end(known), [&](std::string_view one) { return ascii_ci_equals(*type, one); });
                 continue;
             }
-            if (!part->is_token(Token::Type::Dimension) || resolution)
+            if (resolution)
                 return std::nullopt;
-            auto const amount = static_cast<float>(part->token().numeric_value);
-            std::string_view const unit = part->token().unit;
-            if (ascii_ci_equals(unit, "x") || ascii_ci_equals(unit, "dppx"))
-                resolution = amount;
-            else if (ascii_ci_equals(unit, "dpi"))
-                resolution = amount / 96.0f;
-            else if (ascii_ci_equals(unit, "dpcm"))
-                resolution = amount * 2.54f / 96.0f;
-            if (!resolution || *resolution < 0)
+            bool known = true;
+            std::optional<double> const dppx = resolution_dppx(*part, known);
+            // A resolution written out is not below nothing; a calculation is held there.
+            if (!dppx || (part->is_token(Token::Type::Dimension) && *dppx < 0))
                 return std::nullopt;
+            resolution = static_cast<float>(*dppx);
         }
         if (!image)
             return std::nullopt;
-        if (!readable)
+        written->options.push_back({ *image, resolution.value_or(1.0f), type });
+        // An option of no resolution at all, or naming nothing, is never the one shown.
+        if (!readable || image->none() || resolution.value_or(1.0f) <= 0)
             continue;
         image->resolution = resolution.value_or(1.0f);
         float const wanted = context.device_scale;
@@ -4278,10 +4489,107 @@ std::optional<BackgroundImage> parse_image_set(FunctionValue const& set, LengthC
             best = std::move(image);
     }
     // None that can be read draws nothing, and the declaration stands.
-    return best ? best : options.empty() ? std::nullopt : std::optional(BackgroundImage {});
+    BackgroundImage chosen = best ? std::move(*best) : BackgroundImage {};
+    chosen.set = std::move(written);
+    return chosen;
 }
 
-// <bg-image>: none, a url() resolved against `base`, or a gradient.
+// A picture of one color (css-images-4 §2.3): the gradient of that stop.
+BackgroundImage flat_image(ColorF const& color)
+{
+    Gradient gradient;
+    GradientStop stop;
+    stop.color = to_display_color(color);
+    stop.wide = { static_cast<float>(color.r), static_cast<float>(color.g), static_cast<float>(color.b), static_cast<float>(color.alpha) };
+    gradient.stops = { stop, stop };
+    gradient.single_stop = true;
+    BackgroundImage image;
+    image.gradient = std::make_shared<Gradient const>(std::move(gradient));
+    image.flat = true;
+    return image;
+}
+
+// cross-fade( [ [ <image> | <color> ] && <percentage [0,100]>? ]# ) (css-images-4 §2.6).
+std::optional<BackgroundImage> parse_cross_fade(FunctionValue const& call, LengthContext const& context, Color current, net::Url const* base)
+{
+    auto fade = std::make_shared<CrossFade>();
+    for (Values const& argument : split_commas(significant(call.values))) {
+        CrossFade::Part part;
+        bool imaged = false;
+        for (ComponentValue const* item : argument) {
+            if (!part.percent) {
+                // A percentage, or a calculation that comes to one.
+                std::optional<LengthPercent> const share
+                    = item->is_token(Token::Type::Percentage) || (item->is_function() && !imaged && !parse_color_component_wide(*item, current))
+                    ? parse_length_percent(*item, context, false)
+                    : std::nullopt;
+                if (share && share->kind == LengthPercent::Kind::Percent) {
+                    if (item->is_token(Token::Type::Percentage) && (share->value < 0 || share->value > 100))
+                        return std::nullopt;
+                    part.percent = std::clamp(share->value, 0.0f, 100.0f);
+                    continue;
+                }
+            }
+            if (imaged)
+                return std::nullopt;
+            if (std::optional<ColorF> const color = parse_color_component_wide(*item, current)) {
+                part.image = flat_image(*color);
+                part.color = true;
+            } else if (std::optional<BackgroundImage> image = parse_background_image(*item, context, current, base); image && !image->none()) {
+                part.image = std::move(*image);
+            } else {
+                return std::nullopt;
+            }
+            imaged = true;
+        }
+        if (!imaged)
+            return std::nullopt;
+        fade->parts.push_back(std::move(part));
+    }
+    if (fade->parts.empty())
+        return std::nullopt;
+    // The share of each: its own, or what the others leave, in equal parts
+    // (never below nothing); together past the whole, all brought down to it.
+    double given = 0;
+    std::size_t unsaid = 0;
+    for (CrossFade::Part const& part : fade->parts) {
+        given += static_cast<double>(part.percent.value_or(0.0f));
+        unsaid += part.percent ? 0u : 1u;
+    }
+    double const each = unsaid > 0 ? std::max(0.0, 100.0 - given) / static_cast<double>(unsaid) : 0.0;
+    double const total = given + each * static_cast<double>(unsaid);
+    double const scale = total > 100 ? 100 / total : 1;
+    bool const colors = std::all_of(fade->parts.begin(), fade->parts.end(), [](CrossFade::Part const& part) { return part.image.flat; });
+    BackgroundImage image;
+    if (colors) {
+        // Colors alone: the one color they make, mixed premultiplied; what
+        // the shares leave of the whole is left clear.
+        double r = 0, g = 0, b = 0, alpha = 0;
+        for (CrossFade::Part const& part : fade->parts) {
+            double const share = static_cast<double>(part.percent ? *part.percent : static_cast<float>(each)) * scale / 100.0;
+            std::array<float, 4> const& wide = part.image.gradient->stops.front().wide;
+            double const a = static_cast<double>(wide[3]) * share;
+            r += static_cast<double>(wide[0]) * a;
+            g += static_cast<double>(wide[1]) * a;
+            b += static_cast<double>(wide[2]) * a;
+            alpha += a;
+        }
+        ColorF mixed;
+        mixed.alpha = alpha;
+        if (alpha > 0) {
+            mixed.r = r / alpha;
+            mixed.g = g / alpha;
+            mixed.b = b / alpha;
+        }
+        image = flat_image(mixed);
+        image.flat = false;
+    }
+    image.fade = std::move(fade);
+    return image;
+}
+
+// <bg-image>: none, a url() resolved against `base`, a gradient, or one of
+// the functions that make an image of others.
 std::optional<BackgroundImage> parse_background_image(ComponentValue const& value, LengthContext const& context,
     Color current, net::Url const* base)
 {
@@ -4289,6 +4597,32 @@ std::optional<BackgroundImage> parse_background_image(ComponentValue const& valu
         return BackgroundImage {};
     if (value.is_function() && (ascii_ci_equals(value.function().name, "image-set") || ascii_ci_equals(value.function().name, "-webkit-image-set")))
         return parse_image_set(value.function(), context, current, base);
+    if (value.is_function() && (ascii_ci_equals(value.function().name, "cross-fade") || ascii_ci_equals(value.function().name, "-webkit-cross-fade")))
+        return parse_cross_fade(value.function(), context, current, base);
+    if (value.is_function() && ascii_ci_equals(value.function().name, "image")) {
+        // image( <color> ): the one form of it there is a use for yet.
+        Values const arguments = significant(value.function().values);
+        if (arguments.size() != 1)
+            return std::nullopt;
+        std::optional<ColorF> const color = parse_color_component_wide(*arguments[0], current);
+        return color ? std::optional(flat_image(*color)) : std::nullopt;
+    }
+    if (value.is_function() && ascii_ci_equals(value.function().name, "light-dark")) {
+        // light-dark( <image> | none, <image> | none ) (css-color-5 §8):
+        // the light one, as its colors are, while no color-scheme asks for dark.
+        std::vector<Values> const sides = split_commas(significant(value.function().values));
+        if (sides.size() != 2 || sides[0].size() != 1 || sides[1].size() != 1)
+            return std::nullopt;
+        // (`none` there is a picture of nothing, not the absence of one.)
+        auto const side = [&](ComponentValue const& written) -> std::optional<BackgroundImage> {
+            if (is_ident(&written, "none"))
+                return flat_image(ColorF { 0, 0, 0, 0 });
+            return parse_background_image(written, context, current, base);
+        };
+        std::optional<BackgroundImage> const light = side(*sides[0][0]);
+        std::optional<BackgroundImage> const dark = side(*sides[1][0]);
+        return light && dark ? light : std::nullopt;
+    }
     if (std::optional<std::string> const url = url_of(value)) {
         BackgroundImage image;
         std::optional<net::Url> const resolved = net::parse_url(*url, base);
@@ -7065,7 +7399,7 @@ struct Resolver {
         &ComputedStyle::font_synthesis_position, &ComputedStyle::font_feature_settings, &ComputedStyle::font_variant, &ComputedStyle::font_language_override,
         &ComputedStyle::language, &ComputedStyle::text_transform, &ComputedStyle::text_shadow, &ComputedStyle::list_style_type,
         &ComputedStyle::list_style_position, &ComputedStyle::list_style_image, &ComputedStyle::quotes, &ComputedStyle::custom, &ComputedStyle::visibility,
-        &ComputedStyle::pointer_events, &ComputedStyle::pointer_events_keyword, &ComputedStyle::cursor, &ComputedStyle::inert, &ComputedStyle::border_collapse, &ComputedStyle::border_spacing_horizontal,
+        &ComputedStyle::pointer_events, &ComputedStyle::pointer_events_keyword, &ComputedStyle::image_rendering, &ComputedStyle::image_orientation_none, &ComputedStyle::image_resolution, &ComputedStyle::cursor, &ComputedStyle::inert, &ComputedStyle::border_collapse, &ComputedStyle::border_spacing_horizontal,
         &ComputedStyle::border_spacing_vertical, &ComputedStyle::caption_side, &ComputedStyle::empty_cells,
         &ComputedStyle::fill, &ComputedStyle::stroke, &ComputedStyle::fill_opacity, &ComputedStyle::stroke_opacity,
         &ComputedStyle::stroke_width, &ComputedStyle::fill_rule, &ComputedStyle::stroke_linecap,
@@ -7350,6 +7684,10 @@ struct Resolver {
                     to.object_position_y = from.object_position_y;
                 },
                 0 },
+            { "object-view-box", false, [](S& to, S const& from) { to.object_view_box = from.object_view_box; }, 0 },
+            { "image-rendering", true, [](S& to, S const& from) { to.image_rendering = from.image_rendering; }, 0 },
+            { "image-orientation", true, [](S& to, S const& from) { to.image_orientation_none = from.image_orientation_none; }, 0 },
+            { "image-resolution", true, [](S& to, S const& from) { to.image_resolution = from.image_resolution; }, 0 },
             { "overflow", false,
                 [](S& to, S const& from) {
                     to.overflow = from.overflow;
@@ -9686,6 +10024,12 @@ struct Resolver {
                 std::optional<Measure> side = number(*value);
                 if (!side && value->is_token(Token::Type::Percentage))
                     side = length(*value);
+                // A calculation that comes to a percentage, held at nothing.
+                if (!side && value->is_function() && is_math_function(value->function().name)) {
+                    std::optional<LengthPercent> const share = parse_length_percent(*value, context, false);
+                    if (share && share->kind == LengthPercent::Kind::Percent)
+                        side = Measure { Measure::Kind::Length, 0, LengthPercent::percent_of(std::max(0.0f, share->value)) };
+                }
                 if (!side)
                     return false;
                 sides.push_back(*side);
@@ -11139,64 +11483,106 @@ struct Resolver {
             return;
         }
         if (name == "object-fit") {
-            if (values.size() != 1 || !values[0]->is_token(Token::Type::Ident))
+            // fill | none | [ contain | cover ] || scale-down (css-images-4 §4.1)
+            bool contain = false;
+            bool cover = false;
+            bool down = false;
+            bool alone = false;
+            std::optional<ObjectFit> fit;
+            for (ComponentValue const* value : values) {
+                if (alone)
+                    return;
+                if (is_ident(value, "fill") || is_ident(value, "none")) {
+                    if (contain || cover || down)
+                        return;
+                    fit = is_ident(value, "fill") ? ObjectFit::Fill : ObjectFit::None;
+                    alone = true;
+                } else if (is_ident(value, "contain") && !contain && !cover) {
+                    contain = true;
+                } else if (is_ident(value, "cover") && !contain && !cover) {
+                    cover = true;
+                } else if (is_ident(value, "scale-down") && !down) {
+                    down = true;
+                } else {
+                    return;
+                }
+            }
+            if (!fit) {
+                if (!contain && !cover && !down)
+                    return;
+                fit = cover ? (down ? ObjectFit::CoverScaleDown : ObjectFit::Cover) : down ? ObjectFit::ScaleDown : ObjectFit::Contain;
+            }
+            style.object_fit = *fit;
+            return;
+        }
+        if (name == "image-rendering") {
+            static constexpr std::pair<std::string_view, ImageRendering> words[] = { { "auto", ImageRendering::Auto },
+                { "smooth", ImageRendering::Smooth }, { "high-quality", ImageRendering::HighQuality },
+                { "crisp-edges", ImageRendering::CrispEdges }, { "pixelated", ImageRendering::Pixelated },
+                // The older names the engines still read.
+                { "optimizequality", ImageRendering::Auto }, { "optimizespeed", ImageRendering::Pixelated },
+                { "-webkit-optimize-contrast", ImageRendering::CrispEdges }, { "-moz-crisp-edges", ImageRendering::CrispEdges } };
+            if (values.size() != 1)
                 return;
-            std::string_view const keyword = values[0]->token().value;
-            if (ascii_ci_equals(keyword, "fill"))
-                style.object_fit = ObjectFit::Fill;
-            else if (ascii_ci_equals(keyword, "contain"))
-                style.object_fit = ObjectFit::Contain;
-            else if (ascii_ci_equals(keyword, "cover"))
-                style.object_fit = ObjectFit::Cover;
-            else if (ascii_ci_equals(keyword, "none"))
-                style.object_fit = ObjectFit::None;
-            else if (ascii_ci_equals(keyword, "scale-down"))
-                style.object_fit = ObjectFit::ScaleDown;
+            for (auto const& [word, rendering] : words) {
+                if (is_ident(values[0], word))
+                    style.image_rendering = rendering;
+            }
+            return;
+        }
+        if (name == "image-orientation") {
+            // from-image | none: the angles and flips css-images-3 once had are gone from it.
+            if (values.size() == 1 && is_ident(values[0], "none"))
+                style.image_orientation_none = true;
+            else if (values.size() == 1 && is_ident(values[0], "from-image"))
+                style.image_orientation_none = false;
+            return;
+        }
+        if (name == "image-resolution") {
+            // [ from-image || <resolution> ] && snap? (css-images-4 §5.1):
+            // `snap` stands before the other two or after them.
+            ComputedStyle::ImageResolution parsed;
+            bool resolved = false;
+            bool snap_between = false;
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                ComponentValue const* const value = values[i];
+                if (is_ident(value, "snap") && !parsed.snap) {
+                    parsed.snap = true;
+                    snap_between = i != 0 && i + 1 != values.size();
+                } else if (is_ident(value, "from-image") && !parsed.from_image) {
+                    parsed.from_image = true;
+                } else if (bool known = true; !resolved) {
+                    std::optional<double> const dppx = resolution_dppx(*value, known);
+                    if (!dppx)
+                        return;
+                    parsed.dppx = static_cast<float>(*dppx);
+                    resolved = true;
+                } else {
+                    return;
+                }
+            }
+            if (snap_between || (!resolved && !parsed.from_image))
+                return;
+            style.image_resolution = parsed;
+            return;
+        }
+        if (name == "object-view-box") {
+            if (values.size() == 1 && is_ident(values[0], "none")) {
+                style.object_view_box = nullptr;
+                return;
+            }
+            if (std::optional<ObjectViewBox> box = parse_object_view_box(values, context))
+                style.object_view_box = std::make_shared<ObjectViewBox const>(std::move(*box));
             return;
         }
         if (name == "object-position") {
-            // One or two of: left | center | right | top | bottom | a length
-            // or a percentage. One value leaves the other axis in the middle;
-            // two keywords may come in either order.
-            if (values.empty() || values.size() > 2)
+            // A <position> (css-values-4 §9): one or two values, or edges
+            // with offsets from them, as a background's is written.
+            std::optional<BackgroundPosition> const position = parse_position(values, 0, context);
+            if (!position)
                 return;
-            std::optional<LengthPercent> x;
-            std::optional<LengthPercent> y;
-            for (std::size_t i = 0; i < values.size(); ++i) {
-                ComponentValue const& value = *values[i];
-                if (value.is_token(Token::Type::Ident)) {
-                    std::string_view const keyword = value.token().value;
-                    if (ascii_ci_equals(keyword, "left") && !x)
-                        x = LengthPercent::percent_of(0);
-                    else if (ascii_ci_equals(keyword, "right") && !x)
-                        x = LengthPercent::percent_of(100);
-                    else if (ascii_ci_equals(keyword, "top") && !y)
-                        y = LengthPercent::percent_of(0);
-                    else if (ascii_ci_equals(keyword, "bottom") && !y)
-                        y = LengthPercent::percent_of(100);
-                    else if (ascii_ci_equals(keyword, "center")) {
-                        if (!x && (i == 0 || y))
-                            x = LengthPercent::percent_of(50);
-                        else if (!y)
-                            y = LengthPercent::percent_of(50);
-                        else
-                            return;
-                    } else
-                        return;
-                    continue;
-                }
-                std::optional<LengthPercent> const length = parse_length_percent(value, context, false);
-                if (!length)
-                    return;
-                if (!x && i == 0)
-                    x = *length;
-                else if (!y)
-                    y = *length;
-                else
-                    return;
-            }
-            style.object_position_x = x.value_or(LengthPercent::percent_of(50));
-            style.object_position_y = y.value_or(LengthPercent::percent_of(50));
+            style.object_position_x = position->x;
+            style.object_position_y = position->y;
             return;
         }
         if (name == "box-sizing") {
@@ -16005,7 +16391,8 @@ ComputedStyle const& perturbed_style_baseline()
                  // a value naming the initial one (object-fit: fill) is seen
                  // to be taken.
                  "container-name: perturbed; container-type: size; contain-intrinsic-size: 7px 9px; content-visibility: auto; "
-                 "object-fit: cover; object-position: 10% 20%; hyphens: auto; text-align-last: center; "
+                 "object-fit: cover; object-position: 10% 20%; object-view-box: inset(1px); image-rendering: pixelated; image-orientation: none; image-resolution: 7dppx snap; hyphens: auto; "
+                 "scroll-timeline-axis: inline; view-timeline-axis: inline; view-timeline-inset: 1px; timeline-scope: --perturbed; text-align-last: center; "
                  "text-justify: inter-word; table-layout: fixed; border-collapse: collapse; caption-side: bottom; "
                  "empty-cells: hide; list-style-position: inside; flex-wrap: wrap; align-self: center; "
                  "align-content: center; justify-items: center; justify-self: center; order: 3; flex-grow: 2; "
