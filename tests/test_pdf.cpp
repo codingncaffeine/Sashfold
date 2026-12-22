@@ -1530,6 +1530,14 @@ void test_jpx(std::string const& fixtures)
         }
         CHECK(!pdf::decode_jpx(grid, 1u << 24));
     }
+    // A component sampled so coarsely that none of its samples falls in the
+    // image area (one in 186 across, the image from column 12 to 40) has
+    // nothing to show: declined. XOsiz, then the third component's XRsiz.
+    Bytes coarse = read_file(fixtures + "/jpx/jpx-poc.j2k");
+    CHECK(coarse.size() > 51 && coarse[2 + 39] == 3 && coarse[2 + 47] == 1);
+    coarse[2 + 17] = 12;
+    coarse[2 + 47] = 186;
+    CHECK(!pdf::decode_jpx(coarse, 1u << 24));
 }
 
 // The standard 14 fonts' widths are the reader's own, not the machine's: a

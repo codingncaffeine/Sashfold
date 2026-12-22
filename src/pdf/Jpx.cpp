@@ -1343,6 +1343,10 @@ std::optional<CodecPicture> decode_jpx(std::vector<std::uint8_t> const& data, st
     for (std::size_t c = 0; c < nc; ++c) {
         Component const& ic = cs->components[c];
         grid[c] = { ceil_div(cs->x0, ic.dx), ceil_div(cs->y0, ic.dy), ceil_div(cs->x1, ic.dx), ceil_div(cs->y1, ic.dy) };
+        // A component sampled so coarsely that none of its samples falls
+        // in the image area has nothing to stretch over the picture.
+        if (grid[c][2] <= grid[c][0] || grid[c][3] <= grid[c][1])
+            return std::nullopt;
         image[c].assign(static_cast<std::size_t>(grid[c][2] - grid[c][0]) * static_cast<std::size_t>(grid[c][3] - grid[c][1]), 0.0f);
     }
     int const tiles = ceil_div(cs->x1 - cs->tx0, cs->tw) * ceil_div(cs->y1 - cs->ty0, cs->th);
