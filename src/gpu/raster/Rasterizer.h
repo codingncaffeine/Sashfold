@@ -43,7 +43,11 @@
 // clips' coverage — live across calls and are held to a budget: what has
 // gone longest undrawn goes first.
 
+#if defined(SASHFOLD_METAL)
+#include "gpu/metal/Compositor.h"
+#else
 #include "gpu/vulkan/Device.h"
+#endif
 #include "paint/DisplayList.h"
 
 #include <array>
@@ -53,10 +57,19 @@
 
 namespace sashfold::gpu::raster {
 
+// The GPU as this build reaches it: Vulkan's device, or Metal's on macOS.
+// What is drawn, and how, is the same on both (Rasterizer.cpp); what
+// differs is kept to RasterizerVulkan.h and RasterizerMetal.h.
+#if defined(SASHFOLD_METAL)
+using Device = metal::Device;
+#else
+using Device = vulkan::Device;
+#endif
+
 class Rasterizer {
 public:
     // Null with `error` saying why. The device outlives the rasterizer.
-    static std::unique_ptr<Rasterizer> create(vulkan::Device const& device, std::string& error);
+    static std::unique_ptr<Rasterizer> create(Device const& device, std::string& error);
     ~Rasterizer();
     Rasterizer(Rasterizer const&) = delete;
     Rasterizer& operator=(Rasterizer const&) = delete;
@@ -67,8 +80,13 @@ public:
     // No work that reads it may be under way (play() and the window's
     // compositor both wait for their own).
     void destroy_picture(Picture* picture);
+#if defined(SASHFOLD_METAL)
+    // The picture as the device holds it: an MTLTexture.
+    static metal::Object texture_of(Picture const& picture);
+#else
     static vk::VkImage image_of(Picture const& picture);
     static vk::VkImageView view_of(Picture const& picture);
+#endif
     static int width_of(Picture const& picture);
     static int height_of(Picture const& picture);
 
@@ -118,11 +136,10 @@ public:
 
 private:
     struct State;
-    explicit Rasterizer(vulkan::Device const& device);
+    explicit Rasterizer(Device const& device);
     bool start();
-    bool fail(char const* what, vk::VkResult result = vk::success);
+    bool fail(char const* what);
 
-    vk::Functions const& m_vk;
     std::unique_ptr<State> m_state;
     std::string m_error;
     bool m_lost = false;

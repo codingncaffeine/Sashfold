@@ -1,6 +1,7 @@
 #include "platform/Window.h"
 
 #include "gpu/metal/Compositor.h"
+#include "gpu/raster/GpuPagePainter.h"
 #include "platform/macos/Objc.h"
 
 // The AppKit window, spoken through the Objective-C runtime: an NSWindow
@@ -180,6 +181,7 @@ public:
             Msg<void(id)>::call(m_window, "orderOut:", nullptr);
             Msg<void()>::call(m_window, "close");
         }
+        let_painter_go();
         if (m_gpu && m_target)
             m_gpu->destroy_target(m_target);
         m_gpu.reset();
@@ -856,7 +858,21 @@ private:
         m_layer = layer;
         m_gpu = std::move(compositor);
         std::fprintf(stderr, "sashfold: the window is drawn by %s\n", m_gpu->device().name().c_str());
+        // Pages are drawn on the same device, by their own threads, unless
+        // SASHFOLD_GPU_PAINT=0 says the processor paints them.
+        char const* const painted = std::getenv("SASHFOLD_GPU_PAINT");
+        if (!(painted && painted[0] == '0')) {
+            m_page_painter = gpu::raster::make_page_painter(m_gpu->shared_device());
+            gpu::raster::set_page_painter(m_page_painter);
+        }
         return true;
+    }
+
+    void let_painter_go()
+    {
+        if (m_page_painter && gpu::raster::page_painter() == m_page_painter)
+            gpu::raster::set_page_painter(nullptr);
+        m_page_painter.reset();
     }
 
     // The GPU stops drawing the window: a plain layer takes the Metal one's
@@ -864,6 +880,7 @@ private:
     void stop_layers(std::string const& why)
     {
         std::fprintf(stderr, "sashfold: the GPU stopped drawing the window (%s); it is drawn in software from here on\n", why.c_str());
+        let_painter_go();
         if (m_gpu && m_target)
             m_gpu->destroy_target(m_target);
         m_target = nullptr;
@@ -985,6 +1002,7 @@ private:
     id m_delegate = nullptr;
     CGColorSpaceRef m_space = nullptr;
     std::unique_ptr<gpu::metal::Compositor> m_gpu;
+    std::shared_ptr<gpu::raster::PagePainter> m_page_painter;
     gpu::metal::Compositor::Target* m_target = nullptr;
     int m_target_width = 0;
     int m_target_height = 0;

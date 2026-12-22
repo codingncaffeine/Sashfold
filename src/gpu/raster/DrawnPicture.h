@@ -46,8 +46,8 @@ struct OnGpu {
     OnGpu(OnGpu const&) = delete;
     OnGpu& operator=(OnGpu const&) = delete;
     virtual ~OnGpu() = default;
-    void const* device = nullptr; // gpu::vulkan::Device
-    std::uint64_t view = 0; // VkImageView, ready to be read by a shader
+    void const* device = nullptr; // gpu::vulkan::Device, or gpu::metal::Device
+    std::uint64_t view = 0; // VkImageView, or an MTLTexture, ready to be read by a shader
 };
 
 class DrawnPicture {

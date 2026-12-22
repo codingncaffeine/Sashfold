@@ -469,7 +469,7 @@ add_library(sashfold_core STATIC
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_compile_definitions(sashfold_core PUBLIC SASHFOLD_VULKAN=1)
   target_sources(sashfold_core PRIVATE src/gpu/vulkan/Library.cpp src/gpu/vulkan/Device.cpp src/gpu/vulkan/Compositor.cpp
-    src/gpu/vulkan/Swapchain.cpp src/gpu/raster/Rasterizer.cpp src/gpu/raster/VulkanPagePainter.cpp)
+    src/gpu/vulkan/Swapchain.cpp src/gpu/raster/Rasterizer.cpp src/gpu/raster/GpuPagePainter.cpp)
 endif()
 if(WIN32)
   target_sources(sashfold_core PRIVATE src/platform/win32/ClipboardWin32.cpp src/platform/win32/RandomWin32.cpp src/platform/win32/NetWin32.cpp src/platform/win32/TlsWin32.cpp src/platform/win32/MemoryWin32.cpp src/platform/win32/ExecutableMemoryWin32.cpp
@@ -498,9 +498,10 @@ elseif(APPLE)
     src/platform/ConfineNone.cpp src/platform/NotifierNone.cpp src/platform/CaretBlinkDefault.cpp
     src/platform/macos/FileChooserAppKit.cpp src/platform/PrintNone.cpp src/platform/FidoHidNone.cpp
     src/platform/AccessibilityNone.cpp)
-  # Where Metal is spoken, in Vulkan's place: the window's compositor.
+  # Where Metal is spoken, in Vulkan's place: the window's compositor and
+  # pages drawn on the GPU.
   target_compile_definitions(sashfold_core PUBLIC SASHFOLD_METAL=1)
-  target_sources(sashfold_core PRIVATE src/gpu/metal/Compositor.cpp)
+  target_sources(sashfold_core PRIVATE src/gpu/metal/Compositor.cpp src/gpu/raster/Rasterizer.cpp src/gpu/raster/GpuPagePainter.cpp)
   target_link_libraries(sashfold_core PUBLIC "-framework Metal" "-framework AppKit" "-framework CoreGraphics" "-framework CoreFoundation" "-framework QuartzCore" "-framework AudioToolbox" objc)
 else()
   target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp

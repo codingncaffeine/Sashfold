@@ -1,7 +1,7 @@
 #include "platform/Window.h"
 #include "platform/win32/ClipboardWin32.h"
 
-#include "gpu/raster/VulkanPagePainter.h"
+#include "gpu/raster/GpuPagePainter.h"
 #include "gpu/vulkan/Compositor.h"
 #include "gpu/vulkan/Swapchain.h"
 
@@ -777,7 +777,7 @@ private:
         std::fprintf(stderr, "sashfold: the window is drawn by %s\n", m_gpu->device().name().c_str());
         char const* const painted = std::getenv("SASHFOLD_GPU_PAINT");
         if (!(painted && painted[0] == '0')) {
-            m_page_painter = gpu::raster::make_vulkan_page_painter(m_gpu->shared_device());
+            m_page_painter = gpu::raster::make_page_painter(m_gpu->shared_device());
             gpu::raster::set_page_painter(m_page_painter);
         }
     }

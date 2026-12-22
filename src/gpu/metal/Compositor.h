@@ -55,6 +55,9 @@ public:
     Compositor& operator=(Compositor const&) = delete;
 
     Device const& device() const { return *m_device; }
+    // The device, for who draws pages on it (gpu/raster/GpuPagePainter.h):
+    // a picture drawn there is shown from where it is.
+    std::shared_ptr<Device const> shared_device() const { return m_device; }
 
     // A picture of the device's to draw frames into.
     struct Target;
@@ -112,7 +115,7 @@ private:
     void release_texture(Texture& texture);
     void forget_unused();
 
-    std::unique_ptr<Device> m_device;
+    std::shared_ptr<Device const> m_device;
     Object m_library = nullptr;
     Object m_copy_pipeline = nullptr;
     Object m_blend_pipeline = nullptr;

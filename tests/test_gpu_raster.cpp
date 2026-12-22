@@ -30,7 +30,7 @@
 
 using namespace sashfold;
 
-#ifdef SASHFOLD_VULKAN
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
 
 namespace {
 
@@ -190,13 +190,17 @@ void test_gpu()
 {
     char const* const required = std::getenv("SASHFOLD_REQUIRE_GPU");
     std::string error;
+#if defined(SASHFOLD_METAL)
+    std::unique_ptr<gpu::metal::Device> const device = gpu::metal::Device::open(error);
+#else
     gpu::vulkan::DeviceWish wish;
     wish.software_too = true;
     std::unique_ptr<gpu::vulkan::Device> const device = gpu::vulkan::Device::open(wish, error);
+#endif
     if (!device) {
-        std::cout << "no Vulkan device (" << error << "): the display list on the GPU is not run\n";
+        std::cout << "no GPU device (" << error << "): the display list on the GPU is not run\n";
         if (required && std::strcmp(required, "1") == 0)
-            test::fail("SASHFOLD_REQUIRE_GPU=1 and no Vulkan device: " + error, __FILE__, __LINE__);
+            test::fail("SASHFOLD_REQUIRE_GPU=1 and no GPU device: " + error, __FILE__, __LINE__);
         return;
     }
     std::cout << "the display list on " << device->name() << (device->is_software() ? " (a CPU implementation)" : "") << "\n";
@@ -396,10 +400,10 @@ void test_gpu()
 int main()
 {
     text::FontManager::instance().set_system_fonts(false);
-#ifdef SASHFOLD_VULKAN
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
     test_gpu();
 #else
-    std::cout << "the display list on the GPU is drawn through Vulkan on Linux alone: not run\n";
+    std::cout << "this build draws no display list on a GPU: not run\n";
 #endif
     return sashfold::test::report("display list on the GPU");
 }

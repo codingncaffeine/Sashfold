@@ -400,13 +400,16 @@ Object Compositor::texture_of(Target const& target)
 bool Compositor::render(FramePlan const& whole_plan, Target& target)
 {
     Pool const pool;
-    // A page's picture drawn on a GPU is taken as the processor has it:
-    // nothing draws pages through Metal yet.
+    // A page's picture drawn on another device than this is taken as the
+    // processor has it.
+    auto const elsewhere = [this](Layer const& layer) {
+        return layer.drawn && (!layer.drawn->on_gpu() || layer.drawn->on_gpu()->device != m_device.get() || layer.transform || !layer.dest.is_empty());
+    };
     std::optional<FramePlan> fetched;
-    if (std::any_of(whole_plan.layers.begin(), whole_plan.layers.end(), [](Layer const& layer) { return layer.drawn != nullptr; })) {
+    if (std::any_of(whole_plan.layers.begin(), whole_plan.layers.end(), elsewhere)) {
         fetched = whole_plan;
         for (Layer& layer : fetched->layers) {
-            if (!layer.drawn)
+            if (!elsewhere(layer))
                 continue;
             layer.picture = layer.drawn->software();
             layer.drawn = nullptr;
@@ -436,16 +439,21 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
         m_counts.uploaded_bytes += static_cast<std::uint64_t>(part.width) * static_cast<std::uint64_t>(part.height) * pixel_bytes;
     };
 
+    // What is drawn: from a texture kept here, or from where a page's
+    // thread drew it on this device (`there`, its size beside it).
     struct Drawn {
         Layer const* layer;
         Texture* texture;
         Rect scissor;
+        id there = nullptr;
     };
     std::vector<Drawn> drawn;
     for (Layer const& layer : plan.layers) {
         Rect scissor = overlap(layer.clip, frame);
         if (layer.yuv)
             scissor = overlap(scissor, layer.dest);
+        else if (layer.drawn)
+            scissor = overlap(scissor, Rect { layer.x, layer.y, layer.drawn->width(), layer.drawn->height() });
         else if (layer.picture && !layer.transform)
             scissor = overlap(scissor, layer.dest.is_empty() ? Rect { layer.x, layer.y, layer.picture->width(), layer.picture->height() } : layer.dest);
         if (scissor.is_empty())
@@ -471,6 +479,12 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
                     Rect { 0, 0, picture.chroma_width, picture.chroma_height });
                 texture->empty = false;
             }
+        } else if (layer.drawn) {
+            // Read where it is: nothing is sent, and the plan holds it
+            // until the frame is done.
+            ++m_counts.drawn_there;
+            drawn.push_back(Drawn { &layer, nullptr, scissor, reinterpret_cast<id>(layer.drawn->on_gpu()->view) });
+            continue;
         } else if (layer.picture) {
             if (layer.picture->width() <= 0 || layer.picture->height() <= 0)
                 continue;
@@ -493,7 +507,7 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
                 texture->version = layer.version;
             }
         }
-        drawn.push_back(Drawn { &layer, texture, scissor });
+        drawn.push_back(Drawn { &layer, texture, scissor, nullptr });
     }
 
     id const commands = Msg<id()>::call(m_device->queue(), "commandBuffer");
@@ -523,6 +537,7 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
         bool const yuv = one.texture && one.texture->yuv;
         id const pipeline = yuv ? m_yuv_pipeline
             : plane ? m_plane_pipeline
+            : one.there ? m_copy_pipeline
             : !one.texture ? m_fill_pipeline
             : layer.blend && !scaled ? m_blend_pipeline
             : m_copy_pipeline;
@@ -556,7 +571,10 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
             Msg<void(unsigned long, unsigned long, unsigned long)>::call(encoder, "drawPrimitives:vertexStart:vertexCount:", primitive_triangle_strip, 0, 4);
             continue;
         }
-        Rect const box = scaled ? layer.dest : one.texture ? Rect { layer.x, layer.y, one.texture->width, one.texture->height } : one.scissor;
+        Rect const box = scaled ? layer.dest
+            : one.there ? Rect { layer.x, layer.y, layer.drawn->width(), layer.drawn->height() }
+            : one.texture ? Rect { layer.x, layer.y, one.texture->width, one.texture->height }
+            : one.scissor;
         QuadConstants constants {};
         constants.dest[0] = static_cast<float>(box.x) * to_clip_x - 1;
         constants.dest[1] = static_cast<float>(box.y) * to_clip_y - 1;
@@ -587,7 +605,12 @@ bool Compositor::render(FramePlan const& whole_plan, Target& target)
             Msg<void(unsigned long, unsigned long, unsigned long)>::call(encoder, "drawPrimitives:vertexStart:vertexCount:", primitive_triangle_strip, 0, 4);
             continue;
         }
-        if (one.texture) {
+        if (one.there) {
+            // A page's own picture: opaque, a pixel of it to a pixel here.
+            constants.color[0] = constants.color[1] = constants.color[2] = constants.color[3] = 1;
+            Msg<void(id, unsigned long)>::call(encoder, "setFragmentTexture:atIndex:", one.there, 0);
+            Msg<void(id, unsigned long)>::call(encoder, "setFragmentSamplerState:atIndex:", m_sampler, 0);
+        } else if (one.texture) {
             constants.color[0] = constants.color[1] = constants.color[2] = constants.color[3] = 1;
             Msg<void(id, unsigned long)>::call(encoder, "setFragmentTexture:atIndex:", one.texture->image, 0);
             Msg<void(id, unsigned long)>::call(encoder, "setFragmentSamplerState:atIndex:", scaled ? m_smooth_sampler : m_sampler, 0);

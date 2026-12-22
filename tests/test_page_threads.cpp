@@ -5,7 +5,7 @@
 #include "gpu/FramePlan.h"
 #include "gpu/raster/DrawnPicture.h"
 #ifdef SASHFOLD_VULKAN
-#include "gpu/raster/VulkanPagePainter.h"
+#include "gpu/raster/GpuPagePainter.h"
 #include "gpu/vulkan/Compositor.h"
 #endif
 #include "media/VideoPipeline.h"
@@ -709,7 +709,7 @@ public:
         }
         auto made = std::unique_ptr<LayersGpu>(new LayersGpu);
         made->m_compositor = std::move(compositor);
-        gpu::raster::set_page_painter(gpu::raster::make_vulkan_page_painter(made->m_compositor->shared_device()));
+        gpu::raster::set_page_painter(gpu::raster::make_page_painter(made->m_compositor->shared_device()));
         return made;
 #else
         return nullptr;

@@ -1,4 +1,4 @@
-#include "gpu/raster/VulkanPagePainter.h"
+#include "gpu/raster/GpuPagePainter.h"
 
 #include "gpu/raster/Rasterizer.h"
 
@@ -11,9 +11,9 @@ namespace sashfold::gpu::raster {
 
 namespace {
 
-class VulkanPagePainter final : public PagePainter, public std::enable_shared_from_this<VulkanPagePainter> {
+class GpuPagePainter final : public PagePainter, public std::enable_shared_from_this<GpuPagePainter> {
 public:
-    explicit VulkanPagePainter(std::shared_ptr<vulkan::Device const> device)
+    explicit GpuPagePainter(std::shared_ptr<Device const> device)
         : m_device(std::move(device))
     {
     }
@@ -28,14 +28,14 @@ public:
     }
 
 private:
-    std::shared_ptr<vulkan::Device const> m_device;
+    std::shared_ptr<Device const> m_device;
     std::mutex m_mutex;
     std::unique_ptr<Rasterizer> m_rasterizer; // made at the first page drawn, on that page's thread
     bool m_failed = false;
 };
 
 struct Drawn final : OnGpu {
-    std::shared_ptr<VulkanPagePainter> painter;
+    std::shared_ptr<GpuPagePainter> painter;
     Rasterizer::Picture* picture = nullptr;
     ~Drawn() override
     {
@@ -44,7 +44,7 @@ struct Drawn final : OnGpu {
     }
 };
 
-std::shared_ptr<OnGpu const> VulkanPagePainter::draw(paint::DisplayList const& list, Rect part)
+std::shared_ptr<OnGpu const> GpuPagePainter::draw(paint::DisplayList const& list, Rect part)
 {
     std::unique_lock<std::mutex> lock(m_mutex);
     if (m_failed || part.is_empty() || static_cast<std::uint32_t>(std::max(part.width, part.height)) > m_device->largest_picture())
@@ -64,7 +64,11 @@ std::shared_ptr<OnGpu const> VulkanPagePainter::draw(paint::DisplayList const& l
     }
     auto drawn = std::make_shared<Drawn>();
     drawn->device = m_device.get();
+#if defined(SASHFOLD_METAL)
+    drawn->view = reinterpret_cast<std::uint64_t>(Rasterizer::texture_of(*picture));
+#else
     drawn->view = static_cast<std::uint64_t>(Rasterizer::view_of(*picture));
+#endif
     drawn->painter = shared_from_this();
     drawn->picture = picture;
     return drawn;
@@ -72,9 +76,9 @@ std::shared_ptr<OnGpu const> VulkanPagePainter::draw(paint::DisplayList const& l
 
 }
 
-std::shared_ptr<PagePainter> make_vulkan_page_painter(std::shared_ptr<vulkan::Device const> device)
+std::shared_ptr<PagePainter> make_page_painter(std::shared_ptr<Device const> device)
 {
-    return std::make_shared<VulkanPagePainter>(std::move(device));
+    return std::make_shared<GpuPagePainter>(std::move(device));
 }
 
 }

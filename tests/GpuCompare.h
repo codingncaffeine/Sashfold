@@ -27,7 +27,7 @@
 #include "paint/DisplayList.h"
 #include "paint/Painter.h"
 
-#ifdef SASHFOLD_VULKAN
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
 #include "gpu/raster/Rasterizer.h"
 #endif
 
@@ -57,7 +57,7 @@ public:
     // the software player, and the same over what was read back.
     ~GpuCompare()
     {
-#ifdef SASHFOLD_VULKAN
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
         if (!m_rasterizer)
             return;
         std::ofstream out(m_path + ".ways", std::ios::app);
@@ -107,7 +107,7 @@ public:
         Bitmap const& painted)
     {
         std::ofstream out(m_path, std::ios::app);
-#ifdef SASHFOLD_VULKAN
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
         if (!m_rasterizer) {
             out << name << "\t" << painted.width() << "x" << painted.height() << "\tno-device\n";
             return;
@@ -171,19 +171,23 @@ private:
     explicit GpuCompare(std::string path)
         : m_path(std::move(path))
     {
-#ifdef SASHFOLD_VULKAN
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
         std::string error;
+#if defined(SASHFOLD_METAL)
+        m_device = gpu::metal::Device::open(error);
+#else
         gpu::vulkan::DeviceWish wish;
         wish.software_too = true;
         m_device = gpu::vulkan::Device::open(wish, error);
+#endif
         if (m_device)
             m_rasterizer = gpu::raster::Rasterizer::create(*m_device, error);
 #endif
     }
 
     std::string m_path;
-#ifdef SASHFOLD_VULKAN
-    std::unique_ptr<gpu::vulkan::Device> m_device;
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
+    std::unique_ptr<gpu::raster::Device> m_device;
     std::unique_ptr<gpu::raster::Rasterizer> m_rasterizer;
 #endif
 };

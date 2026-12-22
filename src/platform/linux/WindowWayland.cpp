@@ -12,7 +12,7 @@
 // device carries the clipboard. Opcodes and enum values are read off the
 // protocol XML files, named here exactly as the protocol names them.
 
-#include "gpu/raster/VulkanPagePainter.h"
+#include "gpu/raster/GpuPagePainter.h"
 #include "gpu/vulkan/Compositor.h"
 #include "platform/linux/Wayland.h"
 #include "platform/linux/WindowWayland.h"
@@ -2657,7 +2657,7 @@ void WaylandWindow::setup_layers()
     // by the processor, and sent).
     char const* const painted = std::getenv("SASHFOLD_GPU_PAINT");
     if (!(painted && painted[0] == '0')) {
-        m_page_painter = gpu::raster::make_vulkan_page_painter(m_gpu->shared_device());
+        m_page_painter = gpu::raster::make_page_painter(m_gpu->shared_device());
         gpu::raster::set_page_painter(m_page_painter);
     }
     // A video decoded by the same GPU stays on it: its frames are taken
