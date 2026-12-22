@@ -7,6 +7,9 @@
 #include "gpu/vulkan/Compositor.h"
 #include <unistd.h>
 #endif
+#ifdef SASHFOLD_METAL
+#include "gpu/metal/Compositor.h"
+#endif
 
 #include "media/FrameDecoder.h"
 #include "media/WebM.h"
@@ -175,7 +178,26 @@ void test_software_planes()
     CHECK(frame.pixel(7, 4) == Color::rgb(200, 100, 50));
 }
 
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
+
+// The compositor on the GPU this build has: Vulkan's, or Metal's on macOS.
 #ifdef SASHFOLD_VULKAN
+namespace backend = gpu::vulkan;
+char const* const backend_name = "Vulkan";
+std::unique_ptr<backend::Device> open_device(std::string& error)
+{
+    gpu::vulkan::DeviceWish wish;
+    wish.software_too = true;
+    return gpu::vulkan::Device::open(wish, error);
+}
+#else
+namespace backend = gpu::metal;
+char const* const backend_name = "Metal";
+std::unique_ptr<backend::Device> open_device(std::string& error)
+{
+    return gpu::metal::Device::open(error);
+}
+#endif
 
 // How far the GPU's frame is from the software one: the greatest difference
 // of any channel of any pixel, alpha left out (a frame is opaque).
@@ -197,17 +219,15 @@ void test_gpu()
 {
     char const* const required = std::getenv("SASHFOLD_REQUIRE_GPU");
     std::string error;
-    gpu::vulkan::DeviceWish wish;
-    wish.software_too = true;
-    std::unique_ptr<gpu::vulkan::Device> device = gpu::vulkan::Device::open(wish, error);
+    std::unique_ptr<backend::Device> device = open_device(error);
     if (!device) {
-        std::cout << "no Vulkan device (" << error << "): the compositor on the GPU is not run\n";
+        std::cout << "no " << backend_name << " device (" << error << "): the compositor on the GPU is not run\n";
         if (required && std::strcmp(required, "1") == 0)
-            test::fail("SASHFOLD_REQUIRE_GPU=1 and no Vulkan device: " + error, __FILE__, __LINE__);
+            test::fail(std::string("SASHFOLD_REQUIRE_GPU=1 and no ") + backend_name + " device: " + error, __FILE__, __LINE__);
         return;
     }
     std::cout << "the compositor on " << device->name() << (device->is_software() ? " (a CPU implementation)" : "") << "\n";
-    std::unique_ptr<gpu::vulkan::Compositor> compositor = gpu::vulkan::Compositor::create(std::move(device), error);
+    std::unique_ptr<backend::Compositor> compositor = backend::Compositor::create(std::move(device), error);
     CHECK(compositor != nullptr);
     if (!compositor) {
         std::cerr << error << "\n";
@@ -215,7 +235,7 @@ void test_gpu()
     }
     int const width = 320;
     int const height = 200;
-    gpu::vulkan::Compositor::Target* const target = compositor->make_target(width, height);
+    backend::Compositor::Target* const target = compositor->make_target(width, height);
     CHECK(target != nullptr);
     if (!target) {
         std::cerr << compositor->error() << "\n";
@@ -459,6 +479,7 @@ void test_gpu()
         bands[0] = pattern(width, 64, 99, false);
     }
 
+#ifdef SASHFOLD_VULKAN
     // A target whose memory is a dmabuf, where the device exports them:
     // drawn into and read back like the other.
     if (compositor->device().exports()) {
@@ -492,9 +513,12 @@ void test_gpu()
     } else {
         std::cout << "  this device exports no dmabufs: that target is not run\n";
     }
+#endif
     compositor->destroy_target(target);
 }
 
+#endif
+#ifdef SASHFOLD_VULKAN
 // A video decoded by the GPU the compositor draws with never comes to the
 // processor: the decoder leaves each picture's planes on the GPU and the
 // compositor takes them over. Held to the same stream decoded by the same
@@ -625,8 +649,10 @@ int main()
     test_software_compose();
     test_software_planes();
     test_shaders();
-#ifdef SASHFOLD_VULKAN
+#if defined(SASHFOLD_VULKAN) || defined(SASHFOLD_METAL)
     test_gpu();
+#endif
+#ifdef SASHFOLD_VULKAN
     test_shared_video_frames();
 #endif
     return test::report("gpu_compositor");

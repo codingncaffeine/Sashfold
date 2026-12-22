@@ -498,7 +498,10 @@ elseif(APPLE)
     src/platform/ConfineNone.cpp src/platform/NotifierNone.cpp src/platform/CaretBlinkDefault.cpp
     src/platform/macos/FileChooserAppKit.cpp src/platform/PrintNone.cpp src/platform/FidoHidNone.cpp
     src/platform/AccessibilityNone.cpp)
-  target_link_libraries(sashfold_core PUBLIC "-framework AppKit" "-framework CoreGraphics" "-framework CoreFoundation" "-framework QuartzCore" "-framework AudioToolbox" objc)
+  # Where Metal is spoken, in Vulkan's place: the window's compositor.
+  target_compile_definitions(sashfold_core PUBLIC SASHFOLD_METAL=1)
+  target_sources(sashfold_core PRIVATE src/gpu/metal/Compositor.cpp)
+  target_link_libraries(sashfold_core PUBLIC "-framework Metal" "-framework AppKit" "-framework CoreGraphics" "-framework CoreFoundation" "-framework QuartzCore" "-framework AudioToolbox" objc)
 else()
   target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
     src/platform/posix/WindowPosix.cpp src/platform/posix/FontsPosix.cpp src/platform/AudioNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp

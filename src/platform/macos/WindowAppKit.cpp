@@ -1,13 +1,16 @@
 #include "platform/Window.h"
 
+#include "gpu/metal/Compositor.h"
 #include "platform/macos/Objc.h"
 
 // The AppKit window, spoken through the Objective-C runtime: an NSWindow
 // whose content view is a class made here at start, its events turned into
 // WindowEvents, the loop's sleep a wait on the application's event queue,
-// and the frame handed to the view's layer as an image (the pixels are
-// ours; Core Animation only shows them). AppKit, Core Graphics and the
-// runtime are OS interfaces under the pledge.
+// and the frame put together from its layers by the GPU, through Metal
+// (gpu/metal/Compositor.h), into the view's layer — or, where the GPU does
+// not draw it, handed to the layer as an image (the pixels are ours; Core
+// Animation only shows them). AppKit, Core Graphics, Metal and the runtime
+// are OS interfaces under the pledge.
 
 #include <mach-o/dyld.h>
 
@@ -15,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <optional>
@@ -176,6 +180,9 @@ public:
             Msg<void(id)>::call(m_window, "orderOut:", nullptr);
             Msg<void()>::call(m_window, "close");
         }
+        if (m_gpu && m_target)
+            m_gpu->destroy_target(m_target);
+        m_gpu.reset();
         release(m_last_mouse);
         release(m_drag_pasteboard);
         release(m_view);
@@ -220,6 +227,8 @@ public:
     void present(Bitmap const& frame) override
     {
         Pool const pool;
+        if (m_gpu)
+            stop_layers("the frame came as a picture");
         CGImageRef const image = image_of(frame, m_space);
         if (!image)
             return;
@@ -232,6 +241,59 @@ public:
         Msg<void()>::call(transaction, "commit");
         Msg<void()>::call(transaction, "flush");
         CGImageRelease(image);
+    }
+
+    bool presents_layers() const override { return m_gpu != nullptr; }
+
+    bool present_layers(gpu::FramePlan const& plan) override
+    {
+        if (!m_gpu)
+            return false;
+        if (plan.width <= 0 || plan.height <= 0)
+            return true;
+        Pool const pool;
+        if (!m_target || m_target_width != plan.width || m_target_height != plan.height) {
+            if (m_target)
+                m_gpu->destroy_target(m_target);
+            m_target = m_gpu->make_target(plan.width, plan.height);
+            m_target_width = plan.width;
+            m_target_height = plan.height;
+            // The layer's pictures are the frame's size; between a resize
+            // and the next frame the layer scales what it has.
+            Msg<void(CGSize)>::call(m_layer, "setDrawableSize:", CGSize { static_cast<double>(plan.width), static_cast<double>(plan.height) });
+        }
+        if (!m_target || !m_gpu->render(plan, *m_target)) {
+            stop_layers(m_gpu->error());
+            return false;
+        }
+        m_drawn = true;
+        id const drawable = Msg<id()>::call(m_layer, "nextDrawable");
+        if (!drawable)
+            return true; // nothing to show it on this turn (the window is not on a screen): the frame is drawn, and read_presented has it
+        if (!m_gpu->show(*m_target, drawable)) {
+            stop_layers(m_gpu->error());
+            return false;
+        }
+        return true;
+    }
+
+    bool read_presented(Bitmap& into) override { return m_gpu && m_target && m_drawn && m_gpu->read_back(*m_target, into); }
+
+    std::optional<LayersAccount> layers_account() const override
+    {
+        if (!m_gpu)
+            return std::nullopt;
+        gpu::metal::Compositor::Counts const& counts = m_gpu->counts();
+        LayersAccount account;
+        account.device = m_gpu->device().name();
+        account.frames = counts.frames;
+        account.uploads = counts.uploads;
+        account.uploaded_bytes = counts.uploaded_bytes;
+        account.texture_bytes = counts.texture_bytes;
+        account.shared_frames = counts.shared_frames;
+        account.drawn_there = counts.drawn_there;
+        account.render_ms = counts.render_ms;
+        return account;
     }
 
     void set_title(std::string const& title) override
@@ -771,6 +833,48 @@ private:
                 && !Msg<BOOL(id)>::call(types, "containsObject:", as_id(CFSTR("public.utf8-plain-text"))));
     }
 
+    // The GPU, unless SASHFOLD_GPU=0 says not: the compositor, and the layer
+    // of Metal's it shows its frames in. False leaves the window to be
+    // handed pictures.
+    bool open_gpu()
+    {
+        if (char const* const asked = std::getenv("SASHFOLD_GPU"); asked && asked[0] == '0' && asked[1] == '\0')
+            return false;
+        std::string error;
+        std::unique_ptr<gpu::metal::Device> device = gpu::metal::Device::open(error);
+        std::unique_ptr<gpu::metal::Compositor> compositor = device ? gpu::metal::Compositor::create(std::move(device), error) : nullptr;
+        id const layer = compositor ? Msg<id()>::call(Msg<id()>::call(cls("CAMetalLayer"), "alloc"), "init") : nullptr;
+        if (!layer) {
+            std::fprintf(stderr, "sashfold: the GPU does not draw the window: %s\n", error.empty() ? "no layer of Metal's" : error.c_str());
+            return false;
+        }
+        Msg<void(id)>::call(layer, "setDevice:", compositor->device().device());
+        Msg<void(unsigned long)>::call(layer, "setPixelFormat:", 80); // blue first, as the compositor's targets are
+        Msg<void(BOOL)>::call(layer, "setFramebufferOnly:", NO); // a frame is copied into it
+        Msg<void(CGColorSpaceRef)>::call(layer, "setColorspace:", m_space);
+        Msg<void(BOOL)>::call(layer, "setOpaque:", YES);
+        m_layer = layer;
+        m_gpu = std::move(compositor);
+        std::fprintf(stderr, "sashfold: the window is drawn by %s\n", m_gpu->device().name().c_str());
+        return true;
+    }
+
+    // The GPU stops drawing the window: a plain layer takes the Metal one's
+    // place, and frames come as pictures from here on.
+    void stop_layers(std::string const& why)
+    {
+        std::fprintf(stderr, "sashfold: the GPU stopped drawing the window (%s); it is drawn in software from here on\n", why.c_str());
+        if (m_gpu && m_target)
+            m_gpu->destroy_target(m_target);
+        m_target = nullptr;
+        m_drawn = false;
+        m_gpu.reset();
+        release(m_layer);
+        m_layer = Msg<id()>::call(Msg<id()>::call(cls("CALayer"), "alloc"), "init");
+        Msg<void(BOOL)>::call(m_layer, "setOpaque:", YES);
+        Msg<void(id)>::call(m_view, "setLayer:", m_layer);
+    }
+
     static double main_display_height()
     {
         id const screens = Msg<id()>::call(cls("NSScreen"), "screens");
@@ -880,6 +984,11 @@ private:
     id m_layer = nullptr;
     id m_delegate = nullptr;
     CGColorSpaceRef m_space = nullptr;
+    std::unique_ptr<gpu::metal::Compositor> m_gpu;
+    gpu::metal::Compositor::Target* m_target = nullptr;
+    int m_target_width = 0;
+    int m_target_height = 0;
+    bool m_drawn = false;
     std::deque<WindowEvent> m_events;
     int m_width = 0;
     int m_height = 0;
@@ -1154,8 +1263,10 @@ std::unique_ptr<Window> WindowAppKit::open(std::string const& title, WindowPlace
     // The view hosts a layer of its own: AppKit draws nothing into it, and
     // each frame is the layer's contents.
     self->m_view = Msg<id(CGRect)>::call(Msg<id()>::call(reinterpret_cast<id>(view_class()), "alloc"), "initWithFrame:", content);
-    self->m_layer = Msg<id()>::call(Msg<id()>::call(cls("CALayer"), "alloc"), "init");
-    Msg<void(BOOL)>::call(self->m_layer, "setOpaque:", YES);
+    if (!self->open_gpu()) {
+        self->m_layer = Msg<id()>::call(Msg<id()>::call(cls("CALayer"), "alloc"), "init");
+        Msg<void(BOOL)>::call(self->m_layer, "setOpaque:", YES);
+    }
     Msg<void(id)>::call(self->m_view, "setLayer:", self->m_layer);
     Msg<void(BOOL)>::call(self->m_view, "setWantsLayer:", YES);
     Msg<void(id)>::call(window, "setContentView:", self->m_view);
