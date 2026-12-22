@@ -2955,6 +2955,59 @@ void test_the_origin_interface()
                         " outer.currentScale = 2; point.x = 42; inner.currentScale = 5;"
                         " var ok = outer.currentScale === 2 && outer.currentTranslate === point && outer.currentTranslate.x === 42 && inner.currentScale === 1;"
                         " outer.remove(); return ok; })()"));
+    // Path data as segments: as written, or normalized to absolute M, L,
+    // C and Z; setPathData writes the d attribute, stops at what is no
+    // segment, and removes the attribute when nothing is left.
+    CHECK(page->boolean("(function () { var path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', 'm 10 20 h 30 q 10 10 20 0 z');"
+                        " var written = path.getPathData(); var plain = path.getPathData({ normalize: true });"
+                        " if (written.length !== 4 || written[0].type !== 'm' || written[1].type !== 'h' || written[1].values.length !== 1 || written[1].values[0] !== 30) return false;"
+                        " if (plain.map(function (s) { return s.type; }).join('') !== 'MLCZ' || plain[1].values.join() !== '40,20' || plain[2].values.slice(4).join() !== '60,20') return false;"
+                        " path.setPathData([{ type: 'M', values: [0, 0] }, { type: 'a', values: [5, 5, 0, true, false, 10, 0] }, { type: 'z', values: [] }]);"
+                        " if (path.getAttribute('d') !== 'M 0 0 a 5 5 0 1 0 10 0 Z') return false;"
+                        " path.setPathData([{ type: 'M', values: [1, 2] }, { type: 'L', values: [3] }, { type: 'L', values: [5, 6] }]);"
+                        " if (path.getAttribute('d') !== 'M 1 2') return false;"
+                        " path.setPathData([{ type: 'L', values: [1, 2] }]); if (path.hasAttribute('d')) return false;"
+                        " try { path.setPathData([{ type: 'M' }]); return false; } catch (e) { if (!(e instanceof TypeError)) return false; }"
+                        " path.setAttribute('d', 'M 0 0 L 10 0 L 10 10'); var at = path.getPathSegmentAtLength(15);"
+                        " return at.type === 'L' && at.values.join() === '10,10' && path.getPathSegmentAtLength(0).type === 'M'"
+                        " && document.createElementNS('http://www.w3.org/2000/svg', 'path').getPathSegmentAtLength(1) === null; })()"));
+    // A transform put into a list keeps its kind and its numbers; a list
+    // takes list[i] = item; consolidate multiplies in the list's order.
+    CHECK(page->boolean("(function () { var ns = 'http://www.w3.org/2000/svg'; var svg = document.createElementNS(ns, 'svg'); var g = document.createElementNS(ns, 'g');"
+                        " var turn = svg.createSVGTransform(); turn.setRotate(30, 5, 6); var list = g.transform.baseVal; list.appendItem(turn);"
+                        " if (g.getAttribute('transform') !== 'rotate(30 5 6)' || list[0].type !== SVGTransform.SVG_TRANSFORM_ROTATE) return false;"
+                        " var move = svg.createSVGTransform(); move.setTranslate(1, 2); list[0] = move;"
+                        " if (g.getAttribute('transform') !== 'translate(1 2)') return false;"
+                        " try { list[0] = {}; return false; } catch (e) { if (!(e instanceof TypeError)) return false; }"
+                        " g.setAttribute('transform', 'translate(100 50) scale(2 3) translate(25 75)'); var one = list.consolidate().matrix;"
+                        " if (one.a !== 2 || one.d !== 3 || one.e !== 150 || one.f !== 275) return false;"
+                        " var other = document.createElementNS(ns, 'g'); other.setAttribute('transform', 'skewX(10)'); list.appendItem(other.transform.baseVal[0]);"
+                        " return list.numberOfItems === 2 && list[1].type === SVGTransform.SVG_TRANSFORM_SKEWX && list[1].angle === 10; })()"));
+    // An SVG <a> has the parts of its href's URL, written back through the
+    // href; an SVG <style> has its sheet; lengths that are not 0 when
+    // absent read as what they are; rootElement is an SVG document's root.
+    CHECK(page->boolean("(function () { var ns = 'http://www.w3.org/2000/svg'; var a = document.createElementNS(ns, 'a'); a.setAttribute('href', 'http://user@www.example.com:8080/p/q?x=1#frag');"
+                        " if (a.protocol !== 'http:' || a.hostname !== 'www.example.com' || a.port !== '8080' || a.pathname !== '/p/q' || a.search !== '?x=1'"
+                        " || a.hash !== '#frag' || a.username !== 'user' || a.origin !== 'http://www.example.com:8080') return false;"
+                        " a.port = '81'; if (a.getAttribute('href') !== 'http://user@www.example.com:81/p/q?x=1#frag') return false;"
+                        " var none = document.createElementNS(ns, 'a'); if (none.protocol !== '' || none.origin !== '') return false;"
+                        " var filter = document.createElementNS(ns, 'filter'); var radial = document.createElementNS(ns, 'radialGradient'); var marker = document.createElementNS(ns, 'marker');"
+                        " if (filter.x.baseVal.valueAsString !== '-10%' || filter.width.baseVal.valueAsString !== '120%' || radial.r.baseVal.valueAsString !== '50%'"
+                        " || marker.markerWidth.baseVal.value !== 3 || marker.refX.baseVal.value !== 0) return false;"
+                        " filter.setAttribute('x', '5'); if (filter.x.baseVal.value !== 5) return false;"
+                        " var style = document.createElementNS(ns, 'style'); style.textContent = 'rect { fill: red }'; var svg = document.createElementNS(ns, 'svg'); svg.appendChild(style);"
+                        " if (style.sheet !== null || style.disabled !== false) return false; document.body.appendChild(svg);"
+                        " var ok = style.sheet instanceof CSSStyleSheet && style.sheet.cssRules.length === 1 && style.disabled === false; style.disabled = true;"
+                        " ok = ok && style.sheet.disabled === true && style.disabled === true; svg.remove();"
+                        " return ok && document.rootElement === null; })()"));
+    // A tabindex outside a long's range is none; an element that is never
+    // rendered takes no focus, nor does anything inside one.
+    CHECK(page->boolean("(function () { var ns = 'http://www.w3.org/2000/svg'; var svg = document.createElementNS(ns, 'svg'); document.body.appendChild(svg);"
+                        " svg.innerHTML = '<rect id=\"shown\" tabindex=\"0\" width=\"5\" height=\"5\"/><defs tabindex=\"0\"><rect id=\"kept\" tabindex=\"0\"/></defs><g id=\"big\" tabindex=\"9999999999\"/>';"
+                        " var shown = svg.querySelector('#shown'), defs = svg.querySelector('defs'), kept = svg.querySelector('#kept'), big = svg.querySelector('#big');"
+                        " shown.focus(); var first = document.activeElement === shown; defs.focus(); var second = document.activeElement === shown;"
+                        " kept.focus(); var third = document.activeElement === shown; big.focus(); var fourth = document.activeElement === shown;"
+                        " shown.blur(); svg.remove(); return first && second && third && fourth && big.tabIndex === -1; })()"));
     // A window of this origin: its document's origin; an Origin made by
     // another realm's from is that realm's, and compares all the same.
     CHECK(page->boolean("!Origin.from(window).opaque && Origin.from(window).isSameOrigin(Origin.from('https://example.test'))"

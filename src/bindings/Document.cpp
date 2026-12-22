@@ -575,6 +575,11 @@ void install_document(Realm::Internals& in, js::Object& node_prototype)
     install_parent_node(in, *document, true);
 
     document_getter(in, *document, "documentElement", [](Realm::Internals& internals, dom::Document& d) -> Native { return internals.realm.wrap_or_null(document_element(d)); });
+    // rootElement (SVG 2 §5.1.5): the document element when it is an <svg>.
+    document_getter(in, *document, "rootElement", [](Realm::Internals& internals, dom::Document& d) -> Native {
+        dom::Element* const root = document_element(d);
+        return internals.realm.wrap_or_null(root && root->is_svg("svg") ? root : nullptr);
+    });
     document_getter(in, *document, "head", [](Realm::Internals& internals, dom::Document& d) -> Native { return internals.realm.wrap_or_null(head_element(d)); });
     define_getter(
         in, *document, "body",

@@ -81,7 +81,8 @@ int main()
     {
         auto const document = parse(R"(<div id=a tabindex=""></div><div id=b tabindex="x1"></div>
 <div id=c tabindex=" 3px"></div><div id=d tabindex="-1"></div><div id=e tabindex="+2"></div><div id=f></div>
-<div id=g tabindex="007"></div><div id=h tabindex="99999999999999999999"></div>)");
+<div id=g tabindex="007"></div><div id=h tabindex="99999999999999999999"></div>
+<div id=i tabindex="2147483647"></div><div id=j tabindex="2147483648"></div><div id=k tabindex="-2147483649"></div>)");
         CHECK(!focus::tabindex_value(*find(*document, "a")));
         CHECK(!focus::tabindex_value(*find(*document, "b")));
         CHECK_EQ(focus::tabindex_value(*find(*document, "c")).value_or(-99), 3L);
@@ -89,7 +90,12 @@ int main()
         CHECK_EQ(focus::tabindex_value(*find(*document, "e")).value_or(-99), 2L);
         CHECK(!focus::tabindex_value(*find(*document, "f")));
         CHECK_EQ(focus::tabindex_value(*find(*document, "g")).value_or(-99), 7L);
-        CHECK(focus::tabindex_value(*find(*document, "h")).value_or(-99) > 0);
+        // The attribute reflects a long of 32 bits: a number outside it is
+        // no tabindex, as an attribute that is no number is none.
+        CHECK(!focus::tabindex_value(*find(*document, "h")));
+        CHECK_EQ(focus::tabindex_value(*find(*document, "i")).value_or(-99), 2147483647L);
+        CHECK(!focus::tabindex_value(*find(*document, "j")));
+        CHECK(!focus::tabindex_value(*find(*document, "k")));
     }
 
     // --- Positive values first, ascending, ties in tree order; then zero --

@@ -272,7 +272,12 @@ std::optional<long> tabindex_value(Element const& element)
         value = value > (static_cast<long long>(LONG_MAX) - digit) / 10 ? static_cast<long long>(LONG_MAX) : value * 10 + digit;
         ++i;
     }
-    return static_cast<long>(negative ? -value : value);
+    // What the attribute reflects is a long of 32 bits: a number outside
+    // it is no tabindex at all (HTML §2.6.1, reflecting a long).
+    long long const result = negative ? -value : value;
+    if (result > 2147483647LL || result < -2147483648LL)
+        return std::nullopt;
+    return static_cast<long>(result);
 }
 
 bool is_editing_host(Element const& element)
@@ -288,10 +293,27 @@ bool is_editing_host(Element const& element)
     return !parent || !forms::editing_host_editable(*parent);
 }
 
+// The SVG elements that are never rendered (SVG 2 §3.2's "never-rendered
+// element"): what they hold is not rendered where it stands either.
+bool svg_never_rendered(Element const& element)
+{
+    if (element.namespace_uri() != ns::svg)
+        return false;
+    std::string const& name = element.local_name();
+    return name == "defs" || name == "symbol" || name == "clipPath" || name == "mask" || name == "marker" || name == "pattern"
+        || name == "linearGradient" || name == "radialGradient" || name == "title" || name == "desc" || name == "metadata"
+        || name == "style" || name == "script" || name == "filter" || name == "stop" || name == "animate" || name == "set"
+        || name == "animateTransform" || name == "animateMotion" || name == "mpath";
+}
+
 bool is_rendered_for_focus(Element const& element, Environment const& env)
 {
     if (!element.is_connected())
         return false;
+    for (Node const* node = &element; node && node->is_element(); node = node->parent()) {
+        if (svg_never_rendered(static_cast<Element const&>(*node)))
+            return false;
+    }
     ElementFacts const own = facts_of(element, env);
     // An area has no box of its own: its image's map gives it its place.
     // A slot is only ever the owner of a scope of the order, never a stop.

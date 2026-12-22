@@ -91335,6 +91335,7 @@ css/cssom/idlharness.html	SVGElement includes HTMLOrSVGOrMathMLElement: member n
 css/cssom/idlharness.html	SVGElement interface: attribute style
 css/cssom/idlharness.html	SVGElement interface: svg_element must inherit property "style" with the proper type
 css/cssom/idlharness.html	SVGStyleElement includes LinkStyle: member names are unique
+css/cssom/idlharness.html	SVGStyleElement interface: attribute sheet
 css/cssom/idlharness.html	ShadowRoot includes DocumentOrShadowRoot: member names are unique
 css/cssom/idlharness.html	ShadowRoot interface: attribute adoptedStyleSheets
 css/cssom/idlharness.html	Stringification of document.styleSheets
@@ -390547,18 +390548,26 @@ svg/animations/syncbase-escaped-dots.html	Multiple escaped dots in syncbase ID (
 svg/animations/syncbase-escaped-dots.html	Single escaped dot in syncbase ID (begin="my\\.anim.begin")
 svg/animations/syncbase-remove-add-while-running.html	Remove/Add syncbase while animation is running
 svg/animations/syncbases-with-tangled-dependencies.html	Syncbases with tangled dependencies
+svg/coordinate-systems/SVGTransformList.consolidate-01.html	SVGTransformList.prototype.consolidate, consolidates
 svg/coordinate-systems/SVGTransformList.consolidate-01.html	SVGTransformList.prototype.consolidate, returns null for empty transform list
 svg/coordinate-systems/SVGTransformList.consolidate-01.html	SVGTransformList.prototype.consolidate, throws if read-only
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, animVal distinct from baseVal
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, animVal is read-only
+svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, appendItem()
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, appendItem() invalid arguments
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, clear()
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, getItem() arguments
+svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, indexed setter
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, initialize() invalid arguments
+svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, insertItemBefore()
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, insertItemBefore() invalid arguments
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, legacy getters / list length
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, removeItem()
+svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, replaceItem()
 svg/coordinate-systems/SVGTransformList.list-01.html	SVGTransformList interface, replaceItem() invalid arguments
+svg/coordinate-systems/SVGTransformList.list-02.html	SVGTransformList interface, initialize() with SVGTransform that already exist in a list
+svg/coordinate-systems/SVGTransformList.list-02.html	SVGTransformList interface, insertItemBefore() with SVGTransform that already exist in a list
+svg/coordinate-systems/SVGTransformList.list-02.html	SVGTransformList interface, replaceItem() with SVGTransform that already exist in a list
 svg/coordinate-systems/outer-svg-intrinsic-size-001.html	adding specified height, in presence of specified viewBox
 svg/coordinate-systems/outer-svg-intrinsic-size-001.html	adding specified width, in presence of specified viewBox
 svg/coordinate-systems/outer-svg-intrinsic-size-001.html	modified specified height
@@ -391159,6 +391168,7 @@ svg/idlharness.window.html	Document includes GlobalEventHandlers: member names a
 svg/idlharness.window.html	Document includes NonElementParentNode: member names are unique
 svg/idlharness.window.html	Document includes ParentNode: member names are unique
 svg/idlharness.window.html	Document includes XPathEvaluatorBase: member names are unique
+svg/idlharness.window.html	Document interface: attribute rootElement
 svg/idlharness.window.html	DocumentFragment includes NonElementParentNode: member names are unique
 svg/idlharness.window.html	DocumentFragment includes ParentNode: member names are unique
 svg/idlharness.window.html	Element includes Animatable: member names are unique
@@ -391181,27 +391191,47 @@ svg/idlharness.window.html	SVGAElement includes SVGURIReference: member names ar
 svg/idlharness.window.html	SVGAElement interface object length
 svg/idlharness.window.html	SVGAElement interface object name
 svg/idlharness.window.html	SVGAElement interface: attribute download
+svg/idlharness.window.html	SVGAElement interface: attribute hash
+svg/idlharness.window.html	SVGAElement interface: attribute host
+svg/idlharness.window.html	SVGAElement interface: attribute hostname
 svg/idlharness.window.html	SVGAElement interface: attribute href
 svg/idlharness.window.html	SVGAElement interface: attribute hreflang
+svg/idlharness.window.html	SVGAElement interface: attribute origin
+svg/idlharness.window.html	SVGAElement interface: attribute password
+svg/idlharness.window.html	SVGAElement interface: attribute pathname
 svg/idlharness.window.html	SVGAElement interface: attribute ping
+svg/idlharness.window.html	SVGAElement interface: attribute port
+svg/idlharness.window.html	SVGAElement interface: attribute protocol
 svg/idlharness.window.html	SVGAElement interface: attribute referrerPolicy
 svg/idlharness.window.html	SVGAElement interface: attribute rel
 svg/idlharness.window.html	SVGAElement interface: attribute relList
+svg/idlharness.window.html	SVGAElement interface: attribute search
 svg/idlharness.window.html	SVGAElement interface: attribute target
 svg/idlharness.window.html	SVGAElement interface: attribute type
+svg/idlharness.window.html	SVGAElement interface: attribute username
 svg/idlharness.window.html	SVGAElement interface: existence and properties of interface object
 svg/idlharness.window.html	SVGAElement interface: existence and properties of interface prototype object
 svg/idlharness.window.html	SVGAElement interface: existence and properties of interface prototype object's "constructor" property
 svg/idlharness.window.html	SVGAElement interface: existence and properties of interface prototype object's @@unscopables property
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "download" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "hash" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "host" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "hostname" with the proper type
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "href" with the proper type
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "hreflang" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "origin" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "password" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "pathname" with the proper type
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "ping" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "port" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "protocol" with the proper type
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "referrerPolicy" with the proper type
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "rel" with the proper type
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "relList" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "search" with the proper type
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "target" with the proper type
 svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "type" with the proper type
+svg/idlharness.window.html	SVGAElement interface: objects.a must inherit property "username" with the proper type
 svg/idlharness.window.html	SVGAElement must be primary interface of objects.a
 svg/idlharness.window.html	SVGAngle interface object length
 svg/idlharness.window.html	SVGAngle interface object name
@@ -392428,6 +392458,7 @@ svg/idlharness.window.html	SVGStringList must be primary interface of objects.a.
 svg/idlharness.window.html	SVGStyleElement includes LinkStyle: member names are unique
 svg/idlharness.window.html	SVGStyleElement interface object length
 svg/idlharness.window.html	SVGStyleElement interface object name
+svg/idlharness.window.html	SVGStyleElement interface: attribute disabled
 svg/idlharness.window.html	SVGStyleElement interface: attribute media
 svg/idlharness.window.html	SVGStyleElement interface: attribute title
 svg/idlharness.window.html	SVGStyleElement interface: attribute type
@@ -392435,6 +392466,7 @@ svg/idlharness.window.html	SVGStyleElement interface: existence and properties o
 svg/idlharness.window.html	SVGStyleElement interface: existence and properties of interface prototype object
 svg/idlharness.window.html	SVGStyleElement interface: existence and properties of interface prototype object's "constructor" property
 svg/idlharness.window.html	SVGStyleElement interface: existence and properties of interface prototype object's @@unscopables property
+svg/idlharness.window.html	SVGStyleElement interface: objects.style must inherit property "disabled" with the proper type
 svg/idlharness.window.html	SVGStyleElement interface: objects.style must inherit property "media" with the proper type
 svg/idlharness.window.html	SVGStyleElement interface: objects.style must inherit property "title" with the proper type
 svg/idlharness.window.html	SVGStyleElement interface: objects.style must inherit property "type" with the proper type
@@ -392777,6 +392809,7 @@ svg/idlharness.window.html	idl_test setup
 svg/idlharness.window.html	idl_test validation
 svg/interact/focus-inside-hidden-svg-containers-01.html	Hidden SVG Tab focus test
 svg/interact/focus-inside-hidden-svg-containers-02.html	Hidden SVG Tab focus test
+svg/interact/focus-inside-hidden-svg-containers-03.html	Hidden SVG Tab focus test
 svg/interact/inheritance.svg	Property pointer-events has initial value auto
 svg/interact/inheritance.svg	Property pointer-events inherits
 svg/interact/parsing/pointer-events-computed.svg	Property pointer-events value 'all'
@@ -392841,6 +392874,18 @@ svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3
 svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "" resets nested.tabIndex
 svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "" resets rect.tabIndex
 svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "" resets text.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "-9999999999" resets anchor.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "-9999999999" resets circle.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "-9999999999" resets g.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "-9999999999" resets nested.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "-9999999999" resets rect.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "-9999999999" resets text.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "9999999999" resets anchor.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "9999999999" resets circle.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "9999999999" resets g.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "9999999999" resets nested.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "9999999999" resets rect.tabIndex
+svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "9999999999" resets text.tabIndex
 svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "invalid" resets anchor.tabIndex
 svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "invalid" resets circle.tabIndex
 svg/interact/scripted/focus-tabindex-invalid-value.svg	changing tabindex from "3" to "invalid" resets g.tabIndex
@@ -392940,15 +392985,24 @@ svg/interact/scripted/tabindex-focus-flag.svg	a[href] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	audio[controls] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	canvas[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	circle[tabindex] should be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	clipPath[tabindex] should not be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	defs[tabindex] should not be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	desc[tabindex] should not be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	ellipse[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	foreignObject[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	g[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	iframe should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	image[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	line[tabindex] should be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	linearGradient[tabindex] should not be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	marker[tabindex] should not be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	mask[tabindex] should not be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	mesh[tabindex] should be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	metadata[tabindex] should not be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	path[tabindex] should be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	pattern[tabindex] should not be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	polygon[tabindex] should be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	radialGradient[tabindex] should not be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	rect should not be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	rect[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	script[tabindex] should not be focusable.
@@ -392956,6 +393010,7 @@ svg/interact/scripted/tabindex-focus-flag.svg	style[tabindex] should not be focu
 svg/interact/scripted/tabindex-focus-flag.svg	svg should not be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	svg[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	switch[tabindex] should be focusable.
+svg/interact/scripted/tabindex-focus-flag.svg	symbol[tabindex] should not be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	textPath[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	text[tabindex] should be focusable.
 svg/interact/scripted/tabindex-focus-flag.svg	title[tabindex] should not be focusable.
@@ -392966,6 +393021,9 @@ svg/interact/scripted/tabindex-focus-flag.svg	video[controls] should be focusabl
 svg/linking/scripted/a.hreflang-getter-01.svg	SVGAElement.hreflang getter
 svg/linking/scripted/a.hreflang-getter-01.svg	Test anchor's hreflang getter
 svg/linking/scripted/a.hreflang-setter-01.svg	Test anchor's hreflang setter
+svg/linking/scripted/a.hyperlink-getter-01.svg	Test anchor's hostname getter
+svg/linking/scripted/a.hyperlink-getter-01.svg	Test anchor's port getter
+svg/linking/scripted/a.hyperlink-getter-01.svg	Test anchor's protocol getter
 svg/linking/scripted/a.ping-functionality.html	SVG anchor ping attribute should be settable via ping IDL attribute
 svg/linking/scripted/a.rel-getter-01.svg	SVGAElement.rel getter
 svg/linking/scripted/a.rel-getter-01.svg	Test anchor's rel getter
@@ -393601,6 +393659,70 @@ svg/path/error-handling/path-data-error-geometry.html	Path data that is empty or
 svg/path/error-handling/path-data-error-geometry.html	Path data whose first command is in error renders nothing
 svg/path/error-handling/path-data-error-geometry.html	Path data with an error renders up to the command containing it
 svg/path/interfaces/SVGAnimatedPathData-removed.svg	SVGAnimatedPathData-removed
+svg/path/interfaces/SVGPathSegment.svg	SVGPathSegment interface exists
+svg/path/interfaces/SVGPathSegment.svg	Test path.getPathData() arc
+svg/path/interfaces/SVGPathSegment.svg	Test path.getPathData() cubic
+svg/path/interfaces/SVGPathSegment.svg	Test path.getPathData() straight lines
+svg/path/interfaces/SVGPathSegment.svg	Test path.getPathData({normalize: true}) cubic
+svg/path/interfaces/SVGPathSegment.svg	Test path.getPathData({normalize: true}) elliptical arc
+svg/path/interfaces/SVGPathSegment.svg	Test path.getPathData({normalize: true}) quadratic
+svg/path/interfaces/SVGPathSegment.svg	Test path.getPathData({normalize: true}) straight lines
+svg/path/interfaces/getPathData-css-d-vs-attribute.html	path.getPathData() returns [] when only CSS d is set (no d attribute)
+svg/path/interfaces/getPathData-css-d-vs-attribute.html	path.getPathData() returns attribute value, not CSS d value
+svg/path/interfaces/getPathData-detached-element.html	path.getPathData() works on a detached path element
+svg/path/interfaces/getPathData-during-smil-animation.html	path.getPathData() returns attribute base value during SMIL animation
+svg/path/interfaces/getPathData-during-web-animation.html	path.getPathData() returns attribute base value during Web Animations
+svg/path/interfaces/getPathData-empty-or-missing-d.html	path.getPathData() with empty d attribute returns []
+svg/path/interfaces/getPathData-empty-or-missing-d.html	path.getPathData() with missing d attribute returns []
+svg/path/interfaces/getPathData-malformed-d.html	path.getPathData() with closepath-only d returns []
+svg/path/interfaces/getPathData-malformed-d.html	path.getPathData() with malformed d returns segments up to the error
+svg/path/interfaces/getPathData-normalize.html	path.getPathData({normalize: true}) cubic
+svg/path/interfaces/getPathData-normalize.html	path.getPathData({normalize: true}) decomposes arcs into cubics
+svg/path/interfaces/getPathData-normalize.html	path.getPathData({normalize: true}) elliptical arc
+svg/path/interfaces/getPathData-normalize.html	path.getPathData({normalize: true}) leading lowercase m is treated as absolute moveto
+svg/path/interfaces/getPathData-normalize.html	path.getPathData({normalize: true}) quadratic
+svg/path/interfaces/getPathData-normalize.html	path.getPathData({normalize: true}) straight lines
+svg/path/interfaces/getPathData-segments.html	path.getPathData() absolute L/Q/S/T commands
+svg/path/interfaces/getPathData-segments.html	path.getPathData() arc
+svg/path/interfaces/getPathData-segments.html	path.getPathData() cubic
+svg/path/interfaces/getPathData-segments.html	path.getPathData() implicit repeated commands
+svg/path/interfaces/getPathData-segments.html	path.getPathData() relative forms (h, v, c, a)
+svg/path/interfaces/getPathData-segments.html	path.getPathData() relative forms (m, l, q, s, t)
+svg/path/interfaces/getPathData-segments.html	path.getPathData() returns a fresh array on each call
+svg/path/interfaces/getPathData-segments.html	path.getPathData() straight lines
+svg/path/interfaces/setPathData-css-d.tentative.html	setPathData() drives used value when no CSS d property is set
+svg/path/interfaces/setPathData-css-d.tentative.html	setPathData() updates the attribute; CSS d property overrides used value
+svg/path/interfaces/setPathData-during-animation.html	setPathData() updates base value while SMIL animation is running
+svg/path/interfaces/setPathData-malformed.html	setPathData() accepts a leading relative moveto
+svg/path/interfaces/setPathData-malformed.html	setPathData() rejects ClosePath with non-empty values
+svg/path/interfaces/setPathData-malformed.html	setPathData() rejects a leading moveto with the wrong arity
+svg/path/interfaces/setPathData-malformed.html	setPathData() rejects a leading non-moveto segment
+svg/path/interfaces/setPathData-malformed.html	setPathData() rejects multi-character type strings
+svg/path/interfaces/setPathData-malformed.html	setPathData() with Infinity truncates at that segment
+svg/path/interfaces/setPathData-malformed.html	setPathData() with NaN truncates at that segment
+svg/path/interfaces/setPathData-malformed.html	setPathData() with an unknown command letter truncates at that segment
+svg/path/interfaces/setPathData-malformed.html	setPathData() with extra values truncates at that segment
+svg/path/interfaces/setPathData-malformed.html	setPathData() with too few values truncates at that segment
+svg/path/interfaces/setPathData-mutation-observer.html	setPathData() fires a MutationObserver record for the d attribute
+svg/path/interfaces/setPathData-mutation-observer.html	setPathData([]) fires a MutationObserver record
+svg/path/interfaces/setPathData-overrides-d.html	setPathData() replaces the existing d attribute
+svg/path/interfaces/setPathData-overrides-d.html	setPathData() with an empty sequence
+svg/path/interfaces/setPathData-overrides-d.html	setPathData() works on a detached path
+svg/path/interfaces/setPathData-plain-object.html	setPathData() accepts plain object literals
+svg/path/interfaces/setPathData-plain-object.html	setPathData() accepts spread from a generator
+svg/path/interfaces/setPathData-plain-object.html	setPathData() accepts typed-array values
+svg/path/interfaces/setPathData-plain-object.html	setPathData() ignores extra properties on segment objects
+svg/path/interfaces/setPathData-segment-types.html	setPathData() A (elliptical arc with flags)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() A flags follow ToBoolean (non-zero coerces to 1)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() C/S (cubic + smooth cubic)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() H/V (horizontal/vertical lineto)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() M/L/Z (absolute)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() Q/T (quadratic + smooth quadratic)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() a (relative elliptical arc)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() c/s (relative cubic + smooth cubic)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() m/l/z (relative)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() q/t (relative quadratic + smooth quadratic)
+svg/path/interfaces/setPathData-segment-types.html	setPathData() single moveto (minimal valid non-empty path)
 svg/path/parsing/arc-commands.html	Absolute arc: A 50,50 0 0,1 200,100
 svg/path/parsing/arc-commands.html	Arc endpoint is correct
 svg/path/parsing/arc-commands.html	Arc flags with spaces: 0 1 instead of 0,1
@@ -393967,6 +394089,12 @@ svg/pservers/parsing/stop-opacity-valid.svg	e.style['stop-opacity'] = "0.5" shou
 svg/pservers/parsing/stop-opacity-valid.svg	e.style['stop-opacity'] = "3" should set the property value
 svg/pservers/pattern-with-invalid-base-cloned-thcrash.html	pattern-with-invalid-base-cloned-thcrash
 svg/pservers/radial-gradient-undefined-fx-fy.html	radialGradient explicit fx and fy are independent of cx and cy
+svg/pservers/radial-gradient-undefined-fx-fy.html	radialGradient fx and fy are 50% when cx and cy are invalid
+svg/pservers/radial-gradient-undefined-fx-fy.html	radialGradient fx and fy default to 50% when no attributes are set
+svg/pservers/radial-gradient-undefined-fx-fy.html	radialGradient fx and fy do not follow cx and cy changes
+svg/pservers/radial-gradient-undefined-fx-fy.html	radialGradient fx and fy fall back to 50% with invalid values
+svg/pservers/radial-gradient-undefined-fx-fy.html	radialGradient fx and fy remain 50% when cx and cy are set to different values
+svg/pservers/radial-gradient-undefined-fx-fy.html	radialGradient fx and fy return to 50% when explicitly set then removed
 svg/pservers/reftests/percent-encoded-fragment-refs.html	mask: url(#%6d%31) resolves to mask id="m1"
 svg/pservers/scripted/svg-fill-currentcolor-visited-getcomputedstyle.html	Property fill value 'currentColor' should not leak :visited for SVG fill with currentColor
 svg/render/foreignObject-in-non-rendered-getComputedStyle.html	Test that we don't generated boxes for foreignObject in non-rendered SVG.
@@ -394324,6 +394452,11 @@ svg/styling/required-properties.svg	Property "visibility" is supported
 svg/styling/required-properties.svg	Property "white-space" is supported
 svg/styling/required-properties.svg	Property "word-spacing" is supported
 svg/styling/required-properties.svg	Property "writing-mode" is supported
+svg/styling/style-sheet-interfaces.svg	CSSStyleSheet_properties
+svg/styling/style-sheet-interfaces.svg	CSSStyleSheet_property_values
+svg/styling/style-sheet-interfaces.svg	StyleSheet_properties
+svg/styling/style-sheet-interfaces.svg	sheet_property
+svg/styling/style-sheet-interfaces.svg	sheet_property_updates
 svg/styling/vector-effect-invalid.html	e.style['vector-effect'] = "non-scaling-stroke screen" should not set the property value
 svg/styling/vector-effect-invalid.html	e.style['vector-effect'] = "non-scaling-stroke viewport screen" should not set the property value
 svg/styling/vector-effect-invalid.html	e.style['vector-effect'] = "non-scaling-stroke viewport" should not set the property value
@@ -394681,6 +394814,22 @@ svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, init
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGEllipseElement.prototype.rx (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGEllipseElement.prototype.ry (invalid value)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGEllipseElement.prototype.ry (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterElement.prototype.height (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterElement.prototype.height (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterElement.prototype.width (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterElement.prototype.width (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterElement.prototype.x (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterElement.prototype.x (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterElement.prototype.y (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterElement.prototype.y (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterPrimitiveStandardAttributes.prototype.height (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterPrimitiveStandardAttributes.prototype.height (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterPrimitiveStandardAttributes.prototype.width (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterPrimitiveStandardAttributes.prototype.width (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterPrimitiveStandardAttributes.prototype.x (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterPrimitiveStandardAttributes.prototype.x (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterPrimitiveStandardAttributes.prototype.y (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGFilterPrimitiveStandardAttributes.prototype.y (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGForeignObjectElement.prototype.height (invalid value)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGForeignObjectElement.prototype.height (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGForeignObjectElement.prototype.width (invalid value)
@@ -394705,10 +394854,30 @@ svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, init
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLineElement.prototype.y1 (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLineElement.prototype.y2 (invalid value)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLineElement.prototype.y2 (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLinearGradientElement.prototype.x1 (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLinearGradientElement.prototype.x1 (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLinearGradientElement.prototype.x2 (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLinearGradientElement.prototype.x2 (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLinearGradientElement.prototype.y1 (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLinearGradientElement.prototype.y1 (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLinearGradientElement.prototype.y2 (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGLinearGradientElement.prototype.y2 (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMarkerElement.prototype.markerHeight (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMarkerElement.prototype.markerHeight (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMarkerElement.prototype.markerWidth (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMarkerElement.prototype.markerWidth (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMarkerElement.prototype.refX (invalid value)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMarkerElement.prototype.refX (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMarkerElement.prototype.refY (invalid value)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMarkerElement.prototype.refY (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMaskElement.prototype.height (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMaskElement.prototype.height (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMaskElement.prototype.width (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMaskElement.prototype.width (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMaskElement.prototype.x (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMaskElement.prototype.x (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMaskElement.prototype.y (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGMaskElement.prototype.y (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGPatternElement.prototype.height (invalid value)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGPatternElement.prototype.height (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGPatternElement.prototype.width (invalid value)
@@ -394717,6 +394886,18 @@ svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, init
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGPatternElement.prototype.x (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGPatternElement.prototype.y (invalid value)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGPatternElement.prototype.y (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.cx (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.cx (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.cy (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.cy (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.fr (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.fr (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.fx (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.fx (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.fy (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.fy (remove)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.r (invalid value)
+svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRadialGradientElement.prototype.r (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRectElement.prototype.height (invalid value)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRectElement.prototype.height (remove)
 svg/types/scripted/SVGAnimatedLength-initial-values.html	SVGAnimatedLength, initial values, SVGRectElement.prototype.rx (invalid value)
@@ -394989,6 +395170,7 @@ svg/types/scripted/SVGGeometryElement.getPointAtLength-05.svg	, polyline with di
 svg/types/scripted/SVGGeometryElement.getPointAtLength-05.svg	, polyline with display: none and an empty path
 svg/types/scripted/SVGGeometryElement.getPointAtLength-05.svg	, rect with display: default and an empty path
 svg/types/scripted/SVGGeometryElement.getPointAtLength-05.svg	, rect with display: none and an empty path
+svg/types/scripted/SVGGeometryElement.getTotalLength-01.svg	, getTotalLength - path modified with setPathData
 svg/types/scripted/SVGGeometryElement.getTotalLength-01.svg	, getTotalLength - path with pathLength
 svg/types/scripted/SVGGeometryElement.getTotalLength-01.svg	, getTotalLength - rect
 svg/types/scripted/SVGGeometryElement.getTotalLength-01.svg	, getTotalLength - rect in document
@@ -395167,6 +395349,7 @@ svg/types/scripted/SVGLength-px.html	SVGLength, converting from 'px' to other un
 svg/types/scripted/SVGLength-zoom.html	SVGLength in zoomed div should be unchanged
 svg/types/scripted/SVGLength.html	SVGLength interface
 svg/types/scripted/SVGLengthList-appendItem.html	SVGLengthList, appendItem()
+svg/types/scripted/SVGLengthList-basics.html	SVGLengthList, basics
 svg/types/scripted/SVGLengthList-getItem.html	SVGLengthList, getItem()
 svg/types/scripted/SVGList-parse-invalid-clears-items.html	SVGLengthList clears items when attribute value is invalid
 svg/types/scripted/SVGList-parse-invalid-clears-items.html	SVGNumberList clears items when attribute value is invalid

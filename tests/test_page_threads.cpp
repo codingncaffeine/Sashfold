@@ -414,19 +414,20 @@ Shown watch_a_video(bool layers, bool frame_as_layers = false)
 void test_a_video_plays_on_while_its_page_is_busy()
 {
     Shown const apart = watch_a_video(true);
+    Shown const painted = watch_a_video(false);
     CHECK(apart.done);
     CHECK(apart.took_ms >= video_busy_ms);
     // About twenty pictures come due in the seven tenths of a second. A
-    // shared runner that wakes this loop late sees fewer of them, so the
-    // bands are drawn from the control below and not from a good machine:
-    // more pictures than a video its page paints may show, and no wait half
-    // as long as the page was busy.
-    CHECK(apart.pictures >= 10);
+    // shared runner that wakes this loop late sees fewer of them (nine,
+    // on a loaded one), so the count is held against the control run on
+    // the same machine a moment later and not against a good machine: at
+    // least twice the pictures of a video its page paints, and no wait
+    // half as long as the page was busy.
+    CHECK(apart.pictures >= 2 * std::max(painted.pictures, 3));
     CHECK(apart.longest_wait_ms < video_busy_ms / 2);
     // Beside the video the page is its own blue, and no hole shows.
     CHECK((apart.beside == Color::rgb(0, 0, 160)));
 
-    Shown const painted = watch_a_video(false);
     std::cout << "a video while its page is busy: " << apart.pictures << " pictures, the longest wait "
               << apart.longest_wait_ms << " ms; painted by its page: " << painted.pictures << " pictures, "
               << painted.longest_wait_ms << " ms\n";
@@ -444,7 +445,7 @@ void test_a_video_plays_on_while_its_page_is_busy()
     CHECK(as_layers.scaled_layer);
     CHECK(as_layers.decoded_layer);
     CHECK(!apart.scaled_layer);
-    CHECK(as_layers.pictures >= 10);
+    CHECK(as_layers.pictures >= 2 * std::max(painted.pictures, 3));
     CHECK(as_layers.longest_wait_ms < video_busy_ms / 2);
     CHECK((as_layers.beside == Color::rgb(0, 0, 160)));
 }
