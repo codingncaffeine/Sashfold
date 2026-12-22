@@ -67,7 +67,8 @@ Harnesses:
   Annex B stream and then in access units whose lengths the input chooses,
   pictures capped at 4096 macroblocks (seeds: four pictures each of ten
   `tools/h264-make-tests.sh` clips — CAVLC, CABAC, every partition, temporal
-  direct, slices, a scaling matrix, intra only, weights, and MBAFF frames
-  with CABAC and with CAVLC); smoke run in CI.
+  direct, slices, a scaling matrix, intra only, weights, MBAFF frames with
+  CABAC and with CAVLC — and of three more for the pictures that are not
+  8 bits 4:2:0: 10 bits, 4:2:2 and 4:4:4); smoke run in CI.
 
 Still to come, one per parser as each lands: xkb, tls_records, js_lexer.
