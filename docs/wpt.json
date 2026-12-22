@@ -2,7 +2,7 @@
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
   "date": "2026-12-22",
   "viewport": [800, 600],
-  "passed": 17086,
+  "passed": 17103,
   "total": 23796,
   "directories": [
     { "path": "css/CSS2", "passed": 5595, "total": 6169 },
@@ -28,7 +28,7 @@
     { "path": "css/css-conditional", "passed": 152, "total": 172 },
     { "path": "css/css-text-decor", "passed": 125, "total": 307 },
     { "path": "css/css-transforms", "passed": 610, "total": 789 },
-    { "path": "css/css-masking", "passed": 273, "total": 495 },
+    { "path": "css/css-masking", "passed": 274, "total": 495 },
     { "path": "css/css-multicol", "passed": 294, "total": 464 },
     { "path": "css/css-sizing", "passed": 330, "total": 562 },
     { "path": "css/css-tables", "passed": 112, "total": 164 },
@@ -51,6 +51,6 @@
     { "path": "css/css-overscroll-behavior", "passed": 0, "total": 0 },
     { "path": "css/css-properties-values-api", "passed": 4, "total": 7 },
     { "path": "scroll-animations", "passed": 17, "total": 33 },
-    { "path": "svg", "passed": 280, "total": 533 }
+    { "path": "svg", "passed": 296, "total": 533 }
   ]
 }
