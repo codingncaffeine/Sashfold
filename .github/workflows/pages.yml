@@ -9,10 +9,11 @@ name: Pages
 # and point at each other, so a page that one build renders and the other
 # does not is visible as such.
 #
-# A push that changes only docs/ or a Markdown file has no new engine to
-# render the hundred with. It publishes docs/ with the dashboards the last
-# rendering run left behind, which takes about a minute (tools/pages-plan.sh
-# decides). A run started by hand can ask for the same.
+# A push has a new engine to render the hundred with only if something
+# other than docs/ and Markdown files has changed since the dashboards were
+# last rendered. When nothing has, docs/ is published with those dashboards,
+# which takes about a minute (tools/pages-plan.sh decides). A run started by
+# hand can ask for the same.
 
 on:
   push:
@@ -50,7 +51,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
           ASKED: ${{ inputs.render }}
         run: bash tools/pages-plan.sh
