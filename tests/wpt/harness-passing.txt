@@ -391065,6 +391065,8 @@ svg/geometry/parsing/y-valid.svg	e.style['y'] = "calc(2em + 3ex)" should set the
 svg/geometry/svg-baseval-in-display-none.html	With em
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<foreignObject> in <g display=none> has no box, getBoundingClientRect()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<foreignObject> in <g display=none> has no box, getClientRects()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<g> in <defs> has no box, getBoundingClientRect()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<g> in <defs> has no box, getClientRects()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<image> in <g display=none> has no box, getBoundingClientRect()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<image> in <g display=none> has no box, getClientRects()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<text> in <g display=none> has no box, getBoundingClientRect()
@@ -391072,12 +391074,24 @@ svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<text> in <g displa
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<use> in <g display=none> has no box, getBoundingClientRect()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	<use> in <g display=none> has no box, getClientRects()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	display is honoured when toggled on an ancestor after layout
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <clipPath> has no box, getBoundingClientRect()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <clipPath> has no box, getClientRects()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <filter> has no box, getBoundingClientRect()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <filter> has no box, getClientRects()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <g opacity=0> has a box, getBoundingClientRect()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <g opacity=0> has a box, getClientRects()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <g visibility=hidden> has a box, getBoundingClientRect()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <g visibility=hidden> has a box, getClientRects()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <g> with CSS display:none has no box, getBoundingClientRect()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <g> with CSS display:none has no box, getClientRects()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <linearGradient> has no box, getBoundingClientRect()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <linearGradient> has no box, getClientRects()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <marker> has no box, getBoundingClientRect()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <marker> has no box, getClientRects()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <mask> has no box, getBoundingClientRect()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <mask> has no box, getClientRects()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <symbol> has no box, getBoundingClientRect()
+svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in <symbol> has no box, getClientRects()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect in a subtree that was never inserted has no box
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect three levels below <g display=none> has no box, getBoundingClientRect()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect three levels below <g display=none> has no box, getClientRects()
@@ -391085,6 +391099,7 @@ svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect with visibilit
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rect with visibility:hidden has a box, getClientRects()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rendered rect has a box, getBoundingClientRect()
 svg/geometry/svg-geometry-apis-in-non-rendered-elements.html	rendered rect has a box, getClientRects()
+svg/geometry/svg-get-bounding-client-rect-in-non-rendered-elements.html	Get Bounding Client Rect
 svg/geometry/svg-image-intrinsic-size-with-cssstyle-auto.html	<svg:image> 'auto' sizing with 200x100 svg image viewBox='0 0 400 100', attributes width='60' height='60' and no css width/height specified
 svg/geometry/svg-image-intrinsic-size-with-cssstyle-auto.html	<svg:image> 'auto' sizing with 256x256 png image, attributes width='64' height='64'
 svg/geometry/svg-image-intrinsic-size-with-cssstyle-auto.html	<svg:image> 'auto' sizing with default sized svg image viewBox='0 0 400 100', attributes width='60' height='60' and no css width/height specified
@@ -393652,6 +393667,7 @@ svg/painting/scripted/paint-order-computed-value-01.svg	, "stroke markers" => "s
 svg/painting/scripted/paint-order-computed-value-01.svg	, "stroke markers" => "stroke markers" (property)
 svg/painting/scripted/paint-order-computed-value-01.svg	, "stroke" => "stroke" (presentation attribute)
 svg/painting/scripted/paint-order-computed-value-01.svg	, "stroke" => "stroke" (property)
+svg/path/error-handling/bounding.svg	bounding
 svg/path/error-handling/path-data-error-geometry.html	A path data command with an incorrect set of parameters renders up to the last correctly defined segment
 svg/path/error-handling/path-data-error-geometry.html	A path with no d attribute renders nothing
 svg/path/error-handling/path-data-error-geometry.html	Path data in error does not rewrite the content attribute
@@ -395196,6 +395212,8 @@ svg/types/scripted/SVGGeometryElement.isPointInStroke-01.svg	, null/undefined.
 svg/types/scripted/SVGGraphicsElement-clone.svg	check animVal equals baseVal by default
 svg/types/scripted/SVGGraphicsElement-clone.svg	check clone does not copy the animated value
 svg/types/scripted/SVGGraphicsElement.getBBox-01.html	arc bbox should be tight
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	empty foreignObject does not contribute to parent bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	empty image does not contribute to parent bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-01.html	getBBox on detached element
 svg/types/scripted/SVGGraphicsElement.getBBox-01.html	getBBox on path with no d attribute
 svg/types/scripted/SVGGraphicsElement.getBBox-01.html	getBBox on path with no height
@@ -395204,19 +395222,34 @@ svg/types/scripted/SVGGraphicsElement.getBBox-01.html	getBBox on polygon with no
 svg/types/scripted/SVGGraphicsElement.getBBox-01.html	getBBox on polygon with no valid point in the points attribute
 svg/types/scripted/SVGGraphicsElement.getBBox-01.html	getBBox on polyline with no points attribute
 svg/types/scripted/SVGGraphicsElement.getBBox-01.html	getBBox on polyline with no valid point in the points attribute
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	group with hidden child
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	path doesn't contribute to parent bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-01.html	path with no height should contribute to parent bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	path with only invalid segments doesn't contribute to parent bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	polygon doesn't contribute to parent bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	polygon with no valid points doesn't contribute to parent bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	polyline doesn't contribute to parent bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-01.html	polyline with no valid points doesn't contribute to parent bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-03.html	circle
 svg/types/scripted/SVGGraphicsElement.getBBox-03.html	ellipse1
 svg/types/scripted/SVGGraphicsElement.getBBox-03.html	ellipse2
 svg/types/scripted/SVGGraphicsElement.getBBox-03.html	ellipse3
 svg/types/scripted/SVGGraphicsElement.getBBox-03.html	ellipse4
+svg/types/scripted/SVGGraphicsElement.getBBox-03.html	foreign1
+svg/types/scripted/SVGGraphicsElement.getBBox-03.html	foreign2
+svg/types/scripted/SVGGraphicsElement.getBBox-03.html	image3
+svg/types/scripted/SVGGraphicsElement.getBBox-03.html	image4
 svg/types/scripted/SVGGraphicsElement.getBBox-03.html	rect1
 svg/types/scripted/SVGGraphicsElement.getBBox-03.html	rect2
 svg/types/scripted/SVGGraphicsElement.getBBox-04.html	SVGGraphicsElement.prototype.getBBox for containers that have children added/removed
 svg/types/scripted/SVGGraphicsElement.getBBox-05.html	foreignObject with fill
 svg/types/scripted/SVGGraphicsElement.getBBox-05.html	image with fill
+svg/types/scripted/SVGGraphicsElement.getBBox-05.html	masking-path-07-b.html with fill, stroke, markers and clipping
 svg/types/scripted/SVGGraphicsElement.getBBox-05.html	path with fill
+svg/types/scripted/SVGGraphicsElement.getBBox-05.html	path with fill and clipping
+svg/types/scripted/SVGGraphicsElement.getBBox-05.html	path with stroke
 svg/types/scripted/SVGGraphicsElement.getBBox-05.html	use with fill
+svg/types/scripted/SVGGraphicsElement.getBBox-06.html	Non-rendered symbol with rect returns zero bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-06.html	display:none <g> with rect returns zero bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-06.html	display:none <rect> returns zero bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	circle with no attributes at all
@@ -395229,7 +395262,13 @@ svg/types/scripted/SVGGraphicsElement.getBBox-07.html	ellipse with zero rx (not 
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	ellipse with zero rx and ry
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	ellipse with zero ry (not rendered)
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	empty group element
+svg/types/scripted/SVGGraphicsElement.getBBox-07.html	getBBox on circle inside defs does not throw and returns zero bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-07.html	getBBox on rect inside clipPath does not throw and returns zero bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-07.html	getBBox on rect inside defs does not throw and returns zero bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-07.html	getBBox on rect inside group inside defs does not throw and returns zero bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-07.html	getBBox on rect inside mask does not throw and returns zero bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	group with only zero-dimension children has zero bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-07.html	group with zero-dim and normal children: zero-dim child does not affect bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	horizontal line (zero height)
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	line with identical start and end points (zero-length)
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	line with no attributes (all default to 0)
@@ -395242,6 +395281,7 @@ svg/types/scripted/SVGGraphicsElement.getBBox-07.html	path with arc to same poin
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	path with arc with zero radii (treated as line to endpoint)
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	path with degenerate cubic bezier (all points identical)
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	path with degenerate quadratic bezier (all points identical)
+svg/types/scripted/SVGGraphicsElement.getBBox-07.html	path with multiple MoveTo commands (last moveto position)
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	path with only a MoveTo command
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	path with zero-length vertical line
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	polygon with a single point
@@ -395257,14 +395297,24 @@ svg/types/scripted/SVGGraphicsElement.getBBox-07.html	rect with no width/height 
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	rect with zero height
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	rect with zero width
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	rect with zero width and height
+svg/types/scripted/SVGGraphicsElement.getBBox-07.html	use element referencing zero-dimension rect returns zero bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	use element with unresolved href returns zero bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	vertical line (zero width)
 svg/types/scripted/SVGGraphicsElement.getBBox-07.html	visibility:hidden rect has normal bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	anchor element with zero-dim and normal child: zero-dim child does not affect bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-08.html	anchor element wrapping zero-dimension rect
 svg/types/scripted/SVGGraphicsElement.getBBox-08.html	empty nested SVG element
 svg/types/scripted/SVGGraphicsElement.getBBox-08.html	empty nested SVG with no attributes
 svg/types/scripted/SVGGraphicsElement.getBBox-08.html	empty nested SVG with zero width and height
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	foreignObject with no width/height attributes
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	foreignObject with zero height
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	foreignObject with zero width
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	foreignObject with zero width and height
 svg/types/scripted/SVGGraphicsElement.getBBox-08.html	group with translate transform — bbox in group's local coords
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	image with no width/height attributes
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	image with zero height
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	image with zero width
+svg/types/scripted/SVGGraphicsElement.getBBox-08.html	image with zero width and height
 svg/types/scripted/SVGGraphicsElement.getBBox-08.html	rect with negative width and scale(2) (not rendered)
 svg/types/scripted/SVGGraphicsElement.getBBox-08.html	rotated group with zero-dim child — bbox is zero
 svg/types/scripted/SVGGraphicsElement.getBBox-08.html	zero-dim rect inside rotated group (not rendered)
@@ -395276,9 +395326,12 @@ svg/types/scripted/SVGGraphicsElement.getBBox-09.html	empty text element has zer
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	positioned empty text element has zero-area bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked ellipse with zero rx: not rendered, stroke bbox is all zeros
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked horizontal line: fill bbox has zero height
+svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked horizontal line: stroke-width wide
+svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked horizontal path with butt linecap: stroke-width wide
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked path MoveTo only with round linecap: stroke bbox same as fill bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked path with only MoveTo: fill bbox is zero-area at the point
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked vertical line: fill bbox has zero width
+svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked vertical line: stroke-width wide
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-dim rect: not rendered, fill bbox is all zeros
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-dim rect: not rendered, stroke bbox is all zeros
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-height rect: not rendered, fill bbox is all zeros
@@ -395286,10 +395339,12 @@ svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-height rect: 
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-length line: fill bbox is zero-area at the point
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-length line: fill+stroke bbox same as fill bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-length line: stroke bbox same as fill bbox
+svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-length path segment with round linecap: stroke-width wide
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-radius circle: not rendered, fill bbox is all zeros
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-radius circle: not rendered, stroke bbox is all zeros
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-width rect: not rendered, fill bbox is all zeros
 svg/types/scripted/SVGGraphicsElement.getBBox-09.html	stroked zero-width rect: not rendered, stroke bbox is all zeros
+svg/types/scripted/SVGGraphicsElement.getBBox-09.html	zero-length line with fill:false stroke:false returns empty bbox
 svg/types/scripted/SVGGraphicsElement.getBBox-10.html	foreignObject with zoom
 svg/types/scripted/SVGGraphicsElement.getBBox-10.html	image with zoom
 svg/types/scripted/SVGGraphicsElement.getBBox-10.html	path with zoom

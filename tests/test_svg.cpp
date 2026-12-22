@@ -430,6 +430,75 @@ int main()
         CHECK(svg::decode_svg(bytes_of(hostile)).has_value());
     }
 
+    // --- Bounding boxes (SVG 2 §4.8.3) ---------------------------------------------
+    {
+        std::unique_ptr<dom::Document> const document = html::parse_document(R"HTML(<!doctype html>
+<html><body><svg width="200" height="200">
+<defs><rect id="kept" x="10" y="20" width="100" height="50"/>
+  <clipPath id="half"><rect x="0" y="0" width="30" height="100"/></clipPath></defs>
+<g id="mixed"><rect x="5" y="5" width="0" height="9"/><path d=""/><polygon/><rect id="real" x="20" y="30" width="40" height="50"/></g>
+<g id="none"><rect width="0" height="5"/><circle r="0"/></g>
+<path id="moves" d="M 10 20 M 30 40"/>
+<line id="wide" x1="10" y1="20" x2="50" y2="20" stroke="black" stroke-width="4"/>
+<rect id="cut" x="20" y="10" width="40" height="40" clip-path="url(#half)"/>
+<image id="flat" x="10" y="10" width="0" height="20"/>
+<use id="again" href="#real" x="100" y="0"/>
+</svg></body></html>)HTML");
+        css::StyleMap const styles = css::resolve_styles(*document);
+        svg::StyleOf const style_of = [&](dom::Element const& element) -> css::ComputedStyle const* {
+            auto const found = styles.find(&element);
+            return found == styles.end() ? nullptr : &found->second;
+        };
+        dom::Element const* root = nullptr;
+        std::unordered_map<std::string, dom::Element const*> by_id;
+        std::function<void(dom::Node const&)> walk = [&](dom::Node const& node) {
+            if (node.is_element()) {
+                auto const& element = static_cast<dom::Element const&>(node);
+                if (!root && element.is_svg("svg"))
+                    root = &element;
+                if (dom::Attr const* const id = element.find_attribute("id"))
+                    by_id[id->value] = &element;
+            }
+            for (dom::Node const* child : node.children())
+                walk(*child);
+        };
+        walk(*document);
+        auto const box_of = [&](std::string const& id, svg::BoxOptions const& options = {}) {
+            dom::Element const& element = *by_id.at(id);
+            std::optional<svg::UserSpace> const space = svg::user_space(*root, element, 200, 200, style_of);
+            return space ? svg::bounding_box(element, *space, style_of, options) : svg::Box {};
+        };
+        auto const is = [](svg::Box const& box, float left, float top, float right, float bottom) {
+            return near(box.left, left) && near(box.top, top) && near(box.right, right) && near(box.bottom, bottom);
+        };
+        if (CHECK(root != nullptr)) {
+            // What draws nothing adds nothing to its group, not even a point.
+            CHECK(is(box_of("mixed"), 20, 30, 60, 80));
+            CHECK(is(box_of("none"), 0, 0, 0, 0));
+            // Movetos that draw nothing: the last of them.
+            CHECK(is(box_of("moves"), 30, 40, 30, 40));
+            // The stroke counts when it is asked for, and only then.
+            CHECK(is(box_of("wide"), 10, 20, 50, 20));
+            svg::BoxOptions with_stroke;
+            with_stroke.stroke = true;
+            CHECK(is(box_of("wide", with_stroke), 10, 18, 50, 22));
+            svg::BoxOptions nothing;
+            nothing.fill = false;
+            CHECK(is(box_of("wide", nothing), 0, 0, 0, 0));
+            // Clipped: met with the box of the clip path's content.
+            svg::BoxOptions clipped;
+            clipped.clipped = true;
+            CHECK(is(box_of("cut"), 20, 10, 60, 50));
+            CHECK(is(box_of("cut", clipped), 20, 10, 30, 50));
+            // An image of no width has no box; a <use> has its target's.
+            CHECK(is(box_of("flat"), 0, 0, 0, 0));
+            CHECK(is(box_of("again"), 120, 30, 160, 80));
+            // Inside a <defs>: never rendered where it stands.
+            CHECK(svg::in_never_rendered(*by_id.at("kept")));
+            CHECK(!svg::in_never_rendered(*by_id.at("real")));
+        }
+    }
+
     // --- In a page: an inline <svg> laid out as a replaced box ------------------
     {
         std::unique_ptr<dom::Document> const document = html::parse_document(R"HTML(<!doctype html>

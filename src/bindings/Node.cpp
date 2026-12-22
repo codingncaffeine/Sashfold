@@ -10,6 +10,7 @@
 #include "dom/Forms.h"
 #include "html/Serializer.h"
 #include "html/TreeBuilder.h"
+#include "svg/Svg.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -1811,6 +1812,10 @@ void install_element(Realm::Internals& in, js::Object& element)
         js::Interpreter::Roots const roots(internals.interpreter);
         js::ArrayObject* rects = internals.interpreter.new_array();
         internals.interpreter.root(js::Value::object(rects));
+        // An SVG element that is never rendered, or is inside one, has no
+        // box at all.
+        if (e.namespace_uri() == dom::ns::svg && svg::outermost_svg(e) != nullptr && svg::outermost_svg(e) != &e && svg::in_never_rendered(e))
+            return js::Value::object(rects);
         // One rectangle per fragment of the box (CSSOM View §6.1): a box
         // broken across columns has one per column it reaches.
         if (std::optional<LayoutBox> const box = client_box(internals, e)) {

@@ -974,12 +974,13 @@ std::pair<int, int> aspect_ratio_of(SvgValueObject const& object)
 
 // ---- the geometry methods
 
-Native bbox_of(Realm::Internals& in, dom::Element& element)
+Native bbox_of(Realm::Internals& in, dom::Element& element, svg::BoxOptions const& options = {})
 {
-    std::optional<Placement> const placement = place(in, element);
+    // What is not rendered (inside a <defs>, display: none) has no box.
+    std::optional<Placement> const placement = svg::in_never_rendered(element) ? std::nullopt : place(in, element);
     if (!placement)
         return make_rect(in, 0, 0, 0, 0);
-    svg::Box const box = svg::bounding_box(element, placement->space, style_lookup(in));
+    svg::Box const box = svg::bounding_box(element, placement->space, style_lookup(in), options);
     return make_rect(in, static_cast<double>(box.left), static_cast<double>(box.top), static_cast<double>(box.right - box.left), static_cast<double>(box.bottom - box.top));
 }
 
@@ -2213,6 +2214,9 @@ std::optional<LayoutBox> svg_client_box(Realm::Internals& in, dom::Element const
 {
     if (element.namespace_uri() != dom::ns::svg || svg::outermost_svg(element) == &element)
         return std::nullopt;
+    // What is never rendered has a box of nothing, not a layout box.
+    if (svg::in_never_rendered(element) && svg::outermost_svg(element) != nullptr)
+        return LayoutBox { 0, 0, 0, 0 };
     std::optional<Placement> const placement = place(in, element);
     if (!placement || !in.hooks.layout_box || !in.hooks.layout_box(*placement->root))
         return std::nullopt;
@@ -2365,7 +2369,26 @@ void install_svg_elements(Realm::Internals& in, js::Object& svg_element)
     js::Object* graphics = interface(in, "SVGGraphicsElement", "SVGElement");
     js::Object* geometry = interface(in, "SVGGeometryElement", "SVGGraphicsElement");
     animated_attribute<Kind::AnimatedTransformList>(in, *graphics, "transform", "transform", "SVGAnimatedTransformList");
-    element_method(in, *graphics, "getBBox", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native { return bbox_of(internals, e); });
+    // getBBox(options): what the box counts is the fill alone unless the
+    // options say otherwise (SVG 2 §4.8.3's SVGBoundingBoxOptions).
+    element_method(in, *graphics, "getBBox", 0, [](Realm::Internals& internals, dom::Element& e, Args args) -> Native {
+        js::Interpreter& interp = internals.interpreter;
+        svg::BoxOptions options;
+        js::Value const given = js::argument(args, 0);
+        if (given.is_object()) {
+            for (auto const& [name, member] : { std::pair { "clipped", &svg::BoxOptions::clipped }, std::pair { "fill", &svg::BoxOptions::fill },
+                     std::pair { "markers", &svg::BoxOptions::markers }, std::pair { "stroke", &svg::BoxOptions::stroke } }) {
+                std::optional<js::Value> const value = interp.get(*given.as_object(), interp.key(name));
+                if (!value)
+                    return std::nullopt;
+                if (!value->is_undefined())
+                    options.*member = js::Interpreter::to_boolean(*value);
+            }
+        } else if (!given.is_undefined() && !given.is_null()) {
+            return interp.throw_type_error("Failed to execute 'getBBox' on 'SVGGraphicsElement': the options are not an object.");
+        }
+        return bbox_of(internals, e, options);
+    });
     element_method(in, *graphics, "getCTM", 0, [](Realm::Internals& internals, dom::Element& e, Args) -> Native {
         std::optional<Placement> const placement = place(internals, e);
         if (!placement)

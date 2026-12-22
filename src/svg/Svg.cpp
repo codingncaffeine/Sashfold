@@ -1338,6 +1338,24 @@ float stroke_width_of(State const& state, css::ComputedStyle const& style)
     return resolved(style.stroke_width, diagonal_base(state));
 }
 
+// A stroke as the style has it, its width in user units.
+StrokeStyle stroke_style_of(State const& state, css::ComputedStyle const& style)
+{
+    StrokeStyle stroke_style;
+    stroke_style.width = stroke_width_of(state, style);
+    stroke_style.cap = style.stroke_linecap == css::StrokeLineCap::Round ? LineCap::Round
+        : style.stroke_linecap == css::StrokeLineCap::Square             ? LineCap::Square
+                                                                         : LineCap::Butt;
+    stroke_style.join = style.stroke_linejoin == css::StrokeLineJoin::Round ? LineJoin::Round
+        : style.stroke_linejoin == css::StrokeLineJoin::Bevel              ? LineJoin::Bevel
+                                                                           : LineJoin::Miter;
+    stroke_style.miter_limit = std::max(1.0f, style.stroke_miterlimit);
+    if (style.stroke_dasharray)
+        stroke_style.dashes = *style.stroke_dasharray;
+    stroke_style.dash_offset = style.stroke_dashoffset;
+    return stroke_style;
+}
+
 void render_viewport(Context& context, State const& state, dom::Element const& element, css::ComputedStyle const& style, float x, float y,
     float width, float height, bool clipped = true);
 
@@ -1579,18 +1597,7 @@ void draw_path(Context& context, State const& state, css::ComputedStyle const& s
     auto const stroke_it = [&] {
         if (style.stroke.kind == css::SvgPaint::Kind::None)
             return;
-        StrokeStyle stroke_style;
-        stroke_style.width = stroke_width_of(state, style);
-        stroke_style.cap = style.stroke_linecap == css::StrokeLineCap::Round ? LineCap::Round
-            : style.stroke_linecap == css::StrokeLineCap::Square             ? LineCap::Square
-                                                                             : LineCap::Butt;
-        stroke_style.join = style.stroke_linejoin == css::StrokeLineJoin::Round ? LineJoin::Round
-            : style.stroke_linejoin == css::StrokeLineJoin::Bevel              ? LineJoin::Bevel
-                                                                               : LineJoin::Miter;
-        stroke_style.miter_limit = std::max(1.0f, style.stroke_miterlimit);
-        if (style.stroke_dasharray)
-            stroke_style.dashes = *style.stroke_dasharray;
-        stroke_style.dash_offset = style.stroke_dashoffset;
+        StrokeStyle const stroke_style = stroke_style_of(state, style);
         if (stroke_style.width <= 0)
             return;
         std::vector<Polygon> outline = stroke(user_lines, stroke_style);
@@ -2709,11 +2716,13 @@ Box text_box(dom::Element const& element, StyleOf const& style_of)
     return Box { left, y - metrics.ascent, left + width, y + metrics.descent };
 }
 
-Box local_bbox(dom::Element const& element, float viewport_width, float viewport_height, StyleOf const& style_of, int depth);
+std::optional<Box> drawn_box(dom::Element const& element, float viewport_width, float viewport_height, StyleOf const& style_of,
+    BoxOptions const& options, int depth);
 
 // A container's box: the union of what its rendered children draw, each
-// through its own transform; nothing for none.
-Box children_bbox(dom::Element const& element, float viewport_width, float viewport_height, StyleOf const& style_of, int depth)
+// through its own transform; none when none of them draws anything.
+std::optional<Box> children_box(dom::Element const& element, float viewport_width, float viewport_height, StyleOf const& style_of,
+    BoxOptions const& options, int depth)
 {
     std::optional<Box> total;
     for (dom::Node const* child : element.children()) {
@@ -2725,72 +2734,168 @@ Box children_bbox(dom::Element const& element, float viewport_width, float viewp
         float inner_width = viewport_width;
         float inner_height = viewport_height;
         Matrix const local = local_transform(child_element, em_for(child_element, style_of), inner_width, inner_height, style_of);
-        Box const box = local_bbox(child_element, inner_width, inner_height, style_of, depth + 1);
-        // An empty container adds nothing; an empty shape still adds its
-        // point, as the browsers count a zero-size rect.
-        bool const container = child_element.is_svg("g") || child_element.is_svg("a") || child_element.is_svg("switch")
-            || child_element.is_svg("svg");
-        if (container && box.left == box.right && box.top == box.bottom && child_element.children().empty())
-            continue;
-        total = union_of(total, mapped(box, local));
+        // What draws nothing (a rect of no width, a path of no segments,
+        // an empty group) adds nothing, not even a point.
+        if (std::optional<Box> const box = drawn_box(child_element, inner_width, inner_height, style_of, options, depth + 1))
+            total = union_of(total, mapped(*box, local));
     }
-    return total.value_or(Box {});
+    return total;
 }
 
-Box local_bbox(dom::Element const& element, float viewport_width, float viewport_height, StyleOf const& style_of, int depth)
+// A shape's box from its outline: the geometry, and with `stroke` what its
+// stroke covers. A moveto that draws nothing counts only when the path is
+// nothing else, and then the last of them.
+std::optional<Box> shape_box(Path const& path, State const& state, css::ComputedStyle const* style, BoxOptions const& options)
+{
+    std::vector<Polyline> const lines = flatten(path, 0.01f);
+    std::optional<Box> box;
+    if (options.fill) {
+        std::optional<Point> alone;
+        for (Polyline const& line : lines) {
+            if (line.points.size() == 1 && !line.closed) {
+                alone = line.points.front();
+                continue;
+            }
+            for (Point const& p : line.points)
+                box = union_of(box, Box { p.x, p.y, p.x, p.y });
+        }
+        if (!box && alone)
+            box = Box { alone->x, alone->y, alone->x, alone->y };
+    }
+    if (options.stroke && style && style->stroke.kind != css::SvgPaint::Kind::None) {
+        StrokeStyle const stroke_style = stroke_style_of(state, *style);
+        // (A moveto that draws nothing has no stroke, whatever the cap.)
+        std::vector<Polyline> stroked;
+        for (Polyline const& line : lines) {
+            if (line.points.size() > 1 || line.closed)
+                stroked.push_back(line);
+        }
+        if (stroke_style.width > 0 && !stroked.empty()) {
+            if (std::optional<Box> const outline = bounds_of(stroke(stroked, stroke_style)))
+                box = union_of(box, *outline);
+        }
+    }
+    return box;
+}
+
+// The element an id names, in the tree the element is in (which need not
+// be a document's).
+dom::Element const* in_tree_by_id(dom::Element const& from, std::string const& id)
+{
+    if (id.empty())
+        return nullptr;
+    dom::Node const* top = &from;
+    while (top->parent())
+        top = top->parent();
+    std::vector<dom::Node const*> pending { top };
+    while (!pending.empty()) {
+        dom::Node const* const node = pending.back();
+        pending.pop_back();
+        if (node->is_element() && attribute(static_cast<dom::Element const&>(*node), "id") == id)
+            return static_cast<dom::Element const*>(node);
+        std::vector<dom::Node*> const& children = node->children();
+        for (auto child = children.rbegin(); child != children.rend(); ++child)
+            pending.push_back(*child);
+    }
+    return nullptr;
+}
+
+// What of `box` the element's clip path lets through: the box met with
+// the box of the clip path's own content (in the units clipPathUnits names,
+// `reference` being the element's own geometry), and with what clips the
+// clip path in turn. None when nothing is left.
+std::optional<Box> clipped_box(dom::Element const& element, Box const& box, std::optional<Box> const& reference, float viewport_width,
+    float viewport_height, StyleOf const& style_of, int depth)
+{
+    std::string const id = reference_of(attribute(element, "clip-path"));
+    if (id.empty())
+        return box;
+    dom::Element const* const clip = in_tree_by_id(element, id);
+    if (depth > 32 || !clip || !clip->is_svg("clipPath"))
+        return std::nullopt;
+    BoxOptions inside;
+    inside.clipped = true;
+    std::optional<Box> through = children_box(*clip, viewport_width, viewport_height, style_of, inside, depth + 1);
+    if (!through)
+        return std::nullopt;
+    if (ascii_ci_equals(trimmed(attribute(*clip, "clipPathUnits")), "objectBoundingBox")) {
+        if (!reference || reference->right - reference->left <= 0 || reference->bottom - reference->top <= 0)
+            return std::nullopt;
+        through = mapped(*through,
+            Matrix::scale(reference->right - reference->left, reference->bottom - reference->top).then(Matrix::translate(reference->left, reference->top)));
+    }
+    through = mapped(*through, parse_transform(attribute(*clip, "transform")));
+    through = clipped_box(*clip, *through, reference, viewport_width, viewport_height, style_of, depth + 1);
+    if (!through)
+        return std::nullopt;
+    Box const met { std::max(box.left, through->left), std::max(box.top, through->top), std::min(box.right, through->right),
+        std::min(box.bottom, through->bottom) };
+    if (met.right < met.left || met.bottom < met.top)
+        return std::nullopt;
+    return met;
+}
+
+// What an element draws, in its own user space; none for what draws
+// nothing: an element that is never rendered, a shape whose geometry is
+// off, an image or a foreignObject of no size, a <use> of nothing, a
+// container none of whose children draws.
+std::optional<Box> drawn_box(dom::Element const& element, float viewport_width, float viewport_height, StyleOf const& style_of,
+    BoxOptions const& options, int depth)
 {
     if (depth > 32)
-        return Box {};
+        return std::nullopt;
     std::string const& name = element.local_name();
+    if (never_rendered(name))
+        return std::nullopt;
+    css::ComputedStyle const* const own = style_of ? style_of(element) : nullptr;
     float const em = em_for(element, style_of);
     State state;
     state.viewport_width = viewport_width;
     state.viewport_height = viewport_height;
-    if (std::optional<Path> const path = shape_path(state, element, style_of ? style_of(element) : nullptr)) {
+    std::optional<Box> box; // what is drawn
+    std::optional<Box> reference; // its geometry, which bounding-box units are of
+    if (std::optional<Path> const path = shape_path(state, element, own)) {
         if (path->empty())
-            return Box {};
-        std::optional<Box> box;
-        for (Polyline const& line : flatten(*path, 0.01f)) {
-            for (Point const& p : line.points)
-                box = union_of(box, Box { p.x, p.y, p.x, p.y });
-        }
-        return box.value_or(Box {});
-    }
-    if (name == "text")
-        return text_box(element, style_of);
-    if (name == "image" || name == "foreignObject") {
-        css::ComputedStyle const* const own = style_of ? style_of(element) : nullptr;
+            return std::nullopt;
+        reference = shape_box(*path, state, own, BoxOptions {});
+        box = shape_box(*path, state, own, options);
+    } else if (name == "text" || name == "tspan") {
+        if (advance_of(element, style_of) <= 0)
+            return std::nullopt;
+        box = reference = text_box(element, style_of);
+    } else if (name == "image" || name == "foreignObject") {
         float const x = length_attribute(element, "x", viewport_width, em, 0, own);
         float const y = length_attribute(element, "y", viewport_height, em, 0, own);
-        return Box { x, y, x + length_attribute(element, "width", viewport_width, em, 0, own),
-            y + length_attribute(element, "height", viewport_height, em, 0, own) };
-    }
-    if (name == "use") {
-        std::string const id = reference_of(href_of(element));
-        dom::Node const* top = &element;
-        while (top->parent())
-            top = top->parent();
-        // The referenced element, looked up from the root of the tree.
-        std::vector<dom::Node const*> pending { top };
-        dom::Element const* target = nullptr;
-        while (!pending.empty() && !id.empty() && !target) {
-            dom::Node const* const node = pending.back();
-            pending.pop_back();
-            if (node->is_element() && attribute(static_cast<dom::Element const&>(*node), "id") == id)
-                target = static_cast<dom::Element const*>(node);
-            for (dom::Node const* child : node->children())
-                pending.push_back(child);
-        }
+        float const width = length_attribute(element, "width", viewport_width, em, 0, own);
+        float const height = length_attribute(element, "height", viewport_height, em, 0, own);
+        if (width <= 0 || height <= 0)
+            return std::nullopt;
+        box = reference = Box { x, y, x + width, y + height };
+    } else if (name == "use") {
+        dom::Element const* const target = in_tree_by_id(element, reference_of(href_of(element)));
         if (!target || target == &element)
-            return Box {};
+            return std::nullopt;
         float const x = length_attribute(element, "x", viewport_width, em);
         float const y = length_attribute(element, "y", viewport_height, em);
-        Box const inner = target->is_svg("symbol") ? children_bbox(*target, viewport_width, viewport_height, style_of, depth + 1)
-                                                   : mapped(local_bbox(*target, viewport_width, viewport_height, style_of, depth + 1),
-                                                         parse_transform(attribute(*target, "transform")));
-        return mapped(inner, Matrix::translate(x, y));
+        std::optional<Box> inner = target->is_svg("symbol") ? children_box(*target, viewport_width, viewport_height, style_of, options, depth + 1)
+                                                             : drawn_box(*target, viewport_width, viewport_height, style_of, options, depth + 1);
+        if (!inner)
+            return std::nullopt;
+        if (!target->is_svg("symbol"))
+            inner = mapped(*inner, parse_transform(attribute(*target, "transform")));
+        box = reference = mapped(*inner, Matrix::translate(x, y));
+    } else {
+        box = reference = children_box(element, viewport_width, viewport_height, style_of, options, depth);
     }
-    return children_bbox(element, viewport_width, viewport_height, style_of, depth);
+    if (box && options.clipped)
+        box = clipped_box(element, *box, reference, viewport_width, viewport_height, style_of, depth);
+    return box;
+}
+
+// The same as a box that is all zeros for what draws nothing.
+Box local_bbox(dom::Element const& element, float viewport_width, float viewport_height, StyleOf const& style_of, int depth)
+{
+    return drawn_box(element, viewport_width, viewport_height, style_of, BoxOptions {}, depth).value_or(Box {});
 }
 
 }
@@ -2916,9 +3021,19 @@ std::optional<Path> geometry_of(dom::Element const& element, UserSpace const& sp
     return shape_path(state, element, style_of ? style_of(element) : nullptr);
 }
 
-Box bounding_box(dom::Element const& element, UserSpace const& space, StyleOf const& style_of)
+Box bounding_box(dom::Element const& element, UserSpace const& space, StyleOf const& style_of, BoxOptions const& options)
 {
-    return local_bbox(element, space.viewport_width, space.viewport_height, style_of, 0);
+    return drawn_box(element, space.viewport_width, space.viewport_height, style_of, options, 0).value_or(Box {});
+}
+
+bool in_never_rendered(dom::Element const& element)
+{
+    for (dom::Node const* node = &element; node && node->is_element(); node = node->parent()) {
+        auto const& at = static_cast<dom::Element const&>(*node);
+        if (at.namespace_uri() == dom::ns::svg && never_rendered(at.local_name()))
+            return true;
+    }
+    return false;
 }
 
 float path_length(Path const& path)

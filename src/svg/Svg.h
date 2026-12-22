@@ -105,7 +105,18 @@ std::optional<Path> geometry_of(dom::Element const& element, UserSpace const& sp
 // getBBox (§5.13.1): the tight bounds of the fill geometry in the element's
 // user space — a container's the union of its children's, each through its
 // own transform; an empty box at the origin for nothing.
-Box bounding_box(dom::Element const& element, UserSpace const& space, StyleOf const& style_of);
+// `options` are SVG 2 §4.8.3's SVGBoundingBoxOptions: what the box counts.
+// (The markers are not counted yet.)
+struct BoxOptions {
+    bool fill = true;
+    bool stroke = false;
+    bool markers = false;
+    bool clipped = false;
+};
+Box bounding_box(dom::Element const& element, UserSpace const& space, StyleOf const& style_of, BoxOptions const& options = {});
+// Whether the element is one that is never rendered (a <defs>, a <clipPath>,
+// a <symbol>) or is inside one: it draws nothing where it stands.
+bool in_never_rendered(dom::Element const& element);
 
 // The length of a path and the point a distance along it (§9.4), measured
 // on the path flattened finely; and whether a point is in its fill or
