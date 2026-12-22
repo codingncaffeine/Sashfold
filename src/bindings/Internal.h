@@ -2440,6 +2440,9 @@ bool snap_after_layout(Realm::Internals&);
 void install_typed_om(Realm::Internals&);
 js::Value make_unit_value(Realm::Internals&, double value, std::string unit);
 std::optional<std::pair<double, std::string>> unit_value_of(js::Value const& value);
+// Any CSSNumericValue as CSS text (a CSSMathValue as its math function);
+// nullopt for anything else.
+std::optional<std::string> numeric_value_text(js::Value const& value);
 std::optional<LayoutBox> client_box(Realm::Internals&, dom::Element const&); // Node.cpp
 // Autofocus (HTML §6.6.7): an inserted tree with [autofocus] in it is a
 // candidate; the candidates are flushed at the end of a turn.

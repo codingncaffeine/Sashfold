@@ -623,6 +623,45 @@ void test_attributes_classlist_style_dataset()
     CHECK_EQ(page->console, "");
 }
 
+// The numbers of the CSS Typed OM (css-typed-om-1 §4.3): unit values, the
+// math values made of them, their arithmetic, conversion and parsing.
+void test_typed_numeric_values()
+{
+    auto page = loaded(R"HTML(<!DOCTYPE html><div id=d></div>)HTML");
+    // Numbers of one unit add to a number; of two units, to a sum.
+    CHECK(page->boolean("(() => { const v = CSS.px(10).add(CSS.px(5), CSS.px(2)); return v instanceof CSSUnitValue && v.value === 17 && v.unit === 'px'; })()"));
+    CHECK_EQ(page->string("CSS.px(1).add(CSS.percent(2)).toString()"), "calc(1px + 2%)");
+    CHECK_EQ(page->string("CSS.px(1).sub(CSS.percent(2)).toString()"), "calc(1px + -2%)");
+    CHECK_EQ(page->string("new CSSMathSum(CSS.em(9), new CSSMathNegate(CSS.px(8))).toString()"), "calc(9em - 8px)");
+    CHECK_EQ(page->string("CSS.px(2).mul(CSS.s(3)).div(CSS.em(1)).toString()"), "calc(2px * 3s / 1em)");
+    CHECK_EQ(page->string("new CSSMathMin(CSS.px(1), new CSSMathSum(CSS.percent(2), CSS.px(3))).toString()"), "min(1px, 2% + 3px)");
+    CHECK(page->boolean("(() => { const v = CSS.number(10).mul(CSS.px(5), 2); return v.value === 100 && v.unit === 'px'; })()"));
+    // What does not go together is refused: a length and a time do not add,
+    // a plain number is not divided by zero, no math value is empty.
+    CHECK_EQ(page->string("(() => { try { CSS.px(1).add(CSS.s(1)); return 'no'; } catch (e) { return e.name; } })()"), "TypeError");
+    CHECK_EQ(page->string("(() => { try { CSS.number(2).div(0); return 'no'; } catch (e) { return e.name; } })()"), "RangeError");
+    CHECK_EQ(page->string("(() => { try { new CSSMathSum(); return 'no'; } catch (e) { return e.name; } })()"), "SyntaxError");
+    // The operands are read as an array-like of the values themselves.
+    CHECK(page->boolean("(() => { const a = CSS.px(1), s = new CSSMathSum(a, CSS.percent(2)); return s.operator === 'sum' && s.values.length === 2 && s.values[0] === a && s.values === s.values && [...s.values].length === 2; })()"));
+    // Types: a length times a length over a time; a percentage resolved
+    // against a length says so.
+    CHECK_EQ(page->string("JSON.stringify(CSS.px(1).mul(CSS.px(1)).div(CSS.s(1)).type())"), "{\"length\":2,\"time\":-1}");
+    CHECK_EQ(page->string("JSON.stringify(CSS.px(1).add(CSS.percent(1)).type())"), "{\"length\":1,\"percentHint\":\"length\"}");
+    // Conversion within a compatible set, and to a sum of chosen units.
+    CHECK(page->boolean("Math.abs(CSS.in(1).to('cm').value - 2.54) < 1e-9 && CSS.in(1).to('cm').unit === 'cm'"));
+    CHECK_EQ(page->string("(() => { try { CSS.px(1).to('s'); return 'no'; } catch (e) { return e.name; } })()"), "TypeError");
+    CHECK_EQ(page->string("new CSSMathSum(CSS.cm(1), CSS.mm(10)).toSum('mm', 'cm').toString()"), "calc(20mm + 0cm)");
+    CHECK(page->boolean("CSS.px(1).equals(CSS.px(1)) && !CSS.px(1).equals(CSS.px(2)) && !CSS.px(1).equals(CSS.em(1))"));
+    // Parsing: a number, or a math function simplified as it is parsed.
+    CHECK(page->boolean("(() => { const v = CSSNumericValue.parse(' 25% '); return v instanceof CSSUnitValue && v.value === 25 && v.unit === 'percent'; })()"));
+    CHECK_EQ(page->string("CSSNumericValue.parse('calc(1px + 1in)').toString()"), "calc(97px)");
+    CHECK_EQ(page->string("CSSNumericValue.parse('calc(9em - 8px + (2 * min(10px, 20%)))').toString()"), "calc(9em - 8px + (2 * min(10px, 20%)))");
+    CHECK_EQ(page->string("CSSNumericValue.parse('clamp(10px, 10%, 20px)').constructor.name"), "CSSMathClamp");
+    for (char const* bad : { "auto", "1 2", "1xyz", "calc(calc(1px * 2s) + 3%)", "calc(1px +2px)" })
+        CHECK_EQ(page->string(std::string("(() => { try { CSSNumericValue.parse('") + bad + "'); return 'no'; } catch (e) { return e.name; } })()"), "SyntaxError");
+    CHECK_EQ(page->console, "");
+}
+
 void test_css_supports()
 {
     // Both CSS.supports forms go through the same <supports-condition>
@@ -7585,6 +7624,7 @@ int main()
     test_a_range_outlives_its_frames_document();
     test_selectors_and_collections();
     test_attributes_classlist_style_dataset();
+    test_typed_numeric_values();
     test_css_supports();
     test_attribute_names_global_this_and_shadow_root();
     test_event_dispatch_order_and_flags();

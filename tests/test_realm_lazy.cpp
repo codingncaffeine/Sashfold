@@ -6,6 +6,7 @@
 #include "js/Heap.h"
 #include "js/Object.h"
 
+#include <cstdio>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -208,7 +209,10 @@ int main()
         // 2026-12-14: Clipboard, ClipboardItem, LockManager, Lock, Iterator,
         // and what the streams and web API scripts work with.
         // 2026-12-18: 590 with WebGL's eighteen interfaces (their constructors).
-        CHECK(census.natives_made_at_once <= 600);
+        // 2026-12-21: 607 with the Typed OM's math values and their array
+        // (nine interfaces, their constructors).
+        std::fprintf(stderr, "  natives made at once, %s: %llu\n", "every group installed", static_cast<unsigned long long>(census.natives_made_at_once));
+        CHECK(census.natives_made_at_once <= 610);
     }
 
     // --- What a realm is born with.
@@ -221,8 +225,10 @@ int main()
         CHECK(census.natives_described >= 3500);
         // What is still made at once is the interfaces' own objects (their
         // constructors) and a few natives their definers ask for. Today:
-        // 287; four and a half thousand before.
-        CHECK(census.natives_made_at_once <= 320);
+        // 326 (287 when this was written; nine of them the Typed OM's math
+        // values, 2026-12-21); four and a half thousand before.
+        std::fprintf(stderr, "  natives made at once, %s: %llu\n", "a realm at birth", static_cast<unsigned long long>(census.natives_made_at_once));
+        CHECK(census.natives_made_at_once <= 330);
         // The parse of this page asked for a handful.
         CHECK(census.natives_made_later <= 120);
         // Twenty-four groups of interfaces are not installed (WebSocket, the
@@ -249,8 +255,11 @@ int main()
         // 2026-12-14: Iterator's prototypes and the new interfaces' names.
         // 2026-12-18: 3,302 with the names of WebGL's interfaces.
         // 2026-12-21: 3,379 with CSS.px() and the other unit factories, and
-        // the names of the scroll timelines, snap events and Typed OM values.
-        CHECK(heap.cell_count() <= 3390);
+        // the names of the scroll timelines, snap events and Typed OM values;
+        // 3,438 later that day with the Typed OM's math values (CSSMathSum
+        // and the rest, CSSNumericArray: nine interfaces).
+        std::fprintf(stderr, "  cells of a realm at birth: %llu\n", static_cast<unsigned long long>(heap.cell_count()));
+        CHECK(heap.cell_count() <= 3445);
 
         // A member is made when it is first used, and is then one function.
         std::uint64_t const made = census.natives_made_later;
