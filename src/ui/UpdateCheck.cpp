@@ -47,7 +47,7 @@ std::optional<std::string> release_named_by(std::string_view location)
 
 std::string release_page_address(std::string_view version)
 {
-    return "https://github.com/codingncaffeine/Sashfold/releases/tag/v" + std::string(version);
+    return std::string(releases_address) + "/tag/v" + std::string(version);
 }
 
 UpdateState parse_update_state(std::string_view text)

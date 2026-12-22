@@ -72,7 +72,7 @@ Configure with `-DSASHFOLD_DEV_BIN=ON` and every build also puts the browser at 
 
 ## Running
 
-Downloads are on the [releases page](https://github.com/codingncaffeine/Sashfold/releases): a Windows x64 zip, a Linux x64 tarball and a Debian package, a macOS app for Apple silicon and Intel alike (macOS 13.3 or later), or `sashfold-bin` on the AUR.
+Downloads are on the [releases page](https://github.com/codingncaffeine/Sashfold/releases): a Windows x64 zip, a Linux x64 tarball and a Debian package, or `sashfold-bin` on the AUR. The macOS app, for Apple silicon and Intel alike (macOS 13.3 or later), is on [Sashfold for Mac's releases page](https://github.com/codingncaffeine/Sashfold-for-Mac/releases).
 
 The macOS app is not notarized: open it the first time from Finder's context menu (Open), or clear the download's mark with `xattr -dr com.apple.quarantine Sashfold.app`.
 

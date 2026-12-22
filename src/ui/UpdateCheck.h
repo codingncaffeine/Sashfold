@@ -23,7 +23,16 @@
 
 namespace sashfold::ui {
 
+// Where this build's releases are. The macOS app's are in a repository of
+// their own, which holds the same source: a Mac is told of a release that
+// has a download for it, and of no other.
+#if defined(__APPLE__)
+inline constexpr std::string_view releases_address = "https://github.com/codingncaffeine/Sashfold-for-Mac/releases";
+inline constexpr std::string_view latest_release_address = "https://github.com/codingncaffeine/Sashfold-for-Mac/releases/latest";
+#else
+inline constexpr std::string_view releases_address = "https://github.com/codingncaffeine/Sashfold/releases";
 inline constexpr std::string_view latest_release_address = "https://github.com/codingncaffeine/Sashfold/releases/latest";
+#endif
 inline constexpr std::int64_t update_check_interval = 24 * 60 * 60; // seconds
 
 // "0.2.1" or "v0.2.1" as its three numbers; nothing for anything else (a

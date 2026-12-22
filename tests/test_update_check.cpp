@@ -31,7 +31,7 @@ int main()
     CHECK(!release_named_by("https://github.com/codingncaffeine/Sashfold/releases/tag/nightly").has_value());
     CHECK(!release_named_by("https://github.com/login?return_to=x").has_value());
     CHECK(!release_named_by("").has_value());
-    CHECK_EQ(release_page_address("0.2.1"), std::string("https://github.com/codingncaffeine/Sashfold/releases/tag/v0.2.1"));
+    CHECK_EQ(release_page_address("0.2.1"), std::string(releases_address) + "/tag/v0.2.1");
 
     // --- what the profile keeps ------------------------------------------------
     {
