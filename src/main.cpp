@@ -1960,7 +1960,9 @@ std::string shipped_file_path(char const* program, std::filesystem::path const& 
     if (error)
         return {};
     std::filesystem::path const dir = exe.parent_path();
-    for (std::filesystem::path const& base : { dir, dir.parent_path() }) {
+    // (In a macOS application bundle the program is in Contents/MacOS and
+    // what ships with it in Contents/Resources.)
+    for (std::filesystem::path const& base : { dir, dir.parent_path(), dir.parent_path() / "Resources" }) {
         std::filesystem::path const candidate = base / relative;
         if (std::filesystem::exists(candidate, error))
             return candidate.string();
@@ -2250,8 +2252,8 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     }
     std::unique_ptr<platform::Window> window = platform::Window::create("Sashfold", placement, icon ? &*icon : nullptr);
     if (!window) {
-        std::cerr << "error: could not open a window (the AppKit shell is not written; on Linux the\n"
-                     "       Wayland display must be reachable); --render, --fetch, and --script work everywhere\n";
+        std::cerr << "error: could not open a window (on Linux the Wayland display must be reachable);\n"
+                     "       --render, --fetch, and --script work everywhere\n";
         return 1;
     }
     ui::ShellLoader loader;

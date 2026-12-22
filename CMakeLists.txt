@@ -489,6 +489,16 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/platform/linux/ConfineLinux.cpp src/platform/linux/DBus.cpp src/platform/linux/NotifierDBus.cpp src/platform/linux/CaretBlinkLinux.cpp
     src/platform/linux/FileChooserPortal.cpp src/platform/linux/PrintPortal.cpp src/platform/linux/FidoHidLinux.cpp
     src/platform/linux/AccessibilityAtspi.cpp src/platform/linux/AtspiMap.cpp src/platform/linux/AtspiText.cpp)
+elseif(APPLE)
+  # The AppKit window speaks to the system through the Objective-C runtime's
+  # C interface, so the sources stay C++ and the imports stay the system's
+  # own frameworks.
+  target_sources(sashfold_core PRIVATE src/platform/macos/ClipboardAppKit.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
+    src/platform/macos/WindowAppKit.cpp src/platform/posix/FontsPosix.cpp src/platform/macos/AudioQueue.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp
+    src/platform/ConfineNone.cpp src/platform/NotifierNone.cpp src/platform/CaretBlinkDefault.cpp
+    src/platform/macos/FileChooserAppKit.cpp src/platform/PrintNone.cpp src/platform/FidoHidNone.cpp
+    src/platform/AccessibilityNone.cpp)
+  target_link_libraries(sashfold_core PUBLIC "-framework AppKit" "-framework CoreGraphics" "-framework CoreFoundation" "-framework QuartzCore" "-framework AudioToolbox" objc)
 else()
   target_sources(sashfold_core PRIVATE src/platform/posix/ClipboardPosix.cpp src/platform/posix/RandomPosix.cpp src/platform/posix/NetPosix.cpp src/platform/posix/TlsPosix.cpp src/platform/posix/MemoryPosix.cpp src/platform/posix/ExecutableMemoryPosix.cpp
     src/platform/posix/WindowPosix.cpp src/platform/posix/FontsPosix.cpp src/platform/AudioNone.cpp src/media/Vp9AcceleratorNone.cpp src/media/H264AcceleratorNone.cpp

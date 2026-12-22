@@ -29,7 +29,9 @@ imports() {
     case "$platform" in
         windows) objdump -p "$binary" | awk '/DLL Name:/ { print tolower($3) }' ;;
         linux) objdump -p "$binary" | awk '/NEEDED/ { print $2 }' ;;
-        macos) otool -L "$binary" | tail -n +2 | awk '{ print $1 }' | while read -r p; do basename "$p"; done ;;
+        # A universal binary lists each architecture's imports under a line
+        # of its own naming it, which ends in a colon and is no import.
+        macos) otool -L "$binary" | grep -v ':$' | awk '{ print $1 }' | while read -r p; do basename "$p"; done ;;
     esac
 }
 

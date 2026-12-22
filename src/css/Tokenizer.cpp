@@ -1,6 +1,7 @@
 #include "css/Tokenizer.h"
 
 #include "core/Ascii.h"
+#include "core/ParseDouble.h"
 #include "core/Unicode.h"
 
 #include <charconv>
@@ -248,7 +249,7 @@ double Tokenizer::consume_number(Token::NumericType& type_out, bool& has_sign_ou
     std::string_view view = repr;
     if (!view.empty() && view.front() == '+')
         view.remove_prefix(1); // from_chars rejects a leading plus
-    std::from_chars(view.data(), view.data() + view.size(), value);
+    parse_double(view.data(), view.data() + view.size(), value);
     return value;
 }
 

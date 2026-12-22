@@ -1,6 +1,14 @@
 # OS/runtime libraries a Sashfold binary may link on macOS (basenames).
-# Provisional until the macOS CI lane first validates it. System frameworks
-# (AppKit etc.) join the list only when the macOS shell lands.
+# The system's frameworks are the window's: AppKit and the Objective-C
+# runtime it is spoken to through (src/platform/macos), Core Graphics and
+# Core Animation for the frame, Core Foundation for their strings and data;
+# AudioToolbox is the way out to the speakers (src/platform/macos/AudioQueue.cpp).
 libSystem.B.dylib
 libc++.1.dylib
 libc++abi.dylib
+libobjc.A.dylib
+AppKit
+AudioToolbox
+CoreFoundation
+CoreGraphics
+QuartzCore

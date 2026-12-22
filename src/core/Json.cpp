@@ -1,6 +1,7 @@
 #include "core/Json.h"
 
 #include "core/Ascii.h"
+#include "core/ParseDouble.h"
 #include "core/Unicode.h"
 
 #include <charconv>
@@ -258,7 +259,7 @@ private:
             return std::nullopt;
 
         double parsed = 0;
-        auto const [end, error] = std::from_chars(m_text.data() + start, m_text.data() + m_pos, parsed);
+        auto const [end, error] = parse_double(m_text.data() + start, m_text.data() + m_pos, parsed);
         if (error != std::errc {} || end != m_text.data() + m_pos)
             return std::nullopt;
 

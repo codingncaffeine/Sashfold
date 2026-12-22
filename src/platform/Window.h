@@ -2,8 +2,8 @@
 
 // The window seam: open a window, pump its input into events, present a
 // Bitmap into it. Win32 on Windows, Wayland spoken directly over its socket
-// on Linux; AppKit through the Objective-C runtime is not written yet, so
-// create() returns null on macOS and every headless mode keeps working —
+// on Linux, AppKit through the Objective-C runtime on macOS; where none is
+// written create() returns null and every headless mode keeps working —
 // the shell itself never sees an OS type.
 
 #include "core/Bitmap.h"
