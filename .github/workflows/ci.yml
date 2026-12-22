@@ -274,6 +274,18 @@ jobs:
       - run: ./build/fuzz_h264 -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/h264
       - run: ./build/fuzz_vp9 -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/vp9
       - run: ./build/fuzz_vp8 -max_total_time=30 -timeout=10 -rss_limit_mb=2048 fuzz/corpus/vp8
+      # The input a harness stopped on, kept: its bytes are what runs the
+      # fault again anywhere else.
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: fuzz-find
+          path: |
+            crash-*
+            timeout-*
+            oom-*
+            leak-*
+          if-no-files-found: ignore
 
   windows-mingw:
     runs-on: windows-latest
