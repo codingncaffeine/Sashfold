@@ -2716,6 +2716,8 @@ std::shared_ptr<Native> Compiler::run()
     std::optional<platform::ExecutableMemory> memory = platform::ExecutableMemory::allocate(e.bytes.size());
     if (!memory)
         return nullptr;
+    if (!memory->unseal(0, e.bytes.size()))
+        return nullptr;
     std::memcpy(memory->base(), e.bytes.data(), e.bytes.size());
     if (call_entry)
         m_native_call = memory->base() + *call_entry;

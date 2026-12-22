@@ -2219,6 +2219,10 @@ std::shared_ptr<Native> Compiler::run()
     std::optional<platform::ExecutableMemory> memory = platform::ExecutableMemory::allocate(bytes);
     if (!memory)
         return nullptr;
+    // Fresh code memory is not writable everywhere: on Apple silicon a
+    // thread sees the region executable until it unseals it.
+    if (!memory->unseal(0, bytes))
+        return nullptr;
     std::memcpy(memory->base(), words.data(), bytes);
     if (!memory->seal(0, bytes))
         return nullptr;
