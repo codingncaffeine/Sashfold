@@ -336,6 +336,11 @@ bool KeyframeEffect::is_current() const
 {
     if (!animation)
         return false;
+    // web-animations-2 §4.6.4: on a timeline that is not a clock an effect
+    // is current whenever its animation is not idle (where it will stand
+    // is not known until the timeline is read, and may go either way).
+    if (animation->timeline && animation->timeline->progress_based() && animation->play_state() != PlayState::Idle)
+        return true;
     ComputedTiming const computed = computed_timing();
     if (computed.phase == AnimationPhase::Active && animation->play_state() != PlayState::Finished)
         return true;
@@ -564,7 +569,12 @@ std::optional<Animation::Refusal> Animation::play(bool auto_rewind)
     std::optional<double> const current = current_time();
     double const rate = effective_playback_rate();
     double const end = effect_end();
-    if (auto_rewind) {
+    // web-animations-2 §4.4.8: on a timeline that is not a clock (a scroll
+    // or view timeline) a play seeks nowhere. The animation is lined up
+    // with its range when it is ready (the auto-align start time flag),
+    // and until then its time is what it was, unresolved from idle.
+    bool const finite = timeline && timeline->progress_based();
+    if (auto_rewind && !finite) {
         if (rate >= 0 && (!current || *current < 0 || *current >= end)) {
             seek_time = 0;
         } else if (rate < 0 && (!current || *current <= 0 || *current > end)) {
@@ -573,12 +583,15 @@ std::optional<Animation::Refusal> Animation::play(bool auto_rewind)
             seek_time = end;
         }
     }
-    if (!seek_time && !start_time && !current)
+    if (!seek_time && !current && (rate == 0 || (!start_time && !finite)))
         seek_time = 0;
     if (seek_time)
         hold_time = seek_time;
-    // On a progress timeline a play from the start lines up with the range.
-    auto_align = timeline && timeline->progress_based() && (seek_time.has_value() || auto_align);
+    if (finite && (auto_rewind || !current)) {
+        auto_align = true;
+        if (auto_rewind && !seek_time)
+            hold_time = current;
+    }
     if (hold_time)
         start_time.reset();
     if (pending()) {
@@ -586,7 +599,7 @@ std::optional<Animation::Refusal> Animation::play(bool auto_rewind)
         pending_pause = false;
         has_pending_ready = true;
     }
-    if (!hold_time && !seek_time && !aborted_pause && !pending_playback_rate)
+    if (!hold_time && !seek_time && !aborted_pause && !pending_playback_rate && !(finite && auto_align))
         return std::nullopt;
     if (!has_pending_ready)
         new_ready();
@@ -606,7 +619,10 @@ std::optional<Animation::Refusal> Animation::pause()
         return std::nullopt;
     std::optional<double> seek_time;
     if (!current_time()) {
-        if (playback_rate >= 0) {
+        if (timeline && timeline->progress_based()) {
+            // Paused where its range stands when the timeline is read.
+            auto_align = true;
+        } else if (playback_rate >= 0) {
             seek_time = 0;
         } else {
             if (std::isinf(effect_end()))
@@ -668,6 +684,8 @@ void Animation::run_pending_task(double ready_time)
     }
     if (pending_pause) {
         // §4.4.10, the pending pause task.
+        if (auto_align && !start_time && !hold_time && timeline && timeline->progress_based())
+            start_time = effective_playback_rate() >= 0 ? 0.0 : 100.0;
         if (start_time && !hold_time)
             hold_time = (ready_time - *start_time) * playback_rate;
         apply_pending_playback_rate();
@@ -820,7 +838,7 @@ std::optional<Animation::Refusal> Animation::reverse()
     if (!timeline_active())
         return Refusal { "InvalidStateError", "Failed to execute 'reverse' on 'Animation': Cannot reverse an animation with no active timeline" };
     std::optional<double> const original = pending_playback_rate;
-    pending_playback_rate = -effective_playback_rate();
+    pending_playback_rate = 0.0 - effective_playback_rate();
     if (std::optional<Refusal> refusal = play(true)) {
         pending_playback_rate = original;
         return refusal;
@@ -839,9 +857,18 @@ void Animation::set_playback_rate(double rate)
     // §4.4.16.1.
     pending_playback_rate.reset();
     std::optional<double> const previous = current_time();
+    double const previous_rate = playback_rate;
     playback_rate = rate;
-    if (previous)
+    if (timeline && timeline->progress_based()) {
+        // web-animations-2: the start time stays, so the time is scaled;
+        // a change of direction mirrors it in the range.
+        double const end = effect_end();
+        if (start_time && !std::isinf(end) && (previous_rate < 0) != (rate < 0))
+            start_time = end - *start_time;
+        update_finished_state(false, false);
+    } else if (previous) {
         static_cast<void>(set_current_time(previous));
+    }
     changed();
 }
 
@@ -858,11 +885,11 @@ void Animation::update_playback_rate(double rate)
         apply_pending_playback_rate();
     } else if (previous == PlayState::Finished) {
         std::optional<double> const unconstrained = current_time_with(std::nullopt);
-        std::optional<double> const timeline_time = timeline ? timeline->current_time() : std::nullopt;
+        std::optional<double> const now_on_timeline = timeline_time();
         if (rate == 0)
-            start_time = timeline_time;
-        else if (timeline_time && unconstrained)
-            start_time = *timeline_time - *unconstrained / rate;
+            start_time = now_on_timeline;
+        else if (now_on_timeline && unconstrained)
+            start_time = *now_on_timeline - *unconstrained / rate;
         else
             start_time.reset();
         apply_pending_playback_rate();
@@ -1381,6 +1408,7 @@ void DocumentAnimations::update_css_animations(dom::Element& element, PseudoElem
                 auto made = std::make_shared<AnimationTimeline>(this, 0);
                 made->source = ref.kind == TimelineRef::Kind::View ? AnimationTimeline::Source::View : AnimationTimeline::Source::Scroll;
                 made->element = &element;
+                made->from_pseudo = pseudo != PseudoElement::None;
                 made->find = ref.kind == TimelineRef::Kind::Named ? AnimationTimeline::Find::Given
                     : ref.scroller == TimelineRef::Scroller::Root   ? AnimationTimeline::Find::Root
                     : ref.scroller == TimelineRef::Scroller::Self   ? AnimationTimeline::Find::Self

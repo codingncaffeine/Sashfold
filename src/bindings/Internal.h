@@ -276,6 +276,7 @@ public:
     // generated box (::before) or the empty string for the element.
     std::optional<double> animation_current_time;
     std::optional<double> animation_timeline_time;
+    bool animation_progress = false; // the two are percentages of a progress-based timeline
     std::string animation_name;
     double elapsed_time = 0;
     std::string pseudo_element;

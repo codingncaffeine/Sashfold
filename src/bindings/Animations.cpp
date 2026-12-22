@@ -238,7 +238,9 @@ std::optional<css::ScrollGeometry> measure_timeline(Realm::Internals& in, css::A
         case css::AnimationTimeline::Find::Given:
         case css::AnimationTimeline::Find::Self: scroller = timeline.element; break;
         case css::AnimationTimeline::Find::Root: page = true; break;
-        case css::AnimationTimeline::Find::Nearest: scroller = nearest_from(*timeline.element); break;
+        case css::AnimationTimeline::Find::Nearest:
+            scroller = timeline.from_pseudo && scrolls(*timeline.element) ? timeline.element : nearest_from(*timeline.element);
+            break;
         }
     }
     if (scroller && is_root(*scroller) && in.document->quirks_mode != dom::QuirksMode::Yes)
@@ -1137,21 +1139,27 @@ js::Value timing_object(Realm::Internals& in, css::KeyframeEffect const& effect,
     std::vector<std::pair<std::string_view, js::Value>> members;
     members.emplace_back("delay", js::Value::number(timing.delay));
     members.emplace_back("direction", in.interpreter.root(in.string(direction_text(timing.direction))));
-    if (computed || timing.duration)
+    css::ComputedTiming const result = effect.computed_timing();
+    // On a progress-based timeline the computed times are shares of the
+    // timeline's range (web-animations-2 §4.5), given as percentages.
+    bool const progress = computed && effect.animation && effect.animation->timeline && effect.animation->timeline->progress_based();
+    auto const computed_time = [&](double time) { return progress ? in.interpreter.root(make_unit_value(in, time, "percent")) : js::Value::number(time); };
+    if (progress)
+        members.emplace_back("duration", computed_time(result.duration));
+    else if (computed || timing.duration)
         members.emplace_back("duration", js::Value::number(timing.duration.value_or(0)));
     else
         members.emplace_back("duration", in.interpreter.root(in.string("auto")));
     members.emplace_back("easing", in.interpreter.root(in.string(timing.easing.serialize())));
     members.emplace_back("endDelay", js::Value::number(timing.end_delay));
-    css::ComputedTiming const result = effect.computed_timing();
     members.emplace_back("fill", in.interpreter.root(in.string(fill_text(computed ? result.fill : timing.fill))));
     members.emplace_back("iterationStart", js::Value::number(timing.iteration_start));
     members.emplace_back("iterations", js::Value::number(timing.iterations));
     if (computed) {
-        members.emplace_back("activeDuration", js::Value::number(result.active_duration));
+        members.emplace_back("activeDuration", computed_time(result.active_duration));
         members.emplace_back("currentIteration", time_value(result.current_iteration));
-        members.emplace_back("endTime", js::Value::number(result.end_time));
-        members.emplace_back("localTime", time_value(result.local_time));
+        members.emplace_back("endTime", computed_time(result.end_time));
+        members.emplace_back("localTime", result.local_time ? computed_time(*result.local_time) : js::Value::null());
         members.emplace_back("progress", time_value(result.progress));
         // web-animations-2: where the effect begins on its animation's time,
         // which outside a group effect is zero.
@@ -1237,6 +1245,20 @@ bool range_is_valid(Realm::Internals& in, js::Value const& range)
     if (range.is_undefined())
         return true;
     auto const numeric_ok = [&](js::Value const& value) -> std::optional<bool> {
+        // A math value (a CSSMathSum of a percentage and a length, say):
+        // none of the units inside it may be relative to a font.
+        if (std::optional<std::string> const math = numeric_value_text(value)) {
+            std::function<bool(std::vector<css::ComponentValue> const&)> const fine = [&](std::vector<css::ComponentValue> const& values) {
+                for (css::ComponentValue const& one : values) {
+                    if (one.is_token(css::Token::Type::Dimension) && font_relative_unit(one.token().unit))
+                        return false;
+                    if ((one.is_function() && !fine(one.function().values)) || (one.is_block() && !fine(one.block().values)))
+                        return false;
+                }
+                return true;
+            };
+            return fine(css::parse_component_value_list(*math));
+        }
         std::optional<js::Value> const unit = interp.get(value, "unit");
         if (!unit)
             return std::nullopt;
@@ -1519,6 +1541,7 @@ void dispatch_animation_events(Realm::Internals& owner, css::DocumentAnimations&
             event->is_trusted = true;
             event->animation_current_time = queued.current_time;
             event->animation_timeline_time = queued.timeline_time;
+            event->animation_progress = queued.animation->timeline && queued.animation->timeline->progress_based();
             owner.dispatch(*event, target);
             continue;
         }
@@ -2515,7 +2538,10 @@ void install_animations(Realm::Internals& in)
             auto* const event = this_value.is_object() ? dynamic_cast<EventObject*>(this_value.as_object()) : nullptr;
             if (!event)
                 return interp.throw_type_error("Illegal invocation");
-            return time_value(timeline_time ? event->animation_timeline_time : event->animation_current_time);
+            std::optional<double> const time = timeline_time ? event->animation_timeline_time : event->animation_current_time;
+            if (time && event->animation_progress)
+                return make_unit_value(internals_of(interp), *time, "percent");
+            return time_value(time);
         };
     };
     define_getter(in, *playback_event, "currentTime", event_time(false));

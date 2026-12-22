@@ -222,6 +222,9 @@ public:
     dom::Element const* element = nullptr;
     enum class Find : std::uint8_t { Given, Nearest, Root, Self };
     Find find = Find::Given;
+    // The timeline is a pseudo-element's of `element`: the nearest
+    // scroller above a pseudo-element may be its own element.
+    bool from_pseudo = false;
     TimelineRef::Axis axis = TimelineRef::Axis::Block;
     std::optional<LengthPercent> inset_start;
     std::optional<LengthPercent> inset_end;
