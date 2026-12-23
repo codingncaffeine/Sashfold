@@ -184,6 +184,14 @@ struct StyleRecord {
     // compute again still holds it, and gives it up before they are handed
     // down anew.
     std::vector<std::pair<dom::Element const*, std::shared_ptr<ComputedStyle const>>> handed_first_letters;
+    // The elements whose own cascade gave them a ::first-letter or a
+    // ::first-line style when they were last computed (one that has left
+    // the tree since may linger), and whether the last resolution had any:
+    // with none now and none then there is nothing to hand down or to take
+    // back, and an update passes over the two walks of the document that
+    // do it.
+    std::unordered_set<dom::Element const*> first_style_owners;
+    bool first_styles_live = false;
     // What each :has() of the anchors an element matches answered for it
     // when it was last an ancestor of a change, stamped with the style clock
     // then: the next change below it computes its subtree again only when an
@@ -235,6 +243,23 @@ struct RestyleOutcome {
 RestyleOutcome update_styles(dom::Document const& document, StyleSet const& set, StyleMap& styles, StyleRecord& record);
 // The time the updates so far spent asking whether :has() answers turned (a trace's).
 double has_turned_ms();
+
+// Styles shared between elements during a resolution: the cascades taken
+// from another element's, the cascades kept for others to take, and the
+// taken ones the check found to differ from the element's own.
+struct StyleSharingCounts {
+    std::uint64_t shared = 0;
+    std::uint64_t kept = 0;
+    std::uint64_t wrong = 0;
+    // The cascades that could not be shared, by why.
+    std::vector<std::pair<std::string_view, std::uint64_t>> unshared;
+};
+StyleSharingCounts style_sharing_counts();
+// 0: every element cascades for itself. 1: styles are shared (the default;
+// SASHFOLD_STYLE_SHARING=0 turns it off). 2: shared, and every shared style
+// is checked against the element's own cascade, a difference reported on
+// stderr and counted (SASHFOLD_CHECK_STYLE_SHARING=1).
+void set_style_sharing(int mode);
 
 // Resolves the document from scratch and compares every element's style
 // with the one `styles` holds, field by field: the first element that is

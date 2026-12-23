@@ -1532,8 +1532,20 @@ std::string engine_json(ui::Browser::EngineAccount const& e)
 std::string profile_json(ui::Profile const& p)
 {
     std::ostringstream out;
+    // (The whole process's, as the styles are shared: not one page's.)
+    css::StyleSharingCounts const sharing = css::style_sharing_counts();
     out << std::fixed << std::setprecision(1) << "{ \"restyles\": " << p.restyles
         << ", \"restyled_elements\": " << p.restyled_elements << ", \"whole_restyles\": " << p.whole_restyles
+        << ", \"shared_styles\": " << sharing.shared << ", \"styles_kept_to_share\": " << sharing.kept
+        << ", \"styles_shared_wrongly\": " << sharing.wrong << ", \"styles_not_shared\": { ";
+    {
+        bool first = true;
+        for (auto const& [why, count] : sharing.unshared) {
+            out << (first ? "" : ", ") << "\"" << why << "\": " << count;
+            first = false;
+        }
+    }
+    out << " }"
         << ", \"relayouts\": " << p.relayouts << ", \"fonts_asked\": " << p.fonts_asked
         << ", \"paints\": " << p.paints << ", \"painted_pixels\": " << p.painted_pixels << ", \"view_band_paints\": " << p.view_band_paints
         << ", \"view_band_reuses\": " << p.view_band_reuses << ", \"band_runs\": " << p.scroll_strip_paints << ", \"plane_probes\": " << p.plane_probes

@@ -81,6 +81,8 @@ add_executable(test_paint_only_restyle test_paint_only_restyle.cpp)
 target_link_libraries(test_paint_only_restyle PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 add_test(NAME test_paint_only_restyle COMMAND test_paint_only_restyle)
 
+sashfold_test(test_style_sharing)
+
 add_executable(test_incremental_restyle test_incremental_restyle.cpp)
 target_link_libraries(test_incremental_restyle PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
 foreach(part RANGE 1 6)

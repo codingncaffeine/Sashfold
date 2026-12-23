@@ -377,10 +377,13 @@ std::optional<std::string_view> first_style_difference_beyond(
     ComputedStyle const& a, ComputedStyle const& b, std::span<std::string_view const> allowed)
 {
     std::optional<std::string_view> found;
+    // The values are compared first and the name looked up only for a pair
+    // that differs: nearly every field of two styles of one element is the
+    // same, and the list of allowed names is long.
     auto const field = [&found, allowed](std::string_view name, auto const& left, auto const& right) {
-        if (found || std::find(allowed.begin(), allowed.end(), name) != allowed.end())
+        if (found || same(left, right))
             return;
-        if (!same(left, right))
+        if (std::find(allowed.begin(), allowed.end(), name) == allowed.end())
             found = name;
     };
     field("display", a.display, b.display);

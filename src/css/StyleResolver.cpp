@@ -50,6 +50,36 @@
 namespace sashfold::css {
 
 thread_local double g_has_turned_ms = 0; // the time asking whether :has() answers turned (trace)
+// Styles shared between elements (Resolver::shared_styles): 1 shared, 0 each
+// element cascades for itself (SASHFOLD_STYLE_SHARING=0), 2 shared and every
+// shared one checked against the element's own cascade
+// (SASHFOLD_CHECK_STYLE_SHARING=1).
+std::atomic<int> g_style_sharing = [] {
+    char const* const check = std::getenv("SASHFOLD_CHECK_STYLE_SHARING");
+    if (check && *check && *check != '0')
+        return 2;
+    char const* const asked = std::getenv("SASHFOLD_STYLE_SHARING");
+    return asked && *asked == '0' ? 0 : 1;
+}();
+std::atomic<std::uint64_t> g_styles_shared = 0; // cascades taken from another element
+std::atomic<std::uint64_t> g_styles_kept_to_share = 0; // cascades kept for others to take
+std::atomic<std::uint64_t> g_styles_shared_wrongly = 0; // what the check found
+// Why a cascade neither took a kept style nor was kept (a census's).
+enum class Unshared : std::uint8_t {
+    Shared,
+    NotAsked,
+    Root,
+    Language,
+    RolledBack,
+    ReadsItsPlace,
+    MeasuresAFace,
+    Count,
+};
+constexpr std::string_view unshared_names[] = {
+    "shared", "not asked", "the root", "a declared language", "a keyword rolling the cascade back",
+    "a container length or a counter style of its tree", "a length measured from a face",
+};
+std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Unshared::Count)> g_styles_unshared {};
 
 void note_refused_value(Declaration const& declaration);
 
@@ -1697,6 +1727,9 @@ struct FontRatios {
         measure();
         return m_line;
     }
+    // Whether a face was asked for and measured: what the ratios are then
+    // follows from the fonts the page has at that moment.
+    bool asked_a_face() const { return m_asked; }
 
 private:
     // A face that does not say its x-height, and one with no "0", keep the
@@ -1706,6 +1739,7 @@ private:
         if (m_measured)
             return;
         m_measured = true;
+        m_asked = true;
         text::FontRequest request;
         if (m_families)
             request.families = *m_families;
@@ -1729,6 +1763,7 @@ private:
     int m_stretch = 100;
     bool m_italic = false;
     mutable bool m_measured = true; // one made from no style is the halves
+    mutable bool m_asked = false;
     mutable float m_ex = 0.5f;
     mutable float m_ch = 0.5f;
     mutable float m_line = 1.2f;
@@ -4899,6 +4934,81 @@ ValueReaders const& plain_value_readers()
     return readers;
 }
 
+// --- Styles shared between elements ------------------------------------------
+//
+// The cascade of one list of declarations under one set of inherited values
+// comes to one style, whichever element it is for, and a page's thousand
+// list items match the same rules under parents that hand down the same
+// values. Each such cascade is kept with the rules it is of (a RuleSet), by
+// its declarations in cascade order (each with the tree it reached the
+// element from) and the parent it ran under, and taken again by every
+// element the same holds for, in this resolution and the ones after it.
+//
+// Not shared, because the cascade then reads more than those two: a style
+// attribute or presentational hints (the element's own declarations),
+// animations, a control's look, a declared language, the root (whose font
+// size is what rem means), a keyword that rolls the cascade back, a property
+// that takes its parent's value by keyword though it does not inherit, a
+// container query length, a counter style looked up from the element's own
+// tree, a length measured from a font's face (the page's fonts come and go).
+//
+// What every kept style was made under, and forgets them all when it moves:
+// the set's generation (its viewport, its say on style attributes), the
+// root's font size and line height, the registered custom properties. A
+// whole resolution starts with none kept.
+using OwnDeclarations = std::shared_ptr<std::vector<Declaration> const>;
+struct SharedStyle {
+    // The target, and for a control what the cascade reads of it besides
+    // (bit 3 a control, bit 4 one that takes text).
+    std::size_t kind = 0;
+    std::vector<std::pair<Declaration const*, int>> declarations; // each with its tree context
+    // The element's own declarations among them (its style attribute's, its
+    // presentational hints'), held so that their addresses stay theirs.
+    OwnDeclarations attribute;
+    OwnDeclarations hints;
+    std::shared_ptr<ComputedStyle const> parent; // the style it was cascaded under
+    // A property took the parent's value by keyword though it does not
+    // inherit: the parent is then compared whole, not by what it hands down.
+    bool reads_whole_parent = false;
+    ComputedStyle style; // what the declarations came to, before finish_cascade
+    // What the cascade left in the resolver for the declarations applied
+    // to the box after it (a keyframe's, a position try's): put back for
+    // an element that takes the style.
+    FontRatios own_ratios;
+    LineHeight styled_line;
+    float styled_line_font_size = 16;
+};
+struct SharedStyles {
+    std::unordered_multimap<std::uint64_t, SharedStyle> kept;
+    std::uint64_t generation = 0;
+    float root_font_size = -1;
+    LineHeight root_line;
+    std::uint64_t registrations = 0;
+    // The parent of the style kept last: the next is most often a sibling's.
+    std::shared_ptr<ComputedStyle const> last_parent;
+    // A style attribute's declarations and an element's presentational
+    // hints', parsed once for each text: elements that say the same thing
+    // cascade the same declarations, and so share what they come to.
+    std::unordered_map<std::string, OwnDeclarations> own_declarations;
+    OwnDeclarations declarations_of(std::string const& text)
+    {
+        if (auto const found = own_declarations.find(text); found != own_declarations.end())
+            return found->second;
+        // (Bounded: a page that writes a new style attribute for every
+        // element it makes starts over here, and the kept styles with it.)
+        if (own_declarations.size() >= 4096) {
+            own_declarations.clear();
+            forget();
+        }
+        return own_declarations.emplace(text, std::make_shared<std::vector<Declaration> const>(parse_declaration_list(text))).first->second;
+    }
+    void forget()
+    {
+        kept.clear();
+        last_parent.reset();
+    }
+};
+
 struct RuleSet {
     std::vector<CompiledRule> rules;
 
@@ -5076,6 +5186,9 @@ struct RuleSet {
     mutable std::unordered_map<dom::Node const*, ShadowScope> shadow_scopes;
     mutable std::unordered_map<std::uint64_t, std::unique_ptr<RuleSet>> scope_sets;
     mutable std::uint64_t pass = 0;
+    // The cascades kept for elements to share (the document's set holds
+    // them for its shadow trees' sets too: their rules live as long as it).
+    mutable SharedStyles shared;
     RuleSet const* scope_rules(dom::ShadowRoot const& root) const;
     void take_invalidation_of(RuleSet const& scope);
 
@@ -6542,6 +6655,40 @@ struct Resolver {
     dom::Element const* styling = nullptr;
     bool styling_pseudo = false;
 
+    // --- Styles shared between elements (SharedStyles) ---------------------
+    // Counts the reads of where the element being styled stands in the
+    // tree; one that moved during a cascade keeps its style from being shared.
+    mutable std::size_t element_reads = 0;
+    // Whether the cascade last run met a keyword that rolls it back.
+    bool cascade_rolled_back = false;
+    // Whether this resolution has looked at what the set's kept styles were made under.
+    bool shared_checked = false;
+    // Where the elements given a ::first-letter or ::first-line style by
+    // their own cascade are noted (StyleRecord::first_style_owners); null
+    // for a resolution that keeps no record.
+    std::unordered_set<dom::Element const*>* first_style_owners = nullptr;
+
+    // Whether two styles hand their children the same values: the inherited
+    // properties, and the two things a child takes that follow from
+    // properties which do not inherit.
+    static bool hand_down_the_same(ComputedStyle const& a, ComputedStyle const& b)
+    {
+        if (!InheritedFields::same(a, b))
+            return false;
+        // justify-items: legacy is handed to the children (css-align-3 §6.3).
+        if ((a.justify_items_word.legacy || b.justify_items_word.legacy) && !(a.justify_items_word == b.justify_items_word))
+            return false;
+        // The decorations a box hands its children follow from fields that
+        // do not inherit (its own text-decoration): compared as lists.
+        auto const handed_a = propagated_decorations(a);
+        auto const handed_b = propagated_decorations(b);
+        if (handed_a == handed_b)
+            return true;
+        if (!handed_a || !handed_b)
+            return false;
+        return *handed_a == *handed_b;
+    }
+
     // Counter style names are found from the tree of the sheet that wrote
     // them outward (css-counter-styles-3 §3, css-scoping-1 §3.5): which
     // tree that is follows from the element and from where the declaration
@@ -6553,6 +6700,7 @@ struct Resolver {
     {
         if (styling == nullptr || !styling->document().has_shadow_trees())
             return nullptr;
+        ++element_reads;
         dom::Element const& element = *styling;
         auto const tree_of = [](dom::Node const& node) -> dom::Node const* {
             dom::Node const& root = node.root();
@@ -6635,6 +6783,7 @@ struct Resolver {
     {
         Resolver const& self = *static_cast<Resolver const*>(source);
         self.set.reads_containers = true;
+        ++self.element_reads;
         // The size along one physical axis: true for the width.
         auto const along = [&](bool width_axis) -> float {
             dom::Node const* node = self.styling_pseudo ? self.styling : dom::flat_parent(*self.styling);
@@ -7304,6 +7453,12 @@ struct Resolver {
         // textarea.
         if (!matched_rules[4].empty() && (element.is_html("input") || element.is_html("textarea")))
             style.placeholder = std::make_shared<ComputedStyle const>(cascade(4, element, style, false));
+        if (first_style_owners) {
+            if (style.first_letter || style.first_line)
+                first_style_owners->insert(&element);
+            else if (!first_style_owners->empty())
+                first_style_owners->erase(&element);
+        }
         return generated;
     }
 
@@ -9756,7 +9911,7 @@ struct Resolver {
             }
         }
 
-        std::vector<Declaration> attribute_declarations;
+        OwnDeclarations attribute_declarations;
         dom::Attr const* style_attribute
             = with_style_attribute ? element.find_attribute("style") : nullptr;
         // A style attribute the page's policy refuses is not there; one
@@ -9765,12 +9920,12 @@ struct Resolver {
             && !set.attribute_check(element, style_attribute->value))
             style_attribute = nullptr;
         if (style_attribute) {
-            attribute_declarations = parse_declaration_list(style_attribute->value);
+            attribute_declarations = set.shared.declarations_of(style_attribute->value);
             int order = 1 << 20;
-            for (Declaration const& declaration : attribute_declarations) {
+            for (Declaration const& declaration : *attribute_declarations) {
                 MatchedDeclaration entry;
                 entry.declaration = &declaration;
-                entry.rule = &attribute_declarations;
+                entry.rule = attribute_declarations.get();
                 entry.base = set.document_url ? &*set.document_url : nullptr;
                 entry.order = order++;
                 entry.rank = static_cast<int>(declaration.important
@@ -9782,15 +9937,15 @@ struct Resolver {
 
         // The element's presentational attributes: author declarations of
         // no specificity, ahead of every author rule.
-        std::vector<Declaration> hint_declarations;
+        OwnDeclarations hint_declarations;
         if (with_style_attribute) {
             std::string const hints = presentational_hints(element);
             if (!hints.empty()) {
-                hint_declarations = parse_declaration_list(hints);
-                for (Declaration const& declaration : hint_declarations) {
+                hint_declarations = set.shared.declarations_of(hints);
+                for (Declaration const& declaration : *hint_declarations) {
                     MatchedDeclaration entry;
                     entry.declaration = &declaration;
-                    entry.rule = &hint_declarations;
+                    entry.rule = hint_declarations.get();
                     entry.base = set.document_url ? &*set.document_url : nullptr;
                     entry.order = -1;
                     // Below every author layer (css-cascade-5 §6.4.4).
@@ -9847,8 +10002,9 @@ struct Resolver {
         // and hasAuthorBorder, WebKit's the same).
         // The same for the other controls; an animation's or a transition's
         // values are not the page's own look (HTML's widgets: the author level).
-        if (target == 0 && (element.is_html("button") || element.is_html("input") || element.is_html("select")
-                || element.is_html("textarea"))) {
+        bool const control = target == 0 && (element.is_html("button") || element.is_html("input") || element.is_html("select")
+            || element.is_html("textarea"));
+        if (control) {
             for (MatchedDeclaration const& entry : matched) {
                 if (entry.rank == static_cast<int>(CascadeRank::UserAgentNormal)
                     || entry.rank == static_cast<int>(CascadeRank::UserAgentImportant)
@@ -9873,7 +10029,129 @@ struct Resolver {
                     rolled_back.author_decorated = true;
             }
         }
+        // A style another element's cascade already came to is taken, where
+        // this one's would read nothing that one's did not (SharedStyles).
+        Unshared why = Unshared::Shared;
+        if (g_style_sharing == 0 || user_agent_alone || layers || target > 2 || matched.empty())
+            why = Unshared::NotAsked;
+        else if (!element.parent() || element.parent()->type() == dom::NodeType::Document)
+            why = Unshared::Root;
+        else if (declared_language(element))
+            why = Unshared::Language;
+        bool const may_share = why == Unshared::Shared;
+        SharedStyles& shared = set.shared;
+        std::uint64_t shared_key = 0;
+        std::size_t kind = target;
+        if (may_share) {
+            // What the kept styles were made under, once a resolution; the
+            // root's font, which a resolution settles on its way, each time.
+            if (!shared_checked) {
+                shared_checked = true;
+                std::uint64_t const registrations = script_registrations(element.document())
+                    ? script_registrations_version(element.document()) + 1
+                    : 0;
+                if (shared.generation != set.generation || shared.registrations != registrations) {
+                    shared.forget();
+                    shared.generation = set.generation;
+                    shared.registrations = registrations;
+                }
+            }
+            if (shared.root_font_size != root_font_size || !(shared.root_line == root_line)) {
+                shared.forget();
+                shared.root_font_size = root_font_size;
+                shared.root_line = root_line;
+            }
+            // What a control's cascade reads of the element: whether it is
+            // one (the page's say on its look), and whether it takes text.
+            kind = target | (control ? 8u : 0u) | (control && takes_text(element) ? 16u : 0u);
+            shared_key = 1469598103934665603ull ^ kind;
+            for (MatchedDeclaration const& entry : matched) {
+                shared_key = (shared_key ^ reinterpret_cast<std::uintptr_t>(entry.declaration)) * 1099511628211ull;
+                shared_key = (shared_key ^ static_cast<std::uint32_t>(entry.context)) * 1099511628211ull;
+            }
+            auto const [first, last] = shared.kept.equal_range(shared_key);
+            for (auto at = first; at != last; ++at) {
+                SharedStyle const& kept = at->second;
+                if (kept.kind != kind || kept.declarations.size() != matched.size())
+                    continue;
+                bool same_declarations = true;
+                for (std::size_t i = 0; same_declarations && i < matched.size(); ++i)
+                    same_declarations = kept.declarations[i].first == matched[i].declaration && kept.declarations[i].second == matched[i].context;
+                if (!same_declarations || !hand_down_the_same(*kept.parent, parent))
+                    continue;
+                if (kept.reads_whole_parent && first_style_difference(*kept.parent, parent))
+                    continue;
+                ComputedStyle style = kept.style;
+                ++g_styles_shared;
+                // As the cascade would have left the resolver.
+                inherited_weight = parent.font_weight;
+                parent_ratios = FontRatios(parent);
+                outer_line = parent.line_height;
+                outer_line_font_size = parent.font_size;
+                own_ratios = kept.own_ratios;
+                styled_line = kept.styled_line;
+                styled_line_font_size = kept.styled_line_font_size;
+                if (g_style_sharing == 2) {
+                    // The check: the cascade run all the same, and compared.
+                    RolledBack again;
+                    again.all = &matched;
+                    again.author_border = rolled_back.author_border;
+                    again.author_background = rolled_back.author_background;
+                    again.author_decorated = rolled_back.author_decorated;
+                    KeptMembers const left(*this);
+                    ComputedStyle const own = cascade_sorted(target, element, parent, matched, again);
+                    if (!(styled_line == kept.styled_line) || styled_line_font_size != kept.styled_line_font_size) {
+                        ++g_styles_shared_wrongly;
+                        std::cerr << "style sharing: <" << element.local_name() << "> target " << target
+                                  << " was given another's style, whose cascade left another line height behind\n";
+                    }
+                    if (std::optional<std::string_view> const field = first_style_difference(own, style)) {
+                        ++g_styles_shared_wrongly;
+                        std::cerr << "style sharing: <" << element.local_name() << "> target " << target << " was given another's style, which differs from its own in "
+                                  << *field << "\n";
+                        style = own;
+                    }
+                }
+                finish_cascade(style, target, element, parent);
+                return style;
+            }
+        }
+        std::size_t const reads_before = element_reads;
+        cascade_rolled_back = false;
         ComputedStyle style = cascade_sorted(target, element, parent, matched, rolled_back);
+        if (may_share) {
+            if (cascade_rolled_back)
+                why = Unshared::RolledBack;
+            else if (element_reads != reads_before)
+                why = Unshared::ReadsItsPlace;
+            else if (own_ratios.asked_a_face() || parent_ratios.asked_a_face())
+                why = Unshared::MeasuresAFace;
+        }
+        if (why == Unshared::Shared) {
+            // (Bounded: past this many a page's set starts over.)
+            if (shared.kept.size() >= 8192)
+                shared.forget();
+            SharedStyle kept;
+            kept.kind = kind;
+            kept.declarations.reserve(matched.size());
+            for (MatchedDeclaration const& entry : matched)
+                kept.declarations.emplace_back(entry.declaration, entry.context);
+            kept.attribute = attribute_declarations;
+            kept.hints = hint_declarations;
+            kept.reads_whole_parent = style.inherits_explicitly;
+            if (!shared.last_parent || !hand_down_the_same(*shared.last_parent, parent)
+                || (kept.reads_whole_parent && first_style_difference(*shared.last_parent, parent)))
+                shared.last_parent = std::make_shared<ComputedStyle const>(parent);
+            kept.parent = shared.last_parent;
+            kept.style = style;
+            kept.own_ratios = own_ratios;
+            kept.styled_line = styled_line;
+            kept.styled_line_font_size = styled_line_font_size;
+            shared.kept.emplace(shared_key, std::move(kept));
+            ++g_styles_kept_to_share;
+        } else if (why != Unshared::NotAsked) {
+            ++g_styles_unshared[static_cast<std::size_t>(why)];
+        }
         if (!user_agent_alone)
             finish_cascade(style, target, element, parent);
         return style;
@@ -9994,14 +10272,17 @@ struct Resolver {
             if (matched[at].animated)
                 continue;
             rolls[at] = rollback_keyword(matched[at].declaration->value);
-            if (rolls[at] != Rollback::None)
+            if (rolls[at] != Rollback::None) {
+                cascade_rolled_back = true;
                 rolled[at] = rolled_back_style(target, element, parent, matched[at].place, rolls[at], rolled_back);
+            }
         }
         for (;;) {
             std::vector<std::size_t> late;
             ComputedStyle style = cascade_declared(target, element, parent, matched, rolls, rolled, late, rolled_back);
             if (late.empty())
                 return style;
+            cascade_rolled_back = true;
             for (std::size_t const at : late)
                 rolled[at] = rolled_back_style(target, element, parent, matched[at].place, rolls[at], rolled_back);
         }
@@ -16215,21 +16496,7 @@ struct Updater {
 
     static bool inherited_differ(ComputedStyle const& before, ComputedStyle const& after)
     {
-        if (!Resolver::InheritedFields::same(before, after))
-            return true;
-        // justify-items: legacy is handed to the children (css-align-3 §6.3).
-        if ((before.justify_items_word.legacy || after.justify_items_word.legacy)
-            && !(before.justify_items_word == after.justify_items_word))
-            return true;
-        // The decorations a box hands its children follow from fields that
-        // do not inherit (its own text-decoration): compared as lists.
-        auto const handed_before = Resolver::propagated_decorations(before);
-        auto const handed_after = Resolver::propagated_decorations(after);
-        if (handed_before == handed_after)
-            return false;
-        if (!handed_before || !handed_after)
-            return true;
-        return *handed_before != *handed_after;
+        return !Resolver::hand_down_the_same(before, after);
     }
 
     void run(dom::Document const& document)
@@ -16498,9 +16765,11 @@ struct Updater {
     // out can take the new one is layout's to say (layout::restyle_in_place).
     // An effect that makes a stacking context or a containing block must
     // keep doing so.
-    static bool moves_boxes(ComputedStyle const& before, ComputedStyle const& after)
+    // `fields_differ` false: the caller has compared the two already and
+    // found every field the same, so the fields are not gone through again.
+    static bool moves_boxes(ComputedStyle const& before, ComputedStyle const& after, bool fields_differ = true)
     {
-        if (first_style_difference_beyond(before, after, painted_fields()))
+        if (fields_differ && first_style_difference_beyond(before, after, painted_fields()))
             return true;
         // A block container's ::first-line style comes of its own cascade
         // (an inline's is handed down afterwards, give_first_line_styles).
@@ -16619,10 +16888,12 @@ struct Updater {
             record.body_cascaded = style;
             root_or_body_computed = true;
         }
-        bool const moves = old && moves_boxes(*old, style);
+        // Compared once: most elements computed again come out as they were.
+        bool const differs = old && first_style_difference(*old, style).has_value();
+        bool const moves = old && moves_boxes(*old, style, differs);
         if (moves)
             moved_elements.push_back(&element);
-        if (!old || moves || first_style_difference(*old, style))
+        if (!old || moves || differs)
             styles_changed.push_back(&element);
         if (!old) {
             if (!layout) {
@@ -16635,7 +16906,7 @@ struct Updater {
             moved = &element;
             moved_field = moved_by(*old, style);
         } else if (!moves) {
-            if (!layout && first_style_difference(*old, style))
+            if (!layout && differs)
                 repainted.push_back(&element);
             // Equal as they are (moves_boxes compares them), the
             // pseudo-elements' styles stay the objects the boxes laid out
@@ -16680,6 +16951,17 @@ std::string describe(dom::Element const& element)
 
 double has_turned_ms() { return g_has_turned_ms; }
 
+StyleSharingCounts style_sharing_counts()
+{
+    StyleSharingCounts counts { g_styles_shared, g_styles_kept_to_share, g_styles_shared_wrongly, {} };
+    for (std::size_t i = static_cast<std::size_t>(Unshared::Root); i < static_cast<std::size_t>(Unshared::Count); ++i) {
+        if (std::uint64_t const count = g_styles_unshared[i])
+            counts.unshared.emplace_back(unshared_names[i], count);
+    }
+    return counts;
+}
+void set_style_sharing(int mode) { g_style_sharing = mode; }
+
 // The whole resolution, and the incremental one over it; a friend of
 // StyleSet, which keeps its compiled rules to itself.
 struct Restyler {
@@ -16687,12 +16969,18 @@ struct Restyler {
     {
         set.m_rules->viewport_lengths = 0; // said again by this resolution
         set.m_rules->reads_containers = false;
+        set.m_rules->shared.forget(); // and every style cascaded again
         Resolver resolver(*set.m_rules);
         resolver.previous_styles = previous;
+        if (record) {
+            record->first_style_owners.clear();
+            resolver.first_style_owners = &record->first_style_owners;
+        }
         ComputedStyle initial;
         initial.font_size = resolver.initial_font_size;
         resolver.resolve_tree(document, initial);
         if (record) {
+            record->first_styles_live = !record->first_style_owners.empty();
             record->handed_first_letters.clear();
             resolver.hand_down_first_letters(document, &record->handed_first_letters);
         } else {
@@ -16743,6 +17031,7 @@ struct Restyler {
             Resolver resolver(rules);
             resolver.map = std::move(styles);
             resolver.previous_styles = &resolver.map;
+            resolver.first_style_owners = &record.first_style_owners;
             Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, {}, {}, false, nullptr, {}, 0, {} };
             updater.run(document);
             if (updater.bail.empty() && updater.counters_owed) {
@@ -16751,8 +17040,18 @@ struct Restyler {
             }
             if (updater.bail.empty()) {
                 if (rules.uses.first_letter) {
-                    resolver.hand_down_first_letters_again(document, record.handed_first_letters);
-                    resolver.give_first_line_styles(document, nullptr);
+                    // (An owner that left the tree, or lost its style to
+                    // an update that did not compute it, is one no longer.)
+                    std::erase_if(record.first_style_owners, [&resolver](dom::Element const* owner) {
+                        auto const found = resolver.map.find(owner);
+                        return found == resolver.map.end() || !(found->second.first_letter || found->second.first_line);
+                    });
+                    bool const owners = !record.first_style_owners.empty();
+                    if (owners || record.first_styles_live || !record.handed_first_letters.empty()) {
+                        resolver.hand_down_first_letters_again(document, record.handed_first_letters);
+                        resolver.give_first_line_styles(document, nullptr);
+                    }
+                    record.first_styles_live = owners;
                 }
                 styles = std::move(resolver.map);
                 RestyleOutcome outcome { updater.computed, false, {}, true, {}, {}, {}, false, {} };
