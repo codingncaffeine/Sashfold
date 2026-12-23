@@ -608,9 +608,13 @@ void Element::make_selector_names() const
     names.has_id = false;
     names.id = {};
     names.classes.clear();
+    names.attribute_hashes.clear();
     names.attribute_bits = 0;
-    for (Attr const& attribute : m_attributes)
-        names.attribute_bits |= attribute_name_bit(attribute.prefix.empty() ? attribute.local_name : attribute.qualified_name());
+    for (Attr const& attribute : m_attributes) {
+        std::uint32_t const hash = folded_name_hash('\0', attribute.prefix.empty() ? attribute.local_name : attribute.qualified_name());
+        names.attribute_hashes.push_back(hash);
+        names.attribute_bits |= attribute_name_bit(hash);
+    }
     if (Attr const* const id = find_attribute("id")) {
         names.has_id = true;
         names.id = SelectorName { id->value, folded_name_hash('#', id->value) };

@@ -5087,7 +5087,12 @@ struct RuleSet {
     // then tests only the selectors that could match it; a selector that
     // matches always has its rightmost compound satisfied, so it is always
     // among them. Two names with one hash share a list, which costs a test
-    // and loses nothing.
+    // and loses nothing. A rightmost compound that names none of the three
+    // is filed under its first attribute's name, which the element must
+    // carry, else apart when it is :root, which only the document's root
+    // element is; and one that holds a pseudo-element that stays in the
+    // compound (::view-transition-old(), ::-webkit-scrollbar) matches no
+    // element, so it is filed nowhere.
     struct Candidate {
         std::uint32_t rule;
         std::uint32_t selector;
@@ -5118,6 +5123,8 @@ struct RuleSet {
     std::unordered_map<std::uint32_t, std::vector<Candidate>> by_id;
     std::unordered_map<std::uint32_t, std::vector<Candidate>> by_class;
     std::unordered_map<std::uint32_t, std::vector<Candidate>> by_type;
+    std::unordered_map<std::uint32_t, std::vector<Candidate>> by_attribute;
+    std::vector<Candidate> root_rules;
     std::vector<Candidate> universal;
     // The selectors that reach across a shadow boundary (css-scoping-1 §3,
     // css-shadow-parts-1), filed apart from the index: those whose subject
@@ -5208,6 +5215,9 @@ struct RuleSet {
                 std::string const* id = nullptr;
                 std::string const* class_name = nullptr;
                 std::string const* type = nullptr;
+                std::string const* attribute = nullptr;
+                bool root = false;
+                bool matches_nothing = false;
                 if (!selectors[s].compounds.empty()) {
                     for (SimpleSelector const& simple : selectors[s].compounds.back().simples) {
                         if (simple.kind == SimpleSelector::Kind::Id && !id)
@@ -5216,6 +5226,12 @@ struct RuleSet {
                             class_name = &simple.name;
                         else if (simple.kind == SimpleSelector::Kind::Type && !type)
                             type = &simple.name;
+                        else if (simple.kind == SimpleSelector::Kind::Attribute && !attribute)
+                            attribute = &simple.attribute.name;
+                        else if (simple.kind == SimpleSelector::Kind::PseudoClass && simple.pseudo == SimpleSelector::PseudoKind::Root)
+                            root = true;
+                        else if (simple.kind == SimpleSelector::Kind::PseudoElement)
+                            matches_nothing = true;
                     }
                 }
                 Candidate const candidate { r, s, ancestor_hashes_of(selectors[s]) };
@@ -5223,12 +5239,18 @@ struct RuleSet {
                 // the host of the tree its sheet is in, when that is the root.
                 if (rules[r].scope && !selectors[s].compounds.empty() && names_scoping_root(selectors[s].compounds.back()))
                     host_rules.push_back(candidate);
-                if (id)
+                if (matches_nothing) {
+                    // Filed nowhere.
+                } else if (id)
                     by_id[dom::folded_name_hash('#', *id)].push_back(candidate);
                 else if (class_name)
                     by_class[dom::folded_name_hash('.', *class_name)].push_back(candidate);
                 else if (type)
                     by_type[dom::folded_name_hash('\0', *type)].push_back(candidate);
+                else if (attribute)
+                    by_attribute[dom::folded_name_hash('\0', *attribute)].push_back(candidate);
+                else if (root)
+                    root_rules.push_back(candidate);
                 else
                     universal.push_back(candidate);
                 note_uses(selectors[s]);
@@ -7183,6 +7205,12 @@ struct Resolver {
             if (!rules.by_class.empty())
                 for_each_class_hash(element, [&](std::uint32_t hash) { bucket(rules.by_class, hash); });
             bucket(rules.by_type, element.type_hash());
+            if (!rules.by_attribute.empty()) {
+                for (std::uint32_t const hash : element.selector_names().attribute_hashes)
+                    bucket(rules.by_attribute, hash);
+            }
+            if (!rules.root_rules.empty() && element.parent() != nullptr && element.parent()->type() == dom::NodeType::Document)
+                consider(rules, rules.root_rules, 0, accepts);
             consider(rules, rules.universal, 0, accepts);
         };
         dom::Node const* const outer_scope = shadow_scope();

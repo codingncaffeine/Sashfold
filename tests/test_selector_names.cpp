@@ -212,6 +212,11 @@ void check_names(dom::Document const& document, int line)
             same = names.classes[i].text == classes[i] && names.classes[i].hash == folded('.', classes[i]);
         if (!same)
             test::fail("the classes kept for " + described(element) + " are not its attribute's", __FILE__, line);
+        bool hashes = names.attribute_hashes.size() == element.attributes().size();
+        for (std::size_t i = 0; hashes && i < element.attributes().size(); ++i)
+            hashes = names.attribute_hashes[i] == folded('\0', element.attributes()[i].qualified_name());
+        if (!hashes)
+            test::fail("the attribute names kept for " + described(element) + " are not its attributes'", __FILE__, line);
         for (dom::Attr const& attribute : element.attributes()) {
             if ((names.attribute_bits & dom::attribute_name_bit(attribute.qualified_name())) == 0)
                 test::fail("no bit for the attribute " + attribute.qualified_name() + " of " + described(element), __FILE__, line);
@@ -278,7 +283,26 @@ std::vector<Probe> probes()
                            return element.local_name() == type;
                        } });
     }
-    for (std::string const name : { "data-x", "xlink:href", "class", "id", "q:class" }) {
+    // The root element alone, and selectors whose pseudo-element stays in
+    // the compound: no element at all.
+    out.push_back({ ":root", [](dom::Element const& element) {
+                       return element.parent() != nullptr && element.parent()->type() == dom::NodeType::Document;
+                   } });
+    out.push_back({ ":root[dark]", [](dom::Element const& element) {
+                       return element.parent() != nullptr && element.parent()->type() == dom::NodeType::Document && written(element, "dark") != nullptr;
+                   } });
+    out.push_back({ "::view-transition-old(*)", [](dom::Element const&) { return false; } });
+    out.push_back({ "div::-webkit-scrollbar", [](dom::Element const&) { return false; } });
+    out.push_back({ "[dark] [hidden]", [](dom::Element const& element) {
+                       if (written(element, "hidden") == nullptr)
+                           return false;
+                       for (dom::Node const* up = element.parent(); up && up->is_element(); up = up->parent()) {
+                           if (written(static_cast<dom::Element const&>(*up), "dark"))
+                               return true;
+                       }
+                       return false;
+                   } });
+    for (std::string const name : { "data-x", "data-y", "xlink:href", "class", "id", "q:class", "hidden", "dark" }) {
         std::string escaped;
         for (char const c : name)
             escaped += c == ':' ? std::string("\\:") : std::string(1, c);
@@ -404,6 +428,14 @@ void run_the_changes(Page& page)
              "p3.setAttributeNS('urn:x', 'q:class', 'zz'); p1.setAttributeNS('urn:x', 'class', 'k');"
              "p1.setAttribute('data-x', '');",
         __LINE__);
+    settle(page, "document", __LINE__);
+    // Attribute names as the attribute buckets see them: an attribute set
+    // in no namespace keeps its case, and the selector's name is lowercase.
+    page.run("p1.setAttributeNS(null, 'Data-Y', ''); p2.setAttribute('DATA-Y', ''); g.setAttribute('hidden', '');"
+             "document.documentElement.setAttribute('dark', ''); document.getElementById('deep').setAttribute('hidden', '');",
+        __LINE__);
+    settle(page, "document", __LINE__);
+    page.run("document.documentElement.removeAttribute('dark'); p2.toggleAttribute('hidden');", __LINE__);
     settle(page, "document", __LINE__);
     // cloneNode: the clone has the names its attributes say, and changes
     // to either leave the other's alone.

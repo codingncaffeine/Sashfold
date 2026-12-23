@@ -211,10 +211,14 @@ inline std::uint32_t folded_name_hash(char prefix, std::string_view text)
 }
 
 // The bit an attribute's qualified name takes in Element::SelectorNames::
-// attribute_bits.
+// attribute_bits, from its folded_name_hash.
+inline std::uint64_t attribute_name_bit(std::uint32_t name_hash)
+{
+    return std::uint64_t { 1 } << (name_hash & 63u);
+}
 inline std::uint64_t attribute_name_bit(std::string_view qualified_name)
 {
-    return std::uint64_t { 1 } << (folded_name_hash('\0', qualified_name) & 63u);
+    return attribute_name_bit(folded_name_hash('\0', qualified_name));
 }
 
 struct Attr {
@@ -300,6 +304,8 @@ public:
         // Hashes of '.' and the name. Split where the CSS tokenizer sees
         // whitespace, in order, a repeated name repeated.
         std::vector<SelectorName> classes;
+        // folded_name_hash of each attribute's qualified name, in order.
+        std::vector<std::uint32_t> attribute_hashes;
         // attribute_name_bit of each attribute's qualified name: a clear
         // bit means the element has no attribute of that name.
         std::uint64_t attribute_bits = 0;
