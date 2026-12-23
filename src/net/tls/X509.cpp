@@ -260,7 +260,7 @@ namespace {
 
 // Extension ::= SEQUENCE { extnID OID, critical BOOLEAN DEFAULT FALSE,
 // extnValue OCTET STRING }. Each is read once; a second copy of one
-// refuses the certificate (RFC 5280 §4.2), and an unrecognised critical
+// refuses the certificate (RFC 5280 §4.2), and an unrecognized critical
 // one marks it for the validator.
 bool parse_extensions(Certificate& cert, std::span<std::uint8_t const> content)
 {
@@ -724,7 +724,7 @@ std::optional<Crl> parse_crl(std::span<std::uint8_t const> der)
                     return std::nullopt;
                 crl.issuing_distribution_point = point;
             } else if (critical) {
-                return std::nullopt; // §5.2: an unrecognised critical extension makes the CRL unusable (delta CRLs included)
+                return std::nullopt; // §5.2: an unrecognized critical extension makes the CRL unusable (delta CRLs included)
             }
         }
     }

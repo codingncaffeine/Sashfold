@@ -14,7 +14,7 @@ case "$(uname -s)" in
     Linux) platform=linux ;;
     Darwin) platform=macos ;;
     *)
-        echo "pledge-check: unrecognised platform '$(uname -s)'"
+        echo "pledge-check: unrecognized platform '$(uname -s)'"
         exit 2
         ;;
 esac

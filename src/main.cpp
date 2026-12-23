@@ -3601,7 +3601,7 @@ int main(int argc, char** argv)
             usage(argv[0]);
             return 0;
         } else if (arg.starts_with("-")) {
-            std::cerr << "error: unrecognised argument '" << arg << "'\n";
+            std::cerr << "error: unrecognized argument '" << arg << "'\n";
             return usage(argv[0]);
         } else {
             start_url = arg;
