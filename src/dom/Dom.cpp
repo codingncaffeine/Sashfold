@@ -1,5 +1,7 @@
 #include "dom/Dom.h"
 
+#include "core/Ascii.h"
+
 #include <algorithm>
 
 namespace sashfold::dom {
@@ -122,6 +124,7 @@ void slots_after_removal(Node& parent, Node& node, Element* slot)
 std::vector<Attr>& Element::attributes()
 {
     mark_style_self();
+    m_selector_names_stale = true;
     document().note_attribute_change();
     return m_attributes;
 }
@@ -597,6 +600,38 @@ Attr const* Element::find_attribute(std::string_view name) const
             return &attribute;
     }
     return nullptr;
+}
+
+void Element::make_selector_names() const
+{
+    SelectorNames& names = m_selector_names;
+    names.has_id = false;
+    names.id = {};
+    names.classes.clear();
+    names.attribute_bits = 0;
+    for (Attr const& attribute : m_attributes)
+        names.attribute_bits |= attribute_name_bit(attribute.prefix.empty() ? attribute.local_name : attribute.qualified_name());
+    if (Attr const* const id = find_attribute("id")) {
+        names.has_id = true;
+        names.id = SelectorName { id->value, folded_name_hash('#', id->value) };
+    }
+    if (Attr const* const written = find_attribute("class")) {
+        std::string_view const value = written->value;
+        std::size_t start = 0;
+        while (start < value.size()) {
+            while (start < value.size() && is_tokenizer_whitespace(static_cast<unsigned char>(value[start])))
+                ++start;
+            std::size_t end = start;
+            while (end < value.size() && !is_tokenizer_whitespace(static_cast<unsigned char>(value[end])))
+                ++end;
+            if (end > start) {
+                std::string_view const name = value.substr(start, end - start);
+                names.classes.push_back(SelectorName { std::string(name), folded_name_hash('.', name) });
+            }
+            start = end;
+        }
+    }
+    m_selector_names_stale = false;
 }
 
 bool is_valid_custom_element_name(std::string_view name)

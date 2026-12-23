@@ -504,6 +504,7 @@ bool parse_compound(Cursor& cursor, CompoundSelector& compound, Specificity& spe
             SimpleSelector simple;
             simple.kind = SimpleSelector::Kind::Attribute;
             simple.attribute.name = lowercased(name->token().value);
+            simple.attribute.name_bit = dom::attribute_name_bit(simple.attribute.name);
             inner.skip_whitespace();
             if (!inner.at_end()) {
                 using Match = AttributeSelector::Match;
@@ -1208,6 +1209,22 @@ bool class_list_contains(std::string_view class_attribute, std::string_view want
     return false;
 }
 
+// Whether the element's class, as its style sees it, has the name: what a
+// SMIL animation makes of the attribute while one animates it, else the
+// names kept with the element.
+bool has_class(dom::Element const& element, std::string_view wanted, bool insensitive)
+{
+    if (dom::DocumentSmilBase const* const smil = element.document().smil.get()) {
+        if (std::string const* const animated = smil->animated_class(element))
+            return class_list_contains(*animated, wanted, insensitive);
+    }
+    for (dom::Element::SelectorName const& name : element.selector_names().classes) {
+        if (insensitive ? ascii_ci_equals(name.text, wanted) : name.text == wanted)
+            return true;
+    }
+    return false;
+}
+
 bool matches_compound(CompoundSelector const& compound, dom::Element const& element);
 
 // --- The form controls' states (HTML §4.16.3, selectors-4 §14) -------------
@@ -1292,18 +1309,17 @@ bool matches_simple(SimpleSelector const& simple, dom::Element const& element)
         if (element.is_html())
             return ascii_ci_equals(simple.name, element.local_name());
         return simple.name == element.local_name();
-    case SimpleSelector::Kind::Class: {
-        std::string const* const classes = dom::style_class(element);
-        return classes && class_list_contains(*classes, simple.name, quirks);
-    }
+    case SimpleSelector::Kind::Class:
+        return has_class(element, simple.name, quirks);
     case SimpleSelector::Kind::Id: {
-        dom::Attr const* attribute = element.find_attribute("id");
-        if (!attribute)
+        dom::Element::SelectorNames const& names = element.selector_names();
+        if (!names.has_id)
             return false;
-        return quirks ? ascii_ci_equals(attribute->value, simple.name)
-                      : attribute->value == simple.name;
+        return quirks ? ascii_ci_equals(names.id.text, simple.name) : names.id.text == simple.name;
     }
     case SimpleSelector::Kind::Attribute: {
+        if (simple.attribute.name_bit != 0 && (element.selector_names().attribute_bits & simple.attribute.name_bit) == 0)
+            return false;
         dom::Attr const* attribute = element.find_attribute(simple.attribute.name);
         if (!attribute)
             return false;

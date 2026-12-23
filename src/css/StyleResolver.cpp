@@ -465,21 +465,12 @@ bool important_rank(int rank)
 
 // --- The ancestor filter -------------------------------------------------------
 
-std::uint32_t fnv1a(std::string_view text)
-{
-    std::uint32_t hash = 2166136261u;
-    for (char const c : text) {
-        hash ^= static_cast<unsigned char>(c);
-        hash *= 16777619u;
-    }
-    return hash;
-}
-
-// A counting Bloom filter over the identifiers (#id, .class, tag) of the
-// elements on the way down the tree. A selector whose ancestor compounds
-// require an identifier the filter has never seen cannot match, and is
-// dropped before the real matcher walks the ancestors — the win is that
-// ".site .nav a" costs three counter reads for the links it does not fit.
+// A counting Bloom filter over the identifiers (#id, .class, tag, each by
+// dom::folded_name_hash) of the elements on the way down the tree. A
+// selector whose ancestor compounds require an identifier the filter has
+// never seen cannot match, and is dropped before the real matcher walks the
+// ancestors — the win is that ".site .nav a" costs three counter reads for
+// the links it does not fit.
 class AncestorFilter {
 public:
     void push(std::uint32_t hash)
@@ -5090,11 +5081,13 @@ struct RuleSet {
     }
 
     // The rule index: every complex selector filed under the id, else the
-    // first class, else the type of its rightmost compound (lowercased,
-    // since quirks mode and HTML type names compare without case), or
-    // under "universal" when it names none. An element then tests only the
-    // selectors that could match it; a selector that matches always has
-    // its rightmost compound satisfied, so it is always among them.
+    // first class, else the type of its rightmost compound (by
+    // dom::folded_name_hash, since quirks mode and HTML type names compare
+    // without case), or under "universal" when it names none. An element
+    // then tests only the selectors that could match it; a selector that
+    // matches always has its rightmost compound satisfied, so it is always
+    // among them. Two names with one hash share a list, which costs a test
+    // and loses nothing.
     struct Candidate {
         std::uint32_t rule;
         std::uint32_t selector;
@@ -5113,18 +5106,18 @@ struct RuleSet {
                 continue;
             for (SimpleSelector const& simple : selector.compounds[i].simples) {
                 if (simple.kind == SimpleSelector::Kind::Id)
-                    hashes.push_back(fnv1a("#" + lowercased(simple.name)));
+                    hashes.push_back(dom::folded_name_hash('#', simple.name));
                 else if (simple.kind == SimpleSelector::Kind::Class)
-                    hashes.push_back(fnv1a("." + lowercased(simple.name)));
+                    hashes.push_back(dom::folded_name_hash('.', simple.name));
                 else if (simple.kind == SimpleSelector::Kind::Type)
-                    hashes.push_back(fnv1a(lowercased(simple.name)));
+                    hashes.push_back(dom::folded_name_hash('\0', simple.name));
             }
         }
         return hashes;
     }
-    std::unordered_map<std::string, std::vector<Candidate>> by_id;
-    std::unordered_map<std::string, std::vector<Candidate>> by_class;
-    std::unordered_map<std::string, std::vector<Candidate>> by_type;
+    std::unordered_map<std::uint32_t, std::vector<Candidate>> by_id;
+    std::unordered_map<std::uint32_t, std::vector<Candidate>> by_class;
+    std::unordered_map<std::uint32_t, std::vector<Candidate>> by_type;
     std::vector<Candidate> universal;
     // The selectors that reach across a shadow boundary (css-scoping-1 §3,
     // css-shadow-parts-1), filed apart from the index: those whose subject
@@ -5231,11 +5224,11 @@ struct RuleSet {
                 if (rules[r].scope && !selectors[s].compounds.empty() && names_scoping_root(selectors[s].compounds.back()))
                     host_rules.push_back(candidate);
                 if (id)
-                    by_id[lowercased(*id)].push_back(candidate);
+                    by_id[dom::folded_name_hash('#', *id)].push_back(candidate);
                 else if (class_name)
-                    by_class[lowercased(*class_name)].push_back(candidate);
+                    by_class[dom::folded_name_hash('.', *class_name)].push_back(candidate);
                 else if (type)
-                    by_type[lowercased(*type)].push_back(candidate);
+                    by_type[dom::folded_name_hash('\0', *type)].push_back(candidate);
                 else
                     universal.push_back(candidate);
                 note_uses(selectors[s]);
@@ -7179,29 +7172,17 @@ struct Resolver {
         };
         // The rules of one set filed under what the element is.
         auto const indexed = [&](RuleSet const& rules, auto const& accepts) {
-            auto const bucket = [&](std::unordered_map<std::string, std::vector<RuleSet::Candidate>> const& filed, std::string const& key) {
+            auto const bucket = [&](std::unordered_map<std::uint32_t, std::vector<RuleSet::Candidate>> const& filed, std::uint32_t key) {
                 if (auto const it = filed.find(key); it != filed.end())
                     consider(rules, it->second, 0, accepts);
             };
-            if (dom::Attr const* id = element.find_attribute("id"))
-                bucket(rules.by_id, RuleSet::lowercased(id->value));
-            if (std::string const* const classes = dom::style_class(element)) {
-                std::string_view const value = *classes;
-                std::size_t start = 0;
-                while (start < value.size()) {
-                    while (start < value.size()
-                        && is_tokenizer_whitespace(static_cast<unsigned char>(value[start])))
-                        ++start;
-                    std::size_t end = start;
-                    while (end < value.size()
-                        && !is_tokenizer_whitespace(static_cast<unsigned char>(value[end])))
-                        ++end;
-                    if (end > start)
-                        bucket(rules.by_class, RuleSet::lowercased(value.substr(start, end - start)));
-                    start = end;
-                }
+            if (!rules.by_id.empty()) {
+                if (dom::Element::SelectorNames const& names = element.selector_names(); names.has_id)
+                    bucket(rules.by_id, names.id.hash);
             }
-            bucket(rules.by_type, RuleSet::lowercased(element.local_name()));
+            if (!rules.by_class.empty())
+                for_each_class_hash(element, [&](std::uint32_t hash) { bucket(rules.by_class, hash); });
+            bucket(rules.by_type, element.type_hash());
             consider(rules, rules.universal, 0, accepts);
         };
         dom::Node const* const outer_scope = shadow_scope();
@@ -7264,29 +7245,32 @@ struct Resolver {
         }
     }
 
+    // The dom::folded_name_hash of each of the element's classes as its
+    // style sees them ('.' and the name): what a SMIL animation makes of the
+    // attribute while one animates it, else the names kept with the element.
+    template <typename Use>
+    static void for_each_class_hash(dom::Element const& element, Use const& use)
+    {
+        if (dom::DocumentSmilBase const* const smil = element.document().smil.get()) {
+            if (std::string const* const animated = smil->animated_class(element)) {
+                for_each_class(*animated, [&](std::string_view name) { use(dom::folded_name_hash('.', name)); });
+                return;
+            }
+        }
+        for (dom::Element::SelectorName const& name : element.selector_names().classes)
+            use(name.hash);
+    }
+
     // The identifiers an element offers to the selectors of its descendants.
     static std::vector<std::uint32_t> identifier_hashes(dom::Element const& element)
     {
         std::vector<std::uint32_t> hashes;
-        hashes.push_back(fnv1a(RuleSet::lowercased(element.local_name())));
-        if (dom::Attr const* id = element.find_attribute("id"))
-            hashes.push_back(fnv1a("#" + RuleSet::lowercased(id->value)));
-        if (std::string const* const classes = dom::style_class(element)) {
-            std::string_view const value = *classes;
-            std::size_t start = 0;
-            while (start < value.size()) {
-                while (start < value.size()
-                    && is_tokenizer_whitespace(static_cast<unsigned char>(value[start])))
-                    ++start;
-                std::size_t end = start;
-                while (end < value.size()
-                    && !is_tokenizer_whitespace(static_cast<unsigned char>(value[end])))
-                    ++end;
-                if (end > start)
-                    hashes.push_back(fnv1a("." + RuleSet::lowercased(value.substr(start, end - start))));
-                start = end;
-            }
-        }
+        dom::Element::SelectorNames const& names = element.selector_names();
+        hashes.reserve(2 + names.classes.size());
+        hashes.push_back(element.type_hash());
+        if (names.has_id)
+            hashes.push_back(names.id.hash);
+        for_each_class_hash(element, [&](std::uint32_t hash) { hashes.push_back(hash); });
         return hashes;
     }
 

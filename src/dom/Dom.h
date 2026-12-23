@@ -190,6 +190,33 @@ private:
     StyleMarks m_style_marks;
 };
 
+// FNV-1a over `prefix` (none when it is '\0') and then `text` with its ASCII
+// letters lowercased: what the style rule index and its ancestor filter key
+// an id ('#'), a class ('.') and a type name (no prefix) by. Quirks mode and
+// HTML type names compare without ASCII case, so one key serves every mode;
+// the selector's own test decides the case.
+inline std::uint32_t folded_name_hash(char prefix, std::string_view text)
+{
+    std::uint32_t hash = 2166136261u;
+    if (prefix != '\0') {
+        hash ^= static_cast<unsigned char>(prefix);
+        hash *= 16777619u;
+    }
+    for (char const c : text) {
+        unsigned char const byte = static_cast<unsigned char>(c);
+        hash ^= byte >= 'A' && byte <= 'Z' ? byte + 0x20u : byte;
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+// The bit an attribute's qualified name takes in Element::SelectorNames::
+// attribute_bits.
+inline std::uint64_t attribute_name_bit(std::string_view qualified_name)
+{
+    return std::uint64_t { 1 } << (folded_name_hash('\0', qualified_name) & 63u);
+}
+
 struct Attr {
     std::string local_name;
     std::string value;
@@ -226,6 +253,8 @@ public:
         : Node(document, NodeType::Element)
         , m_namespace_uri(std::move(namespace_uri))
         , m_local_name(std::move(local_name))
+        , m_is_html(m_namespace_uri == ns::html)
+        , m_type_hash(folded_name_hash('\0', m_local_name))
     {
         if (m_namespace_uri == ns::svg)
             note_svg_element_made();
@@ -241,7 +270,7 @@ public:
     // when there is a prefix.
     std::string qualified_name() const { return m_prefix.empty() ? m_local_name : m_prefix + ":" + m_local_name; }
 
-    bool is_html() const { return m_namespace_uri == ns::html; }
+    bool is_html() const { return m_is_html; }
     bool is_html(std::string_view name) const { return is_html() && m_local_name == name; }
     bool is_svg(std::string_view name) const { return m_namespace_uri == ns::svg && m_local_name == name; }
     bool is_mathml(std::string_view name) const { return m_namespace_uri == ns::mathml && m_local_name == name; }
@@ -254,6 +283,35 @@ public:
     std::vector<Attr> const& attributes() const { return m_attributes; }
     Attr const* find_attribute(std::string_view name) const;
     bool has_attribute(std::string_view name) const { return find_attribute(name) != nullptr; }
+
+    // The id and the class names as selectors compare them: the exact text
+    // of each (the first "id" and "class" attributes, as find_attribute
+    // finds them), with its folded_name_hash, and a bit for every attribute
+    // present. Made from the attributes when first asked for after a change
+    // to them — every change goes through the mutable attributes() — so a
+    // match neither splits the class nor looks an attribute up by name.
+    struct SelectorName {
+        std::string text;
+        std::uint32_t hash = 0;
+    };
+    struct SelectorNames {
+        bool has_id = false;
+        SelectorName id; // hash of '#' and the id
+        // Hashes of '.' and the name. Split where the CSS tokenizer sees
+        // whitespace, in order, a repeated name repeated.
+        std::vector<SelectorName> classes;
+        // attribute_name_bit of each attribute's qualified name: a clear
+        // bit means the element has no attribute of that name.
+        std::uint64_t attribute_bits = 0;
+    };
+    SelectorNames const& selector_names() const
+    {
+        if (m_selector_names_stale)
+            make_selector_names();
+        return m_selector_names;
+    }
+    // The folded_name_hash of the local name.
+    std::uint32_t type_hash() const { return m_type_hash; }
 
     // <template> only: its parsed contents live in a separate fragment.
     Node* template_content() const { return m_template_content; }
@@ -342,10 +400,15 @@ private:
     // Tells the document when the element is one of SMIL's animation
     // elements (out of line: the document is not declared yet).
     void note_svg_element_made();
+    void make_selector_names() const;
     std::string m_namespace_uri;
     std::string m_local_name;
+    bool m_is_html;
+    std::uint32_t m_type_hash;
     std::string m_prefix;
     std::vector<Attr> m_attributes;
+    mutable SelectorNames m_selector_names;
+    mutable bool m_selector_names_stale = true;
     Node* m_template_content = nullptr;
     std::unique_ptr<Slotting> m_slotting;
     bool m_custom_defined = false;

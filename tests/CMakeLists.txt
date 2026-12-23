@@ -66,6 +66,7 @@ sashfold_test(test_encoding)
 sashfold_test(test_css_tokenizer)
 sashfold_test(test_css_parser)
 sashfold_test(test_css_selectors)
+sashfold_test(test_selector_names)
 sashfold_test(test_style_resolver)
 # Its cases are each a page checked whole after every one of hundreds of
 # changes: most of a minute on one thread, so they run as parts side by side

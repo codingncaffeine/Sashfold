@@ -58,6 +58,9 @@ struct AttributeSelector {
         Substring, // [attr*=v]
     };
     std::string name; // lowercased (HTML documents)
+    // dom::attribute_name_bit of the name, which an element without the
+    // attribute lacks; 0 when not worked out, which tests nothing.
+    std::uint64_t name_bit = 0;
     Match match = Match::Presence;
     std::string value;
     bool case_insensitive = false; // [attr=v i]
