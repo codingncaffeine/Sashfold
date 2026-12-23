@@ -337,6 +337,57 @@ void test_gpu()
             std::cerr << "  the box was drawn " << rasterizer->counts().kept_made[turned] - made << " times\n";
     }
 
+    // --- A box kept whole is drawn again when anything of it changes -------------
+    {
+        // The box above kept from earlier bands, then recorded again with
+        // one thing about it changed — the clip around it, its words, its
+        // blur, its turn — and boxes the bands cut otherwise: one turned
+        // and drawn small, which is halved first, a shadow cast far down
+        // across a band's edge, a box faded as a whole. Each band is what
+        // the processor paints of it, never a picture kept from before.
+        auto const bands_of = [&](std::string const& source, char const* what) {
+            Page const laid = lay_out(source, 400);
+            Bitmap page_whole(400, 600, Color::rgb(255, 255, 255));
+            paint::paint_page(page_whole, laid.result);
+            for (int const top : { 0, 64, 128, 192, 320 }) {
+                paint::DisplayList const band = paint::record_page(400, 128, std::nullopt, laid.result, 0, -static_cast<float>(top));
+                Both const both = play_both(*rasterizer, band, Rect { 0, 0, 400, 128 });
+                CHECK_EQ(both.difference.past, 0);
+                Bitmap painted(400, 128, Color::rgb(255, 255, 255));
+                paint::paint_page(painted, laid.result, 0, -static_cast<float>(top));
+                test::GpuCompare::Difference const cut = test::GpuCompare::difference(painted, both.drawn);
+                if (!CHECK_EQ(cut.past, 0))
+                    std::cerr << "  " << what << ", the band at " << top << ": " << cut.past << " pixels apart\n";
+                // And both are the whole page there.
+                Bitmap there(400, 128, Color::rgb(255, 255, 255));
+                there.blit(page_whole, 0, -top);
+                long const painted_off = test::GpuCompare::difference(there, painted).past;
+                long const drawn_off = test::GpuCompare::difference(there, both.drawn).past;
+                if (!CHECK_EQ(painted_off, 0L) || !CHECK_EQ(drawn_off, 0L))
+                    std::cerr << "  " << what << ", the band at " << top << ": painted " << painted_off << ", drawn " << drawn_off
+                              << " pixels apart from the whole page\n";
+            }
+        };
+        auto const turned_in = [](std::string_view clip, std::string_view turn, std::string_view blur, std::string_view words) {
+            return "<!DOCTYPE html><body style='margin:0'><div style='height:90px'></div><div style='width:300px;height:" + std::string(clip)
+                + "px;overflow:hidden;border-radius:12px'><div style='transform:" + std::string(turn) + ";height:300px;filter:blur(" + std::string(blur)
+                + "px);background:linear-gradient(#c03020,#2040c0);font:24px sans-serif;color:#fff'>" + std::string(words)
+                + "</div></div><div style='height:600px'></div>";
+        };
+        bands_of(turned_in("300", "scale(1.2) rotate(3deg)", "6", "words"), "as it was");
+        bands_of(turned_in("170", "scale(1.2) rotate(3deg)", "6", "words"), "a shorter clip");
+        bands_of(turned_in("300", "scale(1.2) rotate(3deg)", "6", "other words"), "other words");
+        bands_of(turned_in("300", "scale(1.2) rotate(3deg)", "9", "words"), "a wider blur");
+        bands_of(turned_in("300", "scale(1.2) rotate(5deg)", "6", "words"), "turned further");
+        bands_of(turned_in("300", "rotate(20deg) scale(.3)", "1", "words"), "turned and drawn small");
+        bands_of("<!DOCTYPE html><body style='margin:0'><div style='height:100px'></div><div style='width:240px;height:60px;background:#e80;"
+                 "filter:drop-shadow(30px 90px 3px #000)'>cast</div><div style='height:600px'></div>",
+            "a shadow cast down");
+        bands_of("<!DOCTYPE html><body style='margin:0'><div style='height:40px'></div><div style='opacity:.6;width:320px;height:380px;"
+                 "background:repeating-linear-gradient(#0a4 0 7px,#fff 7px 13px)'>faded</div><div style='height:600px'></div>",
+            "a faded box");
+    }
+
     // --- Parts of it -------------------------------------------------------------
     {
         // Without the backdrop filters, which make a list one to play whole.

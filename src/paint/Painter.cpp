@@ -4069,12 +4069,27 @@ Rect grown(Rect const& rect, Reach const& by)
     return Rect { rect.x - by.left, rect.y - by.top, rect.width + by.left + by.right, rect.height + by.top + by.bottom };
 }
 
-// What a filter's result at a pixel is made from: as far the other way as
-// the filter carries a pixel's ink (a shadow cast down and to the right is
-// made from what lies up and to the left of it).
-Reach reversed(Reach const& reach)
+// How far beyond an area its filters' result there is made from. A blur
+// reads as far on every side as it spreads ink. A drop shadow is the
+// picture moved and then blurred: it reads its blur's reach on every side
+// of the area, where the moved picture is blurred, and of where the shadow
+// comes from (up and to the left of it for one cast down and to the right).
+Reach read_by(css::FilterList const& filters)
 {
-    return Reach { reach.right, reach.bottom, reach.left, reach.top };
+    Reach read;
+    for (css::FilterFunction const& function : filters) {
+        bool const shadow = function.kind == css::FilterFunction::Kind::DropShadow;
+        if (function.kind != css::FilterFunction::Kind::Blur && !shadow)
+            continue;
+        int const by = function.amount <= 0 ? 0 : static_cast<int>(std::ceil(static_cast<double>(function.amount) * 3.0));
+        int const dx = shadow ? static_cast<int>(std::lround(static_cast<double>(function.x))) : 0;
+        int const dy = shadow ? static_cast<int>(std::lround(static_cast<double>(function.y))) : 0;
+        read.left += by + std::max(0, dx);
+        read.top += by + std::max(0, dy);
+        read.right += by + std::max(0, -dx);
+        read.bottom += by + std::max(0, -dy);
+    }
+    return read;
 }
 
 // The box a mask layer names (css-masking-1 §6.4), in the context's
@@ -4260,7 +4275,7 @@ void filter_backdrop(Context& context, Fragment const& root)
         area = intersect(area, *held);
     if (area.is_empty())
         return;
-    Rect const read = intersect(grown(area, reversed(reach_of(filters))), whole);
+    Rect const read = intersect(grown(area, read_by(filters)), whole);
     context.target.backdrop_filter(DisplayList::Backdrop { shape, area, read, root.style->backdrop_filter, root.style->color });
 }
 
@@ -4335,7 +4350,7 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
         if (static_cast<long long>(all.width) * all.height <= largest_whole_group)
             shown = all;
     }
-    Rect const area = intersect(grown(shown, reversed(reach)), grown(ink, reach));
+    Rect const area = intersect(grown(shown, style.filter ? read_by(*style.filter) : Reach {}), grown(ink, reach));
     if (area.is_empty() || static_cast<long long>(area.width) * area.height > 64LL * 1024 * 1024)
         return;
     DisplayList::Group recorded;

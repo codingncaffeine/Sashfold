@@ -220,6 +220,36 @@ int main()
         }
     }
 
+    // --- A band shows a shadow cast farther than it is blurred -----------------
+    {
+        // A box whose shadow falls well below and beside it, further than
+        // the shadow's blur reaches, and a backdrop filtered the same way
+        // over stripes: a band whose edge cuts the shadow blurs it from the
+        // rows on both sides of that edge, as the whole page does.
+        std::string const cast = "<!doctype html><body style='margin:0;background:#fff'><div style='height:100px'></div>"
+                                 "<div style='width:240px;height:60px;background:#e80;filter:drop-shadow(30px 90px 3px #000)'>cast</div>"
+                                 "<div style='height:300px'></div>";
+        std::string const behind = "<!doctype html><body style='margin:0;background:repeating-linear-gradient(#08c 0 6px,#fff 6px 11px)'>"
+                                   "<div style='height:100px'></div><div style='width:240px;height:60px;"
+                                   "backdrop-filter:drop-shadow(30px 90px 3px #000)'></div><div style='height:300px'></div>";
+        for (std::string const* source : { &cast, &behind }) {
+            Page const page = lay_out(*source, 300.0f);
+            int const height = static_cast<int>(page.result.page_height + 0.5f);
+            Bitmap const full = painted(page, 300, height);
+            for (int top = 40; top < 260; top += 6) {
+                Bitmap band(300, 64, page.result.canvas_background);
+                paint::paint_page(band, page.result, 0, -static_cast<float>(top));
+                int apart = 0;
+                for (int y = 0; y < 64 && top + y < height; ++y) {
+                    for (int x = 0; x < 300; ++x)
+                        apart += band.pixel(x, y) == full.pixel(x, top + y) ? 0 : 1;
+                }
+                if (!CHECK_EQ(apart, 0))
+                    std::cerr << "  " << (source == &cast ? "the shadow" : "the backdrop") << ": the band at " << top << " is not the page there\n";
+            }
+        }
+    }
+
     // --- What is painted apart from the page is told by where it is in the view --
     {
         // A fixed bar with words, and a box that sticks below it with words
