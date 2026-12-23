@@ -534,9 +534,9 @@ using BackgroundImages = std::unordered_map<std::string, std::shared_ptr<Bitmap 
 // its own formatting context, laid out again with the same inputs and with
 // nothing in it changed since, is the box laid out before. Owned by whoever
 // lays the page out again (a tab, a script's oracle); `drop` the elements
-// a restyle says may move (css::RestyleOutcome::moved_elements) — with them
-// their ancestors — and `clear` when everything may (a whole restyle, the
-// counters walked again, new sheets or fonts, another scale).
+// whose style a restyle changed in any way (css::RestyleOutcome::changed) —
+// with them their ancestors — and `clear` when everything may have (a whole
+// restyle, the counters walked again, new sheets or fonts, another scale).
 class LayoutCache {
 public:
     LayoutCache();

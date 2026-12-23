@@ -846,13 +846,14 @@ void LayoutOracle::ensure()
     css::RestyleOutcome const outcome = css::update_styles(*m_document, *m_style_set, m_styles, m_style_record);
     if (outcome.whole && frames_traced())
         std::cerr << "measure restyle: whole, " + std::to_string(outcome.computed) + " elements: " + std::string(outcome.reason) + "\n";
-    // What the restyle may have moved no longer stands in the boxes kept.
-    if (outcome.whole || outcome.boxes_reset) {
+    // What the restyle changed no longer stands in the boxes kept: a box is
+    // made from more of a style than what moves it (an inline box only where
+    // there is something of it to paint, a run of its own for a
+    // ::first-letter's color).
+    if (outcome.whole || outcome.boxes_reset)
         m_layout_cache.clear();
-    } else {
-        m_layout_cache.drop(outcome.moved_elements);
-        m_layout_cache.drop(outcome.repainted);
-    }
+    else
+        m_layout_cache.drop(outcome.changed);
     if (styles_alone && !m_scroll_stale && !outcome.whole && !outcome.layout
         && layout::restyle_in_place(m_layout, outcome.repainted, m_styles, nullptr)) {
         m_mutations = mutations;
@@ -875,7 +876,7 @@ void LayoutOracle::ensure()
         if (settled.whole || settled.boxes_reset)
             m_layout_cache.clear();
         else
-            m_layout_cache.drop(settled.moved_elements);
+            m_layout_cache.drop(settled.changed);
         m_layout = layout::layout_document(*m_document, m_styles, m_media.width, nullptr, nullptr, m_media.height, 1,
             m_realm ? &embedded : nullptr, nullptr, &m_layout_cache, &scrolled);
     });

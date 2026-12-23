@@ -4680,14 +4680,14 @@ struct Browser::Impl {
             note_paint_changes(tab, *outcome);
             profile.restyled_elements += outcome->computed;
             profile.whole_restyles += outcome->whole ? 1 : 0;
-            // What the restyle may have moved no longer stands in the boxes
-            // kept for the next layout.
-            if (outcome->whole || outcome->boxes_reset) {
+            // What the restyle changed no longer stands in the boxes kept
+            // for the next layout: a box is made from more of a style than
+            // what moves it (an inline box only where there is something of
+            // it to paint, a run of its own for a ::first-letter's color).
+            if (outcome->whole || outcome->boxes_reset)
                 tab.layout_cache->clear();
-            } else {
-                tab.layout_cache->drop(outcome->moved_elements);
-                tab.layout_cache->drop(outcome->repainted);
-            }
+            else
+                tab.layout_cache->drop(outcome->changed);
             // SASHFOLD_TRACE_FRAMES: why a restyle computed the whole
             // document, when it did.
             static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
@@ -4832,7 +4832,7 @@ struct Browser::Impl {
                 if (outcome.whole || outcome.boxes_reset)
                     tab.layout_cache->clear();
                 else
-                    tab.layout_cache->drop(outcome.moved_elements);
+                    tab.layout_cache->drop(outcome.changed);
                 tab.layout = layout::layout_document(*tab.document, tab.styles,
                     static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
                     static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds,
