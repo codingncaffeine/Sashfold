@@ -1787,6 +1787,41 @@ void subjects_need_their_whole_compound()
     CHECK(off.outcome.computed <= 3);
 }
 
+// The element that holds the focus, the pointer or the press leaves the
+// tree with what holds it: the ancestors that stay lose :focus-within,
+// :hover and :active with it.
+void held_states_leave_with_the_tree()
+{
+    Page page = make_page(1000);
+    css::StyleSet set(std::vector<css::SheetSource> { { ":focus-within { background-color: rgb(1, 2, 3) }\n"
+                                                         ":hover { color: rgb(4, 5, 6) }\n"
+                                                         ":active { margin-top: 1px }\n",
+        std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    std::vector<dom::Element*> groups;
+    for (dom::Node* child : page.body->children()) {
+        if (child->is_element())
+            groups.push_back(static_cast<dom::Element*>(child));
+    }
+    CHECK(groups.size() > 4);
+    if (groups.size() <= 4)
+        return;
+    auto const leaf_of = [](dom::Element& group) { return static_cast<dom::Element*>(element_child(*element_child(group, 0), 0)); };
+    page.document->set_focused(leaf_of(*groups[1]), false);
+    page.document->set_hovered(leaf_of(*groups[2]));
+    page.document->set_active(leaf_of(*groups[3]));
+    CHECK_EQ(update_and_check(*page.document, set, kept).difference.value_or(""), std::string());
+    CHECK_EQ(kept.styles.at(page.body).background_color.b, 3);
+    groups[1]->remove();
+    groups[2]->remove();
+    groups[3]->remove();
+    Step const left = update_and_check(*page.document, set, kept);
+    CHECK(!left.outcome.whole);
+    CHECK_EQ(left.difference.value_or(""), std::string());
+    CHECK(kept.styles.at(page.body).background_color.b != 3);
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -1820,6 +1855,7 @@ int main(int argc, char** argv)
             argument_features_reach_the_subject();
             has_needs_what_its_argument_reads();
             subjects_need_their_whole_compound();
+            held_states_leave_with_the_tree();
             reaches();
             first_letters_handed_down();
             focus_moves_up();

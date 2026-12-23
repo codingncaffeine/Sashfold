@@ -241,11 +241,18 @@ void Document::note_style_removal(Element const& element)
     }
     m_style_removals.push_back({ m_style_clock, &element });
     // A state held by what left the tree goes with it: it may be adopted
-    // by another document, and freed there.
+    // by another document, and freed there. The ancestors that stay no
+    // longer hold it either (:hover, :active and :focus-within are theirs
+    // too): their styles are computed again.
     bool const focus_left = m_focused && holds(m_focused, element);
     for (Element const** held : { &m_hovered, &m_active, &m_focused, &m_target, &m_fullscreen }) {
-        if (*held && holds(*held, element))
+        if (*held && holds(*held, element)) {
+            for (Node* up = element.style_parent(); up; up = up->style_parent()) {
+                if (up->is_element())
+                    up->mark_style_self();
+            }
             *held = nullptr;
+        }
     }
     if (focus_left && focus_listener)
         focus_listener(nullptr);
