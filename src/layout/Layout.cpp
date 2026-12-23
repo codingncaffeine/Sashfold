@@ -13934,9 +13934,13 @@ struct Layouter {
         auto const pictured = [](ComputedStyle const* s) -> ComputedStyle const* {
             return s && s->background_images && !s->background_images->empty() ? s : nullptr;
         };
+        // (With breaks in view every column and group has a box, even one
+        // with nothing to paint: scripts measure each piece of them.)
+        bool const boxes_for_columns = fragmenting();
+        std::size_t const column_boxes_from = box.children.size();
         for (table::ColumnGroup const& group : structure.column_groups) {
             std::optional<Color> const background = background_of(group.style);
-            if ((!background && !pictured(group.style)) || group.count <= 0 || group.first >= n)
+            if ((!background && !pictured(group.style) && !(boxes_for_columns && group.element)) || group.count <= 0 || group.first >= n)
                 continue;
             Box f;
             f.element = group.element;
@@ -13952,7 +13956,7 @@ struct Layouter {
         for (int c = 0; c < n; ++c) {
             table::Column const& column = structure.columns[at(c)];
             std::optional<Color> const background = background_of(column.style);
-            if (!background && !pictured(column.style))
+            if (!background && !pictured(column.style) && !(boxes_for_columns && column.element))
                 continue;
             Box f;
             f.element = column.element;
@@ -13964,6 +13968,7 @@ struct Layouter {
             f.height = std::max(0.0f, rows_bottom - rows_top);
             box.children.push_back(std::move(f));
         }
+        std::size_t const column_boxes_to = box.children.size();
 
         // Row groups, rows, and the cells in them, each cell's content
         // placed in its box by vertical-align.
@@ -14233,6 +14238,11 @@ struct Layouter {
             }
         }
         box.height += rows_moved;
+        // The columns run down every row the breaks moved.
+        if (fragmented) {
+            for (std::size_t c = column_boxes_from; c < column_boxes_to; ++c)
+                box.children.edit(c).height += rows_moved;
+        }
         // The table's baseline is its first row's.
         box.first_baseline = table_baseline;
         box.last_baseline = table_baseline;

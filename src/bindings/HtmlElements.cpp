@@ -2476,8 +2476,10 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
             dom::Element* const body = body_element(*internals.document);
             if (&e == body)
                 return js::Value::number(0);
-            float x = box->x;
-            float y = box->y;
+            // A box broken across columns is where its first piece is (its
+            // size is that of all of them), as engines that ship measure it.
+            float x = box->pieces.empty() ? box->x : box->pieces.front()[0];
+            float y = box->pieces.empty() ? box->y : box->pieces.front()[1];
             dom::Element* const offset_parent = offset_parent_of(internals, e);
             // As laid out: what the boxes between the two have scrolled by is
             // no part of it.
@@ -2500,8 +2502,8 @@ void install_html_elements(Realm::Internals& in, js::Object& html_element)
                     = parent == body && (style == nullptr || !style->contains_absolute()) ? std::nullopt : internals.hooks.layout_box(*parent);
                 if (outer) {
                     float const scale = internals.hooks.device_scale > 0 ? internals.hooks.device_scale : 1.0f;
-                    x -= outer->x + (style ? style->border_left.width / scale : 0.0f);
-                    y -= outer->y + (style ? style->border_top.width / scale : 0.0f);
+                    x -= (outer->pieces.empty() ? outer->x : outer->pieces.front()[0]) + (style ? style->border_left.width / scale : 0.0f);
+                    y -= (outer->pieces.empty() ? outer->y : outer->pieces.front()[1]) + (style ? style->border_top.width / scale : 0.0f);
                 }
             }
             return js::Value::number(std::round(static_cast<double>(which == 2 ? y : x)));
