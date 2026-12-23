@@ -363,13 +363,15 @@ struct Mover {
     // there: (placement, piece), in order.
     // How far down a box's content reaches: its own bottom, or what
     // overflows it in the flow — its floats, a child taller than it.
+    // (An absolutely positioned box inside counts: it is fragmented with
+    // the flow it stands in, css-break-3 §2.1.)
     static float reach(Box const& box)
     {
         float bottom = box.y + box.height;
         if (monolithic(box))
             return bottom;
         for (Box const& child : box.children) {
-            if (!child.out_of_flow)
+            if (!child.out_of_flow || !child.fixed)
                 bottom = std::max(bottom, reach(child));
         }
         return bottom;
