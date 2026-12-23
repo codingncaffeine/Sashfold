@@ -172,6 +172,12 @@ std::vector<std::string> header_values(std::vector<Header> const& headers, std::
     return values;
 }
 
+std::string_view accept_language()
+{
+    // navigator.languages is en-US then en (Window.cpp); the two agree.
+    return "en-US,en;q=0.5";
+}
+
 std::string_view user_agent()
 {
     // A string of the user's own choosing when SASHFOLD_USER_AGENT is set, as
@@ -614,7 +620,12 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         std::vector<Header> fields;
         fields.push_back({ "User-Agent", std::string(user_agent()) });
         if (find_header(headers, "accept") == nullptr)
-            fields.push_back({ "Accept", "text/html,application/xhtml+xml,*/*;q=0.8" });
+            fields.push_back({ "Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" });
+        // Every request says which languages its reader reads, as every
+        // browser's does (Fetch, "HTTP-network-or-cache fetch"); a page's
+        // own Accept-Language, which fetch() lets it set, stands.
+        if (find_header(headers, "accept-language") == nullptr)
+            fields.push_back({ "Accept-Language", std::string(accept_language()) });
         fields.push_back({ "Accept-Encoding", "gzip, deflate, br" });
         // The caller's headers; the ones the exchange owns are never theirs.
         for (Header const& header : headers) {

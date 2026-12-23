@@ -13,9 +13,22 @@ namespace {
 // than the handful of pixels a curve touches.
 constexpr int rows_per_pixel = 16;
 
+// A coordinate as an int, held to what an int holds: a box placed or sized
+// past it (a page may ask for any length) ends at the furthest int.
+int held_int(float value)
+{
+    if (!(value == value))
+        return 0;
+    if (value >= 2147483520.0f)
+        return 2147483520;
+    if (value <= -2147483520.0f)
+        return -2147483520;
+    return static_cast<int>(value);
+}
+
 float floor_to(float value)
 {
-    return static_cast<float>(static_cast<int>(std::floor(value)));
+    return static_cast<float>(held_int(std::floor(value)));
 }
 
 // How far in from a straight edge the corner's curve lies at a height
@@ -47,11 +60,14 @@ RoundedRect RoundedRect::of(Rect const& rect)
 
 Rect RoundedRect::bounds() const
 {
-    int const left = static_cast<int>(floor_to(x));
-    int const top = static_cast<int>(floor_to(y));
-    int const right = static_cast<int>(std::ceil(x + width));
-    int const bottom = static_cast<int>(std::ceil(y + height));
-    return Rect { left, top, std::max(0, right - left), std::max(0, bottom - top) };
+    int const left = held_int(floor_to(x));
+    int const top = held_int(floor_to(y));
+    int const right = held_int(std::ceil(x + width));
+    int const bottom = held_int(std::ceil(y + height));
+    auto const extent = [](int from, int to) {
+        return static_cast<int>(std::clamp<long long>(static_cast<long long>(to) - from, 0, 2147483520));
+    };
+    return Rect { left, top, extent(left, right), extent(top, bottom) };
 }
 
 bool RoundedRect::is_rectangular() const

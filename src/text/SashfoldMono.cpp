@@ -505,6 +505,13 @@ public:
         mask.top = -8; // room for stacked marks over a capital
         mask.width = em_px * 20 / 32 + 5 + (italic ? em_px / 4 + 1 : 0);
         mask.height = em_px + 11;
+        // A size no glyph on a page needs draws nothing, as an outline
+        // face's glyph of that size draws nothing.
+        if (static_cast<std::int64_t>(mask.width) * mask.height > 16'000'000) {
+            auto const [it, inserted] = cache.emplace(key, GlyphMask {});
+            (void)inserted;
+            return it->second;
+        }
         mask.alpha.assign(static_cast<std::size_t>(mask.width) * static_cast<std::size_t>(mask.height), 0);
 
         // Sample points double once so subcell centers stay integral.

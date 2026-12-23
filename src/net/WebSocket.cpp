@@ -3,6 +3,7 @@
 #include "core/Base64.h"
 #include "crypto/Sha1.h"
 #include "net/Connections.h"
+#include "net/Http.h"
 #include "platform/Random.h"
 
 #include <algorithm>
@@ -190,7 +191,7 @@ bool WebSocket::handshake(std::vector<std::uint8_t>& leftover, std::string& prot
     request += "Origin: " + m_request.origin + "\r\n";
     request += "Sec-WebSocket-Version: 13\r\n";
     request += "Accept-Encoding: gzip, deflate, br\r\n";
-    request += "Accept-Language: en-US,en;q=0.9\r\n";
+    request += "Accept-Language: " + std::string(accept_language()) + "\r\n";
     if (!m_request.cookie.empty())
         request += "Cookie: " + m_request.cookie + "\r\n";
     request += "Sec-WebSocket-Key: " + key + "\r\n";

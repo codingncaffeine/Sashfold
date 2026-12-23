@@ -1,4 +1,5 @@
 #include "GpuCompare.h"
+#include "bindings/Driver.h"
 #include "bindings/LayoutOracle.h"
 #include "bindings/Realm.h"
 #include "core/Bitmap.h"
@@ -35,8 +36,28 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <vector>
+
+#ifndef _WIN32
+#include <csignal>
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+// The address sanitizer keeps its shadow in memory a data limit would refuse.
+#if defined(__SANITIZE_ADDRESS__)
+#define SASHFOLD_ADDRESS_SANITIZER 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define SASHFOLD_ADDRESS_SANITIZER 1
+#endif
+#endif
 
 // Scores the engine on the Web Platform Tests' reference tests. Every
 // test under the listed directories that names a reference with
@@ -45,6 +66,10 @@
 // same engine: a match must be pixel-identical (or within the test's own
 // <meta name="fuzzy"> allowance), a mismatch must differ, and references
 // may chain — the rules are the manifest's and wptrunner's, mirrored here.
+// The crash tests under the same directories are run too (a file named
+// *-crash.* or kept in a crashtests folder): each is loaded, scripted, laid
+// out and painted in a process of its own, and passes when that process
+// ends well with nothing left waiting.
 // Pages resolve their references as if served from http://web-platform.test/
 // so root-relative paths (the Ahem font, the shared references) land inside
 // the checkout, and nothing touches the network. The committed baseline
@@ -190,6 +215,40 @@ bool name_matches_reference(std::string const& stem)
     return false;
 }
 
+// The manifest's type flag: what follows the last hyphen of the file's
+// name, up to the first dot ("a-crash.https.html" → "crash").
+std::string type_flag(std::string const& filename)
+{
+    std::string const name = filename.substr(0, filename.rfind('.'));
+    std::size_t const dash = name.rfind('-');
+    if (dash == std::string::npos)
+        return {};
+    std::string const flag = name.substr(dash + 1);
+    return flag.substr(0, flag.find('.'));
+}
+
+// A crash test by the manifest's rules: a markup file whose type flag is
+// "crash" or that is kept in a crashtests folder, outside the folders
+// that hold no tests.
+bool is_crash_candidate(std::string const& rel)
+{
+    std::vector<std::string> const parts = split(rel, '/');
+    if (parts.size() < 2)
+        return false;
+    std::string const& filename = parts.back();
+    if (!is_markup_extension(lowercased(std::filesystem::path(filename).extension().string())))
+        return false;
+    if (filename.starts_with(".") || filename.starts_with("MANIFEST") || parts[0] == "common")
+        return false;
+    bool in_crashtests = false;
+    for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+        if (parts[i] == "resources" || parts[i] == "support" || parts[i] == "tools" || parts[i] == "reference")
+            return false;
+        in_crashtests = in_crashtests || parts[i] == "crashtests";
+    }
+    return in_crashtests || type_flag(filename) == "crash";
+}
+
 // The manifest's classification of a checkout-relative path (forward
 // slashes): a reftest candidate, or not a test at all.
 bool is_test_candidate(std::string const& rel)
@@ -215,12 +274,8 @@ bool is_test_candidate(std::string const& rel)
     std::string const stem = name.stem().string();
     if (name_matches_reference(stem))
         return false;
-    if (std::size_t const dash = stem.rfind('-'); dash != std::string::npos) {
-        std::string const flag = stem.substr(dash + 1);
-        if (flag == "manual" || flag == "visual" || flag == "crash" || flag == "print")
-            return false;
-    }
-    return true;
+    std::string const flag = type_flag(filename);
+    return flag != "manual" && flag != "visual" && flag != "crash" && flag != "print";
 }
 
 // --- What a page declares: references and fuzziness -------------------------------------------
@@ -389,6 +444,18 @@ struct Rendered {
     net::Url url;
 };
 
+// How a crash test's page ended, when it ended at all.
+struct CrashRun {
+    bool still_waiting = false; // test-wait was never taken off the root
+    bool script_stopped = false; // a script ran past the time a page is given
+};
+
+// What a crash test's process says with its exit code.
+constexpr int crash_exit_passed = 0;
+constexpr int crash_exit_waiting = 3;
+constexpr int crash_exit_stopped = 4;
+constexpr int crash_exit_missing = 5;
+
 class Renderer {
 public:
     explicit Renderer(std::filesystem::path root)
@@ -439,9 +506,39 @@ public:
         return rendered;
     }
 
-private:
-    std::shared_ptr<Rendered const> render_uncached(std::string const& rel)
+    // A crash test run to its end in this process: loaded, scripted until
+    // test-wait is gone, laid out and painted. The exit code its process
+    // answers with; a crash never returns.
+    int run_crash_test(std::string const& rel)
     {
+        CrashRun run;
+        if (!render_uncached(rel, &run))
+            return crash_exit_missing;
+        if (run.script_stopped)
+            return crash_exit_stopped;
+        return run.still_waiting ? crash_exit_waiting : crash_exit_passed;
+    }
+
+private:
+    // The class a page keeps on its root while it is not ready: wptrunner
+    // waits for a reference test's reftest-wait and a crash test's test-wait.
+    static bool root_waits(dom::Document const& document, std::string_view wait_class)
+    {
+        for (dom::Node const* child : document.children()) {
+            if (!child->is_element())
+                continue;
+            for (std::string const& token : split(attribute_of(static_cast<dom::Element const&>(*child), "class"), ' ')) {
+                if (token == wait_class)
+                    return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    std::shared_ptr<Rendered const> render_uncached(std::string const& rel, CrashRun* crash = nullptr)
+    {
+        std::string_view const wait_class = crash ? "test-wait" : "reftest-wait";
         std::optional<net::Url> const url = url_for(rel);
         std::optional<std::string> const source = read_file(m_root / file_of(rel));
         if (!url || !source)
@@ -470,11 +567,19 @@ private:
         std::unique_ptr<bindings::Realm> realm;
         bindings::LayoutOracle oracle(*document, *url, fetch_sheet, media);
         double script_clock = 0;
+        std::unique_ptr<bindings::InputDriver> driver;
         if (std::string const lower = lowercased(*source);
             lower.find("<script") != std::string::npos || lower.find(":script") != std::string::npos
             || lower.find("onload") != std::string::npos) {
             bindings::HostHooks hooks;
-            hooks.fetch_script = [this](net::Url const& target, net::RequestGuard const&) { return read_url(target); };
+            hooks.fetch_script = [this](net::Url const& target, net::RequestGuard const&) -> std::optional<std::string> {
+                // The vendor's half of testdriver: the keys, the pointer and
+                // the wheel a page asks for are carried out by the driver below.
+                if (rel_path_for(target) == std::optional<std::string>("resources/testdriver-vendor.js"))
+                    return "window.test_driver_internal.in_automation = true;\n"
+                        + std::string(bindings::InputDriver::vendor_script()) + "\ndelete window.__sashfold_automation;\n";
+                return read_url(target);
+            };
             hooks.fetch_resource = [this](net::Url const& target, net::ResourceRequest const& request,
                                        net::RequestGuard const&) -> net::FetchResult {
                 if (request.method != "GET")
@@ -491,7 +596,12 @@ private:
             };
             hooks.now = [&script_clock] { return script_clock; };
             auto const started = std::chrono::steady_clock::now();
-            hooks.should_stop = [started] { return std::chrono::steady_clock::now() - started > std::chrono::seconds(5); };
+            hooks.should_stop = [started, crash] {
+                bool const stop = std::chrono::steady_clock::now() - started > std::chrono::seconds(5);
+                if (stop && crash)
+                    crash->script_stopped = true;
+                return stop;
+            };
             oracle.install(hooks);
             hooks.console = [rel](std::string_view level, std::string_view message) {
                 if (std::getenv("SASHFOLD_WPT_TRACE"))
@@ -509,6 +619,14 @@ private:
             };
             realm = std::make_unique<bindings::Realm>(*document, *url, std::move(hooks));
             oracle.set_realm(realm.get());
+            bindings::InputDriver::Host driver_host;
+            driver_host.wait = [&script_clock](double ms) { script_clock += ms; };
+            driver_host.caret_at = [&oracle](float x, float y, dom::Node const* within) { return oracle.caret_at(x, y, within); };
+            driver = std::make_unique<bindings::InputDriver>(*realm, std::move(driver_host));
+            realm->install_automation([&driver](std::string_view command, dom::Node* node,
+                                          std::string_view argument) -> std::optional<std::string> {
+                return driver->command(command, node, argument);
+            });
         }
         if (realm) {
             realm->parse_document(*source, content_type_for(rel));
@@ -524,10 +642,27 @@ private:
                     // The sheets a script put in the page, and the load
                     // events their elements are owed.
                     bool const heard = oracle.announce_sheets();
-                    if (!realm->has_pending_timers()) {
-                        if (!heard)
-                            break;
+                    // The actions a page asked of the driver, a tick at a time
+                    // between its tasks, for as long as the page says it is
+                    // not ready: a page that does not wait is pictured as it
+                    // loaded, before a driver's round trip could reach it.
+                    if (driver->busy() && root_waits(*document, wait_class) && !realm->interpreter().terminated()) {
                         realm->run_pending();
+                        driver->step();
+                        continue;
+                    }
+                    if (!realm->has_pending_timers()) {
+                        if (heard) {
+                            realm->run_pending();
+                            continue;
+                        }
+                        // The rendering opportunity a window gives a page once
+                        // its scripts are done: styles and boxes brought up to
+                        // date, which is what starts an animation or a
+                        // transition no script has asked a style of.
+                        oracle.ensure();
+                        if (!realm->has_pending_timers())
+                            break;
                         continue;
                     }
                     double const due = *realm->next_timer_due();
@@ -545,17 +680,15 @@ private:
             for (dom::Node* child : document->children()) {
                 if (!child->is_element())
                     continue;
-                auto& root = static_cast<dom::Element&>(*child);
-                bool waiting = false;
-                for (std::string const& token : split(attribute_of(root, "class"), ' '))
-                    waiting = waiting || token == "reftest-wait";
-                if (waiting) {
-                    realm->dispatch_event(&root, "TestRendered", bindings::EventInit { .bubbles = true });
+                if (root_waits(*document, wait_class)) {
+                    realm->dispatch_event(child, "TestRendered", bindings::EventInit { .bubbles = true });
                     settle();
                 }
                 break;
             }
         }
+        if (crash)
+            crash->still_waiting = root_waits(*document, wait_class);
         auto rendered = std::make_shared<Rendered>();
         rendered->url = *url;
         gather_info(*document, *url, rendered->info); // after the scripts: reftest-wait may be gone
@@ -892,7 +1025,7 @@ void write_html(std::filesystem::path const& path, std::vector<DirectoryScore> c
     out << "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
            "<title>Sashfold — Web Platform Tests</title>\n"
-           "<meta name=\"description\" content=\"Sashfold's pass rate on the Web Platform Tests' reference tests, by directory.\">\n"
+           "<meta name=\"description\" content=\"Sashfold's pass rate on the Web Platform Tests' reference tests and crash tests, by directory.\">\n"
            "<link rel=\"icon\" type=\"image/png\" href=\"icon-160.png\">\n"
            "<link rel=\"canonical\" href=\"https://sashfold.com/wpt.html\">\n"
            "<style>\n"
@@ -926,12 +1059,15 @@ void write_html(std::filesystem::path const& path, std::vector<DirectoryScore> c
            "</style>\n</head>\n<body>\n<main>\n"
            "<p><a href=\"./\">← sashfold.com</a></p>\n"
            "<h1>Web Platform Tests</h1>\n"
-           "<p>Sashfold's pass rate on the CSS <em>reference tests</em> of the <a href=\"https://github.com/web-platform-tests/wpt\">Web Platform Tests</a> — "
-           "the tests that need no scripting: a test page and a reference page must render to the same pixels. "
+           "<p>Sashfold's pass rate on the <em>reference tests</em> and <em>crash tests</em> of the "
+           "<a href=\"https://github.com/web-platform-tests/wpt\">Web Platform Tests</a>. In a reference test, a test page "
+           "and a reference page must render to the same pixels. "
            "Every test and every reference is rendered by Sashfold itself, headless, at the suite's 800×600 viewport, "
            "with the built-in face and the fonts the tests bring along. The comparison follows the suite's own rules "
-           "(pixel-identical unless a test declares a fuzziness allowance; references may chain).</p>\n";
-    out << "<div class=\"stat\"><span class=\"big\">" << passed << " / " << total << "</span><span class=\"what\">reference tests passing — "
+           "(pixel-identical unless a test declares a fuzziness allowance; references may chain). A crash test is a page "
+           "that once crashed a browser: it passes when Sashfold loads it, runs its scripts, lays it out and paints it "
+           "without crashing or hanging.</p>\n";
+    out << "<div class=\"stat\"><span class=\"big\">" << passed << " / " << total << "</span><span class=\"what\">reference and crash tests passing — "
         << percent_of(passed, total) << "</span></div>\n";
     out << "<table>\n<thead><tr><th>Directory</th><th></th><th>Passing</th><th>Rate</th></tr></thead>\n<tbody>\n";
     for (DirectoryScore const& score : scores) {
@@ -942,9 +1078,8 @@ void write_html(std::filesystem::path const& path, std::vector<DirectoryScore> c
     }
     out << "</tbody>\n</table>\n";
     out << "<p class=\"muted\">Scored " << today() << " against WPT revision <code>" << html_escaped(revision.substr(0, 12))
-        << "</code>. The count is every reference test the suite's manifest rules find under these directories, "
-           "including the ones that wait on scripts (Sashfold runs none yet, so those fail). XHTML test files are parsed "
-           "by the HTML parser. The number is enforced in CI: a baseline names every passing test, and a test that stops "
+        << "</code>. The count is every reference test and crash test the suite's manifest rules find under these "
+           "directories. The number is enforced in CI: a baseline names every passing test, and a test that stops "
            "passing fails the build. What the engine cannot do, it does not score.</p>\n"
            "</main>\n</body>\n</html>\n";
 }
@@ -954,8 +1089,147 @@ void usage(char const* program)
     std::cerr << "usage: " << program
               << " <wpt-checkout> <directories-file> <baseline-file> [--update] [--only <text>]\n"
                  "       [--json <file>] [--html <file>] [--revision <file>] [--dump <dir>] [--print <n>]\n"
-                 "       [--accept-losses]\n";
+                 "       [--accept-losses] [--jobs <n>]\n";
 }
+
+// The fonts every page of the suite is drawn with.
+void install_fonts(std::filesystem::path const& root)
+{
+    text::FontManager::instance().set_system_fonts(false);
+    // Ahem is the suite's measuring stick: an em square filled edge to edge,
+    // an 800/200 ascent and descent per 1000 units, one em of advance for
+    // every glyph. A test that names it without declaring it is written
+    // against those numbers and expects it installed, which is how the
+    // suite's own runner provisions it.
+    std::filesystem::path const ahem = root / "fonts" / "Ahem.ttf";
+    if (std::filesystem::exists(ahem)) {
+        text::FontManager::instance().add_font_file(ahem.string());
+    } else {
+        std::cerr << "warning: " << ahem.string()
+                  << " is missing; tests written against Ahem cannot be scored\n";
+    }
+}
+
+// --- Crash tests: one process apiece ------------------------------------------------------------
+
+// What a crash test's process does: the page run to its end, and the
+// answer in the exit code. No core is kept of a crash here: the run would
+// leave one for every failing test.
+int crash_test_process(std::filesystem::path const& root, std::string const& rel)
+{
+#ifdef __linux__
+    if (!std::getenv("SASHFOLD_WPT_TRACE"))
+        prctl(PR_SET_DUMPABLE, 0);
+#endif
+    install_fonts(root);
+    Renderer renderer(root);
+    return renderer.run_crash_test(rel);
+}
+
+std::string crash_reason(int code)
+{
+    if (code == crash_exit_waiting)
+        return "still waiting: test-wait was never removed";
+    if (code == crash_exit_stopped)
+        return "a script ran past its time";
+    if (code == crash_exit_missing)
+        return "the file could not be read";
+    return "ended with exit code " + std::to_string(code);
+}
+
+#ifndef _WIN32
+// Each crash test in a process of its own, a few at a time: the reason it
+// failed, or an empty string for a pass. A process that outlives the
+// deadline is ended and the test has timed out.
+std::vector<std::string> run_crash_tests(std::filesystem::path const& program, std::filesystem::path const& root,
+    std::vector<std::string> const& tests, int jobs)
+{
+    struct Child {
+        pid_t pid;
+        std::size_t index;
+        std::chrono::steady_clock::time_point started;
+    };
+    std::chrono::seconds deadline(30);
+    if (char const* const seconds = std::getenv("SASHFOLD_CRASH_TEST_SECONDS"); seconds && std::atoi(seconds) > 0)
+        deadline = std::chrono::seconds(std::atoi(seconds));
+    bool const trace = std::getenv("SASHFOLD_WPT_TRACE") != nullptr;
+    std::vector<std::string> reasons(tests.size());
+    std::vector<Child> running;
+    std::size_t next = 0;
+    std::string const program_text = program.string();
+    std::string const root_text = root.string();
+    while (next < tests.size() || !running.empty()) {
+        while (next < tests.size() && static_cast<int>(running.size()) < jobs) {
+            // Everything the child needs is made before the fork: between it
+            // and the exec only calls that are safe there.
+            char const* const arguments[] = { program_text.c_str(), root_text.c_str(), "-", "-",
+                "--crash-test", tests[next].c_str(), nullptr };
+            pid_t const pid = fork();
+            if (pid == 0) {
+#ifndef SASHFOLD_ADDRESS_SANITIZER
+                // A page that grows without end stops at four gigabytes.
+                struct rlimit const data { rlim_t { 4 } << 30, rlim_t { 4 } << 30 };
+                setrlimit(RLIMIT_DATA, &data);
+#endif
+                if (!trace) {
+                    int const null = open("/dev/null", O_WRONLY);
+                    if (null >= 0) {
+                        dup2(null, STDOUT_FILENO);
+                        dup2(null, STDERR_FILENO);
+                    }
+                }
+                execv(arguments[0], const_cast<char* const*>(arguments));
+                _exit(127);
+            }
+            if (pid < 0) {
+                reasons[next] = "no process could be started";
+            } else {
+                running.push_back(Child { pid, next, std::chrono::steady_clock::now() });
+            }
+            ++next;
+        }
+        bool ended = false;
+        for (std::size_t i = 0; i < running.size();) {
+            Child const child = running[i];
+            int status = 0;
+            pid_t const waited = waitpid(child.pid, &status, WNOHANG);
+            if (waited == 0 && std::chrono::steady_clock::now() - child.started > deadline) {
+                kill(child.pid, SIGKILL);
+                waitpid(child.pid, &status, 0);
+                reasons[child.index] = "timed out";
+            } else if (waited == 0) {
+                ++i;
+                continue;
+            } else if (waited != child.pid) {
+                reasons[child.index] = "its process was lost";
+            } else if (WIFSIGNALED(status)) {
+                reasons[child.index] = "crashed: signal " + std::to_string(WTERMSIG(status));
+            } else if (WEXITSTATUS(status) != crash_exit_passed) {
+                reasons[child.index] = crash_reason(WEXITSTATUS(status));
+            }
+            running.erase(running.begin() + static_cast<std::ptrdiff_t>(i));
+            ended = true;
+        }
+        if (!ended)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return reasons;
+}
+#else
+// Where no process is forked the crash tests run in this one: a crash
+// ends the run, which is a failure all the same.
+std::vector<std::string> run_crash_tests(std::filesystem::path const&, std::filesystem::path const& root,
+    std::vector<std::string> const& tests, int)
+{
+    std::vector<std::string> reasons(tests.size());
+    Renderer renderer(root);
+    for (std::size_t i = 0; i < tests.size(); ++i) {
+        if (int const code = renderer.run_crash_test(tests[i]); code != crash_exit_passed)
+            reasons[i] = crash_reason(code);
+    }
+    return reasons;
+}
+#endif
 
 } // namespace
 
@@ -968,6 +1242,10 @@ int main(int argc, char** argv)
     std::filesystem::path const root = argv[1];
     std::filesystem::path const directories_file = argv[2];
     std::filesystem::path const baseline_file = argv[3];
+    // The process a crash test is run in (run_crash_tests starts it).
+    if (argc == 6 && std::string_view(argv[4]) == "--crash-test")
+        return crash_test_process(root, argv[5]);
+    int jobs = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 4u));
     bool update = false;
     bool accept_losses = false;
     std::string only;
@@ -1005,6 +1283,10 @@ int main(int argc, char** argv)
             std::string text;
             value(text);
             max_printed = std::atoi(text.c_str());
+        } else if (arg == "--jobs") {
+            std::string text;
+            value(text);
+            jobs = std::max(1, std::atoi(text.c_str()));
         } else {
             usage(argv[0]);
             return 2;
@@ -1028,6 +1310,7 @@ int main(int argc, char** argv)
     // for the run.
     auto const started = std::chrono::steady_clock::now();
     std::vector<std::pair<std::string, std::size_t>> tests; // rel path, directory index
+    std::vector<std::pair<std::string, std::size_t>> crash_tests;
     for (std::size_t d = 0; d < directories.size(); ++d) {
         std::filesystem::path const directory = root / directories[d];
         std::error_code error;
@@ -1039,9 +1322,13 @@ int main(int argc, char** argv)
             if (!entry.is_regular_file())
                 continue;
             std::string const rel = entry.path().lexically_relative(root).generic_string();
-            if (!is_test_candidate(rel))
-                continue;
             if (!only.empty() && rel.find(only) == std::string::npos)
+                continue;
+            if (is_crash_candidate(rel)) {
+                crash_tests.emplace_back(rel, d);
+                continue;
+            }
+            if (!is_test_candidate(rel))
                 continue;
             std::optional<std::string> const source = read_file(entry.path());
             if (!source || source->find("match") == std::string::npos)
@@ -1060,27 +1347,17 @@ int main(int argc, char** argv)
         }
     }
     std::sort(tests.begin(), tests.end());
-    if (tests.empty()) {
+    std::sort(crash_tests.begin(), crash_tests.end());
+    if (tests.empty() && crash_tests.empty()) {
         std::cerr << "no reference tests found\n";
         return 2;
     }
     auto const discovered = std::chrono::steady_clock::now();
-    std::cout << tests.size() << " reference tests under " << directories.size() << " directories ("
+    std::cout << tests.size() << " reference tests and " << crash_tests.size() << " crash tests under "
+              << directories.size() << " directories ("
               << static_cast<long>(std::chrono::duration<double>(discovered - started).count()) << " s to find)\n";
 
-    text::FontManager::instance().set_system_fonts(false);
-    // Ahem is the suite's measuring stick: an em square filled edge to edge,
-    // an 800/200 ascent and descent per 1000 units, one em of advance for
-    // every glyph. A test that names it without declaring it is written
-    // against those numbers and expects it installed, which is how the
-    // suite's own runner provisions it.
-    std::filesystem::path const ahem = root / "fonts" / "Ahem.ttf";
-    if (std::filesystem::exists(ahem)) {
-        text::FontManager::instance().add_font_file(ahem.string());
-    } else {
-        std::cerr << "warning: " << ahem.string()
-                  << " is missing; tests written against Ahem cannot be scored\n";
-    }
+    install_fonts(root);
     Renderer renderer(root);
     std::vector<DirectoryScore> scores;
     for (std::string const& directory : directories)
@@ -1108,6 +1385,27 @@ int main(int argc, char** argv)
         }
         if (++done % 1000 == 0)
             std::cerr << "  " << done << " / " << tests.size() << "\n";
+    }
+    // The crash tests, each in a process of its own.
+    {
+        std::vector<std::string> names;
+        for (auto const& [rel, d] : crash_tests)
+            names.push_back(rel);
+        std::error_code error;
+        std::filesystem::path program = std::filesystem::read_symlink("/proc/self/exe", error);
+        if (error)
+            program = argv[0];
+        std::vector<std::string> const reasons = run_crash_tests(program, root, names, jobs);
+        for (std::size_t i = 0; i < crash_tests.size(); ++i) {
+            auto const& [rel, d] = crash_tests[i];
+            ++scores[d].total;
+            if (reasons[i].empty()) {
+                ++scores[d].passed;
+                passing.insert(rel);
+            } else {
+                failures.emplace_back(rel, reasons[i]);
+            }
+        }
     }
     auto const elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - discovered).count();
 
@@ -1146,6 +1444,8 @@ int main(int argc, char** argv)
     std::set<std::string> ran;
     for (auto const& [rel, d] : tests)
         ran.insert(rel);
+    for (auto const& [rel, d] : crash_tests)
+        ran.insert(rel);
     std::vector<std::string> regressions;
     std::vector<std::string> new_passes;
     for (std::string const& rel : baseline) {
@@ -1181,7 +1481,7 @@ int main(int argc, char** argv)
         for (std::string const& rel : regressions)
             std::cout << "  lost " << rel << "\n";
         std::ofstream out(baseline_file, std::ios::binary);
-        out << "# WPT reference tests passing (" << passed << " of " << total << ") at WPT revision "
+        out << "# WPT reference and crash tests passing (" << passed << " of " << total << ") at WPT revision "
             << (revision.empty() ? std::string("(unrecorded)") : revision) << ",\n"
             << "# viewport " << viewport_width << "x" << viewport_height
             << ". One test per line; a listed test that fails is a regression.\n"

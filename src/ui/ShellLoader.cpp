@@ -52,7 +52,7 @@ char const* default_accept(net::ResourceKind kind)
     case net::ResourceKind::Object:
         return "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
     case net::ResourceKind::Image:
-        return "image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5";
+        return "image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5";
     case net::ResourceKind::Stylesheet:
         return "text/css,*/*;q=0.1";
     default:

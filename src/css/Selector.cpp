@@ -13,6 +13,15 @@ namespace sashfold::css {
 
 namespace {
 
+// A number token's value as an int: one past what an int holds is the
+// nearest int (css-values-4 section 5.1), which no An+B can tell apart.
+int held_integer(double value)
+{
+    if (!(value == value))
+        return 0;
+    return static_cast<int>(std::clamp(value, -2147483648.0, 2147483647.0));
+}
+
 // --- Parsing ------------------------------------------------------------------
 
 // selector_list_is_strictly_valid's own request that :is()/:where() (:has()
@@ -138,7 +147,7 @@ bool parse_an_plus_b(Cursor& cursor, int& a, int& b)
         if (tail.type == Token::Type::Number && tail.numeric_type == Token::NumericType::Integer
             && tail.has_sign) {
             cursor.consume();
-            out = static_cast<int>(tail.numeric_value);
+            out = held_integer(tail.numeric_value);
             return true;
         }
         if (tail.type == Token::Type::Delim && (tail.delim == U'+' || tail.delim == U'-')) {
@@ -151,7 +160,7 @@ bool parse_an_plus_b(Cursor& cursor, int& a, int& b)
             Token const& value = number->token();
             if (value.numeric_type != Token::NumericType::Integer || value.has_sign)
                 return false;
-            out = sign * static_cast<int>(value.numeric_value);
+            out = sign * held_integer(value.numeric_value);
             return true;
         }
         cursor.index = saved;
@@ -189,7 +198,7 @@ bool parse_an_plus_b(Cursor& cursor, int& a, int& b)
             Token const& value = number->token();
             if (value.numeric_type != Token::NumericType::Integer || value.has_sign)
                 return false;
-            b = -static_cast<int>(value.numeric_value);
+            b = -held_integer(value.numeric_value);
             return true;
         }
         if (name.starts_with("n-")) {
@@ -232,7 +241,7 @@ bool parse_an_plus_b(Cursor& cursor, int& a, int& b)
             Token const& value = number->token();
             if (value.numeric_type != Token::NumericType::Integer || value.has_sign)
                 return false;
-            b = -static_cast<int>(value.numeric_value);
+            b = -held_integer(value.numeric_value);
             return true;
         }
         if (lowered.starts_with("n-")) {
@@ -249,7 +258,7 @@ bool parse_an_plus_b(Cursor& cursor, int& a, int& b)
     if (token.type == Token::Type::Number) {
         if (token.numeric_type != Token::NumericType::Integer)
             return false;
-        b = static_cast<int>(token.numeric_value);
+        b = held_integer(token.numeric_value);
         return true;
     }
 
@@ -259,7 +268,7 @@ bool parse_an_plus_b(Cursor& cursor, int& a, int& b)
         std::string lowered;
         for (char const c : token.unit)
             lowered += static_cast<char>(to_ascii_lowercase(static_cast<unsigned char>(c)));
-        a = static_cast<int>(token.numeric_value);
+        a = held_integer(token.numeric_value);
         if (lowered == "n")
             return parse_b_tail(b);
         if (lowered == "n-") {
@@ -270,7 +279,7 @@ bool parse_an_plus_b(Cursor& cursor, int& a, int& b)
             Token const& value = number->token();
             if (value.numeric_type != Token::NumericType::Integer || value.has_sign)
                 return false;
-            b = -static_cast<int>(value.numeric_value);
+            b = -held_integer(value.numeric_value);
             return true;
         }
         if (lowered.starts_with("n-")) {

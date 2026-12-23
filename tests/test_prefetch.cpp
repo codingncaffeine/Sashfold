@@ -170,8 +170,10 @@ int main()
         };
         CHECK(says("/doc", "Sec-Fetch-Dest: document") && says("/doc", "Sec-Fetch-Mode: navigate") && says("/doc", "Sec-Fetch-Site: none")
             && says("/doc", "Sec-Fetch-User: ?1") && says("/doc", "Upgrade-Insecure-Requests: 1"));
+        // Every request names its reader's languages: servers refuse one that does not.
+        CHECK(says("/doc", "Accept-Language: en-US,en;q=0.5") && says("/pic", "Accept-Language: en-US,en;q=0.5"));
         CHECK(says("/pic", "Sec-Fetch-Dest: image") && says("/pic", "Sec-Fetch-Mode: no-cors") && says("/pic", "Sec-Fetch-Site: same-origin")
-            && says("/pic", "Accept: image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"));
+            && says("/pic", "Accept: image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"));
         CHECK(server.head_of("/pic").find("Sec-Fetch-User") == std::string::npos);
         CHECK(says("/face", "Sec-Fetch-Dest: font") && says("/face", "Sec-Fetch-Mode: cors"));
         CHECK(says("/far", "Sec-Fetch-Site: cross-site"));
@@ -189,6 +191,7 @@ int main()
         CHECK(says("/inframe", "Sec-Fetch-Site: same-origin") && says("/inframe", "Referer: " + server.url("/frame").serialize()));
         CHECK(says("/xhr", "Sec-Fetch-Site: same-origin") && says("/xhr", "Referer: " + server.url("/frame").serialize()));
         CHECK(says("/pagexhr", "Sec-Fetch-Site: cross-site"));
+        CHECK(says("/xhr", "Accept-Language: en-US,en;q=0.5"));
         CHECK(server.head_of("/pagexhr").find("Referer:") == std::string::npos);
         // Global Privacy Control, on unless turned off: on every kind of
         // request, and on none once the reader turns it off.

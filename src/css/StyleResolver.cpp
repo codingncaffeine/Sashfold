@@ -12923,10 +12923,11 @@ struct Resolver {
         if (name == "order") {
             if (values.size() != 1 || !values[0]->is_token(Token::Type::Number))
                 return;
+            // An integer past what is kept is the nearest one that is (css-values-4 §5.1).
             double const number = values[0]->token().numeric_value;
-            if (number != static_cast<double>(static_cast<int>(number)))
+            if (number != std::trunc(number))
                 return;
-            style.order = static_cast<int>(number);
+            style.order = static_cast<int>(std::clamp(number, -2147483648.0, 2147483647.0));
             return;
         }
         if (name == "color") {

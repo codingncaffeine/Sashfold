@@ -436,7 +436,7 @@ css::SheetFetcher sheet_fetcher(LoadedPage const& page, int* failures = nullptr,
         if (page.sheet_failures.contains(failure_key))
             return std::nullopt;
         net::RequestGuard const guard = page.policy ? page.policy->guard(kind, std::string(nonce)) : net::RequestGuard {};
-        net::FetchResult result = page.loader->load_subresource(url, page.url, "", kind, guard);
+        net::FetchResult result = page.loader->load_subresource(url, page.url, ui::default_referrer(&page.url, url), kind, guard);
         if (!result.response || result.response->status != 200) {
             page.sheet_failures.insert(failure_key);
             std::cerr << (kind == net::ResourceKind::Font ? "font " : "stylesheet ") << url.serialize() << ": "
@@ -455,7 +455,7 @@ ui::ImageFetcher image_fetcher(LoadedPage const& page, int* failures = nullptr)
 {
     return [&page, failures](net::Url const& url) -> std::optional<std::vector<std::uint8_t>> {
         net::RequestGuard const guard = page.policy ? page.policy->guard(net::ResourceKind::Image) : net::RequestGuard {};
-        net::FetchResult result = page.loader->load_subresource(url, page.url, "", net::ResourceKind::Image, guard);
+        net::FetchResult result = page.loader->load_subresource(url, page.url, ui::default_referrer(&page.url, url), net::ResourceKind::Image, guard);
         if (!result.response || result.response->status != 200) {
             std::cerr << "image " << url.serialize() << ": " << describe_failure(result) << "\n";
             if (failures)
@@ -490,7 +490,7 @@ void ask_pictures_ahead(LoadedPage const& page, dom::Document const& document, c
             if (!page.policy->empty() && !page.policy->allows_quietly(net::ResourceKind::Image, url))
                 continue;
         }
-        page.loader->prefetch(url, page.url, "", net::ResourceKind::Image, {},
+        page.loader->prefetch(url, page.url, ui::default_referrer(&page.url, url), net::ResourceKind::Image, {},
             [held = std::weak_ptr<ui::PictureDecodes>(decodes), name = asked.serialize(true)](net::FetchResult const& result) {
                 if (!result.response || result.response->status != 200)
                     return;
@@ -508,7 +508,7 @@ ui::FrameFetcher frame_fetcher(LoadedPage const& page)
 {
     return [&page](net::Url const& url, net::Url const&, net::ResourceKind kind,
                net::RequestGuard const& guard) -> std::optional<ui::FrameResponse> {
-        net::FetchResult result = page.loader->load_subresource(url, page.url, "", kind, guard);
+        net::FetchResult result = page.loader->load_subresource(url, page.url, ui::default_referrer(&page.url, url), kind, guard);
         bool const document = kind == net::ResourceKind::Subdocument || kind == net::ResourceKind::Object;
         if (!result.response || (!document && result.response->status != 200)) {
             std::cerr << (document ? "frame " : "frame resource ") << url.serialize() << ": "
@@ -1036,7 +1036,7 @@ int render_page(std::string const& path, std::string const& output, int viewport
         if (loaded.policy)
             hooks.cross_origin_isolated = net::cross_origin_isolated(loaded.policy->opener_policy(), loaded.policy->embedder_policy(), loaded.policy->document_url());
         hooks.fetch_script = [&loaded](net::Url const& url, net::RequestGuard const& guard) -> std::optional<std::string> {
-            net::FetchResult result = loaded.loader->load_subresource(url, loaded.url, "", net::ResourceKind::Script, guard);
+            net::FetchResult result = loaded.loader->load_subresource(url, loaded.url, ui::default_referrer(&loaded.url, url), net::ResourceKind::Script, guard);
             if (!result.response || result.response->status != 200) {
                 std::cerr << "script " << url.serialize() << ": " << describe_failure(result) << "\n";
                 return std::nullopt;
@@ -1044,10 +1044,10 @@ int render_page(std::string const& path, std::string const& output, int viewport
             return std::string(result.response->body.begin(), result.response->body.end());
         };
         hooks.fetch_resource = [&loaded](net::Url const& url, net::ResourceRequest const& request, net::RequestGuard const& guard) {
-            return loaded.loader->load_resource(url, loaded.url, "", request, guard);
+            return loaded.loader->load_resource(url, loaded.url, ui::default_referrer(&loaded.url, url), request, guard);
         };
         hooks.prefetch_script = [&loaded](net::Url const& url) {
-            loaded.loader->prefetch(url, loaded.url, "", net::ResourceKind::Script);
+            loaded.loader->prefetch(url, loaded.url, ui::default_referrer(&loaded.url, url), net::ResourceKind::Script);
         };
         hooks.open_websocket = [&loaded](net::WebSocket::Request request, net::WebSocket::Events events, net::RequestGuard const& guard,
                                    std::string& refused) -> std::shared_ptr<net::WebSocket> {

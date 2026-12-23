@@ -264,6 +264,10 @@ std::vector<std::string> header_values(std::vector<Header> const& headers, std::
 
 // The UA policy token: compat-shaped, honest suffix.
 std::string_view user_agent();
+// The reader's languages as every request states them (Accept-Language):
+// the list navigator.languages answers with, in order, each after the
+// first a step less preferred.
+std::string_view accept_language();
 
 // Exposed for tests: parses one HTTP/1.1 response from a read callback
 // (>0 bytes, 0 close, <0 error), applying framing but not content decoding.

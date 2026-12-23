@@ -103,6 +103,53 @@ struct Parser {
         return ComponentValue { input.consume() };
     }
 
+    // Blocks and functions are built this many deep and no deeper: the
+    // values made here are trees, and everything that reads one walks it.
+    // Past the limit a block is read to its end without being built.
+    static constexpr int max_nesting = 128;
+    int depth = 0;
+    struct Deeper {
+        explicit Deeper(Parser& parser)
+            : m_parser(parser)
+        {
+            ++m_parser.depth;
+        }
+        ~Deeper() { --m_parser.depth; }
+        Deeper(Deeper const&) = delete;
+        Deeper& operator=(Deeper const&) = delete;
+
+    private:
+        Parser& m_parser;
+    };
+
+    // The rest of a block whose opening token has been read, through the
+    // token that closes it: brackets inside are matched as the syntax
+    // matches them, and a closing token that matches nothing is a token.
+    void skip_rest_of_block(Token::Type closing)
+    {
+        std::vector<Token::Type> open { closing };
+        while (!open.empty()) {
+            Token::Type const type = input.peek().type;
+            if (type == Token::Type::EndOfFile)
+                return;
+            input.discard();
+            if (type == open.back())
+                open.pop_back();
+            else if (type == Token::Type::OpenBrace || type == Token::Type::OpenSquare || type == Token::Type::OpenParen)
+                open.push_back(mirror_of(type));
+            else if (type == Token::Type::Function)
+                open.push_back(Token::Type::CloseParen);
+        }
+    }
+
+    // What a block too deep to build holds: one token no grammar accepts.
+    static ComponentValue unbuilt()
+    {
+        Token token;
+        token.type = Token::Type::BadString;
+        return ComponentValue { std::move(token) };
+    }
+
     // §5.5.9. Consume a simple block.
     SimpleBlock consume_simple_block()
     {
@@ -110,6 +157,12 @@ struct Parser {
         block.open = input.peek().type;
         Token::Type const closing = mirror_of(block.open);
         input.discard();
+        if (depth >= max_nesting) {
+            skip_rest_of_block(closing);
+            block.values.push_back(unbuilt());
+            return block;
+        }
+        Deeper const deeper(*this);
         while (true) {
             Token::Type const type = input.peek().type;
             if (type == Token::Type::EndOfFile)
@@ -127,6 +180,12 @@ struct Parser {
     {
         FunctionValue function;
         function.name = input.consume().value;
+        if (depth >= max_nesting) {
+            skip_rest_of_block(Token::Type::CloseParen);
+            function.values.push_back(unbuilt());
+            return function;
+        }
+        Deeper const deeper(*this);
         while (true) {
             Token::Type const type = input.peek().type;
             if (type == Token::Type::EndOfFile) // parse error
@@ -399,6 +458,11 @@ struct Parser {
     std::vector<Rule> consume_block()
     {
         input.discard(); // {
+        if (depth >= max_nesting) {
+            skip_rest_of_block(Token::Type::CloseBrace);
+            return {};
+        }
+        Deeper const deeper(*this);
         std::vector<Rule> contents = consume_blocks_contents();
         input.discard(); // } (or EOF)
         return contents;

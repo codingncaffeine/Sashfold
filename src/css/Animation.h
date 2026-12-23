@@ -241,11 +241,12 @@ public:
     // How far through a range it is, in percent.
     std::optional<double> time_in(TimelineRange const& start, TimelineRange const& end) const;
 
-    AnimationTimeline(DocumentAnimations* owner, double origin)
-        : document(owner)
-        , origin_time(origin)
-    {
-    }
+    // The document it is made for keeps a note of it, and lets go of it
+    // when the document ends before the timeline does.
+    AnimationTimeline(DocumentAnimations* owner, double origin);
+    ~AnimationTimeline();
+    AnimationTimeline(AnimationTimeline const&) = delete;
+    AnimationTimeline& operator=(AnimationTimeline const&) = delete;
     std::optional<double> current_time() const;
     bool active() const { return current_time().has_value(); }
     // Timeline time to the document's time origin, and back (§4.2.1.1).
@@ -557,6 +558,9 @@ public:
 
     // An effect whose target is one of this document's elements.
     void hold_effect(KeyframeEffect& effect);
+    // An effect goes with its target to the document that adopted it; an
+    // element that left ends its CSS animations and transitions here.
+    void nodes_adopted_by(dom::Document& other) override;
 
     // The style change event's part for CSS animations (css-animations-1
     // §3): a box's animation-* lists against its CSS animations. Each name
@@ -583,6 +587,9 @@ public:
 
 private:
     friend class KeyframeEffect;
+    friend class AnimationTimeline;
+    // The timelines made for this document that are still alive.
+    std::vector<AnimationTimeline*> m_timelines;
     void remove_replaced();
     void prune();
     std::vector<std::shared_ptr<Animation>> m_animations;
@@ -608,6 +615,9 @@ private:
     std::uint32_t m_removals_read = 0;
     bool removal_ends_css() const;
     void end_removed_css();
+    // Ends the CSS animations and transitions of the elements `gone` names.
+    template<typename Gone>
+    void end_css_of(Gone&& gone);
     mutable std::unordered_map<dom::Element const*, unsigned> m_targets;
     mutable bool m_targets_stale = true;
     // Whether the last update held back a CSS animation in skipped contents

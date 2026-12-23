@@ -560,6 +560,8 @@ void Document::adopt(Node& node)
             element->anchor_remembered.reset();
         }
     }
+    if (old.animations)
+        old.animations->nodes_adopted_by(*this);
     // An element reference only ever names an element of its own document:
     // one that moved away is let go of on both sides, so that none is read
     // after the document that owns it has ended.

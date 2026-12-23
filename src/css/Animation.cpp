@@ -190,6 +190,20 @@ StylesBeingComputed::StylesBeingComputed() { ++t_styling; }
 StylesBeingComputed::~StylesBeingComputed() { --t_styling; }
 bool styles_being_computed() { return t_styling > 0; }
 
+AnimationTimeline::AnimationTimeline(DocumentAnimations* owner, double origin)
+    : document(owner)
+    , origin_time(origin)
+{
+    if (document)
+        document->m_timelines.push_back(this);
+}
+
+AnimationTimeline::~AnimationTimeline()
+{
+    if (document)
+        std::erase(document->m_timelines, this);
+}
+
 std::optional<ScrollGeometry> AnimationTimeline::measure() const
 {
     if (!document || !document->measure || styles_being_computed())
@@ -383,11 +397,14 @@ std::optional<double> Animation::current_time() const { return current_time_with
 
 std::optional<double> Animation::timeline_time() const
 {
-    if (!timeline)
+    // Held for the call: measuring a scroller brings styles up to date,
+    // and a style may give this animation another timeline meanwhile.
+    std::shared_ptr<AnimationTimeline> const held = timeline;
+    if (!held)
         return std::nullopt;
-    if (timeline->progress_based())
-        return timeline->time_in(range_start, range_end);
-    return timeline->current_time();
+    if (held->progress_based())
+        return held->time_in(range_start, range_end);
+    return held->current_time();
 }
 
 EffectTiming Animation::effective(EffectTiming const& timing) const
@@ -939,8 +956,10 @@ void Animation::effect_changed()
 
 DocumentAnimations::DocumentAnimations(dom::Document& owner)
     : document(owner)
-    , timeline(std::make_shared<AnimationTimeline>(this, 0))
 {
+    // Made here and not among the initializers: a timeline is noted in a
+    // list of this object's that has to exist first.
+    timeline = std::make_shared<AnimationTimeline>(this, 0);
 }
 
 DocumentAnimations::~DocumentAnimations()
@@ -951,6 +970,10 @@ DocumentAnimations::~DocumentAnimations()
     // whole here (the document ends its animations first).
     for (std::shared_ptr<Animation> const& animation : m_animations)
         animation->document = nullptr;
+    // Every timeline made for this document, a script's scroll and view
+    // timelines among them, belongs to no document from here on.
+    for (AnimationTimeline* const made : m_timelines)
+        made->document = nullptr;
     for (std::weak_ptr<KeyframeEffect> const& held : m_effects) {
         std::shared_ptr<KeyframeEffect> const effect = held.lock();
         if (effect && effect->target && &effect->target->document() == &document)
@@ -1318,11 +1341,35 @@ void DocumentAnimations::end_removed_css()
             removed.push_back(removal.element);
     }
     m_removals_read = document.style_clock();
+    end_css_of([&](dom::Element const* element) {
+        return !element->is_connected() || std::find(removed.begin(), removed.end(), element) != removed.end();
+    });
+}
+
+void DocumentAnimations::nodes_adopted_by(dom::Document& other)
+{
+    std::vector<std::shared_ptr<KeyframeEffect>> moved;
+    for (std::weak_ptr<KeyframeEffect> const& held : m_effects) {
+        std::shared_ptr<KeyframeEffect> effect = held.lock();
+        if (effect && effect->target && &effect->target->document() == &other)
+            moved.push_back(std::move(effect));
+    }
+    if (!moved.empty()) {
+        DocumentAnimations& theirs = DocumentAnimations::of(other);
+        for (std::shared_ptr<KeyframeEffect> const& effect : moved)
+            theirs.hold_effect(*effect);
+        m_targets_stale = true;
+    }
+    end_css_of([&](dom::Element const* element) { return &element->document() != &document; });
+}
+
+template<typename Gone>
+void DocumentAnimations::end_css_of(Gone&& gone_from)
+{
     std::vector<std::shared_ptr<Animation>> ending;
     for (std::size_t i = 0; i < m_css.size();) {
         CssAnimations& entry = m_css[i];
-        bool const gone = !entry.element->is_connected()
-            || std::find(removed.begin(), removed.end(), entry.element) != removed.end();
+        bool const gone = gone_from(entry.element);
         if (!gone) {
             ++i;
             continue;
@@ -1333,8 +1380,7 @@ void DocumentAnimations::end_removed_css()
     }
     for (std::size_t i = 0; i < m_transitions.size();) {
         Transitions& entry = m_transitions[i];
-        bool const gone = !entry.element->is_connected()
-            || std::find(removed.begin(), removed.end(), entry.element) != removed.end();
+        bool const gone = gone_from(entry.element);
         if (!gone) {
             ++i;
             continue;

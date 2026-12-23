@@ -249,5 +249,38 @@ int main()
             CHECK_EQ(std::get<css::AtRule>(sheet.rules[0].value).child_rules.size(), std::size_t { 60000 });
     }
 
+    // Blocks, functions and rules nested without end are read without
+    // being built past a depth: tens of thousands of them once ran the
+    // parser out of stack. What follows such a value is still read.
+    {
+        std::string deep = "content: ";
+        deep.append(60000, '(');
+        deep += "; color: red";
+        std::vector<css::Declaration> const decls = css::parse_declaration_list(deep);
+        CHECK_EQ(decls.size(), std::size_t { 1 }); // the brackets never close: one declaration to the end
+        std::string functions = "width: ";
+        for (int i = 0; i < 50000; ++i)
+            functions += "calc(";
+        CHECK_EQ(css::parse_declaration_list(functions).size(), std::size_t { 1 });
+        std::string rules;
+        for (int i = 0; i < 60000; ++i)
+            rules += "a{";
+        rules += "color: red";
+        CHECK_EQ(css::parse_stylesheet(rules).rules.size(), std::size_t { 1 });
+        // A value nested a little is whole: three levels of brackets around one identifier.
+        std::vector<css::ComponentValue> const shallow = css::parse_component_value_list("(((x)))");
+        CHECK(shallow.size() == 1 && shallow[0].is_block() && shallow[0].block().values.size() == 1
+            && shallow[0].block().values[0].is_block());
+        // Balanced brackets past the depth close again: the declaration after them is read.
+        std::string balanced = "a: ";
+        balanced.append(1000, '(');
+        balanced.append(1000, ')');
+        balanced += "; b: c";
+        std::vector<css::Declaration> const after = css::parse_declaration_list(balanced);
+        CHECK_EQ(after.size(), std::size_t { 2 });
+        if (after.size() == 2)
+            CHECK_EQ(after[1].name, std::string("b"));
+    }
+
     return sashfold::test::report("css-parser");
 }

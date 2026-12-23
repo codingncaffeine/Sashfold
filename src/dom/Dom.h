@@ -478,8 +478,13 @@ private:
 
 // What a document's animations hang on (css::DocumentAnimations): held by
 // the document, so that every resolver over it and its scripts see one set.
+class Document;
 struct DocumentAnimationsBase {
     virtual ~DocumentAnimationsBase() = default;
+    // Nodes of this document have been adopted by another: what is kept
+    // here by element goes with them or ends, so that nothing of theirs
+    // is read once the other document has ended.
+    virtual void nodes_adopted_by(Document& other) = 0;
 };
 
 // What a document's SMIL animations hang on (svg::SmilTimeline).
