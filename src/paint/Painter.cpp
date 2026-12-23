@@ -4069,6 +4069,14 @@ Rect grown(Rect const& rect, Reach const& by)
     return Rect { rect.x - by.left, rect.y - by.top, rect.width + by.left + by.right, rect.height + by.top + by.bottom };
 }
 
+// What a filter's result at a pixel is made from: as far the other way as
+// the filter carries a pixel's ink (a shadow cast down and to the right is
+// made from what lies up and to the left of it).
+Reach reversed(Reach const& reach)
+{
+    return Reach { reach.right, reach.bottom, reach.left, reach.top };
+}
+
 // The box a mask layer names (css-masking-1 §6.4), in the context's
 // coordinates. A box that is not SVG takes its content box for fill-box
 // and its border box for stroke-box and view-box.
@@ -4252,7 +4260,7 @@ void filter_backdrop(Context& context, Fragment const& root)
         area = intersect(area, *held);
     if (area.is_empty())
         return;
-    Rect const read = intersect(grown(area, reach_of(filters)), whole);
+    Rect const read = intersect(grown(area, reversed(reach_of(filters))), whole);
     context.target.backdrop_filter(DisplayList::Backdrop { shape, area, read, root.style->backdrop_filter, root.style->color });
 }
 
@@ -4313,7 +4321,7 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
         shown = intersect(shown, *held);
     if (shown.is_empty())
         return;
-    Rect const area = intersect(grown(shown, reach), grown(ink, reach));
+    Rect const area = intersect(grown(shown, reversed(reach)), grown(ink, reach));
     if (area.is_empty() || static_cast<long long>(area.width) * area.height > 64LL * 1024 * 1024)
         return;
     DisplayList::Group recorded;

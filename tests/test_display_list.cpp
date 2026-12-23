@@ -194,6 +194,30 @@ int main()
         }
     }
 
+    // --- A band shows what the whole page shows where it cuts a filter ----------
+    {
+        // A box blurred and casting a shadow down and across, cut by bands
+        // through the box and through its shadow below it: each band's rows
+        // are the page's.
+        std::string const shadowed = "<!doctype html><body style='margin:0;background:#fff'><div style='height:60px'></div>"
+                                     "<div style='width:200px;height:70px;background:#e80;color:#124;filter:blur(2px) drop-shadow(5px 9px 2px #000)'>"
+                                     "words</div><div style='height:300px'></div>";
+        Page const page = lay_out(shadowed, 300.0f);
+        int const height = static_cast<int>(page.result.page_height + 0.5f);
+        Bitmap const full = painted(page, 300, height);
+        for (int const top : { 100, 125, 131, 140 }) {
+            Bitmap band(300, 64, page.result.canvas_background);
+            paint::paint_page(band, page.result, 0, -static_cast<float>(top));
+            int apart = 0;
+            for (int y = 0; y < 64 && top + y < height; ++y) {
+                for (int x = 0; x < 300; ++x)
+                    apart += band.pixel(x, y) == full.pixel(x, top + y) ? 0 : 1;
+            }
+            if (!CHECK_EQ(apart, 0))
+                std::cerr << "  the band at " << top << " is not the page there\n";
+        }
+    }
+
     // --- A part of a list played is that part of the whole ----------------------
     {
         // Once with nothing that reads around itself, where what does not
