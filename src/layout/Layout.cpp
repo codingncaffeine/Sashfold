@@ -6987,6 +6987,34 @@ struct Layouter {
         bool const overrides = block_style.unicode_bidi == css::UnicodeBidi::BidiOverride
             || block_style.unicode_bidi == css::UnicodeBidi::IsolateOverride;
         std::uint8_t const block_level = block_style.direction == css::Direction::Rtl ? 1 : 0;
+        // Left-to-right text with no right-to-left character, no Arabic
+        // number and no bidi control in it resolves to level 0 throughout
+        // (UAX #9: every strong character is L, W7 turns each European
+        // number into L after the L that starts the paragraph, N1 and N2
+        // give the neutrals the embedding direction): said without running
+        // the algorithm, which is what nearly every paragraph of a page in
+        // a left-to-right script comes to. All of those characters are at
+        // U+0590 and above.
+        if (block_level == 0 && !plaintext && !overrides) {
+            bool plain = true;
+            for (std::size_t i = 0; plain && i < items.size(); ++i) {
+                InlineItem const& item = items[i];
+                if (item.kind == InlineItem::Kind::Word || item.kind == InlineItem::Kind::Space) {
+                    for (char32_t const code_point : item.text) {
+                        if (code_point >= 0x0590) {
+                            plain = false;
+                            break;
+                        }
+                    }
+                } else if (item.kind == InlineItem::Kind::BoxStart || item.kind == InlineItem::Kind::BoxEnd) {
+                    plain = item.style->unicode_bidi == css::UnicodeBidi::Normal;
+                }
+            }
+            if (plain) {
+                levels.clear();
+                return false;
+            }
+        }
         levels.assign(items.size(), block_level);
         std::vector<std::vector<std::uint8_t>> per_character(items.size());
         bool mixed = block_level != 0;
