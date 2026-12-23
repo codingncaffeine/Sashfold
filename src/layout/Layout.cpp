@@ -4454,6 +4454,12 @@ struct Layouter {
         std::vector<float> const* stretch_heights = nullptr;
         std::vector<StretchMade> stretches_done {};
         std::vector<dom::Element const*> spanners_seen {};
+        // The boxes standing open around what is laid out that repeat their
+        // edges at each break (box-decoration-break: clone, css-break-3
+        // §5.4): content ends that far above a break and starts that far
+        // below one.
+        float clone_top = 0;
+        float clone_bottom = 0;
     };
     // A spanner ends the stretch of columns above it; the next starts
     // below it with columns of its own height (css-multicol-1 §6).
@@ -4499,7 +4505,7 @@ struct Layouter {
         if (y < fragmentation.back().origin - break_slack)
             return false;
         std::size_t const k = column_index(y);
-        return y - fragmentation.back().starts[k] <= break_slack;
+        return y - fragmentation.back().starts[k] <= fragmentation.back().clone_top + break_slack;
     }
     // How far content from `top`, `height` tall, moves to start below the
     // next break: nothing when it fits above it, or when it already starts
@@ -4510,7 +4516,8 @@ struct Layouter {
         if (!fragmenting())
             return 0;
         float const below = break_below(top);
-        if (top + height <= below + break_slack)
+        Fragmentainers const& edges = fragmentation.back();
+        if (top + height <= below - edges.clone_bottom + break_slack)
             return 0;
         if (at_column_top(top)) {
             if (whole) {
@@ -4521,7 +4528,7 @@ struct Layouter {
             }
             return 0;
         }
-        return below - top;
+        return below + edges.clone_top - top;
     }
     // Lays out what is inside a box nothing breaks in (css-break-3 §4.4).
     struct UnbrokenInside {
@@ -4628,6 +4635,33 @@ struct Layouter {
             break;
         }
         return top;
+    }
+    // How much a box of a written height grows for the edges repeated at
+    // the breaks it crosses: its own, when it clones them, and those of the
+    // boxes around it that do (css-break-3 §5.4: the height is shared out
+    // among its pieces).
+    float cloned_growth(Box const& box, ComputedStyle const& style, float containing_width) const
+    {
+        if (!fragmenting() || style.height.is_auto())
+            return 0;
+        Fragmentainers const& f = fragmentation.back();
+        float own_top = 0;
+        float own_bottom = 0;
+        // (A border-box height already counts every piece's edges.)
+        if (style.box_decoration_clone && style.box_sizing != css::BoxSizing::BorderBox) {
+            own_top = style.border_top.width + resolve(style.padding_top, containing_width);
+            own_bottom = style.border_bottom.width + resolve(style.padding_bottom, containing_width);
+        }
+        float const edges = f.clone_top + f.clone_bottom + own_top + own_bottom;
+        if (edges <= break_slack)
+            return 0;
+        float height = box.height;
+        float below = break_below(box.y);
+        for (int k = 0; k < 64 && below - f.clone_bottom - own_bottom < box.y + height - own_bottom - break_slack; ++k) {
+            height += edges;
+            below = break_below(below + break_slack);
+        }
+        return height - box.height;
     }
     // The box was marked, in an earlier round, for a break in front of it.
     bool breaks_early(dom::Element const* element) const
@@ -8294,7 +8328,9 @@ struct Layouter {
                 out.lines.push_back(Fragment::LineBox { line_number, line_baseline,
                     std::max(0.0f, box_left - content_x), std::max(0.0f, content_x + content_width - box_right),
                     y, y + line_height });
-            } else if (frame_mode == css::WritingMode::HorizontalTb) {
+            } else {
+                // (In a turned frame too: the columns cut there by them, and
+                // the turn back to the page drops them.)
                 out.lines.push_back(Fragment::LineBox { line_number, line_baseline, 0, 0, y, y + line_height });
             }
             if (!line_clamps.empty() && !line_clamps.back().barrier) {
@@ -8408,7 +8444,7 @@ struct Layouter {
             // A line that would straddle a break starts below it, and when
             // fewer of the paragraph's lines than `orphans` would stay
             // above it, those go below with it.
-            if (fragmenting() && frame_mode == css::WritingMode::HorizontalTb) {
+            if (fragmenting()) {
                 if (float const push = strut_for(y, line_height); push > 0) {
                     float const next_top = y + push;
                     std::size_t first = lines_made.size();
@@ -9605,6 +9641,10 @@ struct Layouter {
                 parallel ? std::nullopt : inner_definite);
             // Its block size is the box's width out there, settled already.
             give_static_areas(element, serial_before_children, 0, 0, inner_inline, content_width, *inner_style);
+        } else if (inner_style->multicol()) {
+            // Columns run along the box's own lines, in its own frame.
+            inner_block = layout_multicol(element, *inner_style, 0, 0, inner_inline, inner, list_depth, inner_definite,
+                inner_definite.value_or(std::numeric_limits<float>::infinity()), {});
         } else {
             inner_block = layout_children(element, *inner_style, 0, 0, inner_inline, inner, list_depth,
                 inner_floats, false, false, inner_definite);
@@ -10440,7 +10480,7 @@ struct Layouter {
         } else if (grid) {
             content_height = layout_grid(element, style, content_x, content_y, content_width, fragment,
                 list_depth, children_base);
-        } else if (style.multicol() && frame_mode == css::WritingMode::HorizontalTb) {
+        } else if (style.multicol()) {
             // The most the columns may be tall: the box's own height, else
             // its max-height.
             float ceiling = std::numeric_limits<float>::infinity();
@@ -11522,16 +11562,16 @@ struct Layouter {
                 Fragmentainers const& f = fragmentation.back();
                 bool const early = !first_in_flow && breaks_early(&child_element);
                 if (forced && !at_column_top(cursor)) {
-                    child_y = std::max(child_y, break_below(cursor) + std::max(0.0f, effective_top));
+                    child_y = std::max(child_y, break_below(cursor) + f.clone_top + std::max(0.0f, effective_top));
                     broken_before = true;
                 } else if (early && !at_column_top(cursor)) {
-                    child_y = break_below(cursor);
+                    child_y = break_below(cursor) + f.clone_top;
                     broken_before = true;
                 } else if (!forced) {
                     // (A first child's margin too, where a break passes
                     // through it.)
                     bool const starts_column = !first_in_flow && at_column_top(cursor) && cursor > f.origin + break_slack;
-                    float const next = starts_column ? cursor : break_below(cursor);
+                    float const next = starts_column ? cursor : break_below(cursor) + f.clone_top;
                     if (child_y > next + break_slack && child_style->clear == css::Clear::None)
                         child_y = next;
                     if (!avoid_between && !first_in_flow)
@@ -11543,11 +11583,24 @@ struct Layouter {
                 if (top_edge > break_slack && !unbreakable(child_element, *child_style) && !at_column_top(child_y)
                     && child_y + top_edge > break_below(child_y) + break_slack)
                     child_y = break_below(child_y);
+                // Taller than the column at its top, they overflow it whole.
+                if (top_edge > break_slack && !unbreakable(child_element, *child_style) && at_column_top(child_y))
+                    (void)strut_for(child_y, top_edge, true);
             }
             bool const asks_unbroken = fragmented_child
                 && (child_style->break_inside == ComputedStyle::BreakInside::Avoid
                     || child_style->break_inside == ComputedStyle::BreakInside::AvoidColumn);
             unbroken_asked += asks_unbroken ? 1 : 0;
+            // A box that repeats its edges at breaks: what is inside it
+            // keeps clear of them.
+            float cloned_top = 0;
+            float cloned_bottom = 0;
+            if (fragmented_child && child_style->box_decoration_clone && !unbreakable(child_element, *child_style)) {
+                cloned_top = child_style->border_top.width + resolve(child_style->padding_top, content_width);
+                cloned_bottom = child_style->border_bottom.width + resolve(child_style->padding_bottom, content_width);
+                fragmentation.back().clone_top += cloned_top;
+                fragmentation.back().clone_bottom += cloned_bottom;
+            }
             // A spanner is a formatting context of its own: nothing in it
             // spans (css-multicol-1 §6), and nothing in it breaks.
             std::optional<UnbrokenInside> spanning;
@@ -11560,6 +11613,10 @@ struct Layouter {
             if (spanner) {
                 --span_scopes.back().blocked;
                 spanning.reset();
+            }
+            if (cloned_top > 0 || cloned_bottom > 0) {
+                fragmentation.back().clone_top -= cloned_top;
+                fragmentation.back().clone_bottom -= cloned_bottom;
             }
             unbroken_asked -= asks_unbroken ? 1 : 0;
             // A box nothing breaks inside, or one that asks not to be broken
@@ -11582,6 +11639,11 @@ struct Layouter {
                         }
                     }
                 }
+                // A box of a written height inside boxes that repeat their
+                // edges at breaks has its height shared out among its
+                // pieces, the edges between them (css-break-3 §5.4).
+                if (!whole)
+                    child_fragment.height += cloned_growth(child_fragment, *child_style, content_width);
                 // Nor is there a break between a box's top and its first
                 // content: when the breaks moved that into a later column,
                 // the box starts there with it.
@@ -12383,7 +12445,7 @@ struct Layouter {
             return { std::max(0.0f, box.min - edges), std::max(0.0f, box.max - edges) };
         }
         std::vector<dom::Node const*> const children(dom::flat_children(element).begin(), dom::flat_children(element).end());
-        if (style.multicol() && frame_mode == css::WritingMode::HorizontalTb && !lays_out_contents(element)) {
+        if (style.multicol() && !lays_out_contents(element)) {
             // The spanners stand across the columns: their widths are the
             // container's own, not a column's.
             Intrinsic across;
@@ -13092,6 +13154,9 @@ struct Layouter {
         if (unbroken_reach) {
             grown = std::max(0.0f, content_reach(box, *item.style, containing_width) - *unbroken_reach);
             box.height += grown;
+            float const cloned = cloned_growth(box, *item.style, containing_width);
+            box.height += cloned;
+            grown += cloned;
         }
         hang_item_marker(box, *item.style, *item.element);
         mark_positioned(box, *item.style, containing_width, cb_rtl);
@@ -13552,7 +13617,7 @@ struct Layouter {
         std::vector<CellBox> boxes(structure.cells.size());
         // With breaks in view the cells are measured without them, and laid
         // out with them once their rows have their places (below).
-        bool const fragmented = fragmenting() && !vertical_frame();
+        bool const fragmented = fragmenting();
         std::optional<UnbrokenInside> measuring;
         if (fragmented)
             measuring.emplace(*this, true);
@@ -13792,7 +13857,61 @@ struct Layouter {
                 join(g.style);
             return value;
         };
+        // A header or footer group that asks not to be broken is repeated
+        // at each break the table's body crosses (css-tables-3 §8, as the
+        // engines that ship repeat them): the body keeps clear of it there,
+        // as it does of an edge that is cloned, and a copy stands in it.
+        auto const repeats = [&](table::RowGroup const& g) {
+            if (!fragmented || g.rows.empty() || !g.style)
+                return false;
+            if (g.style->break_inside != ComputedStyle::BreakInside::Avoid
+                && g.style->break_inside != ComputedStyle::BreakInside::AvoidColumn)
+                return false;
+            float const tall = row_y[g.rows.back()] + row_height[g.rows.back()] - row_y[g.rows.front()];
+            return tall + vs < fragmentation.back().height / 2;
+        };
+        table::RowGroup const* repeated_header = nullptr;
+        table::RowGroup const* repeated_footer = nullptr;
+        for (table::RowGroup const& g : structure.groups) {
+            if (g.kind == table::RowGroup::Kind::Header && !repeated_header && repeats(g))
+                repeated_header = &g;
+            if (g.kind == table::RowGroup::Kind::Footer && !repeated_footer && repeats(g))
+                repeated_footer = &g;
+        }
+        auto const group_extent = [&](table::RowGroup const* g) {
+            return g ? row_y[g->rows.back()] + row_height[g->rows.back()] - row_y[g->rows.front()] + vs : 0.0f;
+        };
+        float const repeat_top = group_extent(repeated_header);
+        float const repeat_bottom = group_extent(repeated_footer);
+        bool repeating = false;
+        std::optional<Box> header_copy;
+        std::optional<Box> footer_copy;
+        float body_top = 0;
+        float body_bottom = 0;
+        auto const repeat_start = [&](float body_from) {
+            if (repeating || (!repeated_header && !repeated_footer))
+                return;
+            fragmentation.back().clone_top += repeat_top;
+            fragmentation.back().clone_bottom += repeat_bottom;
+            repeating = true;
+            body_top = body_from;
+        };
+        auto const repeat_end = [&](float body_to) {
+            if (!repeating)
+                return;
+            fragmentation.back().clone_top -= repeat_top;
+            fragmentation.back().clone_bottom -= repeat_bottom;
+            repeating = false;
+            body_bottom = body_to;
+        };
         for (table::RowGroup const& group : structure.groups) {
+            if (fragmented && &group != repeated_header) {
+                float const group_top = row_y[group.rows.empty() ? 0 : group.rows.front()] + rows_moved;
+                if (&group == repeated_footer)
+                    repeat_end(group_top);
+                else
+                    repeat_start(group_top);
+            }
             Box gf;
             gf.element = group.element;
             gf.background = group.element ? background_of(group.style) : std::nullopt;
@@ -13940,7 +14059,32 @@ struct Layouter {
                 gf.y = gf.children.front().y;
                 gf.height = gf.children.back().y + gf.children.back().height - gf.y;
             }
+            if (&group == repeated_header)
+                header_copy = gf;
+            if (&group == repeated_footer)
+                footer_copy = gf;
             box.children.push_back(std::move(gf));
+        }
+        if (repeating) {
+            float last_end = body_top;
+            for (Box const& child : box.children)
+                last_end = std::max(last_end, child.y + child.height);
+            repeat_end(last_end);
+        }
+        // The copies, at each break the body crosses.
+        if (fragmented && (header_copy || footer_copy) && body_bottom > body_top) {
+            for (float below = break_below(body_top); below < body_bottom - break_slack; below = break_below(below + break_slack)) {
+                if (header_copy) {
+                    Box copy = *header_copy;
+                    shift_fragment(copy, 0, below - copy.y);
+                    box.children.push_back(std::move(copy));
+                }
+                if (footer_copy) {
+                    Box copy = *footer_copy;
+                    shift_fragment(copy, 0, below - repeat_bottom + vs - copy.y);
+                    box.children.push_back(std::move(copy));
+                }
+            }
         }
         box.height += rows_moved;
         // The table's baseline is its first row's.
@@ -14922,6 +15066,9 @@ struct Layouter {
         if (unbroken_reach) {
             grown = std::max(0.0f, content_reach(box, s, area_width) - *unbroken_reach);
             box.height += grown;
+            float const cloned = cloned_growth(box, s, area_width);
+            box.height += cloned;
+            grown += cloned;
         }
         hang_item_marker(box, s, *item.element);
         mark_positioned(box, s, area_width, container.direction == css::Direction::Rtl);
@@ -15647,7 +15794,7 @@ struct Layouter {
         // that meets a break is dropped, and a row grows by what the
         // breaks moved down inside the items ending in it, moving the rows
         // after it.
-        bool const fragmented = fragmenting() && !vertical_frame();
+        bool const fragmented = fragmenting();
         std::vector<std::size_t> order(items.size());
         std::iota(order.begin(), order.end(), std::size_t { 0 });
         if (fragmented)

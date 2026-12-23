@@ -451,8 +451,9 @@ struct Mover {
             piece_for(into).runs.push_back(std::move(run));
         }
         for (BoxLink& child : children) {
-            if (child->line != 0) {
-                // A box on a line goes with its line, whole.
+            if (child->line != 0 && !(child->out_of_flow && !child->fixed)) {
+                // A box on a line goes with its line, whole (a positioned
+                // one is placed on its own, and breaks where it stands).
                 int const into = std::clamp(at_line(tops, child->line, child->y), first, last);
                 child.shift(dx_of(into), dy_of(into));
                 piece_for(into).children.push_back(std::move(child));
@@ -596,7 +597,7 @@ void distribute(Box& flow, std::vector<Placement> const& placements)
         flow.runs.push_back(std::move(run));
     }
     for (BoxLink& child : children) {
-        if (child->line != 0) {
+        if (child->line != 0 && !(child->out_of_flow && !child->fixed)) {
             int const k = mover.at_line(tops, child->line, child->y);
             child.shift(mover.dx_of(k), mover.dy_of(k));
             flow.children.push_back(std::move(child));
