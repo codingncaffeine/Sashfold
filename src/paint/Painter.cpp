@@ -4469,14 +4469,20 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
     shown.height = up(to_bottom) + 1 - shown.y;
     // All of it that its clip lets show, wherever the picture ends, when
     // that and the plane it is painted in are not too large: as for a
-    // filtered box (paint_through_effects).
+    // filtered box (paint_through_effects). (Not one whose picture
+    // play_transform halves first, from the plane's corner — one turned
+    // and drawn at under half its size, or seen through a perspective:
+    // the same box would be halved in other pairs of pixels.)
     Rect all = shown;
     if (std::optional<Rect> const held = context.target.clip())
         all = intersect(all, *held);
     shown = intersect(shown, reach);
     if (shown.is_empty())
         return;
-    if (static_cast<long long>(all.width) * all.height <= largest_whole_group) {
+    bool const halved = !to_target.is_affine()
+        || ((to_target.h[1] != 0 || to_target.h[3] != 0)
+            && (std::hypot(to_target.h[0], to_target.h[3]) < 0.5 || std::hypot(to_target.h[1], to_target.h[4]) < 0.5));
+    if (!halved && static_cast<long long>(all.width) * all.height <= largest_whole_group) {
         double l = 0;
         double t = 0;
         double r = 0;
