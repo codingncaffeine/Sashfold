@@ -70,7 +70,9 @@ inline constexpr std::size_t max_string_length = 0x3FFFFFFF;
 // string is (§6.1.4). Lone surrogates are legal and preserved. An atom is
 // a string the heap has interned: two atoms with the same contents are the
 // same cell, so property names compare by pointer. Atoms are never
-// collected.
+// collected, so a string that has been made a key once keeps its atom (a
+// plain pointer: the atom outlives it) and is a key the next time with no
+// lookup.
 class JsString : public Cell {
 public:
     explicit JsString(std::u16string data)
@@ -111,6 +113,9 @@ public:
     // string of an integer 0 … 2^32 − 2; computed once.
     std::optional<std::uint32_t> as_array_index() const;
     std::size_t hash() const; // computed once
+    // The same hash over code units held anywhere: what the heap's recent
+    // atoms are found by.
+    static std::size_t hash_of(std::u16string_view);
 
     void trace(Tracer&) override;
     std::size_t size_in_bytes() const override { return sizeof(*this) + m_data.size() * 2; }
@@ -129,6 +134,7 @@ private:
     mutable JsString* m_right = nullptr;
     std::size_t m_length = 0;
     bool m_atom = false;
+    JsString* m_atom_of = nullptr; // the atom with these contents, once one was asked for (a string of a heap only)
     mutable bool m_index_known = false;
     mutable bool m_is_index = false;
     mutable std::uint32_t m_index = 0;
@@ -309,6 +315,10 @@ public:
     JsString* string(std::u16string_view data) { return string(std::u16string(data)); }
     JsString* string(std::string_view utf8); // WTF-8 in, so lone surrogates survive
     JsString* string(char16_t code_unit);
+    // A string's code unit as a value (s[i]): an ASCII unit's is the one
+    // atom of it, made once, so reading a string's units one at a time
+    // makes no garbage; any other unit's a new string, as string() makes.
+    JsString* unit_string(char16_t code_unit);
     // The concatenation of two strings: an empty one's other half as it
     // is, a short result copied flat, a long one a rope over the two (see
     // JsString). The caller has checked the length against the ceiling.
@@ -333,7 +343,7 @@ public:
     // otherwise the atom.
     PropertyKey key(std::u16string_view);
     PropertyKey key(std::string_view utf8);
-    PropertyKey key(JsString*);
+    PropertyKey key(JsString*); // a string made a key before: a few field reads, inline below
     PropertyKey key(double); // an index when integral and in range, else the atom of Number::toString
     PropertyKey key(std::uint32_t index); // an index unless it is 2^32 − 1, which is a string name
     // The string form of a key (§7.1.17 on an index); a symbol has none.
@@ -513,6 +523,11 @@ private:
         Heap* m_outer;
     };
     static inline thread_local Heap* s_constructing = nullptr;
+    // The atom for contents whose hash() is `hash`: the recent atoms first,
+    // then the table under its lock.
+    JsString* atom_hashed(std::u16string_view, std::size_t hash);
+    PropertyKey key_first_time(JsString*);
+    JsString* intern(std::u16string_view);
     void adopt(std::unique_ptr<Cell>);
     void maybe_collect();
     void intern_well_known();
@@ -539,6 +554,13 @@ private:
     // another thread interns while the page runs and collects.
     mutable std::mutex m_atoms_mutex;
     std::vector<std::unique_ptr<JsString>> m_foreign_atoms; // made by atom_from_any_thread
+    // The atoms the heap's own thread found or made lately, one per spot of
+    // their hash: a name asked for again — a key built anew each time, a
+    // number's name — is found with no lock. Only that thread reads or
+    // writes it; atoms are never collected, so an entry never dangles.
+    static constexpr std::size_t recent_atom_spots = 4096;
+    std::array<JsString*, recent_atom_spots> m_recent_atoms {};
+    std::array<JsString*, 128> m_unit_strings {}; // unit_string()'s, by code unit
     std::vector<RootProvider*> m_root_providers;
     std::unordered_set<Persistent*> m_persistents;
     WellKnownAtoms m_well_known;
@@ -583,6 +605,21 @@ private:
     Heap* m_heap;
     Value m_value;
 };
+
+inline PropertyKey Heap::key(JsString* name)
+{
+    // What a string has learned once it was a key: whether it is an index,
+    // and its atom (itself, when it is one).
+    if (name->m_index_known) [[likely]] {
+        if (name->m_is_index)
+            return PropertyKey::index(name->m_index);
+        if (name->m_atom)
+            return PropertyKey::atom(name);
+        if (name->m_atom_of != nullptr && name->m_heap == this)
+            return PropertyKey::atom(name->m_atom_of);
+    }
+    return key_first_time(name);
+}
 
 inline bool Cell::marked() const
 {

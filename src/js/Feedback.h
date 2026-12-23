@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <utility>
 
 namespace sashfold::js {
 
@@ -137,35 +138,66 @@ private:
     std::uint32_t m_call_count;
 };
 
-// The interpreter's cache for the megamorphic sites: answers by (shape,
-// name), one way each, emptied at every collection (V8's stub cache).
+// A key as the stub cache tells keys apart: an atom's or a symbol's cell,
+// or an index with its low bit set (a cell's address never has it).
+using StubKey = std::uintptr_t;
+inline StubKey stub_key(JsString const* name)
+{
+    return reinterpret_cast<StubKey>(name);
+}
+inline StubKey stub_key(PropertyKey const& key)
+{
+    return key.is_index() ? (static_cast<StubKey>(key.as_index()) << 1) | 1u : reinterpret_cast<StubKey>(key.as_cell());
+}
+
+// The interpreter's cache for the megamorphic sites and for every access
+// by a computed key: answers by (shape, key), emptied at every collection
+// (V8's stub cache). Two ways a spot, the newer answer first: two hot keys
+// that land on one spot do not take turns throwing each other out.
 class StubCache {
 public:
     static constexpr std::size_t size = 4096;
-    PropertyEntry const* find(Shape const* shape, JsString const* name, bool store) const
+    PropertyEntry const* find(Shape const* shape, StubKey key, bool store) const
     {
-        Slot const& slot = m_slots[index(shape, name, store)];
-        return slot.name == name && slot.entry.shape == shape && slot.store == store ? &slot.entry : nullptr;
+        Slot const* const pair = &m_slots[index(shape, key, store)];
+        if (pair[0].holds(shape, key, store))
+            return &pair[0].entry;
+        if (pair[1].holds(shape, key, store))
+            return &pair[1].entry;
+        return nullptr;
     }
-    void put(JsString const* name, bool store, PropertyEntry const& entry)
+    void put(StubKey key, bool store, PropertyEntry const& entry)
     {
-        Slot& slot = m_slots[index(entry.shape, name, store)];
-        slot.name = name;
-        slot.store = store;
-        slot.entry = entry;
+        Slot* const pair = &m_slots[index(entry.shape, key, store)];
+        // The same question answered again replaces its answer where it is;
+        // a new one goes first and the older of the two goes.
+        if (!pair[0].holds(entry.shape, key, store)) {
+            if (!pair[1].holds(entry.shape, key, store))
+                pair[1] = pair[0];
+            else
+                std::swap(pair[0], pair[1]);
+        }
+        pair[0].key = key;
+        pair[0].store = store;
+        pair[0].entry = entry;
     }
     void clear() { m_slots.fill(Slot {}); }
 
 private:
     struct Slot {
-        JsString const* name = nullptr;
+        StubKey key = 0;
         PropertyEntry entry;
         bool store = false;
+        bool holds(Shape const* shape, StubKey for_key, bool for_store) const
+        {
+            return key == for_key && entry.shape == shape && store == for_store;
+        }
     };
-    static std::size_t index(Shape const* shape, JsString const* name, bool store)
+    // The first of the spot's two slots.
+    static std::size_t index(Shape const* shape, StubKey key, bool store)
     {
-        auto const mixed = (reinterpret_cast<std::uintptr_t>(shape) >> 3) * 0x9e3779b97f4a7c15ull ^ (reinterpret_cast<std::uintptr_t>(name) >> 3) ^ (store ? 0x5bd1e995u : 0u);
-        return static_cast<std::size_t>(mixed >> 20) & (size - 1);
+        auto const mixed = (reinterpret_cast<std::uintptr_t>(shape) >> 3) * 0x9e3779b97f4a7c15ull ^ key * 0x2545f4914f6cdd1dull ^ (store ? 0x5bd1e995u : 0u);
+        return static_cast<std::size_t>(mixed >> 20) & (size - 2);
     }
     std::array<Slot, size> m_slots {};
 };
@@ -195,6 +227,6 @@ PropertyEntry answer_for_store(Object& receiver, PropertyKey const& key, std::ui
 PropertyEntry answer_for_add(Object& receiver, Shape* before, PropertyKey const& key, std::uint32_t epoch);
 // Records an answer at a site: monomorphic, then polymorphic, then
 // megamorphic (the answer goes to the stub cache instead).
-void record(PropertySite&, PropertyEntry const&, StubCache&, JsString const* name, bool store);
+void record(PropertySite&, PropertyEntry const&, StubCache&, StubKey key, bool store);
 
 } // namespace sashfold::js

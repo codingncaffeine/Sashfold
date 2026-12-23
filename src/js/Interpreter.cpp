@@ -2515,6 +2515,10 @@ Interpreter::~Interpreter()
             static_cast<unsigned long long>(census->first), static_cast<unsigned long long>(census->other_shape),
             static_cast<unsigned long long>(census->megamorphic), static_cast<unsigned long long>(census->stale),
             static_cast<unsigned long long>(census->unrecorded));
+        std::fprintf(stderr, "keyed caches: %llu lookups, %llu misses (answer kept %llu, none to keep %llu); %llu by the generic path\n",
+            static_cast<unsigned long long>(m_impl->keyed_lookups), static_cast<unsigned long long>(m_impl->keyed_misses),
+            static_cast<unsigned long long>(census->keyed_recorded), static_cast<unsigned long long>(census->keyed_unrecorded),
+            static_cast<unsigned long long>(census->keyed_generic));
         std::vector<std::pair<std::uint64_t, std::string>> ranked;
         for (auto const& [name, count] : census->by_name)
             ranked.emplace_back(count, name);
@@ -2593,6 +2597,16 @@ std::uint64_t Interpreter::cache_hits() const
 std::uint64_t Interpreter::cache_misses() const
 {
     return m_impl->ic_misses;
+}
+
+std::uint64_t Interpreter::keyed_cache_lookups() const
+{
+    return m_impl->keyed_lookups;
+}
+
+std::uint64_t Interpreter::keyed_cache_misses() const
+{
+    return m_impl->keyed_misses;
 }
 
 void Interpreter::clear_weak_roots()

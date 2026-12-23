@@ -849,6 +849,11 @@ public:
     // look up: always counted.
     std::uint64_t cache_hits() const;
     std::uint64_t cache_misses() const;
+    // The reads and writes by a computed key on an object that went through
+    // the cache (base[key] with a name, a symbol, or an index of an object
+    // whose indices are ordinary properties), and how many of them missed.
+    std::uint64_t keyed_cache_lookups() const;
+    std::uint64_t keyed_cache_misses() const;
     // The heap's lazy census as text (Heap::LazyCensus): what was put off,
     // what was asked for after all, and the `rows` names made at once most.
     std::string lazy_census_text(std::size_t rows) const;

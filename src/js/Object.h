@@ -488,6 +488,12 @@ public:
     // element and the prototype chain has no indexed properties: the
     // fast paths' precondition.
     bool is_simple_dense() const;
+    // [[Set]] of the element just past the end, as `a[a.length] = v` makes
+    // it, done in place when nothing could see the difference: the dense
+    // storage reaches the length, the array is extensible and its length
+    // writable, and no link of its chain could answer the index (a setter,
+    // a read-only element, a proxy). False when it did nothing.
+    bool append_in_place(std::uint32_t index, Value const& value);
 
     std::optional<PropertyDescriptor> get_own_property(PropertyKey const&) const override;
     bool define_own_property(PropertyKey const&, PropertyDescriptor const&) override;

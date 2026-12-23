@@ -158,7 +158,7 @@ PropertyEntry answer_for_add(Object& receiver, Shape* before, PropertyKey const&
     return { before, after, added.slot, epoch, 0, CacheKind::StoreAdd };
 }
 
-void record(PropertySite& site, PropertyEntry const& entry, StubCache& stubs, JsString const* name, bool store)
+void record(PropertySite& site, PropertyEntry const& entry, StubCache& stubs, StubKey key, bool store)
 {
     switch (site.state) {
     case PropertySite::Empty:
@@ -190,10 +190,10 @@ void record(PropertySite& site, PropertyEntry const& entry, StubCache& stubs, Js
             return;
         }
         site.state = PropertySite::Megamorphic;
-        stubs.put(name, store, entry);
+        stubs.put(key, store, entry);
         return;
     case PropertySite::Megamorphic:
-        stubs.put(name, store, entry);
+        stubs.put(key, store, entry);
         return;
     default:
         return;

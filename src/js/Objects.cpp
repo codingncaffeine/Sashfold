@@ -1408,6 +1408,18 @@ void ArrayObject::push(Value const& value)
     set_element(m_length, value);
 }
 
+bool ArrayObject::append_in_place(std::uint32_t index, Value const& value)
+{
+    if (index != m_length || index != m_elements.size() || index == 0xFFFFFFFFu || !m_length_writable || !is_extensible())
+        return false;
+    for (Object const* link = prototype(); link != nullptr; link = link->prototype()) {
+        if (link->is_proxy() || link->class_id() == Class::ModuleNamespace || has_indexed_properties(*link))
+            return false;
+    }
+    set_element(index, value);
+    return true;
+}
+
 bool ArrayObject::is_simple_dense() const
 {
     if (m_length > m_elements.size())

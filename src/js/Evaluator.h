@@ -313,6 +313,13 @@ struct Interpreter::Impl {
     }
     std::uint64_t ic_hits = 0;
     std::uint64_t ic_misses = 0;
+    // Accesses by a computed key that went through the stub cache, and how
+    // many of them missed (their hits are counted in ic_hits as well).
+    std::uint64_t keyed_lookups = 0;
+    std::uint64_t keyed_misses = 0;
+    // The site every keyed access answers through: megamorphic from the
+    // start, so that its answers are the stub cache's, by shape and key.
+    PropertySite keyed_site { {}, nullptr, PropertySite::Megamorphic, 0 };
     // SASHFOLD_IC_CENSUS=1: why the caches missed — a site's first run, a
     // shape it had not seen, the stub cache, an answer no longer good —
     // and what could not be recorded, by name; said when the interpreter
@@ -323,10 +330,14 @@ struct Interpreter::Impl {
         std::uint64_t megamorphic = 0;
         std::uint64_t stale = 0;
         std::uint64_t unrecorded = 0;
+        std::uint64_t keyed_recorded = 0; // a keyed miss whose answer was kept
+        std::uint64_t keyed_unrecorded = 0;
+        std::uint64_t keyed_generic = 0; // a keyed access the cache does not take
         std::unordered_map<std::string, std::uint64_t> by_name;
     };
     std::unique_ptr<CacheCensus> cache_census;
-    void note_miss(PropertySite const&, PropertyEntry const* found, JsString const* name, char const* where, bool recorded);
+    void note_miss(PropertySite const&, PropertyEntry const* found, std::string_view label, char const* where, bool recorded);
+    void note_keyed_generic(Object const* target, PropertyKey const& key, char const* where);
     void clear_dead_feedback();
     // A named read, write or global read through its site's cache (null
     // for an instruction with none): the slow path on a miss, with the
@@ -335,6 +346,14 @@ struct Interpreter::Impl {
     Value named_hit(PropertySite&, Value const& base, JsString* name); // empty: no hit
     std::optional<Value> get_named(PropertySite*, Value const& base, JsString* name);
     bool put_named(PropertySite*, Value const& base, JsString* name, Value const& value, bool strict);
+    // The same by a key computed at run time (base[key]), through the stub
+    // cache; put_keyed's base is an object.
+    std::optional<Value> get_keyed(Value const& base, PropertyKey const& key);
+    bool put_keyed(Value const& base, PropertyKey const& key, Value const& value, bool strict);
+    // What both share: the read or write of an object's property through a
+    // site, the object the one the access is answered from.
+    std::optional<Value> get_cached(PropertySite&, Value const& base, Object& object, PropertyKey const& key);
+    bool put_cached(PropertySite&, Value const& base, Object& object, PropertyKey const& key, Value const& value, bool strict);
     Value global_hit(PropertySite&, JsString* name); // empty: no answer that holds
     std::optional<Value> get_global(PropertySite&, JsString* name, Environment* environment, bool strict, bool typeof_name);
     Reference global_reference(PropertySite&, JsString* name, Environment* environment);
@@ -393,6 +412,7 @@ struct Interpreter::Impl {
     bool put_member_named_slow(Frame& frame, Value const& base, JsString* name, Value const& value);
     bool get_member_slow(Frame& frame);
     bool get_member_update(Frame& frame);
+    bool put_element_fast(Object& base, std::uint32_t index, Value const& value);
     RunStatus vm_run(Frame& frame);
     // One frame's instructions, until it ends, suspends, throws past its own
     // handlers, or switches to another frame (`next`): a call the loop

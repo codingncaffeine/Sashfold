@@ -92,17 +92,22 @@ std::optional<std::uint32_t> JsString::as_array_index() const
     return std::nullopt;
 }
 
+std::size_t JsString::hash_of(std::u16string_view units)
+{
+    // FNV-1a over the code units: it needs no table, and a property map's
+    // buckets do not care about cryptographic strength.
+    std::uint64_t h = 14695981039346656037ull;
+    for (char16_t const unit : units) {
+        h ^= static_cast<std::uint64_t>(unit);
+        h *= 1099511628211ull;
+    }
+    return static_cast<std::size_t>(h);
+}
+
 std::size_t JsString::hash() const
 {
     if (!m_hash_known) {
-        // FNV-1a over the code units: it needs no table, and a property
-        // map's buckets do not care about cryptographic strength.
-        std::uint64_t h = 14695981039346656037ull;
-        for (char16_t const unit : flat()) {
-            h ^= static_cast<std::uint64_t>(unit);
-            h *= 1099511628211ull;
-        }
-        m_hash = static_cast<std::size_t>(h);
+        m_hash = hash_of(flat());
         m_hash_known = true;
     }
     return m_hash;
@@ -384,6 +389,17 @@ JsString* Heap::string(char16_t code_unit)
     return string(std::u16string(1, code_unit));
 }
 
+JsString* Heap::unit_string(char16_t code_unit)
+{
+    if (code_unit < m_unit_strings.size()) {
+        JsString*& unit = m_unit_strings[code_unit];
+        if (unit == nullptr)
+            unit = atom(std::u16string_view(&code_unit, 1));
+        return unit;
+    }
+    return string(code_unit);
+}
+
 JsString* Heap::concat(JsString* left, JsString* right)
 {
     if (left->is_empty())
@@ -405,6 +421,24 @@ JsString* Heap::concat(JsString* left, JsString* right)
 }
 
 JsString* Heap::atom(std::u16string_view contents)
+{
+    return atom_hashed(contents, JsString::hash_of(contents));
+}
+
+JsString* Heap::atom_hashed(std::u16string_view contents, std::size_t hash)
+{
+    // The spot by the hash's top bits (Fibonacci hashing spreads the low
+    // ones, which FNV leaves poorly mixed for short names).
+    std::size_t const spot = static_cast<std::size_t>((static_cast<std::uint64_t>(hash) * 0x9e3779b97f4a7c15ull) >> 52) & (recent_atom_spots - 1);
+    JsString*& recent = m_recent_atoms[spot];
+    if (recent != nullptr && recent->equals(contents))
+        return recent;
+    JsString* const found = intern(contents);
+    recent = found;
+    return found;
+}
+
+JsString* Heap::intern(std::u16string_view contents)
 {
     {
         std::lock_guard<std::mutex> const lock(m_atoms_mutex);
@@ -462,7 +496,15 @@ JsString* Heap::atom(JsString* existing)
 {
     if (existing->is_atom())
         return existing;
-    return atom(existing->view());
+    if (existing->m_atom_of != nullptr && existing->m_heap == this)
+        return existing->m_atom_of;
+    JsString* const found = atom_hashed(existing->view(), existing->hash());
+    // Only a string of this heap's keeps it: a cell no heap adopted (the
+    // one-unit strings a String object's elements are, shared by every heap
+    // of the thread) would keep an atom past its heap's end.
+    if (existing->m_heap == this)
+        existing->m_atom_of = found;
+    return found;
 }
 
 PropertyKey Heap::key(std::u16string_view name)
@@ -478,7 +520,7 @@ PropertyKey Heap::key(std::string_view utf8)
     return key(std::u16string_view(name));
 }
 
-PropertyKey Heap::key(JsString* name)
+PropertyKey Heap::key_first_time(JsString* name)
 {
     if (auto const index = name->as_array_index())
         return PropertyKey::index(*index);

@@ -234,26 +234,63 @@ void Interpreter::Impl::clear_dead_feedback()
         stub_cache->clear();
 }
 
-void Interpreter::Impl::note_miss(PropertySite const& site, PropertyEntry const* found, JsString const* name, char const* where, bool recorded)
+void Interpreter::Impl::note_miss(PropertySite const& site, PropertyEntry const* found, std::string_view label, char const* where, bool recorded)
 {
     CacheCensus& census = *cache_census;
-    if (found != nullptr)
-        ++census.stale;
-    else if (site.state == PropertySite::Megamorphic)
-        ++census.megamorphic;
-    else if (site.state == PropertySite::Empty)
-        ++census.first;
-    else
-        ++census.other_shape;
-    if (!recorded)
-        ++census.unrecorded;
-    ++census.by_name[std::string(where) + (recorded ? " " : " unrecorded ") + name->to_utf8()];
+    if (&site == &keyed_site) {
+        ++(recorded ? census.keyed_recorded : census.keyed_unrecorded);
+    } else {
+        if (found != nullptr)
+            ++census.stale;
+        else if (site.state == PropertySite::Megamorphic)
+            ++census.megamorphic;
+        else if (site.state == PropertySite::Empty)
+            ++census.first;
+        else
+            ++census.other_shape;
+        if (!recorded)
+            ++census.unrecorded;
+    }
+    ++census.by_name[std::string(where) + (recorded ? " " : " unrecorded ") + std::string(label)];
 }
 
 namespace {
 
+// A named access's census line: its name (a destructuring's may be an index).
+std::string key_text(PropertyKey const& key)
+{
+    if (key.is_index())
+        return std::to_string(key.as_index());
+    return key.is_atom() ? key.as_atom()->to_utf8() : std::string("(symbol)");
+}
+
+// What a keyed access's census line names: the kind of key and of the
+// receiver, never the key itself (a table's keys are many and each is rare).
+std::string keyed_label(Object const& receiver, PropertyKey const& key)
+{
+    std::string label = key.is_index() ? "index on " : key.is_symbol() ? "symbol on " : "name on ";
+    Shape const& shape = *receiver.shape();
+    if (receiver.class_id() == Object::Class::Array)
+        label += "an array";
+    else if (receiver.class_id() == Object::Class::TypedArray)
+        label += "a typed array";
+    else if (receiver.is_callable())
+        label += "a function";
+    else if (shape.is_indexed())
+        label += "an exotic object";
+    else
+        label += "an object";
+    if (shape.is_dictionary()) {
+        std::uint32_t const count = shape.count();
+        label += count <= 8 ? " (a dictionary, up to 8 properties)" : count <= 64 ? " (a dictionary, up to 64 properties)"
+            : count <= 1024                                         ? " (a dictionary, up to 1024 properties)"
+                                                                    : " (a dictionary, over 1024 properties)";
+    }
+    return label;
+}
+
 // The answer a site has for this shape, if it has one.
-PropertyEntry const* entry_for(PropertySite const& site, Shape const* shape, StubCache* stubs, JsString const* name, bool store)
+PropertyEntry const* entry_for(PropertySite const& site, Shape const* shape, StubCache* stubs, StubKey key, bool store)
 {
     switch (site.state) {
     case PropertySite::Monomorphic:
@@ -265,7 +302,7 @@ PropertyEntry const* entry_for(PropertySite const& site, Shape const* shape, Stu
         }
         return nullptr;
     case PropertySite::Megamorphic:
-        return stubs != nullptr ? stubs->find(shape, name, store) : nullptr;
+        return stubs != nullptr ? stubs->find(shape, key, store) : nullptr;
     default:
         return nullptr;
     }
@@ -399,7 +436,7 @@ Value Interpreter::Impl::named_hit(PropertySite& site, Value const& base, JsStri
     if (target == nullptr)
         return Value::empty();
     Shape const* const shape = target->shape();
-    PropertyEntry const* const entry = entry_for(site, shape, stub_cache.get(), name, false);
+    PropertyEntry const* const entry = entry_for(site, shape, stub_cache.get(), stub_key(name), false);
     if (entry == nullptr)
         return Value::empty();
     return data_hit(*entry, *target, *shape, heap().key(name));
@@ -411,10 +448,38 @@ std::optional<Value> Interpreter::Impl::get_named(PropertySite* site, Value cons
     Object* const target = site != nullptr && base.is_object() ? named_access_target(*base.as_object()) : nullptr;
     if (target == nullptr)
         return self.get(base, h.key(name));
-    Object& object = *target;
+    return get_cached(*site, base, *target, h.key(name));
+}
+
+void Interpreter::Impl::note_keyed_generic(Object const* target, PropertyKey const& key, char const* where)
+{
+    ++cache_census->keyed_generic;
+    ++cache_census->by_name[where + (target != nullptr ? keyed_label(*target, key) : std::string("a primitive or a proxy"))];
+}
+
+// A read of base[key], the key made: an object's through the stub cache,
+// by its shape and the key, as a megamorphic named site's is; an index of
+// an array, a typed array or another object whose indices are not its
+// storage's, and every other base, the generic way.
+std::optional<Value> Interpreter::Impl::get_keyed(Value const& base, PropertyKey const& key)
+{
+    Object* const target = base.is_object() ? named_access_target(*base.as_object()) : nullptr;
+    if (target == nullptr || (key.is_index() && target->shape()->is_indexed())) {
+        if (cache_census) [[unlikely]]
+            note_keyed_generic(target, key, "keyed get generic ");
+        return self.get(base, key);
+    }
+    ++keyed_lookups;
+    return get_cached(keyed_site, base, *target, key);
+}
+
+std::optional<Value> Interpreter::Impl::get_cached(PropertySite& site_ref, Value const& base, Object& object, PropertyKey const& key)
+{
+    Heap& h = heap();
+    PropertySite* const site = &site_ref;
+    bool const keyed = site == &keyed_site;
     Shape const* const shape = object.shape();
-    PropertyKey const key = h.key(name);
-    PropertyEntry const* const entry = entry_for(*site, shape, stub_cache.get(), name, false);
+    PropertyEntry const* const entry = entry_for(*site, shape, stub_cache.get(), stub_key(key), false);
     if (entry != nullptr) {
         if (Value const value = data_hit(*entry, object, *shape, key); !value.is_empty())
             return value;
@@ -443,15 +508,15 @@ std::optional<Value> Interpreter::Impl::get_named(PropertySite* site, Value cons
             break;
         }
     }
-    ++ic_misses;
+    ++(keyed ? keyed_misses : ic_misses);
     PropertyEntry const answer = answer_for_load(object, key, h.prototype_epoch());
     if (rests_on_chain(answer.kind))
         h.note_cached_key(key);
     if (cache_census) [[unlikely]]
-        note_miss(*site, entry, name, "get", answer.kind != CacheKind::None);
+        note_miss(*site, entry, keyed ? keyed_label(object, key) : key_text(key), keyed ? "keyed get" : "get", answer.kind != CacheKind::None);
     std::optional<Value> const value = self.get(base, key);
     if (answer.kind != CacheKind::None)
-        record(*site, answer, stubs(), name, false);
+        record(*site, answer, stubs(), stub_key(key), false);
     return value;
 }
 
@@ -461,10 +526,31 @@ bool Interpreter::Impl::put_named(PropertySite* site, Value const& base, JsStrin
     Object* const target = named_access_target(*base.as_object());
     if (target == nullptr)
         return self.set(base, h.key(name), value, strict).has_value();
-    Object& object = *target;
+    return put_cached(*site, base, *target, h.key(name), value, strict);
+}
+
+// A write of base[key] = value for an object base, the key made: through
+// the stub cache as get_keyed reads, with the same exceptions.
+bool Interpreter::Impl::put_keyed(Value const& base, PropertyKey const& key, Value const& value, bool strict)
+{
+    Object* const target = named_access_target(*base.as_object());
+    if (target == nullptr || (key.is_index() && target->shape()->is_indexed())) {
+        if (cache_census) [[unlikely]]
+            note_keyed_generic(target, key, "keyed put generic ");
+        return self.set(base, key, value, strict).has_value();
+    }
+    ++keyed_lookups;
+    return put_cached(keyed_site, base, *target, key, value, strict);
+}
+
+bool Interpreter::Impl::put_cached(PropertySite& site_ref, Value const& base, Object& object, PropertyKey const& key, Value const& value, bool strict)
+{
+    Heap& h = heap();
+    PropertySite* const site = &site_ref;
+    bool const keyed = site == &keyed_site;
+    Object* const target = &object;
     Shape* const shape = object.shape();
-    PropertyKey const key = h.key(name);
-    PropertyEntry const* const entry = entry_for(*site, shape, stub_cache.get(), name, true);
+    PropertyEntry const* const entry = entry_for(*site, shape, stub_cache.get(), stub_key(key), true);
     if (entry != nullptr) {
         switch (entry->kind) {
         case CacheKind::StoreAdd:
@@ -500,7 +586,7 @@ bool Interpreter::Impl::put_named(PropertySite* site, Value const& base, JsStrin
             break;
         }
     }
-    ++ic_misses;
+    ++(keyed ? keyed_misses : ic_misses);
     std::uint32_t const epoch = h.prototype_epoch();
     PropertyEntry answer = answer_for_store(object, key, epoch);
     std::optional<bool> const stored = self.set(base, key, value, strict);
@@ -511,9 +597,9 @@ bool Interpreter::Impl::put_named(PropertySite* site, Value const& base, JsStrin
     if (rests_on_chain(answer.kind))
         h.note_cached_key(key);
     if (cache_census) [[unlikely]]
-        note_miss(*site, entry, name, "put", answer.kind != CacheKind::None);
+        note_miss(*site, entry, keyed ? keyed_label(object, key) : key_text(key), keyed ? "keyed put" : "put", answer.kind != CacheKind::None);
     if (answer.kind != CacheKind::None)
-        record(*site, answer, stubs(), name, true);
+        record(*site, answer, stubs(), stub_key(key), true);
     return true;
 }
 
@@ -539,7 +625,7 @@ Value Interpreter::Impl::global_hit(PropertySite& site, JsString* name)
     RealmRecord& current = realm();
     Object& global = *current.intrinsics.global;
     Shape const* const shape = global.shape();
-    PropertyEntry const* const entry = entry_for(site, shape, nullptr, name, false);
+    PropertyEntry const* const entry = entry_for(site, shape, nullptr, stub_key(name), false);
     if (entry == nullptr)
         return Value::empty();
     if (entry->kind == CacheKind::GlobalLexical) {
@@ -571,7 +657,7 @@ std::optional<Value> Interpreter::Impl::get_global(PropertySite& site, JsString*
     Object& global = *current.intrinsics.global;
     Shape const* const shape = global.shape();
     PropertyKey const key = PropertyKey::atom(name);
-    PropertyEntry const* const entry = entry_for(site, shape, nullptr, name, false);
+    PropertyEntry const* const entry = entry_for(site, shape, nullptr, stub_key(name), false);
     if (entry != nullptr && entry->kind == CacheKind::GlobalAccessor && global_holds(*entry, *shape, current, key, true)) {
         if (AccessorPair const* const pair = pair_in(global.slot_value(entry->slot))) {
             ++ic_hits;
@@ -598,10 +684,10 @@ std::optional<Value> Interpreter::Impl::get_global(PropertySite& site, JsString*
                 shape->at(place).accessor ? CacheKind::GlobalAccessor : CacheKind::GlobalData };
     }
     if (cache_census) [[unlikely]]
-        note_miss(site, entry, name, "global", answer.kind != CacheKind::None);
+        note_miss(site, entry, name->to_utf8(), "global", answer.kind != CacheKind::None);
     std::optional<Value> const value = get_value(reference, strict);
     if (answer.kind != CacheKind::None && shape->is_dictionary())
-        record(site, answer, stubs(), name, false);
+        record(site, answer, stubs(), stub_key(name), false);
     return value;
 }
 
@@ -615,7 +701,7 @@ Reference Interpreter::Impl::global_reference(PropertySite& site, JsString* name
     Object& global = *current.intrinsics.global;
     Shape const* const shape = global.shape();
     PropertyKey const key = PropertyKey::atom(name);
-    if (PropertyEntry const* const entry = entry_for(site, shape, nullptr, name, false)) {
+    if (PropertyEntry const* const entry = entry_for(site, shape, nullptr, stub_key(name), false)) {
         if (entry->kind == CacheKind::GlobalLexical && entry->other == current.global_lexical) {
             ++ic_hits;
             Reference reference;
@@ -644,14 +730,14 @@ Reference Interpreter::Impl::global_reference(PropertySite& site, JsString* name
     if (reference.kind == Reference::Kind::Binding && reference.environment == current.global_lexical) {
         std::size_t const place = current.global_lexical->place_of(name);
         if (place < current.global_lexical->binding_count())
-            record(site, { const_cast<Shape*>(shape), current.global_lexical, static_cast<std::uint32_t>(place), 0, 0, CacheKind::GlobalLexical }, stubs(), name, false);
+            record(site, { const_cast<Shape*>(shape), current.global_lexical, static_cast<std::uint32_t>(place), 0, 0, CacheKind::GlobalLexical }, stubs(), stub_key(name), false);
     } else if (reference.kind == Reference::Kind::ObjectEnvironment && reference.environment->object() == &global
         && reference.environment == current.intrinsics.global_environment) {
         std::uint32_t const place = shape->position_of(reference.key);
         if (place != ShapeTable::npos) {
             ShapeEntry const& own = shape->at(place);
             if (!own.accessor && (own.attributes & Writable) != 0 && !global.slot_value(own.slot).is_lazy_mark()) {
-                record(site, { const_cast<Shape*>(shape), &global, own.slot, current.lexical_generation, place, CacheKind::GlobalData }, stubs(), name, false);
+                record(site, { const_cast<Shape*>(shape), &global, own.slot, current.lexical_generation, place, CacheKind::GlobalData }, stubs(), stub_key(name), false);
                 reference.slot = own.slot;
                 reference.cached_shape = shape;
                 reference.cached_version = place;
@@ -1125,6 +1211,35 @@ RunStatus Interpreter::Impl::frame_return(Frame& frame, Frame*& next)
     return RunStatus::Completed;
 }
 
+// base[index] = value where nothing can run: an array's dense element
+// that is there (a dense element is always a plain writable one) or the
+// one just past its end (ArrayObject::append_in_place), or a typed array's
+// element of a Number kind given a Number, stored when the index is inside
+// the view and dropped past its end as [[Set]] drops it. False: the write
+// is the generic path's.
+bool Interpreter::Impl::put_element_fast(Object& base, std::uint32_t index, Value const& value)
+{
+    if (base.class_id() == Object::Class::Array) {
+        auto& array = static_cast<ArrayObject&>(base);
+        ElementBlock& elements = array.dense();
+        if (index >= elements.size())
+            return array.append_in_place(index, value);
+        if (elements[index].is_empty())
+            return false;
+        elements[index] = value;
+        return true;
+    }
+    if (base.class_id() == Object::Class::TypedArray && value.is_number()) {
+        auto& typed = static_cast<TypedArrayObject&>(base);
+        if (is_bigint_element(typed.element_type()))
+            return false;
+        if (index < typed.length())
+            typed.set_element(index, value);
+        return true;
+    }
+    return false;
+}
+
 bool Interpreter::Impl::put_member_named_slow(Frame& frame, Value const& base, JsString* name, Value const& value)
 {
     // PutValue of a reference to base.name: a primitive base, or the
@@ -1177,6 +1292,18 @@ bool Interpreter::Impl::get_member_update(Frame& frame)
     // A compound write's read of base[key] (§13.15.2): the base checked and
     // the key made a property key once, here, before the right-hand side;
     // the key stays on the stack for the write, as made.
+    if (!frame.peek(0).is_object() && frame.peek(1).is_object()) {
+        // An object base and a primitive key, the common case: no
+        // reference to make, the read through the keyed cache.
+        std::optional<PropertyKey> const converted = self.to_property_key(frame.peek(0));
+        if (!converted)
+            return false;
+        std::optional<Value> const value = get_keyed(frame.peek(1), *converted);
+        if (!value)
+            return false;
+        frame.push(*value);
+        return true;
+    }
     Reference reference;
     reference.kind = Reference::Kind::Property;
     reference.base = frame.peek(1);
@@ -1995,9 +2122,11 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
             Value const& value = frame.peek(0);
             if (ins->site != no_site)
                 note_element(feedback->element(ins->site), base, key);
-            if (base.is_object() && !key.is_object()) {
+            if (base.is_object() && key.is_int32() && key.as_int32() >= 0 && put_element_fast(*base.as_object(), static_cast<std::uint32_t>(key.as_int32()), value)) {
+                // An element written in place.
+            } else if (base.is_object() && !key.is_object()) {
                 std::optional<PropertyKey> const converted = self.to_property_key(key);
-                if (!converted || !self.set(base, *converted, value, frame.strict)) {
+                if (!converted || !put_keyed(base, *converted, value, frame.strict)) {
                     VM_FAIL;
                 }
             } else if (!put_member_slow(frame, base, key, value)) {
@@ -2036,6 +2165,27 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
                         frame.top() = element;
                         VM_NEXT;
                     }
+                } else if (base.is_object() && base.as_object()->class_id() == Object::Class::TypedArray) {
+                    // A typed array's element, or undefined past its end
+                    // (or once its buffer is detached): TypedArrayGetElement
+                    // with no key made and no look up the chain.
+                    if (ins->site != no_site)
+                        note_element(feedback->element(ins->site), base, key);
+                    auto const& typed = static_cast<TypedArrayObject const&>(*base.as_object());
+                    auto const index = static_cast<std::size_t>(key.as_int32());
+                    Value const element = index < typed.length() ? typed.get_element(index) : Value::undefined();
+                    frame.stack.pop_back();
+                    frame.top() = element;
+                    VM_NEXT;
+                } else if (base.is_string() && static_cast<std::size_t>(key.as_int32()) < base.as_string()->length()) {
+                    // A string's code unit (§10.4.3.5), as a one-unit string.
+                    if (ins->site != no_site)
+                        note_element(feedback->element(ins->site), base, key);
+                    char16_t const unit = base.as_string()->view()[static_cast<std::size_t>(key.as_int32())];
+                    Value const element = Value::string(h.unit_string(unit));
+                    frame.stack.pop_back();
+                    frame.top() = element;
+                    VM_NEXT;
                 }
             }
             if (ins->site != no_site)
@@ -2054,7 +2204,7 @@ RunStatus Interpreter::Impl::vm_run_frame_impl(Frame& frame, Frame*& next, std::
                 VM_FAIL;
             }
             Value const base = frame.peek(1);
-            std::optional<Value> const value = self.get(base, *converted);
+            std::optional<Value> const value = get_keyed(base, *converted);
             if (!value) {
                 VM_FAIL;
             }

@@ -588,6 +588,8 @@ std::optional<PropertyKey> Interpreter::to_property_key(Value const& value)
     case Value::Type::Symbol:
         return PropertyKey::symbol(value.as_symbol());
     case Value::Type::Number:
+        if (value.is_int32() && value.as_int32() >= 0)
+            return PropertyKey::index(static_cast<std::uint32_t>(value.as_int32()));
         return m_heap->key(value.as_number());
     case Value::Type::BigInt:
         return m_heap->key(std::string_view(value.as_bigint()->value().to_string()));
@@ -624,7 +626,7 @@ std::optional<Value> Interpreter::get(Value const& base, PropertyKey const& key)
     case Value::Type::String: {
         JsString* string = base.as_string();
         if (key.is_index() && key.as_index() < string->length())
-            return Value::string(m_heap->string(string->view()[key.as_index()]));
+            return Value::string(m_heap->unit_string(string->view()[key.as_index()]));
         if (key.is_atom() && key.as_atom() == atoms().length)
             return Value::number(static_cast<double>(string->length()));
         return m_realm->intrinsics.string_prototype->get(*this, key, base);
