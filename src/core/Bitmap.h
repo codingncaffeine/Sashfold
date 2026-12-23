@@ -125,6 +125,14 @@ public:
         float resolution = 0;
     };
     NaturalSize natural;
+    // The same picture in Display P3, when its file's profile holds colors
+    // sRGB cannot: these pixels stay sRGB, which is what a page is painted
+    // in, and a canvas that holds Display P3 draws from this one.
+    std::shared_ptr<Bitmap const> wide;
+    // The picture's samples as its file stored them, when a profile changed
+    // them on the way to these pixels: what is drawn where a profile is to
+    // be left unread (createImageBitmap's colorSpaceConversion: "none").
+    std::shared_ptr<Bitmap const> unconverted;
 
     int width() const { return m_width; }
     int height() const { return m_height; }

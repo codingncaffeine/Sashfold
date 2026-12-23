@@ -152,6 +152,7 @@ add_library(sashfold_core STATIC
   src/core/Gif.cpp
   src/core/Brotli.cpp
   src/core/Inflate.cpp
+  src/core/EmbeddedColor.cpp
   src/core/Exif.cpp
   src/core/Jpeg.cpp
   src/core/Webp.cpp
@@ -285,6 +286,7 @@ add_library(sashfold_core STATIC
   src/paint/DisplayList.cpp
   src/paint/Effects.cpp
   src/paint/Icc.cpp
+  src/paint/PictureColor.cpp
   src/paint/Painter.cpp
   src/platform/Clipboard.cpp
   src/platform/AudioVirtual.cpp

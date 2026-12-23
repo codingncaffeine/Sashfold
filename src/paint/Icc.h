@@ -108,6 +108,9 @@ public:
     void to_srgb(float const* in, float* rgb) const;
     // `count` colors of channels() values each to 8-bit sRGB triples.
     void to_srgb8(float const* in, std::size_t count, std::uint8_t* rgb) const;
+    // The same to 8-bit Display P3 triples: a color sRGB cannot hold keeps
+    // what Display P3 can.
+    void to_display_p3_8(float const* in, std::size_t count, std::uint8_t* rgb) const;
     // The exact evaluation in double precision that the fast path is built from.
     void to_srgb_exact(double const* in, double* rgb) const;
 

@@ -1,4 +1,4 @@
-# WPT reference and crash tests passing (18424 of 24842) at WPT revision (unrecorded),
+# WPT reference and crash tests passing (18428 of 24842) at WPT revision (unrecorded),
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -7379,7 +7379,11 @@ css/css-color/t425-hsla-values-b.xht
 css/css-color/t43-svg-keywords-a.xht
 css/css-color/t44-currentcolor-background-b.xht
 css/css-color/t44-currentcolor-border-b.xht
+css/css-color/tagged-images-001.html
 css/css-color/tagged-images-002.html
+css/css-color/tagged-images-003.html
+css/css-color/tagged-images-004.html
+css/css-color/untagged-images-001.html
 css/css-color/xyz-001.html
 css/css-color/xyz-002.html
 css/css-color/xyz-003.html

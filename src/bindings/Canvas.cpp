@@ -29,6 +29,7 @@
 #include "js/Strings.h"
 #include "net/DataUrl.h"
 #include "paint/Canvas2D.h"
+#include "paint/PictureColor.h"
 #include "svg/Svg.h"
 
 #include <algorithm>
@@ -71,6 +72,13 @@ public:
     }
     NodeWrapper* wrapper;
     std::shared_ptr<Surface> surface;
+    // The color space its 2D context was made with (HTML §4.12.5.1.1,
+    // CanvasRenderingContext2DSettings): the bitmap's.
+    PixelSpace space = PixelSpace::Srgb;
+    // Its colorType is float16: the bitmap keeps what the color space's
+    // 8 bits would clip, which here means it is held in Display P3
+    // whatever space the context names.
+    bool float16 = false;
     ContextObject* context = nullptr;
     // The canvas's WebGL context, when that is the kind it has: what it
     // draws is brought into the bitmap when something reads the bitmap.
@@ -120,6 +128,9 @@ struct ContextState {
     std::string lang = "inherit";
     std::string filter = "none";
     std::string smoothing_quality = "low";
+    // The shadow's color as written when sRGB cannot hold it (Style::wide).
+    bool shadow_wide = false;
+    float shadow_wide_rgb[3] = { 0, 0, 0 };
 };
 
 class ContextObject final : public js::Object {
@@ -208,6 +219,7 @@ public:
     }
     int width = 0;
     int height = 0;
+    PixelSpace space = PixelSpace::Srgb; // colorSpace
     js::Value data; // a Uint8ClampedArray
     void trace(js::Tracer& tracer) override
     {
@@ -427,7 +439,69 @@ Surface& surface_of(CanvasStateObject& state)
         if (state.opaque)
             force_opaque(*state.surface);
     }
+    state.surface->space = state.float16 ? PixelSpace::DisplayP3 : state.space;
     return *state.surface;
+}
+
+// A picture as a canvas of `target`'s space draws it: its Display P3 copy
+// for a canvas that holds Display P3, where it has one, else its pixels
+// taken to the canvas's space when the two differ.
+std::shared_ptr<Surface const> in_space_of(Surface const& target, std::shared_ptr<Surface const> const& source)
+{
+    if (!source)
+        return source;
+    std::shared_ptr<Surface const> const& from = target.space == PixelSpace::DisplayP3 && source->wide ? source->wide : source;
+    if (from->space == target.space)
+        return from;
+    auto converted = std::make_shared<Surface>(*from);
+    converted->wide = nullptr;
+    convert_pixels(converted->pixels.data(), converted->pixels.size() / 4, from->space, target.space, true);
+    converted->space = target.space;
+    return converted;
+}
+
+// A color for a surface of a space: sRGB's as it is, Display P3's worked
+// from the color as written when sRGB could not hold it.
+Color color_in(PixelSpace space, Color color, bool wide = false, float const* wide_rgb = nullptr)
+{
+    if (space == PixelSpace::Srgb) {
+        if (!wide)
+            return color;
+        // A canvas clips a color to what its bitmap holds, channel by channel.
+        auto const clipped = [](float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+        return Color { clipped(wide_rgb[0]), clipped(wide_rgb[1]), clipped(wide_rgb[2]), color.a };
+    }
+    if (!wide) {
+        std::uint8_t pixel[4] = { color.r, color.g, color.b, 255 };
+        convert_pixels(pixel, 1, PixelSpace::Srgb, space, false);
+        return Color { pixel[0], pixel[1], pixel[2], color.a };
+    }
+    // sRGB-encoded components past 0..1: the curve mirrored below zero,
+    // then to linear Display P3 and through the curve again.
+    static constexpr double to_p3[9] = { 0.8224621, 0.1775380, 0.0, 0.0331941, 0.9668058, 0.0, 0.0170827, 0.0723974, 0.9105199 };
+    auto const decode = [](double v) {
+        double const a = std::abs(v);
+        double const linear = a <= 0.04045 ? a / 12.92 : std::pow((a + 0.055) / 1.055, 2.4);
+        return v < 0 ? -linear : linear;
+    };
+    auto const encode = [](double v) {
+        v = std::clamp(v, 0.0, 1.0);
+        return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+    };
+    double const linear[3] = { decode(static_cast<double>(wide_rgb[0])), decode(static_cast<double>(wide_rgb[1])), decode(static_cast<double>(wide_rgb[2])) };
+    std::uint8_t out[3];
+    for (std::size_t r = 0; r < 3; ++r)
+        out[r] = static_cast<std::uint8_t>(std::lround(encode(to_p3[r * 3] * linear[0] + to_p3[r * 3 + 1] * linear[1] + to_p3[r * 3 + 2] * linear[2]) * 255.0));
+    return Color { out[0], out[1], out[2], color.a };
+}
+
+// The drawing state as a surface of a space reads it: its shadow's color
+// in that space.
+canvas::DrawState draw_state_in(PixelSpace space, ContextState const& state)
+{
+    canvas::DrawState out = state.draw;
+    out.shadow_color = color_in(space, state.draw.shadow_color, state.shadow_wide, state.shadow_wide_rgb);
+    return out;
 }
 
 // A change to the bitmap: the host's picture is out of date, and the canvas
@@ -518,12 +592,18 @@ std::optional<std::vector<std::uint8_t>> fetch_picture_bytes(Realm::Internals& i
 
 std::optional<Bitmap> decode_picture(std::vector<std::uint8_t> const& bytes)
 {
+    // (A picture whose file embeds a color profile is shown by it.)
+    auto const by_its_profile = [&bytes](std::optional<Bitmap> decoded) {
+        if (decoded)
+            apply_embedded_color(*decoded, bytes);
+        return decoded;
+    };
     if (looks_like_png(bytes))
-        return decode_png(bytes);
+        return by_its_profile(decode_png(bytes));
     if (looks_like_gif(bytes))
         return decode_gif(bytes);
     if (looks_like_jpeg(bytes))
-        return decode_jpeg(bytes);
+        return by_its_profile(decode_jpeg(bytes));
     if (looks_like_bmp(bytes))
         return decode_bmp(bytes);
     // A vector picture is not drawn here: its decoder styles it through the
@@ -786,7 +866,29 @@ canvas::Transform transform_of(Matrix2D const& m) { return canvas::Transform { m
 void paint(Realm::Internals& in, ContextObject& context, svg::Mask const& coverage, canvas::Style const& style)
 {
     Surface& surface = surface_of(*context.owner);
-    canvas::paint_mask(surface, coverage, style, context.state.draw);
+    // A pattern's picture in another space than the surface's (a canvas
+    // of the other kind, a wide picture) is taken to it.
+    bool const pattern_elsewhere = style.pattern && style.pattern->image
+        && (style.pattern->image->space != surface.space || (surface.space == PixelSpace::DisplayP3 && style.pattern->image->wide));
+    if (surface.space == PixelSpace::Srgb && !pattern_elsewhere && !style.wide && !context.state.shadow_wide) {
+        canvas::paint_mask(surface, coverage, style, context.state.draw);
+    } else {
+        // The style's colors are sRGB's: taken to the surface's space.
+        canvas::Style converted = style;
+        converted.color = color_in(surface.space, style.color, style.wide, style.wide_rgb);
+        if (style.gradient && surface.space != PixelSpace::Srgb) {
+            auto gradient = std::make_shared<canvas::Gradient>(*style.gradient);
+            for (canvas::ColorStop& stop : gradient->stops)
+                stop.color = color_in(surface.space, stop.color);
+            converted.gradient = std::move(gradient);
+        }
+        if (pattern_elsewhere) {
+            auto pattern = std::make_shared<canvas::Pattern>(*style.pattern);
+            pattern->image = in_space_of(surface, style.pattern->image);
+            converted.pattern = std::move(pattern);
+        }
+        canvas::paint_mask(surface, coverage, converted, draw_state_in(surface.space, context.state));
+    }
     touched(in, *context.owner);
 }
 
@@ -855,13 +957,32 @@ std::uint8_t* image_data_bytes(ImageDataObject const& image, std::size_t& length
     return array->buffer()->data() + array->byte_offset();
 }
 
-// ImageDataSettings: its colorSpace, which must be srgb or display-p3.
-std::optional<bool> read_image_data_settings(Realm::Internals& in, js::Value const& settings)
+// A PredefinedColorSpace by its name.
+std::optional<PixelSpace> pixel_space_named(std::string_view name)
 {
+    if (name == "srgb")
+        return PixelSpace::Srgb;
+    if (name == "display-p3")
+        return PixelSpace::DisplayP3;
+    return std::nullopt;
+}
+
+std::string_view pixel_space_name(PixelSpace space)
+{
+    return space == PixelSpace::DisplayP3 ? "display-p3" : "srgb";
+}
+
+// ImageDataSettings: its colorSpace, which must be srgb or display-p3; the
+// inner value is empty when the dictionary names none. Nothing on a throw.
+std::optional<std::optional<PixelSpace>> read_image_data_settings(Realm::Internals& in, js::Value const& settings)
+{
+    std::optional<PixelSpace> named;
     if (settings.is_undefined() || settings.is_null())
-        return true;
-    if (!settings.is_object())
-        return in.interpreter.throw_type_error("The settings are not a dictionary.");
+        return named;
+    if (!settings.is_object()) {
+        in.interpreter.throw_type_error("The settings are not a dictionary.");
+        return std::nullopt;
+    }
     js::Interpreter& interp = in.interpreter;
     std::optional<js::Value> const space = interp.get(*settings.as_object(), interp.key("colorSpace"));
     if (!space)
@@ -870,10 +991,13 @@ std::optional<bool> read_image_data_settings(Realm::Internals& in, js::Value con
         std::optional<std::string> const text = in.to_utf8(*space);
         if (!text)
             return std::nullopt;
-        if (*text != "srgb" && *text != "display-p3")
-            return interp.throw_type_error("The provided value '" + *text + "' is not a valid enum value of type PredefinedColorSpace.");
+        named = pixel_space_named(*text);
+        if (!named) {
+            interp.throw_type_error("The provided value '" + *text + "' is not a valid enum value of type PredefinedColorSpace.");
+            return std::nullopt;
+        }
     }
-    return true;
+    return named;
 }
 
 // --- Text ---------------------------------------------------------------------------
@@ -1088,6 +1212,16 @@ Native set_style(Realm::Internals& in, ContextObject& context, js::Value const& 
         return js::Value::undefined();
     style = canvas::Style {};
     style.color = *color;
+    // A color sRGB cannot hold keeps its components as written, for a
+    // canvas whose bitmap can.
+    if (std::optional<css::ColorF> const wide = css::parse_color_text_wide(*text)) {
+        if (wide->r < 0 || wide->r > 1 || wide->g < 0 || wide->g > 1 || wide->b < 0 || wide->b > 1) {
+            style.wide = true;
+            style.wide_rgb[0] = static_cast<float>(wide->r);
+            style.wide_rgb[1] = static_cast<float>(wide->g);
+            style.wide_rgb[2] = static_cast<float>(wide->b);
+        }
+    }
     object = js::Value::undefined();
     return js::Value::undefined();
 }
@@ -1282,7 +1416,9 @@ void install_context(Realm::Internals& in)
         interp.create_data_property(*object, interp.key("alpha"), js::Value::boolean(c.alpha));
         // Each string rooted before the key is made: making a key may
         // collect.
-        for (auto const& [name, text] : { std::pair<char const*, char const*> { "colorSpace", "srgb" }, std::pair<char const*, char const*> { "colorType", "unorm8" } }) {
+        char const* const space_name = c.owner->space == PixelSpace::DisplayP3 ? "display-p3" : "srgb";
+        char const* const type_name = c.owner->float16 ? "float16" : "unorm8";
+        for (auto const& [name, text] : { std::pair<char const*, char const*> { "colorSpace", space_name }, std::pair<char const*, char const*> { "colorType", type_name } }) {
             js::Value const value = internals.string(text);
             interp.root(value);
             interp.create_data_property(*object, interp.key(name), value);
@@ -1536,8 +1672,18 @@ void install_context(Realm::Internals& in)
             std::optional<std::string> const text = internals.to_utf8(value);
             if (!text)
                 return std::nullopt;
-            if (std::optional<Color> const color = parse_canvas_color(internals, *text, canvas_element(*c.owner)))
+            if (std::optional<Color> const color = parse_canvas_color(internals, *text, canvas_element(*c.owner))) {
                 c.state.draw.shadow_color = *color;
+                c.state.shadow_wide = false;
+                if (std::optional<css::ColorF> const wide = css::parse_color_text_wide(*text)) {
+                    if (wide->r < 0 || wide->r > 1 || wide->g < 0 || wide->g > 1 || wide->b < 0 || wide->b > 1) {
+                        c.state.shadow_wide = true;
+                        c.state.shadow_wide_rgb[0] = static_cast<float>(wide->r);
+                        c.state.shadow_wide_rgb[1] = static_cast<float>(wide->g);
+                        c.state.shadow_wide_rgb[2] = static_cast<float>(wide->b);
+                    }
+                }
+            }
             return js::Value::undefined();
         });
     context_attribute(
@@ -1928,6 +2074,8 @@ void install_context(Realm::Internals& in)
             if (style && style->image_orientation_none)
                 picture.surface = std::make_shared<Surface const>(Surface::from_bitmap(*as_stored(picture.straight)));
         }
+        // In the canvas's color space.
+        picture.surface = in_space_of(surface_of(*c.owner), picture.surface);
         Surface const& source = *picture.surface;
         double sx = 0, sy = 0, sw = source.width, sh = source.height;
         double dx = 0, dy = 0, dw = sw, dh = sh;
@@ -1995,7 +2143,8 @@ void install_context(Realm::Internals& in)
         }
         if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0)
             return js::Value::undefined();
-        canvas::draw_image(surface_of(*c.owner), source, sx, sy, sw, sh, dx, dy, dw, dh, c.state.draw);
+        canvas::draw_image(surface_of(*c.owner), source, sx, sy, sw, sh, dx, dy, dw, dh,
+            draw_state_in(surface_of(*c.owner).space, c.state));
         if (!picture.origin_clean)
             c.owner->origin_clean = false;
         touched(internals, *c.owner);
@@ -2003,7 +2152,7 @@ void install_context(Realm::Internals& in)
     });
 
     // --- Pixels ---
-    context_method(in, context, "createImageData", 1, [](Realm::Internals& internals, ContextObject&, Args args) -> Native {
+    context_method(in, context, "createImageData", 1, [](Realm::Internals& internals, ContextObject& c, Args args) -> Native {
         js::Interpreter& interp = internals.interpreter;
         if (args.empty())
             return not_enough(interp, "createImageData", "CanvasRenderingContext2D", 1, 0);
@@ -2011,6 +2160,7 @@ void install_context(Realm::Internals& in)
             std::optional<ImageDataObject*> const made = new_image_data(internals, other->width, other->height);
             if (!made)
                 return std::nullopt;
+            (*made)->space = other->space;
             return js::Value::object(*made);
         }
         if (args.size() < 2)
@@ -2021,13 +2171,15 @@ void install_context(Realm::Internals& in)
         std::optional<int> const h = enforce_long(interp, args[1]);
         if (!h)
             return std::nullopt;
-        if (!read_image_data_settings(internals, js::argument(args, 2)))
+        std::optional<std::optional<PixelSpace>> const named = read_image_data_settings(internals, js::argument(args, 2));
+        if (!named)
             return std::nullopt;
         if (*w == 0 || *h == 0)
             return internals.throw_dom_exception("IndexSizeError", "The source width and height must not be zero.");
         std::optional<ImageDataObject*> const made = new_image_data(internals, std::abs(*w), std::abs(*h));
         if (!made)
             return std::nullopt;
+        (*made)->space = named->value_or(c.owner->space); // the canvas's, unless one is named
         return js::Value::object(*made);
     });
     context_method(in, context, "getImageData", 4, [](Realm::Internals& internals, ContextObject& c, Args args) -> Native {
@@ -2041,7 +2193,8 @@ void install_context(Realm::Internals& in)
                 return std::nullopt;
             v[i] = *n;
         }
-        if (!read_image_data_settings(internals, js::argument(args, 4)))
+        std::optional<std::optional<PixelSpace>> const named = read_image_data_settings(internals, js::argument(args, 4));
+        if (!named)
             return std::nullopt;
         if (v[2] == 0 || v[3] == 0)
             return internals.throw_dom_exception("IndexSizeError", "The source width and height must not be zero.");
@@ -2083,6 +2236,9 @@ void install_context(Realm::Internals& in)
                 q[3] = static_cast<std::uint8_t>(a);
             }
         }
+        // In the space asked for; the canvas's own when none is.
+        (*made)->space = named->value_or(c.owner->space);
+        convert_pixels(out, length / 4, surface.space, (*made)->space, false);
         return js::Value::object(*made);
     });
     context_method(in, context, "putImageData", 3, [](Realm::Internals& internals, ContextObject& c, Args args) -> Native {
@@ -2134,6 +2290,13 @@ void install_context(Realm::Internals& in)
         if (dirty_w <= 0 || dirty_h <= 0)
             return js::Value::undefined();
         Surface& surface = surface_of(*c.owner);
+        // The pixels in the canvas's color space, when the ImageData's is another.
+        std::vector<std::uint8_t> converted;
+        if (image->space != surface.space) {
+            converted.assign(data, data + length);
+            convert_pixels(converted.data(), converted.size() / 4, image->space, surface.space, false);
+            data = converted.data();
+        }
         for (long long row = dirty_y; row < dirty_y + dirty_h; ++row) {
             long long const y = dy + row;
             if (y < 0 || y >= surface.height)
@@ -2297,7 +2460,8 @@ void install_image_data(Realm::Internals& in)
                         return std::nullopt;
                     h = to_unsigned_long(*hn);
                 }
-                if (!read_image_data_settings(internals, js::argument(args, 3)))
+                std::optional<std::optional<PixelSpace>> const named = read_image_data_settings(internals, js::argument(args, 3));
+                if (!named)
                     return std::nullopt;
                 std::size_t const length = array->length();
                 if (length == 0)
@@ -2315,6 +2479,7 @@ void install_image_data(Realm::Internals& in)
                 std::optional<ImageDataObject*> const made = new_image_data(internals, static_cast<int>(*w), static_cast<int>(rows), first);
                 if (!made)
                     return std::nullopt;
+                (*made)->space = named->value_or(PixelSpace::Srgb);
                 return js::Value::object(*made);
             }
             // unsigned long, as WebIDL converts one: no range enforced.
@@ -2326,7 +2491,8 @@ void install_image_data(Realm::Internals& in)
                 return std::nullopt;
             std::uint32_t const w = to_unsigned_long(*wn);
             std::uint32_t const h = to_unsigned_long(*hn);
-            if (!read_image_data_settings(internals, js::argument(args, 2)))
+            std::optional<std::optional<PixelSpace>> const named = read_image_data_settings(internals, js::argument(args, 2));
+            if (!named)
                 return std::nullopt;
             if (w == 0 || h == 0)
                 return internals.throw_dom_exception("IndexSizeError", "The source width or height is zero.");
@@ -2335,6 +2501,7 @@ void install_image_data(Realm::Internals& in)
             std::optional<ImageDataObject*> const made = new_image_data(internals, static_cast<int>(w), static_cast<int>(h));
             if (!made)
                 return std::nullopt;
+            (*made)->space = named->value_or(PixelSpace::Srgb);
             return js::Value::object(*made);
         },
         2);
@@ -2357,9 +2524,10 @@ void install_image_data(Realm::Internals& in)
         return self->data;
     });
     define_getter(in, *image_data, "colorSpace", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
-        if (!object_as<ImageDataObject>(this_value))
+        auto* self = object_as<ImageDataObject>(this_value);
+        if (!self)
             return interp.throw_type_error("Illegal invocation");
-        return internals_of(interp).string("srgb");
+        return internals_of(interp).string(pixel_space_name(self->space));
     });
     define_getter(in, *image_data, "pixelFormat", [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
         if (!object_as<ImageDataObject>(this_value))
@@ -2388,12 +2556,14 @@ std::optional<Surface> cropped(Realm::Internals& in, Surface const& source, Args
     bool keep_straight = false;
     int sx = 0, sy = 0, sw = source.width, sh = source.height;
     if (args.size() >= 5) {
+        // long, as Web IDL converts one with no range enforced: a number
+        // past it wraps round and is no error.
         int v[4];
         for (std::size_t i = 0; i < 4; ++i) {
-            std::optional<int> const n = enforce_long(interp, args[1 + i]);
+            std::optional<double> const n = interp.to_number(args[1 + i]);
             if (!n)
                 return std::nullopt;
-            v[i] = *n;
+            v[i] = js::Interpreter::double_to_int32(*n);
         }
         if (v[2] == 0 || v[3] == 0) {
             interp.throw_range_error("The crop rect width and height must not be zero.");
@@ -2474,28 +2644,47 @@ std::optional<Surface> cropped(Realm::Internals& in, Surface const& source, Args
         if (!read_size("resizeHeight", resize_h) || !read_size("resizeWidth", resize_w))
             return std::nullopt;
     }
-    double const area_out = resize_w || resize_h ? static_cast<double>(std::max(resize_w, 1)) * std::max(resize_h, 1) : 0;
+    // The size it comes to: a side the options leave out follows from the
+    // other by the rectangle's proportions, and may be far larger than it.
+    double area_out = 0;
+    if (resize_w || resize_h) {
+        double const w = resize_w ? resize_w : std::max(1.0, std::round(static_cast<double>(sw) * resize_h / sh));
+        double const h = resize_h ? resize_h : std::max(1.0, std::round(static_cast<double>(sh) * resize_w / sw));
+        area_out = w * h;
+    }
     if (static_cast<double>(sw) * sh > static_cast<double>(max_canvas_pixels) || area_out > static_cast<double>(max_canvas_pixels)) {
         in.throw_dom_exception("InvalidStateError", "The ImageBitmap would be too large.");
         return std::nullopt;
     }
-    Surface out = source.crop(sx, sy, sw, sh);
-    if (resize_w || resize_h) {
-        int const w = resize_w ? resize_w : std::max(1, static_cast<int>(std::lround(static_cast<double>(sw) * resize_h / sh)));
-        int const h = resize_h ? resize_h : std::max(1, static_cast<int>(std::lround(static_cast<double>(sh) * resize_w / sw)));
-        Surface resized(w, h);
-        canvas::DrawState state;
-        state.smoothing = smooth;
-        state.composite = canvas::Composite::Copy;
-        canvas::draw_image(resized, out, 0, 0, out.width, out.height, 0, 0, w, h, state);
-        out = std::move(resized);
-    }
-    if (flip) {
-        for (int y = 0; y < out.height / 2; ++y) {
-            for (int x = 0; x < out.width * 4; ++x)
-                std::swap(out.pixels[out.offset(0, y) + static_cast<std::size_t>(x)], out.pixels[out.offset(0, out.height - 1 - y) + static_cast<std::size_t>(x)]);
+    // The rectangle resized and turned over, as the options say: of the
+    // picture, and of its Display P3 copy when it has one.
+    auto const shaped = [&](Surface piece) {
+        if (resize_w || resize_h) {
+            int const w = resize_w ? resize_w : std::max(1, static_cast<int>(std::lround(static_cast<double>(sw) * resize_h / sh)));
+            int const h = resize_h ? resize_h : std::max(1, static_cast<int>(std::lround(static_cast<double>(sh) * resize_w / sw)));
+            Surface resized(w, h);
+            resized.space = piece.space;
+            canvas::DrawState state;
+            state.smoothing = smooth;
+            state.composite = canvas::Composite::Copy;
+            canvas::draw_image(resized, piece, 0, 0, piece.width, piece.height, 0, 0, w, h, state);
+            piece = std::move(resized);
         }
-    }
+        if (flip) {
+            for (int y = 0; y < piece.height / 2; ++y) {
+                for (int x = 0; x < piece.width * 4; ++x)
+                    std::swap(piece.pixels[piece.offset(0, y) + static_cast<std::size_t>(x)],
+                        piece.pixels[piece.offset(0, piece.height - 1 - y) + static_cast<std::size_t>(x)]);
+            }
+        }
+        return piece;
+    };
+    Surface out = source.crop(sx, sy, sw, sh);
+    std::shared_ptr<Surface const> const wide = std::move(out.wide);
+    out.wide = nullptr;
+    out = shaped(std::move(out));
+    if (wide)
+        out.wide = std::make_shared<Surface const>(shaped(Surface(*wide)));
     if (keep_straight && straight_out) {
         if (straight_source && !resize_w && !resize_h && straight_source->width() == source.width && straight_source->height() == source.height) {
             // The same rectangle of the colors as they were, turned over
@@ -2576,7 +2765,9 @@ void install_image_bitmap(Realm::Internals& in)
                 return internals.throw_dom_exception("InvalidStateError", "The ImageData's buffer has been detached.");
             Bitmap straight(image->width, image->height, Color { 0, 0, 0, 0 });
             std::copy_n(data, std::min(length, straight.writable_pixels().size()), straight.writable_pixels().begin());
-            picture = std::make_shared<Surface const>(Surface::from_bitmap(straight));
+            Surface made = Surface::from_bitmap(straight);
+            made.space = image->space;
+            picture = std::make_shared<Surface const>(std::move(made));
             straight_source = std::make_shared<Bitmap const>(std::move(straight));
         } else {
             SourcePicture found;
@@ -2592,6 +2783,20 @@ void install_image_bitmap(Realm::Internals& in)
         }
         if (picture->width == 0 || picture->height == 0)
             return internals.throw_dom_exception("InvalidStateError", "The source image has no pixels.");
+        // colorSpaceConversion: "none": the samples as the file stored
+        // them, its color profile left unread.
+        if (straight_source && straight_source->unconverted && options_at < args.size() && args[options_at].is_object()) {
+            std::optional<js::Value> const conversion = interp.get(*args[options_at].as_object(), interp.key("colorSpaceConversion"));
+            if (!conversion)
+                return std::nullopt;
+            std::optional<std::string> const word = conversion->is_undefined() ? std::optional<std::string>(std::string()) : internals.to_utf8(*conversion);
+            if (!word)
+                return std::nullopt;
+            if (*word == "none") {
+                straight_source = straight_source->unconverted;
+                picture = std::make_shared<Surface const>(Surface::from_bitmap(*straight_source));
+            }
+        }
         // imageOrientation: "none", as the engines read it: the picture as
         // it was stored, the turn its Exif block asked for not made.
         if (straight_source && straight_source->natural.orientation > 1 && clean && options_at < args.size() && args[options_at].is_object()) {
@@ -2622,7 +2827,22 @@ void install_image_bitmap(Realm::Internals& in)
             && bitmap_object->surface->width == picture->width && bitmap_object->surface->height == picture->height
             && bitmap_object->surface->pixels == picture->pixels)
             bitmap_object->turned = straight_source;
-        return resolved_promise(interp, made);
+        // The bitmap is made "in parallel" (HTML §8.10): the promise is
+        // resolved by a task, never within the script that asked.
+        std::optional<js::PromiseCapability> const capability
+            = js::new_promise_capability(interp, js::Value::object(interp.intrinsics().promise_constructor));
+        if (!capability)
+            return std::nullopt;
+        interp.root(capability->promise);
+        auto resolve = std::make_shared<js::Persistent>(interp.heap(), capability->resolve);
+        auto held = std::make_shared<js::Persistent>(interp.heap(), made);
+        internals.post_task([&internals, resolve, held] {
+            Realm::Internals::Entry const entry(internals);
+            js::Interpreter::Roots const task_roots(internals.interpreter);
+            js::Value const arguments[1] = { held->value() };
+            (void)internals.interpreter.call(resolve->value(), js::Value::undefined(), arguments);
+        });
+        return capability->promise;
     });
 }
 
@@ -2665,6 +2885,8 @@ Native get_context(Realm::Internals& in, dom::Element& element, Args args)
     bool alpha = true;
     bool will_read = false;
     bool desynchronized = false;
+    PixelSpace color_space = PixelSpace::Srgb;
+    bool float16 = false;
     js::Value const options = js::argument(args, 1);
     if (options.is_object()) {
         for (auto const& [name, out] : { std::pair<char const*, bool*> { "alpha", &alpha }, std::pair<char const*, bool*> { "desynchronized", &desynchronized },
@@ -2682,10 +2904,25 @@ Native get_context(Realm::Internals& in, dom::Element& element, Args args)
             std::optional<std::string> const text = in.to_utf8(*space);
             if (!text)
                 return std::nullopt;
-            if (*text != "srgb" && *text != "display-p3")
+            std::optional<PixelSpace> const named = pixel_space_named(*text);
+            if (!named)
                 return interp.throw_type_error("The provided value '" + *text + "' is not a valid enum value of type PredefinedColorSpace.");
+            color_space = *named;
+        }
+        std::optional<js::Value> const type = interp.get(*options.as_object(), interp.key("colorType"));
+        if (!type)
+            return std::nullopt;
+        if (!type->is_undefined()) {
+            std::optional<std::string> const text = in.to_utf8(*type);
+            if (!text)
+                return std::nullopt;
+            if (*text != "unorm8" && *text != "float16")
+                return interp.throw_type_error("The provided value '" + *text + "' is not a valid enum value of type CanvasColorType.");
+            float16 = *text == "float16";
         }
     }
+    state.space = color_space;
+    state.float16 = float16;
     ContextObject* made = nullptr;
     {
         js::Heap::NoCollect const no_collect(interp.heap());
@@ -2887,10 +3124,10 @@ std::vector<VideoFrame> canvas_frames(Realm::Internals& in)
             if (surface.width == 0 || surface.height == 0) {
                 state.presented.reset();
             } else if (state.presented && state.presented->width() == surface.width && state.presented->height() == surface.height) {
-                state.presented->writable_pixels() = surface.to_bitmap().pixels();
+                state.presented->writable_pixels() = surface.to_srgb_bitmap().pixels();
                 ++state.frames;
             } else {
-                state.presented = std::make_shared<Bitmap>(surface.to_bitmap());
+                state.presented = std::make_shared<Bitmap>(surface.to_srgb_bitmap());
                 ++state.shape;
             }
         }

@@ -456,8 +456,95 @@ void test_image_data_round_trips()
     while (page->realm->run_pending()) {
     }
     CHECK_EQ(page->string("cloned"), page->string("'true:' + d.width + 'x' + d.height + ':' + d.width + ':0:DataCloneError:DataCloneError'"));
+    // A resize whose other side follows from the picture's proportions is
+    // refused when the bitmap would be too large, before any of it is made;
+    // a crop number past a long wraps round and is no error.
+    page->eval("var sized = ''; createImageBitmap(new ImageData(1, 64), { resizeHeight: 2122252543 }).then(() => { sized += 'made'; }, e => { sized += e.name; });"
+               "createImageBitmap(new ImageData(20, 20), 4294967300, 0, 4, 6).then(b => { sized += ' ' + b.width + 'x' + b.height; }, e => { sized += ' ' + e.name; });");
+    while (page->realm->run_pending()) {
+    }
+    CHECK_EQ(page->string("sized"), "InvalidStateError 4x6");
+    // The promise is resolved by a task, never within the script that asked.
+    page->eval("var order = []; createImageBitmap(d).then(() => order.push('bitmap')); Promise.resolve().then(() => order.push('microtask'));");
+    while (page->realm->run_pending()) {
+    }
+    CHECK_EQ(page->string("order.join()"), "microtask,bitmap");
     // The clone draws the picture (a translucent pixel, so its colors to a step).
     CHECK_EQ(page->string("var q = px(61, 60).split(','); q[0] + ',' + q[1] + ',' + q[3]"), "100,50,128");
+}
+
+// A PNG with a chunk put in after its header: `type` and `data`, with the
+// checksum a decoder holds a chunk to.
+std::vector<std::uint8_t> png_with_chunk(Bitmap const& bitmap, char const* type, std::vector<std::uint8_t> const& data)
+{
+    std::vector<std::uint8_t> png = encode_png(bitmap);
+    std::vector<std::uint8_t> chunk;
+    for (int shift = 24; shift >= 0; shift -= 8)
+        chunk.push_back(static_cast<std::uint8_t>(data.size() >> shift));
+    chunk.insert(chunk.end(), type, type + 4);
+    chunk.insert(chunk.end(), data.begin(), data.end());
+    std::uint32_t crc = 0xFFFFFFFFu;
+    for (std::size_t i = 4; i < chunk.size(); ++i) {
+        crc ^= chunk[i];
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    crc = ~crc;
+    for (int shift = 24; shift >= 0; shift -= 8)
+        chunk.push_back(static_cast<std::uint8_t>(crc >> shift));
+    png.insert(png.begin() + 33, chunk.begin(), chunk.end()); // the signature's 8 bytes and the header chunk's 25
+    return png;
+}
+
+void test_color_spaces()
+{
+    // A canvas holds sRGB or Display P3 (HTML 4.12.5.1.1): a color drawn in
+    // one reads back in either, and a color only Display P3 holds is kept
+    // by a canvas that holds it.
+    auto page = canvas_page();
+    page->eval("var w = document.createElement('canvas'); w.width = w.height = 4;"
+               "var y = w.getContext('2d', { colorSpace: 'display-p3' });"
+               "function at(context, settings) { return Array.from(context.getImageData(0, 0, 1, 1, settings).data).join(); }"
+               "y.fillStyle = '#f00'; y.fillRect(0, 0, 4, 4);");
+    CHECK_EQ(page->string("y.getContextAttributes().colorSpace + ' ' + x.getContextAttributes().colorSpace"), "display-p3 srgb");
+    CHECK_EQ(page->string("at(y)"), "234,51,35,255"); // sRGB's red, in the canvas's own space
+    CHECK_EQ(page->string("y.getImageData(0, 0, 1, 1).colorSpace"), "display-p3");
+    CHECK_EQ(page->string("at(y, { colorSpace: 'srgb' })"), "255,0,0,255");
+    page->eval("y.fillStyle = 'color(display-p3 1 0 0)'; y.fillRect(0, 0, 4, 4);");
+    CHECK_EQ(page->string("at(y)"), "255,0,0,255"); // a red sRGB has none of
+    CHECK_EQ(page->string("at(y, { colorSpace: 'srgb' })"), "255,0,0,255"); // clipped to what sRGB holds
+    // The same color on an sRGB canvas is sRGB's nearest.
+    page->eval("x.clearRect(0, 0, 300, 150); x.fillStyle = 'color(display-p3 1 0 0)'; x.fillRect(0, 0, 4, 4);");
+    CHECK_EQ(page->string("at(x)"), "255,0,0,255");
+    CHECK_EQ(page->string("at(x, { colorSpace: 'display-p3' })"), "234,51,35,255");
+    // ImageData has a color space, and putImageData converts from it.
+    page->eval("var p3 = new ImageData(1, 1, { colorSpace: 'display-p3' }); p3.data.set([234, 51, 35, 255]); x.putImageData(p3, 0, 0);"
+               "var plain = new ImageData(1, 1); plain.data.set([255, 0, 0, 255]); y.putImageData(plain, 0, 0);");
+    CHECK_EQ(page->string("p3.colorSpace + ' ' + plain.colorSpace + ' ' + y.createImageData(1, 1).colorSpace + ' ' + x.createImageData(1, 1).colorSpace"),
+        "display-p3 srgb display-p3 srgb");
+    CHECK_EQ(page->string("at(x)"), "255,0,0,255");
+    CHECK_EQ(page->string("at(y)"), "234,51,35,255");
+    CHECK_EQ(page->throws("new ImageData(1, 1, { colorSpace: 'rec2020' })").substr(0, 9), "TypeError");
+    // One canvas drawn into the other is converted on the way.
+    page->eval("y.fillStyle = '#f00'; y.fillRect(0, 0, 4, 4); x.clearRect(0, 0, 300, 150); x.drawImage(w, 0, 0);");
+    CHECK_EQ(page->string("at(x)"), "255,0,0,255");
+    // A picture whose file says it is Display P3 (a PNG's cICP chunk) is
+    // shown in sRGB, and drawn into a Display P3 canvas with all it had.
+    Bitmap picture(2, 2);
+    for (int py = 0; py < 2; ++py)
+        for (int px = 0; px < 2; ++px)
+            picture.set_pixel(px, py, Color::rgb(0, 255, 0));
+    std::vector<std::uint8_t> const tagged = png_with_chunk(picture, "cICP", { 12, 13, 0, 1 });
+    page->eval("var done = false; var g = new Image(); g.onload = () => { done = true; }; g.src = 'data:image/png;base64,"
+               + base64_encode(std::span<std::uint8_t const>(tagged)) + "';");
+    while (page->realm->run_pending()) {
+    }
+    CHECK_EQ(page->string("String(done)"), "true");
+    page->eval("x.clearRect(0, 0, 300, 150); x.drawImage(g, 0, 0); y.clearRect(0, 0, 4, 4); y.drawImage(g, 0, 0);");
+    CHECK_EQ(page->string("at(x)"), "0,255,0,255"); // Display P3's green is past sRGB's: clipped
+    CHECK_EQ(page->string("at(y)"), "0,255,0,255"); // and whole where the canvas can hold it
+    CHECK_EQ(page->string("at(y, { colorSpace: 'srgb' })"), "0,255,0,255");
+    CHECK_EQ(page->string("at(x, { colorSpace: 'display-p3' })"), "117,251,76,255"); // sRGB's green, said in Display P3
 }
 
 void test_path_errors_and_path2d()
@@ -803,6 +890,7 @@ int main()
     test_draw_image_scales_its_source();
     test_a_picture_made_by_script_loads_in_a_task();
     test_image_data_round_trips();
+    test_color_spaces();
     test_path_errors_and_path2d();
     test_setting_the_size_resets_the_bitmap_and_the_state();
     test_the_host_is_handed_the_picture();

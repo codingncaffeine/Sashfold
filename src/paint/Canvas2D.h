@@ -13,6 +13,7 @@
 // the time of drawing, which a gradient, a pattern and a stroke's pen are
 // measured in.
 
+#include "paint/PictureColor.h"
 #include "core/Bitmap.h"
 #include "svg/Raster.h"
 
@@ -68,12 +69,19 @@ struct Surface {
     int width = 0;
     int height = 0;
     std::vector<std::uint8_t> pixels; // RGBA, premultiplied, row-major
+    // The color space the pixels are in (HTML's PredefinedColorSpace).
+    PixelSpace space = PixelSpace::Srgb;
+    // A picture's Display P3 copy, when its file held colors sRGB cannot
+    // (Bitmap::wide): what a canvas that holds Display P3 draws from.
+    std::shared_ptr<Surface const> wide;
 
     Surface() = default;
     Surface(int w, int h); // transparent black
     static Surface from_bitmap(Bitmap const& bitmap);
-    // Straight alpha again, for the page's painter and the encoders.
+    // Straight alpha again, in the surface's own space, for the encoders.
     Bitmap to_bitmap() const;
+    // The same in sRGB whatever the surface holds, for the page's painter.
+    Bitmap to_srgb_bitmap() const;
     std::size_t offset(int x, int y) const
     {
         return (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
@@ -157,6 +165,10 @@ struct Pattern {
 // A fill or stroke style: a color, a gradient or a pattern.
 struct Style {
     Color color { 0, 0, 0, 255 };
+    // The color as written when sRGB cannot hold it: sRGB-encoded
+    // components that run past 0..1, for a surface that can.
+    bool wide = false;
+    float wide_rgb[3] = { 0, 0, 0 };
     std::shared_ptr<Gradient const> gradient;
     std::shared_ptr<Pattern const> pattern;
 };

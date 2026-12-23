@@ -1459,6 +1459,48 @@ void Transform::to_srgb(float const* in, float* rgb) const
     }
 }
 
+void Transform::to_display_p3_8(float const* in, std::size_t count, std::uint8_t* rgb) const
+{
+    // Linear sRGB, unclipped, then to linear Display P3 (the same white,
+    // other primaries) and through the sRGB curve, which is Display P3's too.
+    static constexpr float to_p3[9] = { 0.8224621f, 0.1775380f, 0.0f, 0.0331941f, 0.9668058f, 0.0f, 0.0170827f, 0.0723974f, 0.9105199f };
+    auto const& encode = encode_table();
+    std::size_t const n = static_cast<std::size_t>(m_channels);
+    for (std::size_t i = 0; i < count; ++i) {
+        float const* const px = in + i * n;
+        double linear[3] = { 0, 0, 0 };
+        switch (m_kind) {
+        case Kind::Identity:
+            for (std::size_t k = 0; k < 3; ++k)
+                linear[k] = srgb_decode(clamp01(finite_or_zero(static_cast<double>(px[n == 1 ? 0 : k]))));
+            break;
+        case Kind::ShaperMatrix: {
+            double c[3] { 0, 0, 0 };
+            for (std::size_t ch = 0; ch < m_curves.size() && ch < 3; ++ch)
+                c[ch] = m_curves[ch].eval(clamp01(finite_or_zero(static_cast<double>(px[ch]))));
+            for (std::size_t r = 0; r < 3; ++r)
+                linear[r] = m_to_linear[r * 3] * c[0] + m_to_linear[r * 3 + 1] * c[1] + m_to_linear[r * 3 + 2] * c[2] + m_to_linear[9 + r];
+            break;
+        }
+        case Kind::Table:
+            if (m_compiled) {
+                float fast[3];
+                m_compiled->run(px, fast);
+                for (std::size_t k = 0; k < 3; ++k)
+                    linear[k] = static_cast<double>(fast[k]);
+            } else {
+                table_linear(px, linear);
+            }
+            break;
+        }
+        for (std::size_t r = 0; r < 3; ++r) {
+            double const v = static_cast<double>(to_p3[r * 3]) * linear[0] + static_cast<double>(to_p3[r * 3 + 1]) * linear[1]
+                + static_cast<double>(to_p3[r * 3 + 2]) * linear[2];
+            rgb[i * 3 + r] = encode[static_cast<std::size_t>(clamp01(finite_or_zero(v)) * 65535.0 + 0.5)];
+        }
+    }
+}
+
 void Transform::to_srgb8(float const* in, std::size_t count, std::uint8_t* rgb) const
 {
     std::size_t const n = static_cast<std::size_t>(m_channels);

@@ -1,4 +1,6 @@
 #include "ui/PageImages.h"
+
+#include "paint/PictureColor.h"
 #include "css/ShapeOutside.h"
 
 #include "ui/PdfViewer.h"
@@ -186,15 +188,21 @@ std::optional<Bitmap> decode_image_bytes(std::vector<std::uint8_t> const& bytes,
 {
     if (density)
         *density = 1;
-    // The bytes say what they are; the transport's claim does not.
+    // The bytes say what they are; the transport's claim does not. A
+    // picture whose file embeds a color profile is shown by it.
+    auto const by_its_profile = [&bytes](std::optional<Bitmap> decoded) {
+        if (decoded)
+            apply_embedded_color(*decoded, bytes);
+        return decoded;
+    };
     if (looks_like_png(bytes))
-        return decode_png(bytes);
+        return by_its_profile(decode_png(bytes));
     if (looks_like_gif(bytes))
         return decode_gif(bytes);
     if (looks_like_jpeg(bytes))
-        return decode_jpeg(bytes);
+        return by_its_profile(decode_jpeg(bytes));
     if (looks_like_webp(bytes))
-        return decode_webp(bytes);
+        return by_its_profile(decode_webp(bytes));
     if (looks_like_bmp(bytes))
         return decode_bmp(bytes);
     if (looks_like_ico(bytes))

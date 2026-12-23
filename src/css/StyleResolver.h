@@ -4,6 +4,7 @@
 // ordered by importance, origin, specificity, and source order; inheritance
 // and value computation produce a ComputedStyle per element.
 
+#include "css/ColorSpaces.h"
 #include "css/ComputedStyle.h"
 #include "css/ContainerQueries.h"
 #include "css/PropertyAliases.h"
@@ -299,6 +300,9 @@ ComputedStyle inherited_style(ComputedStyle const& parent);
 // else; nullopt for anything more or less. For what reads colors outside a
 // stylesheet: a browser theme's manifest writes its colors this way.
 std::optional<Color> parse_color_text(std::string_view text);
+// The same color with what sRGB cannot hold kept: sRGB-encoded components
+// that may run past 0..1.
+std::optional<ColorF> parse_color_text_wide(std::string_view text);
 
 // A number, or a percentage (0 to 100 for 0% to 100%), as a value may write
 // one: the token, or calc(), min(), max() or clamp() coming to one. For the

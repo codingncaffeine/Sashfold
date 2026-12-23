@@ -1064,6 +1064,19 @@ Surface Surface::from_bitmap(Bitmap const& bitmap)
         out.pixels[i + 2] = static_cast<std::uint8_t>((in[i + 2] * a + 127) / 255);
         out.pixels[i + 3] = static_cast<std::uint8_t>(a);
     }
+    if (bitmap.wide) {
+        auto wide = std::make_shared<Surface>(from_bitmap(*bitmap.wide));
+        wide->space = PixelSpace::DisplayP3;
+        out.wide = std::move(wide);
+    }
+    return out;
+}
+
+Bitmap Surface::to_srgb_bitmap() const
+{
+    Bitmap out = to_bitmap();
+    if (space != PixelSpace::Srgb)
+        convert_pixels(out.writable_pixels().data(), out.pixels().size() / 4, space, PixelSpace::Srgb, false);
     return out;
 }
 
@@ -1088,6 +1101,9 @@ Bitmap Surface::to_bitmap() const
 Surface Surface::crop(int x, int y, int w, int h) const
 {
     Surface out(w, h);
+    out.space = space;
+    if (wide)
+        out.wide = std::make_shared<Surface const>(wide->crop(x, y, w, h));
     for (int row = 0; row < out.height; ++row) {
         int const sy = y + row;
         if (sy < 0 || sy >= height)
