@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -1698,6 +1699,59 @@ void argument_features_reach_the_subject()
     CHECK(themed.outcome.computed * 2 < count_elements(*groups[9]));
 }
 
+// A change that touches nothing a :has() argument reads turns no :has():
+// the element alone is computed again, not every ancestor with it. One
+// that does, coming, going or changing, turns the anchors above it.
+void has_needs_what_its_argument_reads()
+{
+    Page page = make_page(3000);
+    css::StyleSet set(std::vector<css::SheetSource> { { ".group:has(.leaf.on) { color: rgb(200, 0, 0) }\n"
+                                                         ".row:has(> b.pick) { margin-top: 2px }\n"
+                                                         ".leaf { color: inherit }\n",
+        std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    dom::Element* group = group_holding(page, "row");
+    CHECK(group != nullptr);
+    if (!group)
+        return;
+    auto* const row = static_cast<dom::Element*>(element_child(*group, 0));
+    auto* const leaf = static_cast<dom::Element*>(element_child(*row, 0));
+    auto const step = [&](std::size_t most) {
+        Step const done = update_and_check(*page.document, set, kept);
+        CHECK(!done.outcome.whole);
+        CHECK_EQ(done.difference.value_or(""), std::string());
+        CHECK(done.outcome.computed <= most);
+    };
+    // A class no argument reads, and a style attribute: the leaf alone.
+    toggle_class(*leaf, "unread");
+    step(1);
+    set_attribute(*leaf, "style", "padding-left: 3px");
+    step(1);
+    // A class an argument reads: the group turns, and back.
+    toggle_class(*leaf, "on");
+    step(std::numeric_limits<std::size_t>::max());
+    CHECK_EQ(kept.styles.at(group).color.r, 200);
+    toggle_class(*leaf, "on");
+    step(std::numeric_limits<std::size_t>::max());
+    CHECK(kept.styles.at(group).color.r != 200);
+    // An element that comes with what an argument reads, and goes.
+    dom::Element* pick = make(*page.document, "b", "pick");
+    page.elements.push_back(pick);
+    row->append_child(*pick);
+    step(std::numeric_limits<std::size_t>::max());
+    CHECK_EQ(kept.styles.at(row).margin_top.value, 2.0f);
+    pick->remove();
+    step(std::numeric_limits<std::size_t>::max());
+    CHECK_EQ(kept.styles.at(row).margin_top.value, 0.0f);
+    // One that comes with nothing an argument reads: itself, and the child
+    // before it, whose place the user agent's sheet may read.
+    dom::Element* plain = make(*page.document, "span", "plain");
+    page.elements.push_back(plain);
+    row->append_child(*plain);
+    step(2);
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -1729,6 +1783,7 @@ int main(int argc, char** argv)
             has_sibling_reads_stay_with_the_anchors();
             places_move_from_where_a_child_came();
             argument_features_reach_the_subject();
+            has_needs_what_its_argument_reads();
             reaches();
             first_letters_handed_down();
             focus_moves_up();

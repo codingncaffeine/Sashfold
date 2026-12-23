@@ -5645,6 +5645,85 @@ struct RuleSet {
     // invalidation set other engines keep for :has(); the subjects alone
     // are computed again, not everything the anchor holds.
     std::unordered_map<CompoundSelector const*, Reach> has_anchor_reach;
+    // What the compounds of :has() arguments read, for whether a change can
+    // turn a :has() at all (Updater::may_turn_has): the features they test
+    // (keys as in `reach`, and bare type names in `types`); whether one can
+    // match an element that bears none of those (`*`, `:not(.x)`); whether
+    // they read places or siblings, or emptiness; and whether they read
+    // anything else, which any change may turn.
+    struct HasReads {
+        std::unordered_set<std::string> keys;
+        bool types = false;
+        bool unkeyed = false;
+        bool places = false;
+        bool text = false;
+        bool other = false;
+    } has_reads;
+
+    // Notes what one selector inside a :has() argument reads (its own
+    // compounds; those of its arguments are noted as note_uses comes to
+    // them). `relative`: it is the argument itself, whose first compound
+    // stands for the anchor.
+    void note_has_reads(ComplexSelector const& selector, bool relative)
+    {
+        using K = SimpleSelector::PseudoKind;
+        for (Combinator const combinator : selector.combinators) {
+            if (combinator == Combinator::NextSibling || combinator == Combinator::SubsequentSibling)
+                has_reads.places = true;
+        }
+        for (std::size_t c = 0; c < selector.compounds.size(); ++c) {
+            CompoundSelector const& compound = selector.compounds[c];
+            if (relative && c == 0 && compound.simples.size() == 1 && compound.simples.front().pseudo == K::Scope)
+                continue;
+            bool keyed = false;
+            for (SimpleSelector const& simple : compound.simples) {
+                switch (simple.kind) {
+                case SimpleSelector::Kind::Universal:
+                    break;
+                case SimpleSelector::Kind::Type:
+                    has_reads.keys.insert(lowercased(simple.name));
+                    has_reads.types = true;
+                    keyed = true;
+                    break;
+                case SimpleSelector::Kind::Class:
+                case SimpleSelector::Kind::Id:
+                case SimpleSelector::Kind::Attribute:
+                    has_reads.keys.insert(feature_key(simple));
+                    keyed = true;
+                    break;
+                case SimpleSelector::Kind::PseudoElement:
+                    has_reads.other = true;
+                    break;
+                case SimpleSelector::Kind::PseudoClass:
+                    switch (simple.pseudo) {
+                    case K::Is: case K::Where: case K::Not: case K::Has: case K::Scope: case K::NeverMatches:
+                        break;
+                    case K::FirstChild: case K::LastChild: case K::OnlyChild: case K::FirstOfType: case K::LastOfType:
+                    case K::OnlyOfType: case K::NthChild: case K::NthLastChild: case K::NthOfType: case K::NthLastOfType:
+                        has_reads.places = true;
+                        break;
+                    case K::Empty:
+                        has_reads.text = true;
+                        break;
+                    case K::Dir: case K::Lang:
+                        has_reads.other = true;
+                        break;
+                    default:
+                        if (std::string key = feature_key(simple); !key.empty() && key != "[dir" && key != "[lang") {
+                            has_reads.keys.insert(std::move(key));
+                            keyed = true;
+                        } else {
+                            has_reads.other = true;
+                        }
+                        break;
+                    }
+                    break;
+                }
+            }
+            if (!keyed)
+                has_reads.unkeyed = true;
+        }
+    }
     // The anchors filed by one thing an element must have to match one (an
     // id, a class, its name, lowercased), so a restyle tests an element
     // only against the anchors it could be; those that require none of
@@ -5900,6 +5979,11 @@ struct RuleSet {
             || selector.pseudo_element == ComplexSelector::PseudoElement::FirstLine)
             uses.first_letter = true; // both are handed down the same way
         note_places_reach(selector, subject, in_has, outer, relative);
+        if (in_has) {
+            note_has_reads(selector, relative);
+            if (relative && restyle_traced())
+                trace_wide_reach("has argument", selector);
+        }
         for (std::size_t i = 0; i < selector.combinators.size(); ++i) {
             Combinator const combinator = selector.combinators[i];
             if (combinator == Combinator::NextSibling || combinator == Combinator::SubsequentSibling) {
@@ -6540,6 +6624,12 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
     uses.has = uses.has || scope.uses.has;
     uses.has_beyond_ancestors = uses.has_beyond_ancestors || scope.uses.has_beyond_ancestors;
     uses.has_siblings = uses.has_siblings || scope.uses.has_siblings;
+    has_reads.keys.insert(scope.has_reads.keys.begin(), scope.has_reads.keys.end());
+    has_reads.types = has_reads.types || scope.has_reads.types;
+    has_reads.unkeyed = has_reads.unkeyed || scope.has_reads.unkeyed;
+    has_reads.places = has_reads.places || scope.has_reads.places;
+    has_reads.text = has_reads.text || scope.has_reads.text;
+    has_reads.other = has_reads.other || scope.has_reads.other;
     uses.has_sibling_reach = std::max(uses.has_sibling_reach, scope.uses.has_sibling_reach);
     uses.has_anchor_siblings = uses.has_anchor_siblings || scope.uses.has_anchor_siblings;
     uses.first_letter = uses.first_letter || scope.uses.first_letter;
@@ -9395,26 +9485,29 @@ struct Resolver {
     // element differ exactly when a change could have reached further.
     std::shared_ptr<std::vector<std::string> const> selector_features(dom::Element const& element) const
     {
-        if (set.reach.empty())
+        if (set.reach.empty() && set.has_reads.keys.empty())
             return nullptr;
+        // The features other elements' selectors test, and those a :has()
+        // argument tests (which may turn a :has() above it).
+        auto const tested = [this](std::string const& key) { return set.reach.contains(key) || set.has_reads.keys.contains(key); };
         std::vector<std::string> found;
         for (dom::Attr const& attribute : element.attributes()) {
             std::string const name = attribute.qualified_name();
             std::string const lower = RuleSet::lowercased(name);
             if (lower == "class") {
                 for_each_class(attribute.value, [&](std::string_view word) {
-                    if (set.reach.contains("." + RuleSet::lowercased(word)))
+                    if (tested("." + RuleSet::lowercased(word)))
                         found.push_back("." + std::string(word));
                 });
-            } else if (lower == "id" && set.reach.contains("#" + RuleSet::lowercased(attribute.value))) {
+            } else if (lower == "id" && tested("#" + RuleSet::lowercased(attribute.value))) {
                 found.push_back("#" + attribute.value);
             }
-            if (set.reach.contains("[" + lower))
+            if (tested("[" + lower))
                 found.push_back("[" + name + "=" + attribute.value);
         }
         // The states other elements' selectors test it in.
         for (auto const& [key, kind] : RuleSet::element_states) {
-            if (set.reach.contains(std::string(key)) && element_in_state(kind, element))
+            if (tested(std::string(key)) && element_in_state(kind, element))
                 found.emplace_back(key);
         }
         if (found.empty())
@@ -16454,6 +16547,7 @@ struct RestyleCensus {
     std::array<std::array<std::size_t, kinds>, kinds> computed {};
     std::array<std::array<std::size_t, kinds>, kinds> same {};
     std::size_t marked_self = 0, marked_children = 0, marked_subtree = 0, marked_animated = 0, removed = 0;
+    std::size_t has_walks = 0, has_walks_spared = 0; // changes walked up for :has(), and those found unable to turn one
 
     void count(Origin const& origin, RestyleWhy why, bool came_out_same)
     {
@@ -16470,7 +16564,7 @@ struct RestyleCensus {
         entry.same += came_out_same ? 1 : 0;
     }
 
-    void print(std::size_t total, std::size_t forced, std::size_t forced_subtrees) const
+    void print(std::size_t total, std::size_t forced, std::size_t forced_subtrees, std::string_view has_reads) const
     {
         std::size_t all_same = 0;
         for (auto const& row : same) {
@@ -16480,7 +16574,8 @@ struct RestyleCensus {
         std::string text = "restyle census: " + std::to_string(total) + " computed, " + std::to_string(all_same) + " came out the same; marked self "
             + std::to_string(marked_self) + " children " + std::to_string(marked_children) + " subtree " + std::to_string(marked_subtree)
             + " animated " + std::to_string(marked_animated) + " removed " + std::to_string(removed) + " forced " + std::to_string(forced)
-            + " anchors " + std::to_string(forced_subtrees) + "\n";
+            + " anchors " + std::to_string(forced_subtrees) + "; :has() walks " + std::to_string(has_walks) + " spared "
+            + std::to_string(has_walks_spared) + std::string(has_reads) + "\n";
         for (std::size_t o = 0; o < kinds; ++o) {
             for (std::size_t w = 0; w < kinds; ++w) {
                 if (computed[o][w] == 0)
@@ -16707,6 +16802,9 @@ struct Updater {
     };
     std::unordered_map<dom::Element const*, AnchorReach> anchor_reaches;
     RestyleCensus census;
+    // Whether an element that left the tree in this update bore what a
+    // :has() argument reads, or can be matched by one whatever it bore.
+    bool removals_turn_has = false;
     AnchorReach const& anchor_reach(dom::Element const& element)
     {
         auto const [entry, fresh] = anchor_reaches.try_emplace(&element);
@@ -16771,6 +16869,75 @@ struct Updater {
         }
     }
 
+    // Whether a feature in a list of an element's (selector_features) is
+    // one a :has() argument tests.
+    bool names_has_key(std::vector<std::string> const& features) const
+    {
+        for (std::string const& feature : features) {
+            if (resolver.set.has_reads.keys.contains(reach_key(feature)))
+                return true;
+        }
+        return false;
+    }
+
+    // Whether an element in a subtree bears a feature or a type a :has()
+    // argument tests.
+    bool bears_has_key(dom::Node const& node) const
+    {
+        RuleSet::HasReads const& reads = resolver.set.has_reads;
+        std::vector<dom::Node const*> pending { &node };
+        while (!pending.empty()) {
+            dom::Node const* const at = pending.back();
+            pending.pop_back();
+            if (at->is_element()) {
+                auto const& element = static_cast<dom::Element const&>(*at);
+                if (reads.types && reads.keys.contains(RuleSet::lowercased(element.local_name())))
+                    return true;
+                if (auto const features = resolver.selector_features(element); features && names_has_key(*features))
+                    return true;
+            }
+            for (dom::Node const* child : at->children())
+                pending.push_back(child);
+        }
+        return false;
+    }
+
+    // Whether what changed at a node can turn what a :has() answers: an
+    // element that came with a feature an argument tests, or wherever an
+    // argument can match an element by none; one that left the same way
+    // (removals_turn_has); places, siblings or emptiness, where arguments
+    // read them; an element's own feature that an argument tests.
+    // Anything else an argument reads, any change may turn.
+    bool may_turn_has(dom::Node const& node, dom::Node::StyleMarks const& marks) const
+    {
+        if (!uses.has)
+            return false;
+        RuleSet::HasReads const& reads = resolver.set.has_reads;
+        if (reads.other)
+            return true;
+        // (What is new is new whole: its own marks and its children's say
+        // nothing more.)
+        if (changed(marks.subtree))
+            return reads.unkeyed || reads.places || reads.text || bears_has_key(node);
+        if (changed(marks.children) && (reads.places || reads.text || removals_turn_has))
+            return true;
+        if (changed(marks.self) && node.is_element()) {
+            auto const& element = static_cast<dom::Element const&>(node);
+            auto const kept = resolver.map.find(&element);
+            if (kept == resolver.map.end())
+                return true;
+            static std::vector<std::string> const none;
+            std::vector<std::string> const& before = kept->second.selector_features ? *kept->second.selector_features : none;
+            std::shared_ptr<std::vector<std::string> const> const now = resolver.selector_features(element);
+            std::vector<std::string> const& after = now ? *now : none;
+            std::vector<std::string> turned;
+            std::set_symmetric_difference(before.begin(), before.end(), after.begin(), after.end(), std::back_inserter(turned));
+            if (names_has_key(turned))
+                return true;
+        }
+        return false;
+    }
+
     void find_inside_readers(dom::Node const& node)
     {
         dom::Node::StyleMarks const& marks = node.style_marks();
@@ -16781,24 +16948,27 @@ struct Updater {
             census.marked_animated += changed(marks.animated) ? 1 : 0;
         }
         if (changed(marks.self) || changed(marks.children) || changed(marks.subtree)) {
+            bool const turns_has = may_turn_has(node, marks);
+            if (restyle_traced())
+                census.has_walks += turns_has ? 1 : 0, census.has_walks_spared += turns_has || !uses.has ? 0 : 1;
             // A child that came or went answers `:has(+ x)` for every child
             // that stays (which one stood before it is not kept).
-            if (uses.has_siblings && changed(marks.children)) {
+            if (turns_has && uses.has_siblings && changed(marks.children)) {
                 for (dom::Node const* child : node.children()) {
                     if (child->is_element())
                         force_sibling_reader(static_cast<dom::Element const&>(*child));
                 }
             }
             for (dom::Node const* up = &node; up; up = up->style_parent()) {
-                if (uses.has_siblings)
+                if (turns_has && uses.has_siblings)
                     force_readers_before(*up);
                 if (!up->is_element())
                     continue;
                 auto const& element = static_cast<dom::Element const&>(*up);
-                if (uses.has || reads_own_text_direction(element))
+                if (turns_has || reads_own_text_direction(element))
                     forced.insert(&element);
                 // A change in the element itself turns no :has() tested on it.
-                if (up == &node && !changed(marks.children) && !changed(marks.subtree))
+                if (!turns_has || (up == &node && !changed(marks.children) && !changed(marks.subtree)))
                     continue;
                 if (is_has_anchor(element) && has_turned(element))
                     forced_subtrees.insert(&element);
@@ -16856,6 +17026,11 @@ struct Updater {
                 continue;
             if (numbers_itself(kept->second))
                 counters_owed = true;
+            if (uses.has && !removals_turn_has) {
+                RuleSet::HasReads const& reads = resolver.set.has_reads;
+                removals_turn_has = reads.other || reads.unkeyed || reads.places || reads.text || reads.types
+                    || (kept->second.selector_features && names_has_key(*kept->second.selector_features));
+            }
             resolver.map.erase(kept);
             layout = true;
             ++census.removed;
@@ -17472,10 +17647,17 @@ struct Restyler {
             resolver.map = std::move(styles);
             resolver.previous_styles = &resolver.map;
             resolver.first_style_owners = &record.first_style_owners;
-            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, {}, {}, false, nullptr, {}, 0, {}, {} };
+            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, {}, {}, false, nullptr, {}, 0, {}, {}, false };
             updater.run(document);
             if (restyle_traced() && updater.bail.empty())
-                updater.census.print(updater.computed, updater.forced.size(), updater.forced_subtrees.size());
+            {
+                RuleSet::HasReads const& reads = rules.has_reads;
+                std::string const flags = rules.uses.has ? " (arguments read " + std::to_string(reads.keys.size()) + " features" + (reads.types ? ", types" : "")
+                        + (reads.unkeyed ? ", any element" : "") + (reads.places ? ", places" : "") + (reads.text ? ", emptiness" : "")
+                        + (reads.other ? ", more" : "") + ")"
+                                                         : std::string();
+                updater.census.print(updater.computed, updater.forced.size(), updater.forced_subtrees.size(), flags);
+            }
             if (updater.bail.empty() && updater.counters_owed) {
                 resolver.recount(document);
                 updater.layout = true;
