@@ -239,15 +239,16 @@ struct RestyleOutcome {
     // What first made `layout` true in an incremental update, for a trace:
     // the element and the field.
     std::string moved;
-    // Every element computed again whose boxes may move, and whether the
-    // change reached boxes it did not name (the counters walked again, a
-    // ::first-line style made anew): what a layout that keeps boxes across
-    // layouts drops (layout::LayoutCache).
-    std::vector<dom::Element const*> moved_elements;
+    // Whether the change reached boxes that no element below names (the
+    // counters walked again, a ::first-line style made anew, a
+    // ::first-letter or ::first-line style handed down to another element):
+    // a layout that keeps boxes across layouts then lets go of all of them
+    // (layout::LayoutCache).
     bool boxes_reset = false;
     // Every element computed again whose style is not what it was in any
     // way, or that had none: what a painter that keeps pictures of the
-    // page paints again (ui's bands). Not filled by a whole update.
+    // page paints again (ui's bands), and what a layout that keeps boxes
+    // across layouts drops. Not filled by a whole update.
     std::vector<dom::Element const*> changed;
 };
 
