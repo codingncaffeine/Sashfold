@@ -5520,6 +5520,7 @@ struct RuleSet {
     {
         if (selector.compounds.empty())
             return;
+        noting = &selector;
         // A ::slotted() or ::part() rule's last compound is the slot or the
         // host, not what the rule styles: what it styles is anything below.
         bool const styles_across = selector.pseudo_element == ComplexSelector::PseudoElement::Slotted
@@ -5546,13 +5547,19 @@ struct RuleSet {
                     || selector.combinators[j] == Combinator::SubsequentSibling;
             note_reach(selector.compounds[i], subject, sibling);
         }
-        note_subject_arguments(selector.compounds.back());
+        note_subject_arguments(selector.compounds.back(), subject);
+        noting = nullptr;
     }
 
     // A compound tested on another element than the subject: its features
     // reach `subject`, and the siblings too when a sibling combinator lies
     // between. An argument's subject is tested where the compound is; its
-    // other compounds anywhere, so they reach any element.
+    // other compounds on elements above that one or before one of those,
+    // which is above the subject or before an element above it: they reach
+    // the subject too, by + and ~ as well (`.x:is(.group:hover *)`). A
+    // :has() argument's are tested below or after its anchor, and reach any
+    // element (what a change there turns is the restyle's to find,
+    // Updater::find_inside_readers).
     void note_reach(CompoundSelector const& compound, std::string const& subject, bool sibling)
     {
         for (SimpleSelector const& simple : compound.simples) {
@@ -5560,7 +5567,7 @@ struct RuleSet {
                 Reach& entry = reach[key];
                 if (subject.empty()) {
                     if (!entry.any && restyle_traced())
-                        std::cerr << "restyle uses: " + key + " reaches any\n";
+                        std::cerr << "restyle uses: " + key + " reaches any by " + (noting ? sketch(*noting) : std::string("?")) + "\n";
                     entry.any = true;
                 } else
                     entry.subjects.insert(subject);
@@ -5569,33 +5576,47 @@ struct RuleSet {
             }
             if (!simple.argument)
                 continue;
+            bool const has = simple.pseudo == SimpleSelector::PseudoKind::Has;
             for (ComplexSelector const& inner : simple.argument->selectors) {
                 if (inner.compounds.empty())
                     continue;
                 note_reach(inner.compounds.back(), subject, sibling);
                 for (std::size_t i = 0; i + 1 < inner.compounds.size(); ++i)
-                    note_reach(inner.compounds[i], {}, true);
+                    note_reach(inner.compounds[i], has ? std::string() : subject, has || sibling || beside_after(inner, i));
             }
         }
     }
 
     // The subject's own arguments: their subjects are the element itself,
     // which is computed again whenever it changes; their other compounds
-    // are tested elsewhere.
-    void note_subject_arguments(CompoundSelector const& compound)
+    // are tested elsewhere, and reach the subject as note_reach says.
+    void note_subject_arguments(CompoundSelector const& compound, std::string const& subject)
     {
         for (SimpleSelector const& simple : compound.simples) {
             if (!simple.argument)
                 continue;
+            bool const has = simple.pseudo == SimpleSelector::PseudoKind::Has;
             for (ComplexSelector const& inner : simple.argument->selectors) {
                 if (inner.compounds.empty())
                     continue;
-                note_subject_arguments(inner.compounds.back());
+                note_subject_arguments(inner.compounds.back(), subject);
                 for (std::size_t i = 0; i + 1 < inner.compounds.size(); ++i)
-                    note_reach(inner.compounds[i], {}, true);
+                    note_reach(inner.compounds[i], has ? std::string() : subject, has || beside_after(inner, i));
             }
         }
     }
+    // Whether a + or ~ follows compound `i` of a selector: what it is
+    // tested on is then before an element of the chain among its siblings.
+    static bool beside_after(ComplexSelector const& selector, std::size_t i)
+    {
+        for (std::size_t j = i; j < selector.combinators.size(); ++j) {
+            if (selector.combinators[j] == Combinator::NextSibling || selector.combinators[j] == Combinator::SubsequentSibling)
+                return true;
+        }
+        return false;
+    }
+    // The selector being noted, for a trace.
+    ComplexSelector const* noting = nullptr;
 
     // What the set's selectors read beyond the element and its ancestors,
     // down through every selector argument. `subject` says the selector's

@@ -1648,6 +1648,56 @@ void places_move_from_where_a_child_came()
     CHECK_EQ(update_and_check(*page.document, set, kept).difference.value_or(""), std::string());
 }
 
+// A state tested in an argument on an ancestor of the subject
+// (`.tail:is(.group:hover *)`, the shape utility sheets write): a pointer
+// moving from one group to another computes the groups that turned and the
+// subjects inside them, not all they hold.
+void argument_features_reach_the_subject()
+{
+    Page page = make_page(3000);
+    css::StyleSet set(std::vector<css::SheetSource> { { ".tail:is(.group:hover *) { color: rgb(200, 0, 0) }\n"
+                                                         ".leaf:where(.row.pick + .row *) { padding-left: 2px }\n"
+                                                         ".e:not(.themed > .row > *) { margin-top: 1px }\n",
+        std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    std::vector<dom::Element*> groups;
+    for (dom::Node* child : page.body->children()) {
+        if (child->is_element())
+            groups.push_back(static_cast<dom::Element*>(child));
+    }
+    CHECK(groups.size() > 10);
+    if (groups.size() <= 10)
+        return;
+    auto const leaf_in = [](dom::Element& group) {
+        dom::Element* found = nullptr;
+        for (dom::Node* row : group.children()) {
+            for (dom::Node* inside : row->children()) {
+                if (!found && inside->is_element())
+                    found = static_cast<dom::Element*>(inside);
+            }
+        }
+        return found;
+    };
+    page.document->set_hovered(leaf_in(*groups[3]));
+    CHECK_EQ(update_and_check(*page.document, set, kept).difference.value_or(""), std::string());
+    std::size_t const held = count_elements(*groups[3]) + count_elements(*groups[7]);
+    page.document->set_hovered(leaf_in(*groups[7]));
+    Step const moved = update_and_check(*page.document, set, kept);
+    CHECK(!moved.outcome.whole);
+    CHECK_EQ(moved.difference.value_or(""), std::string());
+    CHECK(moved.outcome.computed * 2 < held);
+    // A class on an earlier sibling of an ancestor, and on an ancestor.
+    dom::Element* row = static_cast<dom::Element*>(element_child(*groups[5], 1));
+    toggle_class(*row, "pick");
+    Step const picked = update_and_check(*page.document, set, kept);
+    CHECK_EQ(picked.difference.value_or(""), std::string());
+    toggle_class(*groups[9], "themed");
+    Step const themed = update_and_check(*page.document, set, kept);
+    CHECK_EQ(themed.difference.value_or(""), std::string());
+    CHECK(themed.outcome.computed * 2 < count_elements(*groups[9]));
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -1678,6 +1728,7 @@ int main(int argc, char** argv)
             emptiness_is_the_holders();
             has_sibling_reads_stay_with_the_anchors();
             places_move_from_where_a_child_came();
+            argument_features_reach_the_subject();
             reaches();
             first_letters_handed_down();
             focus_moves_up();
