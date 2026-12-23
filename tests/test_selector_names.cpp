@@ -249,6 +249,37 @@ std::vector<Probe> probes()
                            return id && same_name(element, id->value, name);
                        } });
     }
+    // Compounds of several names, filed under the one the fewest of these
+    // rules share: here a later class (B, k) or the type (span, b) rather
+    // than dup, which many of them name.
+    struct Compound {
+        std::string type;
+        std::string id;
+        std::vector<std::string> classes;
+    };
+    for (Compound const& compound : std::vector<Compound> { { "", "", { "dup", "B" } }, { "span", "", { "dup", "k" } }, { "", "", { "k", "dup" } },
+             { "b", "", { "dup" } }, { "div", "", { "a", "dup" } }, { "p", "Mixed", { "dup", "Mixed" } }, { "", "", { "b", "a" } } }) {
+        std::string selector = compound.type + (compound.id.empty() ? "" : "#" + compound.id);
+        for (std::string const& name : compound.classes)
+            selector += "." + name;
+        out.push_back({ selector, [compound](dom::Element const& element) {
+                           if (!compound.type.empty() && !(element.is_html() && element.local_name() == compound.type))
+                               return false;
+                           if (!compound.id.empty()) {
+                               dom::Attr const* const id = written(element, "id");
+                               if (!id || !same_name(element, id->value, compound.id))
+                                   return false;
+                           }
+                           for (std::string const& name : compound.classes) {
+                               bool found = false;
+                               for (std::string const& word : written_classes(element))
+                                   found = found || same_name(element, word, name);
+                               if (!found)
+                                   return false;
+                           }
+                           return true;
+                       } });
+    }
     // Through the ancestor filter: an ancestor's class, id and type.
     out.push_back({ ".a span", [](dom::Element const& element) {
                        if (element.local_name() != "span" || !element.is_html())
@@ -380,6 +411,7 @@ c&#12;dup  dup ">one</div>
 <div id=host></div>
 <div class=a><p><span id=deep class=k>a</span></p></div>
 <div class="b A"><span class=c>A</span></div>
+<section><span class="dup k" id=sk></span><b class="B dup"></b><div class="dup a"><b class=dup></b></div></section>
 <template id=t><i class=a id=ti></i></template>
 </body>)HTML";
 

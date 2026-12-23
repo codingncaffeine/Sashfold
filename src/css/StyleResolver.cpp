@@ -5087,12 +5087,16 @@ struct RuleSet {
     // then tests only the selectors that could match it; a selector that
     // matches always has its rightmost compound satisfied, so it is always
     // among them. Two names with one hash share a list, which costs a test
-    // and loses nothing. A rightmost compound that names none of the three
-    // is filed under its first attribute's name, which the element must
-    // carry, else apart when it is :root, which only the document's root
-    // element is; and one that holds a pseudo-element that stays in the
-    // compound (::view-transition-old(), ::-webkit-scrollbar) matches no
-    // element, so it is filed nowhere.
+    // and loses nothing. Of the names a compound has, the selector is filed
+    // under the one the fewest selectors are filed under (an id, then the
+    // classes in order, then the type, when two tie): a class nearly every
+    // element of a page carries is named by many selectors, and filing them
+    // all under it would have every element test them. A rightmost
+    // compound that names none of the three is filed under its first
+    // attribute's name, which the element must carry, else apart when it is
+    // :root, which only the document's root element is; and one that holds
+    // a pseudo-element that stays in the compound (::view-transition-old(),
+    // ::-webkit-scrollbar) matches no element, so it is filed nowhere.
     struct Candidate {
         std::uint32_t rule;
         std::uint32_t selector;
@@ -5203,6 +5207,23 @@ struct RuleSet {
 
     void build_index()
     {
+        // How many rightmost compounds name each id, class and type.
+        std::unordered_map<std::uint64_t, std::uint32_t> named;
+        auto const name_key = [](int which, std::uint32_t hash) { return (static_cast<std::uint64_t>(which) << 32) | hash; };
+        for (CompiledRule const& rule : rules) {
+            for (ComplexSelector const& selector : rule.selectors->selectors) {
+                if (selector.compounds.empty() || crossing_list(selector))
+                    continue;
+                for (SimpleSelector const& simple : selector.compounds.back().simples) {
+                    if (simple.kind == SimpleSelector::Kind::Id)
+                        ++named[name_key(0, dom::folded_name_hash('#', simple.name))];
+                    else if (simple.kind == SimpleSelector::Kind::Class)
+                        ++named[name_key(1, dom::folded_name_hash('.', simple.name))];
+                    else if (simple.kind == SimpleSelector::Kind::Type)
+                        ++named[name_key(2, dom::folded_name_hash('\0', simple.name))];
+                }
+            }
+        }
         for (std::uint32_t r = 0; r < rules.size(); ++r) {
             std::vector<ComplexSelector> const& selectors = rules[r].selectors->selectors;
             for (std::uint32_t s = 0; s < selectors.size(); ++s) {
@@ -5212,21 +5233,39 @@ struct RuleSet {
                     note_reach_of(selectors[s]);
                     continue;
                 }
-                std::string const* id = nullptr;
-                std::string const* class_name = nullptr;
+                // The name filed under: 0 an id, 1 a class, 2 a type; -1 none.
+                int which = -1;
+                std::uint32_t name_hash = 0;
+                std::uint32_t fewest = 0;
+                auto const offer = [&](int kind, std::uint32_t hash) {
+                    std::uint32_t const count = named[name_key(kind, hash)];
+                    if (which < 0 || count < fewest) {
+                        which = kind;
+                        name_hash = hash;
+                        fewest = count;
+                    }
+                };
                 std::string const* type = nullptr;
                 std::string const* attribute = nullptr;
                 bool root = false;
                 bool matches_nothing = false;
                 if (!selectors[s].compounds.empty()) {
-                    for (SimpleSelector const& simple : selectors[s].compounds.back().simples) {
-                        if (simple.kind == SimpleSelector::Kind::Id && !id)
-                            id = &simple.name;
-                        else if (simple.kind == SimpleSelector::Kind::Class && !class_name)
-                            class_name = &simple.name;
-                        else if (simple.kind == SimpleSelector::Kind::Type && !type)
+                    std::vector<SimpleSelector> const& simples = selectors[s].compounds.back().simples;
+                    for (SimpleSelector const& simple : simples) {
+                        if (simple.kind == SimpleSelector::Kind::Id) {
+                            offer(0, dom::folded_name_hash('#', simple.name));
+                            break;
+                        }
+                    }
+                    for (SimpleSelector const& simple : simples) {
+                        if (simple.kind == SimpleSelector::Kind::Class)
+                            offer(1, dom::folded_name_hash('.', simple.name));
+                    }
+                    for (SimpleSelector const& simple : simples) {
+                        if (simple.kind == SimpleSelector::Kind::Type && !type) {
                             type = &simple.name;
-                        else if (simple.kind == SimpleSelector::Kind::Attribute && !attribute)
+                            offer(2, dom::folded_name_hash('\0', simple.name));
+                        } else if (simple.kind == SimpleSelector::Kind::Attribute && !attribute)
                             attribute = &simple.attribute.name;
                         else if (simple.kind == SimpleSelector::Kind::PseudoClass && simple.pseudo == SimpleSelector::PseudoKind::Root)
                             root = true;
@@ -5241,12 +5280,12 @@ struct RuleSet {
                     host_rules.push_back(candidate);
                 if (matches_nothing) {
                     // Filed nowhere.
-                } else if (id)
-                    by_id[dom::folded_name_hash('#', *id)].push_back(candidate);
-                else if (class_name)
-                    by_class[dom::folded_name_hash('.', *class_name)].push_back(candidate);
-                else if (type)
-                    by_type[dom::folded_name_hash('\0', *type)].push_back(candidate);
+                } else if (which == 0)
+                    by_id[name_hash].push_back(candidate);
+                else if (which == 1)
+                    by_class[name_hash].push_back(candidate);
+                else if (which == 2)
+                    by_type[name_hash].push_back(candidate);
                 else if (attribute)
                     by_attribute[dom::folded_name_hash('\0', *attribute)].push_back(candidate);
                 else if (root)
