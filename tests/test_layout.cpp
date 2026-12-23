@@ -9,6 +9,8 @@
 #include "text/FontManager.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -3379,6 +3381,279 @@ x</div>
         }
         // And holding them does not add up from one layout to the next.
         CHECK(held.back() <= held[1]);
+    }
+
+    // --- Boxes that read a percentage of a height, and <button>s, kept -----
+    // A flex row of a set height stretches its items, what is in them is
+    // sized by percentages of those heights, and a <button> is a box like
+    // any other: after a change elsewhere on the page the rows are taken
+    // as the layout before laid them out, and the page comes out as a whole
+    // layout makes it. What no mark on the tree says is asked again: which
+    // button has the focus, and the height a percentage is taken of.
+    {
+        std::function<bool(layout::Fragment const&, layout::Fragment const&)> const same
+            = [&](layout::Fragment const& a, layout::Fragment const& b) {
+                  auto const far = [](float p, float q) { return std::fabs(p - q) > 0.01f; };
+                  if (a.element != b.element || far(a.x, b.x) || far(a.y, b.y) || far(a.width, b.width) || far(a.height, b.height)
+                      || a.runs.size() != b.runs.size() || a.children.size() != b.children.size()
+                      || static_cast<bool>(a.control) != static_cast<bool>(b.control)
+                      || (a.control && (a.control->focused != b.control->focused || far(a.control->x, b.control->x) || far(a.control->y, b.control->y))))
+                      return false;
+                  for (std::size_t i = 0; i < a.runs.size(); ++i) {
+                      if (a.runs[i].text != b.runs[i].text || far(a.runs[i].x, b.runs[i].x) || far(a.runs[i].baseline_y, b.runs[i].baseline_y))
+                          return false;
+                  }
+                  for (std::size_t i = 0; i < a.children.size(); ++i) {
+                      if (!same(a.children[i], b.children[i]))
+                          return false;
+                  }
+                  return true;
+              };
+        std::string rows;
+        for (int i = 0; i < 40; ++i)
+            rows += R"(<div class="row"><div class="grow"><div class="half">text</div><button>go</button></div>
+<div class="grow"><div class="rel"><div class="abs"></div>words</div><button>stop</button></div></div>)";
+        std::string const html = std::string(R"(<!doctype html><html><head><style>
+  body { font-family: "Sashfold Mono"; font-size: 16px; line-height: 20px; margin: 0 }
+  .row { display: flex; height: 120px }
+  .grow { flex: 1; display: flex; flex-direction: column }
+  .half { height: 50%; min-height: 10% }
+  .rel { position: relative; height: 80px }
+  .abs { position: absolute; top: 10%; height: 50%; width: 20px }
+</style></head><body><p id="p">one</p><div id="first" class="row"><div class="grow"><div class="half" id="h">text</div><button id="b1">go</button></div>
+<div class="grow"><div class="rel"><div class="abs"></div>words</div><button id="b2">stop</button></div></div>)")
+            + rows + "</body></html>";
+        auto document = html::parse_document(std::string_view(html));
+        css::StyleMap styles = css::resolve_styles(*document);
+        std::function<dom::Element*(dom::Node&, std::string_view)> const with_id = [&](dom::Node& node, std::string_view id) -> dom::Element* {
+            if (node.is_element()) {
+                auto& element = static_cast<dom::Element&>(node);
+                if (dom::Attr const* const attribute = element.find_attribute("id"); attribute && attribute->value == id)
+                    return &element;
+            }
+            for (dom::Node* child : node.children()) {
+                if (dom::Element* const found = with_id(*child, id))
+                    return found;
+            }
+            return nullptr;
+        };
+        dom::Element* const p = with_id(*document, "p");
+        dom::Element* const first = with_id(*document, "first");
+        dom::Element* const h = with_id(*document, "h");
+        dom::Element* const b1 = with_id(*document, "b1");
+        dom::Element* const b2 = with_id(*document, "b2");
+        CHECK(p && first && h && b1 && b2);
+        if (p && first && h && b1 && b2) {
+            auto const box_of = [](layout::LayoutResult const& result, dom::Element const* element) {
+                layout::Fragment const* found = nullptr;
+                std::function<void(layout::Fragment const&)> const look = [&](layout::Fragment const& at) {
+                    if (at.element == element && !found)
+                        found = &at;
+                    for (layout::Fragment const& child : at.children)
+                        look(child);
+                };
+                look(result.root);
+                return found;
+            };
+            layout::ControlStates controls;
+            controls.focused = b1;
+            layout::LayoutCache cache;
+            auto const kept_layout = [&] {
+                return layout::layout_document(*document, styles, 600, nullptr, &controls, 0, 1, nullptr, nullptr, &cache);
+            };
+            auto const whole_layout = [&] { return layout::layout_document(*document, styles, 600, nullptr, &controls); };
+            document->advance_style_clock();
+            layout::LayoutResult const before = kept_layout();
+            layout::LayoutCounts const at_first = layout::last_layout_counts();
+            static_cast<void>(before);
+
+            // A paragraph above the rows grows by a line: the 41 rows move
+            // down and are taken, and only what is around the paragraph is
+            // laid out.
+            document->advance_style_clock();
+            static_cast<dom::Text*>(p->children().front())->data
+                = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen";
+            p->children().front()->mark_style_data();
+            layout::LayoutResult const after_text = kept_layout();
+            layout::LayoutCounts const after_text_counts = layout::last_layout_counts();
+            CHECK(same(after_text.root, whole_layout().root));
+            CHECK(after_text_counts.taken >= 41);
+            CHECK(after_text_counts.laid_out <= 4);
+            CHECK(at_first.laid_out > 200);
+            if (layout::Fragment const* const box = box_of(after_text, b1))
+                CHECK(box->control && box->control->focused);
+
+            // The focus moves to the other button, which marks nothing: the
+            // row that holds the two is laid out again, the others taken.
+            document->advance_style_clock();
+            controls.focused = b2;
+            layout::LayoutResult const after_focus = kept_layout();
+            layout::LayoutCounts const after_focus_counts = layout::last_layout_counts();
+            CHECK(same(after_focus.root, whole_layout().root));
+            CHECK(after_focus_counts.taken >= 40);
+            layout::Fragment const* const left = box_of(after_focus, b1);
+            layout::Fragment const* const right = box_of(after_focus, b2);
+            if (CHECK(left && right && left->control && right->control)) {
+                CHECK(!left->control->focused);
+                CHECK(right->control->focused);
+            }
+
+            // The focus stays where it is: the row that holds it is taken
+            // too, and nothing is laid out.
+            document->advance_style_clock();
+            layout::LayoutResult const unchanged = kept_layout();
+            CHECK_EQ(layout::last_layout_counts().laid_out, std::uint64_t { 0 });
+            CHECK(same(unchanged.root, whole_layout().root));
+
+            // The focus leaves the page.
+            document->advance_style_clock();
+            controls.focused = nullptr;
+            layout::LayoutResult const unfocused = kept_layout();
+            CHECK(same(unfocused.root, whole_layout().root));
+            if (layout::Fragment const* const box = box_of(unfocused, b2))
+                CHECK(box->control && !box->control->focused);
+
+            // The first row grows from 120px to 200px, as a restyle writes
+            // it: the style where it is, and the element dropped from the
+            // boxes kept. What is half its height follows.
+            document->advance_style_clock();
+            styles.at(first).height = css::LengthPercent::px(200);
+            std::array<dom::Element const*, 1> const dropped { first };
+            cache.drop(dropped);
+            layout::LayoutResult const taller = kept_layout();
+            CHECK(same(taller.root, whole_layout().root));
+            if (layout::Fragment const* const half = box_of(taller, h))
+                CHECK_EQ(half->height, 100.0f);
+        }
+    }
+
+    // --- Boxes kept with the out-of-flow boxes that leave them ---------------
+    // A flex item holds two absolutely positioned boxes and a fixed one, and
+    // none of the three is placed by it: the box around the row places the
+    // absolute ones, the viewport the fixed one. The item is taken as laid
+    // out before all the same, and what it left for the boxes around it is
+    // given to them again: each of the three stands where a layout that
+    // keeps nothing puts it, also after the row has moved down the page.
+    {
+        std::string const html = R"(<!doctype html><html><head><style>
+  body { font-family: "Sashfold Mono"; font-size: 16px; line-height: 20px; margin: 0 }
+  p { margin: 0 }
+  #c { position: relative; width: 600px }
+  .row { display: flex }
+  .item { flex: 1 }
+  .tall { height: 30px }
+  #inset { position: absolute; right: 10px; top: 5px; width: 20px; height: 20px }
+  #static { position: absolute; width: 10px; height: 10px }
+  #fixed { position: fixed; left: 7px; top: 9px; width: 11px; height: 13px }
+</style></head><body><p id="p">one</p>
+<div id="c"><p id="r">top</p><div class="row"><div class="item" id="i1"><p id="q">left</p></div>
+<div class="item" id="i2"><div class="tall"></div><div id="inset"></div><div id="static"></div><div id="fixed"></div><p>right</p></div></div></div>
+</body></html>)";
+        auto document = html::parse_document(std::string_view(html));
+        css::StyleMap const styles = css::resolve_styles(*document);
+        std::function<dom::Element*(dom::Node&, std::string_view)> const with_id = [&](dom::Node& node, std::string_view id) -> dom::Element* {
+            if (node.is_element()) {
+                auto& element = static_cast<dom::Element&>(node);
+                if (dom::Attr const* const attribute = element.find_attribute("id"); attribute && attribute->value == id)
+                    return &element;
+            }
+            for (dom::Node* child : node.children()) {
+                if (dom::Element* const found = with_id(*child, id))
+                    return found;
+            }
+            return nullptr;
+        };
+        auto const box_of = [](layout::LayoutResult const& result, dom::Element const* element) {
+            layout::Fragment const* found = nullptr;
+            std::function<void(layout::Fragment const&)> const look = [&](layout::Fragment const& at) {
+                if (at.element == element && !found)
+                    found = &at;
+                for (layout::Fragment const& child : at.children)
+                    look(child);
+            };
+            look(result.root);
+            return found;
+        };
+        dom::Element* const p = with_id(*document, "p");
+        dom::Element* const q = with_id(*document, "q");
+        dom::Element* const r = with_id(*document, "r");
+        dom::Element* const inset = with_id(*document, "inset");
+        dom::Element* const unset = with_id(*document, "static");
+        dom::Element* const fixed = with_id(*document, "fixed");
+        dom::Element* const second = with_id(*document, "i2");
+        CHECK(p && q && r && inset && unset && fixed && second);
+        if (p && q && r && inset && unset && fixed && second) {
+            layout::LayoutCache cache;
+            // Where the three stand with the box around the row `down`
+            // pixels down the page and the row `row_down` further: the inset
+            // one against the right and top edges of the box around the row,
+            // the one with no insets where it would have stood in the flow
+            // (under the 30px block, at the item's left edge), the fixed one
+            // against the viewport.
+            auto const stand = [&](layout::LayoutResult const& result, float down, float row_down) {
+                layout::Fragment const* const a = box_of(result, inset);
+                layout::Fragment const* const b = box_of(result, unset);
+                layout::Fragment const* const c = box_of(result, fixed);
+                if (!CHECK(a && b && c))
+                    return;
+                CHECK_EQ(a->x, 570.0f);
+                CHECK_EQ(a->y, down + 5.0f);
+                CHECK_EQ(a->width, 20.0f);
+                CHECK_EQ(b->x, 300.0f);
+                CHECK_EQ(b->y, down + row_down + 30.0f);
+                CHECK_EQ(b->height, 10.0f);
+                CHECK_EQ(c->x, 7.0f);
+                CHECK_EQ(c->y, 9.0f);
+                CHECK_EQ(c->width, 11.0f);
+            };
+            document->advance_style_clock();
+            layout::LayoutResult const before = layout::layout_document(*document, styles, 800, nullptr, nullptr, 600, 1, nullptr, nullptr, &cache);
+            stand(before, 20, 20);
+
+            // The words of the other item change: the row and the box around
+            // it are laid out again, the item with the three in it is taken.
+            // (As a page's turn goes: the change, then the restyle that
+            // moves the document's clock on, then the layout.)
+            static_cast<dom::Text*>(q->children().front())->data = "left again";
+            q->children().front()->mark_style_data();
+            document->advance_style_clock();
+            layout::LayoutResult const after_words = layout::layout_document(*document, styles, 800, nullptr, nullptr, 600, 1, nullptr, nullptr, &cache);
+            layout::LayoutCounts const after_words_counts = layout::last_layout_counts();
+            stand(after_words, 20, 20);
+            CHECK(after_words_counts.taken >= 1);
+            layout::Fragment const* const item_then = box_of(before, second);
+            layout::Fragment const* const item_now = box_of(after_words, second);
+            if (CHECK(item_then && item_now))
+                CHECK_EQ(item_now->children.size(), item_then->children.size());
+
+            // The paragraph above grows to two lines: everything under it
+            // stands 20px lower, the box with no insets with its flow, and
+            // the fixed one where it was.
+            static_cast<dom::Text*>(p->children().front())->data
+                = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty";
+            p->children().front()->mark_style_data();
+            document->advance_style_clock();
+            layout::LayoutResult const moved = layout::layout_document(*document, styles, 800, nullptr, nullptr, 600, 1, nullptr, nullptr, &cache);
+            layout::LayoutCounts const moved_counts = layout::last_layout_counts();
+            stand(moved, 40, 20);
+            CHECK(moved_counts.taken >= 1);
+            // Only the paragraph and what is around it: the box that holds
+            // the row is taken whole, with the fixed box it leaves.
+            CHECK(moved_counts.laid_out <= 3);
+
+            // The paragraph over the row, inside the box around it, grows to
+            // two lines: that box is laid out again and the row, taken as it
+            // was, stands 20px lower in it. The box with no insets goes with
+            // the row; the inset one stays against the box around.
+            static_cast<dom::Text*>(r->children().front())->data
+                = "top two three four five six seven eight nine ten eleven twelve thirteen";
+            r->children().front()->mark_style_data();
+            document->advance_style_clock();
+            layout::LayoutResult const row_moved = layout::layout_document(*document, styles, 800, nullptr, nullptr, 600, 1, nullptr, nullptr, &cache);
+            layout::LayoutCounts const row_moved_counts = layout::last_layout_counts();
+            stand(row_moved, 40, 40);
+            CHECK(row_moved_counts.taken >= 1);
+        }
     }
 
     // --- Inline boxes that blocks break, and the order nested ones are made in.

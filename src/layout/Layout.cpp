@@ -1447,15 +1447,32 @@ struct LayoutCensus {
     std::uint64_t measures = 0;
     std::uint64_t boxes_kept = 0;
     std::uint64_t why[6] = {}; // clamps, spanner, details, frame, out of flow, misses
+    // Why a box that could be kept was laid out all the same, against the
+    // boxes the page's layout before this one kept (miss_names).
+    std::uint64_t miss[10] = {};
+    // Of the boxes not taken for reading beyond their keys, what in each
+    // reads so (a control, an <svg> sized by percentages, a grid, a
+    // remembered size, skipped content), each box that does counted once.
+    std::unordered_map<void const*, std::uint8_t> beyond_at;
+    std::map<std::string, int> beyond_most;
     std::unordered_map<dom::Element const*, std::pair<int, int>> per_element; // calls, of them own context
     double lines_ms = 0;
     double intrinsics_ms = 0;
     double measures_ms = 0;
 };
 thread_local LayoutCensus t_census;
+constexpr char const* miss_names[10] = { "never kept", "another style", "another width", "other options", "marked itself",
+    "its children marked", "its subtree marked", "animated", "marked below", "reads beyond its keys" };
 bool layout_traced()
 {
     static bool const asked = [] { char const* const value = std::getenv("SASHFOLD_TRACE_LAYOUT"); return value && *value && *value != '0'; }();
+    return asked;
+}
+// SASHFOLD_TRACE_LAYOUT=2: every layout is reported, however short, and each
+// box taken from an earlier layout that reads a percentage is named.
+bool layout_traced_each()
+{
+    static bool const asked = [] { char const* const value = std::getenv("SASHFOLD_TRACE_LAYOUT"); return value && *value == '2'; }();
     return asked;
 }
 struct CensusTimer {
@@ -1515,6 +1532,76 @@ struct HeightsRead {
     bool beyond = false;
 };
 
+// Absolutely positioned boxes wait for their containing block — the
+// nearest positioned ancestor, else the initial one — to finish, then
+// are placed in its padding box: one list per positioned ancestor being
+// laid out (the root's first), and the fixed ones for the viewport.
+struct OutOfFlowRecord {
+    dom::Element const* element = nullptr;
+    ComputedStyle const* style = nullptr;
+    bool static_known = false; // where the box would have been in flow
+    // The edge its content would have started at: the left in a
+    // left-to-right static-position containing block, the right in a
+    // right-to-left one. One coordinate rather than two, so a scratch
+    // layout that moves afterwards shifts it without having to know
+    // which edge it is holding.
+    float static_start = 0;
+    bool static_rtl = false;
+    float static_y = 0;
+    unsigned serial = 0; // the record's order among all records made
+    // Which box of the element this is: its own, or the ::before or
+    // ::after it generates — each is a box of its own to place.
+    std::uint8_t generated = 0;
+    // The positioned inline box that is this box's containing block
+    // (CSS 2.1 §10.1), when the nearest positioned box around it is an
+    // inline one: the box is placed in the room between that box's
+    // first and last pieces, found once the lines are laid out.
+    dom::Element const* inline_holder = nullptr;
+    // A grid container that is this box's containing block gives it the
+    // grid area its placement names instead of the padding box; an edge
+    // the placement leaves auto keeps the padding box's (css-grid-2 §9).
+    std::optional<float> area_left;
+    std::optional<float> area_right;
+    std::optional<float> area_top;
+    std::optional<float> area_bottom;
+    // What `normal` aligns to in a position-area (css-anchor-position-1
+    // §3.1.1): toward the anchor, or over it.
+    std::optional<std::uint8_t> area_place_x;
+    std::optional<std::uint8_t> area_place_y;
+    // All three tracks of an axis: `normal` centres the box on the anchor.
+    bool area_anchor_center_x = false;
+    bool area_anchor_center_y = false;
+    // A child of a grid container stands, while its insets are auto,
+    // as the sole item of an area whose edges are the container's
+    // content edges, and is aligned in it by its own self-alignment
+    // (css-grid-2 §10.6, css-align-3 §5.4): that content box, in the
+    // same coordinates as the static position, and the container's
+    // axes: which page axis is its inline one, and at which end of
+    // each its start is.
+    bool static_area_known = false;
+    float static_area_left = 0;
+    float static_area_top = 0;
+    float static_area_right = 0;
+    float static_area_bottom = 0;
+    bool static_area_rtl = false; // start is the right end across the page
+    bool static_area_up = false; // start is the bottom end down the page
+    bool static_area_turned = false; // justify-self runs down the page
+    // A flex container's child stands as its sole flex item instead
+    // (css-flexbox-1 §4.1): justify-content places it along the main
+    // axis, settled here as an end of the page axis that runs along
+    // (`static_flex_row`: across the page), and its align-self across
+    // the lines, whose flex start is the High end when
+    // `static_flex_cross_reversed` (wrap-reverse) and whose writing-mode
+    // start is when `static_area_up` or `static_area_rtl` says so.
+    bool static_area_flex = false;
+    // The area is a block container's static-position rectangle: its
+    // align-items says nothing of a block-level box (css-align-3 §6.4).
+    bool static_area_block = false;
+    bool static_flex_row = true;
+    std::uint8_t static_flex_main = 0; // a SelfPlace: Low, High or Center
+    bool static_flex_cross_reversed = false;
+};
+
 // The boxes of their own formatting context laid out so far in this
 // layout (layout_block): by element, style object, containing width,
 // list depth and every option, the fragment and where it was laid.
@@ -1546,6 +1633,15 @@ struct KeptBox {
     // made it, and the anonymous boxes' styles its fragments point at.
     std::uint32_t stamp = 0;
     std::vector<std::shared_ptr<ComputedStyle const>> owned {};
+    // The focused control, when it is a <button> in this box: its box says
+    // it has the focus, which no style or mark of the tree does. Compared,
+    // never read through.
+    dom::Element const* focus = nullptr;
+    // The out-of-flow boxes met in it whose containing block is a box
+    // around it, as its layout recorded them for that box, standing where
+    // it was laid out: recorded again, moved as it is, each time it is
+    // taken (Layouter::taken_again).
+    std::vector<OutOfFlowRecord> escaped {};
 };
 
 }
@@ -1553,6 +1649,9 @@ struct KeptBox {
 struct LayoutCache::Impl {
     std::unordered_map<BoxKey, KeptBox, BoxKeyHash> boxes;
     std::unordered_map<IntrinsicKey, KeptIntrinsic, IntrinsicKeyHash> intrinsics;
+    // The document's style clock at the layout that last kept boxes here
+    // (0: none has), for the census of what was marked since.
+    std::uint32_t filled_at = 0;
 };
 
 LayoutCache::LayoutCache()
@@ -1605,75 +1704,7 @@ struct Layouter {
     // of nested containers costs two to the power of its depth.
     mutable std::map<std::tuple<dom::Element const*, float, float, int>, float> measured_heights;
 
-    // Absolutely positioned boxes wait for their containing block — the
-    // nearest positioned ancestor, else the initial one — to finish, then
-    // are placed in its padding box: one list per positioned ancestor being
-    // laid out (the root's first), and the fixed ones for the viewport.
-    struct OutOfFlow {
-        dom::Element const* element = nullptr;
-        ComputedStyle const* style = nullptr;
-        bool static_known = false; // where the box would have been in flow
-        // The edge its content would have started at: the left in a
-        // left-to-right static-position containing block, the right in a
-        // right-to-left one. One coordinate rather than two, so a scratch
-        // layout that moves afterwards shifts it without having to know
-        // which edge it is holding.
-        float static_start = 0;
-        bool static_rtl = false;
-        float static_y = 0;
-        unsigned serial = 0; // the record's order among all records made
-        // Which box of the element this is: its own, or the ::before or
-        // ::after it generates — each is a box of its own to place.
-        std::uint8_t generated = 0;
-        // The positioned inline box that is this box's containing block
-        // (CSS 2.1 §10.1), when the nearest positioned box around it is an
-        // inline one: the box is placed in the room between that box's
-        // first and last pieces, found once the lines are laid out.
-        dom::Element const* inline_holder = nullptr;
-        // A grid container that is this box's containing block gives it the
-        // grid area its placement names instead of the padding box; an edge
-        // the placement leaves auto keeps the padding box's (css-grid-2 §9).
-        std::optional<float> area_left;
-        std::optional<float> area_right;
-        std::optional<float> area_top;
-        std::optional<float> area_bottom;
-        // What `normal` aligns to in a position-area (css-anchor-position-1
-        // §3.1.1): toward the anchor, or over it.
-        std::optional<std::uint8_t> area_place_x;
-        std::optional<std::uint8_t> area_place_y;
-        // All three tracks of an axis: `normal` centres the box on the anchor.
-        bool area_anchor_center_x = false;
-        bool area_anchor_center_y = false;
-        // A child of a grid container stands, while its insets are auto,
-        // as the sole item of an area whose edges are the container's
-        // content edges, and is aligned in it by its own self-alignment
-        // (css-grid-2 §10.6, css-align-3 §5.4): that content box, in the
-        // same coordinates as the static position, and the container's
-        // axes: which page axis is its inline one, and at which end of
-        // each its start is.
-        bool static_area_known = false;
-        float static_area_left = 0;
-        float static_area_top = 0;
-        float static_area_right = 0;
-        float static_area_bottom = 0;
-        bool static_area_rtl = false; // start is the right end across the page
-        bool static_area_up = false; // start is the bottom end down the page
-        bool static_area_turned = false; // justify-self runs down the page
-        // A flex container's child stands as its sole flex item instead
-        // (css-flexbox-1 §4.1): justify-content places it along the main
-        // axis, settled here as an end of the page axis that runs along
-        // (`static_flex_row`: across the page), and its align-self across
-        // the lines, whose flex start is the High end when
-        // `static_flex_cross_reversed` (wrap-reverse) and whose writing-mode
-        // start is when `static_area_up` or `static_area_rtl` says so.
-        bool static_area_flex = false;
-        // The area is a block container's static-position rectangle: its
-        // align-items says nothing of a block-level box (css-align-3 §6.4).
-        bool static_area_block = false;
-        bool static_flex_row = true;
-        std::uint8_t static_flex_main = 0; // a SelfPlace: Low, High or Center
-        bool static_flex_cross_reversed = false;
-    };
+    using OutOfFlow = OutOfFlowRecord;
 
     // Where a self-aligned box goes along one physical axis, its keyword
     // read as written (css-align-3 §5.1, §6.1). Low is the axis's left or
@@ -2000,6 +2031,31 @@ struct Layouter {
     unsigned record_out_of_flow(dom::Element const& element, ComputedStyle const& style,
         std::optional<std::pair<float, float>> static_position, bool static_rtl = false) const
     {
+        OutOfFlow entry;
+        entry.element = &element;
+        entry.style = &style;
+        if (static_position) {
+            entry.static_known = true;
+            entry.static_start = static_position->first;
+            entry.static_rtl = static_rtl;
+            entry.static_y = static_position->second;
+        }
+        if (ComputedStyle const* const own = style_of(element); own && own != &style) {
+            css::GeneratedBox const* const before = before_of(own);
+            css::GeneratedBox const* const after = after_of(own);
+            entry.generated = before && &before->style == &style ? 1 : after && &after->style == &style ? 2 : 0;
+        }
+        return file_out_of_flow(entry);
+    }
+
+    // Files a record with the box that holds its element's boxes out of the
+    // flow, as that stands now, under a serial of its own, which it answers
+    // with: a record made for the first time, and one a box laid out before
+    // made and gives again now that it is taken as it was (taken_again).
+    unsigned file_out_of_flow(OutOfFlow entry) const
+    {
+        dom::Element const& element = *entry.element;
+        ComputedStyle const& style = *entry.style;
         // An absolute box goes to the nearest box that holds such boxes; a
         // fixed one to the nearest that holds fixed boxes too
         // (css-transforms-1 §3, css-contain-2 §3.3), and to the viewport
@@ -2018,31 +2074,60 @@ struct Layouter {
             home = &absolute_stack.back();
         }
         std::vector<OutOfFlow>& list = *home;
-        OutOfFlow entry;
-        entry.element = &element;
-        entry.style = &style;
-        if (static_position) {
-            entry.static_known = true;
-            entry.static_start = static_position->first;
-            entry.static_rtl = static_rtl;
-            entry.static_y = static_position->second;
-        }
         entry.serial = next_serial++;
-        if (ComputedStyle const* const own = style_of(element); own && own != &style) {
-            css::GeneratedBox const* const before = before_of(own);
-            css::GeneratedBox const* const after = after_of(own);
-            entry.generated = before && &before->style == &style ? 1 : after && &after->style == &style ? 2 : 0;
-        }
-        if (style.position == css::Position::Absolute && !in_top_layer(element))
-            entry.inline_holder = inline_holder_of(element, entry.generated != 0);
-        for (OutOfFlow& existing : list) {
-            if (existing.element == &element && existing.generated == entry.generated) {
-                existing = entry;
-                return entry.serial;
+        entry.inline_holder = style.position == css::Position::Absolute && !in_top_layer(element)
+            ? inline_holder_of(element, entry.generated != 0)
+            : nullptr;
+        std::size_t at = list.size();
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            if (list[i].element == &element && list[i].generated == entry.generated) {
+                at = i;
+                break;
             }
         }
-        list.push_back(entry);
+        if (at == list.size())
+            list.push_back(entry);
+        else
+            list[at] = entry;
+        // The boxes being laid out that may be kept, from the innermost out:
+        // each whose layout began with this list there already is left by
+        // the record, and gives it again when it is taken (KeptBox::escaped).
+        std::size_t const which = home == &fixed_boxes ? viewports_list : static_cast<std::size_t>(home - absolute_stack.data());
+        for (std::size_t i = keep_scopes.size(); i-- > 0;) {
+            if (which != viewports_list && which >= keep_scopes[i].depth)
+                break;
+            keep_scopes[i].left.push_back({ which, at, entry.serial });
+        }
         return entry.serial;
+    }
+
+    // A box being laid out that may be kept (layout_block): how many lists
+    // of out-of-flow boxes there were when its layout began, and the
+    // records filed since with one of those lists, or with the viewport's —
+    // each by its list, its place in it and its serial. A place holds
+    // another serial once a later record of the same box took it.
+    struct KeepScope {
+        std::size_t depth = 0;
+        struct Left {
+            std::size_t list = 0;
+            std::size_t at = 0;
+            unsigned serial = 0;
+        };
+        std::vector<Left> left {};
+    };
+    static constexpr std::size_t viewports_list = static_cast<std::size_t>(-1);
+
+    // The records a box's layout left with the boxes around it, as they
+    // stand now that it is laid out, in the order made.
+    std::vector<OutOfFlow> left_by(KeepScope const& scope) const
+    {
+        std::vector<OutOfFlow> left;
+        for (KeepScope::Left const& note : scope.left) {
+            std::vector<OutOfFlow> const& list = note.list == viewports_list ? fixed_boxes : absolute_stack[note.list];
+            if (note.at < list.size() && list[note.at].serial == note.serial)
+                left.push_back(list[note.at]);
+        }
+        return left;
     }
 
     // Where an inline-level box out of the flow stands when the content
@@ -2179,6 +2264,21 @@ struct Layouter {
         give(fixed_boxes);
     }
 
+    // Moves what one record says of where its box would have stood.
+    static void shift_record(OutOfFlow& entry, float dx, float dy)
+    {
+        if (entry.static_known) {
+            entry.static_start += dx;
+            entry.static_y += dy;
+        }
+        if (entry.static_area_known) {
+            entry.static_area_left += dx;
+            entry.static_area_right += dx;
+            entry.static_area_top += dy;
+            entry.static_area_bottom += dy;
+        }
+    }
+
     // Moves the static positions recorded in the serial range [since,
     // until): a box laid out at a scratch origin and then moved (an
     // inline-block, placed once its line's baseline is known) carries the
@@ -2187,16 +2287,8 @@ struct Layouter {
     {
         auto const shift = [&](std::vector<OutOfFlow>& list) {
             for (OutOfFlow& entry : list) {
-                if (entry.serial >= since && entry.serial < until && entry.static_known) {
-                    entry.static_start += dx;
-                    entry.static_y += dy;
-                }
-                if (entry.serial >= since && entry.serial < until && entry.static_area_known) {
-                    entry.static_area_left += dx;
-                    entry.static_area_right += dx;
-                    entry.static_area_top += dy;
-                    entry.static_area_bottom += dy;
-                }
+                if (entry.serial >= since && entry.serial < until)
+                    shift_record(entry, dx, dy);
             }
         };
         for (std::vector<OutOfFlow>& list : absolute_stack)
@@ -10050,8 +10142,9 @@ struct Layouter {
     // with the same
     // inputs is the one laid out before, moved: flex and grid lay an item
     // out to measure it and again where it goes, nested containers once per
-    // level. Not kept: a box that holds or records an out-of-flow box, or
-    // one laid out in a turned frame,
+    // level. An out-of-flow box in it that a box around it places is
+    // recorded again each time it is taken (KeptBox::escaped). Not kept: a
+    // box that placed one by an anchor, or one laid out in a turned frame,
     // under a multi-column spanner, in a clamp's lines or a closed details.
     Box layout_block(dom::Element const& element, ComputedStyle const& style, float x,
         float y, float containing_width, int list_depth, FloatContext& floats,
@@ -10088,18 +10181,45 @@ struct Layouter {
                 ++t_census.why[in_clamp ? 0 : spanner_sink ? 1 : details_shown ? 2 : 3];
             return lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
         }
-        BoxKey key { &element, &style, containing_width, list_depth, options };
-        // The same inputs in this same layout: the same box, a percentage
-        // height inside it included (its base is in the key or the box's
-        // own); from an earlier layout, only one that read no percentage.
-        auto const this_layout = boxes_kept.find(key);
-        if (this_layout != boxes_kept.end() && !this_layout->second.heights.beyond) {
-            ++t_census.boxes_kept;
-            return taken_again(this_layout->second, x, y);
-        }
-        if (KeptBox const* const found = kept_box(key); found && !found->heights.percent) {
-            ++t_census.boxes_kept;
+        // (This function is on the stack once for every box around the one
+        // being laid out, and a script can nest boxes thousands deep. What
+        // is needed only before the boxes inside are laid out, or only
+        // after — the keys, a copy of the options, the box as it is kept —
+        // is made in kept_for and keep, and is off the stack in between.)
+        if (KeptBox const* const found = kept_for(element, style, containing_width, list_depth, options))
             return taken_again(*found, x, y);
+        std::size_t const depth = absolute_stack.size();
+        std::size_t const owned_from = owned_styles.size();
+        unsigned const anchored_before = anchored_placed;
+        keep_scopes.push_back({ depth, {} });
+        Box made = lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
+        // Not kept: one that placed a box by an anchor, which may stand
+        // anywhere on the page.
+        bool const keeps = absolute_stack.size() == depth && (independent || floats.floats.empty()) && anchored_placed == anchored_before;
+        keep(made, element, style, x, y, containing_width, list_depth, options, owned_from, keeps);
+        return made;
+    }
+
+    // The box kept for these inputs that stands for a layout of them now
+    // (layout_block), counted as taken; none when they must be laid out.
+    [[gnu::noinline]] KeptBox const* kept_for(dom::Element const& element, ComputedStyle const& style,
+        float containing_width, int list_depth, BlockOptions const& options) const
+    {
+        BoxKey const key { &element, &style, containing_width, list_depth, options };
+        // The same inputs give the same box, a percentage of a height
+        // inside it included: its base is in the key (the containing height
+        // among the options) or is the box's own. That holds from one
+        // layout of the page to the next as it does within one, the element
+        // and all it holds being unmarked since. Only what reads from beyond
+        // the box and its keys (HeightsRead::beyond) is laid out each time.
+        if (KeptBox const* const found = kept_box(key); found && !found->heights.beyond) {
+            ++t_census.boxes_kept;
+            if (layout_traced_each() && found->heights.percent && !boxes_kept.contains(key)) {
+                dom::Attr const* const classes = element.find_attribute("class");
+                std::cerr << "layout: took <" + element.local_name() + (classes ? " " + classes->value.substr(0, 40) : std::string())
+                        + "> reading a percentage, " + std::to_string(found->fragment.width) + "x" + std::to_string(found->fragment.height) + "\n";
+            }
+            return found;
         }
         // Laid out at a height given now, where it was measured with none:
         // the same boxes when the height given is the one it took and
@@ -10117,24 +10237,29 @@ struct Layouter {
                     + style.border_top.width + style.border_bottom.width;
                 if (std::fabs(found->fragment.height - vertical_edges - *options.content_height) < 0.01f) {
                     ++t_census.boxes_kept;
-                    return taken_again(*found, x, y);
+                    return found;
                 }
             }
         }
-        std::size_t const depth = absolute_stack.size();
-        std::size_t const owned_from = owned_styles.size();
-        std::size_t recorded = 0;
-        for (std::vector<OutOfFlow> const& list : absolute_stack)
-            recorded += list.size();
-        unsigned const anchored_before = anchored_placed;
-        Box made = lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
-        std::size_t recorded_after = 0;
-        for (std::vector<OutOfFlow> const& list : absolute_stack)
-            recorded_after += list.size();
-        bool holds = false;
-        if (absolute_stack.size() == depth && recorded_after == recorded && (independent || floats.floats.empty())
-            && anchored_placed == anchored_before && !positions_out_of_flow(element, holds)) {
-            HeightsRead heights = heights_read(made);
+        if (layout_traced() && earlier_boxes)
+            ++t_census.miss[why_missed(key)];
+        return nullptr;
+    }
+
+    // A box just laid out (layout_block), kept for the next time its inputs
+    // are met when `keeps`, with the records its layout left for the boxes
+    // around it: the out-of-flow boxes in it that one of those places,
+    // which it gives again each time it is taken.
+    [[gnu::noinline]] void keep(Box const& made, dom::Element const& element, ComputedStyle const& style, float x, float y,
+        float containing_width, int list_depth, BlockOptions const& options, std::size_t owned_from, bool keeps) const
+    {
+        KeepScope const scope = std::move(keep_scopes.back());
+        keep_scopes.pop_back();
+        if (keeps) {
+            bool holds = false;
+            static_cast<void>(positions_out_of_flow(element, holds));
+            std::uint8_t const reads = reads_of(made);
+            HeightsRead heights { (reads & reads_percent) != 0, (reads & reads_shared) != 0, (reads & reads_beyond) != 0 };
             // Placed inside it, its out-of-flow boxes are where the layout
             // that kept it put them: not a measurement's for a height given.
             heights.shared = heights.shared || holds;
@@ -10143,12 +10268,13 @@ struct Layouter {
             std::vector<std::shared_ptr<ComputedStyle const>> owned(owned_styles.begin() + static_cast<std::ptrdiff_t>(owned_from), owned_styles.end());
             std::sort(owned.begin(), owned.end());
             owned.erase(std::unique(owned.begin(), owned.end()), owned.end());
-            boxes_kept.emplace(std::move(key), KeptBox { made, x, y, heights, clock, std::move(owned) });
+            dom::Element const* const focus = (reads & reads_focus) != 0 && controls ? controls->focused : nullptr;
+            boxes_kept.emplace(BoxKey { &element, &style, containing_width, list_depth, options },
+                KeptBox { made, x, y, heights, clock, std::move(owned), focus, left_by(scope) });
         } else {
             ++t_census.why[4];
         }
         ++t_census.why[5];
-        return made;
     }
 
     // A box laid out before, moved to where it goes now. The styles made for
@@ -10159,7 +10285,85 @@ struct Layouter {
         owned_styles.insert(owned_styles.end(), kept.owned.begin(), kept.owned.end());
         Box moved = kept.fragment;
         shift_fragment(moved, x - kept.x, y - kept.y);
+        // The out-of-flow boxes in it that a box around it places are
+        // recorded for that box again, standing where this one does now.
+        for (OutOfFlow entry : kept.escaped) {
+            shift_record(entry, x - kept.x, y - kept.y);
+            file_out_of_flow(entry);
+        }
         return moved;
+    }
+
+    // SASHFOLD_TRACE_LAYOUT: the boxes in a kept box that read from beyond
+    // its keys, each counted once in a layout, by what it is.
+    static void census_of_beyond(Box const& at)
+    {
+        if ((at.reads & Box::reads_known) != 0 && (at.reads & reads_beyond) == 0)
+            return;
+        char const* what = nullptr;
+        if (at.control && !at.control->contents)
+            what = "control";
+        else if (at.image && at.element && at.element->is_svg("svg"))
+            what = "svg";
+        else if (at.style && at.element) {
+            ComputedStyle const& s = *at.style;
+            if (is_grid_container(s))
+                what = "grid";
+            else if (s.contain_intrinsic_width.automatic || s.contain_intrinsic_height.automatic)
+                what = "remembered size";
+            else if (s.content_visibility != ComputedStyle::ContentVisibility::Visible)
+                what = "content-visibility";
+        }
+        if (what && t_census.beyond_at.emplace(&at, 1).second) {
+            dom::Attr const* const classes = at.element ? at.element->find_attribute("class") : nullptr;
+            ++t_census.beyond_most[std::string(what) + " <" + (at.element ? at.element->local_name() : std::string("~"))
+                + (classes ? " " + classes->value.substr(0, 40) : std::string()) + ">"];
+        }
+        for (BoxList const* list : { &at.children, &at.skipped }) {
+            for (BoxLink const& child : list->links())
+                census_of_beyond(child.laid());
+        }
+    }
+
+    // SASHFOLD_TRACE_LAYOUT: why the page's layout before this one has no
+    // box to give for these inputs, as an index into miss_names. The boxes it
+    // kept are listed by element the first time this is asked in a layout.
+    std::size_t why_missed(BoxKey const& key) const
+    {
+        auto const found = earlier_boxes->boxes.find(key);
+        if (found != earlier_boxes->boxes.end()) {
+            dom::Node::StyleMarks const& marks = key.element->style_marks();
+            std::uint32_t const stamp = found->second.stamp;
+            if (marks.self >= stamp)
+                return 4;
+            if (marks.children >= stamp)
+                return 5;
+            if (marks.subtree >= stamp)
+                return 6;
+            if (marks.animated >= stamp)
+                return 7;
+            if (marks.descendants >= stamp)
+                return 8;
+            census_of_beyond(found->second.fragment);
+            return 9;
+        }
+        if (!earlier_listed) {
+            earlier_listed = true;
+            for (auto const& entry : earlier_boxes->boxes)
+                earlier_by_element.emplace(entry.first.element, &entry.first);
+        }
+        auto const [first, last] = earlier_by_element.equal_range(key.element);
+        if (first == last)
+            return 0;
+        bool same_style = false;
+        bool same_width = false;
+        for (auto at = first; at != last; ++at) {
+            if (at->second->style != key.style)
+                continue;
+            same_style = true;
+            same_width = same_width || at->second->containing_width == key.containing_width;
+        }
+        return !same_style ? 1 : !same_width ? 2 : 3;
     }
 
     // The box laid out with these inputs before: in this layout, else in an
@@ -10176,7 +10380,32 @@ struct Layouter {
             return nullptr;
         if (marked_since(*key.element, found->second.stamp))
             return nullptr;
+        // A <button> in it had the focus then, or has it now: the same one
+        // must, or a box in it says otherwise than it would laid out now.
+        if (found->second.focus != focus_within(*key.element))
+            return nullptr;
         return &found->second;
+    }
+
+    // The focused control when it is in the element or is the element, else
+    // null. The elements around the focused control are listed the first
+    // time this is asked in a layout — when it has a style, which an element
+    // that left the tree does not (the pointer is the window's to keep, and
+    // may outlast its element).
+    dom::Element const* focus_within(dom::Element const& element) const
+    {
+        if (!controls || !controls->focused)
+            return nullptr;
+        if (!focus_listed) {
+            focus_listed = true;
+            if (styles.contains(controls->focused)) {
+                for (dom::Node const* node = controls->focused; node; node = dom::flat_parent(*node)) {
+                    if (node->is_element())
+                        focus_path.insert(static_cast<dom::Element const*>(node));
+                }
+            }
+        }
+        return focus_path.contains(&element) ? controls->focused : nullptr;
     }
 
     // Whether anything in the element has been marked since a style clock:
@@ -10195,7 +10424,12 @@ struct Layouter {
     {
         if (auto const found = volatile_kept.find(&element); found != volatile_kept.end())
             return found->second;
-        bool found_volatile = is_control(element) || shows_replaced(element);
+        // (A <button> is measured from its style and what it holds, as any
+        // box is. A picture's size is the page's to tell: when it comes or
+        // changes, the window drops its element and the boxes around it
+        // from what is kept, these widths with them.)
+        bool found_volatile = (is_control(element) && !lays_out_contents(element))
+            || (shows_replaced(element) && !element.is_html("img"));
         if (!found_volatile) {
             if (ComputedStyle const* const s = style_of(element))
                 found_volatile = s->contain_intrinsic_width.automatic || s->contain_intrinsic_height.automatic
@@ -10288,6 +10522,7 @@ struct Layouter {
     static constexpr std::uint8_t reads_percent = 1;
     static constexpr std::uint8_t reads_shared = 2;
     static constexpr std::uint8_t reads_beyond = 4;
+    static constexpr std::uint8_t reads_focus = 8; // holds the <button> that has the focus
     static std::uint8_t reads_of(Box const& at)
     {
         auto const percent = [](LengthPercent const& length) {
@@ -10295,11 +10530,16 @@ struct Layouter {
         };
         std::uint8_t reads = 0;
         // A control's box reads its state, kept apart from the styles:
-        // not kept. A picture is kept with what holds it — the window
+        // not kept. A <button> is a box like any other, laid out from its
+        // style and what it holds; of its state its box shows only whether
+        // it has the focus, which is asked again when the box is taken
+        // (reads_focus). A picture is kept with what holds it — the window
         // drops the element when its picture comes or changes — save an
         // <svg> sized by a percentage in its attributes.
-        if (at.control)
+        if (at.control && !at.control->contents)
             return reads_percent | reads_beyond;
+        if (at.control && at.control->focused)
+            reads |= reads_focus;
         if (at.image && at.element && at.element->is_svg("svg")) {
             for (char const* name : { "width", "height" }) {
                 if (dom::Attr const* const size = at.element->find_attribute(name); size && size->value.find('%') != std::string::npos) {
@@ -10338,12 +10578,6 @@ struct Layouter {
         }
         return reads;
     }
-    static HeightsRead heights_read(Box const& box)
-    {
-        std::uint8_t const reads = reads_of(box);
-        return HeightsRead { (reads & reads_percent) != 0, (reads & reads_shared) != 0, (reads & reads_beyond) != 0 };
-    }
-
     Box lay_out_block(dom::Element const& element, ComputedStyle const& style, float x,
         float y, float containing_width, int list_depth, FloatContext& floats,
         BlockOptions const& options = {}) const
@@ -18501,6 +18735,14 @@ struct Layouter {
     // since its own clock.
     LayoutCache::Impl* earlier_boxes = nullptr;
     std::uint32_t clock = 0;
+    // The boxes being laid out that may be kept, the innermost last.
+    mutable std::vector<KeepScope> keep_scopes {};
+    // The focused control and the elements around it (focus_within).
+    mutable bool focus_listed = false;
+    mutable std::unordered_set<dom::Element const*> focus_path {};
+    // (For the census alone: the earlier layout's boxes by element.)
+    mutable bool earlier_listed = false;
+    mutable std::unordered_multimap<dom::Element const*, BoxKey const*> earlier_by_element {};
     // Where things are scrolled to as the page is laid out, and the boxes
     // this layout placed by that (LayoutResult::scroll_placed).
     LaidOutScrolls const* laid_out_scrolls = nullptr;
@@ -18912,6 +19154,32 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     LaidOutScrolls const* scrolls);
 void follow_anchors(Fragment& root, ScrollOffsets const* box_scrolls, ScrollOffset const* page);
 
+// SASHFOLD_TRACE_LAYOUT: the elements marked since the page's layout before
+// this one, by the kind of mark each carries itself (0 itself, 1 its
+// children, 2 its subtree, 3 animated): what stops the boxes around them
+// from being taken again. Only the paths the marks went up are walked.
+void census_of_marks(dom::Element const& element, std::uint32_t since, std::uint64_t counts[4], std::map<std::string, int>& most)
+{
+    dom::Node::StyleMarks const& marks = element.style_marks();
+    std::uint32_t const own[4] = { marks.self, marks.children, marks.subtree, marks.animated };
+    static constexpr char const* kinds[4] = { "itself", "children", "subtree", "animated" };
+    for (std::size_t kind = 0; kind < 4; ++kind) {
+        if (own[kind] < since)
+            continue;
+        ++counts[kind];
+        dom::Attr const* const classes = element.find_attribute("class");
+        ++most[std::string(kinds[kind]) + " <" + element.local_name() + (classes ? " " + classes->value.substr(0, 44) : std::string()) + ">"];
+    }
+    if (marks.descendants < since)
+        return;
+    for (dom::Node const* child : dom::flat_children(element)) {
+        if (child->is_element())
+            census_of_marks(static_cast<dom::Element const&>(*child), since, counts, most);
+    }
+}
+thread_local std::string t_census_marks;
+thread_local LayoutCounts t_last_counts;
+
 // SASHFOLD_CHECK_LAYOUT: a layout that took boxes it had laid out already is
 // laid out again without, and the first place the two differ is printed —
 // the proof that what is kept is what would have been made.
@@ -18948,6 +19216,11 @@ std::optional<std::string> first_fragment_difference(Fragment const& a, Fragment
 
 }
 
+LayoutCounts last_layout_counts()
+{
+    return t_last_counts;
+}
+
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images, ControlStates const* controls, float viewport_height,
     float device_scale, EmbeddedStates const* embedded, BackgroundImages const* css_images, LayoutCache* cache,
@@ -18955,6 +19228,7 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
 {
     LayoutResult result = lay_out_document(document, styles, viewport_width, images, controls, viewport_height, device_scale,
         embedded, css_images, true, cache, scrolls);
+    t_last_counts = { t_census.blocks, t_census.boxes_kept };
     // =2: every layout, laid out again with nothing kept either time — what
     // tells a difference the keeping made from one layout always makes.
     static int const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_LAYOUT"); return value && *value ? std::atoi(value) : 0; }();
@@ -18995,7 +19269,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             if (!layout_traced())
                 return;
             double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-            if (ms < 5)
+            if (ms < 5 && !layout_traced_each())
                 return;
             LayoutCensus const& c = t_census;
             std::cerr << "layout: " + std::to_string(static_cast<long>(ms)) + " ms, " + std::to_string(styles.size()) + " styles, "
@@ -19010,7 +19284,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             for (auto const& entry : most)
                 ++histogram[std::min(entry.second.first, 9)];
             std::string line = "layout: not kept: clamps " + std::to_string(c.why[0]) + " spanner " + std::to_string(c.why[1]) + " details "
-                + std::to_string(c.why[2]) + " frame " + std::to_string(c.why[3]) + " out-of-flow " + std::to_string(c.why[4]) + " misses "
+                + std::to_string(c.why[2]) + " frame " + std::to_string(c.why[3]) + " anchors or floats " + std::to_string(c.why[4]) + " misses "
                 + std::to_string(c.why[5]) + "; elements by times laid out:";
             for (auto const& [times, count] : histogram)
                 line += " " + std::to_string(times) + (times == 9 ? "+" : "") + "x" + std::to_string(count);
@@ -19020,6 +19294,25 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
                     + std::to_string(most[i].second.first) + " (" + std::to_string(most[i].second.second) + " own)";
             }
             std::cerr << line + "\n";
+            std::string misses = "layout: laid out again:";
+            for (std::size_t i = 0; i < 10; ++i)
+                misses += std::string(i ? ", " : " ") + miss_names[i] + " " + std::to_string(c.miss[i]);
+            std::cerr << misses + "\n";
+            if (!c.beyond_most.empty()) {
+                std::map<std::string, int> kinds;
+                std::vector<std::pair<std::string, int>> ranked(c.beyond_most.begin(), c.beyond_most.end());
+                for (auto const& [name, count] : ranked)
+                    kinds[name.substr(0, name.find(" <"))] += count;
+                std::sort(ranked.begin(), ranked.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+                std::string beyond = "layout: reading beyond their keys:";
+                for (auto const& [kind, count] : kinds)
+                    beyond += " " + kind + " " + std::to_string(count);
+                for (std::size_t i = 0; i < std::min<std::size_t>(8, ranked.size()); ++i)
+                    beyond += " | " + ranked[i].first + " x" + std::to_string(ranked[i].second);
+                std::cerr << beyond + "\n";
+            }
+            if (!t_census_marks.empty())
+                std::cerr << t_census_marks + "\n";
         }
     } const census_report { census_started, styles, copied_before };
     LayoutResult result;
@@ -19039,6 +19332,18 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
     }
     if (!html)
         return result;
+    t_census_marks.clear();
+    if (layout_traced() && keep_boxes && cache && cache->impl().filled_at != 0) {
+        std::uint64_t counts[4] = {};
+        std::map<std::string, int> most;
+        census_of_marks(*html, cache->impl().filled_at, counts, most);
+        std::vector<std::pair<std::string, int>> ranked(most.begin(), most.end());
+        std::sort(ranked.begin(), ranked.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+        t_census_marks = "layout: marked since the layout before: itself " + std::to_string(counts[0]) + ", children " + std::to_string(counts[1])
+            + ", subtree " + std::to_string(counts[2]) + ", animated " + std::to_string(counts[3]);
+        for (std::size_t i = 0; i < std::min<std::size_t>(8, ranked.size()); ++i)
+            t_census_marks += " | " + ranked[i].first + " x" + std::to_string(ranked[i].second);
+    }
 
     Layouter layouter { styles, {}, images, controls, embedded, device_scale > 0 ? device_scale : 1.0f, {}, {}, {}, 0, {}, {},
         css::WritingMode::HorizontalTb, 0, 0, {}, {}, {}, {}, 0, {}, {} };
@@ -19056,6 +19361,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
         {
             if (!layouter.earlier_boxes)
                 return;
+            layouter.earlier_boxes->filled_at = layouter.clock;
             auto& boxes = layouter.earlier_boxes->boxes;
             // What is let go of — the earlier layout's boxes this one did not
             // take — is freed off the page's thread.

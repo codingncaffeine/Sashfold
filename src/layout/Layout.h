@@ -568,6 +568,18 @@ LayoutResult layout_document(dom::Document const& document, css::StyleMap const&
     EmbeddedStates const* embedded = nullptr, BackgroundImages const* css_images = nullptr,
     LayoutCache* cache = nullptr, LaidOutScrolls const* scrolls = nullptr);
 
+// How much work the calling thread's last layout_document was: the boxes it
+// laid out, of the kind a layout can keep (those of their own formatting
+// context, and blocks in a flow with no float beside them), and how many it
+// took as an earlier layout — or itself, earlier — had laid them out. What a
+// change costs is read from these: a layout after a small change lays out
+// the boxes around the change and takes the rest.
+struct LayoutCounts {
+    std::uint64_t laid_out = 0;
+    std::uint64_t taken = 0;
+};
+LayoutCounts last_layout_counts();
+
 // The content boxes of the size query containers (css-conditional-5 §6.1)
 // a layout made, by element: what a StyleSet answers container queries
 // and cq lengths against. A caller whose set reads_containers() hands
