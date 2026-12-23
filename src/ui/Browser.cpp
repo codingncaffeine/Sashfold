@@ -18788,10 +18788,9 @@ struct Browser::Impl {
                 continue;
             Stopwatch const probing(profile.scroll_paint_ms);
             ++profile.plane_probes;
-            paint::ApartBoxes const as_ever { planes.empty() ? nullptr : &plane_boxes, nullptr, nullptr, nullptr, nullptr, nullptr };
-            Bitmap whole(port.width, port.height, theme.content_background);
-            paint::paint_page(whole, tab.layout, -static_cast<float>(port.x), -static_cast<float>(port.y), &tab.backgrounds, &tab.scrolls, nullptr,
-                &tab.shown_apart, paint::FixedBoxes::Without, &as_ever);
+            // The page without the contents first: whether the painter comes
+            // to them, and through what, which is asked before anything
+            // else is painted.
             std::unordered_set<layout::Fragment const*> const alone { found.box };
             std::vector<paint::ApartBoxes::Reached> reached;
             paint::ApartBoxes const without { planes.empty() ? nullptr : &plane_boxes, &reached, nullptr, nullptr, nullptr, &alone };
@@ -18799,15 +18798,21 @@ struct Browser::Impl {
             paint::paint_page(parts, tab.layout, -static_cast<float>(port.x), -static_cast<float>(port.y), &tab.backgrounds, &tab.scrolls, nullptr,
                 &tab.shown_apart, paint::FixedBoxes::Without, &without);
             auto const came = std::find_if(reached.begin(), reached.end(), [&](paint::ApartBoxes::Reached const& one) { return one.box == found.box; });
-            std::shared_ptr<Bitmap> const contents = paint::paint_scroller_contents(tab.layout, *found.box, port, &tab.backgrounds, &tab.scrolls);
+            bool const reaches = came != reached.end() && !came->rounded;
+            std::shared_ptr<Bitmap> const contents
+                = reaches ? paint::paint_scroller_contents(tab.layout, *found.box, port, &tab.backgrounds, &tab.scrolls) : nullptr;
             static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
-            if (came == reached.end() || came->rounded || !contents) {
+            if (!reaches || !contents) {
                 if (traced)
                     std::cerr << "scroller: " + trace_stamp() + "not apart: "
                             + (came == reached.end() ? "the painter did not come to its contents" : came->rounded ? "a rounded clip holds it" : "its contents could not be painted")
                             + "\n";
                 continue;
             }
+            paint::ApartBoxes const as_ever { planes.empty() ? nullptr : &plane_boxes, nullptr, nullptr, nullptr, nullptr, nullptr };
+            Bitmap whole(port.width, port.height, theme.content_background);
+            paint::paint_page(whole, tab.layout, -static_cast<float>(port.x), -static_cast<float>(port.y), &tab.backgrounds, &tab.scrolls, nullptr,
+                &tab.shown_apart, paint::FixedBoxes::Without, &as_ever);
             parts.set_clip(came->clip);
             parts.draw(*contents, 0, 0);
             {
