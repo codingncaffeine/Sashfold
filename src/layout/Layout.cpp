@@ -13282,12 +13282,14 @@ struct Layouter {
         // With breaks in view, what the item's content needs without them
         // is the base its growth is measured from.
         std::optional<float> unbroken_reach;
+        float unbroken_bottom = 0;
         if (fragmenting() && !unbreakable(*item.element, *item.style)) {
             UnbrokenInside const unbroken(*this, true);
             FloatContext measuring_floats;
             Box const plain = layout_block(*item.element, *item.style, x + lead_extra, y + margin_top,
                 containing_width, list_depth, measuring_floats, options);
-            unbroken_reach = content_reach(plain, *item.style, containing_width);
+            unbroken_reach = std::max(content_reach(plain, *item.style, containing_width), plain.y + plain.height);
+            unbroken_bottom = plain.y + plain.height;
         }
         Box box = layout_block(*item.element, *item.style, x + lead_extra, y + margin_top,
             containing_width, list_depth, scratch_floats, options);
@@ -13295,8 +13297,9 @@ struct Layouter {
         if (unbroken_reach) {
             // (From the box's own bottom where it was taller than its
             // content: a stretched item grows only past that.)
-            grown = std::max(0.0f, content_reach(box, *item.style, containing_width) - std::max(*unbroken_reach, box.y + box.height));
-            box.height += grown;
+            float const reached = std::max(content_reach(box, *item.style, containing_width), box.y + box.height);
+            grown = std::max(0.0f, reached - *unbroken_reach);
+            box.height = std::max(box.y + box.height, unbroken_bottom + grown) - box.y;
             float const cloned = cloned_growth(box, *item.style, containing_width);
             box.height += cloned;
             grown += cloned;
@@ -15196,19 +15199,22 @@ struct Layouter {
         options.containing_height = area_height;
         inside_item_marker(s, options);
         std::optional<float> unbroken_reach;
+        float unbroken_bottom = 0;
         if (fragmenting() && !unbreakable(*item.element, s)) {
             UnbrokenInside const unbroken(*this, true);
             FloatContext measuring_floats;
             Box const plain = layout_block(*item.element, s, area_x + across.x_offset, y, area_width, list_depth,
                 measuring_floats, options);
-            unbroken_reach = content_reach(plain, s, area_width);
+            unbroken_reach = std::max(content_reach(plain, s, area_width), plain.y + plain.height);
+            unbroken_bottom = plain.y + plain.height;
         }
         Box box = layout_block(*item.element, s, area_x + across.x_offset, y, area_width, list_depth,
             scratch_floats, options);
         float grown = 0;
         if (unbroken_reach) {
-            grown = std::max(0.0f, content_reach(box, s, area_width) - std::max(*unbroken_reach, box.y + box.height));
-            box.height += grown;
+            float const reached = std::max(content_reach(box, s, area_width), box.y + box.height);
+            grown = std::max(0.0f, reached - *unbroken_reach);
+            box.height = std::max(box.y + box.height, unbroken_bottom + grown) - box.y;
             float const cloned = cloned_growth(box, s, area_width);
             box.height += cloned;
             grown += cloned;
@@ -15962,6 +15968,9 @@ struct Layouter {
         };
         bool const definite_rows = fragmented && row_height.has_value() && !style.height.is_auto();
         std::optional<int> row_now;
+        // How far the breaks moved each row, for what is placed by the rows
+        // afterwards (the areas of positioned boxes).
+        std::vector<float> row_shift(row_pass.positions.offsets.size(), std::numeric_limits<float>::quiet_NaN());
         for (std::size_t const i : order) {
             GridItem const& item = items[i];
             auto const [x, width]
@@ -15999,6 +16008,8 @@ struct Layouter {
                 }
                 rows_moved += push;
                 row_now = row;
+                if (row >= 0 && static_cast<std::size_t>(row) < row_shift.size())
+                    row_shift[static_cast<std::size_t>(row)] = rows_moved;
             }
             if (fragmented)
                 y += rows_moved;
@@ -16033,6 +16044,7 @@ struct Layouter {
             if (subgrid)
                 subgrid_frames.erase(item.element);
         }
+        std::map<int, float> const grown_last = grown_ending;
         for (auto const& [row, grown] : grown_ending) {
             rows_moved += grown;
             stretch_ending(row, grown);
@@ -16040,9 +16052,22 @@ struct Layouter {
         // An absolutely positioned child this container contains is laid
         // out in the area its placement named, not in the padding box.
         if (style.positioned()) {
+            grid::TrackPositions moved_rows = row_pass.positions;
+            if (fragmented) {
+                float carried = 0;
+                for (std::size_t r = 0; r < moved_rows.offsets.size() && r < row_shift.size(); ++r) {
+                    if (!std::isnan(row_shift[r])) {
+                        carried = row_shift[r];
+                    } else if (auto const it = grown_last.find(static_cast<int>(r)); it != grown_last.end()) {
+                        carried += it->second;
+                    }
+                    moved_rows.offsets[r] += carried;
+                }
+                moved_rows.extent += rows_moved;
+            }
             give_grid_areas(container, content_x, content_y, content_width, rtl, columns, column_sizes,
                 column_positions, column_tracks, placed.column_offset, rows, row_pass.sizes,
-                row_pass.positions, row_pass.tracks, placed.row_offset);
+                moved_rows, row_pass.tracks, placed.row_offset);
         }
         if (row_height)
             return *row_height;

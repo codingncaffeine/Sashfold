@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <unordered_map>
 #include <utility>
 
@@ -609,6 +610,20 @@ void distribute(Box& flow, std::vector<Placement> const& placements)
     }
 }
 
-float reach(Box const& box) { return Mover::reach(box); }
+// (A transformed box is drawn moved from where the flow put it: where it
+// is drawn takes no column.)
+float reach(Box const& box)
+{
+    if (box.style && box.style->transformed())
+        return -std::numeric_limits<float>::infinity();
+    float bottom = box.y + box.height;
+    if (monolithic(box) || (box.style && box.style->overflow_applies && box.style->overflow_y == css::Overflow::Clip))
+        return bottom;
+    for (Box const& child : box.children) {
+        if (!child.out_of_flow || !child.fixed)
+            bottom = std::max(bottom, reach(child));
+    }
+    return bottom;
+}
 
 } // namespace sashfold::layout::columns
