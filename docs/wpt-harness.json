@@ -1,8 +1,8 @@
 {
   "revision": "b1a7025f8bc16454e18604c9e195038aa5cf1d94",
   "date": "2026-12-23",
-  "passed": 422841,
-  "total": 489676,
+  "passed": 422849,
+  "total": 489684,
   "files": 12874,
   "completed": 12836,
   "directories": [
@@ -60,7 +60,7 @@
     { "path": "performance-timeline", "passed": 89, "total": 127, "files": 51, "completed": 49 },
     { "path": "hr-time", "passed": 40, "total": 50, "files": 13, "completed": 11 },
     { "path": "css/css-nesting", "passed": 96, "total": 117, "files": 22, "completed": 22 },
-    { "path": "css/css-cascade", "passed": 1411, "total": 1436, "files": 97, "completed": 97 },
+    { "path": "css/css-cascade", "passed": 1419, "total": 1444, "files": 97, "completed": 97 },
     { "path": "streams", "passed": 1397, "total": 1501, "files": 85, "completed": 85 },
     { "path": "encoding/streams", "passed": 112, "total": 130, "files": 13, "completed": 13 },
     { "path": "web-animations", "passed": 3546, "total": 3886, "files": 142, "completed": 140 },

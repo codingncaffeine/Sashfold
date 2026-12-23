@@ -1,4 +1,4 @@
-# WPT reference and crash tests passing (18217 of 24842) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
+# WPT reference and crash tests passing (18200 of 24842) at WPT revision b1a7025f8bc16454e18604c9e195038aa5cf1d94,
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -7166,6 +7166,7 @@ css/css-color/color-mix-percents-02.html
 css/css-color/composited-filters-under-opacity.html
 css/css-color/crashtests/stop-color-invalid-rgb.html
 css/css-color/currentcolor-001.html
+css/css-color/currentcolor-visited-fallback.html
 css/css-color/deprecated-sameas-001.html
 css/css-color/deprecated-sameas-002.html
 css/css-color/deprecated-sameas-003.html
@@ -7319,6 +7320,7 @@ css/css-color/srgb-linear-001.html
 css/css-color/srgb-linear-002.html
 css/css-color/srgb-linear-003.html
 css/css-color/srgb-linear-004.html
+css/css-color/t31-color-currentColor-b.xht
 css/css-color/t31-color-text-a.xht
 css/css-color/t32-opacity-basic-0.0-a.xht
 css/css-color/t32-opacity-basic-0.6-a.xht
@@ -15302,6 +15304,8 @@ css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-b
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-bottom-right-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-bottom-style-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-bottom-width-001.html
+css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-end-end-radius-001.html
+css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-end-start-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-image-outset-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-image-repeat-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-image-slice-001.html
@@ -15319,6 +15323,8 @@ css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-l
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-right-color-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-right-style-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-right-width-001.html
+css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-start-end-radius-001.html
+css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-start-start-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-top-color-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-top-left-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-button-border-top-right-radius-001.html
@@ -15375,10 +15381,6 @@ css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-color-input-bac
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-color-input-background-origin-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-color-input-background-position-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-color-input-background-size-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-color-input-border-end-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-color-input-border-end-start-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-color-input-border-start-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-color-input-border-start-start-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-button-background-attachment-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-button-background-clip-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-button-background-color-001.html
@@ -15474,10 +15476,6 @@ css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-ba
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-background-origin-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-background-position-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-background-size-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-border-end-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-border-end-start-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-border-start-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-border-start-start-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-background-attachment-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-background-clip-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-background-color-001.html
@@ -15485,10 +15483,6 @@ css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-te
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-background-origin-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-background-position-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-background-size-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-border-end-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-border-end-start-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-border-start-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-search-text-border-start-start-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-submit-background-attachment-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-submit-background-clip-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-submit-background-color-001.html
@@ -15540,10 +15534,6 @@ css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-text-back
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-text-background-origin-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-text-background-position-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-text-background-size-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-text-border-end-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-text-border-end-start-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-text-border-start-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-input-text-border-start-start-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-link-background-attachment-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-link-background-clip-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-link-background-color-001.html
@@ -15727,10 +15717,6 @@ css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-range-backgroun
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-range-background-origin-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-range-background-position-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-range-background-size-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-range-border-end-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-range-border-end-start-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-range-border-start-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-range-border-start-start-radius-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-select-dropdown-box-background-attachment-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-select-dropdown-box-background-clip-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-select-dropdown-box-background-color-001.html
@@ -15870,10 +15856,6 @@ css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-textarea-backgr
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-textarea-background-origin-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-textarea-background-position-001.html
 css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-textarea-background-size-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-textarea-border-end-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-textarea-border-end-start-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-textarea-border-start-end-radius-001.html
-css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-textarea-border-start-start-radius-001.html
 css/css-ui/compute-kind-widget-no-fallback-props-001.html
 css/css-ui/crashtests/chrome-bug-467732064.html
 css/css-ui/crashtests/cursor-light-dark-generated-image-crash.html
@@ -17342,6 +17324,7 @@ css/selectors/focus-within-001.html
 css/selectors/focus-within-002.html
 css/selectors/focus-within-003.html
 css/selectors/focus-within-004.html
+css/selectors/focus-within-005.html
 css/selectors/focus-within-006.html
 css/selectors/focus-within-007.html
 css/selectors/focus-within-008.html

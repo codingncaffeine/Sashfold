@@ -54600,6 +54600,8 @@ css/css-cascade/all-prop-initial-xml.html	border-bottom-right-radius
 css/css-cascade/all-prop-initial-xml.html	border-bottom-style
 css/css-cascade/all-prop-initial-xml.html	border-bottom-width
 css/css-cascade/all-prop-initial-xml.html	border-collapse
+css/css-cascade/all-prop-initial-xml.html	border-end-end-radius
+css/css-cascade/all-prop-initial-xml.html	border-end-start-radius
 css/css-cascade/all-prop-initial-xml.html	border-image-outset
 css/css-cascade/all-prop-initial-xml.html	border-image-repeat
 css/css-cascade/all-prop-initial-xml.html	border-image-slice
@@ -54618,6 +54620,8 @@ css/css-cascade/all-prop-initial-xml.html	border-right-color
 css/css-cascade/all-prop-initial-xml.html	border-right-style
 css/css-cascade/all-prop-initial-xml.html	border-right-width
 css/css-cascade/all-prop-initial-xml.html	border-spacing
+css/css-cascade/all-prop-initial-xml.html	border-start-end-radius
+css/css-cascade/all-prop-initial-xml.html	border-start-start-radius
 css/css-cascade/all-prop-initial-xml.html	border-top-color
 css/css-cascade/all-prop-initial-xml.html	border-top-left-radius
 css/css-cascade/all-prop-initial-xml.html	border-top-right-radius
@@ -55039,12 +55043,16 @@ css/css-cascade/all-prop-revert-layer.html	baseline-shift
 css/css-cascade/all-prop-revert-layer.html	baseline-source
 css/css-cascade/all-prop-revert-layer.html	block-size
 css/css-cascade/all-prop-revert-layer.html	border-collapse
+css/css-cascade/all-prop-revert-layer.html	border-end-end-radius
+css/css-cascade/all-prop-revert-layer.html	border-end-start-radius
 css/css-cascade/all-prop-revert-layer.html	border-image-outset
 css/css-cascade/all-prop-revert-layer.html	border-image-repeat
 css/css-cascade/all-prop-revert-layer.html	border-image-slice
 css/css-cascade/all-prop-revert-layer.html	border-image-source
 css/css-cascade/all-prop-revert-layer.html	border-image-width
 css/css-cascade/all-prop-revert-layer.html	border-spacing
+css/css-cascade/all-prop-revert-layer.html	border-start-end-radius
+css/css-cascade/all-prop-revert-layer.html	border-start-start-radius
 css/css-cascade/all-prop-revert-layer.html	bottom
 css/css-cascade/all-prop-revert-layer.html	box-decoration-break
 css/css-cascade/all-prop-revert-layer.html	box-shadow
