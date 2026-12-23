@@ -1524,6 +1524,92 @@ void test_element_scrolling()
     CHECK_EQ(page.console, "");
 }
 
+// What a script reads after a change comes from boxes kept where nothing
+// changed and laid out again where something did: a page laid out so must
+// be the page laid out whole (layout::check_layouts). Each page here is
+// one that once was not. The flex row at the top of each is a box taken
+// again in every layout, so that every layout is compared.
+void test_kept_boxes_are_what_a_layout_makes()
+{
+    layout::check_layouts(true);
+    struct Off {
+        ~Off() { layout::check_layouts(false); }
+    } const off;
+    // How many layouts a page had compared, and that none of them differed.
+    auto const compared_alike = [](layout::LayoutCheckCounts const& before, char const* what) {
+        layout::LayoutCheckCounts const now = layout::layout_check_counts();
+        if (now.differed != before.differed)
+            test::fail(std::string("a layout with kept boxes differs from a whole one: ") + what, __FILE__, __LINE__);
+        return now.compared - before.compared;
+    };
+
+    // One element's change moves boxes and another's, in the same restyle,
+    // only gives it something to paint: the inline box that paints it is new.
+    {
+        layout::LayoutCheckCounts const before = layout::layout_check_counts();
+        LaidOutPage laid(R"HTML(<!DOCTYPE html><head><style>
+#x:dir(rtl) + span { background-color: lime }
+#outer { direction: ltr }
+</style></head><body><div style="display: flex"><div>beside</div></div>
+<div id=outer><div><div id=x></div><span>lime once the direction turns</span></div></div></body>)HTML");
+        Page& page = *laid.page;
+        page.eval("var outer = document.getElementById('outer'); outer.offsetTop; outer.setAttribute('dir', 'rtl');");
+        CHECK(page.number("outer.offsetHeight") > 0);
+        CHECK(compared_alike(before, "a background that came with a change of direction") >= 2);
+        CHECK_EQ(page.console, "");
+    }
+
+    // A ::first-letter style that a container query turns on is handed down
+    // to the block the first line starts in, which is not computed again.
+    {
+        layout::LayoutCheckCounts const before = layout::layout_check_counts();
+        LaidOutPage laid(R"HTML(<!DOCTYPE html><head><style>
+.box { container-type: inline-size }
+@container (min-width: 400px) { #wide::first-letter { color: green; font-size: 2em } }
+@container (min-width: 400px) { #lined::first-line { color: green } }
+</style></head><body><div style="display: flex"><div>beside</div></div>
+<div id=wide class=box style="width: 300px"><div class=box style="width: 300px">First letter of the block inside.</div></div>
+<div id=lined class=box style="width: 300px"><div class=box style="width: 300px">First line of the block inside.</div></div></body>)HTML");
+        Page& page = *laid.page;
+        page.eval("var wide = document.getElementById('wide'), lined = document.getElementById('lined'); document.body.offsetTop;"
+                  "wide.style.width = '400px'; lined.style.width = '400px';");
+        CHECK_EQ(page.number("wide.offsetWidth"), 400);
+        page.eval("wide.style.width = '300px'; lined.style.width = '300px';");
+        CHECK_EQ(page.number("wide.offsetWidth"), 300);
+        CHECK(compared_alike(before, "a first letter handed down by a container query") >= 3);
+        CHECK_EQ(page.console, "");
+    }
+
+    // A table whose borders collapse makes each cell's style anew at every
+    // layout, with the borders the cell draws; one made where an earlier
+    // one stood is not that one. (Where the styles come to stand is the
+    // allocator's to say, and the earlier ones are freed on another thread:
+    // the cells change their borders often enough that it comes about.)
+    // Then cells come and go too.
+    {
+        layout::LayoutCheckCounts const before = layout::layout_check_counts();
+        std::string rows;
+        for (int row = 0; row < 4; ++row)
+            rows += "<tr><td>a</td><td>b</td><td>c</td><td>d</td></tr>";
+        LaidOutPage laid("<!DOCTYPE html><head><style>table { border-collapse: collapse } td { border: 1pt solid; padding: 0 }</style></head>"
+                         "<body><div style=\"display: flex\"><div>beside</div></div><table id=t>"
+            + rows + "</table></body>");
+        Page& page = *laid.page;
+        page.eval(R"JS(var t = document.getElementById('t'), cells = t.querySelectorAll('td'), tallest = 0;
+for (var i = 0; i < 600; ++i) {
+    cells[(i * 7) % cells.length].style.borderTopWidth = (1 + i % 3) + 'pt';
+    if (i >= 400 && i % 3 == 0) {
+        var other = cells[(i * 5 + 3) % cells.length];
+        other.style.display = other.style.display ? '' : 'none';
+    }
+    tallest = Math.max(tallest, t.offsetHeight);
+})JS");
+        CHECK(page.number("tallest") > 0);
+        CHECK(compared_alike(before, "a table whose borders collapse, as its cells change") >= 600);
+        CHECK_EQ(page.console, "");
+    }
+}
+
 // The alignment properties as a script reads and writes them (css-align-3):
 // each value in its shortest form, the place- shorthands sharing their
 // values out, longhands that a shorthand can say written back as it, and
@@ -7788,6 +7874,7 @@ int main()
     test_cssom_sheets();
     test_alignment_properties();
     test_element_scrolling();
+    test_kept_boxes_are_what_a_layout_makes();
     test_offset_parent();
     test_containing_properties();
     test_display_contents_geometry();

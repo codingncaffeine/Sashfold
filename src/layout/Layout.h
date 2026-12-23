@@ -580,6 +580,23 @@ struct LayoutCounts {
 };
 LayoutCounts last_layout_counts();
 
+// The proof that what a layout keeps is what it would have made. With
+// SASHFOLD_CHECK_LAYOUT=1 in the environment, or after check_layouts(true)
+// on the calling thread (false turns it off again whatever the environment
+// says), every layout_document that took a box laid out before lays the
+// page out once more with nothing kept and compares the two; the first
+// place they differ is told on stderr as "layout check: ...". The second
+// layout starts from what the first started from and leaves nothing of its
+// own with the document. layout_check_counts tells how many of the calling
+// thread's layouts were compared so, and how many differed: what a test
+// holds a page to.
+struct LayoutCheckCounts {
+    std::uint64_t compared = 0;
+    std::uint64_t differed = 0;
+};
+void check_layouts(bool on);
+LayoutCheckCounts layout_check_counts();
+
 // The content boxes of the size query containers (css-conditional-5 §6.1)
 // a layout made, by element: what a StyleSet answers container queries
 // and cq lengths against. A caller whose set reads_containers() hands

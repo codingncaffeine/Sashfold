@@ -19241,31 +19241,95 @@ LayoutCounts last_layout_counts()
     return t_last_counts;
 }
 
+namespace {
+
+// -1: as the environment says.
+thread_local int t_check_layouts = -1;
+thread_local LayoutCheckCounts t_check_counts;
+
+// What a layout leaves with the document and its elements for the next one:
+// the remembered scroll offsets of the anchored boxes, which it also reads
+// (css-anchor-position-1 §3.4), and the candidates for the sizes and the
+// position options to remember. Held aside around a layout made only to
+// compare, so that it starts where the layout it is compared with started,
+// and leaves nothing of its own behind.
+struct LayoutLeavings {
+    std::vector<dom::Document::RememberedCandidate> remembered_candidates;
+    std::vector<dom::Document::TryCandidate> try_candidates;
+    std::vector<dom::Element const*> anchor_remembering;
+    std::vector<std::optional<dom::Element::AnchorRemembered>> offsets; // of anchor_remembering, in its order
+
+    static LayoutLeavings of(dom::Document const& document)
+    {
+        LayoutLeavings held { document.remembered_candidates, document.try_candidates, document.anchor_remembering, {} };
+        held.offsets.reserve(held.anchor_remembering.size());
+        for (dom::Element const* const element : held.anchor_remembering)
+            held.offsets.push_back(element->anchor_remembered);
+        return held;
+    }
+
+    void put_back(dom::Document const& document) const
+    {
+        // (An element that holds an offset now and held none then holds none again.)
+        for (dom::Element const* const element : document.anchor_remembering)
+            element->anchor_remembered.reset();
+        for (std::size_t i = 0; i < anchor_remembering.size(); ++i)
+            anchor_remembering[i]->anchor_remembered = offsets[i];
+        document.remembered_candidates = remembered_candidates;
+        document.try_candidates = try_candidates;
+        document.anchor_remembering = anchor_remembering;
+    }
+};
+
+}
+
+void check_layouts(bool on)
+{
+    t_check_layouts = on ? 1 : 0;
+}
+
+LayoutCheckCounts layout_check_counts()
+{
+    return t_check_counts;
+}
+
 LayoutResult layout_document(dom::Document const& document, css::StyleMap const& styles,
     float viewport_width, ImageMap const* images, ControlStates const* controls, float viewport_height,
     float device_scale, EmbeddedStates const* embedded, BackgroundImages const* css_images, LayoutCache* cache,
     LaidOutScrolls const* scrolls)
 {
+    // =2: every layout, laid out again with nothing kept either time — what
+    // tells a difference the keeping made from one layout always makes.
+    static int const asked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_LAYOUT"); return value && *value ? std::atoi(value) : 0; }();
+    int const checked = t_check_layouts >= 0 ? t_check_layouts : asked;
+    std::optional<LayoutLeavings> const before = checked ? std::optional<LayoutLeavings>(LayoutLeavings::of(document)) : std::nullopt;
     LayoutResult result = lay_out_document(document, styles, viewport_width, images, controls, viewport_height, device_scale,
         embedded, css_images, true, cache, scrolls);
     t_last_counts = { t_census.blocks, t_census.boxes_kept };
-    // =2: every layout, laid out again with nothing kept either time — what
-    // tells a difference the keeping made from one layout always makes.
-    static int const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_LAYOUT"); return value && *value ? std::atoi(value) : 0; }();
     if (checked == 2) {
+        LayoutLeavings const after = LayoutLeavings::of(document);
+        before->put_back(document);
         LayoutResult first = lay_out_document(document, styles, viewport_width, images, controls, viewport_height, device_scale,
             embedded, css_images, false, nullptr, scrolls);
+        before->put_back(document);
         LayoutResult const second = lay_out_document(document, styles, viewport_width, images, controls, viewport_height,
             device_scale, embedded, css_images, false, nullptr, scrolls);
+        after.put_back(document);
         if (std::optional<std::string> const found = first_fragment_difference(first.root, second.root, ""))
             std::cerr << "layout check: two whole layouts differ at " + *found + "\n";
     }
     if (checked == 1 && t_census.boxes_kept > 0) {
         std::uint64_t const kept = t_census.boxes_kept;
+        LayoutLeavings const after = LayoutLeavings::of(document);
+        before->put_back(document);
         LayoutResult const whole = lay_out_document(document, styles, viewport_width, images, controls, viewport_height,
             device_scale, embedded, css_images, false, nullptr, scrolls);
-        if (std::optional<std::string> const found = first_fragment_difference(result.root, whole.root, ""))
+        after.put_back(document);
+        ++t_check_counts.compared;
+        if (std::optional<std::string> const found = first_fragment_difference(result.root, whole.root, "")) {
+            ++t_check_counts.differed;
             std::cerr << "layout check: " + std::to_string(kept) + " boxes kept, differs at " + *found + "\n";
+        }
     }
     return result;
 }
