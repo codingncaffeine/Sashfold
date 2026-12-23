@@ -10465,6 +10465,26 @@ struct Layouter {
         return found_embed;
     }
 
+    // Whether a style is the page's own for the element — its entry among
+    // the page's styles, or the style of the ::before or ::after that entry
+    // holds — and not one this layout made for it (a cell's in a table whose
+    // borders collapse, a box's as an anchor's fallback places it). The
+    // page's stays the same object until a restyle says the element
+    // changed. One made here goes with this layout's boxes, and the next
+    // layout makes another, which may come to stand at the same address
+    // without being the same style.
+    bool pages_own(dom::Element const& element, ComputedStyle const* style) const
+    {
+        ComputedStyle const* const own = style_of(element);
+        if (!own)
+            return false;
+        if (own == style)
+            return true;
+        css::GeneratedBox const* const before = before_of(own);
+        css::GeneratedBox const* const after = after_of(own);
+        return (before && &before->style == style) || (after && &after->style == style);
+    }
+
     // Whether an element has an absolute or fixed element in it whose
     // containing block lies outside it: that one is placed by a box around
     // it, from what the layouts of this one record, which differs with how
@@ -19373,9 +19393,11 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             // A box with an object, an embed or a frame in it reads what was
             // decided about each (its fallback shown or not, its document's
             // size), which no mark on the tree says has changed: such boxes
-            // are kept within a layout, not across.
+            // are kept within a layout, not across. Nor is a box laid out
+            // from a style this layout made: the next layout does not find
+            // it by that style, only by another that took its address.
             for (auto& [key, kept] : layouter.boxes_kept) {
-                if (layouter.embeds_inside(*key.element))
+                if (!layouter.pages_own(*key.element, key.style) || layouter.embeds_inside(*key.element))
                     continue;
                 auto [at, made] = boxes.try_emplace(key, std::move(kept));
                 if (!made) {
@@ -19390,7 +19412,7 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
             if (intrinsics.size() > 4 * layouter.intrinsic_kept.size() + 1024)
                 intrinsics.clear();
             for (auto const& [key, widths] : layouter.intrinsic_kept) {
-                if (!layouter.volatile_inside(*key.element))
+                if (layouter.pages_own(*key.element, key.style) && !layouter.volatile_inside(*key.element))
                     intrinsics.insert_or_assign(key, KeptIntrinsic { widths, layouter.clock });
             }
         }
