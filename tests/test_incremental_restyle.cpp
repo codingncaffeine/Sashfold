@@ -1752,6 +1752,41 @@ void has_needs_what_its_argument_reads()
     step(2);
 }
 
+// A change on an ancestor reaches the elements that bear the whole of a
+// subject's compound, not every one that bears the feature it is filed
+// under.
+void subjects_need_their_whole_compound()
+{
+    Page page = make_page(3000);
+    css::StyleSet set(std::vector<css::SheetSource> { { ".on .leaf.pick { color: rgb(200, 0, 0) }\n"
+                                                         ".on span.leaf[data-k] { margin-top: 1px }\n",
+        std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    dom::Element* group = group_holding(page, "row");
+    CHECK(group != nullptr);
+    if (!group)
+        return;
+    auto* const row = static_cast<dom::Element*>(element_child(*group, 0));
+    auto* const leaf = static_cast<dom::Element*>(element_child(*row, 0));
+    auto* const other = static_cast<dom::Element*>(element_child(*row, 1));
+    toggle_class(*leaf, "pick");
+    set_attribute(*other, "data-k", "1");
+    CHECK_EQ(update_and_check(*page.document, set, kept).difference.value_or(""), std::string());
+    toggle_class(*group, "on");
+    Step const on = update_and_check(*page.document, set, kept);
+    CHECK(!on.outcome.whole);
+    CHECK_EQ(on.difference.value_or(""), std::string());
+    CHECK_EQ(kept.styles.at(leaf).color.r, 200);
+    CHECK_EQ(kept.styles.at(other).margin_top.value, 1.0f);
+    // The group, and the two leaves that bear the whole compound.
+    CHECK(on.outcome.computed <= 3);
+    toggle_class(*group, "on");
+    Step const off = update_and_check(*page.document, set, kept);
+    CHECK_EQ(off.difference.value_or(""), std::string());
+    CHECK(off.outcome.computed <= 3);
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -1784,6 +1819,7 @@ int main(int argc, char** argv)
             places_move_from_where_a_child_came();
             argument_features_reach_the_subject();
             has_needs_what_its_argument_reads();
+            subjects_need_their_whole_compound();
             reaches();
             first_letters_handed_down();
             focus_moves_up();

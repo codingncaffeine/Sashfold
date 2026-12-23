@@ -5403,9 +5403,43 @@ struct RuleSet {
     // feature each such selector's subject cannot match without, or any
     // element when the subject names none. Keys are ".class", "#id",
     // "[attribute" and a bare type name, lowercased.
+    // A subject filed under a feature may need more of its compound's
+    // features (other classes, an id, attributes, its type): `also` holds,
+    // under such a key, the sets of further features one of which an element
+    // must bear in full; a key in `subjects` with none there needs nothing
+    // more. (A compound `.item.selected` filed under `.item` reaches no
+    // `.item` without `.selected`, on a page where every element is an
+    // `.item`.)
     struct Reach {
         bool any = false;
         std::unordered_set<std::string> subjects;
+        std::unordered_map<std::string, std::vector<std::vector<std::string>>> also;
+
+        void add(std::string const& subject, std::vector<std::string> const& more)
+        {
+            bool const fresh = subjects.insert(subject).second;
+            if (more.empty()) {
+                also.erase(subject);
+                return;
+            }
+            if (fresh)
+                also[subject].push_back(more);
+            else if (auto const found = also.find(subject); found != also.end())
+                found->second.push_back(more);
+        }
+        void take(Reach const& other)
+        {
+            any = any || other.any;
+            for (std::string const& subject : other.subjects) {
+                auto const more = other.also.find(subject);
+                if (more == other.also.end()) {
+                    add(subject, {});
+                    continue;
+                }
+                for (std::vector<std::string> const& each : more->second)
+                    add(subject, each);
+            }
+        }
     };
     std::unordered_map<std::string, Reach> reach;
     // The features some selector tests on an earlier sibling: a change to
@@ -5526,6 +5560,7 @@ struct RuleSet {
         bool const styles_across = selector.pseudo_element == ComplexSelector::PseudoElement::Slotted
             || selector.pseudo_element == ComplexSelector::PseudoElement::Part;
         std::string const subject = styles_across ? std::string() : subject_key(selector.compounds.back());
+        noting_more = styles_across ? std::vector<std::string>() : more_keys(selector.compounds.back(), subject);
         if (styles_across)
             note_reach(selector.compounds.back(), subject, false);
         // What :host-context() names is tested on the host or anything
@@ -5570,7 +5605,7 @@ struct RuleSet {
                         std::cerr << "restyle uses: " + key + " reaches any by " + (noting ? sketch(*noting) : std::string("?")) + "\n";
                     entry.any = true;
                 } else
-                    entry.subjects.insert(subject);
+                    entry.add(subject, noting_more);
                 if (sibling)
                     reach_siblings.insert(key);
             }
@@ -5615,8 +5650,30 @@ struct RuleSet {
         }
         return false;
     }
-    // The selector being noted, for a trace.
+    // The selector being noted, for a trace; and the features of its
+    // subject's compound beside the one it is filed under (Reach::also).
     ComplexSelector const* noting = nullptr;
+    std::vector<std::string> noting_more;
+
+    // A compound's features that do not change while it matches nothing
+    // else (classes, an id, attributes, a type), but for `primary`: what
+    // an element must bear besides to match it.
+    static std::vector<std::string> more_keys(CompoundSelector const& compound, std::string const& primary)
+    {
+        std::vector<std::string> more;
+        for (SimpleSelector const& simple : compound.simples) {
+            std::string key;
+            if (simple.kind == SimpleSelector::Kind::Class || simple.kind == SimpleSelector::Kind::Id
+                || simple.kind == SimpleSelector::Kind::Attribute)
+                key = feature_key(simple);
+            else if (simple.kind == SimpleSelector::Kind::Type)
+                key = lowercased(simple.name);
+            if (!key.empty() && key != primary && std::find(more.begin(), more.end(), key) == more.end())
+                more.push_back(std::move(key));
+        }
+        return more;
+    }
+
 
     // What the set's selectors read beyond the element and its ancestors,
     // down through every selector argument. `subject` says the selector's
@@ -6634,11 +6691,8 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
     uses.has_anchor_siblings = uses.has_anchor_siblings || scope.uses.has_anchor_siblings;
     uses.first_letter = uses.first_letter || scope.uses.first_letter;
     uses.control_values = uses.control_values || scope.uses.control_values;
-    for (auto const& [key, entry] : scope.reach) {
-        Reach& own = reach[key];
-        own.any = own.any || entry.any;
-        own.subjects.insert(entry.subjects.begin(), entry.subjects.end());
-    }
+    for (auto const& [key, entry] : scope.reach)
+        reach[key].take(entry);
     reach_siblings.insert(scope.reach_siblings.begin(), scope.reach_siblings.end());
     // An anchor not kept would be no anchor: a change under it would turn
     // its :has() unseen.
@@ -6656,8 +6710,7 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
             own.any = true;
             continue;
         }
-        own.any = own.any || theirs->second.any;
-        own.subjects.insert(theirs->second.subjects.begin(), theirs->second.subjects.end());
+        own.take(theirs->second);
     }
     media_conditions.insert(media_conditions.end(), scope.media_conditions.begin(), scope.media_conditions.end());
 }
@@ -16647,6 +16700,36 @@ struct Updater {
     // The reaches of the ancestors' changes still being walked under.
     using Reaching = std::vector<RuleSet::Reach const*>;
 
+
+    // Whether an element bears a feature (a reach key).
+    static bool bears(dom::Element const& element, std::string const& key)
+    {
+        if (key.empty())
+            return true;
+        if (key.front() == '[') {
+            for (dom::Attr const& attribute : element.attributes()) {
+                if ("[" + RuleSet::lowercased(attribute.qualified_name()) == key)
+                    return true;
+            }
+            return false;
+        }
+        if (key.front() == '#') {
+            dom::Attr const* const id = element.find_attribute("id");
+            return id && "#" + RuleSet::lowercased(id->value) == key;
+        }
+        if (key.front() == '.') {
+            dom::Attr const* const classes = element.find_attribute("class");
+            bool found = false;
+            if (classes) {
+                Resolver::for_each_class(classes->value, [&](std::string_view word) {
+                    found = found || "." + RuleSet::lowercased(word) == key;
+                });
+            }
+            return found;
+        }
+        return RuleSet::lowercased(element.local_name()) == key;
+    }
+
     // Whether an element is among what the reaches name.
     static bool reached(dom::Element const& element, Reaching const& reaching)
     {
@@ -16658,8 +16741,15 @@ struct Updater {
         }
         auto const named = [&](std::string const& key) {
             for (RuleSet::Reach const* reach : reaching) {
-                if (reach->subjects.contains(key))
+                if (!reach->subjects.contains(key))
+                    continue;
+                auto const more = reach->also.find(key);
+                if (more == reach->also.end())
                     return true;
+                for (std::vector<std::string> const& each : more->second) {
+                    if (std::all_of(each.begin(), each.end(), [&](std::string const& other) { return bears(element, other); }))
+                        return true;
+                }
             }
             return false;
         };
