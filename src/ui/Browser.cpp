@@ -175,9 +175,30 @@ text::FontStack const& chrome_fonts(bool bold = false)
     return text::FontManager::instance().resolve(request);
 }
 
+// The width of a string of the chrome's. The chrome is laid out far more
+// often than its words change — every check of whether a page is fresh lays
+// it out, and a page with observers checks once for each element observed —
+// so the widths last measured are remembered, per thread, by the face, the
+// size and the text, and the same words are shaped once.
 float text_width(std::u32string_view text, float size)
 {
-    return chrome_fonts().measure(text, size);
+    text::FontStack const& fonts = chrome_fonts();
+    struct Measured {
+        text::FontStack const* fonts = nullptr;
+        float size = 0;
+        std::u32string text;
+        float width = 0;
+    };
+    thread_local std::array<Measured, 64> remembered;
+    Measured& kept = remembered[std::hash<std::u32string_view> {}(text) % remembered.size()];
+    if (kept.fonts == &fonts && kept.size == size && kept.text == text)
+        return kept.width;
+    float const width = fonts.measure(text, size);
+    kept.fonts = &fonts;
+    kept.size = size;
+    kept.text.assign(text);
+    kept.width = width;
+    return width;
 }
 
 // The advance of the first `count` code points of a string of the chrome's:
