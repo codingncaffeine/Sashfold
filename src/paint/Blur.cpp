@@ -48,27 +48,104 @@ void gaussian_line(std::vector<float>& line, std::vector<float>& scratch, double
     }
 }
 
+namespace {
+
+// The three box blurs gaussian_line makes along a line, as sizes and offsets.
+struct BoxPasses {
+    int count = 0;
+    int size[3] = { 0, 0, 0 };
+    int offset[3] = { 0, 0, 0 };
+};
+
+BoxPasses passes_for(double sigma)
+{
+    int const d = static_cast<int>(std::floor(sigma * 3 * 2.5066282746310002 / 4 + 0.5));
+    if (d <= 1)
+        return {};
+    if (d % 2 == 1)
+        return { 3, { d, d, d }, { d / 2, d / 2, d / 2 } };
+    return { 3, { d, d, d + 1 }, { d / 2, d / 2 - 1, d / 2 } };
+}
+
+// box_blur_line from one row into another, its sums made in the same order.
+void box_row(float const* in, float* out, int n, int size, int offset)
+{
+    double sum = 0;
+    int const first = -offset;
+    for (int j = std::max(0, first); j < std::min(n, first + size); ++j)
+        sum += static_cast<double>(in[j]);
+    for (int i = 0; i < n; ++i) {
+        out[i] = static_cast<float>(sum / size);
+        int const leaving = i - offset;
+        int const entering = i - offset + size;
+        if (leaving >= 0 && leaving < n)
+            sum -= static_cast<double>(in[leaving]);
+        if (entering >= 0 && entering < n)
+            sum += static_cast<double>(in[entering]);
+    }
+}
+
+// box_blur_line down every column at once: each column's sum is made as
+// that line's would be, a row at a time, so the plane is read in the order
+// it lies in memory.
+void box_columns(float const* in, float* out, int width, int height, int size, int offset, std::vector<double>& sums)
+{
+    std::size_t const w = static_cast<std::size_t>(width);
+    sums.assign(w, 0.0);
+    int const first = -offset;
+    for (int j = std::max(0, first); j < std::min(height, first + size); ++j) {
+        float const* const row = in + static_cast<std::size_t>(j) * w;
+        for (std::size_t x = 0; x < w; ++x)
+            sums[x] += static_cast<double>(row[x]);
+    }
+    for (int i = 0; i < height; ++i) {
+        float* const to = out + static_cast<std::size_t>(i) * w;
+        for (std::size_t x = 0; x < w; ++x)
+            to[x] = static_cast<float>(sums[x] / size);
+        int const leaving = i - offset;
+        int const entering = i - offset + size;
+        if (leaving >= 0 && leaving < height) {
+            float const* const row = in + static_cast<std::size_t>(leaving) * w;
+            for (std::size_t x = 0; x < w; ++x)
+                sums[x] -= static_cast<double>(row[x]);
+        }
+        if (entering >= 0 && entering < height) {
+            float const* const row = in + static_cast<std::size_t>(entering) * w;
+            for (std::size_t x = 0; x < w; ++x)
+                sums[x] += static_cast<double>(row[x]);
+        }
+    }
+}
+
+}
+
+// gaussian_line along every row and then every column, value for value:
+// the rows each through two lines of working room, the columns all at once.
 void gaussian_plane(std::vector<float>& plane, int width, int height, double sigma)
 {
     if (sigma <= 0 || width <= 0 || height <= 0)
         return;
+    BoxPasses const passes = passes_for(sigma);
+    if (passes.count == 0)
+        return;
     std::size_t const w = static_cast<std::size_t>(width);
-    std::vector<float> line;
-    std::vector<float> scratch;
-    for (int y = 0; y < height; ++y) {
-        auto const row = plane.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * w);
-        line.assign(row, row + width);
-        gaussian_line(line, scratch, sigma);
-        std::copy(line.begin(), line.end(), row);
+    std::size_t const count = w * static_cast<std::size_t>(height);
+    {
+        std::vector<float> one(w);
+        std::vector<float> two(w);
+        for (int y = 0; y < height; ++y) {
+            float* const row = plane.data() + static_cast<std::size_t>(y) * w;
+            box_row(row, one.data(), width, passes.size[0], passes.offset[0]);
+            box_row(one.data(), two.data(), width, passes.size[1], passes.offset[1]);
+            box_row(two.data(), row, width, passes.size[2], passes.offset[2]);
+        }
     }
-    for (int x = 0; x < width; ++x) {
-        line.resize(static_cast<std::size_t>(height));
-        for (int y = 0; y < height; ++y)
-            line[static_cast<std::size_t>(y)] = plane[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)];
-        gaussian_line(line, scratch, sigma);
-        for (int y = 0; y < height; ++y)
-            plane[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)] = line[static_cast<std::size_t>(y)];
-    }
+    std::vector<float> other(count);
+    std::vector<double> sums;
+    box_columns(plane.data(), other.data(), width, height, passes.size[0], passes.offset[0], sums);
+    box_columns(other.data(), plane.data(), width, height, passes.size[1], passes.offset[1], sums);
+    box_columns(plane.data(), other.data(), width, height, passes.size[2], passes.offset[2], sums);
+    std::copy(other.begin(), other.end(), plane.begin());
 }
 
 }

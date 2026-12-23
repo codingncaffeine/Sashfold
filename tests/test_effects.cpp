@@ -4,12 +4,17 @@
 #include "dom/Dom.h"
 #include "html/TreeBuilder.h"
 #include "layout/Layout.h"
+#include "paint/Blur.h"
 #include "paint/Painter.h"
 #include "text/FontManager.h"
 
+#include <algorithm>
+#include <cstring>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // filter, backdrop-filter and clip-path: their values through the cascade,
@@ -93,11 +98,62 @@ std::string id_at(Page const& page, float x, float y)
 Color const white = Color::rgb(255, 255, 255);
 Color const red = Color::rgb(255, 0, 0);
 
+// A plane blurred a line at a time, every row and then every column, as
+// feGaussianBlur's three box blurs make it (gaussian_line).
+void blurred_by_lines(std::vector<float>& plane, int width, int height, double sigma)
+{
+    std::size_t const w = static_cast<std::size_t>(width);
+    std::vector<float> line;
+    std::vector<float> scratch;
+    for (int y = 0; y < height; ++y) {
+        auto const row = plane.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * w);
+        line.assign(row, row + width);
+        paint::gaussian_line(line, scratch, sigma);
+        std::copy(line.begin(), line.end(), row);
+    }
+    for (int x = 0; x < width; ++x) {
+        line.resize(static_cast<std::size_t>(height));
+        for (int y = 0; y < height; ++y)
+            line[static_cast<std::size_t>(y)] = plane[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)];
+        paint::gaussian_line(line, scratch, sigma);
+        for (int y = 0; y < height; ++y)
+            plane[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)] = line[static_cast<std::size_t>(y)];
+    }
+}
+
 } // namespace
 
 int main()
 {
     text::FontManager::instance().set_system_fonts(false);
+
+    // --- A blurred plane: the same values as a blur made a line at a time ----------
+    {
+        // Planes of every shape against blurs larger and smaller than they
+        // are, the box sizes odd and even: not one value may differ, not even
+        // in its last bit.
+        unsigned state = 7;
+        for (auto const& [width, height] : { std::pair { 1, 1 }, std::pair { 1, 40 }, std::pair { 37, 1 }, std::pair { 5, 3 }, std::pair { 64, 48 },
+                 std::pair { 131, 97 }, std::pair { 300, 20 } }) {
+            for (double const sigma : { 0.0, 0.4, 1.0, 1.5, 2.0, 3.3, 6.0, 10.0, 24.0, 40.0 }) {
+                std::vector<float> plane(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+                for (float& value : plane) {
+                    state = state * 1664525u + 1013904223u;
+                    // Some of it nothing, some of it whole, the rest between.
+                    unsigned const pick = state >> 24;
+                    value = pick < 64 ? 0.0f : pick < 96 ? 1.0f : static_cast<float>(state >> 8 & 0xffff) / 65535.0f;
+                }
+                std::vector<float> expected = plane;
+                blurred_by_lines(expected, width, height, sigma);
+                paint::gaussian_plane(plane, width, height, sigma);
+                std::size_t apart = 0;
+                for (std::size_t i = 0; i < plane.size(); ++i)
+                    apart += std::memcmp(&plane[i], &expected[i], sizeof(float)) != 0 ? 1 : 0;
+                if (!CHECK_EQ(apart, std::size_t { 0 }))
+                    std::cerr << "  " << width << "x" << height << " blurred by " << sigma << "\n";
+            }
+        }
+    }
 
     // --- The values through the cascade ------------------------------------------
     {
