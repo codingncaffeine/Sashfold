@@ -5916,15 +5916,6 @@ struct Signer {
     std::unordered_map<Fragment const*, ScrollerBands> const* scrollers = nullptr;
     std::vector<std::uint64_t>* into = nullptr;
     int into_first = 0;
-    // Walking what is painted apart with the fixed boxes: it is measured
-    // from the top of the view (oy is the scroll), and to a 32nd of a
-    // pixel. The page's scroll moves those boxes down the page by as much
-    // as it scrolls, and a box that sticks is stuck again, each time by
-    // moving it and all it holds, so where each stands in the view drifts
-    // in its last bits from one scroll to the next, which paints nothing
-    // different.
-    bool in_view = false;
-
     static std::uint64_t mix(std::uint64_t seed, std::uint64_t value)
     {
         std::uint64_t z = seed + 0x9E3779B97F4A7C15ull + value;
@@ -5938,8 +5929,6 @@ struct Signer {
         std::memcpy(&raw, &value, sizeof raw);
         return raw;
     }
-    // A place or a size, as bits(), to a 32nd of a pixel in the view.
-    std::uint64_t at(float value) const { return bits(in_view ? std::round(value * 32.0f) / 32.0f : value); }
     static std::uint64_t pointer(void const* value) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(value)); }
     std::uint64_t stamp(dom::Element const* element) const
     {
@@ -6024,7 +6013,7 @@ struct Signer {
             return;
         }
         if (apart) {
-            out.apart = mix(mix(out.apart, hash), at(top - oy) << 32 | at(bottom - oy));
+            out.apart = mix(mix(out.apart, hash), bits(top - oy) << 32 | bits(bottom - oy));
             return;
         }
         std::vector<std::uint64_t>& bands = into != nullptr ? *into : out.bands;
@@ -6075,7 +6064,6 @@ struct Signer {
         // Where the walk is measured from, put back when the box is done.
         float const outer_ox = ox;
         float const outer_oy = oy;
-        bool const outer_in_view = in_view;
         // A box shown apart as a plane: all of it into its own number, from
         // its own corner, and blind to what moves it — its transform, its
         // opacity (the style as a whole is the host's to watch: the number
@@ -6089,12 +6077,12 @@ struct Signer {
             through = nullptr;
             apart = false;
         }
+        // What is painted apart with the fixed boxes is measured from the
+        // top of the view (oy is the scroll): that is where it is painted.
         bool const was_apart = apart;
         apart = plane == nullptr && (apart || box.fixed || sticky_apart.contains(&box));
-        if (apart && !was_apart) {
+        if (apart && !was_apart)
             oy += scroll_y;
-            in_view = true;
-        }
         std::optional<css::PlaneTransform> own;
         if (box.transform && !plane_root) {
             css::PlaneTransform const mine = box.transform->about(static_cast<double>(box.x - ox), static_cast<double>(box.y - oy));
@@ -6125,60 +6113,60 @@ struct Signer {
         bool const whole = paints_from_whole(box, through) || plane != nullptr;
         // What is painted apart, by where it is in the view.
         float const shown_y = box.y - oy;
-        h = mix(h, at(box.x - ox) << 32 | (whole || apart ? at(shown_y) : 0));
-        h = mix(h, at(box.width) << 32 | (whole ? at(box.height) : 0));
+        h = mix(h, bits(box.x - ox) << 32 | (whole || apart ? bits(shown_y) : 0));
+        h = mix(h, bits(box.width) << 32 | (whole ? bits(box.height) : 0));
         h = mix(h, (box.transform && !plane_root ? 1u : 0u) | (box.back_hidden || box.anchor_hidden ? 2u : 0u) | (box.positioned ? 4u : 0u) | (box.stacking_context ? 8u : 0u));
         h = mix(h, static_cast<std::uint64_t>(static_cast<std::int64_t>(box.z_index)));
-        h = mix(h, at(box.scroll_range_x) << 32 | at(box.scroll_range_y));
+        h = mix(h, bits(box.scroll_range_x) << 32 | bits(box.scroll_range_y));
         if (box.background_style)
             h = mix(h, pointer(box.background_style));
         if (box.background)
             h = mix(h, static_cast<std::uint64_t>(box.background->r) << 24 | static_cast<std::uint64_t>(box.background->g) << 16
                     | static_cast<std::uint64_t>(box.background->b) << 8 | box.background->a);
         if (box.slice)
-            h = mix(h, at(box.slice->before) << 32 | at(box.slice->whole_height) | (box.slice->bare ? 1ull << 63 : 0));
+            h = mix(h, bits(box.slice->before) << 32 | bits(box.slice->whole_height) | (box.slice->bare ? 1ull << 63 : 0));
         for (Fragment::ColumnRule const& rule : box.column_rules)
-            h = mix(h, at(rule.x - ox) ^ at(rule.top - oy) << 20 ^ at(rule.bottom - oy) << 40);
+            h = mix(h, bits(rule.x - ox) ^ bits(rule.top - oy) << 20 ^ bits(rule.bottom - oy) << 40);
         if (box.elision)
-            h = mix(h, at(box.elision->left - ox) << 32 | at(box.elision->right - ox));
+            h = mix(h, bits(box.elision->left - ox) << 32 | bits(box.elision->right - ox));
         if (box.image) {
             Fragment::ImageBox const& image = *box.image;
             h = mix(h, pointer(image.bitmap.get()));
-            h = mix(h, at(image.x - ox) << 32 | at(image.y - oy));
-            h = mix(h, at(image.width) << 32 | at(image.height));
+            h = mix(h, bits(image.x - ox) << 32 | bits(image.y - oy));
+            h = mix(h, bits(image.width) << 32 | bits(image.height));
             if (image.drawn)
-                h = mix(h, at(image.drawn->x - ox) ^ at(image.drawn->y - oy) << 16 ^ at(image.drawn->width) << 32 ^ at(image.drawn->height) << 48);
+                h = mix(h, bits(image.drawn->x - ox) ^ bits(image.drawn->y - oy) << 16 ^ bits(image.drawn->width) << 32 ^ bits(image.drawn->height) << 48);
             h = mix(h, image.video ? 1 : 0);
         }
         if (box.media_controls) {
             h = mix(h, pointer(box.media_controls->view.get()));
-            h = mix(h, at(box.media_controls->x - ox) << 32 | at(box.media_controls->y - oy));
-            h = mix(h, at(box.media_controls->width) << 32 | at(box.media_controls->height));
+            h = mix(h, bits(box.media_controls->x - ox) << 32 | bits(box.media_controls->y - oy));
+            h = mix(h, bits(box.media_controls->width) << 32 | bits(box.media_controls->height));
         }
         if (box.control) {
             Fragment::ControlBox const& control = *box.control;
             h = mix(h, static_cast<std::uint64_t>(control.kind) | (control.checked ? 1u << 8 : 0) | (control.focused ? 1u << 9 : 0)
                     | (control.disabled ? 1u << 10 : 0) | (control.contents ? 1u << 11 : 0) | (control.themed ? 1u << 12 : 0)
                     | (control.focused && carets_shown ? 1u << 13 : 0));
-            h = mix(h, at(control.x - ox) << 32 | at(control.y - oy));
-            h = mix(h, at(control.width) << 32 | at(control.height));
-            h = mix(h, control.caret_x ? at(*control.caret_x) | 1ull << 40 : 0);
-            h = mix(h, control.focus_x ? at(*control.focus_x) | 1ull << 40 : 0);
+            h = mix(h, bits(control.x - ox) << 32 | bits(control.y - oy));
+            h = mix(h, bits(control.width) << 32 | bits(control.height));
+            h = mix(h, control.caret_x ? bits(*control.caret_x) | 1ull << 40 : 0);
+            h = mix(h, control.focus_x ? bits(*control.focus_x) | 1ull << 40 : 0);
             if (control.preedit_span)
-                h = mix(h, at(control.preedit_span->first) << 32 | at(control.preedit_span->second));
+                h = mix(h, bits(control.preedit_span->first) << 32 | bits(control.preedit_span->second));
             for (auto const* spans : { &control.selected, &control.misspelled }) {
                 h = mix(h, spans->size());
                 for (Fragment::ControlBox::Span const& span : *spans)
-                    h = mix(h, at(span.x0) ^ at(span.x1) << 16 ^ at(span.top) << 32 ^ at(span.bottom) << 48);
+                    h = mix(h, bits(span.x0) ^ bits(span.x1) << 16 ^ bits(span.top) << 32 ^ bits(span.bottom) << 48);
             }
-            h = mix(h, at(control.caret_top) << 32 | at(control.caret_bottom));
-            h = mix(h, at(control.pad_top) << 32 | at(control.pad_bottom));
-            h = mix(h, at(control.button_width) << 32 | control.line_count << 16 | control.rows_shown);
+            h = mix(h, bits(control.caret_top) << 32 | bits(control.caret_bottom));
+            h = mix(h, bits(control.pad_top) << 32 | bits(control.pad_bottom));
+            h = mix(h, bits(control.button_width) << 32 | control.line_count << 16 | control.rows_shown);
             for (Fragment::ControlBox::TextLine const& line : control.lines) {
                 h = mix(h, line.from << 32 | line.to);
-                h = mix(h, at(line.top) << 32 | at(line.bottom));
+                h = mix(h, bits(line.top) << 32 | bits(line.bottom));
                 for (float const stop : line.stops)
-                    h = mix(h, at(stop));
+                    h = mix(h, bits(stop));
             }
         }
         // Its lines move with its words when it scrolls: for a box whose
@@ -6187,8 +6175,8 @@ struct Signer {
         std::uint64_t lines_apart = 0;
         for (Fragment::LineBox const& line : box.lines) {
             float const from = shown_apart != nullptr ? shown_apart->origin_y : oy;
-            std::uint64_t const said = at(line.baseline - from) ^ at(line.top - from) << 16 ^ at(line.bottom - from) << 32 ^ at(line.left_inset) << 48
-                ^ at(line.right_inset);
+            std::uint64_t const said = bits(line.baseline - from) ^ bits(line.top - from) << 16 ^ bits(line.bottom - from) << 32 ^ bits(line.left_inset) << 48
+                ^ bits(line.right_inset);
             if (shown_apart != nullptr)
                 lines_apart = mix(lines_apart, said);
             else
@@ -6229,8 +6217,8 @@ struct Signer {
             // (A plane's words are told by what they say and where: the
             // shaping is made again with every layout, the same each time.)
             r = mix(r, plane != nullptr ? 0 : pointer(run.fonts));
-            r = mix(r, at(run.x - ox) << 32 | at(run.baseline_y - oy));
-            r = mix(r, at(run.width) << 32 | at(run.root_shift));
+            r = mix(r, bits(run.x - ox) << 32 | bits(run.baseline_y - oy));
+            r = mix(r, bits(run.width) << 32 | bits(run.root_shift));
             r = mix(r, plane != nullptr ? 0 : pointer(run.shaped.get()));
             r = mix(r, static_cast<std::uint64_t>(run.mode) | (run.swapped ? 1u << 8 : 0) | (run.placeholder ? 1u << 9 : 0) | static_cast<std::uint64_t>(run.line) << 16);
             for (char32_t const c : run.text)
@@ -6258,7 +6246,6 @@ struct Signer {
             into = nullptr;
         ox = outer_ox;
         oy = outer_oy;
-        in_view = outer_in_view;
     }
 };
 
