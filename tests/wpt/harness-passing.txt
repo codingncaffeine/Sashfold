@@ -54436,9 +54436,11 @@ css/css-break/inheritance.html	Property widows has initial value 2
 css/css-break/inheritance.html	Property widows inherits
 css/css-break/inline-with-float-003.html	Hit first float fragment
 css/css-break/inline-with-float-003.html	Hit first inline-block
+css/css-break/inline-with-float-003.html	Hit second float fragment
 css/css-break/inline-with-float-003.html	Hit second inline-block
+css/css-break/inline-with-float-003.html	Hit third float fragment
+css/css-break/inline-with-float-003.html	Hit third inline-block
 css/css-break/offset-top-block-in-inline.html	offsetTop
-css/css-break/out-of-flow-in-multicolumn-108.html	Overflowing and clipped content doesn't fragment
 css/css-break/overflow-clip-007.html	Overflowing and clipped content doesn't fragment
 css/css-break/page-break-important.html	CSS Break: !important flag parsing
 css/css-break/page-break-legacy-shorthands.html	Legacy values of the shorthands work as expected
@@ -54543,13 +54545,59 @@ css/css-break/relpos-inline-hit-testing.html	line4
 css/css-break/remove-inline-child.html	no crash
 css/css-break/table/border-spacing.html	Table with border spacing
 css/css-break/table/repeated-section/hit-test-relative-in-transform.tentative.html	first
+css/css-break/table/repeated-section/hit-test-relative-in-transform.tentative.html	second
 css/css-break/table/repeated-section/hit-test-relative.tentative.html	first
+css/css-break/table/repeated-section/hit-test-relative.tentative.html	second
 css/css-break/table/repeated-section/hit-test.tentative.html	first
+css/css-break/table/repeated-section/hit-test.tentative.html	second
 css/css-break/table/table-parts-offsetheight.html	cell
+css/css-break/table/table-parts-offsetheight.html	col
+css/css-break/table/table-parts-offsetheight.html	colgroup
 css/css-break/table/table-parts-offsetheight.html	content
 css/css-break/table/table-parts-offsetheight.html	row
 css/css-break/table/table-parts-offsetheight.html	rowgroup
 css/css-break/table/table-parts-offsetheight.html	table
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	cell
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	cell2
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	cell3
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	col
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	col2
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	col3
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	colgroup
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	colgroup2
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	content
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	content2
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	content3
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	row
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	rowgroup
+css/css-break/table/table-parts-offsets-vertical-lr.tentative.html	table
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	cell
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	cell2
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	cell3
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	col
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	col2
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	col3
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	colgroup
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	colgroup2
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	content
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	content2
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	content3
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	row
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	rowgroup
+css/css-break/table/table-parts-offsets-vertical-rl.tentative.html	table
+css/css-break/table/table-parts-offsets.tentative.html	cell
+css/css-break/table/table-parts-offsets.tentative.html	cell2
+css/css-break/table/table-parts-offsets.tentative.html	cell3
+css/css-break/table/table-parts-offsets.tentative.html	col
+css/css-break/table/table-parts-offsets.tentative.html	col2
+css/css-break/table/table-parts-offsets.tentative.html	col3
+css/css-break/table/table-parts-offsets.tentative.html	colgroup
+css/css-break/table/table-parts-offsets.tentative.html	colgroup2
+css/css-break/table/table-parts-offsets.tentative.html	content
+css/css-break/table/table-parts-offsets.tentative.html	content2
+css/css-break/table/table-parts-offsets.tentative.html	content3
+css/css-break/table/table-parts-offsets.tentative.html	row
+css/css-break/table/table-parts-offsets.tentative.html	rowgroup
 css/css-break/table/table-parts-offsets.tentative.html	table
 css/css-break/transform-010.html	Changing a transformed element should update overflow area.
 css/css-break/widows-orphans-005.html	[data-offset-x] 1
@@ -64600,6 +64648,7 @@ css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 22
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 4
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 5
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 6
+css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 7
 css/css-inline/baseline-source/baseline-source-last-003.html	.target > * 8
 css/css-inline/baseline-source/baseline-source-last-textarea-001.tentative.html	.target > * 10
 css/css-inline/baseline-source/baseline-source-last-textarea-001.tentative.html	.target > * 12
@@ -67084,20 +67133,62 @@ css/css-multicol/animation/discrete-no-interpolation.html	Web Animations: proper
 css/css-multicol/balance-grid-001.html	#container 1
 css/css-multicol/extremely-tall-multicol-with-extremely-tall-child-crash.html	No crash or assertion failure.
 css/css-multicol/filter-with-abspos.html	Making a container filtered, and then removing an abspos child
+css/css-multicol/getclientrects-002.html	#0 height
 css/css-multicol/getclientrects-002.html	#0 left
 css/css-multicol/getclientrects-002.html	#0 top
 css/css-multicol/getclientrects-002.html	#0 width
+css/css-multicol/getclientrects-002.html	#1 height
+css/css-multicol/getclientrects-002.html	#1 left
+css/css-multicol/getclientrects-002.html	#1 top
+css/css-multicol/getclientrects-002.html	#1 width
+css/css-multicol/getclientrects-002.html	Rectangle count
+css/css-multicol/getclientrects-003.html	#0 height
 css/css-multicol/getclientrects-003.html	#0 left
+css/css-multicol/getclientrects-003.html	#0 top
 css/css-multicol/getclientrects-003.html	#0 width
+css/css-multicol/getclientrects-003.html	#1 height
+css/css-multicol/getclientrects-003.html	#1 left
+css/css-multicol/getclientrects-003.html	#1 top
+css/css-multicol/getclientrects-003.html	#1 width
+css/css-multicol/getclientrects-003.html	#2 height
+css/css-multicol/getclientrects-003.html	#2 left
+css/css-multicol/getclientrects-003.html	#2 top
+css/css-multicol/getclientrects-003.html	#2 width
+css/css-multicol/getclientrects-003.html	Rectangle count
 css/css-multicol/getclientrects-004.html	#0 height
+css/css-multicol/getclientrects-004.html	#0 left
+css/css-multicol/getclientrects-004.html	#0 top
+css/css-multicol/getclientrects-004.html	#0 width
+css/css-multicol/getclientrects-004.html	#1 height
+css/css-multicol/getclientrects-004.html	#1 left
+css/css-multicol/getclientrects-004.html	#1 top
+css/css-multicol/getclientrects-004.html	#1 width
+css/css-multicol/getclientrects-004.html	#2 height
+css/css-multicol/getclientrects-004.html	#2 left
+css/css-multicol/getclientrects-004.html	#2 top
+css/css-multicol/getclientrects-004.html	#2 width
+css/css-multicol/getclientrects-004.html	Rectangle count
 css/css-multicol/getclientrects-005.html	#col1
 css/css-multicol/getclientrects-005.html	#col2
 css/css-multicol/getclientrects-005.html	#col3
 css/css-multicol/getclientrects-005.html	#col4
+css/css-multicol/getclientrects-005.html	#group
+css/css-multicol/getclientrects-006.html	#col1
+css/css-multicol/getclientrects-006.html	#col2
+css/css-multicol/getclientrects-006.html	#col3
+css/css-multicol/getclientrects-006.html	#col4
+css/css-multicol/getclientrects-006.html	#group
+css/css-multicol/getclientrects-007.html	#col1
+css/css-multicol/getclientrects-007.html	#col2
+css/css-multicol/getclientrects-007.html	#col3
+css/css-multicol/getclientrects-007.html	#col4
+css/css-multicol/getclientrects-007.html	#group
+css/css-multicol/getclientrects-008.html	#container
 css/css-multicol/getclientrects-008.html	#monolith1
 css/css-multicol/getclientrects-008.html	#monolith2
 css/css-multicol/getclientrects-008.html	#monolith3
 css/css-multicol/hit-test-child-under-perspective.html	test
+css/css-multicol/hit-test-in-vertical-rl.html	Hit-testing in vertical-rl writing-mode
 css/css-multicol/hit-test-transformed-child.html	inside
 css/css-multicol/hit-test-transformed-child.html	outside
 css/css-multicol/inheritance.html	Property column-count does not inherit
@@ -67125,9 +67216,9 @@ css/css-multicol/multicol-fill-balance-014.html	multicol-fill-balance-014
 css/css-multicol/multicol-fill-balance-015.html	multicol-fill-balance-015
 css/css-multicol/multicol-fill-balance-016.html	multicol-fill-balance-016
 css/css-multicol/multicol-fill-balance-019.html	Breakable block inside inline
-css/css-multicol/multicol-fill-balance-020.html	Nested balanced multicol with very tall content
 css/css-multicol/multicol-fill-balance-022.html	Nested balancing inner height
 css/css-multicol/multicol-fill-balance-022.html	Nested balancing outer height
+css/css-multicol/multicol-fill-balance-025.html	Clearance after float with forced break inside
 css/css-multicol/multicol-fill-balance-027.html	Make room for the float in the first column
 css/css-multicol/multicol-fill-balance-028.html	Make room for the float in the first column
 css/css-multicol/multicol-gap-animation-001.html	column-gap property is animatable
@@ -67154,6 +67245,7 @@ css/css-multicol/multicol-overflow-transform-001.html	Check scrollHeight before 
 css/css-multicol/multicol-overflow-transform-001.html	Check scrollWidth and scrollHeight before and after transform chage
 css/css-multicol/multicol-overflow-transform-001.html	Check scrollWidth before and after transform chage
 css/css-multicol/multicol-span-all-016.html	#container 1
+css/css-multicol/nested-non-auto-inline-size-offset-top.html	offsetTop on element in second outer column
 css/css-multicol/offsetProps-002.html	offsetTop
 css/css-multicol/parsing/column-count-computed.html	Property column-count value '1'
 css/css-multicol/parsing/column-count-computed.html	Property column-count value '234'
@@ -67280,6 +67372,10 @@ css/css-multicol/parsing/columns-valid.html	e.style['columns'] = "auto" should s
 css/css-multicol/parsing/columns-valid.html	e.style['columns'] = "inherit" should set the property value
 css/css-multicol/parsing/columns-valid.html	e.style['columns'] = "initial" should set the property value
 css/css-multicol/resize-multicol-with-fixed-size-children-003.html	Resize multicol with fixed-width child
+css/css-multicol/scroll-width-height.tentative.html	.child, .grandchild 1
+css/css-multicol/scroll-width-height.tentative.html	.child, .grandchild 2
+css/css-multicol/scroll-width-height.tentative.html	.child, .grandchild 3
+css/css-multicol/scroll-width-height.tentative.html	.child, .grandchild 4
 css/css-multicol/scroll-width-height.tentative.html	.child, .grandchild 5
 css/css-multicol/scroll-width-height.tentative.html	.child, .grandchild 6
 css/css-multicol/subpixel-column-progression.html	Fractional column gaps and widths
@@ -68783,6 +68879,8 @@ css/css-scroll-snap/inheritance.html	Property scroll-snap-stop has initial value
 css/css-scroll-snap/inheritance.html	Property scroll-snap-type does not inherit
 css/css-scroll-snap/inheritance.html	Property scroll-snap-type has initial value none
 css/css-scroll-snap/multicol-001.html	scroll-snap-align: start
+css/css-scroll-snap/multicol-002.html	end
+css/css-scroll-snap/multicol-002.html	start
 css/css-scroll-snap/no-snap-position.html	No snapping occurs if there is no valid snap position
 css/css-scroll-snap/no-snap-position.html	No snapping occurs if there is no valid snap position matches scroll-snap-type
 css/css-scroll-snap/no-snap-position.html	No snapping occurs when last remaining valid snap point is no longer valid.
@@ -80633,14 +80731,10 @@ css/css-sizing/stretch/flex-line-002.html	.stretch 1
 css/css-sizing/stretch/flex-line-002.html	.stretch 2
 css/css-sizing/stretch/flex-line-002.html	.stretch 3
 css/css-sizing/stretch/flex-line-002.html	.stretch 4
-css/css-sizing/stretch/flex-line-003.html	.stretch 1
-css/css-sizing/stretch/flex-line-003.html	.stretch 2
 css/css-sizing/stretch/flex-line-003.html	.stretch 3
-css/css-sizing/stretch/flex-line-003.html	.stretch 4
 css/css-sizing/stretch/flex-line-004.html	.stretch 1
 css/css-sizing/stretch/flex-line-004.html	.stretch 2
 css/css-sizing/stretch/flex-line-004.html	.stretch 3
-css/css-sizing/stretch/flex-line-004.html	.stretch 4
 css/css-sizing/stretch/flex-line-005.html	.stretch 1
 css/css-sizing/stretch/grid-item-height-001.html	[data-expected-height] 1
 css/css-sizing/stretch/grid-item-height-001.html	[data-expected-height] 2
