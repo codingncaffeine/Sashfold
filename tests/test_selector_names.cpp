@@ -342,7 +342,8 @@ std::vector<Probe> probes()
                        }
                        return false;
                    } });
-    for (std::string const name : { "data-x", "data-y", "xlink:href", "class", "id", "q:class", "hidden", "dark" }) {
+    for (std::string const name :
+        { "data-x", "data-y", "xlink:href", "class", "id", "q:class", "hidden", "dark", "width", "value", "selected", "src", "r:foo", "data-n69" }) {
         std::string escaped;
         for (char const c : name)
             escaped += c == ':' ? std::string("\\:") : std::string(1, c);
@@ -549,6 +550,169 @@ void test_the_checks_see_a_change()
     CHECK_EQ(page.string("agree(document)", __LINE__), "");
 }
 
+// The parser upgrades a custom element with its attributes taken away
+// while the constructor runs, then gives them back: names read during the
+// constructor must not stand once they are back.
+void test_an_upgrade_by_the_parser()
+{
+    Page page("<!DOCTYPE html><body><script>"
+              "window.seen = [];"
+              "customElements.define('x-up', class extends HTMLElement { constructor() { super();"
+              " seen.push(this.attributes.length + ' ' + this.matches('.a') + ' ' + this.matches('#Foo') + ' ' + this.matches('[dark]')); } });"
+              "</script><x-up class='a k' id=Foo dark></x-up><div class=a><x-up class='b dup' id=zz hidden></x-up></div></body>");
+    page.run(oracle, __LINE__);
+    CHECK_EQ(page.string("seen.join(', ')", __LINE__), "0 false false false, 0 false false false");
+    settle(page, "document", __LINE__);
+    page.run("document.body.insertAdjacentHTML('beforeend', '<x-up class=Mixed id=k data-x></x-up>');", __LINE__);
+    settle(page, "document", __LINE__);
+}
+
+// Attributes the parser adds to the html and body elements already made,
+// after a script has matched them without those attributes.
+void test_attributes_the_parser_adds_late()
+{
+    Page page("<!DOCTYPE html><html><body><p class=dup>x</p><script>"
+              "window.early = document.body.matches('.k') + ' ' + document.documentElement.matches('[dark]') + ' '"
+              " + document.querySelector('body#zz') + ' ' + document.querySelector('[dark]');"
+              "</script><body class=k id=zz hidden><html dark></body></html>");
+    page.run(oracle, __LINE__);
+    CHECK_EQ(page.string("early", __LINE__), "false false null null");
+    CHECK_EQ(page.string("document.body.className + ' ' + document.documentElement.hasAttribute('dark')", __LINE__), "k true");
+    settle(page, "document", __LINE__);
+}
+
+// Elements the constructors make with attributes, an element with more
+// attributes than the bits that stand for them, and attribute nodes whose
+// prefix changes the attribute's qualified name.
+void test_attributes_by_other_paths()
+{
+    Page page(std::string("<!DOCTYPE html>") + std::string(body));
+    page.run(oracle, __LINE__);
+    page.run("var img = new Image(3, 4); var opt = new Option('t', 'v', true, true); var au = new Audio('a.ogg');"
+             "document.body.appendChild(img); document.body.appendChild(opt); document.body.appendChild(au);",
+        __LINE__);
+    settle(page, "document", __LINE__);
+    page.run("img.className = 'a'; img.removeAttribute('width'); opt.removeAttribute('value'); au.setAttribute('id', 'zz');", __LINE__);
+    settle(page, "document", __LINE__);
+    page.run("var many = document.createElement('div'); many.className = 'k';"
+             "for (var i = 0; i < 70; i++) many.setAttribute('data-n' + i, '');"
+             "many.setAttribute('data-x', ''); document.body.appendChild(many);",
+        __LINE__);
+    settle(page, "document", __LINE__);
+    page.run("many.removeAttribute('data-x'); many.removeAttribute('data-n69'); many.removeAttribute('class');", __LINE__);
+    settle(page, "document", __LINE__);
+    page.run("var pre = document.getElementById('p2'); pre.setAttributeNS('urn:x', 'q:foo', '');"
+             "pre.setAttributeNode(document.createAttributeNS('urn:x', 'r:foo'));",
+        __LINE__);
+    CHECK_EQ(page.string("pre.getAttributeNodeNS('urn:x', 'foo').name", __LINE__), "r:foo");
+    settle(page, "document", __LINE__);
+    page.run("pre.attributes.removeNamedItemNS('urn:x', 'foo'); pre.attributes.setNamedItem(document.createAttribute('dark'));", __LINE__);
+    settle(page, "document", __LINE__);
+}
+
+// The root element replaced: the rules of :root follow the element whose
+// parent is the document, whatever its name.
+void test_the_root_element_replaced()
+{
+    Page page(std::string("<!DOCTYPE html>") + std::string(body));
+    page.run(oracle, __LINE__);
+    page.run("var oldRoot = document.documentElement; var oldBody = document.body; document.removeChild(oldRoot);"
+             "var main = document.createElement('main'); main.setAttribute('dark', ''); main.className = 'k';"
+             "document.appendChild(main); main.appendChild(oldBody); oldBody.appendChild(oldRoot);",
+        __LINE__);
+    CHECK_EQ(page.string("document.documentElement.localName", __LINE__), "main");
+    settle(page, "document", __LINE__);
+    page.run("main.removeAttribute('dark'); oldRoot.setAttribute('dark', '');", __LINE__);
+    settle(page, "document", __LINE__);
+}
+
+// Elements made in a namespace and a case of their own, in an HTML document
+// and in one createDocument makes: a type selector ignores ASCII case for an
+// HTML element only, and a query answers as the matcher does.
+void test_names_in_other_namespaces()
+{
+    Page page("<!DOCTYPE html><body></body>");
+    page.run(oracle, __LINE__);
+    page.run("var HTML = 'http://www.w3.org/1999/xhtml', SVG = 'http://www.w3.org/2000/svg';"
+             "var made = [[HTML, 'DIV', 'a'], [HTML, 'DiV', 'k'], [HTML, 'div', 'Foo'], [SVG, 'foreignObject', 'b'], [SVG, 'foreignobject', 'dup'],"
+             " [SVG, 'G', 'a'], [SVG, 'g', 'A'], ['urn:x', 'div', 'k'], [null, 'DIV', 'dup'], [HTML, 'x-Y', 'b'], [HTML, 'SVG', 'k']];"
+             "function build(d, under, list) { list.forEach(function (m, i) { var e = d.createElementNS(m[0], m[1]); e.setAttribute('class', m[2]);"
+             " e.setAttribute('id', 'n' + i); under.appendChild(e); var inner = d.createElementNS(m[0], m[1]); inner.setAttribute('class', 'zz');"
+             " e.appendChild(inner); }); }"
+             // The checks of agree() and check_styles() take a type name of
+             // an HTML element to be lowercase: elements named otherwise go
+             // in fragments, which only typeAgree() reads.
+             "var plain = made.filter(function (m) { return m[0] !== HTML || m[1] === m[1].toLowerCase(); });"
+             "var xd = document.implementation.createDocument('urn:x', 'top', null);"
+             "var fd = document.createDocumentFragment(), fx = xd.createDocumentFragment();"
+             "build(document, document.body, plain); build(xd, xd.documentElement, plain); build(document, fd, made); build(xd, fx, made);"
+             "function lowered(s) { return s.replace(/[A-Z]/g, function (c) { return c.toLowerCase(); }); }"
+             "function typeAgree(d) { var bad = [];"
+             " var all = under(d);"
+             " ['div', 'DIV', 'DiV', 'foreignObject', 'foreignobject', 'FOREIGNOBJECT', 'g', 'G', 'x-y', 'x-Y', 'svg', 'SVG', 'top'].forEach(function (t) {"
+             "  [t, t + '.zz', t + ' > ' + t, '.k, ' + t, t + ', #nothing'].forEach(function (s) {"
+             "   var want = all.filter(function (e) { return e.matches(s); });"
+             "   var got = Array.prototype.slice.call(d.querySelectorAll(s));"
+             "   if (got.length !== want.length || got.some(function (g, i) { return g !== want[i]; })) bad.push(s + ': ' + got.length + ' of ' + want.length);"
+             "   if (d.querySelector(s) !== (want.length ? want[0] : null)) bad.push('first ' + s);"
+             "  });"
+             "  all.forEach(function (e) { var same = e.namespaceURI === HTML ? lowered(e.localName) === lowered(t) : e.localName === t;"
+             "   if (e.matches(t) !== same) bad.push(t + ' on ' + e.namespaceURI + ' ' + e.localName); });"
+             " });"
+             " return bad.join('; '); }",
+        __LINE__);
+    CHECK_EQ(page.string("xd.compatMode + ' ' + xd.getElementsByTagName('*').length", __LINE__), "CSS1Compat 15");
+    CHECK_EQ(page.string("[document, xd, fd, fx].map(typeAgree).filter(Boolean).join(' | ')", __LINE__), "");
+    CHECK_EQ(page.string("[document, xd].map(agree).filter(Boolean).join(' | ')", __LINE__), "");
+    check_names(*page.document, __LINE__);
+    check_styles(*page.document, __LINE__);
+    page.run("document.body.appendChild(document.adoptNode(xd.documentElement)); xd.appendChild(xd.importNode(document.body, true));", __LINE__);
+    CHECK_EQ(page.string("[document, xd, fd, fx].map(typeAgree).filter(Boolean).join(' | ')", __LINE__), "");
+    CHECK_EQ(page.string("[document, xd].map(agree).filter(Boolean).join(' | ')", __LINE__), "");
+    check_names(*page.document, __LINE__);
+    check_styles(*page.document, __LINE__);
+}
+
+// What :has() answers, against the same relative selector written after
+// the element's id: `#e > i + b` finds an element exactly when e has
+// `> i + b`. Every combination of combinators up to three compounds deep.
+constexpr std::string_view has_oracle = R"JS(
+function hasAgree() {
+    var bad = [];
+    var all = Array.prototype.slice.call(document.querySelectorAll('[id^=h]'));
+    var compounds = ['*', '.x', 'b'];
+    var leads = ['', '> ', '+ ', '~ '];
+    var joins = [' ', ' > ', ' + ', ' ~ '];
+    var relative = [];
+    leads.forEach(function (l) { compounds.forEach(function (c) {
+        relative.push(l + c);
+        joins.forEach(function (j) { compounds.forEach(function (d) {
+            relative.push(l + c + j + d);
+            joins.forEach(function (k) { compounds.forEach(function (e) { relative.push(l + c + j + d + k + e); }); });
+        }); });
+    }); });
+    all.forEach(function (e) {
+        relative.forEach(function (r) {
+            var want = document.querySelector('#' + e.id + ' ' + r) !== null;
+            if (e.matches(':has(' + r + ')') !== want) bad.push(e.id + ':has(' + r + ') ' + !want);
+        });
+    });
+    return all.length + ' ' + relative.length + (bad.length ? ': ' + bad.slice(0, 12).join('; ') + ' (' + bad.length + ')' : '');
+}
+'';
+)JS";
+
+void test_has_against_its_selector_written_out()
+{
+    Page page("<!DOCTYPE html><body><div id=h0><i id=h1></i><b id=h2 class=x><i id=h3><b id=h4></b></i></b>"
+              "<p id=h5><i id=h6 class=x></i><b id=h7><b id=h8 class=x></b><i id=h14></i><b id=h15></b></b></p><b id=h9></b></div>"
+              "<i id=h10 class=x><b id=h11><i id=h12><b id=h13 class=x><i id=h16><b id=h17 class=x></b></i></b></i></b></i>"
+              "<section id=h18><b id=h19><i id=h20></i></b><i id=h21><b id=h22 class=x></b></i><b id=h23><i id=h24><b id=h25></b></i></b></section>"
+              "</body>");
+    page.run(has_oracle, __LINE__);
+    CHECK_EQ(page.string("hasAgree()", __LINE__), "26 1884");
+}
+
 } // namespace
 
 int main()
@@ -556,5 +720,11 @@ int main()
     test_in_a_no_quirks_document();
     test_in_a_quirks_mode_document();
     test_the_checks_see_a_change();
+    test_an_upgrade_by_the_parser();
+    test_attributes_the_parser_adds_late();
+    test_attributes_by_other_paths();
+    test_the_root_element_replaced();
+    test_names_in_other_namespaces();
+    test_has_against_its_selector_written_out();
     return test::report("selector-names");
 }
