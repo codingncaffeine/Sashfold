@@ -413,6 +413,11 @@ struct Interpreter::Impl {
     bool get_member_slow(Frame& frame);
     bool get_member_update(Frame& frame);
     bool put_element_fast(Object& base, std::uint32_t index, Value const& value);
+    // The machine code's keyed read and write (jit::Helpers::keyed and
+    // keyed_store), and the key they take: one made before, nothing made now.
+    std::optional<PropertyKey> known_key(Value const& key);
+    Value keyed_hit(ElementSite* site, Value const* operands);
+    bool keyed_store_hit(ElementSite* site, Value* operands);
     RunStatus vm_run(Frame& frame);
     // One frame's instructions, until it ends, suspends, throws past its own
     // handlers, or switches to another frame (`next`): a call the loop

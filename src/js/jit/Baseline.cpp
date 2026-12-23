@@ -87,6 +87,8 @@ public:
         m_step = a.label();
         m_global = a.label();
         m_named = a.label();
+        m_keyed = a.label();
+        m_keyed_store = a.label();
         m_call = a.label();
         m_ret = a.label();
         m_left = a.label();
@@ -165,6 +167,8 @@ private:
     Label m_step;
     Label m_global;
     Label m_named;
+    Label m_keyed;
+    Label m_keyed_store;
     Label m_call;
     Label m_ret;
     Label m_left; // a step's status other than Stepped: a switch made here, or out
@@ -768,31 +772,72 @@ bool Writer::instruction(std::uint32_t pc)
     }
     case Opcode::GetMember: {
         // An array read at an int32 index inside its dense storage, not a
-        // hole: the element, as T0's fast path answers it.
-        if (!m_layout.arrays)
+        // hole: the element, as T0's fast path answers it. Any other read
+        // the keyed helper answers when it can, else the step.
+        if (!m_layout.arrays && m_helpers.keyed == nullptr)
             return false;
         Label const miss = cold(pc);
-        a.mov(Reg::rcx, operand(0));
-        a.cmp(Reg::rcx, tag_reg);
-        a.j(Cond::Below, miss);
-        a.test32(Reg::rcx, Reg::rcx);
-        a.j(Cond::Sign, miss);
-        a.mov(Reg::rax, operand(1));
-        require_object(Reg::rax, Reg::rdx, miss);
-        a.cmp8(Mem::at(Reg::rax, m_layout.object_class), m_layout.class_array);
-        a.j(Cond::NotEqual, miss);
-        a.mov32(Reg::rcx, Reg::rcx);
-        a.mov32(Reg::rdx, Mem::at(Reg::rax, m_layout.array_size));
-        a.cmp32(Reg::rcx, Reg::rdx);
-        a.j(Cond::AboveOrEqual, miss);
-        a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.array_data));
-        a.mov(Reg::rax, Mem::at_index(Reg::rdx, Reg::rcx, 8));
-        a.test(Reg::rax, Reg::rax);
+        Label const other = a.label();
+        Label const done = a.label();
+        if (m_layout.arrays) {
+            a.mov(Reg::rcx, operand(0));
+            a.cmp(Reg::rcx, tag_reg);
+            a.j(Cond::Below, other);
+            a.test32(Reg::rcx, Reg::rcx);
+            a.j(Cond::Sign, other);
+            a.mov(Reg::rax, operand(1));
+            require_object(Reg::rax, Reg::rdx, other);
+            a.cmp8(Mem::at(Reg::rax, m_layout.object_class), m_layout.class_array);
+            a.j(Cond::NotEqual, other);
+            a.mov32(Reg::rcx, Reg::rcx);
+            a.mov32(Reg::rdx, Mem::at(Reg::rax, m_layout.array_size));
+            a.cmp32(Reg::rcx, Reg::rdx);
+            a.j(Cond::AboveOrEqual, other);
+            a.mov(Reg::rdx, Mem::at(Reg::rax, m_layout.array_data));
+            a.mov(Reg::rax, Mem::at_index(Reg::rdx, Reg::rcx, 8));
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::Equal, other);
+            if (ins.site != no_site && m_feedback != nullptr)
+                record(&m_feedback->element(ins.site).kinds, ElementDense);
+            a.mov(operand(1), Reg::rax);
+            a.sub(top_reg, 8);
+            a.jmp(done);
+        }
+        a.bind(other);
+        if (m_helpers.keyed != nullptr) {
+            a.mov(arg0, interpreter_reg);
+            a.mov_imm64(arg1, ins.site != no_site && m_feedback != nullptr ? reinterpret_cast<std::uint64_t>(&m_feedback->element(ins.site)) : 0);
+            a.lea(arg2, operand(1));
+            a.call(m_keyed);
+            a.test(Reg::rax, Reg::rax);
+            a.j(Cond::Equal, miss);
+            a.mov(operand(1), Reg::rax);
+            a.sub(top_reg, 8);
+        } else {
+            a.jmp(miss);
+        }
+        a.bind(done);
+        return true;
+    }
+    case Opcode::PutMember:
+    case Opcode::PutMemberKeep: {
+        // The write the keyed helper can make, else the step.
+        if (m_helpers.keyed_store == nullptr)
+            return false;
+        Label const miss = cold(pc);
+        a.mov(arg0, interpreter_reg);
+        a.mov_imm64(arg1, ins.site != no_site && m_feedback != nullptr ? reinterpret_cast<std::uint64_t>(&m_feedback->element(ins.site)) : 0);
+        a.lea(arg2, operand(2));
+        a.call(m_keyed_store);
+        a.test32(Reg::rax, Reg::rax);
         a.j(Cond::Equal, miss);
-        if (ins.site != no_site && m_feedback != nullptr)
-            record(&m_feedback->element(ins.site).kinds, ElementDense);
-        a.mov(operand(1), Reg::rax);
-        a.sub(top_reg, 8);
+        if (ins.op == Opcode::PutMemberKeep) {
+            a.mov(Reg::rcx, operand(0));
+            a.mov(operand(2), Reg::rcx);
+            a.sub(top_reg, 16);
+        } else {
+            a.sub(top_reg, 24);
+        }
         return true;
     }
     default:
@@ -916,6 +961,10 @@ std::unique_ptr<Code> Writer::write()
     a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.global));
     a.bind(m_named);
     a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.named));
+    a.bind(m_keyed);
+    a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.keyed));
+    a.bind(m_keyed_store);
+    a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.keyed_store));
     a.bind(m_call);
     a.emit_u64(reinterpret_cast<std::uint64_t>(m_helpers.call));
     a.bind(m_ret);

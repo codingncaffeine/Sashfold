@@ -1211,6 +1211,112 @@ RunStatus Interpreter::Impl::frame_return(Frame& frame, Frame*& next)
     return RunStatus::Completed;
 }
 
+// A key the engine has made before, with nothing made now: an int32
+// index, a symbol, or a string that has been a key (Heap::known_key).
+std::optional<PropertyKey> Interpreter::Impl::known_key(Value const& key)
+{
+    if (key.is_int32() && key.as_int32() >= 0)
+        return PropertyKey::index(static_cast<std::uint32_t>(key.as_int32()));
+    if (key.is_string())
+        return heap().known_key(key.as_string());
+    if (key.is_symbol())
+        return PropertyKey::symbol(key.as_symbol());
+    return std::nullopt;
+}
+
+// The machine code's keyed read (jit::Helpers::keyed): what the run loop's
+// element paths and get_keyed answer when nothing is made and nothing runs,
+// else empty for the step. A BigInt element would be made, a string's code
+// unit may be, a key seen for the first time is.
+Value Interpreter::Impl::keyed_hit(ElementSite* site, Value const* operands)
+{
+    Value const& base = operands[0];
+    Value const& key = operands[1];
+    if (!base.is_object())
+        return Value::empty();
+    Object& object = *base.as_object();
+    if (key.is_int32() && key.as_int32() >= 0) {
+        auto const index = static_cast<std::uint32_t>(key.as_int32());
+        if (object.class_id() == Object::Class::TypedArray) {
+            auto const& typed = static_cast<TypedArrayObject const&>(object);
+            if (is_bigint_element(typed.element_type()))
+                return Value::empty();
+            if (site != nullptr)
+                note_element(*site, base, key);
+            return index < typed.length() ? typed.get_element(index) : Value::undefined();
+        }
+        if (object.class_id() == Object::Class::Array) {
+            ElementBlock const& elements = static_cast<ArrayObject const&>(object).dense();
+            if (index >= elements.size() || elements[index].is_empty())
+                return Value::empty();
+            if (site != nullptr)
+                note_element(*site, base, key);
+            return elements[index];
+        }
+    }
+    std::optional<PropertyKey> const property_key = known_key(key);
+    Object* const target = property_key ? named_access_target(object) : nullptr;
+    if (target == nullptr || (property_key->is_index() && target->shape()->is_indexed()) || !stub_cache)
+        return Value::empty();
+    Shape const* const shape = target->shape();
+    PropertyEntry const* const entry = stub_cache->find(shape, stub_key(*property_key), false);
+    if (entry == nullptr)
+        return Value::empty();
+    Value const value = data_hit(*entry, *target, *shape, *property_key);
+    if (!value.is_empty()) {
+        ++keyed_lookups;
+        if (site != nullptr)
+            note_element(*site, base, key);
+    }
+    return value;
+}
+
+// The machine code's keyed write (jit::Helpers::keyed_store): false for
+// anything that could add, call, convert or allocate, which the step makes.
+bool Interpreter::Impl::keyed_store_hit(ElementSite* site, Value* operands)
+{
+    Value const& base = operands[0];
+    Value const& key = operands[1];
+    Value const& value = operands[2];
+    if (!base.is_object())
+        return false;
+    Object& object = *base.as_object();
+    if (key.is_int32() && key.as_int32() >= 0) {
+        auto const index = static_cast<std::uint32_t>(key.as_int32());
+        if (object.class_id() == Object::Class::Array) {
+            ElementBlock& elements = static_cast<ArrayObject&>(object).dense();
+            if (index >= elements.size() || elements[index].is_empty())
+                return false;
+            elements[index] = value;
+            if (site != nullptr)
+                note_element(*site, base, key);
+            return true;
+        }
+        if (object.class_id() == Object::Class::TypedArray) {
+            if (!value.is_number() || !put_element_fast(object, index, value))
+                return false;
+            if (site != nullptr)
+                note_element(*site, base, key);
+            return true;
+        }
+    }
+    std::optional<PropertyKey> const property_key = known_key(key);
+    Object* const target = property_key ? named_access_target(object) : nullptr;
+    if (target == nullptr || (property_key->is_index() && target->shape()->is_indexed()) || !stub_cache)
+        return false;
+    Shape const* const shape = target->shape();
+    PropertyEntry const* const entry = stub_cache->find(shape, stub_key(*property_key), true);
+    if (entry == nullptr || entry->kind != CacheKind::OwnData || !own_holds(*entry, *shape, *property_key, false, true)
+        || target->slot_value(entry->slot).is_lazy_mark())
+        return false;
+    ++ic_hits;
+    ++keyed_lookups;
+    target->cache_store(entry->slot, value);
+    if (site != nullptr)
+        note_element(*site, base, key);
+    return true;
+}
+
 // base[index] = value where nothing can run: an array's dense element
 // that is there (a dense element is always a plain writable one) or the
 // one just past its end (ArrayObject::append_in_place), or a typed array's
@@ -3082,6 +3188,17 @@ std::uint64_t machine_named(void* interpreter, PropertySite* site, Value const* 
     return static_cast<Interpreter::Impl*>(interpreter)->named_hit(*site, *base, name).bits();
 }
 
+// Its way to a read and a write by a computed key that nothing else sees.
+std::uint64_t machine_keyed(void* interpreter, ElementSite* site, Value const* operands)
+{
+    return static_cast<Interpreter::Impl*>(interpreter)->keyed_hit(site, operands).bits();
+}
+
+std::uint32_t machine_keyed_store(void* interpreter, ElementSite* site, Value* operands)
+{
+    return static_cast<Interpreter::Impl*>(interpreter)->keyed_store_hit(site, operands) ? 1u : 0u;
+}
+
 }
 
 // The offsets the machine code reads (js/jit/Baseline.h), as this build
@@ -3213,7 +3330,7 @@ jit::Code const* Interpreter::Impl::machine_code(CodeBlock const& code)
         break;
     }
     auto const started = std::chrono::steady_clock::now();
-    static constexpr jit::Helpers helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return };
+    static constexpr jit::Helpers helpers { &machine_step, &machine_global, &machine_named, &machine_call, &machine_return, &machine_keyed, &machine_keyed_store };
     code.jit = jit::compile(code, feedback_for(code), machine_layout(), helpers, code_space);
     code.jit_refused = code.jit == nullptr;
     if (code.jit)

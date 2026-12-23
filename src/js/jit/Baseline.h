@@ -25,6 +25,7 @@
 namespace sashfold::js {
 
 struct CodeBlock;
+struct ElementSite;
 class FeedbackVector;
 class Frame;
 class JsString;
@@ -74,6 +75,18 @@ struct Helpers {
     // A Return (the top written back): Switched to the caller (`next`), or
     // Completed.
     std::uint32_t (*ret)(void* interpreter, Frame* frame, Frame** next) = nullptr;
+    // A read base[key] (`operands` the two, in that order) as the run loop
+    // answers it when nothing is made and nothing runs: a typed array's
+    // element of a Number kind, a dense element, or the stub cache's answer
+    // that calls nothing for a key the engine already knows (a string that
+    // has been a key before, a symbol, an index of an ordinary object). The
+    // value's bits, or 0 for the step to take it. `site` may be null.
+    std::uint64_t (*keyed)(void* interpreter, ElementSite* site, Value const* operands) = nullptr;
+    // A write base[key] = value (`operands` the three) made the same way:
+    // a dense element that is there, a typed array's element of a Number
+    // kind given a Number, an own writable data property the stub cache
+    // knows. 1 when it was made, 0 for the step to make it.
+    std::uint32_t (*keyed_store)(void* interpreter, ElementSite* site, Value* operands) = nullptr;
 };
 
 // A status no RunStatus has: the code was entered at, or jumped to, a pc

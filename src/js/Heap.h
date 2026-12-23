@@ -344,6 +344,9 @@ public:
     PropertyKey key(std::u16string_view);
     PropertyKey key(std::string_view utf8);
     PropertyKey key(JsString*); // a string made a key before: a few field reads, inline below
+    // The key a string has been made before, if it has, with nothing made
+    // or looked up now: what machine code asks of a key (key() does the rest).
+    std::optional<PropertyKey> known_key(JsString*) const;
     PropertyKey key(double); // an index when integral and in range, else the atom of Number::toString
     PropertyKey key(std::uint32_t index); // an index unless it is 2^32 − 1, which is a string name
     // The string form of a key (§7.1.17 on an index); a symbol has none.
@@ -605,6 +608,19 @@ private:
     Heap* m_heap;
     Value m_value;
 };
+
+inline std::optional<PropertyKey> Heap::known_key(JsString* name) const
+{
+    if (!name->m_index_known)
+        return std::nullopt;
+    if (name->m_is_index)
+        return PropertyKey::index(name->m_index);
+    if (name->m_atom)
+        return PropertyKey::atom(name);
+    if (name->m_atom_of != nullptr && name->m_heap == this)
+        return PropertyKey::atom(name->m_atom_of);
+    return std::nullopt;
+}
 
 inline PropertyKey Heap::key(JsString* name)
 {
