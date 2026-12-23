@@ -2376,6 +2376,19 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
                         return "border-" + std::string(sides[i]) + std::string(part);
                 }
             }
+            // A corner by its block side and its inline side.
+            if (logical.starts_with("border-") && logical.ends_with("-radius") && logical.size() > 14) {
+                std::string_view const corner = logical.substr(7, logical.size() - 14);
+                for (int b = 0; b < 2; ++b) {
+                    for (int i = 2; i < 4; ++i) {
+                        if (corner != std::string(b == 0 ? "start" : "end") + (i == 2 ? "-start" : "-end"))
+                            continue;
+                        std::string_view const up_or_down = vertical ? sides[i] : sides[b];
+                        std::string_view const side = vertical ? sides[b] : sides[i];
+                        return "border-" + std::string(up_or_down) + "-" + std::string(side) + "-radius";
+                    }
+                }
+            }
             std::string_view const inline_size = vertical ? "height" : "width";
             std::string_view const block_size = vertical ? "width" : "height";
             if (logical == "overscroll-behavior-inline") return vertical ? "overscroll-behavior-y" : "overscroll-behavior-x";
@@ -3340,11 +3353,11 @@ constexpr std::string_view computed_longhands[] = {
     "background-origin", "background-position", "background-repeat", "background-size", "baseline-shift", "baseline-source", "block-size",
     "border-block-end-color", "border-block-end-style", "border-block-end-width", "border-block-start-color",
     "border-block-start-style", "border-block-start-width", "border-bottom-color", "border-bottom-left-radius",
-    "border-bottom-right-radius", "border-bottom-style", "border-bottom-width", "border-collapse",
+    "border-bottom-right-radius", "border-bottom-style", "border-bottom-width", "border-collapse", "border-end-end-radius", "border-end-start-radius",
     "border-image-outset", "border-image-repeat", "border-image-slice", "border-image-source", "border-image-width",
     "border-inline-end-color", "border-inline-end-style", "border-inline-end-width", "border-inline-start-color",
     "border-inline-start-style", "border-inline-start-width", "border-left-color", "border-left-style",
-    "border-left-width", "border-right-color", "border-right-style", "border-right-width", "border-spacing",
+    "border-left-width", "border-right-color", "border-right-style", "border-right-width", "border-spacing", "border-start-end-radius", "border-start-start-radius",
     "border-top-color", "border-top-left-radius", "border-top-right-radius", "border-top-style", "border-top-width",
     "bottom", "box-decoration-break", "box-shadow", "box-sizing", "break-after", "break-before", "break-inside",
     "caption-side", "clear", "clip", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "column-count", "column-fill", "column-gap",

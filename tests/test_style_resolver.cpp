@@ -1765,6 +1765,42 @@ int main()
         CHECK(css::property_alias_of("-webkit-transition") == std::optional<std::string_view>("transition"));
     }
 
+    // color: currentcolor is color: inherit, whatever a weaker rule said;
+    // white-space is a shorthand of how space collapses and whether lines
+    // wrap; a corner can be named by its block and inline sides.
+    {
+        g_document = html::parse_document(std::string_view(R"HTML(<!DOCTYPE html><html><head><style>
+  p { color: rgb(255, 0, 0) }
+  #current { color: currentColor }
+  #wrap { white-space: nowrap; white-space: wrap }
+  #keep { white-space: preserve nowrap }
+  #lines { white-space: nowrap; white-space: preserve-breaks }
+  #pair { white-space: nowrap preserve }
+  #bad { white-space: pre; white-space: wrap wrap }
+  #ltr { border-start-start-radius: 5px; border-end-end-radius: 9px 3px }
+  #rtl { direction: rtl; border-start-start-radius: 5px }
+  #down { writing-mode: vertical-rl; border-start-end-radius: 5px }
+</style></head><body><div style="color: rgb(0, 128, 0)"><p id="current"></p></div>
+  <p id="wrap"></p><p id="keep"></p><p id="lines"></p><p id="pair"></p><p id="bad"></p>
+  <div id="ltr"></div><div id="rtl"></div><div id="down"></div>
+</body></html>)HTML"));
+        g_styles = css::resolve_styles(*g_document);
+        CHECK(style_of("current").color == Color::rgb(0, 128, 0));
+        CHECK(style_of("wrap").white_space == css::WhiteSpace::Normal);
+        CHECK(style_of("keep").white_space == css::WhiteSpace::Pre);
+        CHECK(style_of("lines").white_space == css::WhiteSpace::PreLine);
+        CHECK(style_of("pair").white_space == css::WhiteSpace::Pre);
+        CHECK(style_of("bad").white_space == css::WhiteSpace::Pre); // a part said twice is no value
+        CHECK(close(style_of("ltr").border_top_left_radius.x.value, 5));
+        CHECK(close(style_of("ltr").border_bottom_right_radius.x.value, 9) && close(style_of("ltr").border_bottom_right_radius.y.value, 3));
+        CHECK(close(style_of("rtl").border_top_right_radius.x.value, 5) && close(style_of("rtl").border_top_left_radius.x.value, 0));
+        CHECK(close(style_of("down").border_bottom_right_radius.x.value, 5)); // block start is the right, inline end the bottom
+        CHECK(css::declaration_is_supported("color", css::parse_component_value_list("currentcolor")));
+        CHECK(css::declaration_is_supported("white-space", css::parse_component_value_list("wrap")));
+        CHECK(!css::declaration_is_supported("white-space", css::parse_component_value_list("wrap wrap")));
+        CHECK(css::declaration_is_supported("border-start-end-radius", css::parse_component_value_list("2px")));
+    }
+
     // --- CSS Color 4 and 5: the other spaces, color-mix(), light-dark() ---
     {
         auto const color = [](std::string_view text) { return css::parse_color_text(text); };

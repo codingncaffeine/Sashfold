@@ -2675,6 +2675,23 @@ std::optional<LogicalMap> logical_mapping(std::string_view name, bool rtl, Writi
             return LogicalMap { { prefix + block_start, prefix + block_end } };
         return std::nullopt;
     }
+    // A corner by its two flow-relative sides, the block side first:
+    // border-start-end-radius is where the block start meets the inline end.
+    if (name.starts_with("border-") && name.ends_with("-radius") && name.size() > 14) {
+        std::string_view const sides = name.substr(7, name.size() - 14);
+        std::string const* block = nullptr;
+        std::string const* in_line = nullptr;
+        if (sides == "start-start" || sides == "start-end")
+            block = &block_start;
+        else if (sides == "end-start" || sides == "end-end")
+            block = &block_end;
+        if (block) {
+            in_line = sides.ends_with("-start") ? &inline_start : &inline_end;
+            std::string const& up_or_down = vertical ? *in_line : *block;
+            std::string const& side = vertical ? *block : *in_line;
+            return LogicalMap { { "border-" + up_or_down + "-" + side + "-radius" } };
+        }
+    }
     // The offsets a positioned box is placed by.
     if (name == "inset-inline-start")
         return LogicalMap { { inline_start } };
@@ -9904,8 +9921,15 @@ struct Resolver {
                     return WideKeyword { Wide::Inherit, rolled[at] };
                 return WideKeyword { Wide::Unset, &parent };
             }
-            if (std::optional<Wide> const wide = wide_keyword(significant(declaration.value)))
+            std::vector<ComponentValue const*> const values = significant(declaration.value);
+            if (std::optional<Wide> const wide = wide_keyword(values))
                 return WideKeyword { *wide, &parent };
+            // color: currentcolor is color: inherit (css-color-4 section 4.5): a
+            // box's color cannot be its own value, whatever was declared
+            // for it before.
+            if (values.size() == 1 && values[0]->is_token(Token::Type::Ident)
+                && ascii_ci_equals(values[0]->token().value, "currentcolor") && ascii_ci_equals(declaration.name, "color"))
+                return WideKeyword { Wide::Inherit, &parent };
             return std::nullopt;
         };
 
@@ -13854,6 +13878,39 @@ struct Resolver {
             return;
         }
         if (name == "white-space") {
+            // The shorthand's two parts (css-text-4 section 3: how white space
+            // collapses, and whether lines wrap), in either order, a part
+            // left out being its initial value; each pair that one of
+            // the single keywords below also names is that keyword.
+            auto const collapse_of = [&](ComponentValue const* value) -> int {
+                return is_ident(value, "collapse") ? 0 : is_ident(value, "preserve") ? 1 : is_ident(value, "preserve-breaks") ? 2
+                    : is_ident(value, "break-spaces") ? 3 : -1;
+            };
+            auto const wrap_of = [&](ComponentValue const* value) -> int {
+                return is_ident(value, "wrap") ? 0 : is_ident(value, "nowrap") ? 1 : -1;
+            };
+            int collapse = -1;
+            int wrap = -1;
+            bool parts = values.size() == 1 || values.size() == 2;
+            for (std::size_t i = 0; parts && i < values.size(); ++i) {
+                if (int const found = collapse_of(values[i]); found >= 0 && collapse < 0)
+                    collapse = found;
+                else if (int const mode = wrap_of(values[i]); mode >= 0 && wrap < 0)
+                    wrap = mode;
+                else
+                    parts = false;
+            }
+            if (parts && !(values.size() == 1 && (is_ident(values[0], "nowrap") || is_ident(values[0], "break-spaces")))) {
+                static constexpr std::optional<WhiteSpace> pairs[4][2] = {
+                    { WhiteSpace::Normal, WhiteSpace::NoWrap },
+                    { WhiteSpace::PreWrap, WhiteSpace::Pre },
+                    { WhiteSpace::PreLine, std::nullopt },
+                    { WhiteSpace::BreakSpaces, std::nullopt },
+                };
+                if (std::optional<WhiteSpace> const named = pairs[collapse < 0 ? 0 : collapse][wrap < 0 ? 0 : wrap])
+                    style.white_space = *named;
+                return;
+            }
             if (values.size() != 1)
                 return;
             if (is_ident(values[0], "normal"))
@@ -16992,6 +17049,10 @@ bool declaration_is_supported(std::string_view property, std::vector<ComponentVa
     // (see wide_keyword's callers), not inside the per-property dispatch
     // this probes directly.
     if (Resolver::wide_keyword(significant(value)))
+        return true;
+    // color: currentcolor is inherit, which the cascade settles the same way.
+    if (std::vector<ComponentValue const*> const words = significant(value); ascii_ci_equals(property, "color") && words.size() == 1
+        && words[0]->is_token(Token::Type::Ident) && ascii_ci_equals(words[0]->token().value, "currentcolor"))
         return true;
     // font-size is taken in the cascade's first pass, which apply() leaves
     // it to: asked there, with a sentinel only a valid size replaces.
