@@ -17013,6 +17013,15 @@ struct Updater {
         return false;
     }
 
+    // Whether a node marked to be computed whole came with all it holds:
+    // an element with no kept style (inserted, or slotted somewhere else),
+    // or a shadow root, whose tree's sheets changed and which no :has()
+    // outside it looks into.
+    bool arrived_whole(dom::Node const& node) const
+    {
+        return !node.is_element() || !resolver.map.contains(static_cast<dom::Element const*>(&node));
+    }
+
     // Whether what changed at a node can turn what a :has() answers: an
     // element that came with a feature an argument tests, or wherever an
     // argument can match an element by none; one that left the same way
@@ -17027,8 +17036,10 @@ struct Updater {
         if (reads.other)
             return true;
         // (What is new is new whole: its own marks and its children's say
-        // nothing more.)
-        if (changed(marks.subtree))
+        // nothing more. A kept element marked to be computed whole, a
+        // container whose size changed or one whose custom states changed,
+        // is not new: its own marks and those inside it say what changed.)
+        if (changed(marks.subtree) && arrived_whole(node))
             return reads.unkeyed || reads.places || reads.text || bears_has_key(node);
         if (changed(marks.children) && (reads.places || reads.text || removals_turn_has))
             return true;
@@ -17086,8 +17097,9 @@ struct Updater {
             }
         }
         // A new subtree is computed whole; what reads it from above was
-        // found on the way up.
-        if (changed(marks.subtree) || !changed(marks.descendants))
+        // found on the way up. In a kept one marked whole, what changed
+        // inside may turn a :has() above it, and is looked for as anywhere.
+        if ((changed(marks.subtree) && arrived_whole(node)) || !changed(marks.descendants))
             return;
         for (dom::Node const* child : dom::flat_children(node))
             find_inside_readers(*child);

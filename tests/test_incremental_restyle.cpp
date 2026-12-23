@@ -2127,6 +2127,48 @@ void argument_compounds_reach_far()
     }
 }
 
+// An element marked to be computed whole that is not new (a container
+// whose size changed, an element whose custom states changed): what
+// changed inside it in the same update still turns the :has() above it.
+void kept_subtrees_tell_what_changed_inside()
+{
+    std::string_view const sheet = ".group:has(.on) { color: rgb(200, 0, 0) }\n"
+                                   "body:has(.on) { word-spacing: 3px }\n"
+                                   ".leaf { color: inherit }\n";
+    Page page = make_page(1000);
+    css::StyleSet set(std::vector<css::SheetSource> { { std::string(sheet), std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    dom::Element* group = group_holding(page, "row");
+    CHECK(group != nullptr);
+    if (!group)
+        return;
+    auto* const row = static_cast<dom::Element*>(element_child(*group, 1));
+    auto* const leaf = static_cast<dom::Element*>(element_child(*row, 0));
+    toggle_class(*leaf, "on");
+    step_matches(*page.document, set, kept, sheet, "a class on");
+    CHECK_EQ(kept.styles.at(group).color.r, 200);
+    // The class goes while the row is marked whole.
+    toggle_class(*leaf, "on");
+    row->mark_style_subtree();
+    step_matches(*page.document, set, kept, sheet, "a class off in a row marked whole");
+    CHECK(kept.styles.at(group).color.r != 200);
+    // A child with the class comes, and goes while the row is marked whole.
+    dom::Element* on = make(*page.document, "b", "on");
+    page.elements.push_back(on);
+    row->append_child(*on);
+    step_matches(*page.document, set, kept, sheet, "a child with the class");
+    on->remove();
+    row->mark_style_subtree();
+    step_matches(*page.document, set, kept, sheet, "the child leaving a row marked whole");
+    // The anchor itself marked whole: the anchor above it turns.
+    toggle_class(*leaf, "on");
+    step_matches(*page.document, set, kept, sheet, "the class on again");
+    toggle_class(*leaf, "on");
+    group->mark_style_subtree();
+    step_matches(*page.document, set, kept, sheet, "a class off in a group marked whole");
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -2166,6 +2208,7 @@ int main(int argc, char** argv)
             has_reads_through_arguments();
             subjects_filed_twice();
             argument_compounds_reach_far();
+            kept_subtrees_tell_what_changed_inside();
             reaches();
             first_letters_handed_down();
             focus_moves_up();
