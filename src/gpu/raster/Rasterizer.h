@@ -107,6 +107,9 @@ public:
         std::array<std::uint64_t, kinds> kept {};
         std::array<std::uint64_t, kinds> software {};
         std::array<std::uint64_t, kinds> read_back {};
+        // Of those kept, the ones the processor's code drew this time: what
+        // was not found already kept.
+        std::array<std::uint64_t, kinds> kept_made {};
         std::uint64_t plays = 0;
         std::uint64_t uploads = 0;
         std::uint64_t uploaded_bytes = 0;

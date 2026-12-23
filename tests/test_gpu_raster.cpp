@@ -308,6 +308,35 @@ void test_gpu()
         CHECK_EQ(rasterizer->counts().software[static_cast<std::size_t>(Kind::Effects)], software);
     }
 
+    // --- A box that bands cut at different rows is kept once ---------------------
+    {
+        // A turned and blurred box under a rounded clip, recorded for four
+        // bands that each cut it elsewhere: one picture of it is drawn, and
+        // each band is what the processor paints of it, cut to the band.
+        std::string const tall = "<!DOCTYPE html><body style='margin:0'><div style='height:90px'></div>"
+                                 "<div style='width:300px;height:300px;overflow:hidden;border-radius:12px'>"
+                                 "<div style='transform:scale(1.2) rotate(3deg);height:300px;filter:blur(6px);"
+                                 "background:linear-gradient(#c03020,#2040c0);font:24px sans-serif;color:#fff'>words</div></div>"
+                                 "<div style='height:600px'></div>";
+        Page const laid = lay_out(tall, 400);
+        std::size_t const turned = static_cast<std::size_t>(Kind::Transform);
+        std::uint64_t const made = rasterizer->counts().kept_made[turned];
+        std::uint64_t const kept = rasterizer->counts().kept[turned];
+        for (int const top : { 0, 64, 128, 256 }) {
+            paint::DisplayList const band = paint::record_page(400, 128, std::nullopt, laid.result, 0, -static_cast<float>(top));
+            Both const both = play_both(*rasterizer, band, Rect { 0, 0, 400, 128 });
+            CHECK_EQ(both.difference.past, 0);
+            Bitmap painted(400, 128, Color::rgb(255, 255, 255));
+            paint::paint_page(painted, laid.result, 0, -static_cast<float>(top));
+            test::GpuCompare::Difference const cut = test::GpuCompare::difference(painted, both.drawn);
+            if (!CHECK_EQ(cut.past, 0))
+                std::cerr << "  the band at " << top << " is not what the processor paints of it (" << cut.past << " pixels apart)\n";
+        }
+        CHECK_EQ(rasterizer->counts().kept[turned] - kept, 4u);
+        if (!CHECK_EQ(rasterizer->counts().kept_made[turned] - made, 1u))
+            std::cerr << "  the box was drawn " << rasterizer->counts().kept_made[turned] - made << " times\n";
+    }
+
     // --- Parts of it -------------------------------------------------------------
     {
         // Without the backdrop filters, which make a list one to play whole.

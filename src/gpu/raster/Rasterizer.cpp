@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <iostream>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -274,6 +277,46 @@ struct AtlasPage {
     int shelf_height = 0;
     int next_x = 0;
 };
+
+// SASHFOLD_TRACE_RASTER=1: every item the processor's code draws for the
+// GPU, on stderr — whether it was kept or drawn for this play alone, its
+// kind, its bounds in the list's plane (and the list's size), what a group
+// holds and the milliseconds it took.
+bool raster_traced()
+{
+    static bool const traced = [] {
+        char const* const set = std::getenv("SASHFOLD_TRACE_RASTER");
+        return set != nullptr && set[0] == '1';
+    }();
+    return traced;
+}
+
+void trace_drawn(char const* how, DisplayList const& list, std::size_t at, Rect box, double ms)
+{
+    DisplayList::Item const& item = list.items[at];
+    std::string line = std::string("raster: ") + how + " kind " + std::to_string(static_cast<int>(item.kind)) + " " + std::to_string(box.width) + "x"
+        + std::to_string(box.height) + " at " + std::to_string(box.x) + "," + std::to_string(box.y) + " of " + std::to_string(list.width) + "x"
+        + std::to_string(list.height);
+    if (DisplayList::is_group(item.kind)) {
+        DisplayList::Group const& group = list.groups[item.data];
+        line += ", " + std::to_string(group.end - at) + " items, area " + std::to_string(group.area.width) + "x" + std::to_string(group.area.height);
+        // The groups inside, with their filters.
+        for (std::size_t inner = at; inner < group.end; ++inner) {
+            DisplayList::Item const& one = list.items[inner];
+            if (!DisplayList::is_group(one.kind))
+                continue;
+            DisplayList::Group const& held = list.groups[one.data];
+            line += " [" + std::to_string(static_cast<int>(one.kind));
+            if (held.filter) {
+                for (css::FilterFunction const& function : *held.filter)
+                    line += " f" + std::to_string(static_cast<int>(function.kind)) + ":" + std::to_string(function.amount);
+            }
+            line += " " + std::to_string(held.area.width) + "x" + std::to_string(held.area.height) + "]";
+        }
+    }
+    line += ", " + std::to_string(ms) + " ms\n";
+    std::cerr << line;
+}
 
 std::uint64_t glance_at(Bitmap const& bitmap)
 {
@@ -1336,8 +1379,12 @@ struct Rasterizer::State {
             found->second.texture.used = play_number;
             return &found->second;
         }
+        auto const started = std::chrono::steady_clock::now();
         Bitmap drawn(box.width, box.height, Color::rgba(0, 0, 0, 0));
         paint::play_item(list, at, drawn, box.x, box.y, false);
+        if (raster_traced())
+            trace_drawn("kept", list, at, box, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+        ++owner.m_counts.kept_made[static_cast<std::size_t>(list.items[at].kind)];
         KeptShape kept;
         kept.sources = std::move(sources);
         kept.texture.used = play_number;
@@ -1446,8 +1493,11 @@ struct Rasterizer::State {
         Rect const box = overlap(item.bounds, Rect { clip.scissor.x + surface.left, clip.scissor.y + surface.top, clip.scissor.width, clip.scissor.height });
         if (clip.nothing || box.is_empty())
             return true;
+        auto const started = std::chrono::steady_clock::now();
         Bitmap drawn(box.width, box.height, Color::rgba(0, 0, 0, 0));
         paint::play_item(list, at, drawn, box.x, box.y);
+        if (raster_traced())
+            trace_drawn("once", list, at, box, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
         Texture texture;
         if (!make_texture(texture, box.width, box.height, false) || !send_bitmap(texture, drawn)) {
             release(texture);
@@ -1491,7 +1541,10 @@ struct Rasterizer::State {
         Bitmap under(read.width, read.height, Color::rgba(0, 0, 0, 0));
         unpremultiply(static_cast<std::uint8_t const*>(readback.mapped), under.writable_pixels().data(),
             static_cast<std::size_t>(read.width) * static_cast<std::size_t>(read.height));
+        auto const started = std::chrono::steady_clock::now();
         paint::play_item(list, at, under, read.x, read.y);
+        if (raster_traced())
+            trace_drawn("over", list, at, read, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
         Texture texture;
         if (!make_texture(texture, read.width, read.height, false) || !send_bitmap(texture, under)) {
             release(texture);

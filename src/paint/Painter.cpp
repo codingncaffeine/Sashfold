@@ -4287,6 +4287,10 @@ void play_backdrop_filter(Bitmap& target, DisplayList::Backdrop const& backdrop,
     }
 }
 
+// The most pixels a filtered or transformed box is painted whole in, its
+// plane's included; a larger one is cut to what the picture shows of it.
+constexpr long long largest_whole_group = 2'000'000;
+
 // A box with a filter, a clip path or a mask (filter-effects-1 §4,
 // css-masking-1 §5, §6): everything in it is painted as one picture with
 // transparency of its own, which then goes through the filters, is cut to
@@ -4321,6 +4325,18 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
         shown = intersect(shown, *held);
     if (shown.is_empty())
         return;
+    {
+        // All of it that its clip lets show, wherever the picture ends, when
+        // that is not too large: the same box painted for pictures that cut
+        // it at different rows (the page's bands) is then the same group,
+        // which a player can keep a picture of (gpu::raster::Rasterizer),
+        // and painted the same in each.
+        Rect all = grown(ink, reach);
+        if (std::optional<Rect> const held = context.target.clip())
+            all = intersect(all, *held);
+        if (static_cast<long long>(all.width) * all.height <= largest_whole_group)
+            shown = all;
+    }
     Rect const area = intersect(grown(shown, reversed(reach)), grown(ink, reach));
     if (area.is_empty() || static_cast<long long>(area.width) * area.height > 64LL * 1024 * 1024)
         return;
@@ -4451,9 +4467,26 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
     Rect shown { down(to_left) - 1, down(to_top) - 1, 0, 0 };
     shown.width = up(to_right) + 1 - shown.x;
     shown.height = up(to_bottom) + 1 - shown.y;
+    // All of it that its clip lets show, wherever the picture ends, when
+    // that and the plane it is painted in are not too large: as for a
+    // filtered box (paint_through_effects).
+    Rect all = shown;
+    if (std::optional<Rect> const held = context.target.clip())
+        all = intersect(all, *held);
     shown = intersect(shown, reach);
     if (shown.is_empty())
         return;
+    if (static_cast<long long>(all.width) * all.height <= largest_whole_group) {
+        double l = 0;
+        double t = 0;
+        double r = 0;
+        double b = 0;
+        if (from_target->map_rect(all.x, all.y, all.width, all.height, l, t, r, b)
+            && (std::min(r, static_cast<double>(right)) - std::max(l, static_cast<double>(left)) + 4)
+                    * (std::min(b, static_cast<double>(bottom)) - std::max(t, static_cast<double>(top)) + 4)
+                <= static_cast<double>(largest_whole_group))
+            shown = all;
+    }
     // What of the plane lands there: no more of the group is painted.
     double from_left = static_cast<double>(left);
     double from_top = static_cast<double>(top);
@@ -4502,7 +4535,13 @@ void play_transform(Bitmap& target, DisplayList const& list, std::size_t opened_
 {
     DisplayList::Group const& group = list.groups[list.items[opened_by].data];
     Rect const& area = group.area;
-    Rect const& shown = group.shown;
+    // Only the pixels the target has, and its clip lets through: the group
+    // may reach beyond it (paint_transformed records it whole).
+    Rect shown = intersect(group.shown, Rect { left, top, target.width(), target.height() });
+    if (std::optional<Rect> const held = target.clip())
+        shown = intersect(shown, Rect { held->x + left, held->y + top, held->width, held->height });
+    if (shown.is_empty())
+        return;
     css::PlaneTransform const& to_target = group.to_target;
     css::PlaneTransform const* const from_target = &group.from_target;
     EffectLayer layer = group_layer(list, opened_by);

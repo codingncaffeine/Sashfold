@@ -80,6 +80,9 @@ public:
     virtual ~PagePainter() = default;
     // Null when it cannot: the part is then the software player's.
     virtual std::shared_ptr<OnGpu const> draw(paint::DisplayList const& list, Rect part) = 0;
+    // What a picture it drew holds, its colors premultiplied, for a check
+    // of it against the software player; false when it cannot say.
+    virtual bool read_back(OnGpu const& /*picture*/, Bitmap& /*into*/) { return false; }
 };
 
 // The painter the window offers, none when it draws no layers on a GPU.

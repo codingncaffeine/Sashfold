@@ -18932,6 +18932,26 @@ struct Browser::Impl {
         auto const paint_bands = [&](int from, int to, bool note_pictures) {
             int const top = from * tall_band_rows;
             int const rows = (to - from + 1) * tall_band_rows;
+            // SASHFOLD_TRACE_FRAMES: each run of bands painted, why its
+            // first band was behind, and what it cost.
+            static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+            std::optional<std::chrono::steady_clock::time_point> const began
+                = traced ? std::optional(std::chrono::steady_clock::now()) : std::nullopt;
+            std::string why;
+            if (traced) {
+                auto const found = tall_bands.find(from);
+                why = found == tall_bands.end()                       ? "new"
+                    : found->second.epoch != epoch                    ? "epoch"
+                    : found->second.signature != signature_of(from) ? "signature"
+                                                                    : "old";
+            }
+            auto const said = [&] {
+                if (!began)
+                    return;
+                std::cerr << "bands: " + trace_stamp() + std::to_string(from) + ".." + std::to_string(to) + " (rows " + std::to_string(top) + ", view "
+                        + std::to_string(view_first) + ".." + std::to_string(view_last) + "), " + why + ", "
+                        + std::to_string(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - *began).count()) + " ms\n";
+            };
             if (on_gpu != nullptr) {
                 auto const recording = std::make_shared<gpu::raster::Recording const>(
                     paint::record_page(band_width, rows, std::nullopt, tab.layout, 0, -static_cast<float>(top), &tab.backgrounds, &tab.scrolls, nullptr,
@@ -18948,6 +18968,7 @@ struct Browser::Impl {
                         band.bitmap = drawn->software();
                     tall_bands[index] = TallBand { std::move(band), epoch, signature_of(index), now_ms };
                 }
+                said();
                 return;
             }
             Bitmap region(band_width, rows, theme.content_background);
@@ -18966,6 +18987,7 @@ struct Browser::Impl {
                 band->blit(region, 0, -(index - from) * tall_band_rows);
                 tall_bands[index] = TallBand { BandPicture { std::move(band), nullptr }, epoch, signature_of(index), now_ms };
             }
+            said();
         };
         bool const with_videos = !tab.videos_seen.empty() || !tab.video_pipelines.empty() || !tab.shown_apart.empty();
         bool view_current = !with_videos;
@@ -19042,6 +19064,46 @@ struct Browser::Impl {
                         }
                     }
                 }
+            }
+        }
+        // And on the GPU: each band of the view, as the GPU holds it, against
+        // the band painted now by the processor, a level or two apart as
+        // the two players round (gpu::raster::Rasterizer).
+        if (checked && on_gpu != nullptr) {
+            for (int index = view_first; index <= view_last; ++index) {
+                BandPicture const& band = tall_bands[index].picture;
+                Bitmap held(1, 1);
+                if (!band.drawn || !band.drawn->on_gpu() || !on_gpu->read_back(*band.drawn->on_gpu(), held))
+                    continue;
+                Bitmap fresh(band_width, tall_band_rows, theme.content_background);
+                paint::paint_page(fresh, tab.layout, 0, -static_cast<float>(index * tall_band_rows), &tab.backgrounds, &tab.scrolls, nullptr,
+                    &tab.shown_apart, paint::FixedBoxes::Without, left_out);
+                if (held.width() != fresh.width() || held.height() != fresh.height()) {
+                    std::cerr << "paint check: the GPU's band " << index << " is " << held.width() << "x" << held.height() << ", not " << fresh.width()
+                              << "x" << fresh.height() << "\n";
+                    continue;
+                }
+                std::vector<std::uint8_t> const& p = fresh.pixels();
+                std::vector<std::uint8_t> const& q = held.pixels();
+                std::size_t apart = 0;
+                std::size_t first_apart = 0;
+                for (std::size_t i = 0; i < p.size(); i += 4) {
+                    unsigned const a = p[i + 3];
+                    int worst = std::abs(static_cast<int>(a) - static_cast<int>(q[i + 3]));
+                    for (std::size_t c = 0; c < 3; ++c)
+                        worst = std::max(worst, std::abs(static_cast<int>((p[i + c] * a + 127u) / 255u) - static_cast<int>(q[i + c])));
+                    if (worst > 2 && apart++ == 0)
+                        first_apart = i / 4;
+                }
+                if (apart > 0)
+                    std::cerr << "paint check: " << apart << " pixels of the GPU's band " << index << " differ from a fresh paint, the first at "
+                              << first_apart % static_cast<std::size_t>(band_width) << "," << index * tall_band_rows + static_cast<int>(first_apart / static_cast<std::size_t>(band_width))
+                              << " (scrolled to " << tab.scroll_y << ")\n";
+                // (How many were checked, now and then, so a check that ran
+                // and found nothing is told from one that did not run.)
+                static std::uint64_t checks = 0;
+                if (++checks % 100 == 1)
+                    std::cerr << "paint check: " << checks << " bands of the GPU checked\n";
             }
         }
         // The rest, nearest the view first, in runs of up to four bands,
@@ -19698,14 +19760,27 @@ struct Browser::Impl {
                         && (!fixed_boxes || fixed_boxes_generation != tall_epoch(*tab) || fixed_boxes_signature != tall_apart_signature
                             || fixed_boxes->width() != c.content.width
                             || fixed_boxes->height() != c.content.height)) {
+                        // SASHFOLD_TRACE_FRAMES: why the fixed boxes were painted again, and whether
+                        // they came out as they were.
+                        static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
+                        char const* const why = !fixed_boxes                                                  ? "none yet"
+                            : fixed_boxes->width() != c.content.width || fixed_boxes->height() != c.content.height ? "a new size"
+                            : fixed_boxes_generation != tall_epoch(*tab)                                       ? "the epoch moved"
+                                                                                                                : "their signature moved";
+                        auto const began = std::chrono::steady_clock::now();
                         auto painted = std::make_shared<Bitmap>(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
                         paint::paint_page(*painted, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds,
                             &tab->scrolls, nullptr, &tab->shown_apart, paint::FixedBoxes::Only);
                         // Painted the same as before, the picture there is
                         // is kept: whoever holds what it made of it — a
                         // texture — keeps that too.
-                        if (!fixed_boxes || fixed_boxes->width() != painted->width() || fixed_boxes->height() != painted->height()
-                            || fixed_boxes->pixels() != painted->pixels())
+                        bool const same = fixed_boxes && fixed_boxes->width() == painted->width() && fixed_boxes->height() == painted->height()
+                            && fixed_boxes->pixels() == painted->pixels();
+                        if (traced)
+                            std::cerr << "fixed: " + trace_stamp() + "painted, as " + why + ", "
+                                    + std::to_string(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count()) + " ms, "
+                                    + (same ? "the same" : "changed") + "\n";
+                        if (!same)
                             fixed_boxes = std::move(painted);
                         fixed_boxes_generation = tall_epoch(*tab);
                         fixed_boxes_signature = tall_apart_signature;

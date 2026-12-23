@@ -19,6 +19,7 @@ public:
     }
 
     std::shared_ptr<OnGpu const> draw(paint::DisplayList const& list, Rect part) override;
+    bool read_back(OnGpu const& picture, Bitmap& into) override;
 
     void let_go(Rasterizer::Picture* picture)
     {
@@ -68,6 +69,15 @@ std::shared_ptr<OnGpu const> VulkanPagePainter::draw(paint::DisplayList const& l
     drawn->painter = shared_from_this();
     drawn->picture = picture;
     return drawn;
+}
+
+bool VulkanPagePainter::read_back(OnGpu const& picture, Bitmap& into)
+{
+    auto const* const drawn = dynamic_cast<Drawn const*>(&picture);
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    if (drawn == nullptr || drawn->painter.get() != this || !m_rasterizer || m_failed)
+        return false;
+    return m_rasterizer->read_back(*drawn->picture, into);
 }
 
 }
