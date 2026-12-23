@@ -230,7 +230,8 @@ layout::ImageMap collect_images(dom::Document const& document, net::Url const* b
 }
 
 layout::BackgroundImages collect_background_images(css::StyleMap const& styles, ImageFetcher const& fetch,
-    layout::BackgroundImages const* known, PictureDecodes const* decodes, net::Url const* page)
+    layout::BackgroundImages const* known, PictureDecodes const* decodes, net::Url const* page,
+    std::vector<dom::Element const*> const* only)
 {
     layout::BackgroundImages out;
     std::size_t fetched = 0;
@@ -288,7 +289,7 @@ layout::BackgroundImages collect_background_images(css::StyleMap const& styles, 
         if (style.list_style_image && style.display == css::Display::ListItem)
             take(*style.list_style_image);
     };
-    for (auto const& [element, style] : styles) {
+    auto const consider_all = [&](css::ComputedStyle const& style) {
         consider(style);
         if (style.generated) {
             if (style.generated->before)
@@ -296,7 +297,16 @@ layout::BackgroundImages collect_background_images(css::StyleMap const& styles, 
             if (style.generated->after)
                 consider(style.generated->after->style);
         }
+    };
+    if (only) {
+        for (dom::Element const* const element : *only) {
+            if (auto const found = styles.find(element); found != styles.end())
+                consider_all(found->second);
+        }
+        return out;
     }
+    for (auto const& [element, style] : styles)
+        consider_all(style);
     return out;
 }
 

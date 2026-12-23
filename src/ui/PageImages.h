@@ -69,7 +69,10 @@ layout::ImageMap collect_images(dom::Document const& document, net::Url const* b
 // the new ones only. `decodes` as for an ImagePass.
 // `page` is the document's own URL: a picture of another origin is kept the
 // way round its Exif block says whatever image-orientation asks.
+// `only`, when given, names the elements whose styles are looked at: the
+// ones a caller knows to have changed since it last asked.
 layout::BackgroundImages collect_background_images(css::StyleMap const& styles, ImageFetcher const& fetch,
-    layout::BackgroundImages const* known = nullptr, PictureDecodes const* decodes = nullptr, net::Url const* page = nullptr);
+    layout::BackgroundImages const* known = nullptr, PictureDecodes const* decodes = nullptr, net::Url const* page = nullptr,
+    std::vector<dom::Element const*> const* only = nullptr);
 
 }

@@ -737,6 +737,11 @@ struct Browser::Impl {
         std::unordered_set<dom::Element const*> plane_elements;
         std::uint64_t plane_stamps = 0;
         layout::BackgroundImages backgrounds; // the pictures its styles name as backgrounds
+        // Whose styles may name a background not had yet: every element's
+        // (after a whole restyle, a new page), else the ones the restyles
+        // since the last look changed.
+        bool backgrounds_of_all = true;
+        std::vector<dom::Element const*> backgrounds_of;
         DrawnFrames frames; // its frames' pictures as last drawn, by element
         // The views of frames whose documents have closed since the last
         // layout: out of `frames`, so nothing finds them, and kept until
@@ -4590,6 +4595,13 @@ struct Browser::Impl {
     // What a restyle changed, stamped for the kept bands of the page.
     static void note_paint_changes(Tab& tab, css::RestyleOutcome const& outcome)
     {
+        // The styles that may name a background picture not had yet (refresh_page).
+        if (outcome.whole || tab.backgrounds_of.size() + outcome.changed.size() > 20000) {
+            tab.backgrounds_of_all = true;
+            tab.backgrounds_of.clear();
+        } else if (!tab.backgrounds_of_all) {
+            tab.backgrounds_of.insert(tab.backgrounds_of.end(), outcome.changed.begin(), outcome.changed.end());
+        }
         if (outcome.whole || tab.paint_stamps.size() > 200000) {
             tab.paint_stamps.clear();
             ++tab.paint_epoch;
@@ -6474,6 +6486,13 @@ struct Browser::Impl {
     static std::string sheet_signature(dom::Node const& node)
     {
         std::string signature;
+        add_sheet_signature(node, signature);
+        return signature;
+    }
+    // (Into one string: the walk is of every node of the page, at every
+    // refresh of it.)
+    static void add_sheet_signature(dom::Node const& node, std::string& signature)
+    {
         if (node.is_element()) {
             auto const& element = static_cast<dom::Element const&>(node);
             if (element.is_html("style") || element.is_svg("style")) {
@@ -6503,8 +6522,7 @@ struct Browser::Impl {
             }
         }
         for (dom::Node const* child : node.children())
-            signature += sheet_signature(*child);
-        return signature;
+            add_sheet_signature(*child, signature);
     }
 
     // What an <img> names now, as the image passes choose it for this
@@ -7462,7 +7480,8 @@ struct Browser::Impl {
                     };
                     collect_images(*tab.document, &page_url, note, media_context(), tab.realm ? &embedded : nullptr,
                         ImagePass { &tab.images, 0, nullptr, {} });
-                    collect_background_images(tab.styles, note, &tab.backgrounds);
+                    collect_background_images(tab.styles, note, &tab.backgrounds, nullptr, nullptr,
+                        tab.backgrounds_of_all ? nullptr : &tab.backgrounds_of);
                     for (net::Url const& url : wanted) {
                         if (std::shared_ptr<net::FetchTicket> ticket
                             = ask_ahead(tab, page_url, url, net::ResourceKind::Image, tab.policy.get());
@@ -7481,8 +7500,12 @@ struct Browser::Impl {
                 tab.images_owed = more;
             }
             // The backgrounds the styles name now that were not had before.
-            for (auto& [url, bitmap] : collect_background_images(tab.styles, fetch_image, &tab.backgrounds, tab.pictures_ahead.get(), &page_url))
+            // (Of the styles changed since the last look alone, where that is known.)
+            for (auto& [url, bitmap] : collect_background_images(tab.styles, fetch_image, &tab.backgrounds, tab.pictures_ahead.get(), &page_url,
+                     tab.backgrounds_of_all ? nullptr : &tab.backgrounds_of))
                 tab.backgrounds[url] = std::move(bitmap);
+            tab.backgrounds_of_all = false;
+            tab.backgrounds_of.clear();
         }
         lap("pictures");
         if (!entry->unloaded) // a restored entry keeps its saved title until its page arrives
@@ -7602,6 +7625,8 @@ struct Browser::Impl {
         tab.pictures_coming.clear(); // the pictures of the page that is going
         tab.pictures_asked_ahead = false;
         tab.backgrounds.clear();
+        tab.backgrounds_of_all = true;
+        tab.backgrounds_of.clear();
         tab.frames.clear();
         tab.sheets.clear();
         tab.sheet_texts.clear();
