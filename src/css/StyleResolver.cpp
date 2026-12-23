@@ -50,6 +50,72 @@
 namespace sashfold::css {
 
 thread_local double g_has_turned_ms = 0; // the time asking whether :has() answers turned (trace)
+
+namespace {
+
+// SASHFOLD_TRACE_RESTYLE: what each update marked, and why each element it
+// computed was asked for, told on stderr once the update is done; and which
+// selectors make a set's changes reach widely, as the set is compiled.
+bool restyle_traced()
+{
+    static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_RESTYLE"); return asked && *asked && *asked != '0'; }();
+    return traced;
+}
+
+// A selector written out roughly, for a trace: its features, pseudo-classes
+// and combinators.
+std::string sketch(ComplexSelector const& selector);
+std::string sketch(CompoundSelector const& compound)
+{
+    std::string text;
+    for (SimpleSelector const& simple : compound.simples) {
+        switch (simple.kind) {
+        case SimpleSelector::Kind::Universal: text += "*"; break;
+        case SimpleSelector::Kind::Type: text += simple.name; break;
+        case SimpleSelector::Kind::Class: text += "." + simple.name; break;
+        case SimpleSelector::Kind::Id: text += "#" + simple.name; break;
+        case SimpleSelector::Kind::Attribute: text += "[" + simple.attribute.name + "]"; break;
+        case SimpleSelector::Kind::PseudoClass:
+        case SimpleSelector::Kind::PseudoElement:
+            text += ":" + simple.name;
+            if (simple.argument) {
+                text += "(";
+                for (std::size_t i = 0; i < simple.argument->selectors.size(); ++i)
+                    text += (i ? ", " : "") + sketch(simple.argument->selectors[i]);
+                text += ")";
+            }
+            break;
+        }
+    }
+    return text.empty() ? "*" : text;
+}
+std::string sketch(ComplexSelector const& selector)
+{
+    std::string text;
+    for (std::size_t i = 0; i < selector.compounds.size(); ++i) {
+        if (i > 0) {
+            Combinator const combinator = selector.combinators[i - 1];
+            text += combinator == Combinator::Child ? " > " : combinator == Combinator::NextSibling ? " + " : combinator == Combinator::SubsequentSibling ? " ~ " : " ";
+        }
+        text += sketch(selector.compounds[i]);
+    }
+    return text;
+}
+
+// Tells a selector that makes changes reach widely, once for each reason and selector.
+void trace_wide_reach(std::string_view why, ComplexSelector const& selector)
+{
+    if (!restyle_traced())
+        return;
+    static std::mutex lock;
+    static std::unordered_set<std::string> told;
+    std::string line = "restyle uses: " + std::string(why) + " by " + sketch(selector);
+    std::lock_guard const guard(lock);
+    if (told.insert(line).second)
+        std::cerr << line + "\n";
+}
+
+}
 // Styles shared between elements (Resolver::shared_styles): 1 shared, 0 each
 // element cascades for itself (SASHFOLD_STYLE_SHARING=0), 2 shared and every
 // shared one checked against the element's own cascade
@@ -64,6 +130,14 @@ std::atomic<int> g_style_sharing = [] {
 std::atomic<std::uint64_t> g_styles_shared = 0; // cascades taken from another element
 std::atomic<std::uint64_t> g_styles_kept_to_share = 0; // cascades kept for others to take
 std::atomic<std::uint64_t> g_styles_shared_wrongly = 0; // what the check found
+// SASHFOLD_CHECK_RESTYLE=1: every incremental update is compared with a
+// whole resolution of the same document (Restyler::check_live).
+bool const g_check_restyle = [] {
+    char const* const asked = std::getenv("SASHFOLD_CHECK_RESTYLE");
+    return asked && *asked && *asked != '0';
+}();
+std::atomic<std::uint64_t> g_restyle_checks = 0; // the updates compared
+std::atomic<std::uint64_t> g_restyle_check_differences = 0; // the elements found to differ
 // Why a cascade neither took a kept style nor was kept (a census's).
 enum class Unshared : std::uint8_t {
     Shared,
@@ -5484,9 +5558,11 @@ struct RuleSet {
         for (SimpleSelector const& simple : compound.simples) {
             if (std::string const key = feature_key(simple); !key.empty()) {
                 Reach& entry = reach[key];
-                if (subject.empty())
+                if (subject.empty()) {
+                    if (!entry.any && restyle_traced())
+                        std::cerr << "restyle uses: " + key + " reaches any\n";
                     entry.any = true;
-                else
+                } else
                     entry.subjects.insert(subject);
                 if (sibling)
                     reach_siblings.insert(key);
@@ -5718,8 +5794,9 @@ struct RuleSet {
     // on: the child of the parent whose children changed. When that is not
     // the subject, what is inside the child reads it. `subject`: the
     // selector's last compound is the element styled; `outer`: for an
-    // argument, the compound it is tested in.
-    void note_places_reach(ComplexSelector const& selector, bool subject, bool in_has, CompoundSelector const* outer)
+    // argument, the compound it is tested in; `relative`: the selector is
+    // the argument of a :has() itself.
+    void note_places_reach(ComplexSelector const& selector, bool subject, bool in_has, CompoundSelector const* outer, bool relative)
     {
         if (selector.compounds.empty())
             return;
@@ -5744,23 +5821,35 @@ struct RuleSet {
         for (std::size_t c = 0; c <= last; ++c) {
             if (!((c > 0 && beside(c - 1)) || beside(c) || positional(selector.compounds[c])))
                 continue;
-            if (in_has) {
-                uses.places_reach_any = true;
-                return;
-            }
             std::size_t end = c;
             while (beside(end))
                 ++end;
+            // Inside :has(), a run that ends on the argument's own subject
+            // (`:has(+ .next)`, `:has(.a + .b)`) is tested on the elements
+            // the :has() looks at: a change to their places or siblings
+            // turns only the answer of an anchor above the change or before
+            // one of those among its siblings, which the restyle finds
+            // (Updater::find_inside_readers). Any other run inside it, or
+            // one in an argument within it, reaches any child.
+            if (in_has) {
+                if (relative && end == last)
+                    continue;
+                uses.places_reach_any = true;
+                trace_wide_reach("places-reach-any (in :has())", selector);
+                return;
+            }
             // Ending on the selector's last compound: the element styled,
             // or, for an argument, the element the compound holding it is
             // tested on.
             if (end == last && subject)
                 continue;
             std::string key = end != last ? subject_key(selector.compounds[end]) : outer ? subject_key(*outer) : std::string();
-            if (key.empty())
+            if (key.empty()) {
                 uses.places_reach_any = true;
-            else
+                trace_wide_reach("places-reach-any", selector);
+            } else {
                 uses.places_reach.insert(std::move(key));
+            }
         }
     }
 
@@ -5773,7 +5862,7 @@ struct RuleSet {
         if (selector.pseudo_element == ComplexSelector::PseudoElement::FirstLetter
             || selector.pseudo_element == ComplexSelector::PseudoElement::FirstLine)
             uses.first_letter = true; // both are handed down the same way
-        note_places_reach(selector, subject, in_has, outer);
+        note_places_reach(selector, subject, in_has, outer, relative);
         for (std::size_t i = 0; i < selector.combinators.size(); ++i) {
             Combinator const combinator = selector.combinators[i];
             if (combinator == Combinator::NextSibling || combinator == Combinator::SubsequentSibling) {
@@ -16229,6 +16318,121 @@ bool same_counter_work(ComputedStyle const& before, ComputedStyle const& after)
 // with the reason, and the caller computes everything instead.
 std::string describe(dom::Element const& element);
 
+// Why an update computed an element: the change that started the chain it
+// was computed in (its origin), and how the chain came to it.
+enum class RestyleWhy : std::uint8_t {
+    New, // it had no style: a new element
+    MarkedSubtree, // inserted, or slotted somewhere else
+    HostSheets, // its shadow tree's sheets changed
+    ShadowSheets, // in a shadow tree whose sheets changed
+    EmptinessInside, // its children changed where :empty is read above the subject
+    ChildrenAll, // a sibling came or went, read inside any element
+    NthOf, // a sibling's own change, through `of S`
+    SlotSibling, // a sibling slotted beside it changed, through `of S`
+    AfterArrivalAll, // after a new sibling, read inside any element
+    AnchorAll, // a :has() anchor whose subjects name nothing
+    AnchorSiblings, // after an anchor, through + or ~
+    ReadsPlaces, // a sibling came or changed, and its inside reads its place
+    OwnMark, // its own attributes or state changed
+    Forced, // something inside it changed that it reads (:has(), its direction)
+    Animated, // an animation or transition moved
+    Inherited, // its parent's inherited values changed
+    ParentSubtree, // its parent asked for everything in it
+    InheritsExplicitly, // its parent was computed, and it inherits a value explicitly
+    Reached, // a feature an ancestor gained or lost reaches it
+    PlacesMoved, // a sibling came or went
+    AfterArrival, // after a new sibling
+    Emptiness, // its children changed and :empty is read
+    BesideChange, // after a sibling whose change reaches it
+    Count,
+};
+
+constexpr std::string_view restyle_why_names[] = {
+    "new", "marked-subtree", "host-sheets", "shadow-sheets", "emptiness-inside", "children-all", "nth-of", "slot-sibling",
+    "after-arrival-all", "anchor-all", "anchor-siblings", "reads-places", "own", "forced", "animated", "inherited",
+    "parent-subtree", "inherits-explicitly", "reached", "places-moved", "after-arrival", "emptiness", "beside-change",
+};
+static_assert(std::size(restyle_why_names) == static_cast<std::size_t>(RestyleWhy::Count));
+
+// How a chain reaches an element from its origin: these carry the origin
+// down; every other reason starts a chain of its own.
+constexpr bool restyle_why_spreads(RestyleWhy why)
+{
+    return why == RestyleWhy::Inherited || why == RestyleWhy::ParentSubtree || why == RestyleWhy::InheritsExplicitly
+        || why == RestyleWhy::Reached;
+}
+
+// What one update computed, by origin and by how the chain came to each
+// element, with how many came out as they were (a trace's).
+struct RestyleCensus {
+    struct Origin {
+        dom::Element const* element = nullptr;
+        RestyleWhy why = RestyleWhy::Count;
+        std::string detail;
+    };
+    struct OriginCount {
+        RestyleWhy why = RestyleWhy::Count;
+        std::string detail;
+        std::size_t computed = 0;
+        std::size_t same = 0;
+    };
+    static constexpr std::size_t kinds = static_cast<std::size_t>(RestyleWhy::Count);
+    Origin const* current = nullptr; // the chain being walked under
+    std::unordered_map<dom::Element const*, OriginCount> origins;
+    std::array<std::array<std::size_t, kinds>, kinds> computed {};
+    std::array<std::array<std::size_t, kinds>, kinds> same {};
+    std::size_t marked_self = 0, marked_children = 0, marked_subtree = 0, marked_animated = 0, removed = 0;
+
+    void count(Origin const& origin, RestyleWhy why, bool came_out_same)
+    {
+        auto const o = static_cast<std::size_t>(origin.why);
+        auto const w = static_cast<std::size_t>(why);
+        ++computed[o][w];
+        same[o][w] += came_out_same ? 1 : 0;
+        OriginCount& entry = origins[origin.element];
+        if (entry.computed == 0) {
+            entry.why = origin.why;
+            entry.detail = origin.detail;
+        }
+        ++entry.computed;
+        entry.same += came_out_same ? 1 : 0;
+    }
+
+    void print(std::size_t total, std::size_t forced, std::size_t forced_subtrees) const
+    {
+        std::size_t all_same = 0;
+        for (auto const& row : same) {
+            for (std::size_t const n : row)
+                all_same += n;
+        }
+        std::string text = "restyle census: " + std::to_string(total) + " computed, " + std::to_string(all_same) + " came out the same; marked self "
+            + std::to_string(marked_self) + " children " + std::to_string(marked_children) + " subtree " + std::to_string(marked_subtree)
+            + " animated " + std::to_string(marked_animated) + " removed " + std::to_string(removed) + " forced " + std::to_string(forced)
+            + " anchors " + std::to_string(forced_subtrees) + "\n";
+        for (std::size_t o = 0; o < kinds; ++o) {
+            for (std::size_t w = 0; w < kinds; ++w) {
+                if (computed[o][w] == 0)
+                    continue;
+                text += "restyle why: " + std::string(restyle_why_names[o]) + "/" + std::string(restyle_why_names[w]) + " "
+                    + std::to_string(computed[o][w]) + " same " + std::to_string(same[o][w]) + "\n";
+            }
+        }
+        std::vector<std::pair<dom::Element const*, OriginCount const*>> ranked;
+        for (auto const& [element, entry] : origins)
+            ranked.emplace_back(element, &entry);
+        std::sort(ranked.begin(), ranked.end(), [](auto const& a, auto const& b) { return a.second->computed > b.second->computed; });
+        for (std::size_t i = 0; i < ranked.size() && i < 4; ++i) {
+            OriginCount const& entry = *ranked[i].second;
+            if (entry.computed < 20)
+                break;
+            text += "restyle origin: " + std::to_string(entry.computed) + " (same " + std::to_string(entry.same) + ") "
+                + std::string(restyle_why_names[static_cast<std::size_t>(entry.why)]) + (entry.detail.empty() ? "" : " [" + entry.detail + "]") + " "
+                + (ranked[i].first ? describe(*ranked[i].first).substr(0, 160) : std::string("(document)")) + "\n";
+        }
+        std::cerr << text;
+    }
+};
+
 struct Updater {
     Resolver& resolver;
     StyleUses const& uses;
@@ -16430,6 +16634,7 @@ struct Updater {
         std::vector<RuleSet::Reach const*> reaches;
     };
     std::unordered_map<dom::Element const*, AnchorReach> anchor_reaches;
+    RestyleCensus census;
     AnchorReach const& anchor_reach(dom::Element const& element)
     {
         auto const [entry, fresh] = anchor_reaches.try_emplace(&element);
@@ -16497,6 +16702,12 @@ struct Updater {
     void find_inside_readers(dom::Node const& node)
     {
         dom::Node::StyleMarks const& marks = node.style_marks();
+        if (restyle_traced()) {
+            census.marked_self += changed(marks.self) ? 1 : 0;
+            census.marked_children += changed(marks.children) ? 1 : 0;
+            census.marked_subtree += changed(marks.subtree) ? 1 : 0;
+            census.marked_animated += changed(marks.animated) ? 1 : 0;
+        }
         if (changed(marks.self) || changed(marks.children) || changed(marks.subtree)) {
             // A child that came or went answers `:has(+ x)` for every child
             // that stays (which one stood before it is not kept).
@@ -16575,6 +16786,7 @@ struct Updater {
                 counters_owed = true;
             resolver.map.erase(kept);
             layout = true;
+            ++census.removed;
         }
         find_inside_readers(document);
         dom::Element const* root = nullptr;
@@ -16664,8 +16876,9 @@ struct Updater {
                 holder = children.front()->parent();
         }
         bool all = from_parent == Redo::Subtree;
+        RestyleWhy all_why = RestyleWhy::ParentSubtree; // for a trace
         if (!all && holder->is_shadow_root() && changed(holder->style_marks().subtree))
-            all = true;
+            all = true, all_why = RestyleWhy::ShadowSheets;
         // A child came or went: the others' places and what precedes them
         // changed. Where the selectors read those only on their subject, each
         // child is computed again itself; where they read them on an ancestor
@@ -16674,7 +16887,7 @@ struct Updater {
         bool places_moved = false;
         if (!all && changed(holder->style_marks().children) && (uses.sibling_combinators || uses.positional)) {
             if (uses.places_reach_any)
-                all = true;
+                all = true, all_why = RestyleWhy::ChildrenAll;
             else
                 places_moved = true;
         }
@@ -16696,7 +16909,7 @@ struct Updater {
                 if (child->is_element()
                     && (changed(child->style_marks().self)
                         || (uses.nth_of_reads_inside && forced.contains(static_cast<dom::Element const*>(child))))) {
-                    all = true;
+                    all = true, all_why = RestyleWhy::NthOf;
                     break;
                 }
             }
@@ -16720,7 +16933,7 @@ struct Updater {
                     && !(uses.has_anchor_siblings && forced_subtrees.contains(sibling)))
                     continue;
                 if (uses.nth_of) {
-                    all = true;
+                    all = true, all_why = RestyleWhy::SlotSibling;
                 } else {
                     for (std::size_t j = i + 1; j < siblings.size(); ++j)
                         after_changed_sibling.insert(siblings[j]);
@@ -16733,7 +16946,11 @@ struct Updater {
         // feature reaches them, themselves and what is inside the ones the
         // selectors reach into (`after_feature_change`).
         bool after_change = false;
+        RestyleWhy after_change_why = RestyleWhy::AfterArrivalAll; // for a trace
         bool after_feature_change = false;
+        // Where a chain that a sibling's change starts is counted, for a
+        // trace: under the parent that holds them.
+        dom::Element const* const siblings_origin = parent.is_element() ? static_cast<dom::Element const*>(&parent) : nullptr;
         for (dom::Node const* child : children) {
             if (!bail.empty())
                 return;
@@ -16753,10 +16970,20 @@ struct Updater {
             bool const arrived = kept == resolver.map.end() || changed(marks.subtree) || (emptiness && reads_emptiness_inside(element))
                 || (hosted != nullptr && changed(hosted->style_marks().subtree));
             Redo redo = Redo::None;
+            RestyleWhy why = RestyleWhy::Count;
             bool const beside_change = after_changed_sibling.contains(&element) || after_feature_change;
             if (all || after_change || arrived || (forced_subtrees.contains(&element) && anchor_reach(element).any)
                 || ((places_moved || after_arrival || beside_change) && reads_places_inside(element))) {
                 redo = Redo::Subtree;
+                why = from_parent == Redo::Subtree ? RestyleWhy::ParentSubtree
+                    : kept == resolver.map.end() ? RestyleWhy::New
+                    : changed(marks.subtree) ? RestyleWhy::MarkedSubtree
+                    : all ? all_why
+                    : after_change ? after_change_why
+                    : hosted != nullptr && changed(hosted->style_marks().subtree) ? RestyleWhy::HostSheets
+                    : arrived ? RestyleWhy::EmptinessInside
+                    : forced_subtrees.contains(&element) && anchor_reach(element).any ? RestyleWhy::AnchorAll
+                    : RestyleWhy::ReadsPlaces;
                 static bool const traced_subtrees = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_RESTYLE"); return asked && *asked && *asked != '0'; }();
                 if (traced_subtrees && traced_count < 6) {
                     if (traced_count == 0)
@@ -16769,24 +16996,40 @@ struct Updater {
                               << ((places_moved || after_arrival || beside_change) && !all && !arrived ? " reads-places" : "") << "\n";
                 }
             }
-            else if (changed(marks.self) || forced.contains(&element))
+            else if (changed(marks.self) || forced.contains(&element)) {
                 redo = Redo::Own;
-            else if (changed(marks.animated) || from_parent == Redo::Self || (parent_recomputed && kept->second.inherits_explicitly)
-                || reached(element, reaching) || places_moved || after_arrival || emptiness || beside_change)
+                why = changed(marks.self) ? RestyleWhy::OwnMark : RestyleWhy::Forced;
+            } else if (changed(marks.animated) || from_parent == Redo::Self || (parent_recomputed && kept->second.inherits_explicitly)
+                || reached(element, reaching) || places_moved || after_arrival || emptiness || beside_change) {
                 redo = Redo::Self;
+                if (restyle_traced()) {
+                    why = changed(marks.animated) ? RestyleWhy::Animated
+                        : from_parent == Redo::Self ? RestyleWhy::Inherited
+                        : parent_recomputed && kept->second.inherits_explicitly ? RestyleWhy::InheritsExplicitly
+                        : reached(element, reaching) ? RestyleWhy::Reached
+                        : places_moved ? RestyleWhy::PlacesMoved
+                        : after_arrival ? RestyleWhy::AfterArrival
+                        : emptiness ? RestyleWhy::Emptiness
+                        : RestyleWhy::BesideChange;
+                }
+            }
             if ((arrived || emptiness) && uses.sibling_combinators) {
                 if (uses.places_reach_any)
-                    after_change = true;
+                    after_change = true, after_change_why = RestyleWhy::AfterArrivalAll;
                 else
                     after_arrival = true;
             }
             // An anchor whose :has() may have turned reaches the elements
             // after it through the + or ~ that follow it in the selector.
             if (uses.has_anchor_siblings && forced_subtrees.contains(&element))
-                after_change = true;
+                after_change = true, after_change_why = RestyleWhy::AnchorSiblings;
             if (redo != Redo::None) {
-                bool const reaches_siblings
-                    = recompute(element, parent_style, redo, kept == resolver.map.end() ? nullptr : &kept_style(element), reaching);
+                bool const by_siblings = why == RestyleWhy::ChildrenAll || why == RestyleWhy::NthOf || why == RestyleWhy::SlotSibling
+                    || why == RestyleWhy::AfterArrivalAll || why == RestyleWhy::AnchorSiblings || why == RestyleWhy::ReadsPlaces
+                    || why == RestyleWhy::PlacesMoved || why == RestyleWhy::AfterArrival || why == RestyleWhy::BesideChange
+                    || why == RestyleWhy::ShadowSheets;
+                bool const reaches_siblings = recompute(element, parent_style, redo, kept == resolver.map.end() ? nullptr : &kept_style(element),
+                    reaching, why, by_siblings && siblings_origin ? siblings_origin : &element);
                 if (reaches_siblings && uses.sibling_combinators)
                     after_feature_change = true;
                 continue;
@@ -16856,7 +17099,7 @@ struct Updater {
     // Computes an element again and walks on into it; says whether the
     // change reaches the siblings after it.
     bool recompute(dom::Element const& element, ComputedStyle const& parent_style, Redo redo, ComputedStyle const* old,
-        Reaching const& reaching)
+        Reaching const& reaching, RestyleWhy why, dom::Element const* origin_element)
     {
         bool const is_root = element.parent() && element.parent()->type() == dom::NodeType::Document;
         if (is_root)
@@ -16911,6 +17154,7 @@ struct Updater {
         // table's cells read its cellpadding and border as hints.
         bool reaches_siblings = false;
         Reaching below = reaching;
+        std::string detail; // what the chain started here reaches by, for a trace
         if (redo == Redo::Own && children != Redo::Subtree) {
             if (!old || element.is_html("table")) {
                 children = Redo::Subtree;
@@ -16927,6 +17171,8 @@ struct Updater {
                     auto const found = resolver.set.reach.find(key);
                     if (found == resolver.set.reach.end())
                         continue;
+                    if (restyle_traced() && detail.size() < 120)
+                        detail += (detail.empty() ? "" : " ") + key + (found->second.any ? "(any)" : "");
                     if (found->second.any)
                         children = Redo::Subtree;
                     below.push_back(&found->second);
@@ -16942,6 +17188,8 @@ struct Updater {
                 children = Redo::Subtree;
             else
                 below.insert(below.end(), anchored.reaches.begin(), anchored.reaches.end());
+            if (restyle_traced())
+                detail += anchored.any ? (detail.empty() ? "anchor(any)" : " anchor(any)") : (detail.empty() ? "anchor" : " anchor");
         }
         if (&element == record.root) {
             record.root_cascaded = style;
@@ -16958,6 +17206,17 @@ struct Updater {
             moved_elements.push_back(&element);
         if (!old || moves || differs)
             styles_changed.push_back(&element);
+        RestyleCensus::Origin mine;
+        RestyleCensus::Origin const* const outer = census.current;
+        if (restyle_traced()) {
+            if (restyle_why_spreads(why) && outer) {
+                census.count(*outer, why, old && !differs);
+            } else {
+                mine = { origin_element, why, std::move(detail) };
+                census.count(mine, why, old && !differs);
+                census.current = &mine;
+            }
+        }
         if (!old) {
             if (!layout) {
                 moved = &element;
@@ -16988,6 +17247,7 @@ struct Updater {
         update_children(element, for_children, children, true, below);
         for (std::uint32_t const hash : offered)
             resolver.ancestors.pop(hash);
+        census.current = outer;
         return reaches_siblings;
     }
 };
@@ -17013,6 +17273,8 @@ std::string describe(dom::Element const& element)
 }
 
 double has_turned_ms() { return g_has_turned_ms; }
+
+RestyleCheckCounts restyle_check_counts() { return { g_restyle_checks, g_restyle_check_differences }; }
 
 StyleSharingCounts style_sharing_counts()
 {
@@ -17095,8 +17357,10 @@ struct Restyler {
             resolver.map = std::move(styles);
             resolver.previous_styles = &resolver.map;
             resolver.first_style_owners = &record.first_style_owners;
-            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, {}, {}, false, nullptr, {}, 0, {} };
+            Updater updater { resolver, rules.uses, record, since, {}, {}, 0, {}, false, false, {}, {}, {}, false, nullptr, {}, 0, {}, {} };
             updater.run(document);
+            if (restyle_traced() && updater.bail.empty())
+                updater.census.print(updater.computed, updater.forced.size(), updater.forced_subtrees.size());
             if (updater.bail.empty() && updater.counters_owed) {
                 resolver.recount(document);
                 updater.layout = true;
@@ -17132,6 +17396,8 @@ struct Restyler {
                     outcome.moved = "an element left the tree";
                 else if (resolver.first_lines_replaced > 0)
                     outcome.moved = "a ::first-line style changed";
+                if (g_check_restyle)
+                    check_live(document, set, styles);
                 return outcome;
             }
             styles = std::move(resolver.map);
@@ -17140,6 +17406,51 @@ struct Restyler {
         StyleMap const before = std::move(styles);
         styles = resolve_whole(document, set, &record, &before);
         return RestyleOutcome { styles.size(), true, reason, true, {}, {}, {}, true, {} };
+    }
+
+    // Compares an incremental update's styles with a whole resolution of
+    // the document, as it stands, and tells each element that differs on
+    // stderr (the first few of an update) and in the counts. The whole
+    // resolution is given the kept styles as the ones from before, as a
+    // whole restyle is, so that it starts no transition and cancels none.
+    static void check_live(dom::Document const& document, StyleSet const& set, StyleMap const& styles)
+    {
+        unsigned const kept_bits = set.m_rules->viewport_lengths;
+        bool const kept_containers = set.m_rules->reads_containers;
+        StyleMap const fresh = resolve_whole(document, set, nullptr, &styles);
+        set.m_rules->viewport_lengths = kept_bits;
+        set.m_rules->reads_containers = kept_containers;
+        ++g_restyle_checks;
+        std::size_t differences = 0;
+        std::vector<dom::Node const*> pending { &document };
+        while (!pending.empty()) {
+            dom::Node const* node = pending.back();
+            pending.pop_back();
+            if (node->is_element()) {
+                auto const& element = static_cast<dom::Element const&>(*node);
+                auto const expected = fresh.find(&element);
+                auto const actual = styles.find(&element);
+                std::string found;
+                if (expected == fresh.end())
+                    found = "not resolved from scratch";
+                else if (actual == styles.end())
+                    found = "no style kept";
+                else if (std::optional<std::string_view> const field = first_style_difference(expected->second, actual->second))
+                    found = std::string(*field);
+                if (!found.empty() && ++differences <= 5)
+                    std::cerr << "restyle check: " + describe(element) + ": " + found + "\n";
+            }
+            std::vector<dom::Node*> const& children = dom::flat_children(*node);
+            for (std::size_t i = children.size(); i-- > 0;)
+                pending.push_back(children[i]);
+        }
+        if (styles.size() != fresh.size()) {
+            ++differences;
+            std::cerr << "restyle check: " + std::to_string(styles.size()) + " styles kept for " + std::to_string(fresh.size()) + " elements in the tree\n";
+        }
+        if (differences > 5)
+            std::cerr << "restyle check: " + std::to_string(differences) + " differences in all\n";
+        g_restyle_check_differences += differences;
     }
 
     static std::optional<std::string> check(dom::Document const& document, StyleSet const& set, StyleMap const& styles)

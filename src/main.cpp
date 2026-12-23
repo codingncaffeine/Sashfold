@@ -1537,7 +1537,8 @@ std::string profile_json(ui::Profile const& p)
     out << std::fixed << std::setprecision(1) << "{ \"restyles\": " << p.restyles
         << ", \"restyled_elements\": " << p.restyled_elements << ", \"whole_restyles\": " << p.whole_restyles
         << ", \"shared_styles\": " << sharing.shared << ", \"styles_kept_to_share\": " << sharing.kept
-        << ", \"styles_shared_wrongly\": " << sharing.wrong << ", \"styles_not_shared\": { ";
+        << ", \"styles_shared_wrongly\": " << sharing.wrong << ", \"restyle_checks\": " << css::restyle_check_counts().checks
+        << ", \"restyle_check_differences\": " << css::restyle_check_counts().differences << ", \"styles_not_shared\": { ";
     {
         bool first = true;
         for (auto const& [why, count] : sharing.unshared) {

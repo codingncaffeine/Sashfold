@@ -1450,6 +1450,99 @@ void emptiness_is_the_holders()
     CHECK(step.outcome.computed * 2 < held);
 }
 
+// The first element child of the first child of the body that holds one
+// with the class: a group of rows to change.
+dom::Element* group_holding(Page& page, std::string_view classes)
+{
+    for (dom::Node* child : page.body->children()) {
+        if (!child->is_element())
+            continue;
+        for (dom::Node const* inside : child->children()) {
+            if (inside->is_element() && static_cast<dom::Element const&>(*inside).find_attribute("class")
+                && static_cast<dom::Element const&>(*inside).find_attribute("class")->value == classes)
+                return static_cast<dom::Element*>(child);
+        }
+    }
+    return nullptr;
+}
+
+// A row arriving among others where only :has() arguments read siblings
+// and places: the rows before it are asked again (their :has(+ ...) may
+// have turned), each itself, and nothing inside the others.
+void has_sibling_reads_stay_with_the_anchors()
+{
+    Page page = make_page(3000);
+    css::StyleSet set(std::vector<css::SheetSource> { { ".row:has(+ .row.on) { color: rgb(200, 0, 0) }\n"
+                                                         ".row:has(> .leaf:first-child.pick) { margin-top: 2px }\n"
+                                                         ".leaf:has(~ .tail.pick) { padding-left: 6px }\n"
+                                                         ".leaf { color: inherit }\n",
+        std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    dom::Element* group = group_holding(page, "row");
+    CHECK(group != nullptr);
+    if (!group)
+        return;
+    std::size_t children = 0;
+    for (dom::Node const* child : group->children())
+        children += child->is_element() ? 1 : 0;
+    std::size_t const held = count_elements(*group);
+    dom::Element* arrival = make(*page.document, "div", "row on");
+    dom::Element* leaf = make(*page.document, "span", "leaf pick");
+    arrival->append_child(*leaf);
+    page.elements.push_back(arrival);
+    page.elements.push_back(leaf);
+    dom::Node* second = nullptr;
+    for (dom::Node* child : group->children()) {
+        if (child->is_element() && !second && child != group->children().front())
+            second = child;
+    }
+    group->insert_before(*arrival, second);
+    Step const step = update_and_check(*page.document, set, kept);
+    CHECK(!step.outcome.whole);
+    CHECK_EQ(step.difference.value_or(""), std::string());
+    // The row before it turned red, and what inherits its color with it.
+    std::size_t turned = 0;
+    for (dom::Node* child : group->children()) {
+        if (child->is_element()) {
+            CHECK_EQ(kept.styles.at(static_cast<dom::Element*>(child)).color.r, 200);
+            turned = count_elements(*child);
+            break;
+        }
+    }
+    // Each row, the two that arrived, what inherits from the row that
+    // turned, and the ancestors asked whether a :has() of theirs turned.
+    CHECK(step.outcome.computed <= children + 2 + turned + 4);
+    CHECK(step.outcome.computed * 2 < held);
+
+    // It leaves again: the row before it turns back.
+    arrival->remove();
+    Step const left = update_and_check(*page.document, set, kept);
+    CHECK(!left.outcome.whole);
+    CHECK_EQ(left.difference.value_or(""), std::string());
+    CHECK(left.outcome.computed * 2 < held);
+
+    // A leaf taken out from the front of a row: its :first-child turns.
+    dom::Element* row = static_cast<dom::Element*>(second);
+    dom::Element* first_leaf = nullptr;
+    for (dom::Node* child : row->children()) {
+        if (child->is_element()) {
+            first_leaf = static_cast<dom::Element*>(child);
+            break;
+        }
+    }
+    CHECK(first_leaf != nullptr);
+    if (!first_leaf)
+        return;
+    toggle_class(*first_leaf, "pick");
+    Step const picked = update_and_check(*page.document, set, kept);
+    CHECK_EQ(picked.difference.value_or(""), std::string());
+    first_leaf->remove();
+    Step const removed = update_and_check(*page.document, set, kept);
+    CHECK(!removed.outcome.whole);
+    CHECK_EQ(removed.difference.value_or(""), std::string());
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -1478,6 +1571,7 @@ int main(int argc, char** argv)
             anchor_reaches_its_subjects();
             places_reach_by_feature();
             emptiness_is_the_holders();
+            has_sibling_reads_stay_with_the_anchors();
             reaches();
             first_letters_handed_down();
             focus_moves_up();

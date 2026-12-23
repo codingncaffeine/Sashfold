@@ -243,6 +243,14 @@ struct RestyleOutcome {
 RestyleOutcome update_styles(dom::Document const& document, StyleSet const& set, StyleMap& styles, StyleRecord& record);
 // The time the updates so far spent asking whether :has() answers turned (a trace's).
 double has_turned_ms();
+// With SASHFOLD_CHECK_RESTYLE=1, every incremental update is compared with a
+// whole resolution of the document: how many were, and how many elements'
+// styles differed (each also told on stderr as "restyle check: ...").
+struct RestyleCheckCounts {
+    std::uint64_t checks = 0;
+    std::uint64_t differences = 0;
+};
+RestyleCheckCounts restyle_check_counts();
 
 // Styles shared between elements during a resolution: the cascades taken
 // from another element's, the cascades kept for others to take, and the
