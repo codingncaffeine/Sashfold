@@ -277,8 +277,13 @@ void reach_of(layout::Fragment const& box, float& right, float& bottom)
     for (layout::TextRun const& run : box.runs)
         right = std::max(right, run.x + run.width);
     for (layout::Fragment const& child : box.children) {
-        right = std::max(right, child.x + child.width);
-        bottom = std::max(bottom, child.y + child.height);
+        // A box broken across columns counts as the one box it was before
+        // the breaks: its first piece, as tall as the whole.
+        if (child.slice && child.slice->index > 0)
+            continue;
+        bool const across = child.slice && child.style && css::is_vertical(child.style->writing_mode);
+        right = std::max(right, child.x + (across ? child.slice->whole_height : child.width));
+        bottom = std::max(bottom, child.y + (child.slice && !across ? child.slice->whole_height : child.height));
         bool const clips = child.style != nullptr && child.style->overflow_applies
             && (child.style->overflow_x != css::Overflow::Visible || child.style->overflow_y != css::Overflow::Visible);
         if (!clips)
@@ -295,10 +300,12 @@ void in_flow_reach(layout::Fragment const& box, float base, float& right, float&
     for (layout::Fragment const& child : box.children) {
         if (child.style && (child.style->position == css::Position::Absolute || child.style->position == css::Position::Fixed))
             continue;
+        if (child.slice && child.slice->index > 0)
+            continue;
         float const margin_right = child.style ? length_px(child.style->margin_right, base) : 0.0f;
         float const margin_bottom = child.style ? length_px(child.style->margin_bottom, base) : 0.0f;
         right = std::max(right, child.x + child.width + margin_right);
-        bottom = std::max(bottom, child.y + child.height + margin_bottom);
+        bottom = std::max(bottom, child.y + (child.slice ? child.slice->whole_height : child.height) + margin_bottom);
     }
 }
 
@@ -319,8 +326,10 @@ ElementScroll scroll_of_box(layout::Fragment const& box, layout::ScrollOffsets c
     css::ComputedStyle const* const style = box.style;
     float const left = box.x + (style ? style->border_left.width : 0);
     float const top = box.y + (style ? style->border_top.width : 0);
-    float const width = box.width - (style ? style->border_left.width + style->border_right.width : 0);
-    float const height = box.height - (style ? style->border_top.width + style->border_bottom.width : 0);
+    bool const across = box.slice && style && css::is_vertical(style->writing_mode);
+    float const width = (across ? box.slice->whole_height : box.width) - (style ? style->border_left.width + style->border_right.width : 0);
+    float const height = (box.slice && !across ? box.slice->whole_height : box.height)
+        - (style ? style->border_top.width + style->border_bottom.width : 0);
     float right = left + width;
     float bottom = top + height;
     reach_of(box, right, bottom);
@@ -479,8 +488,14 @@ LayoutBox box_of_fragment(layout::Fragment const& root, dom::Element const& elem
         };
         gather(root);
         box = LayoutBox { left, top, right - left, bottom - top };
-        if (pieces.size() > 1)
+        if (pieces.size() > 1) {
             box.pieces = std::move(pieces);
+            // (Across the page in a vertical writing mode, where the
+            // columns stack down it.)
+            bool const across = fragment->style && css::is_vertical(fragment->style->writing_mode);
+            box.whole = across ? std::array<float, 2> { fragment->slice->whole_height, fragment->height }
+                               : std::array<float, 2> { fragment->width, fragment->slice->whole_height };
+        }
     }
     if (through) {
         Seen seen;

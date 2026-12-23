@@ -28,7 +28,7 @@ bool monolithic(Box const& box)
     if (!box.style)
         return false;
     ComputedStyle const& style = *box.style;
-    if (style.multicol() || (style.used_contain() & ComputedStyle::contain_size) != 0)
+    if ((style.multicol() && !box.column_rows) || (style.used_contain() & ComputedStyle::contain_size) != 0)
         return true;
     auto const scrolls = [](css::Overflow overflow) {
         return overflow != css::Overflow::Visible && overflow != css::Overflow::Clip;
@@ -368,7 +368,8 @@ struct Mover {
     static float reach(Box const& box)
     {
         float bottom = box.y + box.height;
-        if (monolithic(box))
+        // (What a box clips down the page does not reach past it.)
+        if (monolithic(box) || (box.style && box.style->overflow_applies && box.style->overflow_y == css::Overflow::Clip))
             return bottom;
         for (Box const& child : box.children) {
             if (!child.out_of_flow || !child.fixed)
@@ -607,5 +608,7 @@ void distribute(Box& flow, std::vector<Placement> const& placements)
             flow.children.push_back(std::move(part));
     }
 }
+
+float reach(Box const& box) { return Mover::reach(box); }
 
 } // namespace sashfold::layout::columns

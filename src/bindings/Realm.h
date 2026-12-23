@@ -85,6 +85,9 @@ struct LayoutBox {
     // height in page coordinates), which getClientRects lists one by one;
     // empty for a box in one piece.
     std::vector<std::array<float, 4>> pieces = {};
+    // A box broken into pieces: its width and height as one box, before the
+    // breaks (what its scroll size is measured in, as engines that ship do).
+    std::optional<std::array<float, 2>> whole = std::nullopt;
     // What its anchor functions came to (css/LengthMath.h); null when it asked none.
     std::shared_ptr<css::AnchorSettled const> anchored = nullptr;
 };

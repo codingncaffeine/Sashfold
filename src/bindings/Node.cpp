@@ -1866,8 +1866,9 @@ void install_element(Realm::Internals& in, js::Object& element)
         float const top = style ? style->border_top.width / scale : 0.0f;
         float const bottom = style ? style->border_bottom.width / scale : 0.0f;
         switch (which) {
-        case 0: return js::Value::number(std::round(static_cast<double>(std::max(0.0f, box->width - left - right))));
-        case 1: return js::Value::number(std::round(static_cast<double>(std::max(0.0f, box->height - top - bottom))));
+        // (A box broken across columns: its size as one box, before the breaks.)
+        case 0: return js::Value::number(std::round(static_cast<double>(std::max(0.0f, (box->whole ? (*box->whole)[0] : box->width) - left - right))));
+        case 1: return js::Value::number(std::round(static_cast<double>(std::max(0.0f, (box->whole ? (*box->whole)[1] : box->height) - top - bottom))));
         case 2: return js::Value::number(std::round(static_cast<double>(top)));
         default: return js::Value::number(std::round(static_cast<double>(left)));
         }
@@ -1890,6 +1891,8 @@ void install_element(Realm::Internals& in, js::Object& element)
                 if (!internals.hooks.layout_box)
                     return js::Value::number(0);
                 std::optional<LayoutBox> const box = internals.hooks.layout_box(e);
+                if (box && box->whole)
+                    return js::Value::number(std::round(static_cast<double>((*box->whole)[1])));
                 return js::Value::number(box ? std::round(static_cast<double>(box->height)) : 0);
             }
                      : +[](Realm::Internals& internals, dom::Element& e) -> Native {
@@ -1902,6 +1905,8 @@ void install_element(Realm::Internals& in, js::Object& element)
                            if (!internals.hooks.layout_box)
                                return js::Value::number(0);
                            std::optional<LayoutBox> const box = internals.hooks.layout_box(e);
+                           if (box && box->whole)
+                               return js::Value::number(std::round(static_cast<double>((*box->whole)[0])));
                            return js::Value::number(box ? std::round(static_cast<double>(box->width)) : 0);
                        });
     }

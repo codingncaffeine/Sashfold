@@ -86,4 +86,9 @@ struct Placement {
 // is split into one piece per placement it reaches.
 void distribute(Box& flow, std::vector<Placement> const& placements);
 
+// How far down the content of `box` reaches: its own bottom, or what
+// overflows it — a child taller than it, a positioned box inside — unless
+// nothing breaks in it.
+float reach(Box const& box);
+
 } // namespace sashfold::layout::columns

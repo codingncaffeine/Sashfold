@@ -298,6 +298,10 @@ struct FragmentData {
         bool bare = false; // beside a spanner: the piece paints nothing of its own
     };
     std::optional<Slice> slice;
+    // A multi-column container inside another one whose columns were laid
+    // out in rows, one in each of the outer columns it reaches: it breaks
+    // with the outer columns like any block.
+    bool column_rows = false;
 
     // The rules a multi-column container draws between columns that both
     // hold content (css-multicol-1 §4): each one's centre line and its ends,
