@@ -2169,6 +2169,63 @@ void kept_subtrees_tell_what_changed_inside()
     step_matches(*page.document, set, kept, sheet, "a class off in a group marked whole");
 }
 
+// :has() arguments that read siblings and places inside the anchor
+// (`.row:has(> .tail + .e)`), or run on from there (`~ .row .leaf.on`,
+// `:nth-child(3) .on`): a child that comes, goes or moves between them
+// turns the anchor.
+void has_sibling_runs_turn_their_anchors()
+{
+    std::string_view const sheets[] = {
+        ".row:has(> .tail + .e) { margin-top: 2px }\n",
+        ".group:has(.row.pick ~ .row .leaf.on) { color: rgb(200, 0, 0) }\n",
+        ".group:has(> .row:nth-child(3) .on) { padding-left: 3px }\n",
+        ".group:has(> .row:last-child > .tail:first-child) { margin-bottom: 1px }\n",
+    };
+    for (std::string_view const sheet : sheets) {
+        Page page = make_page(1000);
+        css::StyleSet set(std::vector<css::SheetSource> { { std::string(sheet), std::nullopt } });
+        Kept kept;
+        update_and_check(*page.document, set, kept);
+        dom::Element* group = group_holding(page, "row");
+        CHECK(group != nullptr);
+        if (!group)
+            return;
+        auto* const first_row = static_cast<dom::Element*>(element_child(*group, 0));
+        auto* const third_row = static_cast<dom::Element*>(element_child(*group, 2));
+        // Between the tail and the empty element of the third row.
+        dom::Element* between = make(*page.document, "span", "between");
+        page.elements.push_back(between);
+        third_row->insert_before(*between, third_row->children().back());
+        step_matches(*page.document, set, kept, sheet, "a child between");
+        between->remove();
+        step_matches(*page.document, set, kept, sheet, "the child between gone");
+        toggle_class(*first_row, "pick");
+        toggle_class(*static_cast<dom::Element*>(element_child(*third_row, 0)), "on");
+        step_matches(*page.document, set, kept, sheet, "a pick and an on");
+        // A row out of the front: the third row is second now.
+        first_row->remove();
+        step_matches(*page.document, set, kept, sheet, "the first row gone");
+        group->insert_before(*first_row, group->children().front());
+        step_matches(*page.document, set, kept, sheet, "the first row back");
+        // A row whose only child is a tail, last.
+        dom::Element* last = make(*page.document, "div", "row");
+        dom::Element* tail = make(*page.document, "b", "tail");
+        page.elements.push_back(last);
+        page.elements.push_back(tail);
+        last->append_child(*tail);
+        group->append_child(*last);
+        step_matches(*page.document, set, kept, sheet, "a last row of a tail");
+        last->insert_before(*make_text(*page.document, "text"), tail);
+        step_matches(*page.document, set, kept, sheet, "text before the tail");
+        dom::Element* before_tail = make(*page.document, "i", "");
+        page.elements.push_back(before_tail);
+        last->insert_before(*before_tail, tail);
+        step_matches(*page.document, set, kept, sheet, "an element before the tail");
+        group->append_child(*first_row);
+        step_matches(*page.document, set, kept, sheet, "the first row moved last");
+    }
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -2209,6 +2266,7 @@ int main(int argc, char** argv)
             subjects_filed_twice();
             argument_compounds_reach_far();
             kept_subtrees_tell_what_changed_inside();
+            has_sibling_runs_turn_their_anchors();
             reaches();
             first_letters_handed_down();
             focus_moves_up();
