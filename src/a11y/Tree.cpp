@@ -445,14 +445,12 @@ struct Builder {
     void marker(Element const& element, NodeId parent)
     {
         css::ComputedStyle const* computed = style(element);
-        if (!computed || computed->display != css::Display::ListItem || computed->list_style_type == css::ListStyleType::None
-            || css::is_disclosure_marker(computed->list_style_type))
+        if (!computed || computed->display != css::Display::ListItem || computed->list_style_type.is_none()
+            || computed->list_style_type.is_disclosure())
             return;
-        css::ListStyleType const type = computed->list_style_type;
-        std::string text = css::format_counter(computed->list_item_value, type);
-        if (type != css::ListStyleType::Disc && type != css::ListStyleType::Circle && type != css::ListStyleType::Square)
-            text += '.';
-        text += ' ';
+        std::string text = css::marker_string(computed->list_item_value, computed->list_style_type);
+        if (text.empty())
+            return;
         add_text_leaf(std::move(text), NodeData::Kind::Marker, &element, &element, 0, parent);
     }
 

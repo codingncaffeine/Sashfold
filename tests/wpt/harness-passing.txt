@@ -48595,6 +48595,10 @@ css/css-animations/idlharness.html	CSSKeyframesRule interface: operation appendR
 css/css-animations/idlharness.html	CSSKeyframesRule interface: operation deleteRule(CSSOMString)
 css/css-animations/idlharness.html	CSSKeyframesRule interface: operation findRule(CSSOMString)
 css/css-animations/idlharness.html	CSSKeyframesRule must be primary interface of keyframes
+css/css-animations/idlharness.html	CSSRule interface: constant KEYFRAMES_RULE on interface object
+css/css-animations/idlharness.html	CSSRule interface: constant KEYFRAMES_RULE on interface prototype object
+css/css-animations/idlharness.html	CSSRule interface: constant KEYFRAME_RULE on interface object
+css/css-animations/idlharness.html	CSSRule interface: constant KEYFRAME_RULE on interface prototype object
 css/css-animations/idlharness.html	CSSRule interface: keyframes must inherit property "KEYFRAMES_RULE" with the proper type
 css/css-animations/idlharness.html	CSSRule interface: keyframes must inherit property "KEYFRAME_RULE" with the proper type
 css/css-animations/idlharness.html	CSSRule interface: keyframes.cssRules[0] must inherit property "KEYFRAMES_RULE" with the proper type
@@ -55575,6 +55579,10 @@ css/css-cascade/layer-basic.html	E2 Statement syntax
 css/css-cascade/layer-basic.html	E3 Statement syntax
 css/css-cascade/layer-basic.html	E4 Statement syntax
 css/css-cascade/layer-basic.html	E5 Statement syntax
+css/css-cascade/layer-counter-style-override.html	@counter-style override between layers
+css/css-cascade/layer-counter-style-override.html	@counter-style override update with appended sheet 1
+css/css-cascade/layer-counter-style-override.html	@counter-style override update with appended sheet 2
+css/css-cascade/layer-counter-style-override.html	@counter-style unlayered overrides layered
 css/css-cascade/layer-cssom-order-reverse-at-property.html	Delete layer invalidates @property
 css/css-cascade/layer-cssom-order-reverse-at-property.html	Insert layer invalidates @property
 css/css-cascade/layer-cssom-order-reverse.html	Delete layer invalidates style
@@ -56551,39 +56559,47 @@ css/css-conditional/container-queries/percentage-padding-orthogonal.html	#contai
 css/css-conditional/container-queries/percentage-padding-orthogonal.html	#container height measured with 500px width. Both container children visible
 css/css-conditional/container-queries/percentage-padding-orthogonal.html	#container width 399px after padding is applied. #second is removed from the rendering
 css/css-conditional/container-queries/percentage-padding-orthogonal.html	#container width 400px after padding is applied.
+css/css-conditional/container-queries/pseudo-elements-001.html	Pseudo-element ::marker responds to container size changes
 css/css-conditional/container-queries/pseudo-elements-001.html	Pseudo-elements ::before and ::after respond to container size changes
 css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::after
 css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::before
 css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::first-letter
 css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::first-line
+css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for ::marker
 css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for outer ::first-letter
 css/css-conditional/container-queries/pseudo-elements-003.html	Originating element container for outer ::first-line
 css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::after depending on container
 css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::before depending on container
 css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::first-letter depending on container
 css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::first-line depending on container
+css/css-conditional/container-queries/pseudo-elements-004.html	Color for ::marker depending on container
 css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::after
 css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::before
 css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::first-letter
 css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::first-line
+css/css-conditional/container-queries/pseudo-elements-004.html	Initial color for ::marker
 css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::after
 css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::before
 css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::first-letter
 css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::first-line
+css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for ::marker
 css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for outer ::first-letter
 css/css-conditional/container-queries/pseudo-elements-006.html	Originating element container for outer ::first-line
 css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::after
 css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::before
 css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::first-letter
 css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::first-line
+css/css-conditional/container-queries/pseudo-elements-007.html	Initial font-size for ::marker
 css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::after depending on container
 css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::before depending on container
 css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::first-letter depending on container
 css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::first-line depending on container
+css/css-conditional/container-queries/pseudo-elements-007.html	font-size for ::marker depending on container
 css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::after
 css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::before
 css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::first-letter
 css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::first-line
+css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for ::marker
 css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for outer ::first-letter
 css/css-conditional/container-queries/pseudo-elements-008.html	Originating element container for outer ::first-line
 css/css-conditional/container-queries/query-container-name-dynamic.html	Remove #couter --foo container-name, none match
@@ -56861,6 +56877,8 @@ css/css-conditional/idlharness.html	CSSMediaRule interface: existence and proper
 css/css-conditional/idlharness.html	CSSMediaRule interface: existence and properties of interface prototype object's "constructor" property
 css/css-conditional/idlharness.html	CSSMediaRule interface: existence and properties of interface prototype object's @@unscopables property
 css/css-conditional/idlharness.html	CSSMediaRule must be primary interface of cssMediaRule
+css/css-conditional/idlharness.html	CSSRule interface: constant SUPPORTS_RULE on interface object
+css/css-conditional/idlharness.html	CSSRule interface: constant SUPPORTS_RULE on interface prototype object
 css/css-conditional/idlharness.html	CSSRule interface: cssMediaRule must inherit property "SUPPORTS_RULE" with the proper type
 css/css-conditional/idlharness.html	CSSRule interface: cssRule must inherit property "SUPPORTS_RULE" with the proper type
 css/css-conditional/idlharness.html	CSSRule interface: cssSupportsRule must inherit property "SUPPORTS_RULE" with the proper type
@@ -58958,6 +58976,8 @@ css/css-content/content-no-interpolation.html	Web Animations: property <content>
 css/css-content/content-no-interpolation.html	Web Animations: property <content> from [initial] to ["b"] at (1.5) should be ["b"]
 css/css-content/inheritance.html	Property quotes has initial value auto
 css/css-content/inheritance.html	Property quotes inherits
+css/css-content/parsing/content-computed.html	Property content value '"(" counters(counter-name, ".", counter-style) ")" / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value '"(" counters(counter-name, ".", counter-style) ")"'
 css/css-content/parsing/content-computed.html	Property content value '"hello" / "alt text"'
 css/css-content/parsing/content-computed.html	Property content value '"hello"'
 css/css-content/parsing/content-computed.html	Property content value 'close-quote / "alt text"'
@@ -58968,16 +58988,30 @@ css/css-content/parsing/content-computed.html	Property content value 'counter(co
 css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name)'
 css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, DECIMAL) / "alt text"'
 css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, DECIMAL)'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, counter-style) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, counter-style)'
 css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, dECiMaL) / "alt text"'
 css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, dECiMaL)'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, symbols("a")) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, symbols("a"))'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, symbols(cyclic "a")) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, symbols(cyclic "a"))'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, symbols(numeric "a" "b")) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, symbols(numeric "a" "b"))'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, symbols(symbolic "a")) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counter(counter-name, symbols(symbolic "a"))'
 css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".") "potato" / "alt text"'
 css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".") "potato"'
 css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".") / "alt text"'
 css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".")'
 css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", DECIMAL) / "alt text"'
 css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", DECIMAL)'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", counter-style) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", counter-style)'
 css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", dECiMaL) / "alt text"'
 css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", dECiMaL)'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", symbols(fixed "a")) / "alt text"'
+css/css-content/parsing/content-computed.html	Property content value 'counters(counter-name, ".", symbols(fixed "a"))'
 css/css-content/parsing/content-computed.html	Property content value 'no-close-quote / "alt text"'
 css/css-content/parsing/content-computed.html	Property content value 'no-close-quote'
 css/css-content/parsing/content-computed.html	Property content value 'no-open-quote / "alt text"'
@@ -59073,6 +59107,8 @@ css/css-content/parsing/content-invalid.html	e.style['content'] = "url(\\"https:
 css/css-content/parsing/content-invalid.html	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") \\"hello\\" / no-close-quote" should not set the property value
 css/css-content/parsing/content-invalid.html	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") \\"hello\\" / no-open-quote" should not set the property value
 css/css-content/parsing/content-invalid.html	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") \\"hello\\" / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "\\"(\\" counters(counter-name, \\".\\", counter-style) \\")\\" / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "\\"(\\" counters(counter-name, \\".\\", counter-style) \\")\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "\\"hello\\" / \\"alt text\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "\\"hello\\" \\"world\\" / \\"alt text\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "\\"hello\\" \\"world\\"" should set the property value
@@ -59085,12 +59121,32 @@ css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter
 css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name) \\"potato\\" / \\"alt text\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name) \\"potato\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name)" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, counter-style) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, counter-style)" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(\\"a\\")) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(\\"a\\"))" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(alphabetic \\"a\\" \\"b\\")) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(alphabetic \\"a\\" \\"b\\"))" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(cyclic \\"a\\")) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(cyclic \\"a\\"))" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(fixed \\"a\\")) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(fixed \\"a\\"))" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(numeric \\"a\\" \\"b\\")) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counter(counter-name, symbols(numeric \\"a\\" \\"b\\"))" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "counters(\\\\}, \\".\\") / \\"alt text\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "counters(\\\\}, \\".\\")" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\") / \\"alt text\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\") \\"potato\\" / \\"alt text\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\") \\"potato\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\")" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\", counter-style) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\", counter-style)" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\", symbols(\\"a\\")) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\", symbols(\\"a\\"))" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\", symbols(cyclic \\"a\\" \\"b\\")) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\", symbols(cyclic \\"a\\" \\"b\\"))" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\", symbols(numeric \\"a\\" \\"b\\")) / \\"alt text\\"" should set the property value
+css/css-content/parsing/content-valid.html	e.style['content'] = "counters(counter-name, \\".\\", symbols(numeric \\"a\\" \\"b\\"))" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "no-close-quote / \\"alt text\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "no-close-quote" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "no-open-quote / \\"alt text\\"" should set the property value
@@ -59101,35 +59157,78 @@ css/css-content/parsing/content-valid.html	e.style['content'] = "open-quote / \\
 css/css-content/parsing/content-valid.html	e.style['content'] = "open-quote \\"hello\\" \\"world\\" close-quote / \\"alt text\\"" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "open-quote \\"hello\\" \\"world\\" close-quote" should set the property value
 css/css-content/parsing/content-valid.html	e.style['content'] = "open-quote" should set the property value
+css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html	@counter-style 'additive-symbols: "X" 1' is valid
+css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html	@counter-style 'additive-symbols: ' is invalid
+css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html	@counter-style 'additive-symbols: -1 "X"' is invalid
 css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html	@counter-style 'additive-symbols: 0 "X"' is valid
+css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html	@counter-style 'additive-symbols: 1 "I", 5 "V"' is invalid
 css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html	@counter-style 'additive-symbols: 1 "X"' is valid
+css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html	@counter-style 'additive-symbols: 1 "X", 1 "Y"' is invalid
 css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html	@counter-style 'additive-symbols: 5 "V", 1 "I"' is valid
+css/css-counter-styles/counter-style-at-rule/fallback.html	@counter-style 'fallback: "bar"' is invalid
 css/css-counter-styles/counter-style-at-rule/fallback.html	@counter-style 'fallback: bar' is valid
 css/css-counter-styles/counter-style-at-rule/fallback.html	@counter-style 'fallback: foo\\{\\}bar' is valid
+css/css-counter-styles/counter-style-at-rule/fallback.html	@counter-style 'fallback: inherit' is invalid
+css/css-counter-styles/counter-style-at-rule/fallback.html	@counter-style 'fallback: initial' is invalid
+css/css-counter-styles/counter-style-at-rule/fallback.html	@counter-style 'fallback: none' is invalid
+css/css-counter-styles/counter-style-at-rule/fallback.html	@counter-style 'fallback: unset' is invalid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name  is invalid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name circle is invalid
 css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name cjk-decimal is valid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name decimal is invalid
 css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name decimal-leading-zero is valid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name disc is invalid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name disclosure-closed is invalid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name disclosure-open is invalid
 css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name ethiopic-numeric is valid
 css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name foo is valid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name inherit is invalid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name initial is invalid
 css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name japanese-informal is valid
 css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name lower-alpha is valid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name none is invalid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name square is invalid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html	@counter-style name unset is invalid
+css/css-counter-styles/counter-style-at-rule/negative-syntax.html	@counter-style 'negative: "X" "X" "X"' is invalid
 css/css-counter-styles/counter-style-at-rule/negative-syntax.html	@counter-style 'negative: "X" "X"' is valid
 css/css-counter-styles/counter-style-at-rule/negative-syntax.html	@counter-style 'negative: "X"' is valid
+css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: "X" -1' is invalid
+css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: "X" 10' is valid
+css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: "X"' is invalid
+css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: -1 "X"' is invalid
 css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: 0 "X"' is valid
+css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: 10 "X" "Y"' is invalid
 css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: 10 "X"' is valid
+css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: 10 10 "X"' is invalid
+css/css-counter-styles/counter-style-at-rule/pad-syntax.html	@counter-style 'pad: 10' is invalid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: "inherit"' is valid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: "initial"' is valid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: "string"' is valid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: "unset"' is valid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: ' is invalid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: custom-ident' is valid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: foo bar' is invalid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: inherit' is invalid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: initial' is invalid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: linear-gradient(yellow, blue)' is valid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: unset' is invalid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: url("https://example.com/foo.png")' is valid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'prefix: url(https://example.com/foo.png)' is valid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: "inherit"' is valid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: "initial"' is valid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: "string"' is valid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: "unset"' is valid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: ' is invalid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: custom-ident' is valid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: foo bar' is invalid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: inherit' is invalid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: initial' is invalid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: linear-gradient(yellow, blue)' is valid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: unset' is invalid
 css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: url("https://example.com/foo.png")' is valid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html	@counter-style 'suffix: url(https://example.com/foo.png)' is valid
+css/css-counter-styles/counter-style-at-rule/range-syntax.html	@counter-style 'range: ' is invalid
+css/css-counter-styles/counter-style-at-rule/range-syntax.html	@counter-style 'range: 0 -1' is invalid
 css/css-counter-styles/counter-style-at-rule/range-syntax.html	@counter-style 'range: 0 infinite' is valid
 css/css-counter-styles/counter-style-at-rule/range-syntax.html	@counter-style 'range: auto' is valid
 css/css-counter-styles/counter-style-at-rule/range-syntax.html	@counter-style 'range: infinite 0' is valid
@@ -59138,33 +59237,74 @@ css/css-counter-styles/counter-style-at-rule/range-syntax.html	@counter-style 'r
 css/css-counter-styles/counter-style-at-rule/range-syntax.html	@counter-style 'range: infinite infinite' is valid
 css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: auto' is valid
 css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: bar' is valid
+css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: bullets numbers' is invalid
 css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: bullets' is valid
+css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: inherit' is invalid
+css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: initial' is invalid
+css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: none' is invalid
 css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: numbers' is valid
 css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: spell-out' is valid
 css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: spellout' is valid
+css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: unset' is invalid
 css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html	@counter-style 'speak-as: words' is valid
 css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: "X" "X"' is valid
 css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: "X"' is valid
+css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: ' is invalid
+css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: default "X"' is invalid
 css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: ident "X" url("foo.jpg")' is valid
 css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: ident "X"' is valid
+css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: inherit "X" "X"' is invalid
+css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: initial "X" "X"' is invalid
+css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: revert "X"' is invalid
+css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: revert-layer "X"' is invalid
+css/css-counter-styles/counter-style-at-rule/symbols-syntax.html	@counter-style 'symbols: unset "X" "X"' is invalid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: additive' is valid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: alphabetic' is valid
+css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: cyclic cyclic' is invalid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: cyclic' is valid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: extends bar' is valid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: extends foo\\{\\}bar' is valid
+css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: extends inherit' is invalid
+css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: extends initial' is invalid
+css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: extends none' is invalid
+css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: extends unset' is invalid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: fixed -1' is valid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: fixed 100' is valid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: fixed' is valid
+css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: float' is invalid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: numeric' is valid
 css/css-counter-styles/counter-style-at-rule/system-syntax.html	@counter-style 'system: symbolic' is valid
 css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface object length
 css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface object name
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute additiveSymbols
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute fallback
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute name
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute negative
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute pad
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute prefix
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute range
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute speakAs
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute suffix
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute symbols
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: attribute system
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "additiveSymbols" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "fallback" with the proper type
 css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "name" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "negative" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "pad" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "prefix" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "range" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "speakAs" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "suffix" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "symbols" with the proper type
+css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: counter must inherit property "system" with the proper type
 css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: existence and properties of interface object
 css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: existence and properties of interface prototype object
 css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: existence and properties of interface prototype object's "constructor" property
 css/css-counter-styles/idlharness.html	CSSCounterStyleRule interface: existence and properties of interface prototype object's @@unscopables property
 css/css-counter-styles/idlharness.html	CSSCounterStyleRule must be primary interface of counter
+css/css-counter-styles/idlharness.html	CSSRule interface: constant COUNTER_STYLE_RULE on interface object
+css/css-counter-styles/idlharness.html	CSSRule interface: constant COUNTER_STYLE_RULE on interface prototype object
 css/css-counter-styles/idlharness.html	CSSRule interface: counter must inherit property "COUNTER_STYLE_RULE" with the proper type
 css/css-counter-styles/idlharness.html	Partial interface CSSRule: member names are unique
 css/css-counter-styles/idlharness.html	Partial interface CSSRule: original interface defined
@@ -65524,8 +65664,12 @@ css/css-lists/parsing/list-style-position-computed.html	Property list-style-posi
 css/css-lists/parsing/list-style-position-invalid.html	e.style['list-style-position'] = "auto" should not set the property value
 css/css-lists/parsing/list-style-position-valid.html	e.style['list-style-position'] = "inside" should set the property value
 css/css-lists/parsing/list-style-position-valid.html	e.style['list-style-position'] = "outside" should set the property value
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value '"Note: "'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value '"marker string"'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'CounterStyleName'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'armenian'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'circle'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'counter-Style-Name'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'decimal'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'decimal-leading-zero'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'disc'
@@ -65534,21 +65678,35 @@ css/css-lists/parsing/list-style-type-computed.html	Property list-style-type val
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'georgian'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'lower-alpha'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'lower-greek'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'lower-latin'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'lower-roman'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'none'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'square'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'symbols("string")'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'symbols(alphabetic "first" "second")'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'symbols(cyclic "string")'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'symbols(cyclic "○" "●")'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'symbols(fixed "1")'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'symbols(numeric "first" "second")'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'upper-alpha'
+css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'upper-latin'
 css/css-lists/parsing/list-style-type-computed.html	Property list-style-type value 'upper-roman'
+css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "\\"marker string\\" none" should not set the property value
 css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "counter-Style-Name \\"marker string\\"" should not set the property value
 css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "symbols(\\"a\\") extra" should not set the property value
 css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "symbols(\\"s\\" symbolic)" should not set the property value
 css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "symbols(alphabetic \\"a\\")" should not set the property value
+css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "symbols(cyclic \\"a\\") disc" should not set the property value
 css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "symbols(cyclic)" should not set the property value
 css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "symbols(fixed url(\\"https://example.com\\"))" should not set the property value
 css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "symbols(numeric \\"n\\")" should not set the property value
 css/css-lists/parsing/list-style-type-invalid.html	e.style['list-style-type'] = "symbols(repeating '○' '●')" should not set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "CounterStyleName" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "\\"Note: \\"" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "\\"marker string\\"" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "armenian" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "circle" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "counter-Style-Name" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "decimal" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "decimal-leading-zero" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "disc" should set the property value
@@ -65561,6 +65719,11 @@ css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "l
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "lower-roman" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "none" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "square" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "symbols(alphabetic \\"first\\" \\"second\\")" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "symbols(cyclic \\"string\\")" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "symbols(cyclic \\"○\\" \\"●\\")" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "symbols(fixed \\"1\\")" should set the property value
+css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "symbols(numeric \\"first\\" \\"second\\")" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "upper-alpha" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "upper-latin" should set the property value
 css/css-lists/parsing/list-style-type-valid.html	e.style['list-style-type'] = "upper-roman" should set the property value
@@ -68289,9 +68452,13 @@ css/css-pseudo/idlharness.html	Partial interface Element[2]: member names are un
 css/css-pseudo/idlharness.html	idl_test validation
 css/css-pseudo/marker-animate.html	'opacity' animation
 css/css-pseudo/marker-computed-content.html	Computed 'content' for list-item ::marker, variant default
+css/css-pseudo/marker-computed-content.html	Computed 'content' for list-item ::marker, variant none
 css/css-pseudo/marker-computed-content.html	Computed 'content' for list-item ::marker, variant normal
+css/css-pseudo/marker-computed-content.html	Computed 'content' for list-item ::marker, variant string
 css/css-pseudo/marker-computed-content.html	Computed 'content' for non-list-item ::marker, variant default
+css/css-pseudo/marker-computed-content.html	Computed 'content' for non-list-item ::marker, variant none
 css/css-pseudo/marker-computed-content.html	Computed 'content' for non-list-item ::marker, variant normal
+css/css-pseudo/marker-computed-content.html	Computed 'content' for non-list-item ::marker, variant string
 css/css-pseudo/marker-computed-size.html	::marker with no box due to 'content'
 css/css-pseudo/marker-computed-size.html	::marker with no box due to 'list-style'
 css/css-pseudo/marker-display-computed.html	Computed 'display' for inside ::marker, variant color
@@ -68316,6 +68483,8 @@ css/css-pseudo/marker-reverted-styles.html	Reverted computed values for outside 
 css/css-pseudo/marker-reverted-styles.html	Reverted computed values for outside marker
 css/css-pseudo/marker-reverted-styles.html	Reverted computed values for outside string
 css/css-pseudo/marker-reverted-styles.html	Reverted computed values for outside symbol
+css/css-pseudo/marker-variable-computed-style.html	getComputedStyle() for color defined by variable in ::marker
+css/css-pseudo/marker-variable-computed-style.html	getComputedStyle() for opacity defined by variable in ::marker
 css/css-pseudo/parsing/highlight-pseudos-search-text.tentative.html	".a::search-text" should be a valid selector
 css/css-pseudo/parsing/highlight-pseudos-search-text.tentative.html	"::before::search-text" should be an invalid selector
 css/css-pseudo/parsing/highlight-pseudos-search-text.tentative.html	"::before::search-text:current" should be an invalid selector
@@ -68380,18 +68549,96 @@ css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation o
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of list-style-type in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of position in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Animation of unicode-bidi in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of content in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of cursor in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of direction in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of display in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of float in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-family in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-feature-settings in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-kerning in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-style in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-synthesis in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-synthesis-small-caps in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-synthesis-style in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-synthesis-weight in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-variant in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-variant-caps in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-variant-east-asian in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-variant-ligatures in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-variant-numeric in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of font-variant-position in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of hyphens in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of line-break in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of list-style-image in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of list-style-position in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of list-style-type in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of overflow-wrap in ::marker
 css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of position in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of text-decoration-skip-ink in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of text-transform in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of unicode-bidi in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of white-space in ::marker
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html	Transition of word-break in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation value '1s linear 2s infinite alternate forwards paused anim' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-composition value 'add' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-delay value '1s' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-direction value 'alternate' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-duration value '2s' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-fill-mode value 'forwards' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-iteration-count value 'infinite' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-name value 'anim' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-play-state value 'paused' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-range value 'contain 10px cover 20px' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-range-end value 'cover 20px' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-range-start value 'contain 10px' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-timeline value 'scroll()' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property animation-timing-function value 'linear' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property color value 'rgb(0, 100, 200)' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property content value '"foo"' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property cursor value 'move' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property direction value 'rtl' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property display value 'none' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property float value 'right' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font value 'italic small-caps 900 expanded 25px / 50px Ahem' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-family value 'Ahem' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-feature-settings value '"smcp"' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-kerning value 'none' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-size value '25px' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-stretch value 'expanded' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-style value 'italic' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-synthesis value 'none' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-synthesis-small-caps value 'none' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-synthesis-style value 'none' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-synthesis-weight value 'none' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-variant value 'small-caps' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-variant-caps value 'small-caps' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-variant-east-asian value 'full-width' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-variant-ligatures value 'historical-ligatures' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-variant-numeric value 'slashed-zero' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-variant-position value 'sub' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property font-weight value '900' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property hyphens value 'none' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property letter-spacing value '10px' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property line-break value 'anywhere' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property line-height value '50px' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property list-style-image value 'url('foo')' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property list-style-position value 'inside' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property list-style-type value 'decimal' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property overflow-wrap value 'anywhere' in ::marker
 css/css-pseudo/parsing/marker-supported-properties.html	Property position value 'absolute' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property text-decoration-skip-ink value 'none' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property text-shadow value 'rgb(0, 255, 0) 1px 2px 3px' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property text-transform value 'uppercase' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property transition value 'display 1s linear 2s' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property transition-delay value '1s' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property transition-duration value '2s' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property transition-property value 'display' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property transition-timing-function value 'linear' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property unicode-bidi value 'plaintext' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property white-space value 'nowrap' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property word-break value 'break-word' in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html	Property word-spacing value '10px' in ::marker
 css/css-pseudo/parsing/tree-abiding-pseudo-elements.html	"::after *" should be an invalid selector
 css/css-pseudo/parsing/tree-abiding-pseudo-elements.html	"::after" should be a valid selector
 css/css-pseudo/parsing/tree-abiding-pseudo-elements.html	"::after::after" should be an invalid selector
@@ -93970,6 +94217,7 @@ css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct for ::befo
 css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct for ::before and ::after pseudo-elements of display: contents elements
 css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct when pseudo-element argument is ignored (due to no colon)
 css/cssom/getComputedStyle-pseudo.html	Resolution of width is correct when pseudo-element argument is invalid (due to a trailing token)
+css/cssom/getComputedStyle-pseudo.html	Unknown pseudo-element with a known identifier: marker
 css/cssom/getComputedStyle-pseudo.html	Unknown pseudo-element with a known identifier: placeholder
 css/cssom/getComputedStyle-pseudo.html	Unknown pseudo-elements
 css/cssom/getComputedStyle-pseudo.html	display: contents on pseudo-elements
@@ -94094,6 +94342,22 @@ css/cssom/idlharness.html	CSSRule interface: attribute cssText
 css/cssom/idlharness.html	CSSRule interface: attribute parentRule
 css/cssom/idlharness.html	CSSRule interface: attribute parentStyleSheet
 css/cssom/idlharness.html	CSSRule interface: attribute type
+css/cssom/idlharness.html	CSSRule interface: constant CHARSET_RULE on interface object
+css/cssom/idlharness.html	CSSRule interface: constant CHARSET_RULE on interface prototype object
+css/cssom/idlharness.html	CSSRule interface: constant FONT_FACE_RULE on interface object
+css/cssom/idlharness.html	CSSRule interface: constant FONT_FACE_RULE on interface prototype object
+css/cssom/idlharness.html	CSSRule interface: constant IMPORT_RULE on interface object
+css/cssom/idlharness.html	CSSRule interface: constant IMPORT_RULE on interface prototype object
+css/cssom/idlharness.html	CSSRule interface: constant MARGIN_RULE on interface object
+css/cssom/idlharness.html	CSSRule interface: constant MARGIN_RULE on interface prototype object
+css/cssom/idlharness.html	CSSRule interface: constant MEDIA_RULE on interface object
+css/cssom/idlharness.html	CSSRule interface: constant MEDIA_RULE on interface prototype object
+css/cssom/idlharness.html	CSSRule interface: constant NAMESPACE_RULE on interface object
+css/cssom/idlharness.html	CSSRule interface: constant NAMESPACE_RULE on interface prototype object
+css/cssom/idlharness.html	CSSRule interface: constant PAGE_RULE on interface object
+css/cssom/idlharness.html	CSSRule interface: constant PAGE_RULE on interface prototype object
+css/cssom/idlharness.html	CSSRule interface: constant STYLE_RULE on interface object
+css/cssom/idlharness.html	CSSRule interface: constant STYLE_RULE on interface prototype object
 css/cssom/idlharness.html	CSSRule interface: existence and properties of interface object
 css/cssom/idlharness.html	CSSRule interface: existence and properties of interface prototype object
 css/cssom/idlharness.html	CSSRule interface: existence and properties of interface prototype object's "constructor" property
@@ -257432,6 +257696,7 @@ html/canvas/element/manual/image-smoothing/imagesmoothing.html	Test that imageSm
 html/canvas/element/manual/image-smoothing/imagesmoothing.html	Test that imageSmoothingEnabled = false (nearest-neighbor interpolation) works with fillRect and createPattern().
 html/canvas/element/manual/image-smoothing/imagesmoothing.html	Test that imageSmoothingEnabled = false (nearest-neighbor interpolation) works with stroke() and createPattern().
 html/canvas/element/manual/image-smoothing/imagesmoothing.html	When the canvas context is created, imageSmoothingEnabled must be set to true.
+html/canvas/element/manual/imagebitmap/canvas-ImageBitmap-close.html	canvas-ImageBitmap-close
 html/canvas/element/manual/imagebitmap/canvas-createImageBitmap-resize.html	createImageBitmap from a Blob with resize option.
 html/canvas/element/manual/imagebitmap/canvas-createImageBitmap-resize.html	createImageBitmap from a HTMLCanvasElement with resize option.
 html/canvas/element/manual/imagebitmap/canvas-createImageBitmap-resize.html	createImageBitmap from a HTMLImageElement of svg with no specified size with resize option.
@@ -257538,7 +257803,17 @@ html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.ht
 html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.html	createImageBitmap with an HTMLVideoElement from a data URL source and invalid resizeHeight should reject sync
 html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.html	createImageBitmap with an HTMLVideoElement source and invalid cropHeight should reject sync
 html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.html	createImageBitmap with an HTMLVideoElement source and invalid resizeHeight should reject sync
+html/canvas/element/manual/imagebitmap/createImageBitmap-serializable.html	Serialize ImageBitmap created from a bitmap HTMLImageElement
+html/canvas/element/manual/imagebitmap/createImageBitmap-serializable.html	Serialize ImageBitmap created from a vector HTMLImageElement
+html/canvas/element/manual/imagebitmap/createImageBitmap-serializable.html	Serialize ImageBitmap created from an HTMLCanvasElement
+html/canvas/element/manual/imagebitmap/createImageBitmap-transfer.html	Transfer ImageBitmap created from a bitmap HTMLImageElement
+html/canvas/element/manual/imagebitmap/createImageBitmap-transfer.html	Transfer ImageBitmap created from a vector HTMLImageElement
+html/canvas/element/manual/imagebitmap/createImageBitmap-transfer.html	Transfer ImageBitmap created from an HTMLCanvasElement
 html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	ImageBitmap from file with EXIF rotation, duplicated via createImageBitmap
+html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	ImageBitmap from file with EXIF rotation, duplicated via structuredClone
+html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	ImageBitmap from file with EXIF rotation, duplicated via worker serialization round-trip
+html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	ImageBitmap from file with EXIF rotation, duplicated via worker transfer round-trip
+html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	ImageBitmap from file with EXIF rotation, duplicated via worker transfer round-trip, while referenced by a CanvasPattern
 html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	ImageBitmap from file with EXIF rotation, loaded via <img>
 html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	ImageBitmap from file with EXIF rotation, loaded via <img> in DOM, imageOrientation = none
 html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	ImageBitmap from file with EXIF rotation, loaded via <img> not in DOM, imageOrientation = none
@@ -257849,6 +258124,78 @@ html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBi
 html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-canvas.html	Source display-p3, destination srgb, color 255,0,0,204, cropSource=true
 html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-canvas.html	Source display-p3, destination srgb, color 255,0,0,255, cropSource=false
 html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-canvas.html	Source display-p3, destination srgb, color 255,0,0,255, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Adobe-RGB-FF0000CC.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Adobe-RGB-FF0000CC.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Adobe-RGB-FF0000FF.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Adobe-RGB-FF0000FF.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Adobe-RGB-FFFF00000000CCCC.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Adobe-RGB-FFFF00000000CCCC.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Adobe-RGB-FFFF00000000FFFF.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Adobe-RGB-FFFF00000000FFFF.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-BB0000CC.png, Context display-p3, ImageData display-p3, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-BB0000CC.png, Context display-p3, ImageData display-p3, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-BB0000FF.png, Context display-p3, ImageData display-p3, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-BB0000FF.png, Context display-p3, ImageData display-p3, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-BBBC00000000CCCC.png, Context display-p3, ImageData display-p3, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-BBBC00000000CCCC.png, Context display-p3, ImageData display-p3, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-BBBC00000000FFFF.png, Context display-p3, ImageData display-p3, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-BBBC00000000FFFF.png, Context display-p3, ImageData display-p3, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000CC.png, Context display-p3, ImageData display-p3, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000CC.png, Context display-p3, ImageData display-p3, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000CC.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000CC.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000CC.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000CC.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000FF.png, Context display-p3, ImageData display-p3, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000FF.png, Context display-p3, ImageData display-p3, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000FF.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000FF.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000FF.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FF0000FF.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000CCCC.png, Context display-p3, ImageData display-p3, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000CCCC.png, Context display-p3, ImageData display-p3, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000CCCC.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000CCCC.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000CCCC.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000CCCC.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000FFFF.png, Context display-p3, ImageData display-p3, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000FFFF.png, Context display-p3, ImageData display-p3, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000FFFF.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000FFFF.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000FFFF.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	Display-P3-FFFF00000000FFFF.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BB0000CC.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BB0000CC.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BB0000CC.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BB0000CC.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BB0000FF.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BB0000FF.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BB0000FF.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BB0000FF.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BBBC00000000CCCC.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BBBC00000000CCCC.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BBBC00000000CCCC.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BBBC00000000CCCC.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BBBC00000000FFFF.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BBBC00000000FFFF.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BBBC00000000FFFF.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-BBBC00000000FFFF.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FF0000CC.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FF0000CC.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FF0000CC.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FF0000CC.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FF0000FF.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FF0000FF.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FF0000FF.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FF0000FF.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FFFF00000000CCCC.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FFFF00000000CCCC.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FFFF00000000CCCC.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FFFF00000000CCCC.png, Context srgb, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FFFF00000000FFFF.png, Context display-p3, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FFFF00000000FFFF.png, Context display-p3, ImageData srgb, cropSource=true
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FFFF00000000FFFF.png, Context srgb, ImageData srgb, cropSource=false
+html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	sRGB-FFFF00000000FFFF.png, Context srgb, ImageData srgb, cropSource=true
 html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-image.html	Adobe-RGB-FF0000CC.png, Context srgb, ImageData srgb, cropSource=false
 html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-image.html	Adobe-RGB-FF0000CC.png, Context srgb, ImageData srgb, cropSource=true
 html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-image.html	Adobe-RGB-FF0000FF.png, Context srgb, ImageData srgb, cropSource=false
@@ -321885,6 +322232,8 @@ html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Arra
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Array Blob object, two Blobs
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Array Boolean objects
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Array Date objects
+html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Array ImageData object, ImageData 1x1 non-transparent non-black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Array ImageData object, ImageData 1x1 transparent black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Array Number objects
@@ -321919,6 +322268,8 @@ html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Erro
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	EvalError object
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	File basic
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Growable SharedArrayBuffer
+html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	ImageBitmap 1x1 non-transparent non-black
+html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	ImageBitmap 1x1 transparent black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	ImageData 1x1 non-transparent non-black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	ImageData 1x1 transparent black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Length-tracking DataView
@@ -321944,6 +322295,8 @@ html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Obje
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Object Boolean objects
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Object Date objects
+html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Object ImageData object, ImageData 1x1 non-transparent non-black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Object ImageData object, ImageData 1x1 transparent black
 html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html	Object Number objects
@@ -322134,14 +322487,17 @@ html/infrastructure/safe-passing-of-structured-data/structuredclone_0.html	URIEr
 html/infrastructure/safe-passing-of-structured-data/structuredclone_0.html	Value 'null' is cloned
 html/infrastructure/safe-passing-of-structured-data/structuredclone_0.html	Window objects cannot be cloned
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Cannot transfer ArrayBuffer detached while the message was serialized
+html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Cannot transfer ImageBitmap detached while the message was serialized
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Cannot transfer MessagePort detached while the message was serialized
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Cannot transfer all objects
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Cannot transfer the same ArrayBuffer twice
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Cannot transfer the same ImageBitmap twice
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Cannot transfer the same MessagePort twice
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Serialize should make the ArrayBuffer detached, so it cannot be transferred again
+html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Serialize should make the ImageBitmap detached, so it cannot be transferred again
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Serialize should make the MessagePort detached, so it cannot be transferred again
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Serialize should throw before a detached ArrayBuffer is found
+html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Serialize should throw before a detached ImageBitmap is found
 html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html	Serialize should throw before a detached MessagePort is found
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	A detached ArrayBuffer cannot be transferred
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	A detached platform object cannot be transferred
@@ -322157,6 +322513,8 @@ html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.ht
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Array Blob object, two Blobs
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Array Boolean objects
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Array Date objects
+html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Array ImageData object, ImageData 1x1 non-transparent non-black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Array ImageData object, ImageData 1x1 transparent black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Array Number objects
@@ -322191,6 +322549,8 @@ html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.ht
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	EvalError object
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	File basic
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Growable SharedArrayBuffer
+html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	ImageBitmap 1x1 non-transparent non-black
+html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	ImageBitmap 1x1 transparent black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	ImageData 1x1 non-transparent non-black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	ImageData 1x1 transparent black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Length-tracking DataView
@@ -322216,6 +322576,8 @@ html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.ht
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Object Boolean objects
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Object Date objects
+html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Object ImageData object, ImageData 1x1 non-transparent non-black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Object ImageData object, ImageData 1x1 transparent black
 html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html	Object Number objects
@@ -337382,6 +337744,8 @@ html/webappapis/structured-clone/structured-clone.any.html	Array Blob object, Bl
 html/webappapis/structured-clone/structured-clone.any.html	Array Blob object, two Blobs
 html/webappapis/structured-clone/structured-clone.any.html	Array Boolean objects
 html/webappapis/structured-clone/structured-clone.any.html	Array Date objects
+html/webappapis/structured-clone/structured-clone.any.html	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+html/webappapis/structured-clone/structured-clone.any.html	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
 html/webappapis/structured-clone/structured-clone.any.html	Array ImageData object, ImageData 1x1 non-transparent non-black
 html/webappapis/structured-clone/structured-clone.any.html	Array ImageData object, ImageData 1x1 transparent black
 html/webappapis/structured-clone/structured-clone.any.html	Array Number objects
@@ -337416,6 +337780,8 @@ html/webappapis/structured-clone/structured-clone.any.html	Error object
 html/webappapis/structured-clone/structured-clone.any.html	EvalError object
 html/webappapis/structured-clone/structured-clone.any.html	File basic
 html/webappapis/structured-clone/structured-clone.any.html	Growable SharedArrayBuffer
+html/webappapis/structured-clone/structured-clone.any.html	ImageBitmap 1x1 non-transparent non-black
+html/webappapis/structured-clone/structured-clone.any.html	ImageBitmap 1x1 transparent black
 html/webappapis/structured-clone/structured-clone.any.html	ImageData 1x1 non-transparent non-black
 html/webappapis/structured-clone/structured-clone.any.html	ImageData 1x1 transparent black
 html/webappapis/structured-clone/structured-clone.any.html	Length-tracking DataView
@@ -337441,6 +337807,8 @@ html/webappapis/structured-clone/structured-clone.any.html	Object Blob object, B
 html/webappapis/structured-clone/structured-clone.any.html	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
 html/webappapis/structured-clone/structured-clone.any.html	Object Boolean objects
 html/webappapis/structured-clone/structured-clone.any.html	Object Date objects
+html/webappapis/structured-clone/structured-clone.any.html	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+html/webappapis/structured-clone/structured-clone.any.html	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
 html/webappapis/structured-clone/structured-clone.any.html	Object ImageData object, ImageData 1x1 non-transparent non-black
 html/webappapis/structured-clone/structured-clone.any.html	Object ImageData object, ImageData 1x1 transparent black
 html/webappapis/structured-clone/structured-clone.any.html	Object Number objects
@@ -422534,6 +422902,8 @@ workers/semantics/structured-clone/dedicated.html	Array Blob object, Blob unpair
 workers/semantics/structured-clone/dedicated.html	Array Blob object, two Blobs
 workers/semantics/structured-clone/dedicated.html	Array Boolean objects
 workers/semantics/structured-clone/dedicated.html	Array Date objects
+workers/semantics/structured-clone/dedicated.html	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+workers/semantics/structured-clone/dedicated.html	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
 workers/semantics/structured-clone/dedicated.html	Array ImageData object, ImageData 1x1 non-transparent non-black
 workers/semantics/structured-clone/dedicated.html	Array ImageData object, ImageData 1x1 transparent black
 workers/semantics/structured-clone/dedicated.html	Array Number objects
@@ -422568,6 +422938,8 @@ workers/semantics/structured-clone/dedicated.html	Error object
 workers/semantics/structured-clone/dedicated.html	EvalError object
 workers/semantics/structured-clone/dedicated.html	File basic
 workers/semantics/structured-clone/dedicated.html	Growable SharedArrayBuffer
+workers/semantics/structured-clone/dedicated.html	ImageBitmap 1x1 non-transparent non-black
+workers/semantics/structured-clone/dedicated.html	ImageBitmap 1x1 transparent black
 workers/semantics/structured-clone/dedicated.html	ImageData 1x1 non-transparent non-black
 workers/semantics/structured-clone/dedicated.html	ImageData 1x1 transparent black
 workers/semantics/structured-clone/dedicated.html	Length-tracking DataView
@@ -422593,6 +422965,8 @@ workers/semantics/structured-clone/dedicated.html	Object Blob object, Blob unpai
 workers/semantics/structured-clone/dedicated.html	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
 workers/semantics/structured-clone/dedicated.html	Object Boolean objects
 workers/semantics/structured-clone/dedicated.html	Object Date objects
+workers/semantics/structured-clone/dedicated.html	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+workers/semantics/structured-clone/dedicated.html	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
 workers/semantics/structured-clone/dedicated.html	Object ImageData object, ImageData 1x1 non-transparent non-black
 workers/semantics/structured-clone/dedicated.html	Object ImageData object, ImageData 1x1 transparent black
 workers/semantics/structured-clone/dedicated.html	Object Number objects
@@ -422674,6 +423048,8 @@ workers/semantics/structured-clone/shared.html	Array Blob object, Blob unpaired 
 workers/semantics/structured-clone/shared.html	Array Blob object, two Blobs
 workers/semantics/structured-clone/shared.html	Array Boolean objects
 workers/semantics/structured-clone/shared.html	Array Date objects
+workers/semantics/structured-clone/shared.html	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+workers/semantics/structured-clone/shared.html	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
 workers/semantics/structured-clone/shared.html	Array ImageData object, ImageData 1x1 non-transparent non-black
 workers/semantics/structured-clone/shared.html	Array ImageData object, ImageData 1x1 transparent black
 workers/semantics/structured-clone/shared.html	Array Number objects
@@ -422708,6 +423084,8 @@ workers/semantics/structured-clone/shared.html	Error object
 workers/semantics/structured-clone/shared.html	EvalError object
 workers/semantics/structured-clone/shared.html	File basic
 workers/semantics/structured-clone/shared.html	Growable SharedArrayBuffer
+workers/semantics/structured-clone/shared.html	ImageBitmap 1x1 non-transparent non-black
+workers/semantics/structured-clone/shared.html	ImageBitmap 1x1 transparent black
 workers/semantics/structured-clone/shared.html	ImageData 1x1 non-transparent non-black
 workers/semantics/structured-clone/shared.html	ImageData 1x1 transparent black
 workers/semantics/structured-clone/shared.html	Length-tracking DataView
@@ -422733,6 +423111,8 @@ workers/semantics/structured-clone/shared.html	Object Blob object, Blob unpaired
 workers/semantics/structured-clone/shared.html	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
 workers/semantics/structured-clone/shared.html	Object Boolean objects
 workers/semantics/structured-clone/shared.html	Object Date objects
+workers/semantics/structured-clone/shared.html	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+workers/semantics/structured-clone/shared.html	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
 workers/semantics/structured-clone/shared.html	Object ImageData object, ImageData 1x1 non-transparent non-black
 workers/semantics/structured-clone/shared.html	Object ImageData object, ImageData 1x1 transparent black
 workers/semantics/structured-clone/shared.html	Object Number objects

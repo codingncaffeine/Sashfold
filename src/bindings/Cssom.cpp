@@ -141,6 +141,41 @@ bool holds_declarations(RuleKind kind)
     }
 }
 
+// An @counter-style rule's descriptors, in the order they are written out.
+constexpr std::string_view counter_style_descriptor_names[] = {
+    "system", "symbols", "additive-symbols", "negative", "prefix", "suffix", "range", "pad", "speak-as", "fallback",
+};
+
+// One descriptor's value in canonical text, or nothing for a value the
+// descriptor does not take.
+std::optional<std::string> counter_style_descriptor(std::string_view name, std::vector<css::ComponentValue> const& value)
+{
+    return css::counter_style_descriptor_text(
+        name, value, [](css::ComponentValue const& number) { return css::parse_number_value(number); },
+        [](css::ComponentValue const& written) { return css_values_text({ written }); });
+}
+
+// The declarations of an @counter-style block as the rule keeps them: the
+// last valid one of each descriptor, canonical.
+std::vector<css::Declaration> counter_style_descriptors(std::vector<css::Declaration> const& written)
+{
+    std::vector<css::Declaration> kept;
+    for (std::string_view const name : counter_style_descriptor_names) {
+        for (auto it = written.rbegin(); it != written.rend(); ++it) {
+            if (it->important || !ascii_ci_equals(it->name, name))
+                continue;
+            if (std::optional<std::string> const text = counter_style_descriptor(name, it->value)) {
+                css::Declaration declaration;
+                declaration.name = std::string(name);
+                declaration.value = css::parse_component_value_list(*text);
+                kept.push_back(std::move(declaration));
+                break;
+            }
+        }
+    }
+    return kept;
+}
+
 struct CssomRule;
 using RulePtr = std::shared_ptr<CssomRule>;
 
@@ -538,6 +573,18 @@ RulePtr read_rule(css::Rule const& rule, CssomRule* parent, Around around)
                 return nullptr;
             made->kind = entry.kind;
             made->declarations = block_declarations(at);
+            // An @counter-style rule (css-counter-styles-3 §3): a name no
+            // rule may have makes none; a descriptor whose value it does
+            // not take is not in the rule, and the ones that are, are
+            // written in their canonical form, each once.
+            if (entry.kind == RuleKind::CounterStyle) {
+                std::vector<css::ComponentValue> const prelude = significant_values(at.prelude);
+                if (prelude.size() != 1 || !prelude[0].is_token(css::Token::Type::Ident)
+                    || !css::counter_style_name_is_valid(prelude[0].token().value, true))
+                    return nullptr;
+                made->prelude = css::serialize_identifier(css::counter_style_name(prelude[0].token().value));
+                made->declarations = counter_style_descriptors(made->declarations);
+            }
             // An @property rule that registers nothing is no rule at all
             // (css-properties-values-api-1 §3): it is left out of the sheet.
             if (entry.kind == RuleKind::Property) {
@@ -1729,8 +1776,9 @@ void install_cssom(Realm::Internals& in)
     if (std::optional<js::Value> const constructor = css_rule->get(interpreter, interpreter.key("constructor"), js::Value::object(css_rule));
         constructor && constructor->is_object()) {
         for (Constant const& constant : constants) {
-            constructor->as_object()->put(interpreter.key(constant.name), js::Value::number(constant.value), 0);
-            css_rule->put(interpreter.key(constant.name), js::Value::number(constant.value), 0);
+            // (Web IDL §3.7.2: a constant is enumerable, and nothing else.)
+            constructor->as_object()->put(interpreter.key(constant.name), js::Value::number(constant.value), js::Enumerable);
+            css_rule->put(interpreter.key(constant.name), js::Value::number(constant.value), js::Enumerable);
         }
     }
     define_getter(
@@ -2079,7 +2127,90 @@ void install_cssom(Realm::Internals& in)
         return internals_of(interp).string("");
     });
     js::Object* counter_style_rule = define_interface(in, "CSSCounterStyleRule", css_rule);
-    prelude_text(*counter_style_rule, "name", false);
+    // name (css-counter-styles-3 §8): set to a name a rule may have, else
+    // left as it was.
+    define_getter(
+        in, *counter_style_rule, "name",
+        [](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+            std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+            if (!rule)
+                return std::nullopt;
+            return internals_of(interp).string((*rule)->rule->prelude);
+        },
+        [](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+            std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+            if (!rule)
+                return std::nullopt;
+            std::optional<std::string> const text = internals_of(interp).to_utf8(js::argument(args, 0));
+            if (!text)
+                return std::nullopt;
+            std::vector<css::ComponentValue> const values = significant_values(css::parse_component_value_list(*text));
+            if (values.size() != 1 || !values[0].is_token(css::Token::Type::Ident)
+                || !css::counter_style_name_is_valid(values[0].token().value, true))
+                return js::Value::undefined();
+            (*rule)->rule->prelude = css::serialize_identifier(css::counter_style_name(values[0].token().value));
+            changed(**rule);
+            return js::Value::undefined();
+        });
+    // Each descriptor as the rule has it, the empty string for one it has
+    // not; set to a value the descriptor takes and the rule can hold — the
+    // system only to the same algorithm, the symbols only to as many as
+    // the system needs — else left as it was.
+    struct CounterStyleAttribute {
+        std::string_view attribute;
+        std::string_view descriptor;
+    };
+    static constexpr CounterStyleAttribute counter_style_attributes[] = {
+        { "system", "system" }, { "symbols", "symbols" }, { "additiveSymbols", "additive-symbols" },
+        { "negative", "negative" }, { "prefix", "prefix" }, { "suffix", "suffix" }, { "range", "range" },
+        { "pad", "pad" }, { "speakAs", "speak-as" }, { "fallback", "fallback" },
+    };
+    for (CounterStyleAttribute const& entry : counter_style_attributes) {
+        std::string_view const descriptor = entry.descriptor;
+        define_getter(
+            in, *counter_style_rule, entry.attribute,
+            [descriptor](js::Interpreter& interp, js::Value const& this_value, Args) -> Native {
+                std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+                if (!rule)
+                    return std::nullopt;
+                for (css::Declaration const& declaration : (*rule)->rule->declarations) {
+                    if (declaration.name == descriptor)
+                        return internals_of(interp).string(tidy(declaration.value));
+                }
+                return internals_of(interp).string("");
+            },
+            [descriptor](js::Interpreter& interp, js::Value const& this_value, Args args) -> Native {
+                std::optional<RuleObject*> const rule = this_rule(interp, this_value);
+                if (!rule)
+                    return std::nullopt;
+                std::optional<std::string> const text = internals_of(interp).to_utf8(js::argument(args, 0));
+                if (!text)
+                    return std::nullopt;
+                CssomRule& held = *(*rule)->rule;
+                std::vector<css::ComponentValue> const value = css::parse_component_value_list(*text);
+                std::optional<std::string> const canonical = counter_style_descriptor(descriptor, value);
+                if (!canonical)
+                    return js::Value::undefined();
+                std::vector<css::ComponentValue> const* system = nullptr;
+                for (css::Declaration const& declaration : held.declarations) {
+                    if (declaration.name == "system")
+                        system = &declaration.value;
+                }
+                if (descriptor == "system"
+                    && !css::counter_style_system_keeps_algorithm(system ? *system : std::vector<css::ComponentValue> {}, value))
+                    return js::Value::undefined();
+                if ((descriptor == "symbols" || descriptor == "additive-symbols") && !css::counter_style_symbols_fit(system, descriptor, value))
+                    return js::Value::undefined();
+                std::vector<css::Declaration> next = held.declarations;
+                css::Declaration declaration;
+                declaration.name = std::string(descriptor);
+                declaration.value = css::parse_component_value_list(*canonical);
+                next.push_back(std::move(declaration));
+                held.declarations = counter_style_descriptors(next);
+                changed(**rule);
+                return js::Value::undefined();
+            });
+    }
     js::Object* property_rule = define_interface(in, "CSSPropertyRule", css_rule);
     prelude_text(*property_rule, "name", false);
     // Its descriptors as the rule says them (css-properties-values-api-1 §3.4).

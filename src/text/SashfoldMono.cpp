@@ -153,6 +153,12 @@ std::vector<GlyphDef> build_glyphs()
     add(0x2022, { B(6, 12, 14, 20) }); // bullet
     add(0x25E6, { H(7, 13, 13, 13), H(7, 19, 13, 19), V(6, 14, 6, 18), V(14, 14, 14, 18) }); // white bullet
     add(0x25AA, { B(6, 13, 14, 21) }); // small black square
+    // The small black triangles a disclosure marker points with: an outline
+    // and the strokes that fill it.
+    add(0x25B8, { V(6, 11, 6, 21), V(8, 12, 8, 20), V(10, 13, 10, 19), V(12, 15, 12, 17), V(6, 11, 14, 16), V(14, 16, 6, 21) }); // pointing right
+    add(0x25C2, { V(14, 11, 14, 21), V(12, 12, 12, 20), V(10, 13, 10, 19), V(8, 15, 8, 17), V(14, 11, 6, 16), V(6, 16, 14, 21) }); // pointing left
+    add(0x25BE, { H(5, 12, 15, 12), H(6, 14, 14, 14), H(7, 16, 13, 16), H(9, 18, 11, 18), V(5, 12, 10, 20), V(15, 12, 10, 20) }); // pointing down
+    add(0x25B4, { H(5, 20, 15, 20), H(6, 18, 14, 18), H(7, 16, 13, 16), H(9, 14, 11, 14), V(5, 20, 10, 12), V(15, 20, 10, 12) }); // pointing up
     add(0x2013, { H(3, 15, 17, 15) }); // en dash
     add(0x2014, { H(1, 15, 19, 15) }); // em dash
     add(0x2018, { V(10, 3, 8, 9) }); // quotes

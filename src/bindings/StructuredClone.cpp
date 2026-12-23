@@ -53,6 +53,7 @@ struct SerializedMessage {
         Object,
         Blob,
         ImageData, // its size in `byte_offset` and `buffer`, its pixels in `bytes`
+        ImageBitmap, // its pictures, shared, in `bitmap`
         CryptoKey, // its slots and material in `bytes` (WebCrypto.cpp)
         Transferred, // an entry of the transfer list: made from its data holder
         WasmModule, // a WebAssembly.Module: the compiled module itself, shared
@@ -89,6 +90,7 @@ struct SerializedMessage {
         std::optional<std::size_t> cause; // an error's own cause
         std::size_t transfer = 0; // Transferred: the data holder's index
         std::shared_ptr<void const> module; // WasmModule
+        std::shared_ptr<ImageBitmapCopy const> bitmap; // ImageBitmap
         std::shared_ptr<js::SharedBlock> block; // SharedArrayBuffer, WasmMemory
         js::WasmSharedMemory wasm_memory; // WasmMemory
     };
@@ -102,6 +104,7 @@ struct SerializedMessage {
         MessagePortObject* port = nullptr;
         std::shared_ptr<PortChannel> channel;
         int channel_end = 0;
+        std::shared_ptr<ImageBitmapCopy const> bitmap; // a transferred ImageBitmap's pictures
     };
     std::vector<Record> records;
     // A WebAssembly.Module is serializable but not for storage (WebAssembly
@@ -431,6 +434,18 @@ std::optional<std::size_t> Serializer::serialize_object(js::Object& object, js::
             memory[&object] = index;
             return index;
         }
+        if (std::optional<ImageBitmapCopy> bitmap = image_bitmap_copy(object)) {
+            // HTML §8.10, the serialization steps: not one whose bitmap
+            // another origin's picture went into, nor a closed one.
+            if (!bitmap->origin_clean)
+                return data_clone_error(m_in, "An ImageBitmap that is not origin-clean could not be cloned.");
+            if (bitmap->closed)
+                return data_clone_error(m_in, "An ImageBitmap is detached and could not be cloned.");
+            std::size_t const index = add(Kind::ImageBitmap);
+            at(index).bitmap = std::make_shared<ImageBitmapCopy const>(std::move(*bitmap));
+            memory[&object] = index;
+            return index;
+        }
         if (std::optional<ImageDataCopy> image = image_data_copy(object)) {
             std::size_t const index = add(Kind::ImageData);
             Record& record = at(index);
@@ -617,7 +632,8 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
         bool const shared = entry != nullptr && entry->class_id() == js::Object::Class::ArrayBuffer
             && static_cast<js::ArrayBufferObject const*>(entry)->is_shared();
         bool const transferable = entry != nullptr && !shared
-            && (entry->class_id() == js::Object::Class::ArrayBuffer || dynamic_cast<MessagePortObject*>(entry) != nullptr);
+            && (entry->class_id() == js::Object::Class::ArrayBuffer || dynamic_cast<MessagePortObject*>(entry) != nullptr
+                || image_bitmap_copy(*entry).has_value());
         if (!transferable) {
             data_clone_error(in, "Value at index " + std::to_string(i) + " does not have a transferable type.");
             return nullptr;
@@ -644,6 +660,19 @@ std::shared_ptr<SerializedMessage const> structured_serialize(Realm::Internals& 
             }
             port->detached = true;
             holder.port = port;
+        } else if (std::optional<ImageBitmapCopy> bitmap = image_bitmap_copy(*transfer[i].as_object())) {
+            // The transfer steps (HTML §8.10): its bitmap goes with the
+            // message and the one here is left closed.
+            if (bitmap->closed) {
+                data_clone_error(in, "ImageBitmap at index " + std::to_string(i) + " is already detached.");
+                return nullptr;
+            }
+            if (!bitmap->origin_clean) {
+                data_clone_error(in, "ImageBitmap at index " + std::to_string(i) + " is not origin-clean and cannot be transferred.");
+                return nullptr;
+            }
+            holder.bitmap = std::make_shared<ImageBitmapCopy const>(std::move(*bitmap));
+            close_image_bitmap(*transfer[i].as_object());
         } else {
             auto& buffer = static_cast<js::ArrayBufferObject&>(*transfer[i].as_object());
             if (buffer.is_detached()) {
@@ -735,6 +764,10 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
                 auto* port = heap.allocate<MessagePortObject>(target.prototype("MessagePort"), *target.realm_record);
                 result.transferred.push_back(interp.root(js::Value::object(port)));
                 entangle_with_channel(*port, holder.channel, holder.channel_end);
+                continue;
+            }
+            if (holder.bitmap) {
+                result.transferred.push_back(interp.root(image_bitmap_from_copy(target, *holder.bitmap)));
                 continue;
             }
             std::optional<double> maximum;
@@ -901,6 +934,9 @@ std::optional<Deserialized> structured_deserialize(Realm::Internals& target, Ser
                 made = *image;
                 break;
             }
+            case Kind::ImageBitmap:
+                made = image_bitmap_from_copy(target, *record.bitmap);
+                break;
             case Kind::Transferred:
                 made = result.transferred[record.transfer];
                 break;

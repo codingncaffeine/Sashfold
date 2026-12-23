@@ -3000,6 +3000,43 @@ std::optional<ImageDataCopy> image_data_copy(js::Object const& object)
     return copy;
 }
 
+std::optional<ImageBitmapCopy> image_bitmap_copy(js::Object const& object)
+{
+    auto const* bitmap = dynamic_cast<ImageBitmapObject const*>(&object);
+    if (!bitmap)
+        return std::nullopt;
+    ImageBitmapCopy copy;
+    copy.surface = bitmap->surface;
+    copy.straight = bitmap->straight;
+    copy.turned = bitmap->turned;
+    copy.width = bitmap->width;
+    copy.height = bitmap->height;
+    copy.origin_clean = bitmap->origin_clean;
+    copy.closed = bitmap->surface == nullptr;
+    return copy;
+}
+
+js::Value image_bitmap_from_copy(Realm::Internals& in, ImageBitmapCopy const& copy)
+{
+    auto* bitmap = in.interpreter.heap().allocate<ImageBitmapObject>(in.prototype("ImageBitmap"));
+    bitmap->surface = std::static_pointer_cast<Surface const>(copy.surface);
+    bitmap->straight = std::static_pointer_cast<Bitmap const>(copy.straight);
+    bitmap->turned = std::static_pointer_cast<Bitmap const>(copy.turned);
+    bitmap->width = copy.width;
+    bitmap->height = copy.height;
+    bitmap->origin_clean = copy.origin_clean;
+    return js::Value::object(bitmap);
+}
+
+void close_image_bitmap(js::Object& object)
+{
+    if (auto* bitmap = dynamic_cast<ImageBitmapObject*>(&object)) {
+        bitmap->surface.reset();
+        bitmap->straight.reset();
+        bitmap->turned.reset();
+    }
+}
+
 std::optional<js::Value> image_data_from_copy(Realm::Internals& in, ImageDataCopy const& copy)
 {
     std::optional<ImageDataObject*> const made = new_image_data(in, copy.width, copy.height);

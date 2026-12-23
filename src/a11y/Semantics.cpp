@@ -1172,13 +1172,10 @@ std::string Semantics::name_from_content(Element const& element, NameContext& co
     // the ::marker pseudo-element's text): the number with its period, or
     // the bullet.
     if (css::ComputedStyle const* computed = style(element);
-        computed && computed->display == css::Display::ListItem && computed->list_style_type != css::ListStyleType::None
-        && !css::is_disclosure_marker(computed->list_style_type)) {
-        css::ListStyleType const type = computed->list_style_type;
-        out = css::format_counter(computed->list_item_value, type);
-        if (type != css::ListStyleType::Disc && type != css::ListStyleType::Circle && type != css::ListStyleType::Square)
-            out += '.';
-        out += ' ';
+        computed && computed->display == css::Display::ListItem && !computed->list_style_type.is_none()
+        && !computed->list_style_type.is_disclosure()) {
+        // (The style's suffix is the full stop and the space after a number.)
+        out = css::marker_string(computed->list_item_value, computed->list_style_type);
     }
     out += pseudo_text(element, true);
     // The elements the element's aria-actions names are actions of it, not

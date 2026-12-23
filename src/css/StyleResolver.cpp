@@ -1060,55 +1060,20 @@ bool is_ident(ComponentValue const* value, std::string_view name)
         && ascii_ci_equals(value->token().value, name);
 }
 
-// The counter styles this engine spells, by the name list-style-type and
-// counter()'s second argument share. `lower-latin` and `upper-latin` are
-// the same lists as the `-alpha` pair; a name it does not know comes back
-// empty, and the declaration holding it is dropped.
-std::optional<ListStyleType> parse_list_style_type(ComponentValue const* value)
-{
-    if (!value || !value->is_token(Token::Type::Ident))
-        return std::nullopt;
-    static constexpr std::pair<std::string_view, ListStyleType> names[] = {
-        { "disc", ListStyleType::Disc },
-        { "circle", ListStyleType::Circle },
-        { "square", ListStyleType::Square },
-        { "decimal", ListStyleType::Decimal },
-        { "decimal-leading-zero", ListStyleType::DecimalLeadingZero },
-        { "lower-roman", ListStyleType::LowerRoman },
-        { "upper-roman", ListStyleType::UpperRoman },
-        { "lower-alpha", ListStyleType::LowerAlpha },
-        { "lower-latin", ListStyleType::LowerAlpha },
-        { "upper-alpha", ListStyleType::UpperAlpha },
-        { "upper-latin", ListStyleType::UpperAlpha },
-        { "lower-greek", ListStyleType::LowerGreek },
-        { "armenian", ListStyleType::Armenian },
-        { "georgian", ListStyleType::Georgian },
-        { "none", ListStyleType::None },
-        { "disclosure-closed", ListStyleType::DisclosureClosed },
-        { "disclosure-open", ListStyleType::DisclosureOpen },
-    };
-    for (auto const& [name, type] : names) {
-        if (ascii_ci_equals(value->token().value, name))
-            return type;
-    }
-    return std::nullopt;
-}
-
 // An integer as the counter properties want it: no unit, no fraction, and
-// clamped to what an int holds — the suite writes both -2147483648 and
-// 2147483647 and expects them back whole.
-std::optional<int> parse_counter_integer(ComponentValue const* value)
+// clamped to what a counter holds.
+std::optional<CounterValue> parse_counter_integer(ComponentValue const* value)
 {
     if (!value || !value->is_token(Token::Type::Number))
         return std::nullopt;
     if (value->token().numeric_type != Token::NumericType::Integer)
         return std::nullopt; // a fraction is not an integer
     double const number = value->token().numeric_value;
-    if (number <= static_cast<double>(std::numeric_limits<int>::min()))
-        return std::numeric_limits<int>::min();
-    if (number >= static_cast<double>(std::numeric_limits<int>::max()))
-        return std::numeric_limits<int>::max();
-    return static_cast<int>(number);
+    if (number <= static_cast<double>(counter_value_min))
+        return counter_value_min;
+    if (number >= static_cast<double>(counter_value_max))
+        return counter_value_max;
+    return static_cast<CounterValue>(number);
 }
 
 // CSS Overflow §3: `visible` and `clip` cannot stand beside an axis that
@@ -4975,6 +4940,29 @@ struct RuleSet {
         }
         property_rules = std::make_shared<Registrations const>(std::move(settled));
     }
+    // The @counter-style rules (css-counter-styles-3 §3) as read, and the
+    // one of each name that stands: the last in the strongest layer among
+    // those that define a style.
+    struct CounterStyleEntry {
+        CounterStyleRule rule;
+        int layer = 0; // the layer's node while the sheets are compiled
+        int order = 0;
+    };
+    std::vector<CounterStyleEntry> counter_styles_read;
+    std::unordered_map<std::string, CounterStyleRule> counter_styles;
+    void settle_counter_styles(std::vector<int> const& place)
+    {
+        std::unordered_map<std::string, std::pair<int, int>> standing;
+        for (CounterStyleEntry& entry : counter_styles_read) {
+            int const at = place.empty() ? 0 : place[static_cast<std::size_t>(entry.layer)];
+            auto const found = standing.find(entry.rule.name);
+            if (found != standing.end() && (found->second.first > at || (found->second.first == at && found->second.second > entry.order)))
+                continue;
+            standing[entry.rule.name] = { at, entry.order };
+            counter_styles.insert_or_assign(entry.rule.name, std::move(entry.rule));
+        }
+        counter_styles_read.clear();
+    }
     // The @position-try rules by name, their declarations those a rule of
     // its kind may hold (css-anchor-position-1 §4.3); the last of a name wins.
     std::unordered_map<std::string, std::vector<Declaration>> position_tries;
@@ -5952,6 +5940,7 @@ struct RuleSet {
     {
         if (layers.size() == 1) {
             settle_property_rules({});
+            settle_counter_styles({});
             return; // no layers: every rule is in the outermost, place 0
         }
         std::vector<int> place(layers.size(), 0);
@@ -5969,6 +5958,7 @@ struct RuleSet {
                 entry.layer = place[static_cast<std::size_t>(entry.layer)];
         }
         settle_property_rules(place);
+        settle_counter_styles(place);
     }
 
     // What the rules being compiled sit inside.
@@ -6092,6 +6082,19 @@ struct RuleSet {
                 } else if (ascii_ci_equals(at.name, "keyframes") || ascii_ci_equals(at.name, "-webkit-keyframes")) {
                     if (std::shared_ptr<KeyframesRule const> made = keyframes_rule(at))
                         keyframes[made->name].push_back({ std::move(made), context.layer, order++ });
+                } else if (ascii_ci_equals(at.name, "counter-style")) {
+                    if (!at.has_block)
+                        continue;
+                    std::vector<Declaration> descriptors;
+                    for (Rule const& inside : at.child_rules) {
+                        if (inside.is_nested_declarations())
+                            descriptors.insert(descriptors.end(), inside.nested_declarations().declarations.begin(),
+                                inside.nested_declarations().declarations.end());
+                    }
+                    std::optional<CounterStyleRule> made = counter_style_rule(at.prelude, descriptors,
+                        [](ComponentValue const& value) { return parse_number_value(value); });
+                    if (made && made->defines_a_style())
+                        counter_styles_read.push_back(CounterStyleEntry { std::move(*made), context.layer, order++ });
                 } else if (gap_sink() && !ascii_ci_equals(at.name, "font-face") && !ascii_ci_equals(at.name, "import")
                     && !ascii_ci_equals(at.name, "charset")) {
                     // @font-face and @import are read where the sheets and fonts are collected.
@@ -6351,7 +6354,7 @@ struct Resolver {
     // ::before, its ::after, its ::first-letter and its ::placeholder — since
     // one selector walk serves all five. Per target and rule: the element (stamp) it last
     // matched and its best matching selector for that element.
-    static constexpr int target_count = 6;
+    static constexpr int target_count = 7;
     // The marks are kept per rule set: the document's, and one for each
     // kind of shadow tree met (RuleSet::scope_rules).
     struct Scratch {
@@ -6387,7 +6390,7 @@ struct Resolver {
     // One counter instance: a value, and the depth of the box that made it.
     struct CounterInstance {
         std::string name;
-        int value = 0;
+        CounterValue value = 0;
         int depth = 0;
     };
     // The instances in scope, innermost last. CSS 2.1 §12.4.3: the instance
@@ -6416,7 +6419,7 @@ struct Resolver {
     // so does a second reset of the same name on one box. Both are an
     // instance at this very depth, and there can be at most one, since a
     // deeper one was dropped when its own parent's children were done.
-    void reset_counter(std::string const& name, int value)
+    void reset_counter(std::string const& name, CounterValue value)
     {
         for (std::size_t i = counter_stack.size(); i-- > 0;) {
             if (counter_stack[i].depth < counter_depth)
@@ -6450,16 +6453,12 @@ struct Resolver {
         return counter_stack.back();
     }
 
-    // The suite writes the largest and smallest integers there are, so the
-    // step saturates rather than wrapping (which would be undefined).
-    static int add_saturating(int value, int step)
+    // A step that would take a counter past what it holds is not taken
+    // (css-lists-3 §4.5): the counter stays where it was.
+    static CounterValue add_saturating(CounterValue value, CounterValue step)
     {
-        long long const sum = static_cast<long long>(value) + step;
-        if (sum > std::numeric_limits<int>::max())
-            return std::numeric_limits<int>::max();
-        if (sum < std::numeric_limits<int>::min())
-            return std::numeric_limits<int>::min();
-        return static_cast<int>(sum);
+        CounterValue const sum = value + step; // both within ±2^53: no overflow
+        return sum > counter_value_max || sum < counter_value_min ? value : sum;
     }
 
     // A box's counter work, in the order the properties are applied: reset,
@@ -6542,6 +6541,90 @@ struct Resolver {
     // of its pseudo-elements: whom the cq units measure from.
     dom::Element const* styling = nullptr;
     bool styling_pseudo = false;
+
+    // Counter style names are found from the tree of the sheet that wrote
+    // them outward (css-counter-styles-3 §3, css-scoping-1 §3.5): which
+    // tree that is follows from the element and from where the declaration
+    // being applied reached it from (MatchedDeclaration::context).
+    CounterStyleFinder counter_style_finder;
+    std::unordered_map<dom::Node const*, CounterStyleScope> counter_style_scopes; // by tree; null the document's
+    int declaration_context = 0;
+    dom::Node const* declaration_tree() const
+    {
+        if (styling == nullptr || !styling->document().has_shadow_trees())
+            return nullptr;
+        dom::Element const& element = *styling;
+        auto const tree_of = [](dom::Node const& node) -> dom::Node const* {
+            dom::Node const& root = node.root();
+            return root.is_shadow_root() ? &root : nullptr;
+        };
+        if (declaration_context == 0)
+            return tree_of(element);
+        if (declaration_context > 0) {
+            // ::part(): the tree the host is in.
+            dom::Node const* const own = tree_of(element);
+            return own ? tree_of(static_cast<dom::ShadowRoot const*>(own)->host()) : nullptr;
+        }
+        if (declaration_context == -1000)
+            return element.shadow_root(); // :host
+        // ::slotted(): the slot's tree, the first slot's at -1.
+        dom::Element const* slot = element.assigned_slot();
+        for (int at = -1; slot != nullptr && at > declaration_context; --at)
+            slot = slot->assigned_slot();
+        return slot ? tree_of(*slot) : nullptr;
+    }
+    CounterStyleScope const* counter_scope_of(dom::Node const* tree)
+    {
+        if (auto const found = counter_style_scopes.find(tree); found != counter_style_scopes.end())
+            return &found->second;
+        CounterStyleScope scope;
+        if (tree == nullptr) {
+            scope.rules = &set.counter_styles;
+        } else {
+            dom::ShadowRoot const& root = static_cast<dom::ShadowRoot const&>(*tree);
+            if (RuleSet const* const own = set.scope_rules(root))
+                scope.rules = &own->counter_styles;
+            dom::Node const& outside = root.host().root();
+            scope.outer = counter_scope_of(outside.is_shadow_root() ? &outside : nullptr);
+        }
+        return &counter_style_scopes.emplace(tree, scope).first->second;
+    }
+    // list-style-type's value and the style counter() names (css-lists-3
+    // §3.4, css-counter-styles-3 §4): a counter style's name, found here or
+    // not, symbols(), none, and for the property a string.
+    std::optional<ListStyleType> read_counter_style(ComponentValue const* value, bool for_marker)
+    {
+        if (!value)
+            return std::nullopt;
+        if (value->is_token(Token::Type::Ident)) {
+            std::string const& written = value->token().value;
+            if (ascii_ci_equals(written, "none"))
+                return ListStyleType::none();
+            if (!counter_style_name_is_valid(written, false))
+                return std::nullopt;
+            std::string name = counter_style_name(written);
+            std::shared_ptr<CounterStyle const> found = counter_style_finder.find(counter_scope_of(declaration_tree()), name);
+            return ListStyleType::named(std::move(name), std::move(found));
+        }
+        if (value->is_function() && ascii_ci_equals(value->function().name, "symbols")) {
+            if (std::optional<SymbolsFunction> made = symbols_function(value->function().values))
+                return ListStyleType::symbols(std::move(*made));
+            return std::nullopt;
+        }
+        if (for_marker && value->is_token(Token::Type::String))
+            return ListStyleType::string(value->token().value);
+        return std::nullopt;
+    }
+    static CounterFlow counter_flow(ComputedStyle const& style)
+    {
+        CounterFlow flow;
+        flow.rtl = style.direction == Direction::Rtl;
+        if (style.writing_mode == WritingMode::VerticalRl || style.writing_mode == WritingMode::SidewaysRl)
+            flow.lines = CounterFlow::Lines::VerticalRl;
+        else if (style.writing_mode == WritingMode::VerticalLr || style.writing_mode == WritingMode::SidewaysLr)
+            flow.lines = CounterFlow::Lines::VerticalLr;
+        return flow;
+    }
 
     // One cq unit for the element being styled (css-conditional-5 §5.1):
     // 1% of the nearest query container that answers size queries on the
@@ -6744,6 +6827,8 @@ struct Resolver {
             return 4;
         case ComplexSelector::PseudoElement::FirstLine:
             return 5;
+        case ComplexSelector::PseudoElement::Marker:
+            return 6;
         }
         return 0;
     }
@@ -7149,7 +7234,7 @@ struct Resolver {
                 // The innermost instance in scope; a counter nothing has
                 // reset reads as the zero §12.4.3 would have put there.
                 CounterInstance const* const instance = innermost_counter(item.text);
-                text += format_counter(instance ? instance->value : 0, item.style);
+                text += format_counter(instance ? instance->value : 0, item.style, counter_flow(pseudo));
                 break;
             }
             case ContentItem::Kind::Counters: {
@@ -7162,11 +7247,11 @@ struct Resolver {
                         continue;
                     if (written)
                         text += item.fallback;
-                    text += format_counter(instance.value, item.style);
+                    text += format_counter(instance.value, item.style, counter_flow(pseudo));
                     written = true;
                 }
                 if (!written)
-                    text += format_counter(0, item.style);
+                    text += format_counter(0, item.style, counter_flow(pseudo));
                 break;
             }
             }
@@ -7192,12 +7277,16 @@ struct Resolver {
                 after = cascade(2, element, style, false);
             bool const has_before = before && generates_box(*before);
             bool const has_after = after && generates_box(*after);
-            if (has_before || has_after) {
+            // ::marker, for a list item rules style it.
+            bool const has_marker = style.display == Display::ListItem && !matched_rules[6].empty();
+            if (has_before || has_after || has_marker) {
                 auto boxes = std::make_shared<GeneratedContent>();
                 if (has_before)
                     boxes->before = GeneratedBox { std::move(*before), {}, {} };
                 if (has_after)
                     boxes->after = GeneratedBox { std::move(*after), {}, {} };
+                if (has_marker)
+                    boxes->marker = GeneratedBox { cascade(6, element, style, false), {}, {} };
                 generated = boxes.get();
                 style.generated = std::move(boxes);
             }
@@ -7263,6 +7352,8 @@ struct Resolver {
         if (style_contained)
             counter_floor = scope;
         ++counter_depth;
+        if (generated && generated->marker)
+            resolve_generated(*owner, *generated->marker);
         if (generated && generated->before) {
             apply_counter_ops(generated->before->style);
             resolve_generated(*owner, *generated->before);
@@ -7324,6 +7415,10 @@ struct Resolver {
         if (style_contained)
             counter_floor = scope;
         ++counter_depth;
+        // The marker comes first of all that is inside the item: its text
+        // reads the counters as the item's own work left them.
+        if (generated && generated->marker)
+            resolve_generated(*owner, *generated->marker);
         if (generated && generated->before) {
             apply_counter_ops(generated->before->style);
             resolve_generated(*owner, *generated->before);
@@ -9568,6 +9663,33 @@ struct Resolver {
         return family == "box-shadow" || family == "float" || family == "initial-letter";
     }
 
+    // The properties that apply to ::marker (css-lists-3 §3.1.1): the font
+    // and text ones that shape its text, its color, its content, its
+    // direction and bidi, the counters, animations and transitions. Its box
+    // is the engine's: no size, margin or background of an author's reaches
+    // it. Custom properties apply.
+    static bool applies_to_marker(std::string_view written)
+    {
+        std::string name(written);
+        for (char& c : name)
+            c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+        if (name.starts_with("--"))
+            return true;
+        std::string_view const family = name;
+        auto const is_or_under = [&](std::string_view base) {
+            return family == base || (family.size() > base.size() && family.starts_with(base) && family[base.size()] == '-');
+        };
+        for (std::string_view const base : { "font", "white-space", "text-emphasis", "text-wrap", "animation", "transition", "counter" })
+            if (is_or_under(base))
+                return true;
+        for (std::string_view const one : { "color", "content", "direction", "unicode-bidi", "text-combine-upright", "text-transform",
+                 "text-shadow", "letter-spacing", "word-spacing", "line-height", "tab-size", "quotes", "cursor", "hyphens",
+                 "line-break", "word-break", "overflow-wrap", "text-decoration-skip-ink", "all" })
+            if (family == one)
+                return true;
+        return false;
+    }
+
     // The styles the keywords that roll the cascade back read, for one box:
     // each the cascade of some of the box's declarations, kept by which (their
     // places), since several keywords often roll back to the same ones.
@@ -9609,6 +9731,8 @@ struct Resolver {
             Specificity const specificity = scratch_of(*matched_rule.rules).best[target][matched_rule.rule];
             for (Declaration const& declaration : *rule.declarations) {
                 if ((target == 3 || target == 5) && !applies_to_first_line_or_letter(declaration.name, target == 3))
+                    continue;
+                if (target == 6 && !applies_to_marker(declaration.name))
                     continue;
                 MatchedDeclaration entry;
                 entry.declaration = &declaration;
@@ -10147,6 +10271,7 @@ struct Resolver {
                     border_bottom_color_set, border_left_color_set);
                 continue;
             }
+            declaration_context = entry.context;
             with_vars(*entry.declaration, [&](Declaration const& declaration) {
                 if (std::optional<WideKeyword> const keyword = keyword_at(at, declaration)) {
                     // A flow-relative property inherits and resets the
@@ -10167,6 +10292,7 @@ struct Resolver {
                     border_bottom_color_set, border_left_color_set);
             });
         }
+        declaration_context = 0;
 
         // The outline's currentColor is the element's color. Its width stays
         // as given with no style (CSS 2.1 §18.4: a child inherits it);
@@ -10747,7 +10873,7 @@ struct Resolver {
                     if (arguments.size() == wanted + 2) {
                         if (!arguments[wanted]->is_token(Token::Type::Comma))
                             return;
-                        auto const type = parse_list_style_type(arguments[wanted + 1]);
+                        auto const type = read_counter_style(arguments[wanted + 1], false);
                         if (!type)
                             return;
                         item.style = *type;
@@ -10790,7 +10916,7 @@ struct Resolver {
                         || ascii_ci_equals(counter, "initial") || ascii_ci_equals(counter, "unset")
                         || ascii_ci_equals(counter, "revert") || ascii_ci_equals(counter, "default"))
                         return;
-                    int value = written;
+                    CounterValue value = written;
                     if (i + 1 < values.size() && values[i + 1]->is_token(Token::Type::Number)) {
                         auto const integer = parse_counter_integer(values[i + 1]);
                         if (!integer)
@@ -14297,15 +14423,37 @@ struct Resolver {
                 return;
         }
         if (name == "list-style-type" || name == "list-style") {
-            // The shorthand carries position and image too, so the first
-            // value it holds that names a counter style is the type and the
-            // rest are somebody else's business.
-            for (ComponentValue const* value : values) {
-                if (auto const type = parse_list_style_type(value)) {
-                    style.list_style_type = *type;
-                    return;
+            if (name == "list-style-type") {
+                if (values.size() == 1) {
+                    if (auto const type = read_counter_style(values[0], true))
+                        style.list_style_type = *type;
                 }
+                return;
             }
+            // The shorthand carries position and image too (css-lists-3
+            // §3.5): the type is the value that is neither, and a `none`
+            // is the type's unless something else is — then it is the
+            // image's. A shorthand that names no type resets it.
+            std::optional<ListStyleType> type;
+            bool none = false;
+            for (ComponentValue const* value : values) {
+                if (is_ident(value, "inside") || is_ident(value, "outside"))
+                    continue;
+                if (is_ident(value, "none")) {
+                    none = true;
+                    continue;
+                }
+                if (value->is_token(Token::Type::Url) || (value->is_function() && !ascii_ci_equals(value->function().name, "symbols")))
+                    continue; // the image
+                if (!type)
+                    type = read_counter_style(value, true);
+            }
+            if (type)
+                style.list_style_type = *type;
+            else if (none)
+                style.list_style_type = ListStyleType::none();
+            else
+                style.list_style_type = ListStyleType();
             return;
         }
         // css-text-decor-4 §2–§4: the decoration's lines, style, color and
@@ -16410,6 +16558,8 @@ struct Updater {
                 counters_owed = true;
             style.list_item_value = old->list_item_value;
         }
+        if (generated && generated->marker)
+            resolver.resolve_generated(element, *generated->marker);
         if (generated && generated->before)
             resolver.resolve_generated(element, *generated->before);
         if (generated && generated->after)
@@ -17394,6 +17544,8 @@ std::optional<ComputedStyle> resolve_pseudo_style(dom::Element const& element, S
         target = 4;
     else if (pseudo == "first-line")
         target = 5;
+    else if (pseudo == "marker")
+        target = 6;
     if (target == 0)
         return Resolver::inherited_from(own->second);
     Resolver resolver(*set.m_rules);

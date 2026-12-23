@@ -1929,29 +1929,6 @@ std::string animation_property_text(css::ComputedStyle const& style, std::string
     return "";
 }
 
-std::string_view list_style_name(css::ListStyleType type)
-{
-    using css::ListStyleType;
-    switch (type) {
-    case ListStyleType::Disc: return "disc";
-    case ListStyleType::Circle: return "circle";
-    case ListStyleType::Square: return "square";
-    case ListStyleType::Decimal: return "decimal";
-    case ListStyleType::DecimalLeadingZero: return "decimal-leading-zero";
-    case ListStyleType::LowerRoman: return "lower-roman";
-    case ListStyleType::UpperRoman: return "upper-roman";
-    case ListStyleType::LowerAlpha: return "lower-alpha";
-    case ListStyleType::UpperAlpha: return "upper-alpha";
-    case ListStyleType::LowerGreek: return "lower-greek";
-    case ListStyleType::Armenian: return "armenian";
-    case ListStyleType::Georgian: return "georgian";
-    case ListStyleType::None: return "none";
-    case ListStyleType::DisclosureClosed: return "disclosure-closed";
-    case ListStyleType::DisclosureOpen: return "disclosure-open";
-    }
-    return "decimal";
-}
-
 // The content property as CSSOM serializes it: normal, none, or the items
 // in order — strings quoted, attr() as the string it comes to on the
 // originating element (css-values-5 §7.7), the quote keywords, counter()
@@ -1969,7 +1946,7 @@ std::string content_text(css::Content const& content, dom::Element const& elemen
         for (ContentItem const& item : list) {
             if (!text.empty())
                 text += ' ';
-            std::string const styled = item.style == css::ListStyleType::Decimal ? std::string() : ", " + std::string(list_style_name(item.style));
+            std::string const styled = item.style == css::ListStyleType::decimal() ? std::string() : ", " + item.style.css_text();
             switch (item.kind) {
             case ContentItem::Kind::String: text += css::css_string_text(item.text); break;
             case ContentItem::Kind::Attr:
@@ -2463,7 +2440,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     if (name == "table-layout")
         return style.table_layout == TableLayout::Auto ? "auto" : "fixed";
     if (name == "list-style-type")
-        return std::string(list_style_name(style.list_style_type));
+        return style.list_style_type.css_text();
     if (name == "quotes") {
         if (!style.quotes)
             return "auto";

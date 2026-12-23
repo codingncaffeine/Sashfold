@@ -4,6 +4,7 @@
 // reader web's block/inline content. Lengths that layout must resolve against
 // a containing block stay as LengthPercent; everything else is resolved here.
 
+#include "css/CounterStyles.h"
 #include "css/LengthMath.h"
 #include "css/LengthPercent.h"
 #include "css/ScrollStyle.h"
@@ -66,34 +67,6 @@ public:
 // How a list marker, and a counter() in the content property, writes a
 // number. The glyph kinds ignore the number; the alphabetic and additive
 // ones fall back to decimal outside the range they can spell.
-enum class ListStyleType : std::uint8_t {
-    Disc,
-    Circle,
-    Square,
-    Decimal,
-    DecimalLeadingZero,
-    LowerRoman,
-    UpperRoman,
-    LowerAlpha, // lower-latin is the same list
-    UpperAlpha,
-    LowerGreek,
-    Armenian,
-    Georgian,
-    None,
-    // css-counter-styles-3 §6.1.4: the marker of a details' summary, closed
-    // and open.
-    DisclosureClosed,
-    DisclosureOpen,
-};
-
-// A summary's disclosure triangle is a control's state drawn as a marker, not
-// text: it takes no part in the summary's accessible name, as in every engine
-// (HTML-AAM: a summary's name comes from its contents).
-constexpr bool is_disclosure_marker(ListStyleType type)
-{
-    return type == ListStyleType::DisclosureClosed || type == ListStyleType::DisclosureOpen;
-}
-
 // Where a list item's marker sits (CSS 2.1 §12.5.1): outside the principal
 // box, hanging in the margin, or inside it as the first thing on the item's
 // first line, which is what a list with its padding zeroed needs if the
@@ -102,14 +75,6 @@ enum class ListStylePosition : std::uint8_t {
     Outside,
     Inside,
 };
-
-// A counter's value written out the way a list-style-type spells it: the
-// decimal digits, roman numerals, letters of an alphabet, or one of the
-// three marker glyphs (which say nothing about the number). Outside the
-// range a system can spell — roman past 3999, an additive system past its
-// largest numeral, anything below one where the alphabet starts — the
-// value comes back in decimal, as css-counter-styles-3 §3 asks.
-std::string format_counter(int value, ListStyleType style);
 
 // One piece of the content property's value.
 struct ContentItem {
@@ -127,13 +92,19 @@ struct ContentItem {
     std::string text; // String: the text; Attr, Counter, Counters: the name
     std::string fallback; // Attr: what stands in when the attribute is absent;
                           // Counters: what goes between the values
-    ListStyleType style = ListStyleType::Decimal; // Counter, Counters: how a value is written
+    ListStyleType style = ListStyleType::decimal(); // Counter, Counters: how a value is written
 };
 
 // One counter operation: the counter's name and the integer beside it.
+// A counter's value: wide enough for the longhand East Asian styles, which
+// write numbers to sixteen digits (css-counter-styles-3 §7.1).
+using CounterValue = long long;
+constexpr CounterValue counter_value_max = 9007199254740991; // what a CSS number holds exactly
+constexpr CounterValue counter_value_min = -9007199254740991;
+
 struct CounterOp {
     std::string name;
-    int value = 0;
+    CounterValue value = 0;
 
     bool operator==(CounterOp const&) const = default;
 };
@@ -2171,7 +2142,7 @@ struct ComputedStyle {
     // css-text-decor-4 §7: the shadows the text casts (inherited); null for
     // none.
     std::shared_ptr<Shadows const> text_shadow;
-    ListStyleType list_style_type = ListStyleType::Disc;
+    ListStyleType list_style_type; // disc
     ListStylePosition list_style_position = ListStylePosition::Outside;
     // list-style-image (css-lists-3 §3.1): the picture a list item's marker
     // is, in place of its list-style-type while the picture can be shown.
@@ -2180,7 +2151,7 @@ struct ComputedStyle {
     // What this list item's marker counts to: the `list-item` counter as it
     // stood once this box had its turn (css-lists-3 §4.2 increments it by one
     // on every `display: list-item` box). Meaningless on anything else.
-    int list_item_value = 0;
+    CounterValue list_item_value = 0;
     // css-text-decor-4: the decoration this box declares (line, style,
     // color, thickness: not inherited) and how the lines it and its
     // ancestors draw sit on its own text (offset, position, skip-ink:
@@ -2358,6 +2329,10 @@ struct GeneratedBox {
 struct GeneratedContent {
     std::optional<GeneratedBox> before;
     std::optional<GeneratedBox> after;
+    // ::marker, for a list item that rules style it (css-lists-3 §3.1):
+    // the marker's own style, and its text when `content` gives one — with
+    // `normal` the list style writes the marker, with `none` there is none.
+    std::optional<GeneratedBox> marker;
 };
 
 

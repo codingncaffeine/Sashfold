@@ -176,6 +176,8 @@ struct ComplexSelector {
         FirstLine, // css-pseudo-4 §2.3: the block's first formatted line
         // css-pseudo-4 §4.4: the text a field shows while it holds none.
         Placeholder,
+        // css-lists-3 §3.1: a list item's marker box.
+        Marker,
         // css-scoping-1 §3.3 and css-shadow-parts-1: the rest of the
         // selector matches a slot, or a shadow host, and the rule styles
         // the elements assigned to that slot which match `slotted`, or the

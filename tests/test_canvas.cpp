@@ -443,6 +443,21 @@ void test_image_data_round_trips()
     CHECK_EQ(page->throws("new ImageData(0, 1)"), "IndexSizeError: The source width or height is zero.");
     // ImageData clones as its data does.
     CHECK_EQ(page->string("var k = structuredClone(d); (k instanceof ImageData) + ':' + k.data[4] + ':' + (k.data !== d.data)"), "true:100:true");
+    // An ImageBitmap clones with its picture; a transfer takes the picture
+    // and leaves the one it came from closed, which then neither clones
+    // nor transfers.
+    page->eval("var cloned = ''; createImageBitmap(d).then(function (b) {"
+               "  var k = structuredClone(b); var t = structuredClone(b, { transfer: [b] });"
+               "  cloned = (k instanceof ImageBitmap) + ':' + k.width + 'x' + k.height + ':' + t.width + ':' + b.width;"
+               "  x.clearRect(0, 0, 300, 150); x.drawImage(k, 60, 60);"
+               "  try { structuredClone(b); } catch (e) { cloned += ':' + e.name; }"
+               "  try { structuredClone(1, { transfer: [b] }); } catch (e) { cloned += ':' + e.name; }"
+               "});");
+    while (page->realm->run_pending()) {
+    }
+    CHECK_EQ(page->string("cloned"), page->string("'true:' + d.width + 'x' + d.height + ':' + d.width + ':0:DataCloneError:DataCloneError'"));
+    // The clone draws the picture (a translucent pixel, so its colors to a step).
+    CHECK_EQ(page->string("var q = px(61, 60).split(','); q[0] + ',' + q[1] + ',' + q[3]"), "100,50,128");
 }
 
 void test_path_errors_and_path2d()

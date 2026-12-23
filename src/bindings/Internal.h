@@ -2044,6 +2044,24 @@ struct ImageDataCopy {
 };
 std::optional<ImageDataCopy> image_data_copy(js::Object const&);
 std::optional<js::Value> image_data_from_copy(Realm::Internals&, ImageDataCopy const&);
+// An ImageBitmap as the structured clone carries it (HTML §8.10: it is
+// serializable and transferable): its pictures themselves, which are never
+// written again once made, so every clone shares them — in another agent
+// too. nullopt for an object that is not one. `closed` says its bitmap is
+// gone ([[Detached]]), which nothing clones or transfers.
+struct ImageBitmapCopy {
+    std::shared_ptr<void const> surface;
+    std::shared_ptr<void const> straight;
+    std::shared_ptr<void const> turned;
+    int width = 0;
+    int height = 0;
+    bool origin_clean = true;
+    bool closed = false;
+};
+std::optional<ImageBitmapCopy> image_bitmap_copy(js::Object const&);
+js::Value image_bitmap_from_copy(Realm::Internals&, ImageBitmapCopy const&);
+// An ImageBitmap closed, as a transfer leaves the one it took.
+void close_image_bitmap(js::Object&);
 // WebGL.cpp: WebGLRenderingContext and WebGL2RenderingContext over the GL
 // state of gpu/gl, the objects they make, WebGLContextEvent and the
 // extensions.

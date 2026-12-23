@@ -1831,6 +1831,27 @@ struct Layouter {
         turned_styles;
     mutable std::map<ComputedStyle const*, ComputedStyle const*> physical_styles;
 
+    // The box a list item's marker is written in (css-lists-3 §3.1, as
+    // ::marker is styled by default): the item's inherited properties, its
+    // text apart from the item's for bidi, as written whatever the item
+    // does to its letters.
+    ComputedStyle const& marker_style(ComputedStyle const& item) const
+    {
+        if (auto const found = marker_styles.find(&item); found != marker_styles.end())
+            return *found->second;
+        // ::marker's own style where rules gave it one.
+        css::GeneratedBox const* const own = item.generated && item.generated->marker ? &*item.generated->marker : nullptr;
+        auto style = std::make_shared<ComputedStyle>(own ? own->style : css::inherited_style(item));
+        style->display = Display::Inline;
+        if (!own || style->unicode_bidi == css::UnicodeBidi::Normal)
+            style->unicode_bidi = css::UnicodeBidi::Isolate;
+        if (!own)
+            style->text_transform = {};
+        owned_styles.push_back(style);
+        marker_styles.emplace(&item, style.get());
+        return *style;
+    }
+
     ComputedStyle const& anonymous_style(ComputedStyle const& parent, Display display) const
     {
         auto style = std::make_shared<ComputedStyle>(css::inherited_style(parent));
@@ -8818,7 +8839,7 @@ struct Layouter {
             return false;
         if (style.display == Display::ListItem
             && style.list_style_position == css::ListStylePosition::Inside
-            && style.list_style_type != css::ListStyleType::None)
+            && !style.list_style_type.is_none())
             return false;
         if (!top_edge_collapses(element, style, containing_width, {})
             || !bottom_edge_collapses(element, style, containing_width, {}))
@@ -10398,9 +10419,25 @@ struct Layouter {
             // line before anything else, so the first line begins with it and
             // an empty item still makes a line to hold it.
             if (!inside_marker.empty()) {
-                items.push_back(
-                    InlineItem { InlineItem::Kind::Word, std::u32string(inside_marker), &style, &element });
-                items.push_back(InlineItem { InlineItem::Kind::Space, U" ", &style, &element });
+                // The marker's text is the counter style's, its suffix
+                // with it: the space that ends ". " is the space between
+                // marker and content, and a suffix without one puts none.
+                std::size_t const last = inside_marker.find_last_not_of(U' ');
+                std::u32string const written(inside_marker.substr(0, last == std::u32string_view::npos ? 0 : last + 1));
+                bool const spaced = written.size() < inside_marker.size();
+                bool const styled = style.generated && style.generated->marker;
+                if (style.list_style_type.is_sign() && !styled) {
+                    items.push_back(InlineItem { InlineItem::Kind::Word, written, &style, &element });
+                    items.push_back(InlineItem { InlineItem::Kind::Space, U" ", &style, &element });
+                } else {
+                    ComputedStyle const& box = marker_style(style);
+                    items.push_back(InlineItem { InlineItem::Kind::BoxStart, {}, &box, &element });
+                    if (!written.empty())
+                        items.push_back(InlineItem { InlineItem::Kind::Word, written, &box, &element });
+                    if (spaced)
+                        items.push_back(InlineItem { InlineItem::Kind::Space, U" ", &box, &element });
+                    items.push_back(InlineItem { InlineItem::Kind::BoxEnd, {}, &box, &element });
+                }
             }
             collect_inline_nodes(children, &element, &style, items, no_generated); // the generated boxes ride along
             if (items.empty())
@@ -11056,22 +11093,30 @@ struct Layouter {
         mark_aligned(items, first, style, moves_content(style));
     }
 
-    // The text of a list item's marker: every counter style spells one the
-    // way a counter() is spelled, only the three glyphs stand for
-    // themselves, and the numbering systems take the full stop a marker
-    // wears after them. Empty for `list-style-type: none`.
-    static std::u32string marker_text(ComputedStyle const& style, int index)
+    // The text of a list item's marker (css-lists-3 §3.2): the item's
+    // number as its counter style writes it, between the style's prefix
+    // and suffix — ". " after a number, a space after a sign — or the
+    // string the property gave. Empty for `list-style-type: none`.
+    // Whether ::marker's content writes the marker (or says there is none),
+    // rather than the list style.
+    static bool marker_has_content(ComputedStyle const& style)
     {
-        std::string written = css::format_counter(index, style.list_style_type);
-        if (written.empty())
-            return {};
-        bool const is_glyph = style.list_style_type == css::ListStyleType::Disc
-            || style.list_style_type == css::ListStyleType::Circle
-            || style.list_style_type == css::ListStyleType::Square
-            || css::is_disclosure_marker(style.list_style_type);
-        if (!is_glyph)
-            written += ".";
-        return decode_utf8(written);
+        return style.generated && style.generated->marker && style.generated->marker->style.content.kind != css::Content::Kind::Normal;
+    }
+
+    static std::u32string marker_text(ComputedStyle const& style, css::CounterValue index)
+    {
+        if (marker_has_content(style)) {
+            css::GeneratedBox const& box = *style.generated->marker;
+            return box.style.content.kind == css::Content::Kind::Items ? decode_utf8(box.text) : std::u32string();
+        }
+        css::CounterFlow flow;
+        flow.rtl = style.direction == css::Direction::Rtl;
+        if (style.writing_mode == css::WritingMode::VerticalRl || style.writing_mode == css::WritingMode::SidewaysRl)
+            flow.lines = css::CounterFlow::Lines::VerticalRl;
+        else if (style.writing_mode == css::WritingMode::VerticalLr || style.writing_mode == css::WritingMode::SidewaysLr)
+            flow.lines = css::CounterFlow::Lines::VerticalLr;
+        return decode_utf8(css::marker_string(index, style.list_style_type, flow));
     }
 
     // A flex or grid item keeps display: list-item (css-display-3 §2.7
@@ -11090,7 +11135,7 @@ struct Layouter {
     }
 
     void add_list_marker(Box& item_fragment, ComputedStyle const& style,
-        dom::Element const& list_parent, int index) const
+        dom::Element const& list_parent, css::CounterValue index) const
     {
         (void)list_parent;
         float const gap = style.font_size * 0.4f;
@@ -11159,16 +11204,42 @@ struct Layouter {
             return;
         }
         std::u32string marker = marker_text(style, index);
-        if (marker.empty())
+        // The marker is drawn in ::marker's style where rules gave it one:
+        // its font and its color.
+        ComputedStyle const& drawn = style.generated && style.generated->marker ? marker_style(style) : style;
+        // A sign hangs a fixed way off the item; text ends where its
+        // style's suffix ends, so the space that closes ". " is the gap.
+        float text_gap = gap;
+        if (std::size_t const last = marker.find_last_not_of(U' '); last == std::u32string::npos) {
             return;
-        float const width = measure(style, marker);
+        } else if (!style.list_style_type.is_sign() || marker_has_content(style)) {
+            text_gap = last + 1 < marker.size() ? measure(drawn, std::u32string(marker.size() - last - 1, U' ')) : 0.0f;
+            marker.erase(last + 1);
+        } else {
+            marker.erase(last + 1);
+        }
+        // The text reads in the item's direction, apart from the item's
+        // own text: a number's full stop stands on its left in a
+        // right-to-left item, and a numeral of right-to-left letters reads
+        // that way in any.
+        bool reorder = style.direction == css::Direction::Rtl;
+        for (char32_t const c : marker)
+            reorder = reorder || c >= 0x0590;
+        if (reorder) {
+            BidiParagraph const resolved = bidi_resolve(marker, style.direction == css::Direction::Rtl ? 1 : 0);
+            std::u32string visual;
+            for (std::size_t const at : bidi_visual_order(resolved))
+                visual += marker[at];
+            marker = std::move(visual);
+        }
+        float const width = measure(drawn, marker);
         // The marker hangs off the start edge, which is the right one in a
         // right-to-left item (css-lists-3 §3.2).
         float const x = style.direction == css::Direction::Rtl
-            ? item_fragment.x + item_fragment.width + gap
-            : item_fragment.x - width - gap;
+            ? item_fragment.x + item_fragment.width + text_gap
+            : item_fragment.x - width - text_gap;
         item_fragment.runs.insert(item_fragment.runs.begin(),
-            TextRun { x, baseline, std::move(marker), &style, item_fragment.element, &fonts_for(style),
+            TextRun { x, baseline, std::move(marker), &drawn, item_fragment.element, &fonts_for(drawn),
                 width });
     }
 
@@ -16116,6 +16187,8 @@ struct Layouter {
     // Declared after the aggregate's initialisers too: the pictures the
     // stylesheets name, by URL, for a marker drawn as one.
     BackgroundImages const* css_images = nullptr;
+    // The marker boxes made so far, by the item's style (marker_style).
+    mutable std::map<ComputedStyle const*, ComputedStyle const*> marker_styles = {};
     mutable std::vector<SpanScope> span_scopes = {};
     // A box whose height its containing block settled before its width is
     // measured (two offsets of a positioned box): the height what is inside

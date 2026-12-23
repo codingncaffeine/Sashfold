@@ -1260,39 +1260,189 @@ int main()
         CHECK(text("deep", true) == "1"); // counter() takes the innermost alone
     }
     {
-        // Every counter style, at the values that show what it does — and
-        // outside the range a system can spell, the decimal digits.
-        using css::format_counter;
+        // The predefined counter styles (css-counter-styles-3 §6, §7), at
+        // the values that show what each does — and outside the range one
+        // can write, its fallback's writing of the value.
         using css::ListStyleType;
-        CHECK(format_counter(-12, ListStyleType::Decimal) == "-12");
-        CHECK(format_counter(5, ListStyleType::DecimalLeadingZero) == "05");
-        CHECK(format_counter(-9, ListStyleType::DecimalLeadingZero) == "-09"); // the sign is no digit
-        CHECK(format_counter(100, ListStyleType::DecimalLeadingZero) == "100");
-        CHECK(format_counter(1994, ListStyleType::LowerRoman) == "mcmxciv");
-        CHECK(format_counter(1994, ListStyleType::UpperRoman) == "MCMXCIV");
-        CHECK(format_counter(4000, ListStyleType::UpperRoman) == "4000"); // past what roman spells
-        CHECK(format_counter(0, ListStyleType::LowerRoman) == "0");
-        CHECK(format_counter(1, ListStyleType::LowerAlpha) == "a");
-        CHECK(format_counter(26, ListStyleType::LowerAlpha) == "z");
-        CHECK(format_counter(27, ListStyleType::LowerAlpha) == "aa"); // bijective: no zero digit
-        CHECK(format_counter(28, ListStyleType::UpperAlpha) == "AB");
-        CHECK(format_counter(0, ListStyleType::UpperAlpha) == "0");
-        CHECK(format_counter(1, ListStyleType::LowerGreek) == "α"); // alpha
-        CHECK(format_counter(18, ListStyleType::LowerGreek) == "σ"); // sigma, final sigma skipped
-        CHECK(format_counter(24, ListStyleType::LowerGreek) == "ω"); // omega
-        CHECK(format_counter(1, ListStyleType::Armenian) == "Ա");
-        CHECK(format_counter(1988, ListStyleType::Armenian) == "ՌՋՁԸ"); // 1000+900+80+8
-        CHECK(format_counter(10000, ListStyleType::Armenian) == "10000"); // past its largest numeral
-        CHECK(format_counter(1, ListStyleType::Georgian) == "ა");
-        CHECK(format_counter(1988, ListStyleType::Georgian) == "ჩშპჱ"); // 1000+900+80+8
-        CHECK(format_counter(20000, ListStyleType::Georgian) == "20000");
-        CHECK(format_counter(7, ListStyleType::None).empty());
-        CHECK(format_counter(7, ListStyleType::Disc) == "•"); // a glyph says nothing of the number
+        auto const in = [](std::string_view name, long long value) {
+            return css::format_counter(value, ListStyleType::named(std::string(name), css::predefined_counter_style(name)));
+        };
+        CHECK(in("decimal", -12) == "-12");
+        CHECK(in("decimal-leading-zero", 5) == "05");
+        CHECK(in("decimal-leading-zero", -9) == "-9"); // the sign is one of the two characters
+        CHECK(in("decimal-leading-zero", 100) == "100");
+        CHECK(in("lower-roman", 1994) == "mcmxciv");
+        CHECK(in("upper-roman", 1994) == "MCMXCIV");
+        CHECK(in("upper-roman", 4000) == "4000"); // past what roman writes
+        CHECK(in("lower-roman", 0) == "0");
+        CHECK(in("lower-alpha", 1) == "a");
+        CHECK(in("lower-alpha", 26) == "z");
+        CHECK(in("lower-alpha", 27) == "aa"); // bijective: no zero digit
+        CHECK(in("upper-latin", 28) == "AB");
+        CHECK(in("upper-alpha", 0) == "0");
+        CHECK(in("lower-greek", 1) == "α");
+        CHECK(in("lower-greek", 18) == "σ"); // final sigma is not in the list
+        CHECK(in("lower-greek", 24) == "ω");
+        CHECK(in("armenian", 1) == "Ա");
+        CHECK(in("upper-armenian", 1988) == "ՌՋՁԸ"); // 1000+900+80+8
+        CHECK(in("lower-armenian", 1988) == "ռջձը");
+        CHECK(in("armenian", 10000) == "10000"); // past its largest numeral
+        CHECK(in("georgian", 1) == "ა");
+        CHECK(in("georgian", 1988) == "ჩშპჱ");
+        CHECK(in("georgian", 20000) == "20000");
+        CHECK(in("arabic-indic", 2026) == "٢٠٢٦");
+        CHECK(in("persian", 907) == "۹۰۷");
+        CHECK(in("devanagari", -45) == "-४५");
+        CHECK(in("thai", 10) == "๑๐");
+        CHECK(in("cjk-decimal", 105) == "一〇五");
+        CHECK(in("cjk-decimal", -1) == "-1"); // its range starts at zero
+        CHECK(in("hiragana", 1) == "あ");
+        CHECK(in("hiragana", 49) == "ああ"); // forty-eight letters
+        CHECK(in("katakana-iroha", 2) == "ロ");
+        CHECK(in("cjk-earthly-branch", 12) == "亥");
+        CHECK(in("cjk-earthly-branch", 13) == "一三"); // a fixed style's fallback
+        CHECK(in("cjk-heavenly-stem", 1) == "甲");
+        CHECK(in("hebrew", 15) == "טו"); // nine and six, not ten and five
+        CHECK(in("hebrew", 16) == "טז");
+        CHECK(in("hebrew", 9999) == "ט׳תתקצט");
+        CHECK(in("hebrew", 999999) == "תתקצט׳תתקצט"); // the thousands a numeral of their own
+        CHECK(in("hebrew", 1000000) == "1000000");
+        CHECK(in("ethiopic-numeric", 1) == "፩");
+        CHECK(in("ethiopic-numeric", 100) == "፻");
+        CHECK(in("ethiopic-numeric", 78010092) == "፸፰፻፩፼፺፪");
+        CHECK(in("ethiopic-numeric", 780100000092ll) == "፸፰፻፩፼፼፺፪");
+        CHECK(in("ethiopic-numeric", 0) == "0");
+        // The longhand East Asian styles, in groups of four digits.
+        CHECK(in("simp-chinese-informal", 0) == "零");
+        CHECK(in("simp-chinese-informal", 10) == "十"); // ten to nineteen drop the one
+        CHECK(in("simp-chinese-informal", 11) == "十一");
+        CHECK(in("simp-chinese-informal", 110) == "一百一十");
+        CHECK(in("simp-chinese-informal", 6001) == "六千零一"); // a run of zeros is one zero
+        CHECK(in("simp-chinese-informal", 10010) == "一万零十");
+        CHECK(in("simp-chinese-informal", 11000) == "一万一千"); // the zeros that end a group are not said
+        CHECK(in("simp-chinese-informal", 100000001) == "一亿零一");
+        CHECK(in("simp-chinese-informal", 1001001001001ll) == "一万亿零十亿零一百万一千零一");
+        CHECK(in("simp-chinese-informal", -1) == "负一");
+        CHECK(in("simp-chinese-formal", 10) == "壹拾");
+        CHECK(in("simp-chinese-formal", 12345) == "壹万贰仟叁佰肆拾伍");
+        CHECK(in("trad-chinese-informal", 99999) == "九萬九千九百九十九");
+        CHECK(in("trad-chinese-formal", 1234567890123ll) == "壹兆貳仟參佰肆拾伍億陸仟柒佰捌拾玖萬零壹佰貳拾參");
+        CHECK(in("cjk-ideographic", 21) == "二十一");
+        CHECK(in("trad-chinese-informal", 10000000000000000ll) == "一〇〇〇〇〇〇〇〇〇〇〇〇〇〇〇〇"); // past sixteen digits: cjk-decimal
+        CHECK(in("japanese-informal", 1000) == "千"); // no one before a place
+        CHECK(in("japanese-informal", 10000) == "一万"); // but before a group
+        CHECK(in("japanese-informal", 11000) == "一万千");
+        CHECK(in("japanese-informal", 1010101010101ll) == "一兆百一億百一万百一");
+        CHECK(in("japanese-informal", -10000) == "マイナス一万");
+        CHECK(in("japanese-formal", 12345) == "壱萬弐阡参百四拾伍");
+        CHECK(in("japanese-formal", 0) == "零");
+        CHECK(in("korean-hangul-formal", 12345) == "일만 이천삼백사십오"); // a space between groups
+        CHECK(in("korean-hangul-formal", -1) == "마이너스 일");
+        CHECK(in("korean-hanja-informal", 10000) == "萬"); // ten thousand alone says no one
+        CHECK(in("korean-hanja-informal", 100010000) == "一億 萬");
+        CHECK(in("korean-hanja-informal", 20000) == "二萬");
+        CHECK(in("korean-hanja-formal", 1001001001001ll) == "壹兆 壹拾億 壹百萬 壹仟壹");
+        CHECK(css::format_counter(7, ListStyleType::none()).empty());
+        CHECK(css::format_counter(7, ListStyleType()) == "•"); // a sign says nothing of the number
+        // A marker is the value between the style's prefix and suffix.
+        CHECK(css::marker_string(3, ListStyleType::decimal()) == "3. ");
+        CHECK(css::marker_string(3, ListStyleType()) == "• ");
+        CHECK(css::marker_string(3, ListStyleType::named("hiragana", css::predefined_counter_style("hiragana"))) == "う、");
+        CHECK(css::marker_string(3, ListStyleType::named("korean-hanja-formal", css::predefined_counter_style("korean-hanja-formal"))) == "參, ");
+        CHECK(css::marker_string(3, ListStyleType::named("ethiopic-numeric", css::predefined_counter_style("ethiopic-numeric"))) == "፫/ ");
+        CHECK(css::marker_string(3, ListStyleType::string("-> ")) == "-> ");
+        CHECK(css::marker_string(3, ListStyleType::named("nothing-defines-this", nullptr)) == "3. "); // an unknown name: decimal
+        // A disclosure sign points along the line when closed, across it when open.
+        css::CounterFlow rtl;
+        rtl.rtl = true;
+        css::CounterFlow down;
+        down.lines = css::CounterFlow::Lines::VerticalRl;
+        CHECK(in("disclosure-closed", 1) == "▸");
+        CHECK(css::format_counter(1, ListStyleType::named("disclosure-closed", css::predefined_counter_style("disclosure-closed")), rtl) == "◂");
+        CHECK(css::format_counter(1, ListStyleType::named("disclosure-closed", css::predefined_counter_style("disclosure-closed")), down) == "▾");
+        CHECK(css::format_counter(1, ListStyleType::named("disclosure-open", css::predefined_counter_style("disclosure-open")), down) == "◂");
+        CHECK(in("disclosure-open", 1) == "▾");
+    }
+    {
+        // @counter-style (css-counter-styles-3 §3): each system, the
+        // descriptors, extending, falling back, and the rules that are not
+        // rules.
+        g_document = html::parse_document(std::string_view(R"HTML(
+<!doctype html>
+<html><head><style>
+  @counter-style cyc { system: cyclic; symbols: A B C; suffix: ") " }
+  @counter-style fix { system: fixed 5; symbols: X Y; }
+  @counter-style sym { system: symbolic; symbols: "*" "+"; }
+  @counter-style alp { system: alphabetic; symbols: a b; }
+  @counter-style num { system: numeric; symbols: "0" "1"; negative: "(" ")"; pad: 4 "_"; prefix: "<" }
+  @counter-style add { system: additive; additive-symbols: 5 V, 1 I, 0 N; range: 0 7; fallback: cyc }
+  @counter-style ext { system: extends num; pad: 0 ""; suffix: ">" }
+  @counter-style lower-roman { system: extends upper-alpha }
+  @counter-style ring-a { system: extends ring-b; prefix: "a" }
+  @counter-style ring-b { system: extends ring-a; prefix: "b" }
+  @counter-style loop-a { system: fixed; symbols: Q; fallback: loop-b }
+  @counter-style loop-b { system: fixed; symbols: R; fallback: loop-a }
+  @counter-style decimal { system: cyclic; symbols: Z }
+  @counter-style none { system: cyclic; symbols: Z }
+  @counter-style short { system: alphabetic; symbols: only }
+  @counter-style mixed { system: extends decimal; symbols: Z }
+  @counter-style twice { system: cyclic; symbols: first }
+  @counter-style twice { system: cyclic; symbols: second }
+  @counter-style twice { system: alphabetic; symbols: broken }
+  @counter-style calc { system: fixed calc(1 + 2); symbols: T; pad: calc(1 + 1) "p" }
+  div { counter-reset: n 0 }
+  div::before { content: counter(n, cyc) "|" counter(n, fix) "|" counter(n, sym) "|" counter(n, alp) "|" counter(n, num)
+    "|" counter(n, add) "|" counter(n, ext) "|" counter(n, lower-roman) "|" counter(n, ring-a) "|" counter(n, loop-a)
+    "|" counter(n, decimal) "|" counter(n, short) "|" counter(n, mixed) "|" counter(n, twice) "|" counter(n, calc)
+    "|" counter(n, symbols(cyclic "x" "y")) "|" counter(n, symbols(numeric "o" "i")) "|" counter(n, none) }
+  #zero { counter-set: n 0 } #one { counter-set: n 1 } #three { counter-set: n 3 } #six { counter-set: n 6 } #eight { counter-set: n 8 }
+  #minus { counter-set: n -3 }
+  ol { list-style-type: cyc }
+  #string { list-style-type: "> " }
+  #anonymous { list-style-type: symbols(fixed "α" "β") }
+  #shorthand { list-style: inside ext }
+  #shorthand-none { list-style: none }
+  #shorthand-image { list-style: url(dot.png) none sym }
+  #unknown { list-style-type: no-such-style }
+  #cased { list-style-type: Lower-Greek }
+</style></head><body>
+  <div id="zero"></div><div id="one"></div><div id="three"></div><div id="six"></div><div id="eight"></div><div id="minus"></div>
+  <ol id="list"><li id="item">x</li></ol><ul id="string"></ul><ul id="anonymous"></ul><ul id="shorthand"></ul>
+  <ul id="shorthand-none"></ul><ul id="shorthand-image"></ul><ul id="unknown"></ul><ul id="cased"></ul>
+</body></html>)HTML"));
+        g_styles = css::resolve_styles(*g_document);
+        auto const before_text = [](std::string_view id) -> std::string {
+            ComputedStyle const& style = style_of(id);
+            return style.generated && style.generated->before ? style.generated->before->text : std::string("<none>");
+        };
+        // cyc fix sym alp num add ext lower-roman ring-a loop-a decimal short mixed twice calc symbols symbols none
+        CHECK(before_text("zero") == "C|0|0|0|___0|N|0|0|0|0|0|0|0|second|0|y|o|");
+        CHECK(before_text("one") == "A|1|*|a|___1|I|1|A|1|Q|1|1|1|second|1|x|i|");
+        CHECK(before_text("three") == "C|3|**|aa|__11|III|11|C|3|3|3|3|3|second|pT|x|ii|"); // calc: a fixed style from 3, padded to two
+        CHECK(before_text("six") == "C|Y|+++|bb|_110|VI|110|F|6|6|6|6|6|second|6|y|iio|");
+        CHECK(before_text("eight") == "B|8|++++|aab|1000|B|1000|H|8|8|8|8|8|second|8|y|iooo|"); // add: past its range, cyc writes it
+        // Below one a symbolic or alphabetic style has nothing to write; the
+        // signs of a negative number count toward the padding.
+        CHECK(before_text("minus") == "C|-3|-3|-3|(11)|C|(11)|-3|-3|-3|-3|-3|-3|second|-3|x|-ii|");
+        CHECK(css::marker_string(2, style_of("item").list_style_type) == "B) "); // inherited, with the style's suffix
+        CHECK(style_of("list").list_style_type.css_text() == "cyc");
+        CHECK(css::marker_string(2, style_of("string").list_style_type) == "> ");
+        CHECK(style_of("string").list_style_type.css_text() == "\"> \"");
+        CHECK(css::marker_string(2, style_of("anonymous").list_style_type) == "β ");
+        CHECK(css::marker_string(3, style_of("anonymous").list_style_type) == "3 "); // decimal past a fixed style's symbols, its own suffix
+        CHECK(style_of("anonymous").list_style_type.css_text() == "symbols(fixed \"α\" \"β\")");
+        CHECK(css::marker_string(2, style_of("shorthand").list_style_type) == "<10>");
+        CHECK(style_of("shorthand").list_style_position == css::ListStylePosition::Inside);
+        CHECK(style_of("shorthand-none").list_style_type.is_none());
+        CHECK(css::marker_string(2, style_of("shorthand-image").list_style_type) == "+. "); // the none is the image's
+        CHECK(style_of("unknown").list_style_type.css_text() == "no-such-style");
+        CHECK(css::marker_string(2, style_of("unknown").list_style_type) == "2. ");
+        CHECK(style_of("cased").list_style_type.css_text() == "lower-greek"); // a predefined name in any case
+        CHECK(style_of("cased").list_style_type == css::ListStyleType::named("lower-greek", css::predefined_counter_style("lower-greek")));
     }
     {
         // counter()'s second argument is a counter style, counters()' third;
-        // a name the engine does not spell drops the declaration, and so
-        // does a counters() written without its separator.
+        // a counters() written without its separator drops the declaration.
         g_document = html::parse_document(std::string_view(R"(
 <!doctype html>
 <html><head><style>
@@ -1316,8 +1466,39 @@ int main()
         CHECK(before_text("styled") == "IV");
         CHECK(before_text("latin") == "d"); // lower-latin is the lower-alpha list
         CHECK(before_text("nested") == "04");
-        CHECK(before_text("unknown") == "<none>"); // a style we do not spell drops the declaration
+        CHECK(before_text("unknown") == "四"); // the Chinese longhand, by its older name
         CHECK(before_text("noseparator") == "<none>"); // counters() must be told its separator
+    }
+
+    // --- ::marker (css-lists-3 §3.1): a list item's marker has a style of its
+    // own, of the properties that apply to it, and its content may write it ----
+    {
+        g_document = html::parse_document(std::string_view(R"HTML(<!doctype html>
+<html><head><style>
+  li { color: black }
+  #plain::marker { color: rgb(0, 128, 0); font-weight: bold; width: 300px; background-color: red }
+  #written::marker { content: "(" counter(list-item, upper-roman) ")" }
+  #gone::marker { content: none }
+  p::marker { color: red }
+</style></head><body>
+  <ol><li id="unstyled">a</li><li id="plain">b</li><li id="written">c</li><li id="gone">d</li></ol><p id="noitem">e</p>
+</body></html>)HTML"));
+        g_styles = css::resolve_styles(*g_document);
+        CHECK(!style_of("unstyled").generated);
+        CHECK(style_of("plain").generated && style_of("plain").generated->marker);
+        if (style_of("plain").generated && style_of("plain").generated->marker) {
+            css::ComputedStyle const& marker = style_of("plain").generated->marker->style;
+            CHECK(marker.color == Color::rgb(0, 128, 0));
+            CHECK(marker.font_weight == 700);
+            CHECK(marker.width.is_auto()); // not a property of a marker
+            CHECK(marker.background_color.a == 0);
+            CHECK(marker.content.kind == css::Content::Kind::Normal); // the list style writes it
+        }
+        CHECK(style_of("written").generated && style_of("written").generated->marker
+            && style_of("written").generated->marker->text == "(III)");
+        CHECK(style_of("gone").generated && style_of("gone").generated->marker
+            && style_of("gone").generated->marker->style.content.kind == css::Content::Kind::None);
+        CHECK(!style_of("noitem").generated); // only a list item has a marker
     }
 
     // --- Flow-relative properties ---------------------------------------------
@@ -1729,7 +1910,7 @@ int main()
         CHECK(style_of("inherits").list_style_image && style_of("inherits").list_style_image->url == "https://example.test/dot.png");
         CHECK(!style_of("none").list_style_image);
         CHECK(style_of("short").list_style_image && style_of("short").list_style_image->url == "https://example.test/b.png");
-        CHECK(style_of("short").list_style_type == css::ListStyleType::Square);
+        CHECK(style_of("short").list_style_type.css_text() == "square");
         CHECK(style_of("short").list_style_position == css::ListStylePosition::Inside);
         CHECK(!style_of("reset").list_style_image); // the shorthand resets what it leaves out
         CHECK(style_of("grad").list_style_image && style_of("grad").list_style_image->gradient);

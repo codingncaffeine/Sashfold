@@ -27,8 +27,10 @@ namespace {
 
 bool same(float a, float b) { return a == b || (a != a && b != b); }
 bool same(int a, int b) { return a == b; }
+bool same(long long a, long long b) { return a == b; }
 bool same(bool a, bool b) { return a == b; }
 bool same(std::string const& a, std::string const& b) { return a == b; }
+bool same(ListStyleType const& a, ListStyleType const& b) { return a == b; }
 bool same(Color const& a, Color const& b) { return a == b; }
 bool same(TextEdge const& a, TextEdge const& b) { return a == b; }
 bool same(AlignmentWord const& a, AlignmentWord const& b) { return a == b; }
@@ -333,7 +335,7 @@ bool same(GeneratedBox const& a, GeneratedBox const& b)
 
 bool same(GeneratedContent const& a, GeneratedContent const& b)
 {
-    return same(a.before, b.before) && same(a.after, b.after);
+    return same(a.before, b.before) && same(a.after, b.after) && same(a.marker, b.marker);
 }
 
 bool same(ComputedStyle const& a, ComputedStyle const& b) { return !first_style_difference(a, b); }

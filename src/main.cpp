@@ -1097,6 +1097,14 @@ int render_page(std::string const& path, std::string const& output, int viewport
         realm = std::make_unique<bindings::Realm>(*document, loaded.url, std::move(hooks));
         oracle.set_realm(realm.get());
         realm->trace_if_asked();
+        // SASHFOLD_PRELUDE=<file.js>: a script run before the page's own, as
+        // the window runs it.
+        if (char const* const prelude = std::getenv("SASHFOLD_PRELUDE"); prelude != nullptr && prelude[0] != '\0') {
+            std::ifstream file(prelude, std::ios::binary);
+            std::string const source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            if (!source.empty())
+                realm->run(source, "sashfold-prelude");
+        }
     }
     // A document sandboxed without allow-scripts parses with scripting off.
     turn_started = clock::now();
