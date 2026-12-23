@@ -6663,6 +6663,34 @@ void test_media_element_extras()
 // element, a duration inside the last frame is rounded up to its end and
 // one before the latest frame refused, a seek into nothing buffered says
 // waiting, and a clock held at the buffered end repeats no timeupdate.
+// Objects whose elements the bindings answer by index — a MediaSource's
+// sourceBuffers, a window's frames — read through one computed key again
+// and again: each read is the object's answer at that moment, never an
+// answer an earlier read left behind. The collector is off here, so that
+// nothing empties the engine's caches between two reads.
+void test_indexed_host_objects_by_computed_key()
+{
+    auto page = loaded("<!DOCTYPE html><body><video id=v></video></body>");
+    page->realm->interpreter().heap().set_stress(false);
+    page->eval(R"JS(
+        var ms = new MediaSource(), sb = null;
+        ms.addEventListener('sourceopen', function () { sb = ms.addSourceBuffer('video/webm; codecs="vp9"'); }, { once: true });
+        document.getElementById('v').src = URL.createObjectURL(ms);
+        function at(list, k) { return list[k]; }
+        function reads(list, k, expected) { var got = []; for (var r = 0; r < 4; r++) got.push(at(list, k) === expected); return got.join(); }
+    )JS");
+    for (int i = 0; i < 100 && page->realm->run_pending(); ++i) { }
+    CHECK(page->boolean("sb !== null && ms.sourceBuffers.length === 1"));
+    CHECK_EQ(page->string("reads(ms.sourceBuffers, 0, sb) + ' ' + reads(ms.sourceBuffers, 1, undefined)"), "true,true,true,true true,true,true,true");
+    page->eval("var second = ms.addSourceBuffer('audio/webm; codecs=\"opus\"');");
+    CHECK_EQ(page->string("reads(ms.sourceBuffers, 1, second) + ' ' + reads(ms.sourceBuffers, 0, sb)"), "true,true,true,true true,true,true,true");
+    CHECK_EQ(page->string("reads(window, 0, undefined)"), "true,true,true,true");
+    page->eval("var f1 = document.createElement('iframe'); document.body.appendChild(f1);");
+    CHECK_EQ(page->string("reads(window, 0, f1.contentWindow) + ' ' + reads(window, 1, undefined)"), "true,true,true,true true,true,true,true");
+    page->eval("var f2 = document.createElement('iframe'); document.body.appendChild(f2);");
+    CHECK_EQ(page->string("reads(window, 1, f2.contentWindow) + ' ' + reads(frames, 0, f1.contentWindow)"), "true,true,true,true true,true,true,true");
+}
+
 void test_media_source_rules()
 {
     using namespace sashfold::test::webm;
@@ -7990,6 +8018,7 @@ int main()
     test_reflected_attributes();
     test_media_source_and_the_media_element();
     test_media_element_extras();
+    test_indexed_host_objects_by_computed_key();
     test_media_source_rules();
     test_media_source_plays_its_sound();
     test_media_loads_from_markup();

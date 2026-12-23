@@ -285,6 +285,52 @@ int main()
             " 1000 + i; wr(objs[j], 'w' + i, j * 1000 + i); } ok4");
     }
 
+    // --- Unusual ways in: exotic objects on the chain of an array that is
+    // appended to or of an object read by index, a dictionary's property
+    // made read-only or an accessor in place, properties a function makes
+    // the first time they are asked for, key texts with no letters, the
+    // one-unit strings as keys, symbols that are collected, and a named
+    // site and a keyed one that answer the same question.
+    for (bool const stress : { false, true }) {
+        js::Interpreter in;
+        in.heap().set_stress(stress);
+        CHECK_JS_TRUE(in, prelude);
+        CHECK_JS_TRUE(in, "var a0 = []; Object.setPrototypeOf(a0, new Uint8Array(0)); var a2 = []; Object.setPrototypeOf(a2, new Uint8Array(2)); var as = [];"
+                          " Object.setPrototypeOf(as, new String('ab')); function args() { return arguments; } var g = args(9); var ag = []; Object.setPrototypeOf(ag, g);"
+                          " for (var r = 0; r < 3; r++) { wr(a0, a0.length, 1); wr(a2, a2.length, 1); wr(as, as.length, 'x'); wr(ag, ag.length, 'x'); }"
+                          " a0.length === 0 && a2.length === 2 && as.length + ':' + as[0] === '0:a' && ag.length + ':' + ag[0] + ':' + g[0] === '3:x:9'");
+        CHECK_JS_TRUE(in, "var pa = [1]; var c = Object.create(pa); var r1 = twice(function () { return rd(c, 1); }); pa.push(7); var r2 = twice(function () { return"
+                          " rd(c, 1); }); pa[1] = 8; var r3 = twice(function () { return rd(c, 1); }); r1 + ':' + r2 + ':' + r3 === 'undefined:7:8'");
+        CHECK_JS_TRUE(in, "var cs = Object.create(new String('xyz')); var u = new Uint8Array(2); var cu = Object.create(u); var u1 = twice(function () { return rd(cu,"
+                          " 1); }); u[1] = 5; twice(function () { return rd(cs, 1) + rd(cs, 'length'); }) === 'y3' && u1 + ':' + twice(function () { return rd(cu, 1);"
+                          " }) === '0:5'");
+        CHECK_JS_TRUE(in, "var pe = []; var ce = Object.create(pe); for (var r = 0; r < 3; r++) wr(ce, 0, r); ce.hasOwnProperty(0) + ':' + ce[0] + ':' + pe.length ==="
+                          " 'true:2:0'");
+        CHECK_JS_TRUE(in, "var dict = {}; for (var i = 0; i < 100; i++) dict['p' + i] = i; delete dict.p3; var dk = 'p' + 50; for (var r = 0; r < 3; r++) wr(dict, dk,"
+                          " r); Object.defineProperty(dict, dk, { writable: false }); for (var r = 0; r < 3; r++) wr(dict, dk, 'no'); var threw = 0; for (var r = 0;"
+                          " r < 3; r++) { try { swr(dict, dk, 'no'); } catch (e) { if (e instanceof TypeError) threw++; } } Object.defineProperty(dict, 'p60', { get:"
+                          " function () { return 'G'; }, set: function (v) { this.seen = v; }, configurable: true }); for (var r = 0; r < 3; r++) wr(dict, 'p6' + '0',"
+                          " r); rd(dict, dk) + ':' + threw + ':' + twice(function () { return rd(dict, 'p' + 60); }) + ':' + dict.seen === '2:3:G:2'");
+        CHECK_JS_TRUE(in, "function f(a, b) {} var f1 = twice(function () { return rd(f, 'len' + 'gth') + rd(f, 'na' + 'me'); }); delete f.length; var f2 ="
+                          " twice(function () { return rd(f, 'len' + 'gth'); }); var bf = f.bind(null, 1); f1 + ':' + f2 + ':' + twice(function () { return rd(bf,"
+                          " 'length') + rd(bf, 'name'); }) + ':' + typeof rd(f, 'prototype') === '2f:0:0bound f:object'");
+        CHECK_JS_TRUE(in, "var odd = {}; var ks = ['', '\\u0000', '\\ud800', '\\udc00\\ud800', 'a\\u0000b', ' ', '__proto__x', 'constructor']; for (var r = 0; r < 3;"
+                          " r++) for (var i = 0; i < ks.length; i++) wr(odd, ks[i] + '', i); var s = ''; for (var i = 0; i < ks.length; i++) s += twice(function () {"
+                          " return rd(odd, ks[i].slice(0)); }); s + ':' + Object.keys(odd).length === '01234567:8'");
+        CHECK_JS_TRUE(in, "var text = 'abcab'; var counts = {}; for (var i = 0; i < text.length; i++) wr(counts, text[i], (rd(counts, text[i]) || 0) + 1);"
+                          " Object.keys(counts).join() + ':' + counts.a + counts.b + counts.c + ':' + (text[0] === 'a') + (text[0] + text[1]) === 'a,b,c:221:trueab'");
+        CHECK_JS_TRUE(in, "var ok = true; for (var j = 0; j < 30; j++) { var sy = Symbol(j); var o = { a: 1 }; wr(o, sy, j); var p = { a: 1 }; ok = ok && rd(o, sy) ==="
+                          " j && rd(p, sy) === undefined; var junk = []; for (var i = 0; i < 200; i++) junk.push({ i: i }); } ok");
+        CHECK_JS_TRUE(in, "function SP() {} var objs = []; for (var i = 0; i < 12; i++) { var o = new SP(); o['f' + i] = i; objs.push(o); } function nm(o) { return"
+                          " o.shared; } var n1 = ''; for (var r = 0; r < 2; r++) for (var i = 0; i < 12; i++) n1 += nm(objs[i]) + rd(objs[i], 'sha' + 'red');"
+                          " SP.prototype.shared = 's'; var n2 = ''; for (var i = 0; i < 12; i++) n2 += nm(objs[i]) + rd(objs[i], 'shared');"
+                          " Object.defineProperty(SP.prototype, 'shared', { get: function () { return 'g'; } }); var n3 = ''; for (var i = 0; i < 12; i++) n3 +="
+                          " rd(objs[i], 'shared') + nm(objs[i]); n1.length + ':' + n2 + ':' + n3 === '72:' + 'ss'.repeat(12) + ':' + 'gg'.repeat(12)");
+        CHECK_JS_TRUE(in, "var bases = [new Float64Array([1.5, 2.5]), new Int16Array([-1, 40000]), { 0: 'zero' }, [7, 8], 'hi']; var s = ''; for (var r = 0; r < 2;"
+                          " r++) for (var i = 0; i < bases.length; i++) s += rd(bases[i], 0) + ',' + rd(bases[i], '1') + ',' + rd(bases[i], 2) + ';'; s ==="
+                          " '1.5,2.5,undefined;-1,-25536,undefined;zero,undefined,undefined;7,8,undefined;h,i,undefined;'.repeat(2)");
+    }
+
     // --- The cache is reached: a loop over one shape and a few keys is all
     // hits once it has run, and an element of an array or a typed array
     // makes no key at all.

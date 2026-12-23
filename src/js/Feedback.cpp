@@ -33,11 +33,14 @@ namespace {
 // never for an exotic object any of whose own properties may not be its
 // storage's; for an array, a string, a typed array or an arguments object
 // only for a name that is no index and no other numeric string, and for
-// an array and a string not `length`.
+// an array and a string not `length`; for a host object never for an
+// index, which the bindings may answer from a list of their own.
 bool cacheable(Object const& object, PropertyKey const& key, Heap const& heap)
 {
     Shape const& shape = *object.shape();
     if (shape.is_uncacheable())
+        return false;
+    if (key.is_index() && object.is_host())
         return false;
     if (shape.is_indexed()) {
         if (key.is_index() || TypedArrayObject::numeric_index(key))
@@ -143,6 +146,8 @@ PropertyEntry answer_for_add(Object& receiver, Shape* before, PropertyKey const&
     if (before == nullptr || before->is_dictionary() || !before->is_extensible() || before->pending() != 0 || before->is_uncacheable())
         return {};
     if (before->is_indexed() && (key.is_index() || TypedArrayObject::numeric_index(key)))
+        return {};
+    if (key.is_index() && receiver.is_host())
         return {};
     if (after->is_dictionary() || after->parent() != before || after->count() != before->count() + 1)
         return {};
