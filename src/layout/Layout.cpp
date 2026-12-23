@@ -9,6 +9,7 @@
 #include "layout/Box.h"
 #include "core/Reaper.h"
 #include "layout/Columns.h"
+#include "layout/Fragmentation.h"
 
 #include "core/Ascii.h"
 #include "core/Bidi.h"
@@ -4497,6 +4498,91 @@ struct Layouter {
     }
     static constexpr float break_slack = 0.01f;
     bool fragmenting() const { return !fragmentation.empty() && !fragmentation.back().paused; }
+
+    // Fragmentation one column at a time (Fragmentation.h): the state is at
+    // the end of the struct (token_column, token_in, token_out).
+    bool by_tokens() const { return token_column.has_value(); }
+    // Inside a box nothing breaks in, and in a line's atomic boxes, content
+    // is laid out whole: the column is set aside meanwhile.
+    struct TokensPaused {
+        Layouter const& layouter;
+        std::optional<fragmentation::Column> column;
+        explicit TokensPaused(Layouter const& l)
+            : layouter(l)
+            , column(std::exchange(l.token_column, std::nullopt))
+        {
+        }
+        ~TokensPaused() { layouter.token_column = column; }
+        TokensPaused(TokensPaused const&) = delete;
+        TokensPaused& operator=(TokensPaused const&) = delete;
+    };
+    // SASHFOLD_BREAK_TOKENS=1 lays out, one column at a time, every
+    // multi-column container whose content that path handles yet
+    // (token_ready); the others, and every container without it, keep the
+    // strut path.
+    static bool break_tokens_wanted()
+    {
+        static bool const on = [] {
+            char const* const set = std::getenv("SASHFOLD_BREAK_TOKENS");
+            return set != nullptr && set[0] == '1';
+        }();
+        return on;
+    }
+    // Whether the column-by-column path lays out everything inside
+    // `container` yet: phase F1 of the design is blocks and their lines, and
+    // boxes nothing breaks inside (laid out whole, whatever they hold).
+    bool token_ready(dom::Element const& container, ComputedStyle const& container_style) const
+    {
+        auto const block_level_generated = [](ComputedStyle const* s) {
+            css::GeneratedBox const* const before = before_of(s);
+            css::GeneratedBox const* const after = after_of(s);
+            return (before && is_block_level(before->style)) || (after && is_block_level(after->style));
+        };
+        if (block_level_generated(&container_style))
+            return false;
+        auto const ready = [&](auto const& self, dom::Element const& parent, bool inline_parent) -> bool {
+            for (dom::Node const* node : dom::flat_children(parent)) {
+                if (!node->is_element())
+                    continue;
+                auto const& element = static_cast<dom::Element const&>(*node);
+                ComputedStyle const* const s = style_of(element);
+                if (!s || s->display == Display::None)
+                    continue;
+                if (is_floating(*s) || s->position != css::Position::Static || s->transformed())
+                    return false;
+                if (s->column_span_all || s->writing_mode != css::WritingMode::HorizontalTb)
+                    return false;
+                bool const block = is_block_level(*s);
+                if (inline_parent && block)
+                    return false; // a block inside an inline box
+                if (unbreakable(element, *s))
+                    continue; // laid out whole
+                if (is_contents(*s)) {
+                    if (!self(self, element, inline_parent))
+                        return false;
+                    continue;
+                }
+                if (block) {
+                    if (s->display != Display::Block && s->display != Display::FlowRoot)
+                        return false;
+                    if (s->column_count > 0 || s->column_width || s->line_clamp > 0 || s->box_decoration_clone)
+                        return false;
+                    if (s->break_before != ComputedStyle::BreakBetween::Auto
+                        || s->break_after != ComputedStyle::BreakBetween::Auto
+                        || s->break_inside != ComputedStyle::BreakInside::Auto)
+                        return false;
+                    if (element.is_html("details") || block_level_generated(s))
+                        return false;
+                } else if (s->display != Display::Inline) {
+                    return false;
+                }
+                if (!self(self, element, !block))
+                    return false;
+            }
+            return true;
+        };
+        return ready(ready, container, false);
+    }
     // The column `y` is in, the columns made as far as it.
     std::size_t column_index(float y) const
     {
@@ -7087,6 +7173,11 @@ struct Layouter {
         bool opens_block = true, float wrap_limit = std::numeric_limits<float>::infinity(),
         std::uint8_t trim = 0) const
     {
+        // (Laid out one column at a time, its caller chooses which of the
+        // lines go in the column; what is on them is laid out whole.)
+        std::optional<TokensPaused> whole_lines;
+        if (by_tokens())
+            whole_lines.emplace(*this);
         if (block_style.text_wrap_style == css::TextWrapStyle::Balance && std::isinf(wrap_limit))
             wrap_limit = balanced_limit(source_items, block_style, content_y, content_x, content_width, floats, list_depth, containing_height, opens_block);
         ++t_census.lines;
@@ -9961,9 +10052,10 @@ struct Layouter {
             && (style.display == Display::Block || style.display == Display::ListItem);
         bool const keepable = independent || in_flow_alone;
         // (Laid out with breaks in view, a box is where it is because of
-        // where the breaks fall: it is neither kept nor taken again.)
+        // where the breaks fall: it is neither kept nor taken again. Laid out
+        // one column at a time, it is a piece of itself.)
         if (!keep_boxes || !keepable || frame_mode != css::WritingMode::HorizontalTb || spanner_sink || details_shown
-            || in_clamp || fragmenting()) {
+            || in_clamp || fragmenting() || by_tokens()) {
             if (keepable && keep_boxes)
                 ++t_census.why[in_clamp ? 0 : spanner_sink ? 1 : details_shown ? 2 : 3];
             return lay_out_block(element, style, x, y, containing_width, list_depth, floats, options);
@@ -10229,6 +10321,15 @@ struct Layouter {
         BlockOptions const& options = {}) const
     {
         ++t_census.blocks;
+        // Laid out one column at a time (Fragmentation.h): the piece of this
+        // box that goes on from the token its parent handed over, and the
+        // token its content ends with when the column ends inside it. A box
+        // nothing breaks in is laid out whole.
+        fragmentation::BreakToken const* const resumed = by_tokens() ? std::exchange(token_in, nullptr) : nullptr;
+        std::optional<fragmentation::BreakToken> content_out;
+        std::optional<TokensPaused> laid_whole;
+        if (by_tokens() && unbreakable(element, style))
+            laid_whole.emplace(*this);
         if (layout_traced()) {
             auto& tally = t_census.per_element[&element];
             ++tally.first;
@@ -10416,7 +10517,9 @@ struct Layouter {
         float const content_x = fragment.x + border_left + padding_left;
         float const content_width = std::max(0.0f,
             border_box_width - border_left - border_right - padding_left - padding_right);
-        float const content_y = fragment.y + border_top + padding_top;
+        // (A piece that goes on from an earlier column has no top edge: the
+        // first piece had it, css-break-3 §5.4.)
+        float const content_y = fragment.y + (resumed ? 0.0f : border_top + padding_top);
 
         if (shows_replaced(element)) {
             // A block-level picture (or embedded box): its own size, shrunk
@@ -10595,11 +10698,15 @@ struct Layouter {
                 trim |= 1;
             if ((options.trim & 2) && padding_bottom == 0 && border_bottom == 0)
                 trim |= 2;
+            if (by_tokens())
+                token_in = resumed;
             content_height = layout_children(element, style, content_x, content_y, content_width, fragment,
                 list_depth, own_context ? own_floats : floats,
                 top_edge_collapses(element, style, containing_width, options),
                 bottom_edge_collapses(element, style, containing_width, options), children_base, nullptr,
                 false, options.inside_marker, trim);
+            if (by_tokens())
+                content_out = std::exchange(token_out, std::nullopt);
             if (element.is_html("details") && !element.has_attribute("open"))
                 lay_out_closed_details(element, style, content_x, content_y + content_height, content_width,
                     fragment, list_depth);
@@ -10661,7 +10768,9 @@ struct Layouter {
             }
         }
 
-        float used_height = content_height;
+        // (One column at a time, the heights below are the whole box's: what
+        // the earlier pieces held counts.)
+        float used_height = content_height + (resumed ? resumed->consumed_content : 0.0f);
         if (own_context) {
             if (std::optional<float> const bottom = own_floats.lowest_bottom())
                 used_height = std::max(used_height, *bottom - content_y);
@@ -10701,6 +10810,58 @@ struct Layouter {
             used_height = clamp_height(style, used_height, options.containing_height, vertical_edges);
         }
         fragment.height = used_height + border_top + border_bottom + padding_top + padding_bottom;
+        // One column at a time: this box's piece in the column. One that goes
+        // on in the next column (its content does, or its own height runs
+        // past the column's end) fills its column down to the end and leaves
+        // a token; the last piece has the bottom edge (css-break-3 §5.4).
+        if (by_tokens()) {
+            fragmentation::Column& column = *token_column;
+            bool const size_was_done = resumed && resumed->size_done;
+            float const before_content = resumed ? resumed->consumed_content : 0.0f;
+            float const top_edge = resumed ? 0.0f : border_top + padding_top;
+            float const bottom_edge = size_was_done ? 0.0f : border_bottom + padding_bottom;
+            float const piece_content = size_was_done ? 0.0f : std::max(0.0f, used_height - before_content);
+            float const room = std::max(0.0f, column.end - fragment.y);
+            // A height of its own (written, or a minimum or maximum that
+            // binds), not its content's.
+            bool const sized = std::fabs(used_height - natural_height) > break_slack;
+            bool const own_fits = top_edge + piece_content <= room + break_slack;
+            bool const flow_goes_on = content_out && !content_out->content_done;
+            float const consumed_before = resumed ? resumed->consumed : 0.0f;
+            std::uint32_t const next_index = (resumed ? resumed->index : 0) + 1;
+            if (size_was_done) {
+                // Its height was all used earlier: this piece holds only what
+                // overflows it.
+                fragment.height = 0;
+                if (content_out) {
+                    content_out->size_done = true;
+                    content_out->consumed_content = before_content;
+                    content_out->consumed = consumed_before;
+                    content_out->index = next_index;
+                    token_out = std::move(content_out);
+                }
+            } else if (own_fits && (!flow_goes_on || sized)) {
+                // Its own height ends here; what overflows it goes on.
+                fragment.height = top_edge + piece_content + bottom_edge;
+                if (content_out) {
+                    content_out->size_done = true;
+                    content_out->consumed_content = used_height;
+                    content_out->consumed = consumed_before + fragment.height;
+                    content_out->index = next_index;
+                    token_out = std::move(content_out);
+                }
+            } else {
+                column.short_by(top_edge + piece_content + bottom_edge - room);
+                fragmentation::BreakToken mine = content_out ? std::move(*content_out) : fragmentation::BreakToken::done();
+                mine.consumed_content = before_content + std::max(0.0f, room - top_edge);
+                mine.consumed = consumed_before + room;
+                mine.index = next_index;
+                fragment.height = room;
+                token_out = std::move(mine);
+            }
+            if (resumed || token_out)
+                fragment.slice = FragmentData::Slice { resumed ? resumed->consumed : 0.0f, 0.0f, resumed ? resumed->index : 0u, false };
+        }
         // align-content on a block container: its content, the floats and
         // the static positions inside with it, moves as one. A table cell's
         // is the table's to place, once its row is as tall as it will be.
@@ -10745,6 +10906,167 @@ struct Layouter {
         return fragment;
     }
 
+    // A multi-column container's content laid out one column at a time
+    // (Fragmentation.h, FRAGMENTATION-DESIGN.md): each column's layout starts
+    // from the token the column before ended with, and every box a column
+    // ends inside leaves its piece there, laid out where it stands. Balanced
+    // columns take the least height at which the content fits the columns
+    // there are: from the content's height shared among them, grown by the
+    // least shortage a layout reports until it fits (css-multicol-1 §7).
+    // Returns the content height.
+    float layout_columns_by_tokens(dom::Element const& element, ComputedStyle const& style, float content_x,
+        float content_y, Box& fragment, int list_depth, std::optional<float> definite_height, float ceiling,
+        std::u32string_view inside_marker, int count, float column_width, float gap, bool rtl, bool fill_auto,
+        bool ruled) const
+    {
+        std::size_t const wanted = static_cast<std::size_t>(std::max(1, count));
+        auto const column_dx = [&](std::size_t k) {
+            // (Worked whole, not summed step by step, so the hundredth
+            // column lands where it should.)
+            double const along = static_cast<double>(k) * (static_cast<double>(column_width) + static_cast<double>(gap));
+            double const last = static_cast<double>(count - 1) * (static_cast<double>(column_width) + static_cast<double>(gap));
+            return static_cast<float>(rtl ? last - along : along);
+        };
+        struct Laid {
+            std::vector<Box> columns;
+            std::vector<float> heights; // what each column's content took
+            bool fits = false; // all of it within the columns there are
+            float shortage = std::numeric_limits<float>::infinity();
+        };
+        // The content in columns `height` tall: all of them, or only as many
+        // as there are when `stop_at_count` (a balancing trial).
+        auto const lay = [&](float height, bool stop_at_count) {
+            Laid laid;
+            std::optional<fragmentation::BreakToken> token;
+            for (std::size_t k = 0; k < 4096; ++k) {
+                Box column;
+                column.style = &style;
+                column.x = content_x + column_dx(k);
+                column.y = content_y;
+                column.width = column_width;
+                FloatContext floats;
+                std::optional<fragmentation::BreakToken> const from = std::move(token);
+                token.reset();
+                std::optional<fragmentation::Column> const outer
+                    = std::exchange(token_column, fragmentation::Column { content_y, content_y + height });
+                token_in = from ? &*from : nullptr;
+                float const used = layout_children(element, style, column.x, content_y, column_width, column, list_depth,
+                    floats, false, false, definite_height, nullptr, false, k == 0 ? inside_marker : std::u32string_view {});
+                token_in = nullptr;
+                token = std::exchange(token_out, std::nullopt);
+                laid.shortage = std::min(laid.shortage, token_column->shortage);
+                token_column = outer;
+                laid.columns.push_back(std::move(column));
+                laid.heights.push_back(used);
+                if (!token) {
+                    laid.fits = laid.columns.size() <= wanted;
+                    return laid;
+                }
+                if (stop_at_count && laid.columns.size() >= wanted)
+                    return laid;
+            }
+            return laid;
+        };
+        // The height: the box's own with column-fill: auto, else the least
+        // that balances the columns, no taller than the box may be.
+        float height = 0;
+        if (fill_auto && (definite_height || std::isfinite(ceiling))) {
+            height = std::max(1.0f, definite_height ? *definite_height : ceiling);
+        } else {
+            Laid const whole = lay(std::numeric_limits<float>::infinity(), false);
+            float const natural = whole.heights.empty() ? 0.0f : whole.heights.front();
+            height = std::max(1.0f, natural / static_cast<float>(wanted));
+            if (std::isfinite(ceiling))
+                height = std::min(height, std::max(1.0f, ceiling));
+            for (int round = 0; round < 64; ++round) {
+                Laid const trial = lay(height, true);
+                if (trial.fits)
+                    break;
+                float const grown = height + (std::isfinite(trial.shortage) ? trial.shortage : 1.0f);
+                if (std::isfinite(ceiling) && grown >= ceiling) {
+                    height = std::max(1.0f, ceiling);
+                    break;
+                }
+                if (grown >= natural) {
+                    height = std::max(1.0f, natural);
+                    break;
+                }
+                height = grown;
+            }
+        }
+        Laid laid = lay(height, false);
+        // The columns' content, and the rules between columns that both hold
+        // some (css-multicol-1 §4).
+        for (std::size_t k = 0; k < laid.columns.size(); ++k) {
+            Box& column = laid.columns[k];
+            for (BoxLink& child : column.children.links())
+                fragment.children.push_back(std::move(child));
+            for (TextRun& run : column.runs)
+                fragment.runs.push_back(std::move(run));
+            for (Fragment::LineBox const& line : column.lines)
+                fragment.lines.push_back(line);
+            if (ruled && k + 1 < laid.columns.size()) {
+                float const left_edge = content_x + column_dx(k);
+                float const x = rtl ? left_edge - gap / 2 : left_edge + column_width + gap / 2;
+                float bottom = content_y + height;
+                if (definite_height)
+                    bottom = std::max(bottom, content_y + *definite_height);
+                fragment.column_rules.push_back({ x, content_y, bottom });
+            }
+        }
+        // Each piece paints as its slice of the whole box: the whole is every
+        // piece's height together.
+        std::vector<std::pair<dom::Element const*, float>> wholes;
+        auto const sum = [&](auto const& self, Box const& at) -> void {
+            for (Box const& child : at.children) {
+                if (child.slice && child.element) {
+                    auto const it = std::find_if(wholes.begin(), wholes.end(), [&](auto const& w) { return w.first == child.element; });
+                    if (it == wholes.end())
+                        wholes.emplace_back(child.element, child.height);
+                    else
+                        it->second += child.height;
+                }
+                self(self, child);
+            }
+        };
+        sum(sum, fragment);
+        auto const settle = [&](auto const& self, Box& at) -> void {
+            for (std::size_t i = 0; i < at.children.size(); ++i) {
+                Box& child = at.children.edit(i);
+                if (child.slice && child.element) {
+                    auto const it = std::find_if(wholes.begin(), wholes.end(), [&](auto const& w) { return w.first == child.element; });
+                    if (it != wholes.end())
+                        child.slice->whole_height = it->second;
+                }
+                self(self, child);
+            }
+        };
+        if (!wholes.empty())
+            settle(settle, fragment);
+        // Its baselines (css-align-3 §9.1): the highest line of any of its
+        // columns, and the lowest.
+        if (!fragment.first_baseline || !fragment.last_baseline) {
+            std::optional<float> highest;
+            std::optional<float> lowest;
+            auto const walk = [&](auto const& self, Box const& at) -> void {
+                for (Fragment::LineBox const& line : at.lines) {
+                    highest = highest ? std::min(*highest, line.baseline) : line.baseline;
+                    lowest = lowest ? std::max(*lowest, line.baseline) : line.baseline;
+                }
+                for (Box const& child : at.children) {
+                    if (!child.floating && !child.out_of_flow)
+                        self(self, child);
+                }
+            };
+            walk(walk, fragment);
+            if (highest && !fragment.first_baseline)
+                fragment.first_baseline = highest;
+            if (lowest && !fragment.last_baseline)
+                fragment.last_baseline = lowest;
+        }
+        return height;
+    }
+
     // A multi-column container's content (css-multicol-1): laid out once
     // as one column of the column width, then cut into columns of a height
     // that balances them (or that the box's own height gives), the slices
@@ -10779,6 +11101,11 @@ struct Layouter {
         bool const fill_auto = style.column_fill == ComputedStyle::ColumnFill::Auto;
         bool const ruled = style.column_rule.width > 0 && style.column_rule.style != css::BorderStyle::None
             && style.column_rule.style != css::BorderStyle::Hidden;
+        // One column at a time (FRAGMENTATION-DESIGN.md), for content that
+        // path lays out yet; the strut path below for the rest.
+        if (break_tokens_wanted() && !fragmenting() && !by_tokens() && token_ready(element, style))
+            return layout_columns_by_tokens(element, style, content_x, content_y, fragment, list_depth, definite_height,
+                ceiling, inside_marker, count, column_width, gap, rtl, fill_auto, ruled);
 
         // Inside another multi-column container (css-multicol-1 §8): where
         // each row of columns starts in the outer flow — here, then at each
@@ -11288,6 +11615,114 @@ struct Layouter {
         return false;
     }
 
+    // A run of lines laid out one column at a time (Fragmentation.h). `lay`
+    // lays the whole run out into a box from a given top; the column holds
+    // the lines from `first` on that fit above its end, kept together by
+    // orphans and widows (css-break-3 §4.3), and the rest go on in the next
+    // column from the line `stopped` names. The run is laid out from as far
+    // above `top` as line `first` stood below its start, so that line lands
+    // at `top`. Returns the height of the lines kept.
+    template <typename Lay>
+    float lines_in_column(Box& out, std::size_t first, float top, ComputedStyle const& style, std::size_t item,
+        std::optional<fragmentation::BreakToken>& stopped, Lay const& lay) const
+    {
+        fragmentation::Column& column = *token_column;
+        float shift = 0;
+        if (first > 0) {
+            Box probe;
+            probe.style = out.style;
+            probe.x = out.x;
+            probe.y = top;
+            probe.width = out.width;
+            (void)lay(probe, top);
+            if (first < probe.lines.size())
+                shift = top - probe.lines[first].top;
+        }
+        std::size_t const lines_before = out.lines.size();
+        std::size_t const runs_before = out.runs.size();
+        std::size_t const children_before = out.children.size();
+        std::optional<float> const first_baseline = out.first_baseline;
+        std::optional<float> const last_baseline = out.last_baseline;
+        (void)lay(out, top + shift);
+        std::size_t const made = out.lines.size() - lines_before;
+        auto const line_at = [&](std::size_t k) -> Fragment::LineBox const& { return out.lines[lines_before + k]; };
+        auto const fits = [&](std::size_t k) { return line_at(k).bottom <= column.end + break_slack; };
+        // Keeps lines [from, to] of those just made (none when from > to).
+        auto const keep = [&](std::size_t from, std::size_t to) {
+            bool const any = from <= to && to < made;
+            float const from_baseline = any ? line_at(from).baseline : 0.0f;
+            float const to_baseline = any ? line_at(to).baseline : 0.0f;
+            std::vector<std::uint32_t> kept;
+            for (std::size_t k = from; k <= to && k < made; ++k)
+                kept.push_back(line_at(k).number);
+            auto const gone = [&](std::uint32_t number) {
+                return number != 0 && std::find(kept.begin(), kept.end(), number) == kept.end();
+            };
+            out.lines.erase(std::remove_if(out.lines.begin() + static_cast<std::ptrdiff_t>(lines_before), out.lines.end(),
+                                [&](Fragment::LineBox const& line) { return gone(line.number); }),
+                out.lines.end());
+            out.runs.erase(std::remove_if(out.runs.begin() + static_cast<std::ptrdiff_t>(runs_before), out.runs.end(),
+                               [&](TextRun const& run) { return gone(run.line); }),
+                out.runs.end());
+            auto& links = out.children.links();
+            links.erase(std::remove_if(links.begin() + static_cast<std::ptrdiff_t>(children_before), links.end(),
+                            [&](BoxLink const& link) { return gone((*link).line); }),
+                links.end());
+            out.first_baseline = first_baseline;
+            out.last_baseline = last_baseline;
+            if (any) {
+                if (!first_baseline)
+                    out.first_baseline = from_baseline;
+                out.last_baseline = to_baseline;
+            }
+        };
+        if (made == 0 || first >= made)
+            return 0;
+        // Nothing fits: the run starts in the next column, unless nothing
+        // else is in this one; then its first line overflows it.
+        if (!fits(first) && column.placed) {
+            column.short_by(line_at(first).bottom - column.end);
+            stopped = fragmentation::BreakToken {};
+            stopped->item = item;
+            stopped->line = first;
+            stopped->before = first == 0;
+            keep(1, 0);
+            return 0;
+        }
+        std::size_t last = first;
+        while (last + 1 < made && fits(last + 1))
+            ++last;
+        if (last + 1 < made) {
+            // Widows: the next column starts with enough of the run's lines,
+            // unless that would leave this one fewer than orphans asks.
+            std::size_t const orphans = static_cast<std::size_t>(std::max(1, style.orphans));
+            std::size_t const widows = static_cast<std::size_t>(std::max(1, style.widows));
+            if (made - last - 1 < widows && made > widows) {
+                std::size_t const moved = made - widows - 1;
+                if (moved >= first && moved - first + 1 >= orphans)
+                    last = moved;
+            }
+            // Orphans: fewer lines than that at the run's start go to the next
+            // column with the rest, when something else is in this one.
+            if (first == 0 && last + 1 < orphans && column.placed) {
+                column.short_by(line_at(std::min(made, orphans) - 1).bottom - column.end);
+                stopped = fragmentation::BreakToken {};
+                stopped->item = item;
+                stopped->before = true;
+                keep(1, 0);
+                return 0;
+            }
+            column.short_by(line_at(last + 1).bottom - column.end);
+            stopped = fragmentation::BreakToken {};
+            stopped->item = item;
+            stopped->line = last + 1;
+        }
+        float const height = line_at(last).bottom - top;
+        keep(first, last);
+        column.placed = true;
+        return std::max(0.0f, height);
+    }
+
     // `trim` is text-box-trim as it stands for this box (css-inline-3
     // §6.2): 1 trims the start of its first formatted line, 2 the end of
     // its last, its own asking and what reaches it from around it together.
@@ -11298,6 +11733,24 @@ struct Layouter {
         std::vector<dom::Node const*> const* nodes = nullptr, bool no_generated = false,
         std::u32string_view inside_marker = {}, std::uint8_t trim = 0) const
     {
+        // One column at a time (Fragmentation.h): where in this box's flow
+        // the column resumes; the items of the flow, counted as they come;
+        // and where the column ended, when it ends inside the flow.
+        fragmentation::BreakToken const* const resume_at = by_tokens() ? std::exchange(token_in, nullptr) : nullptr;
+        std::size_t flow_item = 0;
+        std::optional<fragmentation::BreakToken> stopped;
+        // The boxes that ended in this column while their content overflowed
+        // them: that content goes on in the next column beside what follows.
+        std::vector<fragmentation::BreakToken> overflowing;
+        auto const token_for = [&](std::size_t item) -> fragmentation::BreakToken const* {
+            if (resume_at) {
+                for (fragmentation::BreakToken const& token : resume_at->child) {
+                    if (token.owner == item)
+                        return &token;
+                }
+            }
+            return nullptr;
+        };
         std::vector<dom::Node const*> const own_children(dom::flat_children(element).begin(), dom::flat_children(element).end());
         std::vector<dom::Node const*> const& children = nodes ? *nodes : own_children;
         // Does this element establish a block or an inline formatting context?
@@ -11336,8 +11789,17 @@ struct Layouter {
             if (items.empty())
                 return 0;
             apply_first_letter(items, style);
-            return layout_lines(items, style, content_x, content_y, content_width, fragment,
-                floats, list_depth, containing_height, true, std::numeric_limits<float>::infinity(), trim);
+            auto const lay = [&](Box& into, float top) {
+                return layout_lines(items, style, content_x, top, content_width, into, floats, list_depth,
+                    containing_height, true, std::numeric_limits<float>::infinity(), trim);
+            };
+            if (!by_tokens())
+                return lay(fragment, content_y);
+            if (resume_at && resume_at->item > 0)
+                return 0; // all of it was placed before
+            float const height = lines_in_column(fragment, resume_at ? resume_at->line : 0, content_y, style, 0, stopped, lay);
+            token_out = std::move(stopped);
+            return height;
         }
 
         // Block context: inline runs between blocks wrap in anonymous boxes.
@@ -11434,15 +11896,38 @@ struct Layouter {
                     pending_inline = std::move(resumed);
                 }
             }
+            // One column at a time: a run placed in an earlier column is
+            // passed over, and the one the column resumes at goes on from the
+            // line its token names, with no margin above (css-break-3 §5.2).
+            std::size_t const item = by_tokens() ? flow_item++ : 0;
+            if (resume_at && item < resume_at->item) {
+                trim_start_open = false;
+                first_in_flow = false;
+                previous_bottom_margin = 0;
+                pending_inline.clear();
+                return;
+            }
+            bool const resuming = resume_at && item == resume_at->item;
+            if (resuming)
+                previous_bottom_margin = 0;
             Box anonymous;
             anonymous.x = content_x;
             anonymous.y = cursor + previous_bottom_margin;
             anonymous.width = content_width;
-            float const height = layout_lines(pending_inline, style, content_x,
-                cursor + previous_bottom_margin, content_width, anonymous, floats, list_depth,
-                containing_height, first_in_flow, std::numeric_limits<float>::infinity(),
-                static_cast<std::uint8_t>((trim_start_open ? trim & 1 : 0) | (last ? trim & 2 : 0)));
+            std::uint8_t const run_trim = static_cast<std::uint8_t>((trim_start_open ? trim & 1 : 0) | (last ? trim & 2 : 0));
+            bool const opens = first_in_flow;
+            auto const lay = [&](Box& into, float top) {
+                return layout_lines(pending_inline, style, content_x, top, content_width, into, floats, list_depth,
+                    containing_height, opens, std::numeric_limits<float>::infinity(), run_trim);
+            };
+            float const height = by_tokens()
+                ? lines_in_column(anonymous, resuming ? resume_at->line : 0, anonymous.y, style, item, stopped, lay)
+                : lay(anonymous, anonymous.y);
             trim_start_open = false;
+            if (by_tokens() && anonymous.lines.empty()) {
+                pending_inline.clear();
+                return; // nothing of the run is in this column
+            }
             anonymous.height = height;
             cursor += previous_bottom_margin + height;
             previous_bottom_margin = 0;
@@ -11543,6 +12028,8 @@ struct Layouter {
             ~Leaves() { frames.pop_back(); }
         } const leaves { walk_frames };
         for (; i < siblings.size(); ++i) {
+            if (stopped)
+                break; // the column ended
             dom::Node const* child = siblings[i];
             if (hidden_by_details(*child))
                 continue;
@@ -11663,6 +12150,8 @@ struct Layouter {
             }
 
             flush_inline();
+            if (stopped)
+                continue;
 
             float const margin_top = resolve(child_style->margin_top, content_width);
             float const margin_bottom = resolve(child_style->margin_bottom, content_width);
@@ -11831,8 +12320,65 @@ struct Layouter {
             // (Each time the child is laid out again, the floats it placed the
             // time before are taken back first.)
             std::size_t const floats_before_child = floats.floats.size();
+            // One column at a time (Fragmentation.h): a child placed in an
+            // earlier column is passed over; the one the column resumes at
+            // starts at the column's top, its margin truncated by the break
+            // (css-break-3 §5.2), and goes on from its token; one that would
+            // start past the column's end starts the next column.
+            std::size_t const item = by_tokens() ? flow_item++ : 0;
+            bool const was_placed = by_tokens() && token_column->placed;
+            fragmentation::BreakToken const* const own_token = by_tokens() ? token_for(item) : nullptr;
+            bool const first_piece = own_token == nullptr;
+            if (by_tokens()) {
+                if (resume_at && item < resume_at->item && !own_token) {
+                    first_in_flow = false;
+                    previous_bottom_margin = 0;
+                    continue;
+                }
+                if (own_token || (resume_at && item == resume_at->item))
+                    child_y = cursor;
+                else if (was_placed && child_y >= token_column->end - break_slack) {
+                    stopped = fragmentation::BreakToken {};
+                    stopped->item = item;
+                    stopped->before = true;
+                    continue;
+                }
+                token_in = own_token;
+            }
             Box child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                 child_width, child_list_depth, floats, child_options);
+            if (by_tokens()) {
+                std::optional<fragmentation::BreakToken> child_out = std::exchange(token_out, std::nullopt);
+                float const bottom = child_fragment.y + child_fragment.height;
+                // A child that took nothing of its content here, or that runs
+                // past the column's end without breaking, starts the next
+                // column whole: a break before it is a better one than a
+                // break at its very start, or through a box that does not
+                // break (css-break-3 §4.4).
+                bool const empty_start = child_out && first_piece && child_out->consumed_content <= break_slack;
+                if (was_placed && first_piece && (empty_start || (!child_out && bottom > token_column->end + break_slack))) {
+                    token_column->short_by(bottom - token_column->end);
+                    token_column->placed = was_placed;
+                    stopped = fragmentation::BreakToken {};
+                    stopped->item = item;
+                    stopped->before = true;
+                    continue;
+                }
+                if (child_out) {
+                    child_out->owner = item;
+                    if (child_out->size_done) {
+                        // It ended here; only what overflows it goes on, beside
+                        // the boxes that follow it.
+                        overflowing.push_back(std::move(*child_out));
+                    } else {
+                        stopped = fragmentation::BreakToken {};
+                        stopped->item = item;
+                        stopped->child.push_back(std::move(*child_out));
+                    }
+                }
+                if (child_fragment.height > break_slack)
+                    token_column->placed = true;
+            }
             if (spanner) {
                 --span_scopes.back().blocked;
                 spanning.reset();
@@ -12039,9 +12585,20 @@ struct Layouter {
         }
         };
         walk(children, &element, style);
-        if (after)
+        if (after && !stopped)
             place_or_append(*after, element);
-        flush_inline(true);
+        if (!stopped)
+            flush_inline(true);
+        if (stopped || !overflowing.empty()) {
+            // The column ended inside this flow, or what overflows a box in it
+            // goes on: the next column goes on from the token.
+            if (!stopped)
+                stopped = fragmentation::BreakToken::done();
+            for (fragmentation::BreakToken& token : overflowing)
+                stopped->child.push_back(std::move(token));
+            token_out = std::move(stopped);
+            return cursor - content_y;
+        }
         if (collapse_bottom) {
             fragment.collapsed_bottom = previous_bottom_margin;
             return cursor - content_y;
@@ -17928,6 +18485,13 @@ struct Layouter {
     // How many boxes it has placed by an anchor: a box that holds one is
     // not kept for the next layout, its anchors being anywhere on the page.
     mutable unsigned anchored_placed = 0;
+    // Fragmentation one column at a time (Fragmentation.h): the column being
+    // laid out; the token the next box laid out resumes from (its parent sets
+    // it just before, and the box takes it at once); and the token the last
+    // box ended with (the box sets it, and its parent takes it at once).
+    mutable std::optional<fragmentation::Column> token_column {};
+    mutable fragmentation::BreakToken const* token_in = nullptr;
+    mutable std::optional<fragmentation::BreakToken> token_out {};
 };
 
 // ---- HTML §15.6: frames and framesets
