@@ -14,6 +14,9 @@
 # reftest-directories.tsv, reftest-reasons.tsv, scripted/ and index.html.
 # An error is the message with quoted text, «values» and numbers replaced.
 set -euo pipefail
+# Nothing here is seen or heard: no display, no session bus, no sound server.
+unset DISPLAY WAYLAND_DISPLAY
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent
 here="$(cd "$(dirname "$0")/.." && pwd)"
 build="${1:?usage: tools/suite-gaps.sh <build-dir> <out-dir> [--skip-run]}"
 out="${2:?usage: tools/suite-gaps.sh <build-dir> <out-dir> [--skip-run]}"

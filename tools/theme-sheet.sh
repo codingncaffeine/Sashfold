@@ -13,6 +13,9 @@
 # The run is headless and touches no profile: --script, its own temporary
 # folder, nothing on the network.
 set -eu
+# Nothing here is seen or heard: no display, no session bus, no sound server.
+unset DISPLAY WAYLAND_DISPLAY
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent
 root=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -ge 1 ] || { sed -n 2,14p "$0"; exit 2; }
 out=$1; shift

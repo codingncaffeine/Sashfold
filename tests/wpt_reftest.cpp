@@ -15,6 +15,7 @@
 #include "net/Url.h"
 #include "paint/Painter.h"
 #include "svg/Smil.h"
+#include "platform/Audio.h"
 #include "text/FontManager.h"
 #include "ui/Frames.h"
 #include "ui/PageImages.h"
@@ -595,6 +596,12 @@ private:
                 return { std::move(response), "" };
             };
             hooks.now = [&script_clock] { return script_clock; };
+            // A test makes no sound: a page's media plays into a device that
+            // hears on the test's own clock. Without it a reference test with
+            // a sound track opened the machine's speakers.
+            hooks.open_audio = [&script_clock](platform::AudioFormat const& format, std::string&) {
+                return platform::open_virtual_audio(format, [&script_clock] { return script_clock; });
+            };
             auto const started = std::chrono::steady_clock::now();
             hooks.should_stop = [started, crash] {
                 bool const stop = std::chrono::steady_clock::now() - started > std::chrono::seconds(5);

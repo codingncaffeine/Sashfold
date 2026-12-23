@@ -6,6 +6,9 @@
 #
 #   tools/wpt-diff.sh old.log new.log [--lost-only]
 set -u
+# Nothing here is seen or heard: no display, no session bus, no sound server.
+unset DISPLAY WAYLAND_DISPLAY
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent
 old=${1:?usage: wpt-diff.sh old.log new.log}
 new=${2:?usage: wpt-diff.sh old.log new.log}
 tmp=$(mktemp -d)

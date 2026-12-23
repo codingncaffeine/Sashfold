@@ -9,6 +9,9 @@
 #
 # Logs live in the build directory, which is not part of the repository.
 set -u
+# Nothing here is seen or heard: no display, no session bus, no sound server.
+unset DISPLAY WAYLAND_DISPLAY
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent
 cd "$(dirname "$0")/.."
 build=${SASHFOLD_BUILD:-build-gcc}
 logs=$build/wpt-logs

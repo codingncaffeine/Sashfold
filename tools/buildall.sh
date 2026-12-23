@@ -12,6 +12,9 @@
 #
 # Windows: run from a shell with MSYS2 mingw64 on PATH (g++, cmake, ninja).
 set -uo pipefail
+# Nothing here is seen or heard: no display, no session bus, no sound server.
+unset DISPLAY WAYLAND_DISPLAY
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent
 cd "$(dirname "$0")/.." || exit 1
 
 overall=0

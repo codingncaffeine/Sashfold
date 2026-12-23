@@ -26,6 +26,9 @@
 # 1,975 were one XHTML copy of a test we pass in HTML. Read the cause text
 # too: it names what actually failed, which the file's name does not.
 set -euo pipefail
+# Nothing here is seen or heard: no display, no session bus, no sound server.
+unset DISPLAY WAYLAND_DISPLAY
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent
 here="$(cd "$(dirname "$0")/.." && pwd)"
 failures="${1:?usage: tools/wpt-gaps.sh <failures.tsv> <out-dir>}"
 out="${2:?usage: tools/wpt-gaps.sh <failures.tsv> <out-dir>}"
