@@ -631,15 +631,19 @@ namespace {
 
 // The elements below `node` in tree order, each matched as the walk reaches
 // it; true once `first_only` has its one.
-bool gather_matches(dom::Node& node, css::SelectorList const& list, bool first_only, std::vector<dom::Node*>& out)
+bool gather_matches(dom::Node& node, css::SelectorList const& list, css::SubjectNames const& subjects, bool first_only,
+    std::vector<dom::Node*>& out)
 {
     for (dom::Node* child : node.children()) {
-        if (child->is_element() && css::matches(list, *static_cast<dom::Element*>(child))) {
-            out.push_back(child);
-            if (first_only)
-                return true;
+        if (child->is_element()) {
+            auto const& element = *static_cast<dom::Element*>(child);
+            if (subjects.may_match(element) && css::matches(list, element)) {
+                out.push_back(child);
+                if (first_only)
+                    return true;
+            }
         }
-        if (!child->children().empty() && gather_matches(*child, list, first_only, out))
+        if (!child->children().empty() && gather_matches(*child, list, subjects, first_only, out))
             return true;
     }
     return false;
@@ -651,7 +655,7 @@ std::vector<dom::Node*> query_all(dom::Node& root, css::SelectorList const& list
 {
     ScopingRoot const scoping(root);
     std::vector<dom::Node*> out;
-    gather_matches(root, list, first_only, out);
+    gather_matches(root, list, css::SubjectNames(list), first_only, out);
     return out;
 }
 

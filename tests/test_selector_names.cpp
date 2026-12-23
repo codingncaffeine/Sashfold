@@ -100,6 +100,15 @@ function agree(root) {
         for (var a = e; a && a.nodeType === 1; a = a.parentNode) { if (hasClass(a, 'a')) { up = a; break; } }
         if (e.closest('.a') !== up) bad.push('closest(.a) from ' + describe(e));
     });
+    var MORE = ['p', 'P', 'span', 'b', 'foreignObject', 'foreignobject', 'g', 'G', '*', 'p::before', '.a, p::after', 'div::before, span',
+        '#zz, .k', 'b, .A', '.dup.k, #Foo', '[class] .dup', 'span#in.a', 'svg > *', ':not(span)', 'div > b, i'];
+    MORE.forEach(function (selector) {
+        var want = all.filter(function (e) { return e.matches(selector); });
+        var got = Array.prototype.slice.call(root.querySelectorAll(selector));
+        if (got.length !== want.length || got.some(function (g, i) { return g !== want[i]; }))
+            bad.push('querySelectorAll(' + selector + ') ' + got.length + ' of ' + want.length);
+        if (root.querySelector(selector) !== (want.length ? want[0] : null)) bad.push('querySelector(' + selector + ')');
+    });
     NAMES.forEach(function (n) {
         ['.', '#', 'p.', ':not(.x) > .'].forEach(function (sigil) {
             var selector = sigil + n;

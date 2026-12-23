@@ -271,6 +271,27 @@ bool selector_list_is_strictly_valid(std::vector<ComponentValue> const& prelude)
 bool matches(SelectorList const& list, dom::Element const& element, Specificity* matched = nullptr);
 bool matches(ComplexSelector const& selector, dom::Element const& element);
 
+// A name each selector of a list needs its subject to carry — an id, else
+// a class, else a type of its rightmost compound, by dom::folded_name_hash —
+// so that a search of many elements rules most of them out before matching.
+// Without one (a selector whose rightmost compound names none of them),
+// it rules nothing out.
+class SubjectNames {
+public:
+    explicit SubjectNames(SelectorList const& list);
+    // False only when the element cannot match the list.
+    bool may_match(dom::Element const& element) const;
+
+private:
+    enum class Kind : std::uint8_t { Id, Class, Type };
+    struct Need {
+        Kind kind;
+        std::uint32_t hash;
+    };
+    std::vector<Need> m_needs;
+    bool m_rules_out = true;
+};
+
 // True when the element matches every simple selector of the compound but
 // its :has() ones, and those holding one in their arguments (:not(:has())):
 // an element a :has() in the compound is tested on.

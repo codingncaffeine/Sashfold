@@ -1923,6 +1923,67 @@ bool matches(ComplexSelector const& selector, dom::Element const& element)
     return matches_from(selector, selector.compounds.size() - 1, element);
 }
 
+SubjectNames::SubjectNames(SelectorList const& list)
+{
+    for (ComplexSelector const& selector : list.selectors) {
+        // A pseudo-element selector matches no element (see matches()).
+        if (selector.pseudo_element != ComplexSelector::PseudoElement::None)
+            continue;
+        if (selector.compounds.empty()) {
+            m_rules_out = false;
+            return;
+        }
+        std::optional<Need> need;
+        for (SimpleSelector const& simple : selector.compounds.back().simples) {
+            if (simple.kind == SimpleSelector::Kind::Id) {
+                need = Need { Kind::Id, dom::folded_name_hash('#', simple.name) };
+                break;
+            }
+            if (simple.kind == SimpleSelector::Kind::Class && (!need || need->kind == Kind::Type))
+                need = Need { Kind::Class, dom::folded_name_hash('.', simple.name) };
+            else if (simple.kind == SimpleSelector::Kind::Type && !need)
+                need = Need { Kind::Type, dom::folded_name_hash('\0', simple.name) };
+        }
+        if (!need) {
+            m_rules_out = false;
+            return;
+        }
+        m_needs.push_back(*need);
+    }
+}
+
+bool SubjectNames::may_match(dom::Element const& element) const
+{
+    if (!m_rules_out)
+        return true;
+    // A type name compares without ASCII case for an HTML element and an
+    // id or a class in quirks mode: equal names have equal folded hashes.
+    for (Need const& need : m_needs) {
+        switch (need.kind) {
+        case Kind::Type:
+            if (element.type_hash() == need.hash)
+                return true;
+            break;
+        case Kind::Id: {
+            dom::Element::SelectorNames const& names = element.selector_names();
+            if (names.has_id && names.id.hash == need.hash)
+                return true;
+            break;
+        }
+        case Kind::Class:
+            // A class a SMIL animation sets is not among the names kept.
+            if (element.document().smil)
+                return true;
+            for (dom::Element::SelectorName const& name : element.selector_names().classes) {
+                if (name.hash == need.hash)
+                    return true;
+            }
+            break;
+        }
+    }
+    return false;
+}
+
 bool element_in_state(SimpleSelector::PseudoKind kind, dom::Element const& element)
 {
     SimpleSelector simple;
