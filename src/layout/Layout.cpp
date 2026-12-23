@@ -1652,6 +1652,10 @@ struct LayoutCache::Impl {
     // The document's style clock at the layout that last kept boxes here
     // (0: none has), for the census of what was marked since.
     std::uint32_t filled_at = 0;
+    // How many boxes and widths were left when what the page no longer
+    // accounts for was last let go of (lay_out_document's KeepAcross).
+    std::size_t boxes_swept = 0;
+    std::size_t intrinsics_swept = 0;
 };
 
 LayoutCache::LayoutCache()
@@ -1666,6 +1670,13 @@ void LayoutCache::clear()
 {
     m_impl->boxes.clear();
     m_impl->intrinsics.clear();
+    m_impl->boxes_swept = 0;
+    m_impl->intrinsics_swept = 0;
+}
+
+std::size_t LayoutCache::boxes() const
+{
+    return m_impl->boxes.size();
 }
 
 void LayoutCache::drop(std::span<dom::Element const* const> elements)
@@ -10476,12 +10487,23 @@ struct Layouter {
     bool pages_own(dom::Element const& element, ComputedStyle const* style) const
     {
         ComputedStyle const* const own = style_of(element);
-        if (!own)
-            return false;
-        if (own == style)
+        return own && is_or_generates(*own, style);
+    }
+    // The same of what was kept in an earlier layout, by the element's
+    // address alone: the element is not read, and may have left the page
+    // and be gone. Then it has no style among the page's, or the element
+    // that came to stand at its address has another.
+    bool still_pages_own(dom::Element const* element, ComputedStyle const* style) const
+    {
+        auto const found = styles.find(element);
+        return found != styles.end() && is_or_generates(found->second, style);
+    }
+    static bool is_or_generates(ComputedStyle const& own, ComputedStyle const* style)
+    {
+        if (&own == style)
             return true;
-        css::GeneratedBox const* const before = before_of(own);
-        css::GeneratedBox const* const after = after_of(own);
+        css::GeneratedBox const* const before = before_of(&own);
+        css::GeneratedBox const* const after = after_of(&own);
         return (before && &before->style == style) || (after && &after->style == style);
     }
 
@@ -19447,37 +19469,87 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
                 return;
             layouter.earlier_boxes->filled_at = layouter.clock;
             auto& boxes = layouter.earlier_boxes->boxes;
-            // What is let go of — the earlier layout's boxes this one did not
-            // take — is freed off the page's thread.
+            // What is let go of is freed off the page's thread.
             std::vector<KeptBox> replaced;
-            if (boxes.size() > 4 * layouter.boxes_kept.size() + 1024) {
-                release_later(std::move(boxes));
-                boxes = {};
-            }
             // A box with an object, an embed or a frame in it reads what was
             // decided about each (its fallback shown or not, its document's
             // size), which no mark on the tree says has changed: such boxes
             // are kept within a layout, not across. Nor is a box laid out
             // from a style this layout made: the next layout does not find
             // it by that style, only by another that took its address.
+            // (SASHFOLD_TRACE_LAYOUT: how many went on to the next layout, and
+            // what was held back, the commonest first.)
+            std::uint64_t carried = 0;
+            std::uint64_t embedding = 0;
+            std::map<std::string, int> made_here;
             for (auto& [key, kept] : layouter.boxes_kept) {
-                if (!layouter.pages_own(*key.element, key.style) || layouter.embeds_inside(*key.element))
+                if (!layouter.pages_own(*key.element, key.style)) {
+                    if (layout_traced()) {
+                        dom::Attr const* const classes = key.element->find_attribute("class");
+                        ++made_here["<" + key.element->local_name() + (classes ? " " + classes->value.substr(0, 40) : std::string()) + ">"];
+                    }
                     continue;
+                }
+                if (layouter.embeds_inside(*key.element)) {
+                    ++embedding;
+                    continue;
+                }
+                ++carried;
                 auto [at, made] = boxes.try_emplace(key, std::move(kept));
                 if (!made) {
                     replaced.push_back(std::move(at->second));
                     at->second = std::move(kept);
                 }
             }
+            if (layout_traced() && (layout_traced_each() || !made_here.empty() || embedding != 0)) {
+                std::uint64_t held_back = 0;
+                std::vector<std::pair<std::string, int>> ranked(made_here.begin(), made_here.end());
+                for (auto const& entry : ranked)
+                    held_back += static_cast<std::uint64_t>(entry.second);
+                std::sort(ranked.begin(), ranked.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+                std::string line = "layout: kept for the next layout: " + std::to_string(carried) + " boxes; held back: " + std::to_string(embedding)
+                    + " with an embed in them, " + std::to_string(held_back) + " laid out from a style this layout made";
+                for (std::size_t i = 0; i < std::min<std::size_t>(6, ranked.size()); ++i)
+                    line += " | " + ranked[i].first + " x" + std::to_string(ranked[i].second);
+                std::cerr << line + "\n";
+            }
+            // What is kept for elements that have left the page, or under a
+            // style the page no longer has for its element, is let go of
+            // each time the cache has doubled since that was last done. (How
+            // much this layout laid out says nothing of it: a layout that
+            // takes nearly every box as it was lays out a handful, and what
+            // it took is what the next one will want.) Kept so, a cache
+            // still far past what the page's elements account for holds the
+            // same boxes for many widths, and is started afresh.
+            LayoutCache::Impl& kept_across = *layouter.earlier_boxes;
+            if (boxes.size() > 2 * kept_across.boxes_swept + 1024) {
+                for (auto at = boxes.begin(); at != boxes.end();) {
+                    if (layouter.still_pages_own(at->first.element, at->first.style)) {
+                        ++at;
+                    } else {
+                        replaced.push_back(std::move(at->second));
+                        at = boxes.erase(at);
+                    }
+                }
+                if (boxes.size() > 8 * layouter.styles.size() + 1024) {
+                    release_later(std::move(boxes));
+                    boxes = {};
+                }
+                kept_across.boxes_swept = boxes.size();
+            }
             release_later(std::move(replaced));
             release_later(std::move(layouter.boxes_kept));
             layouter.boxes_kept = {};
-            auto& intrinsics = layouter.earlier_boxes->intrinsics;
-            if (intrinsics.size() > 4 * layouter.intrinsic_kept.size() + 1024)
-                intrinsics.clear();
+            auto& intrinsics = kept_across.intrinsics;
             for (auto const& [key, widths] : layouter.intrinsic_kept) {
                 if (layouter.pages_own(*key.element, key.style) && !layouter.volatile_inside(*key.element))
                     intrinsics.insert_or_assign(key, KeptIntrinsic { widths, layouter.clock });
+            }
+            if (intrinsics.size() > 2 * kept_across.intrinsics_swept + 1024) {
+                std::erase_if(intrinsics, [&](auto const& entry) { return !layouter.still_pages_own(entry.first.element, entry.first.style); });
+                if (intrinsics.size() > 8 * layouter.styles.size() + 1024)
+                    intrinsics.clear();
+                kept_across.intrinsics_swept = intrinsics.size();
             }
         }
     } const keep_across { layouter };

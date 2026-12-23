@@ -99,6 +99,8 @@ public:
     // Where the scripts have left every box they moved: what a host that
     // draws the page once the scripts are done puts on its own layout.
     layout::ScrollOffsets const& scrolls() const { return m_scrolls; }
+    // How many boxes its layouts hold for the next one (a test's).
+    std::size_t kept_boxes() const { return m_layout_cache.boxes(); }
     // The document's own scroll, as a script moves it (window.scrollTo and
     // the like): down the page, held within what the page as laid out now
     // can reach. What is fixed stays with the viewport and what sticks is

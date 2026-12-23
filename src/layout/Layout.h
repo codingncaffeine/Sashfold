@@ -547,6 +547,9 @@ public:
     LayoutCache& operator=(LayoutCache const&) = delete;
     void clear();
     void drop(std::span<dom::Element const* const> elements);
+    // How many boxes it holds now: what a test reads to see that the boxes
+    // kept for elements that have left the page do not stay.
+    std::size_t boxes() const;
     struct Impl;
     Impl& impl() { return *m_impl; }
 

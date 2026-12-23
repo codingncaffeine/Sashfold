@@ -1610,6 +1610,47 @@ for (var i = 0; i < 600; ++i) {
     }
 }
 
+// A layout after a small change lays out the boxes around the change and
+// takes the rest, however many such layouts came before it: the boxes a
+// layout took are still there for the next. And the boxes kept for rows
+// that have left the page do not stay as rows keep coming and going.
+void test_small_layouts_stay_small()
+{
+    std::string rows;
+    for (int i = 0; i < 400; ++i)
+        rows += "<div class=row><div class=cell><span>one</span></div><div class=cell><span>two</span></div><div class=cell>three</div></div>";
+    LaidOutPage laid("<!DOCTYPE html><head><style>body { margin: 0 } .row { display: flex } .cell { flex: 1; overflow: hidden }</style></head>"
+                     "<body><div id=list>"
+        + rows + "</div></body>");
+    Page& page = *laid.page;
+    page.eval("var list = document.getElementById('list'), rows = list.children; document.body.offsetHeight;");
+    std::uint64_t const whole = layout::last_layout_counts().laid_out;
+    CHECK(whole >= 1600);
+    // One row's words change, twenty-four times over, a layout after each.
+    std::uint64_t most = 0;
+    for (int i = 0; i < 24; ++i) {
+        page.eval("rows[" + std::to_string(i * 7) + "].firstChild.firstChild.firstChild.data = 'changed " + std::to_string(i)
+            + "'; document.body.offsetHeight;");
+        most = std::max(most, layout::last_layout_counts().laid_out);
+    }
+    CHECK(most > 0);
+    CHECK(most <= 12);
+
+    // Fifty rows leave and fifty come, forty times: what is kept stays
+    // within a few times what the page holds.
+    std::size_t const kept_at_first = (*laid.slot)->kept_boxes();
+    CHECK(kept_at_first >= 1600);
+    std::size_t most_kept = 0;
+    for (int round = 0; round < 40; ++round) {
+        page.eval("for (var i = 0; i < 50; ++i) { list.removeChild(list.firstChild); list.appendChild(list.lastChild.cloneNode(true)); }"
+                  "document.body.offsetHeight;");
+        most_kept = std::max(most_kept, (*laid.slot)->kept_boxes());
+    }
+    CHECK_EQ(page.number("rows.length"), 400);
+    CHECK(most_kept < 3 * kept_at_first + 1024);
+    CHECK_EQ(page.console, "");
+}
+
 // The alignment properties as a script reads and writes them (css-align-3):
 // each value in its shortest form, the place- shorthands sharing their
 // values out, longhands that a shorthand can say written back as it, and
@@ -7875,6 +7916,7 @@ int main()
     test_alignment_properties();
     test_element_scrolling();
     test_kept_boxes_are_what_a_layout_makes();
+    test_small_layouts_stay_small();
     test_offset_parent();
     test_containing_properties();
     test_display_contents_geometry();
