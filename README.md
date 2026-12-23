@@ -45,7 +45,7 @@ What is still short of the bar is listed, not hidden: [Not written yet](https://
 | WebAssembly spec suite | **66322 / 66330 (99.99%)** |
 | The Sashfold 100 | [sashfold.com/sashfold100](https://sashfold.com/sashfold100/) · [the Linux render](https://sashfold.com/sashfold100/linux/) |
 
-Every score is enforced in CI: a test that stops passing fails the build. How each is scored is on [Measurements](https://github.com/codingncaffeine/Sashfold/wiki/Measurements).
+Most of these scores are enforced in CI, where a test that stops passing fails the build. The two exceptions, the scripted WPT tests and the WebGL conformance pages, are run locally before a change that touches them is pushed. How each is scored is on [Measurements](https://github.com/codingncaffeine/Sashfold/wiki/Measurements).
 
 ## Building
 

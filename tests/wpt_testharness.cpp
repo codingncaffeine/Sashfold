@@ -1362,8 +1362,9 @@ void write_html(std::filesystem::path const& path, std::vector<DirectoryScore> c
         << "</code>. The subtests counted are those the harness reported: a test file whose harness never reports "
            "— a script the engine cannot run, a wait on a server the runner does not have — contributes none, and the "
            "files column says how many did. Every host of the suite is served from the same checkout, nothing touches "
-           "the network, and no server-side handler runs. The number is enforced in CI: a baseline names every passing "
-           "subtest, and one that stops passing fails the build.</p>\n"
+           "the network, and no server-side handler runs. A committed baseline names every passing subtest, and one that "
+           "stops passing is a regression. CI does not run this suite: the directories a change touches are run "
+           "locally before it is pushed.</p>\n"
            "</main>\n</body>\n</html>\n";
 }
 
