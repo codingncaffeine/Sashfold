@@ -6446,7 +6446,9 @@ struct Resolver {
     // update; the one being replaced, for a whole resolution.
     StyleMap const* previous_styles = nullptr;
     // The ::first-line styles give_first_line_styles made anew rather than
-    // keeping the equal ones the boxes as laid out point at.
+    // keeping the equal ones the boxes as laid out point at, and one more
+    // when an update left any element with another handed-down ::first-letter
+    // or ::first-line style than it had (hand_down_first_letters_again).
     std::size_t first_lines_replaced = 0;
     float root_font_size = 16;
     float initial_font_size = 16; // `medium`, in device px
@@ -7732,8 +7734,18 @@ struct Resolver {
             if (it != map.end() && it->second.first_line == letter)
                 it->second.first_line.reset();
         }
+        std::vector<std::pair<dom::Element const*, std::shared_ptr<ComputedStyle const>>> before = std::move(handed);
         handed.clear();
         hand_down_first_letters(document, &handed);
+        // An element handed another style than it held, or one for the first
+        // time, or none any more, was not computed again and carries no mark,
+        // yet the boxes laid out from it are not the ones it makes now (its
+        // first letter is a run of its own, its first line has a style).
+        std::vector<std::pair<dom::Element const*, std::shared_ptr<ComputedStyle const>>> after = handed;
+        std::sort(before.begin(), before.end());
+        std::sort(after.begin(), after.end());
+        if (before != after)
+            ++first_lines_replaced;
     }
 
     // The inherited properties, named once for the two things done with
