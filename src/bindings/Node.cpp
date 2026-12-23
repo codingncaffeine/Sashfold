@@ -627,21 +627,31 @@ private:
     dom::Element const* m_before;
 };
 
+namespace {
+
+// The elements below `node` in tree order, each matched as the walk reaches
+// it; true once `first_only` has its one.
+bool gather_matches(dom::Node& node, css::SelectorList const& list, bool first_only, std::vector<dom::Node*>& out)
+{
+    for (dom::Node* child : node.children()) {
+        if (child->is_element() && css::matches(list, *static_cast<dom::Element*>(child))) {
+            out.push_back(child);
+            if (first_only)
+                return true;
+        }
+        if (!child->children().empty() && gather_matches(*child, list, first_only, out))
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
 std::vector<dom::Node*> query_all(dom::Node& root, css::SelectorList const& list, bool first_only)
 {
     ScopingRoot const scoping(root);
     std::vector<dom::Node*> out;
-    std::vector<dom::Node*> descendants;
-    collect_descendants(root, descendants);
-    for (dom::Node* node : descendants) {
-        if (!node->is_element())
-            continue;
-        if (css::matches(list, *static_cast<dom::Element*>(node))) {
-            out.push_back(node);
-            if (first_only)
-                break;
-        }
-    }
+    gather_matches(root, list, first_only, out);
     return out;
 }
 
