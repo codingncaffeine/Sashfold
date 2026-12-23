@@ -362,6 +362,12 @@ public:
 
     std::optional<Rect> const& clip() const { return m_planes.back().clip; }
     void set_clip(std::optional<Rect> clip);
+    // Transformed and filtered groups recorded whole, not cut to the
+    // picture, when they are not too large (record_page): the same box
+    // recorded for pictures that cut it at different rows is then the same
+    // group, whose picture a player can keep (gpu::raster::Rasterizer).
+    void keep_groups_whole() { m_groups_whole = true; }
+    bool groups_whole() const { return m_groups_whole; }
     std::size_t round_clip_depth() const { return m_planes.back().rounds.size(); }
     void push_round_clip(RoundedRect const& shape);
     void truncate_round_clips(std::size_t depth);
@@ -413,6 +419,7 @@ private:
 
     DisplayList& m_list;
     std::vector<Plane> m_planes;
+    bool m_groups_whole = false;
 };
 
 // Draws the list into a picture of the size it was recorded for, through

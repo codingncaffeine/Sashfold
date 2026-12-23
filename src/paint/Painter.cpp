@@ -4287,8 +4287,9 @@ void play_backdrop_filter(Bitmap& target, DisplayList::Backdrop const& backdrop,
     }
 }
 
-// The most pixels a filtered or transformed box is painted whole in, its
-// plane's included; a larger one is cut to what the picture shows of it.
+// The most pixels a filtered or transformed box is recorded whole in
+// (Recorder::keep_groups_whole), its plane's included; a larger one is cut
+// to what the picture shows of it.
 constexpr long long largest_whole_group = 2'000'000;
 
 // A box with a filter, a clip path or a mask (filter-effects-1 §4,
@@ -4325,12 +4326,9 @@ void paint_through_effects(Context& context, Fragment const& root, bool is_canva
         shown = intersect(shown, *held);
     if (shown.is_empty())
         return;
-    {
+    if (context.target.groups_whole()) {
         // All of it that its clip lets show, wherever the picture ends, when
-        // that is not too large: the same box painted for pictures that cut
-        // it at different rows (the page's bands) is then the same group,
-        // which a player can keep a picture of (gpu::raster::Rasterizer),
-        // and painted the same in each.
+        // that is not too large (Recorder::keep_groups_whole).
         Rect all = grown(ink, reach);
         if (std::optional<Rect> const held = context.target.clip())
             all = intersect(all, *held);
@@ -4468,8 +4466,8 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
     shown.width = up(to_right) + 1 - shown.x;
     shown.height = up(to_bottom) + 1 - shown.y;
     // All of it that its clip lets show, wherever the picture ends, when
-    // that and the plane it is painted in are not too large: as for a
-    // filtered box (paint_through_effects). (Not one whose picture
+    // that and the plane it is painted in are not too large and the
+    // recording keeps groups whole (Recorder::keep_groups_whole). (Not one whose picture
     // play_transform halves first, from the plane's corner — one turned
     // and drawn at under half its size, or seen through a perspective:
     // the same box would be halved in other pairs of pixels.)
@@ -4482,7 +4480,7 @@ void paint_transformed(Context& context, Fragment const& root, bool is_canvas_ba
     bool const halved = !to_target.is_affine()
         || ((to_target.h[1] != 0 || to_target.h[3] != 0)
             && (std::hypot(to_target.h[0], to_target.h[3]) < 0.5 || std::hypot(to_target.h[1], to_target.h[4]) < 0.5));
-    if (!halved && static_cast<long long>(all.width) * all.height <= largest_whole_group) {
+    if (context.target.groups_whole() && !halved && static_cast<long long>(all.width) * all.height <= largest_whole_group) {
         double l = 0;
         double t = 0;
         double r = 0;
@@ -5632,7 +5630,8 @@ namespace {
 // The page recorded into a list that holds nothing yet.
 void record_page_into(DisplayList& list, int width, int height, std::optional<Rect> clip, layout::LayoutResult const& page,
     float offset_x, float offset_y, layout::BackgroundImages const* backgrounds, layout::ScrollOffsets const* scrolls,
-    std::vector<PaintedPicture>* pictures, std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart)
+    std::vector<PaintedPicture>* pictures, std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart,
+    bool groups_whole = false)
 {
     // A list with no room yet is given about what the page will need, so
     // its tables do not grow, and move, a dozen times while it is recorded:
@@ -5655,6 +5654,8 @@ void record_page_into(DisplayList& list, int width, int height, std::optional<Re
         list.items.reserve(runs + 2 * boxes + 16);
     }
     Recorder target(list, width, height, clip);
+    if (groups_whole)
+        target.keep_groups_whole();
     bool const alone = fixed_boxes == FixedBoxes::Only;
     target.fill_rect(Rect { 0, 0, target.width(), target.height() }, alone ? Color::rgba(0, 0, 0, 0) : page.canvas_background);
     if (!page.root.style)
@@ -5690,7 +5691,7 @@ DisplayList record_page(int width, int height, std::optional<Rect> clip, layout:
     std::vector<PaintedPicture>* pictures, std::vector<Bitmap const*> const* shown_apart, FixedBoxes fixed_boxes, ApartBoxes const* apart)
 {
     DisplayList list;
-    record_page_into(list, width, height, clip, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes, apart);
+    record_page_into(list, width, height, clip, page, offset_x, offset_y, backgrounds, scrolls, pictures, shown_apart, fixed_boxes, apart, true);
     return list;
 }
 
