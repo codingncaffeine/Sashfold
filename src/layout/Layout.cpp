@@ -4450,6 +4450,11 @@ struct Layouter {
         std::vector<std::pair<dom::Element const*, float>> passed {};
         std::vector<dom::Element const*>* early = nullptr;
         bool again = false;
+        // Where no place before such a break allowed one, orphans give way
+        // first (css-break-3 §4.4 relaxes them before avoid): the boxes,
+        // each with the column, whose first lines there are not moved on to
+        // keep `orphans` of them together.
+        std::vector<std::pair<dom::Element const*, std::size_t>>* relaxed = nullptr;
         // The heights of the stretches between spanners, and the stretches
         // laid out before the one now being laid out.
         std::vector<float> const* stretch_heights = nullptr;
@@ -4634,7 +4639,13 @@ struct Layouter {
     }
     // Where a box's first content starts: its first line, else its first
     // in-flow child's first content, a box nothing breaks in being content
-    // whole; nothing for a box with no content.
+    // whole; nothing for a box with no content. A child with no lines or
+    // blocks inside is content where it has height (an empty box sized by
+    // its style); one with no height either is none, and what follows it
+    // comes first (the empty piece of an inline box a block breaks, CSS 2.1
+    // §9.2.1.1, holds nothing a break could go after). A first child the
+    // floats lowered has a place to break above it: the box's content is
+    // taken to start at its own top.
     static std::optional<float> first_content_top(Box const& box, int depth = 0)
     {
         std::optional<float> top;
@@ -4645,10 +4656,17 @@ struct Layouter {
         for (Box const& child : box.children) {
             if (child.floating || child.out_of_flow || child.line != 0)
                 continue;
-            std::optional<float> const inner = child.image || child.control ? std::optional<float>(child.y)
-                                                                             : first_content_top(child, depth + 1);
-            if (inner)
-                top = top ? std::min(*top, *inner) : *inner;
+            if (child.gap_above) {
+                top = top ? std::min(*top, box.y) : box.y;
+                break;
+            }
+            std::optional<float> inner = child.image || child.control ? std::optional<float>(child.y)
+                                                                       : first_content_top(child, depth + 1);
+            if (!inner && child.height > break_slack)
+                inner = child.y;
+            if (!inner)
+                continue;
+            top = top ? std::min(*top, *inner) : *inner;
             break;
         }
         return top;
@@ -4697,7 +4715,10 @@ struct Layouter {
     // starting at `top` where it was to be avoided: the last place before
     // it in that column that allowed one is marked, and the flow is laid
     // out again.
-    void broke_where_avoided(float before_end, float top) const
+    // `moved`, the box the break went in front of: with no such place,
+    // the lines that carried it into the next column to keep orphans
+    // together stay, and the break comes among them.
+    void broke_where_avoided(float before_end, float top, dom::Element const* moved = nullptr) const
     {
         if (column_index(before_end - 2 * break_slack) >= column_index(top))
             return;
@@ -4712,6 +4733,31 @@ struct Layouter {
             }
             return;
         }
+        if (moved && f.relaxed) {
+            std::pair<dom::Element const*, std::size_t> const entry { moved, column };
+            if (std::find(f.relaxed->begin(), f.relaxed->end(), entry) == f.relaxed->end()) {
+                f.relaxed->push_back(entry);
+                f.again = true;
+            }
+        }
+    }
+    // The lines of `element` starting in `column` keep no orphans together:
+    // that broke where a break was to be avoided (above).
+    bool orphans_relaxed(dom::Element const* element, std::size_t column) const
+    {
+        Fragmentainers const& f = fragmentation.back();
+        if (!f.relaxed || f.relaxed->empty())
+            return false;
+        for (auto const& [box, at] : *f.relaxed) {
+            if (at != column)
+                continue;
+            int depth = 0;
+            for (dom::Node const* node = element; node && depth < 256; node = dom::flat_parent(*node), ++depth) {
+                if (node == box)
+                    return true;
+            }
+        }
+        return false;
     }
     // Moves a box's last lines (or its last block, when it has no lines of
     // its own) down to `below`, the box growing by as much: what its bottom
@@ -7433,6 +7479,21 @@ struct Layouter {
             if (out.first_baseline && first_baseline_line && *first_baseline_line >= from && *first_baseline_line < to)
                 *out.first_baseline += dy;
         };
+        // The floats these lines placed from `from` down to `to` (beside or
+        // between the lines a break moves) go down with them.
+        auto const lower_floats = [&](float from, float to, float dy) {
+            for (std::size_t c = children_at_start; c < out.children.size(); ++c) {
+                Box const& child = out.children[c];
+                if (child.floating && child.line == 0 && child.y >= from - break_slack && child.y < to - break_slack)
+                    out.children.links()[c].shift(0, dy);
+            }
+            for (std::size_t f = floats_at_start; f < floats.floats.size(); ++f) {
+                if (floats.floats[f].top >= from - break_slack && floats.floats[f].top < to - break_slack) {
+                    floats.floats[f].top += dy;
+                    floats.floats[f].bottom += dy;
+                }
+            }
+        };
         auto const column_of_line = [&](float top) { return column_index(top); };
 
         auto const flush_line = [&](bool last_line = false) {
@@ -8460,23 +8521,35 @@ struct Layouter {
             }
             // A line that would straddle a break starts below it, and when
             // fewer of the paragraph's lines than `orphans` would stay
-            // above it, those go below with it.
+            // above it, those go below with it — as they do when the line
+            // fits the next column exactly, the break falling just above it.
             if (fragmenting()) {
-                if (float const push = strut_for(y, line_height); push > 0) {
+                float const push = strut_for(y, line_height);
+                bool const broke_above = push <= 0 && !lines_made.empty() && at_column_top(y)
+                    && column_of_line(lines_made.back().top) < column_of_line(y);
+                if (push > 0 || broke_above) {
                     float const next_top = y + push;
+                    std::size_t const column = broke_above ? column_of_line(lines_made.back().top) : column_of_line(y);
                     std::size_t first = lines_made.size();
-                    while (first > 0 && column_of_line(lines_made[first - 1].top) == column_of_line(y))
+                    while (first > 0 && column_of_line(lines_made[first - 1].top) == column)
                         --first;
                     std::size_t const kept_above = lines_made.size() - first;
                     float dy = push;
                     std::uint32_t from = line_number;
-                    if (kept_above > 0 && static_cast<int>(kept_above) < orphans && !at_column_top(lines_made[first].top)) {
+                    float moved_from = y;
+                    if (kept_above > 0 && static_cast<int>(kept_above) < orphans && !at_column_top(lines_made[first].top)
+                        && !orphans_relaxed(out.element, column)) {
                         dy = next_top - lines_made[first].top;
                         from = lines_made[first].number;
+                        moved_from = lines_made[first].top;
                     }
-                    lower_lines(from, line_number + 1, dy);
-                    y += dy;
-                    line_baseline += dy;
+                    if (dy > 0) {
+                        lower_lines(from, line_number + 1, dy);
+                        if (from != line_number)
+                            lower_floats(moved_from, std::numeric_limits<float>::infinity(), dy);
+                        y += dy;
+                        line_baseline += dy;
+                    }
                 }
                 lines_made.push_back(LineMade { line_number, y, line_height });
             }
@@ -9232,8 +9305,11 @@ struct Layouter {
                     float const break_top = lines_made[k].top;
                     float const lift = lines_made[k - 1].top + lines_made[k - 1].height - lines_made[moved].top;
                     float const into = break_top - lines_made[moved].top;
+                    float const moved_top = lines_made[moved].top;
                     lower_lines(lines_made[k].number, std::numeric_limits<std::uint32_t>::max(), lift);
                     lower_lines(lines_made[moved].number, lines_made[k].number, into);
+                    lower_floats(break_top, std::numeric_limits<float>::infinity(), lift);
+                    lower_floats(moved_top, break_top, into);
                     y += lift;
                     out.last_baseline = out.last_baseline ? std::optional<float>(*out.last_baseline + lift) : std::nullopt;
                 }
@@ -10811,6 +10887,7 @@ struct Layouter {
                 }
             }
             std::vector<dom::Element const*> early;
+            std::vector<std::pair<dom::Element const*, std::size_t>> relaxed;
             bool const again_spans_none = spans.empty();
             // Unbounded columns inside another container are bounded by the
             // outer columns: each row fills the room its outer column has.
@@ -10843,6 +10920,7 @@ struct Layouter {
                 span_scopes.push_back(SpanScope { content_x, content_width, line_clamps.size(), {} });
                 span_scopes.back().column_limit = definite_height.value_or(ceiling);
                 Fragmentainers context { content_y, heights.front(), false, {}, {}, &early, false };
+                context.relaxed = &relaxed;
                 context.stretch_heights = &heights;
                 context.count = count;
                 // (Rows are kept to a few thousand columns in all: a column
@@ -11603,6 +11681,7 @@ struct Layouter {
                 ? list_depth + 1
                 : list_depth;
             float child_y = cursor + gap;
+            float const unfloated_y = child_y;
             float child_x = content_x;
             float child_width = content_width;
             // Clearance: the box starts below the floats its clear names.
@@ -11630,6 +11709,11 @@ struct Layouter {
                 child_x = band.left;
                 child_width = std::max(0.0f, band.right - band.left);
             }
+            // A gap above the child that a break may go in (css-break-3 §4.1
+            // class C): clearance, floats it keeps clear of, or its own top
+            // margin reaching a break (truncated there).
+            bool const gap_before_child = child_y > unfloated_y + break_slack
+                || (fragmenting() && gap > break_slack && column_index(unfloated_y) > column_index(cursor));
             // A spanner stands across its multi-column container, all of
             // its width, clear of the columns' floats.
             // So does a multi-column fieldset's rendered legend: it belongs
@@ -11744,6 +11828,9 @@ struct Layouter {
                 spanning.emplace(*this, true);
                 ++span_scopes.back().blocked;
             }
+            // (Each time the child is laid out again, the floats it placed the
+            // time before are taken back first.)
+            std::size_t const floats_before_child = floats.floats.size();
             Box child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                 child_width, child_list_depth, floats, child_options);
             if (spanner) {
@@ -11773,6 +11860,7 @@ struct Layouter {
                     } else if (child_fragment.height <= fragmentation.back().height + break_slack) {
                         child_y += push;
                         ++unbroken_asked;
+                        floats.floats.erase(floats.floats.begin() + static_cast<std::ptrdiff_t>(std::min(floats.floats.size(), floats_before_child)), floats.floats.end());
                         child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                             child_width, child_list_depth, floats, child_options);
                         --unbroken_asked;
@@ -11795,6 +11883,7 @@ struct Layouter {
                         if (to <= *first + break_slack) {
                             child_y = to;
                             unbroken_asked += asks_unbroken ? 1 : 0;
+                            floats.floats.erase(floats.floats.begin() + static_cast<std::ptrdiff_t>(std::min(floats.floats.size(), floats_before_child)), floats.floats.end());
                             child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                                 child_width, child_list_depth, floats, child_options);
                             unbroken_asked -= asks_unbroken ? 1 : 0;
@@ -11821,7 +11910,7 @@ struct Layouter {
                 // laid out again, breaking at the last place before it that
                 // allowed one.
                 if (avoid_between)
-                    broke_where_avoided(cursor, child_y);
+                    broke_where_avoided(cursor, child_y, &child_element);
             }
             if (establishes_bfc(*child_style) && !floats.floats.empty() && !spanner) {
                 // Its border box must not overlap a float anywhere along its
@@ -11850,6 +11939,7 @@ struct Layouter {
                         child_x = over.left;
                         child_width = room;
                     }
+                    floats.floats.erase(floats.floats.begin() + static_cast<std::ptrdiff_t>(std::min(floats.floats.size(), floats_before_child)), floats.floats.end());
                     child_fragment = layout_block(child_element, *child_style, child_x, child_y,
                         child_width, child_list_depth, floats, child_options);
                 }
@@ -11890,6 +11980,7 @@ struct Layouter {
             // Either paints in the positioned layer.
             auto const hand_over = [&](Box& box) {
                 mark_positioned(box, *child_style, content_width, style.direction == css::Direction::Rtl, containing_height);
+                box.gap_above = fragmented_child && gap_before_child;
                 fragment.children.push_back(std::move(box));
             };
 
@@ -13622,11 +13713,18 @@ struct Layouter {
     // the column and row backgrounds under the cells. `element` is the
     // table element (null for an anonymous table around `children`);
     // `owner` is the element the boxes answer to.
+    // `box_from`: where the table box starts at the earliest, below its
+    // captions (laid out again there when the breaks moved its first row).
     Box layout_table(dom::Element const* element, dom::Element const* owner,
         std::vector<dom::Node const*> const& children, ComputedStyle const& style, float x, float y,
-        float containing_width, int list_depth, FloatContext& floats, BlockOptions const& options) const
+        float containing_width, int list_depth, FloatContext& floats, BlockOptions const& options,
+        std::optional<float> box_from = std::nullopt) const
     {
         (void)floats;
+        // What laying the table out records in the columns it breaks in, to
+        // be taken back when it is laid out again lower.
+        std::size_t const passed_before = fragmenting() ? fragmentation.back().passed.size() : 0;
+        std::vector<float> const starts_before = fragmenting() ? fragmentation.back().starts : std::vector<float> {};
         using css::VerticalAlign;
         TableSetup setup = table_setup(children, style, owner, containing_width);
         if (setup.collapse)
@@ -13722,6 +13820,8 @@ struct Layouter {
         box.element = element ? element : owner;
         box.style = setup.box_style ? setup.box_style : &style;
         box.x = wrapper_x;
+        if (box_from && *box_from > cursor)
+            cursor = *box_from;
         box.y = cursor;
         box.width = table_width;
         float const grid_x = wrapper_x + setup.edges_left;
@@ -14221,6 +14321,33 @@ struct Layouter {
             for (Box const& child : box.children)
                 last_end = std::max(last_end, child.y + child.height);
             repeat_end(last_end);
+        }
+        // Nor is there a break between the table box's top edge and its first
+        // row: when the breaks moved all of that row's content into a later
+        // column, the box starts there with it (as a block does with its
+        // first content), its captions staying where they are.
+        if (fragmented && !box_from && rows_placed > 0 && !at_column_top(box.y)) {
+            std::optional<float> first;
+            for (std::size_t g = column_boxes_to; g < box.children.size(); ++g) {
+                Box const& group_box = box.children[g];
+                if (group_box.children.empty())
+                    continue;
+                for (Box const& cell : group_box.children.front().children) {
+                    if (std::optional<float> const top = first_content_top(cell))
+                        first = first ? std::min(*first, *top) : *top;
+                }
+                break;
+            }
+            if (first && at_column_top(*first) && column_index(*first) > column_index(box.y)) {
+                float const to = break_below(box.y);
+                if (to <= *first + break_slack) {
+                    Fragmentainers& f = fragmentation.back();
+                    f.passed.resize(std::min(f.passed.size(), passed_before));
+                    f.starts = starts_before;
+                    return layout_table(element, owner, children, style, x, y, containing_width, list_depth, floats,
+                        options, to);
+                }
+            }
         }
         // The copies, at each break the body crosses.
         if (fragmented && (header_copy || footer_copy) && body_bottom > body_top) {
@@ -15978,6 +16105,11 @@ struct Layouter {
         };
         bool const definite_rows = fragmented && row_height.has_value() && !style.height.is_auto();
         std::optional<int> row_now;
+        // Whether a break in front of the row now placed is to be avoided
+        // (an item starting there asks it before itself, or one ending
+        // there after itself), and where the rows above it end.
+        bool row_avoided = false;
+        float row_prior_end = 0;
         // How far the breaks moved each row, for what is placed by the rows
         // afterwards (the areas of positioned boxes).
         std::vector<float> row_shift(row_pass.positions.offsets.size(), std::numeric_limits<float>::quiet_NaN());
@@ -16017,6 +16149,17 @@ struct Layouter {
                         push = std::max(push, strut_for(content_y + y + rows_moved, extent, whole));
                 }
                 rows_moved += push;
+                row_avoided = false;
+                if (row_now) {
+                    for (GridItem const& other : items) {
+                        if (!other.element || !other.style)
+                            continue;
+                        if ((other.area.row_start == row && avoids_column(edge_break_of(*other.element, *other.style, true)))
+                            || (other.area.row_end == row && avoids_column(edge_break_of(*other.element, *other.style, false))))
+                            row_avoided = true;
+                    }
+                }
+                row_prior_end = top - (row_now ? row_pass.gap : 0.0f);
                 row_now = row;
                 if (row >= 0 && static_cast<std::size_t>(row) < row_shift.size())
                     row_shift[static_cast<std::size_t>(row)] = rows_moved;
@@ -16045,6 +16188,14 @@ struct Layouter {
                 }
                 Box const& placed_box = fragment.children[fragment.children.size() - 1];
                 bool const filled_area = std::fabs(placed_box.height - grown - height) <= 0.5f;
+                // Its content all moved on into a later column, in front of
+                // a row a break is to be avoided before: the break goes
+                // earlier, or the lines that carried it there stay.
+                if (row_avoided && item.element) {
+                    if (std::optional<float> const first = first_content_top(placed_box);
+                        first && at_column_top(*first) && column_index(*first) > column_index(placed_box.y))
+                        broke_where_avoided(row_prior_end, *first, item.element);
+                }
                 ending_items[item.area.row_end].push_back({ fragment.children.size() - 1, grown, filled_area });
                 if (grown > 0) {
                     float& most = grown_ending[item.area.row_end];
@@ -17517,6 +17668,7 @@ struct Layouter {
                         style.direction == css::Direction::Rtl);
                     return;
                 }
+                float unpushed_y = at_y; // (a column item's top before a break pushed it)
                 if (horizontal) {
                     at_y += rows_moved;
                 } else {
@@ -17550,6 +17702,7 @@ struct Layouter {
                         }
                         column_avoided = avoided;
                     }
+                    unpushed_y = at_y;
                     if (item.element && item.style) {
                         bool const whole = unbreakable(*item.element, *item.style);
                         bool const avoids = item.style->break_inside == ComputedStyle::BreakInside::Avoid
@@ -17574,6 +17727,14 @@ struct Layouter {
                         row_items.push_back({ fragment.children.size() - 1, grown,
                             item.cross_is_auto && item_alignment(item, style) == AlignItems::Stretch });
                 } else {
+                    // The first item of a column line that stood below the
+                    // container's content top before any break pushed it (its
+                    // top margin, the free space justify-content leaves): a
+                    // break may go in that gap, and the container need not
+                    // follow the item into a later column.
+                    if (!column_previous && !fragment.children.empty()
+                        && unpushed_y + item.margin_start > content_y + break_slack)
+                        fragment.children.edit(fragment.children.size() - 1).gap_above = true;
                     if (column_previous && column_avoided)
                         broke_where_avoided(column_previous_end, at_y);
                     column_moved += grown;

@@ -207,6 +207,11 @@ struct FragmentData {
     // Out of flow, placed beside or below its siblings' lines; painted
     // after the in-flow boxes at its level.
     bool floating = false;
+    // Laid out with breaks in view: clearance or the floats in its way put
+    // it lower than the flow would have, and a break may go in that gap
+    // (css-break-3 §4.1, class C), so its parent need not follow it into
+    // the next column.
+    bool gap_above = false;
 
     // Positioned (relative, absolute, fixed or sticky): painted after the
     // in-flow boxes and floats at its level, in z-index order, negative
