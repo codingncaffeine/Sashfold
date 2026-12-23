@@ -1,0 +1,25 @@
+# The testharness subtests under html/webappapis/timers that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/webappapis/timers/clearinterval-from-callback.any.html
+	Clearing an interval from the callback should still clear it.
+html/webappapis/timers/cleartimeout-clearinterval.any.html
+	Clear interval with clearTimeout
+	Clear timeout with clearInterval
+html/webappapis/timers/evil-spec-example.any.html
+	Interaction of setTimeout and WebIDL
+html/webappapis/timers/missing-timeout-setinterval.any.html
+	Calling setInterval with no interval should be the same as if called with 0 interval
+	Calling setInterval with undefined interval should be the same as if called with 0 interval
+html/webappapis/timers/negative-setinterval.any.html
+	negative-setinterval
+html/webappapis/timers/negative-settimeout.any.html
+	negative-settimeout
+html/webappapis/timers/setinterval-settimeout-clamping.any.html
+	setInterval(0) before setTimeout(0)
+	setTimeout(0) before setInterval(0)
+html/webappapis/timers/settimeout-detached-iframe.html
+	setTimeout() on a detached iframe's window does not throw and its callback never runs
+html/webappapis/timers/timer-nesting-not-inherited-in-microtask.html
+	Test requires performance.now() to measure approximate timing of callbacks.
+	Test that a timer scheduled during a microtask checkpoint does not inherit the timer nesting level of the task that just ran.

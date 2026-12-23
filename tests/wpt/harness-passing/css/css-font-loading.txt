@@ -1,0 +1,116 @@
+# The testharness subtests under css/css-font-loading that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-font-loading/empty-family-load.html
+	empty-family-load
+css/css-font-loading/fontface-descriptor-updates-2.html
+	Font matching uses updated style and family name
+css/css-font-loading/fontface-fonts-loading.html
+	document.fonts.ready is replaced as new fonts are loaded
+css/css-font-loading/fontface-invalid-arraybuffer.html
+	Constructing a FontFace from an ArrayBuffer should reject with a SyntaxError
+css/css-font-loading/fontface-load-in-modal-dialog.html
+	Modal dialog content should be re-rendered with loaded web font
+css/css-font-loading/fontface-override-descriptor-getter-setter.sub.html
+	Changing ascentOverride from 'normal' to percentage should succeed
+	Changing ascentOverride from percentage to 'normal' should succeed
+	Changing descentOverride from 'normal' to percentage should succeed
+	Changing descentOverride from percentage to 'normal' should succeed
+	Changing lineGapOverride from 'normal' to percentage should succeed
+	Changing lineGapOverride from percentage to 'normal' should succeed
+	Initial value of ascentOverride should be 'normal'
+	Initial value of descentOverride should be 'normal'
+	Initial value of lineGapOverride should be 'normal'
+	Initialize ascentOverride with 'normal' should succeed
+	Initialize ascentOverride with a percentage should succeed
+	Initialize descentOverride with 'normal' should succeed
+	Initialize descentOverride with a percentage should succeed
+	Initialize lineGapOverride with 'normal' should succeed
+	Initialize lineGapOverride with a percentage should succeed
+css/css-font-loading/fontfaceset-load-css-connected.html
+	fontfaceset-load-css-connected
+css/css-font-loading/historical.html
+	FontFaceSet constructor should not be supported
+css/css-font-loading/idlharness.https.html
+	Document includes DocumentOrShadowRoot: member names are unique
+	Document includes FontFaceSource: member names are unique
+	Document includes GlobalEventHandlers: member names are unique
+	Document includes NonElementParentNode: member names are unique
+	Document includes ParentNode: member names are unique
+	Document includes XPathEvaluatorBase: member names are unique
+	Document interface: attribute fonts
+	Document interface: document must inherit property "fonts" with the proper type
+	FontFace interface object length
+	FontFace interface object name
+	FontFace interface: attribute ascentOverride
+	FontFace interface: attribute descentOverride
+	FontFace interface: attribute display
+	FontFace interface: attribute family
+	FontFace interface: attribute featureSettings
+	FontFace interface: attribute lineGapOverride
+	FontFace interface: attribute status
+	FontFace interface: attribute stretch
+	FontFace interface: attribute style
+	FontFace interface: attribute unicodeRange
+	FontFace interface: attribute variationSettings
+	FontFace interface: attribute weight
+	FontFace interface: existence and properties of interface object
+	FontFace interface: existence and properties of interface prototype object
+	FontFace interface: existence and properties of interface prototype object's "constructor" property
+	FontFace interface: existence and properties of interface prototype object's @@unscopables property
+	FontFace interface: fontFace must inherit property "ascentOverride" with the proper type
+	FontFace interface: fontFace must inherit property "descentOverride" with the proper type
+	FontFace interface: fontFace must inherit property "display" with the proper type
+	FontFace interface: fontFace must inherit property "family" with the proper type
+	FontFace interface: fontFace must inherit property "featureSettings" with the proper type
+	FontFace interface: fontFace must inherit property "lineGapOverride" with the proper type
+	FontFace interface: fontFace must inherit property "load()" with the proper type
+	FontFace interface: fontFace must inherit property "loaded" with the proper type
+	FontFace interface: fontFace must inherit property "status" with the proper type
+	FontFace interface: fontFace must inherit property "stretch" with the proper type
+	FontFace interface: fontFace must inherit property "style" with the proper type
+	FontFace interface: fontFace must inherit property "unicodeRange" with the proper type
+	FontFace interface: fontFace must inherit property "variationSettings" with the proper type
+	FontFace interface: fontFace must inherit property "weight" with the proper type
+	FontFace must be primary interface of fontFace
+	FontFaceSet interface object length
+	FontFaceSet interface object name
+	FontFaceSet interface: attribute onloading
+	FontFaceSet interface: attribute onloadingdone
+	FontFaceSet interface: attribute onloadingerror
+	FontFaceSet interface: attribute ready
+	FontFaceSet interface: attribute status
+	FontFaceSet interface: calling add(FontFace) on document.fonts with too few arguments must throw TypeError
+	FontFaceSet interface: calling check(CSSOMString, optional CSSOMString) on document.fonts with too few arguments must throw TypeError
+	FontFaceSet interface: calling delete(FontFace) on document.fonts with too few arguments must throw TypeError
+	FontFaceSet interface: calling load(CSSOMString, optional CSSOMString) on document.fonts with too few arguments must throw TypeError
+	FontFaceSet interface: document.fonts must inherit property "add(FontFace)" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "check(CSSOMString, optional CSSOMString)" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "clear()" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "delete(FontFace)" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "load(CSSOMString, optional CSSOMString)" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "onloading" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "onloadingdone" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "onloadingerror" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "ready" with the proper type
+	FontFaceSet interface: document.fonts must inherit property "status" with the proper type
+	FontFaceSet interface: existence and properties of interface object
+	FontFaceSet interface: existence and properties of interface prototype object
+	FontFaceSet interface: existence and properties of interface prototype object's "constructor" property
+	FontFaceSet interface: existence and properties of interface prototype object's @@unscopables property
+	FontFaceSet interface: operation add(FontFace)
+	FontFaceSet interface: operation check(CSSOMString, optional CSSOMString)
+	FontFaceSet interface: operation clear()
+	FontFaceSet interface: operation delete(FontFace)
+	FontFaceSet interface: operation load(CSSOMString, optional CSSOMString)
+	FontFaceSet interface: setlike<FontFace>
+	FontFaceSet must be primary interface of document.fonts
+	Partial interface Document: member names are unique
+	Partial interface Document[2]: member names are unique
+	Partial interface FontFace: member names are unique
+	Partial interface FontFace: original interface defined
+	Stringification of document.fonts
+	Stringification of fontFace
+	WorkerGlobalScope includes FontFaceSource: member names are unique
+	WorkerGlobalScope includes WindowOrWorkerGlobalScope: member names are unique
+	idl_test validation

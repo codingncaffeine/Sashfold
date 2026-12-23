@@ -1,0 +1,617 @@
+# The testharness subtests under html/semantics/embedded-content/media-elements that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/embedded-content/media-elements/audio_loop_base.html
+	Check if audio.loop is set to true that expecting the seeking event is fired more than once
+html/semantics/embedded-content/media-elements/audio_loop_seek_to_eos.html
+	seeking to the end of looping audio
+html/semantics/embedded-content/media-elements/audio_volume_check.html
+	Check if audio.volume is able to set to new value in the range 0.0 to 1.0
+	Check if audio.volume is set to new value greater than 1.0 that expecting an IndexSizeError exception is to be thrown
+	Check if media.volume is able to set to new value 0.0 as silent
+	Check if media.volume is able to set to new value 1.0 as loudest
+	Check if media.volume is set to new value less than 0.0 that expecting an IndexSizeError exception is to be thrown
+	Check if the intial value of the audio.volume is in the range 0.0 to 1.0 inclusive
+html/semantics/embedded-content/media-elements/autoplay-allowed-by-permissions-policy-attribute.https.sub.html
+	Feature policy "autoplay" can be enabled in cross-origin iframe using allow="autoplay" attribute
+	Feature policy "autoplay" can be enabled in same-origin iframe using allow="autoplay" attribute
+html/semantics/embedded-content/media-elements/autoplay-allowed-by-permissions-policy.https.sub.html
+	Permissions-Policy header: autoplay * allows cross-origin iframes.
+	Permissions-Policy header: autoplay * allows same-origin iframes.
+	Permissions-Policy header: autoplay * allows the top-level document.
+html/semantics/embedded-content/media-elements/autoplay-default-permissions-policy.https.sub.html
+	Default "autoplay" feature policy ["self"] allows same-origin iframes.
+	Default "autoplay" feature policy ["self"] allows the top-level document.
+html/semantics/embedded-content/media-elements/autoplay-disabled-by-permissions-policy.https.sub.html
+	Permissions-Policy header: autoplay "none" has no effect on the top level document.
+html/semantics/embedded-content/media-elements/autoplay-with-broken-track.html
+	<video autoplay> with <track src="" default=""> child
+	<video autoplay> with <track src="404" default=""> child
+	<video autoplay> with <track src="invalid://url" default=""> child
+html/semantics/embedded-content/media-elements/error-codes/error.html
+	audio.error after setting src to the empty string
+	audio.error after successful load
+	audio.error initial value
+	video.error after setting src to the empty string
+	video.error after successful load
+	video.error initial value
+html/semantics/embedded-content/media-elements/error-sequence.html
+	empty src attribute
+	error event while HAVE_NOTHING
+	fetch resource
+	urlRecord failure
+html/semantics/embedded-content/media-elements/event_canplay.html
+	audio events - canplay
+	setting src attribute on autoplay audio should trigger canplay event
+	setting src attribute on autoplay video should trigger canplay event
+	video events - canplay
+html/semantics/embedded-content/media-elements/event_canplay_noautoplay.html
+	audio events - canplay
+	setting src attribute on non-autoplay audio should trigger canplay event
+	setting src attribute on non-autoplay video should trigger canplay event
+	video events - canplay
+html/semantics/embedded-content/media-elements/event_canplaythrough.html
+	audio events - canplaythrough
+	setting src attribute on autoplay audio should trigger canplaythrough event
+	setting src attribute on autoplay video should trigger canplaythrough event
+	video events - canplaythrough
+html/semantics/embedded-content/media-elements/event_canplaythrough_noautoplay.html
+	audio events - canplaythrough
+	setting src attribute on non-autoplay audio should trigger canplaythrough event
+	setting src attribute on non-autoplay video should trigger canplaythrough event
+	video events - canplaythrough
+html/semantics/embedded-content/media-elements/event_loadeddata.html
+	audio events - loadeddata
+	setting src attribute on autoplay audio should trigger loadeddata event
+	setting src attribute on autoplay video should trigger loadeddata event
+	video events - loadeddata
+html/semantics/embedded-content/media-elements/event_loadeddata_noautoplay.html
+	audio events - loadeddata
+	setting src attribute on non-autoplay audio should trigger loadeddata event
+	setting src attribute on non-autoplay video should trigger loadeddata event
+	video events - loadeddata
+html/semantics/embedded-content/media-elements/event_loadedmetadata.html
+	audio events - loadedmetadata
+	setting src attribute on autoplay audio should trigger loadedmetadata event
+	setting src attribute on autoplay video should trigger loadedmetadata event
+	video events - loadedmetadata
+html/semantics/embedded-content/media-elements/event_loadedmetadata_noautoplay.html
+	audio events - loadedmetadata
+	setting src attribute on non-autoplay audio should trigger loadedmetadata event
+	setting src attribute on non-autoplay video should trigger loadedmetadata event
+	video events, loadedmetadata
+html/semantics/embedded-content/media-elements/event_loadstart.html
+	audio events - loadstart
+	setting src attribute on autoplay audio should trigger loadstart event
+	setting src attribute on autoplay video should trigger loadstart event
+	video events - loadstart
+html/semantics/embedded-content/media-elements/event_loadstart_noautoplay.html
+	audio events - loadstart
+	setting src attribute on non-autoplay audio should trigger loadstart event
+	setting src attribute on non-autoplay video should trigger loadstart event
+	video events - loadstart
+html/semantics/embedded-content/media-elements/event_order_canplay_canplaythrough.html
+	audio events - canplay, then canplaythrough
+	setting src attribute on autoplay audio should trigger canplay then canplaythrough event
+	setting src attribute on autoplay video should trigger canplay then canplaythrough event
+	video events - canplay, then canplaythrough
+html/semantics/embedded-content/media-elements/event_order_canplay_playing.html
+	audio events - canplay, then playing
+	setting src attribute on autoplay audio should trigger canplay then playing event
+	setting src attribute on autoplay video should trigger canplay then playing event
+	video events - canplay, then playing
+html/semantics/embedded-content/media-elements/event_order_durationchange_resize_loadedmetadata.html
+	audio events - durationchange, then loadedmetadata
+	video events - durationchange, resize then loadeddata
+html/semantics/embedded-content/media-elements/event_order_loadedmetadata_loadeddata.html
+	audio events - loadedmetadata, then loadeddata
+	setting src attribute on autoplay audio should trigger loadedmetadata then loadeddata event
+	setting src attribute on autoplay video should trigger loadedmetadata then loadeddata event
+	video events - loadedmetadata, then loadeddata
+html/semantics/embedded-content/media-elements/event_order_loadstart_progress.html
+	audio events - loadstart, then progress
+	video events - loadstart, then progress
+html/semantics/embedded-content/media-elements/event_pause.html
+	audio events - pause
+	calling pause() on autoplay audio should trigger pause event
+	calling pause() on autoplay video should trigger pause event
+	video events - pause
+html/semantics/embedded-content/media-elements/event_pause_noautoplay.html
+	audio events - pause
+	calling play() then pause() on non-autoplay audio should trigger pause event
+	calling play() then pause() on non-autoplay video should trigger pause event
+	video events - pause
+html/semantics/embedded-content/media-elements/event_play.html
+	audio events - play
+	setting src attribute on autoplay audio should trigger play event
+	setting src attribute on autoplay video should trigger play event
+	video events - play
+html/semantics/embedded-content/media-elements/event_play_noautoplay.html
+	audio events - play
+	calling play() on audio should trigger play event
+	calling play() on video should trigger play event
+	video events - play
+html/semantics/embedded-content/media-elements/event_playing.html
+	audio events - playing
+	setting src attribute on autoplay audio should trigger playing event
+	setting src attribute on autoplay video should trigger playing event
+	video events - playing
+html/semantics/embedded-content/media-elements/event_playing_noautoplay.html
+	audio events - playing
+	calling play() on audio should trigger playing event
+	calling play() on video should trigger playing event
+	video events - playing
+html/semantics/embedded-content/media-elements/event_progress.html
+	audio events - progress
+	video events - progress
+html/semantics/embedded-content/media-elements/event_progress_noautoplay.html
+	audio events - progress
+	video events - progress
+html/semantics/embedded-content/media-elements/event_timeupdate.html
+	setting src attribute on a sufficiently long autoplay audio should trigger timeupdate event
+	setting src attribute on a sufficiently long autoplay video should trigger timeupdate event
+html/semantics/embedded-content/media-elements/event_timeupdate_noautoplay.html
+	audio events - timeupdate
+	calling play() on a sufficiently long audio should trigger timeupdate event
+	calling play() on a sufficiently long video should trigger timeupdate event
+	video events - timeupdate
+html/semantics/embedded-content/media-elements/event_volumechange.html
+	setting audio.muted fires volumechange
+	setting audio.muted to false when false by default will not fire volumechange
+	setting audio.muted to true when true by default will not fire volumechange
+	setting audio.volume fires volumechange
+	setting audio.volume/muted repeatedly fires volumechange repeatedly
+	setting audio.volume/muted to the same value does not fire volumechange
+	setting video.muted fires volumechange
+	setting video.muted to false when false by default will not fire volumechange
+	setting video.muted to true when true by default will not fire volumechange
+	setting video.volume fires volumechange
+	setting video.volume/muted repeatedly fires volumechange repeatedly
+	setting video.volume/muted to the same value does not fire volumechange
+html/semantics/embedded-content/media-elements/historical.html
+	MediaController constructor should not be supported
+	TextTrackCue constructor should not be supported
+	audio.addCuePoint should not be supported
+	audio.addCueRange should not be supported
+	audio.autobuffer should not be supported
+	audio.bufferedBytes should not be supported
+	audio.bufferingRate should not be supported
+	audio.bufferingThrottled should not be supported
+	audio.controller should not be supported
+	audio.currentLoop should not be supported
+	audio.end should not be supported
+	audio.initialTime should not be supported
+	audio.loopCount should not be supported
+	audio.loopEnd should not be supported
+	audio.loopStart should not be supported
+	audio.mediaGroup should not be supported
+	audio.mozPreservesPitch should not be supported
+	audio.mozSrcObject should not be supported
+	audio.playCount should not be supported
+	audio.removeCuePoint should not be supported
+	audio.removeCueRanges should not be supported
+	audio.start should not be supported
+	audio.startDate should not be supported
+	audio.startOffsetTime should not be supported
+	audio.startTime should not be supported
+	audio.totalBytes should not be supported
+	audio.webkitPreservesPitch should not be supported
+	source.pixelratio should not be supported
+	video.addCuePoint should not be supported
+	video.addCueRange should not be supported
+	video.audio should not be supported
+	video.autobuffer should not be supported
+	video.bufferedBytes should not be supported
+	video.bufferingRate should not be supported
+	video.bufferingThrottled should not be supported
+	video.controller should not be supported
+	video.currentLoop should not be supported
+	video.end should not be supported
+	video.initialTime should not be supported
+	video.loopCount should not be supported
+	video.loopEnd should not be supported
+	video.loopStart should not be supported
+	video.mediaGroup should not be supported
+	video.mozPreservesPitch should not be supported
+	video.mozSrcObject should not be supported
+	video.playCount should not be supported
+	video.removeCuePoint should not be supported
+	video.removeCueRanges should not be supported
+	video.start should not be supported
+	video.startDate should not be supported
+	video.startOffsetTime should not be supported
+	video.startTime should not be supported
+	video.totalBytes should not be supported
+	video.webkitPreservesPitch should not be supported
+html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLMediaElement/addTextTrack.html
+	HTMLMediaElement.addTextTrack bogus first arg
+	HTMLMediaElement.addTextTrack uppercase first arg
+html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLMediaElement/crossOrigin.html
+	HTMLMediaElement.crossOrigin
+	HTMLMediaElement.crossOrigin, content attribute empty string
+	HTMLMediaElement.crossOrigin, content attribute invalid value
+	HTMLMediaElement.crossOrigin, content attribute missing
+	HTMLMediaElement.crossOrigin, content attribute uppercase ANONYMOUS
+	HTMLMediaElement.crossOrigin, content attribute use-credentials
+	HTMLMediaElement.crossOrigin, setting to empty string
+	HTMLMediaElement.crossOrigin, setting to invalid value
+	HTMLMediaElement.crossOrigin, setting to null
+	HTMLMediaElement.crossOrigin, setting to uppercase ANONYMOUS
+	HTMLMediaElement.crossOrigin, setting to use-credentials
+html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLMediaElement/textTracks.html
+	HTMLMediaElement.textTracks
+html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/default.html
+	HTMLTrackElement.default empty string IDL attribute
+	HTMLTrackElement.default empty string content attribute
+	HTMLTrackElement.default false in IDL attribute
+	HTMLTrackElement.default foo in IDL attribute
+	HTMLTrackElement.default foo in content attribute
+	HTMLTrackElement.default missing value
+	HTMLTrackElement.default true in IDL attribute
+html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/kind.html
+	HTMLTrackElement.kind content attribute "captions"
+	HTMLTrackElement.kind content attribute "captions\\u0000"
+	HTMLTrackElement.kind content attribute "chapters"
+	HTMLTrackElement.kind content attribute "descriptions"
+	HTMLTrackElement.kind content attribute "metadata"
+	HTMLTrackElement.kind content attribute "subtitles"
+	HTMLTrackElement.kind content attribute uppercase
+	HTMLTrackElement.kind content attribute with lowercase turkish i (dotless)
+	HTMLTrackElement.kind content attribute with uppercase turkish I (with dot)
+	HTMLTrackElement.kind invalid value in content attribute
+	HTMLTrackElement.kind missing value
+	HTMLTrackElement.kind setting IDL attribute to "CAPTIONS"
+	HTMLTrackElement.kind setting IDL attribute to "captions"
+	HTMLTrackElement.kind setting IDL attribute to "chapters"
+	HTMLTrackElement.kind setting IDL attribute to "descriptions"
+	HTMLTrackElement.kind setting IDL attribute to "metadata"
+	HTMLTrackElement.kind setting IDL attribute to "subtitles"
+	HTMLTrackElement.kind setting IDL attribute with \\u0000
+	HTMLTrackElement.kind setting IDL attribute with lowercase turkish I (dotless)
+	HTMLTrackElement.kind setting IDL attribute with uppercase turkish I (with dot)
+html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/label.html
+	HTMLTrackElement.label \\u0000 in IDL attribute
+	HTMLTrackElement.label empty string IDL attribute
+	HTMLTrackElement.label empty string content attribute
+	HTMLTrackElement.label lowercase IDL attribute
+	HTMLTrackElement.label lowercase content attribute
+	HTMLTrackElement.label missing value
+	HTMLTrackElement.label uppercase IDL attribute
+	HTMLTrackElement.label uppercase content attribute
+	HTMLTrackElement.label whitespace in IDL attribute
+	HTMLTrackElement.label whitespace in content attribute
+	HTMLTrackElement.label\\u0000 in content attribute
+html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/src.html
+	HTMLTrackElement.src \\u0000 in content attribute
+	HTMLTrackElement.src assigning \\u0000 to IDL attribute
+	HTMLTrackElement.src assigning empty string to IDL attribute
+	HTMLTrackElement.src assigning foo\\u0000bar to IDL attribute
+	HTMLTrackElement.src assigning resolvable value to IDL attribute
+	HTMLTrackElement.src assigning unresolvable value to IDL attribute
+	HTMLTrackElement.src empty string in content attribute
+	HTMLTrackElement.src foo\\u0000bar in content attribute
+	HTMLTrackElement.src missing value
+	HTMLTrackElement.src resolvable value in content attribute
+	HTMLTrackElement.src unresolvable value in content attribute
+html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/srclang.html
+	HTMLTrackElement.srclang \\u0000 content attribute
+	HTMLTrackElement.srclang \\u0000 in IDL attribute
+	HTMLTrackElement.srclang empty string IDL attribute
+	HTMLTrackElement.srclang empty string content attribute
+	HTMLTrackElement.srclang lowercase IDL attribute
+	HTMLTrackElement.srclang lowercase content attribute
+	HTMLTrackElement.srclang missing value
+	HTMLTrackElement.srclang uppercase IDL attribute
+	HTMLTrackElement.srclang uppercase content attribute
+	HTMLTrackElement.srclang whitespace in IDL attribute
+	HTMLTrackElement.srclang whitespace in content attribute
+html/semantics/embedded-content/media-elements/interfaces/TextTrackCue/constructor.html
+	TextTrackCue and VTTCue are separate interfaces
+	TextTrackCue constructor should not be supported
+html/semantics/embedded-content/media-elements/interfaces/TextTrackCue/onenter.html
+	TextTrackCue.addEventListener/removeEventListener
+	TextTrackCue.onenter
+html/semantics/embedded-content/media-elements/interfaces/TextTrackCue/onexit.html
+	TextTrackCue.addEventListener/removeEventListener
+	TextTrackCue.onexit
+html/semantics/embedded-content/media-elements/interfaces/TextTrackList/onaddtrack.html
+	TextTrackList.addEventListener/removeEventListener
+	TextTrackList.onaddtrack
+html/semantics/embedded-content/media-elements/interfaces/TextTrackList/onremovetrack.html
+	TextTrackList.addEventListener/removeEventListener
+	TextTrackList.onremovetrack
+html/semantics/embedded-content/media-elements/loading-the-media-resource/autoplay-overrides-preload.html
+	autoplay (set first) overrides preload "metadata"
+	autoplay (set first) overrides preload "none"
+	autoplay (set last) overrides preload "metadata"
+	autoplay (set last) overrides preload "none"
+html/semantics/embedded-content/media-elements/loading-the-media-resource/load-events-networkState.html
+	NETWORK_NO_SOURCE
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-insert-before.html
+	inserting another source before the candidate
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-remove-addEventListener.html
+	removing the candidate source, addEventListener
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-remove-no-listener.html
+	removing the candidate source, no listener
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-remove-onerror.html
+	removing the candidate source, onerror
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-audio-constructor-no-src.html
+	NOT invoking resource selection with new Audio() sans src
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-in-sync-event.html
+	await a stable state and sync event handlers
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-fragment-into-document.html
+	NOT invoking resource selection by inserting document fragment into a document
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-into-document.html
+	NOT invoking resource selection by inserting into a document
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-into-iframe.html
+	NOT invoking resource selection by inserting into other document with src set
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-parent-into-document.html
+	NOT invoking resource selection by inserting parent into a document
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-source-in-div.html
+	NOT invoking resource selection by inserting <source> in <div> in <video>
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-source-in-namespace.html
+	NOT invoking resource selection by inserting <source> in the wrong namespace
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-load.html
+	invoking resource selection with load()
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-play.html
+	invoking resource selection with play()
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-remove-from-document.html
+	NOT invoking resource selection by removing from document with NETWORK_EMPTY
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-remove-src.html
+	NOT invoking media load or resource selection when removing the src attribute
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-set-src-in-namespace.html
+	NOT invoking load by setting src in the wrong namespace
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-set-src-networkState.html
+	invoking load by setting src when networkState is not NETWORK_EMPTY
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-remove-source.html
+	Changes to networkState when inserting and removing a <source>
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-remove-src.html
+	invoking resource selection by setting src; await stable state
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-resumes-onload.html
+	resource selection should not delay the load event indefinitely
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-source-media-env-change.html
+	the <source> media attribute: no reaction to environment change
+html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-source-media.html
+	the <source> media attribute
+html/semantics/embedded-content/media-elements/location-of-the-media-resource/currentSrc.html
+	audio.currentSrc after adding source element with src attribute " "
+	audio.currentSrc after adding source element with src attribute ""
+	audio.currentSrc after adding source element with src attribute "."
+	audio.currentSrc after adding source element with src attribute "data:,"
+	audio.currentSrc after setting src attribute " "
+	audio.currentSrc after setting src attribute ""
+	audio.currentSrc after setting src attribute "."
+	audio.currentSrc after setting src attribute "data:,"
+	audio.currentSrc initial value
+	video.currentSrc after adding source element with src attribute " "
+	video.currentSrc after adding source element with src attribute ""
+	video.currentSrc after adding source element with src attribute "."
+	video.currentSrc after adding source element with src attribute "data:,"
+	video.currentSrc after setting src attribute " "
+	video.currentSrc after setting src attribute ""
+	video.currentSrc after setting src attribute "."
+	video.currentSrc after setting src attribute "data:,"
+	video.currentSrc initial value
+html/semantics/embedded-content/media-elements/media-playback-while-not-visible-permission-policy/viewport.tentative.sub.html?origin=cross-origin&media=audio
+	cross-origin: audio playback should not pause when its iframe is scrolled out of view
+html/semantics/embedded-content/media-elements/media-playback-while-not-visible-permission-policy/viewport.tentative.sub.html?origin=cross-origin&media=video
+	cross-origin: video playback should not pause when its iframe is scrolled out of view
+html/semantics/embedded-content/media-elements/media-playback-while-not-visible-permission-policy/viewport.tentative.sub.html?origin=same-origin&media=audio
+	same-origin: audio playback should not pause when its iframe is scrolled out of view
+html/semantics/embedded-content/media-elements/media-playback-while-not-visible-permission-policy/viewport.tentative.sub.html?origin=same-origin&media=video
+	same-origin: video playback should not pause when its iframe is scrolled out of view
+html/semantics/embedded-content/media-elements/mime-types/canPlayType.html
+	application/octet-stream not supported
+	audio/mp4 (optional)
+	audio/mp4 with and without codecs
+	audio/mp4 with bogus codec
+	audio/mp4; codecs="mp4a.40.2" (optional)
+	audio/ogg (optional)
+	audio/ogg with and without codecs
+	audio/ogg with bogus codec
+	audio/ogg; codecs="opus" (optional)
+	audio/ogg; codecs="vorbis" (optional)
+	audio/wav (optional)
+	audio/wav with and without codecs
+	audio/wav with bogus codec
+	audio/wav; codecs="1" (optional)
+	audio/webm (optional)
+	audio/webm with and without codecs
+	audio/webm with bogus codec
+	audio/webm; codecs="opus" (optional)
+	audio/webm; codecs="vorbis" (optional)
+	fictional formats and codecs not supported
+	utility code
+	video/3gpp with and without codecs
+	video/3gpp with bogus codec
+	video/mp4 (optional)
+	video/mp4 codecs order
+	video/mp4 codecs subset
+	video/mp4 with and without codecs
+	video/mp4 with bogus codec
+	video/mp4; codecs="avc1.42E01E" (optional)
+	video/mp4; codecs="avc1.4D401E" (optional)
+	video/mp4; codecs="avc1.64001E" (optional)
+	video/mp4; codecs="mp4a.40.2" (optional)
+	video/ogg with and without codecs
+	video/ogg with bogus codec
+	video/webm (optional)
+	video/webm codecs order
+	video/webm codecs subset
+	video/webm with and without codecs
+	video/webm with bogus codec
+	video/webm; codecs="opus" (optional)
+	video/webm; codecs="vorbis" (optional)
+	video/webm; codecs="vp8" (optional)
+	video/webm; codecs="vp8.0" (optional)
+	video/webm; codecs="vp9" (optional)
+html/semantics/embedded-content/media-elements/networkState_during_loadstart.html
+	audioElement.networkState should be NETWORK_LOADING during loadstart event
+	videoElement.networkState should be NETWORK_LOADING during loadstart event
+html/semantics/embedded-content/media-elements/networkState_during_progress.html
+	audio events - networkState during progress
+	video events - networkState during progress
+html/semantics/embedded-content/media-elements/networkState_initial.html
+	audio.networkState - default state
+	video.networkState - default state
+html/semantics/embedded-content/media-elements/offsets-into-the-media-resource/currentTime-move-within-document.html
+	playback should not reset when moving within a document
+html/semantics/embedded-content/media-elements/offsets-into-the-media-resource/currentTime.html
+	currentTime initial value
+	setting currentTime when readyState is HAVE_NOTHING
+	setting currentTime when readyState is greater than HAVE_NOTHING
+html/semantics/embedded-content/media-elements/offsets-into-the-media-resource/duration.html
+	duration initial value
+html/semantics/embedded-content/media-elements/paused_false_during_play.html
+	audio events - paused property
+	audio.paused should be false during play event
+	video events - paused property
+	video.paused should be false during play event
+html/semantics/embedded-content/media-elements/paused_true_during_pause.html
+	audio events - paused property
+	audio.paused should be true during pause event
+	video events - paused property
+	video.paused should be true during pause event
+html/semantics/embedded-content/media-elements/played-loop.html
+	played TimeRanges should be preserved and not reset when video loops
+html/semantics/embedded-content/media-elements/playing-the-media-resource/fragmented-mp4-end.html
+	fragmented-mp4-end
+html/semantics/embedded-content/media-elements/playing-the-media-resource/pause-move-to-other-document.html
+	paused state when moving to other document
+html/semantics/embedded-content/media-elements/playing-the-media-resource/pause-move-within-document.html
+	paused state when moving within a document
+html/semantics/embedded-content/media-elements/playing-the-media-resource/pause-remove-from-document-different-load.html
+	paused state when removing from a document
+html/semantics/embedded-content/media-elements/playing-the-media-resource/pause-remove-from-document.html
+	paused state when removing from a document
+html/semantics/embedded-content/media-elements/playing-the-media-resource/play-in-detached-document.html
+	play() in detached document
+html/semantics/embedded-content/media-elements/playing-the-media-resource/playbackRate.html
+	playbackRate initial value
+	playbackRate set to -1
+	playbackRate set to 0
+	playbackRate set to large negative value
+	playbackRate set to large positive value
+	playbackRate set to small negative value
+	playbackRate set to small positive value
+html/semantics/embedded-content/media-elements/preload_reflects_none_autoplay.html
+	audio.preload - reflection test
+	video.preload - reflection test
+html/semantics/embedded-content/media-elements/preserves-pitch.html
+	Test that preservesPitch is on by default
+	Test that preservesPitch is present and unprefixed.
+html/semantics/embedded-content/media-elements/ready-states/autoplay.html
+	audio.autoplay
+	audio.autoplay and internal pause steps
+	audio.autoplay and load()
+	audio.autoplay and pause()
+	audio.autoplay and play()
+	video.autoplay
+	video.autoplay and internal pause steps
+	video.autoplay and load()
+	video.autoplay and pause()
+	video.autoplay and play()
+html/semantics/embedded-content/media-elements/readyState_during_canplay.html
+	audio events - readyState property during canplay
+	audio.readyState should be >= HAVE_FUTURE_DATA during canplay event
+	video events - readyState property during canplay
+	video.readyState should be >= HAVE_FUTURE_DATA during canplay event
+html/semantics/embedded-content/media-elements/readyState_during_canplaythrough.html
+	audio events - readyState property during canplaythrough
+	audio.readyState should be HAVE_ENOUGH_DATA during canplaythrough event
+	video events - readyState property during canplaythrough
+	video.readyState should be HAVE_ENOUGH_DATA during canplaythrough event
+html/semantics/embedded-content/media-elements/readyState_during_loadeddata.html
+	audio events - readyState property during loadeddata
+	audio.readyState should be >= HAVE_CURRENT_DATA during loadeddata event
+	video events - readyState property during loadeddata
+	video.readyState should be >= HAVE_CURRENT_DATA during loadeddata event
+html/semantics/embedded-content/media-elements/readyState_during_loadedmetadata.html
+	audio events - readyState property during loadedmetadata
+	audio.readyState should be >= HAVE_METADATA during loadedmetadata event
+	video events - readyState property during loadedmetadata
+	video.readyState should be >= HAVE_METADATA during loadedmetadata event
+html/semantics/embedded-content/media-elements/readyState_during_playing.html
+	audio events - readyState property during playing
+	audio.readyState should be >= HAVE_FUTURE_DATA during playing event
+	video events - readyState property during playing
+	video.readyState should be >= HAVE_FUTURE_DATA during playing event
+html/semantics/embedded-content/media-elements/readyState_initial.html
+	audio.readyState - default state
+	video.readyState - default state
+html/semantics/embedded-content/media-elements/src_reflects_attribute_not_source_elements.html
+	audio.src - reflection test
+	video.src - reflection test
+html/semantics/embedded-content/media-elements/track/track-element/track-api-texttracks.html
+	Check getTrackById method
+	Check the track elements
+html/semantics/embedded-content/media-elements/track/track-element/track-css-cue-pseudo-class.html
+	:cue pseudo-class is not supported and dropped during parsing
+html/semantics/embedded-content/media-elements/track/track-element/track-insert-after-load.html
+	Inserting a track element immediately after video load
+html/semantics/embedded-content/media-elements/track/track-element/track-remove-insert-ready-state.html
+	Attaching a media element again to the document, having a child track that failed loading doesn't block video from playing
+html/semantics/embedded-content/media-elements/track/track-element/track-remove-quickly.html
+	Removing a track element before it has been processed doesn't crash
+html/semantics/embedded-content/media-elements/track/track-element/vtt-cue-float-precision.html
+	Float precision of VTTCue attributes line, position and size, stored as floats
+html/semantics/embedded-content/media-elements/user-interface/muted.html
+	adding muted attribute has no effect on a connected audio after the setter
+	adding muted attribute has no effect on a connected video after the setter
+	adding muted attribute has no effect on audio.muted after setter
+	adding muted attribute has no effect on video.muted after setter
+	audio muted="" is honored regardless of connectedness
+	audio.defaultMuted reflects a muted attribute added via markup
+	cloning audio propagates muted (innerHTML-created)
+	cloning audio propagates muted (script-created)
+	cloning video propagates muted (innerHTML-created)
+	cloning video propagates muted (script-created)
+	defaultMuted does not affect audio.muted after the setter
+	defaultMuted does not affect video.muted after the setter
+	getting audio.muted (parser-created)
+	getting audio.muted (script-created)
+	getting audio.muted with muted="" (cloneNode-created)
+	getting audio.muted with muted="" (document.write-created)
+	getting audio.muted with muted="" (innerHTML-created)
+	getting audio.muted with muted="" (parser-created)
+	getting audio.muted with muted="" (script-created)
+	getting video.muted (parser-created)
+	getting video.muted (script-created)
+	getting video.muted with muted="" (cloneNode-created)
+	getting video.muted with muted="" (document.write-created)
+	getting video.muted with muted="" (innerHTML-created)
+	getting video.muted with muted="" (parser-created)
+	getting video.muted with muted="" (script-created)
+	getting video.muted with muted="" after load (parser-created)
+	removing muted attribute has no effect on a connected audio after the setter
+	removing muted attribute has no effect on a connected video after the setter
+	removing muted attribute has no effect on audio.muted after setter
+	removing muted attribute has no effect on video.muted after setter
+	setting audio.muted (parser-created)
+	setting audio.muted (script-created)
+	setting audio.muted with muted="" (parser-created)
+	setting audio.muted with muted="" (script-created)
+	setting video.muted (parser-created)
+	setting video.muted (script-created)
+	setting video.muted with muted="" (parser-created)
+	setting video.muted with muted="" (script-created)
+	toggling audio.muted does not change defaultMuted
+	toggling video.muted does not change defaultMuted
+	video muted="" is honored regardless of connectedness
+	video.defaultMuted reflects a muted attribute added via markup
+html/semantics/embedded-content/media-elements/video_loop_base.html
+	Check if video.loop is set to true that expecting the seeking event is fired more than once
+html/semantics/embedded-content/media-elements/video_volume_check.html
+	Check if media.volume is able to set to new value 0.0 as silent
+	Check if media.volume is able to set to new value 1.0 as loudest
+	Check if media.volume is set to new value less than 0.0 that expecting an IndexSizeError exception is to be thrown
+	Check if the intial value of the video.volume is in the range 0.0 to 1.0 inclusive
+	Check if video.volume is able to set to new value in the range 0.0 to 1.0
+	Check if video.volume is set to new value greater than 1.0 that expecting an IndexSizeError exception is to be thrown
+html/semantics/embedded-content/media-elements/volume_nonfinite.html
+	Setting audio.volume to -Infinity should throw a TypeError
+	Setting audio.volume to Infinity should throw a TypeError
+	Setting audio.volume to NaN should throw a TypeError
+	Setting video.volume to -Infinity should throw a TypeError
+	Setting video.volume to Infinity should throw a TypeError
+	Setting video.volume to NaN should throw a TypeError

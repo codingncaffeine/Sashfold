@@ -1,0 +1,97 @@
+# The testharness subtests under scheduler that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+scheduler/post-task-abort-reason.any.html
+	Aborting a TaskSignal rejects the promise of a scheduled task with the abort reason
+	Aborting an AbortSignal rejects the promise of a scheduled task with the abort reason
+	Calling postTask with an aborted AbortSignal rejects the promise with the abort reason
+	Calling postTask with an aborted TaskSignal rejects the promise with the abort reason
+scheduler/post-task-delay.any.html
+	Tests basic scheduler.postTask with a delay
+scheduler/post-task-multiple-scheduler-order.window.html
+	Test scheduler.postTask() from two different schedulers with different priorities will run based on their priorities
+	Test scheduler.postTask() from two different schedulers with the same priority will run based on their enqueue order.
+scheduler/post-task-result-success.any.html
+	Test the task promise is resolved with the callback return value
+scheduler/post-task-result-throws.any.html
+	Test postTask rejects the associated promise with the callback error
+scheduler/post-task-run-order.any.html
+	Test scheduler.postTask task run in priority order
+scheduler/post-task-then-detach.html
+	Test scheduler.postTask() from an iframe that is removed before the task runs
+scheduler/post-task-with-abort-signal-in-handler.any.html
+	Posting a task with a signal and abort the signal when running the async callback
+	Posting a task with a signal and abort the signal when running the sync callback
+scheduler/post-task-with-abort-signal.any.html
+	Test that scheduler.postTask() accepts an AbortSignal that is not also a TaskSignal
+scheduler/post-task-with-aborted-signal.any.html
+	Posting a task with an aborted signal rejects with an AbortError
+scheduler/post-task-with-signal-and-priority.any.html
+	Test when scheduler.postTask() is passed both a signal and a priority
+scheduler/post-task-without-signals.any.html
+	Basic functionality for scheduler.postTask() without using TaskSignals
+scheduler/task-controller-abort-completed-tasks.any.html
+	Aborting completed tasks should be a no-op.
+scheduler/task-controller-abort-signal-and-priority.any.html
+	Test that when scheduler.postTask() is given both a signal and priority, the signal abort is honored
+scheduler/task-controller-abort1.any.html
+	Test that TaskController.abort() prevents a task from running and rejects the promise
+scheduler/task-controller-abort2.any.html
+	Test aborting a task aborts the appropriate task
+scheduler/task-controller-setPriority-delayed-task.any.html
+	Tests delay when changing a delayed task's priority
+scheduler/task-controller-setPriority-recursive.any.html
+	Test that TaskController.setPriority() throws an error if called recursively
+scheduler/task-controller-setPriority-repeated.any.html
+	TaskController.setPriority() changes the priority of all associated tasks when called repeatedly
+	TaskController.setPriority() changes the priority of all associated tasks when called repeatedly before tasks run
+scheduler/task-controller-setPriority1.any.html
+	Test that TaskController.setPriority() changes the priority of all associated tasks
+scheduler/task-controller-setPriority2.any.html
+	Test TaskController.setPriority() affects task order.
+scheduler/task-signal-any-abort.tentative.any.html
+	Abort events for TaskSignal.any() signals fire in the right order (using AbortController)
+	Abort events for TaskSignal.any() signals fire in the right order (using TaskController)
+	Dependent signals for TaskSignal.any() should use the same DOMException instance from the already aborted source signal (using AbortController)
+	Dependent signals for TaskSignal.any() should use the same DOMException instance from the already aborted source signal (using TaskController)
+	Dependent signals for TaskSignal.any() should use the same DOMException instance from the source signal being aborted later (using AbortController)
+	Dependent signals for TaskSignal.any() should use the same DOMException instance from the source signal being aborted later (using TaskController)
+	TaskSignal.any() can be passed the same signal more than once (using AbortController)
+	TaskSignal.any() can be passed the same signal more than once (using TaskController)
+	TaskSignal.any() follows a single signal (using AbortController)
+	TaskSignal.any() follows a single signal (using TaskController)
+	TaskSignal.any() follows multiple signals (using AbortController)
+	TaskSignal.any() follows multiple signals (using TaskController)
+	TaskSignal.any() returns an aborted signal if passed an aborted signal (using AbortController)
+	TaskSignal.any() returns an aborted signal if passed an aborted signal (using TaskController)
+	TaskSignal.any() signals are composable (using AbortController)
+	TaskSignal.any() signals are composable (using TaskController)
+	TaskSignal.any() uses the first instance of a duplicate signal (using AbortController)
+	TaskSignal.any() uses the first instance of a duplicate signal (using TaskController)
+	TaskSignal.any() works with an empty array of signals
+	TaskSignal.any() works with intermediate signals (using AbortController)
+	TaskSignal.any() works with intermediate signals (using TaskController)
+	TaskSignal.any() works with signals returned by AbortSignal.timeout() (using AbortController)
+	TaskSignal.any() works with signals returned by AbortSignal.timeout() (using TaskController)
+scheduler/task-signal-any-priority.tentative.any.html
+	TaskSignal.any() does not propagate abort when not given dependent abort signals
+scheduler/task-signal-onprioritychange.any.html
+	Test that TaskSignal.onprioritychange listens for prioritychange events
+scheduler/tentative/yield/yield-abort.any.html
+	yield() aborted by AbortController in a separate task
+	yield() aborted by TaskController in a separate task
+	yield() with an aborted signal
+scheduler/tentative/yield/yield-cross-origin-propagation.html
+	Test scheduler.yield() does not use propagated state in cross origin frames
+scheduler/tentative/yield/yield-inherit-abort-across-settled-promises.any.html
+	yield() inherits abort with no intervening promise
+scheduler/tentative/yield/yield-inherit-across-promises.any.html
+	yield() inherits .then() context, not resolve context
+	yield() inherits priority (signal) across promises (background)
+	yield() inherits priority (string) across promises (background)
+scheduler/tentative/yield/yield-inherit-across-settled-promises.any.html
+	yield() inherits priority with no intervening promise
+scheduler/tentative/yield/yield-same-origin-propagation.html
+	Test scheduler.yield() uses propagated state in same origin frames
+scheduler/tentative/yield/yield-scheduling-state-cleared.any.html
+	yield() does not leak priority across tasks

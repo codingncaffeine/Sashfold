@@ -1,0 +1,35 @@
+# The testharness subtests under badging that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+badging/badge-error.https.any.html
+	Sequential badge operations work correctly
+badging/badge-success.https.any.html
+	Badging API interface exists
+	Resolves successfully for boolean input cases
+	Resolves successfully for number input cases
+	Resolves successfully for string input cases
+	clearAppBadge resolves successfully
+	setAppBadge with no arguments succeeds (flag mode)
+badging/idlharness.https.any.html
+	Navigator includes NavigatorBadge: member names are unique
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: calling setAppBadge(optional unsigned long long) on navigator with too few arguments must throw TypeError
+	Navigator interface: navigator must inherit property "clearAppBadge()" with the proper type
+	Navigator interface: navigator must inherit property "setAppBadge(optional unsigned long long)" with the proper type
+	Navigator interface: operation clearAppBadge()
+	Navigator interface: operation setAppBadge(optional unsigned long long)
+	Partial interface Navigator: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	WorkerNavigator includes NavigatorBadge: member names are unique
+	WorkerNavigator includes NavigatorConcurrentHardware: member names are unique
+	WorkerNavigator includes NavigatorID: member names are unique
+	WorkerNavigator includes NavigatorLanguage: member names are unique
+	WorkerNavigator includes NavigatorOnLine: member names are unique
+	idl_test setup
+	idl_test validation

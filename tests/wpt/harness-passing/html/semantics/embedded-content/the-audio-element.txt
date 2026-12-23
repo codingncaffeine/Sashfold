@@ -1,0 +1,23 @@
+# The testharness subtests under html/semantics/embedded-content/the-audio-element that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/embedded-content/the-audio-element/audio-loading-eager.html
+	Audio with loading='eager' loads immediately regardless of viewport position
+html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-scroller.html
+	Audio with loading=lazy inside scroll container loads when scrolled into view within container
+html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-viewport.html
+	In-viewport audio with loading='lazy' does not block window load
+html/semantics/embedded-content/the-audio-element/audio-loading-lazy-window-onload.html
+	Audio with loading=lazy does not delay window onload event
+html/semantics/embedded-content/the-audio-element/audio_constructor.html
+	Audio constructor
+	Calling Audio should throw
+	Calling HTMLAudioElement should throw
+	Constructing HTMLAudioElement should throw
+	Empty string argument
+	Extra argument
+	No arguments
+	Non-empty string argument
+	Null argument
+	Prototype of object created with named constructor
+	Undefined argument

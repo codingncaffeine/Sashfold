@@ -1,0 +1,872 @@
+# The testharness subtests under html-aam that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html-aam/accname-computation-by-element/a.html
+	a expecting name from 1 aria-labelledby ref
+	a expecting name from 2 aria-labelledby refs
+	a expecting name from aria-label
+	a expecting name from subtree
+	a expecting name from title
+	a expecting name to be empty
+html-aam/accname-computation-by-element/area.html
+	area expecting name from 1 aria-labelledby ref
+	area expecting name from 2 aria-labelledby refs
+	area expecting name from alt
+	area expecting name from aria-label
+	area expecting name from empty alt
+html-aam/accname-computation-by-element/button.html
+	button expecting name from 1 aria-labelledby ref
+	button expecting name from 1 label
+	button expecting name from 2 aria-labelledby refs
+	button expecting name from 2 labels
+	button expecting name from aria-label
+	button expecting name from encapsulating label
+	button expecting name from subtree
+	button expecting name from title
+	button expecting name to be empty
+html-aam/accname-computation-by-element/fieldset.html
+	fieldset expecting name from 1 aria-labelledby ref
+	fieldset expecting name from 2 aria-labelledby refs
+	fieldset expecting name from aria-label
+	fieldset expecting name from first legend
+	fieldset expecting name from title
+	fieldset expecting name to be empty
+html-aam/accname-computation-by-element/figure.html
+	figure expecting name from 1 aria-labelledby ref
+	figure expecting name from 2 aria-labelledby refs
+	figure expecting name from aria-label
+	figure expecting name from title
+	figure expecting name to be empty
+html-aam/accname-computation-by-element/iframe.html
+	iframe expecting name from 1 aria-labelledby ref
+	iframe expecting name from 2 aria-labelledby refs
+	iframe expecting name from aria-label
+	iframe expecting name from title
+	iframe expecting name to be empty
+html-aam/accname-computation-by-element/img.html
+	img expecting name from 1 aria-labelledby ref
+	img expecting name from 2 aria-labelledby refs
+	img expecting name from alt
+	img expecting name from aria-label
+	img expecting name from empty alt
+	img expecting name from title
+	img expecting name to be empty
+html-aam/accname-computation-by-element/input-button-submit-reset.html
+	input[type="button"] expecting name from 1 aria-labelledby ref
+	input[type="button"] expecting name from 1 label
+	input[type="button"] expecting name from 2 aria-labelledby refs
+	input[type="button"] expecting name from 2 labels
+	input[type="button"] expecting name from aria-label
+	input[type="button"] expecting name from encapsulating label
+	input[type="button"] expecting name from title
+	input[type="button"] expecting name from value
+	input[type="button"] expecting name to be empty
+	input[type="reset"] expecting name from 1 aria-labelledby ref
+	input[type="reset"] expecting name from 1 label
+	input[type="reset"] expecting name from 2 aria-labelledby refs
+	input[type="reset"] expecting name from 2 labels
+	input[type="reset"] expecting name from aria-label
+	input[type="reset"] expecting name from encapsulating label
+	input[type="reset"] expecting name from value
+	input[type="submit"] expecting name from 1 aria-labelledby ref
+	input[type="submit"] expecting name from 1 label
+	input[type="submit"] expecting name from 2 aria-labelledby refs
+	input[type="submit"] expecting name from 2 labels
+	input[type="submit"] expecting name from aria-label
+	input[type="submit"] expecting name from encapsulating label
+	input[type="submit"] expecting name from value
+html-aam/accname-computation-by-element/input-image.html
+	input[type="image"] expecting name from 1 aria-labelledby ref
+	input[type="image"] expecting name from 1 label
+	input[type="image"] expecting name from 2 aria-labelledby refs
+	input[type="image"] expecting name from 2 labels
+	input[type="image"] expecting name from alt
+	input[type="image"] expecting name from aria-label
+	input[type="image"] expecting name from encapsulating label
+	input[type="image"] expecting name from title
+html-aam/accname-computation-by-element/inputs-with-placeholders.html
+	input[type="email"] expecting name from 1 aria-labelledby ref
+	input[type="email"] expecting name from 1 label
+	input[type="email"] expecting name from 2 aria-labelledby refs
+	input[type="email"] expecting name from 2 labels
+	input[type="email"] expecting name from aria-label
+	input[type="email"] expecting name from aria-placeholder
+	input[type="email"] expecting name from encapsulating label
+	input[type="email"] expecting name from placeholder
+	input[type="email"] expecting name from title
+	input[type="email"] expecting name to be empty
+	input[type="number"] expecting name from 1 aria-labelledby ref
+	input[type="number"] expecting name from 1 label
+	input[type="number"] expecting name from 2 aria-labelledby refs
+	input[type="number"] expecting name from 2 labels
+	input[type="number"] expecting name from aria-label
+	input[type="number"] expecting name from aria-placeholder
+	input[type="number"] expecting name from encapsulating label
+	input[type="number"] expecting name from placeholder
+	input[type="number"] expecting name from title
+	input[type="number"] expecting name to be empty
+	input[type="password"] expecting name from 1 aria-labelledby ref
+	input[type="password"] expecting name from 1 label
+	input[type="password"] expecting name from 2 aria-labelledby refs
+	input[type="password"] expecting name from 2 labels
+	input[type="password"] expecting name from aria-label
+	input[type="password"] expecting name from aria-placeholder
+	input[type="password"] expecting name from encapsulating label
+	input[type="password"] expecting name from placeholder
+	input[type="password"] expecting name from title
+	input[type="password"] expecting name to be empty
+	input[type="search"] expecting name from 1 aria-labelledby ref
+	input[type="search"] expecting name from 1 label
+	input[type="search"] expecting name from 2 aria-labelledby refs
+	input[type="search"] expecting name from 2 labels
+	input[type="search"] expecting name from aria-label
+	input[type="search"] expecting name from aria-placeholder
+	input[type="search"] expecting name from encapsulating label
+	input[type="search"] expecting name from placeholder
+	input[type="search"] expecting name from title
+	input[type="search"] expecting name to be empty
+	input[type="tel"] expecting name from 1 aria-labelledby ref
+	input[type="tel"] expecting name from 1 label
+	input[type="tel"] expecting name from 2 aria-labelledby refs
+	input[type="tel"] expecting name from 2 labels
+	input[type="tel"] expecting name from aria-label
+	input[type="tel"] expecting name from aria-placeholder
+	input[type="tel"] expecting name from encapsulating label
+	input[type="tel"] expecting name from placeholder
+	input[type="tel"] expecting name from title
+	input[type="tel"] expecting name to be empty
+	input[type="text"] expecting name from 1 aria-labelledby ref
+	input[type="text"] expecting name from 1 label
+	input[type="text"] expecting name from 2 aria-labelledby refs
+	input[type="text"] expecting name from 2 labels
+	input[type="text"] expecting name from aria-label
+	input[type="text"] expecting name from aria-placeholder
+	input[type="text"] expecting name from encapsulating label
+	input[type="text"] expecting name from placeholder
+	input[type="text"] expecting name from title
+	input[type="text"] expecting name to be empty
+	input[type="url"] expecting name from 1 aria-labelledby ref
+	input[type="url"] expecting name from 1 label
+	input[type="url"] expecting name from 2 aria-labelledby refs
+	input[type="url"] expecting name from 2 labels
+	input[type="url"] expecting name from aria-label
+	input[type="url"] expecting name from aria-placeholder
+	input[type="url"] expecting name from encapsulating label
+	input[type="url"] expecting name from placeholder
+	input[type="url"] expecting name from title
+	input[type="url"] expecting name to be empty
+	textarea expecting name from 1 aria-labelledby ref
+	textarea expecting name from 1 label
+	textarea expecting name from 2 aria-labelledby refs
+	textarea expecting name from 2 labels
+	textarea expecting name from aria-label
+	textarea expecting name from aria-placeholder
+	textarea expecting name from encapsulating label
+	textarea expecting name from placeholder
+	textarea expecting name from title
+	textarea expecting name to be empty
+html-aam/accname-computation-by-element/other-form-elements.html
+	input[type="checkbox"] expecting name from 1 aria-labelledby ref
+	input[type="checkbox"] expecting name from 1 label
+	input[type="checkbox"] expecting name from 2 aria-labelledby refs
+	input[type="checkbox"] expecting name from 2 labels
+	input[type="checkbox"] expecting name from aria-label
+	input[type="checkbox"] expecting name from title
+	input[type="checkbox"] expecting name to be empty
+	input[type="color"] expecting name from 1 aria-labelledby ref
+	input[type="color"] expecting name from 1 label
+	input[type="color"] expecting name from 2 aria-labelledby refs
+	input[type="color"] expecting name from 2 labels
+	input[type="color"] expecting name from aria-label
+	input[type="color"] expecting name from title
+	input[type="color"] expecting name to be empty
+	input[type="date"] expecting name from 1 aria-labelledby ref
+	input[type="date"] expecting name from 1 label
+	input[type="date"] expecting name from 2 aria-labelledby refs
+	input[type="date"] expecting name from 2 labels
+	input[type="date"] expecting name from aria-label
+	input[type="date"] expecting name from title
+	input[type="date"] expecting name to be empty
+	input[type="datetime-local"] expecting name from 1 aria-labelledby ref
+	input[type="datetime-local"] expecting name from 1 label
+	input[type="datetime-local"] expecting name from 2 aria-labelledby refs
+	input[type="datetime-local"] expecting name from 2 labels
+	input[type="datetime-local"] expecting name from aria-label
+	input[type="datetime-local"] expecting name from title
+	input[type="datetime-local"] expecting name to be empty
+	input[type="file"] expecting name from 1 aria-labelledby ref
+	input[type="file"] expecting name from 1 label
+	input[type="file"] expecting name from 2 aria-labelledby refs
+	input[type="file"] expecting name from 2 labels
+	input[type="file"] expecting name from aria-label
+	input[type="file"] expecting name from title
+	input[type="file"] expecting name to be empty
+	input[type="month"] expecting name from 1 aria-labelledby ref
+	input[type="month"] expecting name from 1 label
+	input[type="month"] expecting name from 2 aria-labelledby refs
+	input[type="month"] expecting name from 2 labels
+	input[type="month"] expecting name from aria-label
+	input[type="month"] expecting name from title
+	input[type="month"] expecting name to be empty
+	input[type="radio"] expecting name from 1 aria-labelledby ref
+	input[type="radio"] expecting name from 1 label
+	input[type="radio"] expecting name from 2 aria-labelledby refs
+	input[type="radio"] expecting name from 2 labels
+	input[type="radio"] expecting name from aria-label
+	input[type="radio"] expecting name from title
+	input[type="radio"] expecting name to be empty
+	input[type="range"] expecting name from 1 aria-labelledby ref
+	input[type="range"] expecting name from 1 label
+	input[type="range"] expecting name from 2 aria-labelledby refs
+	input[type="range"] expecting name from 2 labels
+	input[type="range"] expecting name from aria-label
+	input[type="range"] expecting name from title
+	input[type="range"] expecting name to be empty
+	input[type="time"] expecting name from 1 aria-labelledby ref
+	input[type="time"] expecting name from 1 label
+	input[type="time"] expecting name from 2 aria-labelledby refs
+	input[type="time"] expecting name from 2 labels
+	input[type="time"] expecting name from aria-label
+	input[type="time"] expecting name from title
+	input[type="time"] expecting name to be empty
+	input[type="week"] expecting name from 1 aria-labelledby ref
+	input[type="week"] expecting name from 1 label
+	input[type="week"] expecting name from 2 aria-labelledby refs
+	input[type="week"] expecting name from 2 labels
+	input[type="week"] expecting name from aria-label
+	input[type="week"] expecting name from title
+	input[type="week"] expecting name to be empty
+	optgroup expecting name from 1 aria-labelledby ref
+	optgroup expecting name from 2 aria-labelledby refs
+	optgroup expecting name from aria-label
+	optgroup expecting name from label attribute
+	optgroup expecting name from title
+	optgroup expecting name to be empty
+	select expecting name from 1 aria-labelledby ref
+	select expecting name from 1 label
+	select expecting name from 2 aria-labelledby refs
+	select expecting name from 2 labels
+	select expecting name from aria-label
+	select expecting name from title
+	select expecting name to be empty
+html-aam/accname-computation-by-element/output.html
+	output expecting name from 1 aria-labelledby ref
+	output expecting name from 1 label
+	output expecting name from 2 aria-labelledby refs
+	output expecting name from 2 labels
+	output expecting name from aria-label
+	output expecting name from title
+	output expecting name to be empty
+html-aam/accname-computation-by-element/phrasing-elements.html
+	abbr expecting name from 1 aria-labelledby ref
+	abbr expecting name from 2 aria-labelledby refs
+	abbr expecting name from aria-label
+	abbr expecting name from title
+	abbr expecting name to be empty
+	b expecting name from 1 aria-labelledby ref
+	b expecting name from 2 aria-labelledby refs
+	b expecting name from aria-label
+	b expecting name from title
+	b expecting name to be empty
+	bdi expecting name from 1 aria-labelledby ref
+	bdi expecting name from 2 aria-labelledby refs
+	bdi expecting name from aria-label
+	bdi expecting name from title
+	bdi expecting name to be empty
+	bdo expecting name from 1 aria-labelledby ref
+	bdo expecting name from 2 aria-labelledby refs
+	bdo expecting name from aria-label
+	bdo expecting name from title
+	bdo expecting name to be empty
+	br expecting name from 1 aria-labelledby ref
+	br expecting name from 2 aria-labelledby refs
+	br expecting name from aria-label
+	br expecting name from title
+	br expecting name to be empty
+	cite expecting name from 1 aria-labelledby ref
+	cite expecting name from 2 aria-labelledby refs
+	cite expecting name from aria-label
+	cite expecting name from title
+	cite expecting name to be empty
+	code expecting name from 1 aria-labelledby ref
+	code expecting name from 2 aria-labelledby refs
+	code expecting name from aria-label
+	code expecting name from title
+	code expecting name to be empty
+	dfn expecting name from 1 aria-labelledby ref
+	dfn expecting name from 2 aria-labelledby refs
+	dfn expecting name from aria-label
+	dfn expecting name from title
+	dfn expecting name to be empty
+	em expecting name from 1 aria-labelledby ref
+	em expecting name from 2 aria-labelledby refs
+	em expecting name from aria-label
+	em expecting name from title
+	em expecting name to be empty
+	hr expecting name from 1 aria-labelledby ref
+	hr expecting name from 2 aria-labelledby refs
+	hr expecting name from aria-label
+	hr expecting name from title
+	hr expecting name to be empty
+	i expecting name from 1 aria-labelledby ref
+	i expecting name from 2 aria-labelledby refs
+	i expecting name from aria-label
+	i expecting name from title
+	i expecting name to be empty
+	kbd expecting name from 1 aria-labelledby ref
+	kbd expecting name from 2 aria-labelledby refs
+	kbd expecting name from aria-label
+	kbd expecting name from title
+	kbd expecting name to be empty
+	mark expecting name from 1 aria-labelledby ref
+	mark expecting name from 2 aria-labelledby refs
+	mark expecting name from aria-label
+	mark expecting name from title
+	mark expecting name to be empty
+	q expecting name from 1 aria-labelledby ref
+	q expecting name from 2 aria-labelledby refs
+	q expecting name from aria-label
+	q expecting name from title
+	q expecting name to be empty
+	rp expecting name from 1 aria-labelledby ref
+	rp expecting name from 2 aria-labelledby refs
+	rp expecting name from aria-label
+	rp expecting name from title
+	rp expecting name to be empty
+	rt expecting name from 1 aria-labelledby ref
+	rt expecting name from 2 aria-labelledby refs
+	rt expecting name from aria-label
+	rt expecting name from title
+	rt expecting name to be empty
+	ruby expecting name from 1 aria-labelledby ref
+	ruby expecting name from 2 aria-labelledby refs
+	ruby expecting name from aria-label
+	ruby expecting name from title
+	ruby expecting name to be empty
+	s expecting name from 1 aria-labelledby ref
+	s expecting name from 2 aria-labelledby refs
+	s expecting name from aria-label
+	s expecting name from title
+	s expecting name to be empty
+	samp expecting name from 1 aria-labelledby ref
+	samp expecting name from 2 aria-labelledby refs
+	samp expecting name from aria-label
+	samp expecting name from title
+	samp expecting name to be empty
+	small expecting name from 1 aria-labelledby ref
+	small expecting name from 2 aria-labelledby refs
+	small expecting name from aria-label
+	small expecting name from title
+	small expecting name to be empty
+	strong expecting name from 1 aria-labelledby ref
+	strong expecting name from 2 aria-labelledby refs
+	strong expecting name from aria-label
+	strong expecting name from title
+	strong expecting name to be empty
+	sub expecting name from 1 aria-labelledby ref
+	sub expecting name from 2 aria-labelledby refs
+	sub expecting name from aria-label
+	sub expecting name from title
+	sub expecting name to be empty
+	sup expecting name from 1 aria-labelledby ref
+	sup expecting name from 2 aria-labelledby refs
+	sup expecting name from aria-label
+	sup expecting name from title
+	sup expecting name to be empty
+	time expecting name from 1 aria-labelledby ref
+	time expecting name from 2 aria-labelledby refs
+	time expecting name from aria-label
+	time expecting name from title
+	time expecting name to be empty
+	u expecting name from 1 aria-labelledby ref
+	u expecting name from 2 aria-labelledby refs
+	u expecting name from aria-label
+	u expecting name from title
+	u expecting name to be empty
+	var expecting name from 1 aria-labelledby ref
+	var expecting name from 2 aria-labelledby refs
+	var expecting name from aria-label
+	var expecting name from title
+	var expecting name to be empty
+	wbr expecting name from 1 aria-labelledby ref
+	wbr expecting name from 2 aria-labelledby refs
+	wbr expecting name from aria-label
+	wbr expecting name from title
+	wbr expecting name to be empty
+html-aam/accname-computation-by-element/section-and-grouping-elements.html
+	address expecting name from 1 aria-labelledby ref
+	address expecting name from 2 aria-labelledby refs
+	address expecting name from aria-label
+	address expecting name from title
+	address expecting name to be empty
+	application expecting name from 1 aria-labelledby ref
+	application expecting name from 2 aria-labelledby refs
+	application expecting name from aria-label
+	application expecting name from title
+	application expecting name to be empty
+	article expecting name from 1 aria-labelledby ref
+	article expecting name from 2 aria-labelledby refs
+	article expecting name from aria-label
+	article expecting name from title
+	article expecting name to be empty
+	aside expecting name from 1 aria-labelledby ref
+	aside expecting name from 2 aria-labelledby refs
+	aside expecting name from aria-label
+	aside expecting name from title
+	aside expecting name to be empty
+	audio expecting name from 1 aria-labelledby ref
+	audio expecting name from 2 aria-labelledby refs
+	audio expecting name from aria-label
+	audio expecting name from title
+	audio expecting name to be empty
+	dialog expecting name from 1 aria-labelledby ref
+	dialog expecting name from 2 aria-labelledby refs
+	dialog expecting name from aria-label
+	dialog expecting name from title
+	dialog expecting name to be empty
+	dl expecting name from 1 aria-labelledby ref
+	dl expecting name from 2 aria-labelledby refs
+	dl expecting name from aria-label
+	dl expecting name from title
+	dl expecting name to be empty
+	footer expecting name from 1 aria-labelledby ref
+	footer expecting name from 2 aria-labelledby refs
+	footer expecting name from aria-label
+	footer expecting name from title
+	footer expecting name to be empty
+	form expecting name from 1 aria-labelledby ref
+	form expecting name from 2 aria-labelledby refs
+	form expecting name from aria-label
+	form expecting name from title
+	form expecting name to be empty
+	header expecting name from 1 aria-labelledby ref
+	header expecting name from 2 aria-labelledby refs
+	header expecting name from aria-label
+	header expecting name from title
+	header expecting name to be empty
+	hgroup expecting name from 1 aria-labelledby ref
+	hgroup expecting name from 2 aria-labelledby refs
+	hgroup expecting name from aria-label
+	hgroup expecting name from title
+	hgroup expecting name to be empty
+	main expecting name from 1 aria-labelledby ref
+	main expecting name from 2 aria-labelledby refs
+	main expecting name from aria-label
+	main expecting name from title
+	main expecting name to be empty
+	meter expecting name from 1 aria-labelledby ref
+	meter expecting name from 2 aria-labelledby refs
+	meter expecting name from aria-label
+	meter expecting name from title
+	meter expecting name to be empty
+	nav expecting name from 1 aria-labelledby ref
+	nav expecting name from 2 aria-labelledby refs
+	nav expecting name from aria-label
+	nav expecting name from title
+	nav expecting name to be empty
+	ol expecting name from 1 aria-labelledby ref
+	ol expecting name from 2 aria-labelledby refs
+	ol expecting name from aria-label
+	ol expecting name from title
+	ol expecting name to be empty
+	progress expecting name from 1 aria-labelledby ref
+	progress expecting name from 2 aria-labelledby refs
+	progress expecting name from aria-label
+	progress expecting name from title
+	progress expecting name to be empty
+	search expecting name from 1 aria-labelledby ref
+	search expecting name from 2 aria-labelledby refs
+	search expecting name from aria-label
+	search expecting name from title
+	search expecting name to be empty
+	section expecting name from 1 aria-labelledby ref
+	section expecting name from 2 aria-labelledby refs
+	section expecting name from aria-label
+	section expecting name from title
+	section expecting name to be empty
+	ul expecting name from 1 aria-labelledby ref
+	ul expecting name from 2 aria-labelledby refs
+	ul expecting name from aria-label
+	ul expecting name from title
+	ul expecting name to be empty
+	video expecting name from 1 aria-labelledby ref
+	video expecting name from 2 aria-labelledby refs
+	video expecting name from aria-label
+	video expecting name from title
+	video expecting name to be empty
+html-aam/accname-computation-by-element/summary.html
+	summary expecting name from 1 aria-labelledby ref
+	summary expecting name from 2 aria-labelledby refs
+	summary expecting name from aria-label
+	summary expecting name from subtree
+	summary expecting name from title
+html-aam/accname-computation-by-element/table.html
+	table expecting name from 1 aria-labelledby ref
+	table expecting name from 2 aria-labelledby refs
+	table expecting name from aria-label
+	table expecting name from first caption
+	table expecting name from title
+	table expecting name to be empty
+html-aam/accname-computation-by-element/tr-td-th.tentative.html
+	tbody expecting name from 1 aria-labelledby ref
+	tbody expecting name from 2 aria-labelledby refs
+	tbody expecting name from aria-label
+	tbody expecting name from title
+	tbody expecting name to be empty
+	td expecting name from 1 aria-labelledby ref
+	td expecting name from 2 aria-labelledby refs
+	td expecting name from aria-label
+	tfoot expecting name from 1 aria-labelledby ref
+	tfoot expecting name from 2 aria-labelledby refs
+	tfoot expecting name from aria-label
+	tfoot expecting name from title
+	tfoot expecting name to be empty
+	th expecting name from 1 aria-labelledby ref
+	th expecting name from 2 aria-labelledby refs
+	th expecting name from aria-label
+	thead expecting name from 1 aria-labelledby ref
+	thead expecting name from 2 aria-labelledby refs
+	thead expecting name from aria-label
+	thead expecting name from title
+	thead expecting name to be empty
+	tr expecting name from 1 aria-labelledby ref
+	tr expecting name from 2 aria-labelledby refs
+	tr expecting name from aria-label
+	tr expecting name from title
+	tr expecting name to be empty
+html-aam/area-role.html
+	el-area
+	el-area-no-href
+html-aam/aside-in-prefixed-article.html
+	el-aside-in-prefixed-article
+html-aam/dir-role.tentative.html
+	el-dir
+html-aam/figure-name-no-figcaption.tentative.html
+	figure with aria-labelledby pointing to figcaption
+	figure with figcaption - no name
+	figure with figcaption and aria-label
+	figure with figcaption and aria-labelledby pointing to another element
+	figure with figcaption and img without alt
+	figure with figcaption and title
+	img without alt but with title within a figure with figcaption
+	img without alt within a figure with figcaption, and with other flow content within the figure
+html-aam/hidden-names.html
+	Fieldset with hidden legend
+	Input with hidden label
+	Table with hidden caption
+	Table with two captions, the first hidden
+html-aam/img-src-srcset-roles.tentative.html
+	el-img-empty-alt-aria-label
+	el-img-empty-alt-aria-label-empty
+	el-img-empty-alt-aria-label-whitespace
+	el-img-empty-alt-aria-labelledby
+	el-img-empty-alt-aria-labelledby-empty
+	el-img-empty-alt-aria-labelledby-non-existing
+	el-img-empty-alt-aria-labelledby-whitespace
+	el-img-empty-alt-no-src-or-srcset
+	el-img-empty-alt-no-src-srcset-title-empty
+	el-img-empty-alt-no-src-srcset-title-whitespace
+	el-img-empty-alt-srcset-invalid-value
+	el-img-empty-alt-title
+	el-img-empty-alt-title-empty
+	el-img-empty-alt-title-whitespace
+	el-img-empty-src-with-name-from-alt
+	el-img-empty-src-with-name-from-aria-label
+	el-img-empty-src-with-name-from-aria-labelledby
+	el-img-empty-src-with-name-from-title
+	el-img-empty-srcset-with-name-from-alt
+	el-img-empty-srcset-with-name-from-aria-label
+	el-img-empty-srcset-with-name-from-aria-labelledby
+	el-img-empty-srcset-with-name-from-title
+	el-img-no-src-or-srcset-but-name-from-alt
+	el-img-no-src-or-srcset-but-name-from-aria-label
+	el-img-no-src-or-srcset-but-name-from-aria-labelledby
+	el-img-no-src-or-srcset-but-name-from-title
+	el-img-src-broken-value-and-empty-srcset-no-name
+	el-img-srcset-and-empty-src-no-name
+	el-img-srcset-broken-value-and-empty-src-no-name
+	el-img-srcset-empty-alt-and-name-from-aria-label
+	el-img-srcset-empty-alt-and-name-from-aria-labelledby
+	el-img-srcset-no-src-no-name
+html-aam/names.html
+	address aria-label
+	address aria-label vs title
+	address aria-labelledby
+	address aria-labelledby vs aria-label
+	address aria-labelledby vs aria-label vs title
+	address aria-labelledby vs title
+	address no name
+	address title
+	aside aria-label
+	aside aria-label vs title
+	aside aria-labelledby
+	aside aria-labelledby vs aria-label
+	aside aria-labelledby vs aria-label vs title
+	aside aria-labelledby vs title
+	aside no name
+	aside title
+	blockquote aria-label
+	blockquote aria-label vs title
+	blockquote aria-labelledby
+	blockquote aria-labelledby vs aria-label
+	blockquote aria-labelledby vs aria-label vs title
+	blockquote aria-labelledby vs title
+	blockquote no name
+	blockquote title
+	details aria-label
+	details aria-label vs title
+	details aria-labelledby
+	details aria-labelledby vs aria-label
+	details aria-labelledby vs aria-label vs title
+	details aria-labelledby vs title
+	details no name
+	details title
+	figure aria-label
+	figure aria-label vs title
+	figure aria-labelledby
+	figure aria-labelledby vs aria-label
+	figure aria-labelledby vs aria-label vs title
+	figure aria-labelledby vs title
+	figure no name
+	figure title
+	footer aria-label
+	footer aria-label vs title
+	footer aria-labelledby
+	footer aria-labelledby vs aria-label
+	footer aria-labelledby vs aria-label vs title
+	footer aria-labelledby vs title
+	footer no name
+	footer title
+	form aria-label
+	form aria-label vs title
+	form aria-labelledby
+	form aria-labelledby vs aria-label
+	form aria-labelledby vs aria-label vs title
+	form aria-labelledby vs title
+	form no name
+	form title
+	hgroup aria-label
+	hgroup aria-label vs title
+	hgroup aria-labelledby
+	hgroup aria-labelledby vs aria-label
+	hgroup aria-labelledby vs aria-label vs title
+	hgroup aria-labelledby vs title
+	hgroup no name
+	hgroup title
+	hr aria-label
+	hr aria-label vs title
+	hr aria-labelledby
+	hr aria-labelledby vs aria-label
+	hr aria-labelledby vs aria-label vs title
+	hr aria-labelledby vs title
+	hr no name
+	hr title
+	main aria-label
+	main aria-label vs title
+	main aria-labelledby
+	main aria-labelledby vs aria-label
+	main aria-labelledby vs aria-label vs title
+	main aria-labelledby vs title
+	main no name
+	main title
+	menu aria-label
+	menu aria-label vs title
+	menu aria-labelledby
+	menu aria-labelledby vs aria-label
+	menu aria-labelledby vs aria-label vs title
+	menu aria-labelledby vs title
+	menu no name
+	menu title
+	nav aria-label
+	nav aria-label vs title
+	nav aria-labelledby
+	nav aria-labelledby vs aria-label
+	nav aria-labelledby vs aria-label vs title
+	nav aria-labelledby vs title
+	nav no name
+	nav title
+	ol aria-label
+	ol aria-label vs title
+	ol aria-labelledby
+	ol aria-labelledby vs aria-label
+	ol aria-labelledby vs aria-label vs title
+	ol aria-labelledby vs title
+	ol no name
+	ol title
+	search aria-label
+	search aria-label vs title
+	search aria-labelledby
+	search aria-labelledby vs aria-label
+	search aria-labelledby vs aria-label vs title
+	search aria-labelledby vs title
+	search no name
+	search title
+	section aria-label
+	section aria-label vs title
+	section aria-labelledby
+	section aria-labelledby vs aria-label
+	section aria-labelledby vs aria-label vs title
+	section aria-labelledby vs title
+	section no name
+	section title
+	ul aria-label
+	ul aria-label vs title
+	ul aria-labelledby
+	ul aria-labelledby vs aria-label
+	ul aria-labelledby vs aria-label vs title
+	ul aria-labelledby vs title
+	ul no name
+	ul title
+html-aam/optgroup-role.tentative.html
+	el-optgroup
+html-aam/roles-contextual.html
+	el-a
+	el-a-no-href
+	el-aside
+	el-aside-in-article
+	el-aside-in-article-in-main
+	el-aside-in-article-in-main-with-name
+	el-aside-in-article-with-name
+	el-aside-in-aside
+	el-aside-in-aside-with-name
+	el-aside-in-main
+	el-aside-in-nav
+	el-aside-in-nav-with-name
+	el-aside-in-nav-with-role
+	el-aside-in-section
+	el-aside-in-section-aria-label-empty
+	el-aside-in-section-aria-label-whitespace
+	el-aside-in-section-aria-labelledby
+	el-aside-in-section-aria-labelledby-non-existing
+	el-aside-in-section-title
+	el-aside-in-section-title-empty
+	el-aside-in-section-with-name
+	el-footer-ancestorbody
+	el-header-ancestorbody
+	el-img-empty-alt-aria-label
+	el-img-empty-alt-aria-label-empty
+	el-img-empty-alt-aria-label-whitespace
+	el-img-empty-alt-aria-labelledby
+	el-img-empty-alt-title
+	el-img-empty-alt-title-empty
+	el-img-no-name
+	el-section
+	el-section-aria-label-empty
+	el-section-aria-label-whitespace
+	el-section-aria-labelledby
+	el-section-aria-labelledby-non-existing
+	el-section-no-name
+	el-section-title
+	el-section-title-empty
+html-aam/roles-contextual.tentative.html
+	el-footer
+	el-footer-ancestormain
+	el-header
+	el-header-ancestormain
+html-aam/roles-generic.html
+	el-b
+	el-bdi
+	el-bdo
+	el-data
+	el-div
+	el-i
+	el-pre
+	el-q
+	el-samp
+	el-small
+	el-span
+	el-u
+html-aam/roles-generic.tentative.html
+	el-li-orphaned
+	el-li-orphaned-in-dom-but-owned-by-list-element
+	el-li-orphaned-within-list-role-none
+	el-li-within-explicit-role-list-parent
+	el-li-within-generic-within-list-parent
+html-aam/roles-minimum.tentative.html
+	el-article-draggable-attr
+	el-div
+	el-div-autofocus-attr
+	el-div-autofocus-attr-role-generic
+	el-div-autofocus-attr-role-none
+	el-div-draggable-attr
+	el-div-draggable-attr-invalid-role
+	el-div-draggable-attr-role-article
+	el-div-draggable-attr-role-generic
+	el-div-draggable-attr-role-none
+	el-div-popover-attr
+	el-section-draggable-attr
+	el-section-named-draggable-attr
+html-aam/roles.html
+	el-address
+	el-article
+	el-blockquote
+	el-button
+	el-code
+	el-dd
+	el-del
+	el-details
+	el-dfn
+	el-dialog-non-modal
+	el-dt
+	el-em
+	el-fieldset
+	el-figure
+	el-form
+	el-h1
+	el-h2
+	el-h3
+	el-h4
+	el-h5
+	el-h6
+	el-hgroup
+	el-hr
+	el-img
+	el-img-alt-no-value
+	el-img-empty-alt
+	el-input-button
+	el-input-checkbox
+	el-input-email
+	el-input-radio
+	el-input-range
+	el-input-reset
+	el-input-search
+	el-input-search-with-role
+	el-input-submit
+	el-input-tel
+	el-input-text
+	el-input-url
+	el-ins
+	el-li-in-ol
+	el-li-in-ul
+	el-main
+	el-mark
+	el-menu
+	el-meter
+	el-nav
+	el-ol
+	el-option
+	el-output
+	el-p
+	el-progress
+	el-s
+	el-search
+	el-select-listbox
+	el-strong
+	el-sub
+	el-sup
+	el-textarea
+	el-time
+	el-ul
+html-aam/roles.tentative.html
+	el-input-checkbox-switch
+	el-tbody
+	el-tfoot
+	el-thead
+html-aam/table-roles.html
+	el-caption
+	el-table
+	el-td
+	el-th
+	el-th-in-row
+	el-tr-tbody
+	el-tr-thead

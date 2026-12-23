@@ -1,0 +1,293 @@
+# The testharness subtests under uievents that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+uievents/click/auxclick_event.html
+	First auxclick should have detail=1 indicating the fire click
+	Second auxclick should have detail=2 indicating the fire click
+	auxclick event sequence received.
+uievents/click/click_event_target_child_parent.html
+	Click targets the nearest common ancestor
+uievents/click/click_event_target_siblings.html
+	Click targets the nearest common ancestor
+uievents/click/click_events_on_input.html
+	Test click and auxclick on input element
+uievents/click/dblclick_event_mouse.html
+	dblclick event for the mouse pointer type
+uievents/click/dblclick_event_on_text_control_inputs.html
+	dblclick event on a text input
+uievents/constructors/event-getmodifierstate.html
+	KeyboardEvent.getModifierState('Alt') reflects altKey in isolation
+	KeyboardEvent.getModifierState('Control') reflects ctrlKey in isolation
+	KeyboardEvent.getModifierState('Meta') reflects metaKey in isolation
+	KeyboardEvent.getModifierState('Shift') reflects shiftKey in isolation
+	KeyboardEvent.getModifierState() returns false for every modifier when none are set
+	MouseEvent.getModifierState('Alt') reflects altKey in isolation
+	MouseEvent.getModifierState('Control') reflects ctrlKey in isolation
+	MouseEvent.getModifierState('Meta') reflects metaKey in isolation
+	MouseEvent.getModifierState('Shift') reflects shiftKey in isolation
+	MouseEvent.getModifierState() returns false for every modifier when none are set
+uievents/constructors/inputevent-constructor.html
+	InputEvent construtor with InputEventInit where data is empty string
+	InputEvent construtor with InputEventInit where data is non empty string
+uievents/historical.html
+	WheelEvent#initWebKitWheelEvent
+	WheelEvent#initWheelEvent
+uievents/idlharness.window.html
+	CompositionEvent interface object length
+	CompositionEvent interface object name
+	CompositionEvent interface: attribute data
+	CompositionEvent interface: existence and properties of interface object
+	CompositionEvent interface: existence and properties of interface prototype object
+	CompositionEvent interface: existence and properties of interface prototype object's "constructor" property
+	CompositionEvent interface: existence and properties of interface prototype object's @@unscopables property
+	CompositionEvent interface: new CompositionEvent("event") must inherit property "data" with the proper type
+	CompositionEvent must be primary interface of new CompositionEvent("event")
+	FocusEvent interface object length
+	FocusEvent interface object name
+	FocusEvent interface: attribute relatedTarget
+	FocusEvent interface: existence and properties of interface object
+	FocusEvent interface: existence and properties of interface prototype object
+	FocusEvent interface: existence and properties of interface prototype object's "constructor" property
+	FocusEvent interface: existence and properties of interface prototype object's @@unscopables property
+	FocusEvent interface: new FocusEvent("event") must inherit property "relatedTarget" with the proper type
+	FocusEvent must be primary interface of new FocusEvent("event")
+	InputEvent interface object length
+	InputEvent interface object name
+	InputEvent interface: attribute data
+	InputEvent interface: attribute inputType
+	InputEvent interface: attribute isComposing
+	InputEvent interface: existence and properties of interface object
+	InputEvent interface: existence and properties of interface prototype object
+	InputEvent interface: existence and properties of interface prototype object's "constructor" property
+	InputEvent interface: existence and properties of interface prototype object's @@unscopables property
+	InputEvent interface: new InputEvent("event") must inherit property "data" with the proper type
+	InputEvent interface: new InputEvent("event") must inherit property "inputType" with the proper type
+	InputEvent interface: new InputEvent("event") must inherit property "isComposing" with the proper type
+	InputEvent must be primary interface of new InputEvent("event")
+	KeyboardEvent interface object length
+	KeyboardEvent interface object name
+	KeyboardEvent interface: attribute altKey
+	KeyboardEvent interface: attribute charCode
+	KeyboardEvent interface: attribute code
+	KeyboardEvent interface: attribute ctrlKey
+	KeyboardEvent interface: attribute isComposing
+	KeyboardEvent interface: attribute key
+	KeyboardEvent interface: attribute keyCode
+	KeyboardEvent interface: attribute location
+	KeyboardEvent interface: attribute metaKey
+	KeyboardEvent interface: attribute repeat
+	KeyboardEvent interface: attribute shiftKey
+	KeyboardEvent interface: calling getModifierState(DOMString) on new KeyboardEvent("event") with too few arguments must throw TypeError
+	KeyboardEvent interface: existence and properties of interface object
+	KeyboardEvent interface: existence and properties of interface prototype object
+	KeyboardEvent interface: existence and properties of interface prototype object's "constructor" property
+	KeyboardEvent interface: existence and properties of interface prototype object's @@unscopables property
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "DOM_KEY_LOCATION_LEFT" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "DOM_KEY_LOCATION_NUMPAD" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "DOM_KEY_LOCATION_RIGHT" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "DOM_KEY_LOCATION_STANDARD" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "altKey" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "charCode" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "code" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "ctrlKey" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "getModifierState(DOMString)" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "isComposing" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "key" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "keyCode" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "location" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "metaKey" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "repeat" with the proper type
+	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "shiftKey" with the proper type
+	KeyboardEvent interface: operation getModifierState(DOMString)
+	KeyboardEvent must be primary interface of new KeyboardEvent("event")
+	Partial dictionary KeyboardEventInit: member names are unique
+	Partial dictionary KeyboardEventInit: original dictionary defined
+	Partial dictionary UIEventInit: member names are unique
+	Partial dictionary UIEventInit: original dictionary defined
+	Partial interface CompositionEvent: member names are unique
+	Partial interface CompositionEvent: original interface defined
+	Partial interface KeyboardEvent: member names are unique
+	Partial interface KeyboardEvent: original interface defined
+	Partial interface KeyboardEvent[2]: member names are unique
+	Partial interface KeyboardEvent[2]: original interface defined
+	Partial interface UIEvent: member names are unique
+	Partial interface UIEvent: original interface defined
+	Partial interface UIEvent[2]: member names are unique
+	Partial interface UIEvent[2]: original interface defined
+	Partial interface Window: member names are unique
+	Stringification of new CompositionEvent("event")
+	Stringification of new FocusEvent("event")
+	Stringification of new InputEvent("event")
+	Stringification of new KeyboardEvent("event")
+	Stringification of new UIEvent("event")
+	UIEvent interface object length
+	UIEvent interface object name
+	UIEvent interface: attribute detail
+	UIEvent interface: attribute view
+	UIEvent interface: attribute which
+	UIEvent interface: calling initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long) on new CompositionEvent("event") with too few arguments must throw TypeError
+	UIEvent interface: calling initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long) on new FocusEvent("event") with too few arguments must throw TypeError
+	UIEvent interface: calling initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long) on new InputEvent("event") with too few arguments must throw TypeError
+	UIEvent interface: calling initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long) on new KeyboardEvent("event") with too few arguments must throw TypeError
+	UIEvent interface: calling initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long) on new UIEvent("event") with too few arguments must throw TypeError
+	UIEvent interface: existence and properties of interface object
+	UIEvent interface: existence and properties of interface prototype object
+	UIEvent interface: existence and properties of interface prototype object's "constructor" property
+	UIEvent interface: existence and properties of interface prototype object's @@unscopables property
+	UIEvent interface: new CompositionEvent("event") must inherit property "detail" with the proper type
+	UIEvent interface: new CompositionEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
+	UIEvent interface: new CompositionEvent("event") must inherit property "view" with the proper type
+	UIEvent interface: new CompositionEvent("event") must inherit property "which" with the proper type
+	UIEvent interface: new FocusEvent("event") must inherit property "detail" with the proper type
+	UIEvent interface: new FocusEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
+	UIEvent interface: new FocusEvent("event") must inherit property "view" with the proper type
+	UIEvent interface: new FocusEvent("event") must inherit property "which" with the proper type
+	UIEvent interface: new InputEvent("event") must inherit property "detail" with the proper type
+	UIEvent interface: new InputEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
+	UIEvent interface: new InputEvent("event") must inherit property "view" with the proper type
+	UIEvent interface: new InputEvent("event") must inherit property "which" with the proper type
+	UIEvent interface: new KeyboardEvent("event") must inherit property "detail" with the proper type
+	UIEvent interface: new KeyboardEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
+	UIEvent interface: new KeyboardEvent("event") must inherit property "view" with the proper type
+	UIEvent interface: new KeyboardEvent("event") must inherit property "which" with the proper type
+	UIEvent interface: new UIEvent("event") must inherit property "detail" with the proper type
+	UIEvent interface: new UIEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
+	UIEvent interface: new UIEvent("event") must inherit property "view" with the proper type
+	UIEvent interface: new UIEvent("event") must inherit property "which" with the proper type
+	UIEvent interface: operation initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)
+	UIEvent must be primary interface of new UIEvent("event")
+	Window includes AnimationFrameProvider: member names are unique
+	Window includes GlobalEventHandlers: member names are unique
+	Window includes WindowEventHandlers: member names are unique
+	Window includes WindowLocalStorage: member names are unique
+	Window includes WindowOrWorkerGlobalScope: member names are unique
+	Window includes WindowSessionStorage: member names are unique
+	idl_test setup
+	idl_test validation
+uievents/interface/keyboard-click-event.html
+	Test that the Keyboard generated click does not fire pointer or mouse events for button when pressing enter key
+	Test that the Keyboard generated click does not fire pointer or mouse events for button when pressing space key
+	Test that the Keyboard generated click does not fire pointer or mouse events for inputbutton when pressing enter key
+	Test that the Keyboard generated click does not fire pointer or mouse events for inputbutton when pressing space key
+uievents/keyboard/keyboardevent-composed.html
+	keydown event must be composed
+	keypress event must be composed
+	keyup event must be composed
+uievents/keyboard/keydown-input-events.html
+	Canceling keydown suppresses its editing default action
+	keyDown performs character insertion before completing
+uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html
+	keypress must not be dispatched for Control + v
+	keypress must not be dispatched for Meta + v
+uievents/keyboard/modifier-keys-combinations.html
+	Check sending "Alt + y" key combination
+	Check sending "Control + y" key combination
+	Check sending "Meta + y" key combination
+	Check sending "Shift + y" key combination
+uievents/keyboard/modifier-keys.html
+	Check sending Alt key
+	Check sending Control key
+	Check sending Meta key
+	Check sending Shift key
+uievents/legacy-domevents-tests/approved/dispatchEvent.click.checkbox.html
+	Checkbox state is unchanged before the synthetic click event is dispatched
+	Test Description: MouseEvent: Default action is performed when a synthetic click event is dispatched on a checkbox element
+uievents/legacy-domevents-tests/approved/stopImmediatePropagation.effect.html
+	Test Description: stopImmediatePropagation() prevents other event listeners from being triggered and, unlike Event.stopPropagation(), its effect must be immediate. Once it has been called, further calls to this method have no additional effect.
+uievents/legacy-domevents-tests/approved/stopPropagation.deferred.effect.html
+	Test Description: stopPropagation() prevents other event listeners from being triggered but its effect must be deferred until all event listeners attached on the Event.currentTarget have been triggered.
+uievents/legacy-domevents-tests/submissions/Microsoft/converted/EventListener.dispatch.new.event.html
+	Test Description: Implementations of the DOM event model must be reentrant. Event listeners may perform actions that cause additional events to be dispatched. Such events are handled in a synchronous manner, the event propagation that causes the event listener to be triggered must resume only after the event dispatch of the new event is completed.
+uievents/legacy/Event-subclasses-init.html
+	Call initCompositionEvent without parameters
+	Call initKeyboardEvent without parameters
+	Call initMouseEvent without parameters
+	Call initUIEvent without parameters
+uievents/mouse/mouse_boundary_events_after_reappending_last_over_target.tentative.html
+	After re-appending the last over element after mouseover, mouse boundary events should not be fired
+	After re-appending the last over element at mouseenter, mouse boundary events should not be fired
+	After re-appending the last over element at mouseover, mouse boundary events should be fired as just over on the target
+	After re-appending the last over element to the deepest mouseenter target without the original parent after mouseover, mouse boundary events should not be fired
+	After re-appending the last over element to the deepest mouseenter target without the original parent at mouseover, mouse boundary events should not be fired
+	After removing and re-appending the last over element with flushing layout after mouseover, mouse boundary events should not be fired
+uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Alt
+	Test altKey of mouse boundary events (modifiers are changed after move)
+	Test altKey of mouse boundary events (modifiers are changed before move)
+uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Control
+	Test ctrlKey of mouse boundary events (modifiers are changed after move)
+	Test ctrlKey of mouse boundary events (modifiers are changed before move)
+uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Meta
+	Test metaKey of mouse boundary events (modifiers are changed after move)
+	Test metaKey of mouse boundary events (modifiers are changed before move)
+uievents/mouse/mouse_boundary_events_modifier_no_mouse_movement.html?Shift
+	Test shiftKey of mouse boundary events (modifiers are changed after move)
+	Test shiftKey of mouse boundary events (modifiers are changed before move)
+uievents/mouse/mouse_buttons_back_forward.html
+	Tests that the mouseup is preventable.
+uievents/mouse/mouseenter-mouseleave-on-drag.html
+	Test dragging across inner div
+	Test dragging into inner div
+	Test dragging out of inner div
+uievents/mouse/mouseevent_move_button.html
+	mouse events fired without button state
+uievents/mouse/mousemove_prevent_default_action.html
+	selectionchange event firing when mousemove event is prevented
+uievents/mouse/offset_and_page_after_dispatch.tentative.html
+	Click on the target without moving the mouse cursor
+	mousedown offset point should equal mouseup offset point
+	mousedown page point should equal mouseup page point
+	mousedown: offset and page points should not be changed after dispatch
+	mousedown: offset point should not equal its page point
+	mouseup: offset and page points should not be changed after dispatch
+	mouseup: offset point should not equal its page point
+uievents/mouse/synthetic-mouse-enter-leave-over-out-button-state-after-target-removed.tentative.html?buttonType=LEFT&button=0&buttons=1
+	Removing an element at mousedown: mousedown should've been fired
+	Setup event listeners and wait for load
+uievents/mouse/synthetic-mouse-enter-leave-over-out-button-state-after-target-removed.tentative.html?buttonType=MIDDLE&button=1&buttons=4
+	Removing an element at mousedown: mousedown should've been fired
+	Setup event listeners and wait for load
+uievents/order-of-events/focus-events/focus-automated-blink-webkit.html
+	Focus-related events should fire in the correct order (different DocumentOwner)
+	Focus-related events should fire in the correct order (same DocumentOwner)
+uievents/order-of-events/focus-events/focus-contained.html
+	Focus-related events should fire in the correct order
+uievents/order-of-events/focus-events/focus.html
+	Focus-related events should fire in the correct order
+uievents/order-of-events/mouse-events/click-cancel.html
+	Default action is canceled if the click event is canceled.
+uievents/order-of-events/mouse-events/click-on-body.html
+	Clicking on the body element itself should fire a click event targeted at the body element
+uievents/order-of-events/mouse-events/click-on-div.html
+	Clicking on a div element and having a click event listener on only document
+uievents/order-of-events/mouse-events/click-on-html.html
+	Clicking on the html element itself should fire a click event targeted at the html element
+uievents/order-of-events/mouse-events/click-order.html
+	Click-related events should fire in the correct order
+uievents/order-of-events/mouse-events/mouseevents-mousemove.htm
+	Mousemove events
+uievents/order-of-events/mouse-events/mousemove-across.html
+	Mousemove events across elements should fire in the correct order.
+uievents/order-of-events/mouse-events/mousemove-between.html
+	Mousemove events between elements should fire in the correct order.
+uievents/order-of-events/mouse-events/mouseover-out.html
+	Mouseover/out events
+uievents/order-of-events/mouse-events/wheel-basic.html
+	wheel event test
+uievents/order-of-events/mouse-events/wheel-multiple-sources-deadlock.html
+	Simultaneous wheel events in different directions should not deadlock.
+uievents/order-of-events/mouse-events/wheel-scrolling.html
+	wheel scrolling test
+uievents/textInput/backspace.html
+	textInput: backspace, <div contenteditable="true">
+	textInput: backspace, <input>
+	textInput: backspace, <textarea>
+uievents/textInput/delete-selection.html
+	textInput: delete selection, <div contenteditable="true">
+	textInput: delete selection, <input>
+	textInput: delete selection, <textarea>
+uievents/textInput/delete.html
+	textInput: delete, <div contenteditable="true">
+	textInput: delete, <input>
+	textInput: delete, <textarea>
+uievents/textInput/enter-input.html
+	textInput: Enter key for input element, <input>

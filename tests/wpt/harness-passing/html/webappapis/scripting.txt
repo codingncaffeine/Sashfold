@@ -1,0 +1,1687 @@
+# The testharness subtests under html/webappapis/scripting that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/webappapis/scripting/event-loops/microtask_after_raf.html
+	Microtask execute immediately after script
+html/webappapis/scripting/event-loops/microtask_after_script.html
+	Microtask immediately after script
+html/webappapis/scripting/event-loops/task_microtask_ordering.html
+	Basic task and microtask ordering
+	Level 1 bossfight (synthetic click)
+html/webappapis/scripting/event-loops/update-the-rendering-resize-autofocus.html
+	resize steps happen after autofocus, but before animation callbacks
+html/webappapis/scripting/events/body-onload.html
+	body.onload should set the window.onload handler
+html/webappapis/scripting/events/compile-event-handler-lexical-scopes-form-owner.html
+	<div> doesn't have a form owner
+html/webappapis/scripting/events/compile-event-handler-lexical-scopes.html
+	The EventHandler is not an element's event handler (i.e. Window's event handler) and has no form owner.
+html/webappapis/scripting/events/compile-event-handler-settings-objects.html
+	The Function instance must be created in the Realm of the node document
+html/webappapis/scripting/events/event-handler-all-global-events.html
+	onabort: dispatching an Event at a <meta> element must trigger element.onabort
+	onabort: must be on the appropriate locations for GlobalEventHandlers
+	onabort: the content attribute must be compiled into a function as the corresponding property
+	onabort: the content attribute must execute when an event is dispatched
+	onabort: the default value must be null
+	onauxclick: dispatching an Event at a <meta> element must trigger element.onauxclick
+	onauxclick: must be on the appropriate locations for GlobalEventHandlers
+	onauxclick: the content attribute must be compiled into a function as the corresponding property
+	onauxclick: the content attribute must execute when an event is dispatched
+	onauxclick: the default value must be null
+	onbeforeinput: dispatching an Event at a <meta> element must trigger element.onbeforeinput
+	onbeforeinput: must be on the appropriate locations for GlobalEventHandlers
+	onbeforeinput: the content attribute must be compiled into a function as the corresponding property
+	onbeforeinput: the content attribute must execute when an event is dispatched
+	onbeforeinput: the default value must be null
+	onbeforematch: dispatching an Event at a <meta> element must trigger element.onbeforematch
+	onbeforematch: must be on the appropriate locations for GlobalEventHandlers
+	onbeforematch: the content attribute must be compiled into a function as the corresponding property
+	onbeforematch: the content attribute must execute when an event is dispatched
+	onbeforematch: the default value must be null
+	onbeforetoggle: dispatching an Event at a <meta> element must trigger element.onbeforetoggle
+	onbeforetoggle: must be on the appropriate locations for GlobalEventHandlers
+	onbeforetoggle: the content attribute must be compiled into a function as the corresponding property
+	onbeforetoggle: the content attribute must execute when an event is dispatched
+	onbeforetoggle: the default value must be null
+	onblur: dispatching an Event at a <meta> element must trigger element.onblur
+	onblur: must be on the appropriate locations for GlobalEventHandlers
+	onblur: the content attribute must be compiled into a function as the corresponding property
+	onblur: the content attribute must execute when an event is dispatched
+	onblur: the default value must be null
+	oncancel: dispatching an Event at a <meta> element must trigger element.oncancel
+	oncancel: must be on the appropriate locations for GlobalEventHandlers
+	oncancel: the content attribute must be compiled into a function as the corresponding property
+	oncancel: the content attribute must execute when an event is dispatched
+	oncancel: the default value must be null
+	oncanplay: dispatching an Event at a <meta> element must trigger element.oncanplay
+	oncanplay: must be on the appropriate locations for GlobalEventHandlers
+	oncanplay: the content attribute must be compiled into a function as the corresponding property
+	oncanplay: the content attribute must execute when an event is dispatched
+	oncanplay: the default value must be null
+	oncanplaythrough: dispatching an Event at a <meta> element must trigger element.oncanplaythrough
+	oncanplaythrough: must be on the appropriate locations for GlobalEventHandlers
+	oncanplaythrough: the content attribute must be compiled into a function as the corresponding property
+	oncanplaythrough: the content attribute must execute when an event is dispatched
+	oncanplaythrough: the default value must be null
+	onchange: dispatching an Event at a <meta> element must trigger element.onchange
+	onchange: must be on the appropriate locations for GlobalEventHandlers
+	onchange: the content attribute must be compiled into a function as the corresponding property
+	onchange: the content attribute must execute when an event is dispatched
+	onchange: the default value must be null
+	onclick: dispatching an Event at a <meta> element must trigger element.onclick
+	onclick: must be on the appropriate locations for GlobalEventHandlers
+	onclick: the content attribute must be compiled into a function as the corresponding property
+	onclick: the content attribute must execute when an event is dispatched
+	onclick: the default value must be null
+	onclose: dispatching an Event at a <meta> element must trigger element.onclose
+	onclose: must be on the appropriate locations for GlobalEventHandlers
+	onclose: the content attribute must be compiled into a function as the corresponding property
+	onclose: the content attribute must execute when an event is dispatched
+	onclose: the default value must be null
+	oncommand: dispatching an Event at a <meta> element must trigger element.oncommand
+	oncommand: must be on the appropriate locations for GlobalEventHandlers
+	oncommand: the content attribute must be compiled into a function as the corresponding property
+	oncommand: the content attribute must execute when an event is dispatched
+	oncommand: the default value must be null
+	oncontextlost: dispatching an Event at a <meta> element must trigger element.oncontextlost
+	oncontextlost: must be on the appropriate locations for GlobalEventHandlers
+	oncontextlost: the content attribute must be compiled into a function as the corresponding property
+	oncontextlost: the content attribute must execute when an event is dispatched
+	oncontextlost: the default value must be null
+	oncontextmenu: dispatching an Event at a <meta> element must trigger element.oncontextmenu
+	oncontextmenu: must be on the appropriate locations for GlobalEventHandlers
+	oncontextmenu: the content attribute must be compiled into a function as the corresponding property
+	oncontextmenu: the content attribute must execute when an event is dispatched
+	oncontextmenu: the default value must be null
+	oncontextrestored: dispatching an Event at a <meta> element must trigger element.oncontextrestored
+	oncontextrestored: must be on the appropriate locations for GlobalEventHandlers
+	oncontextrestored: the content attribute must be compiled into a function as the corresponding property
+	oncontextrestored: the content attribute must execute when an event is dispatched
+	oncontextrestored: the default value must be null
+	oncopy: dispatching an Event at a <meta> element must trigger element.oncopy
+	oncopy: must be on the appropriate locations for GlobalEventHandlers
+	oncopy: the content attribute must be compiled into a function as the corresponding property
+	oncopy: the content attribute must execute when an event is dispatched
+	oncopy: the default value must be null
+	oncuechange: dispatching an Event at a <meta> element must trigger element.oncuechange
+	oncuechange: must be on the appropriate locations for GlobalEventHandlers
+	oncuechange: the content attribute must be compiled into a function as the corresponding property
+	oncuechange: the content attribute must execute when an event is dispatched
+	oncuechange: the default value must be null
+	oncut: dispatching an Event at a <meta> element must trigger element.oncut
+	oncut: must be on the appropriate locations for GlobalEventHandlers
+	oncut: the content attribute must be compiled into a function as the corresponding property
+	oncut: the content attribute must execute when an event is dispatched
+	oncut: the default value must be null
+	ondblclick: dispatching an Event at a <meta> element must trigger element.ondblclick
+	ondblclick: must be on the appropriate locations for GlobalEventHandlers
+	ondblclick: the content attribute must be compiled into a function as the corresponding property
+	ondblclick: the content attribute must execute when an event is dispatched
+	ondblclick: the default value must be null
+	ondrag: dispatching an Event at a <meta> element must trigger element.ondrag
+	ondrag: must be on the appropriate locations for GlobalEventHandlers
+	ondrag: the content attribute must be compiled into a function as the corresponding property
+	ondrag: the content attribute must execute when an event is dispatched
+	ondrag: the default value must be null
+	ondragend: dispatching an Event at a <meta> element must trigger element.ondragend
+	ondragend: must be on the appropriate locations for GlobalEventHandlers
+	ondragend: the content attribute must be compiled into a function as the corresponding property
+	ondragend: the content attribute must execute when an event is dispatched
+	ondragend: the default value must be null
+	ondragenter: dispatching an Event at a <meta> element must trigger element.ondragenter
+	ondragenter: must be on the appropriate locations for GlobalEventHandlers
+	ondragenter: the content attribute must be compiled into a function as the corresponding property
+	ondragenter: the content attribute must execute when an event is dispatched
+	ondragenter: the default value must be null
+	ondragleave: dispatching an Event at a <meta> element must trigger element.ondragleave
+	ondragleave: must be on the appropriate locations for GlobalEventHandlers
+	ondragleave: the content attribute must be compiled into a function as the corresponding property
+	ondragleave: the content attribute must execute when an event is dispatched
+	ondragleave: the default value must be null
+	ondragover: dispatching an Event at a <meta> element must trigger element.ondragover
+	ondragover: must be on the appropriate locations for GlobalEventHandlers
+	ondragover: the content attribute must be compiled into a function as the corresponding property
+	ondragover: the content attribute must execute when an event is dispatched
+	ondragover: the default value must be null
+	ondragstart: dispatching an Event at a <meta> element must trigger element.ondragstart
+	ondragstart: must be on the appropriate locations for GlobalEventHandlers
+	ondragstart: the content attribute must be compiled into a function as the corresponding property
+	ondragstart: the content attribute must execute when an event is dispatched
+	ondragstart: the default value must be null
+	ondrop: dispatching an Event at a <meta> element must trigger element.ondrop
+	ondrop: must be on the appropriate locations for GlobalEventHandlers
+	ondrop: the content attribute must be compiled into a function as the corresponding property
+	ondrop: the content attribute must execute when an event is dispatched
+	ondrop: the default value must be null
+	ondurationchange: dispatching an Event at a <meta> element must trigger element.ondurationchange
+	ondurationchange: must be on the appropriate locations for GlobalEventHandlers
+	ondurationchange: the content attribute must be compiled into a function as the corresponding property
+	ondurationchange: the content attribute must execute when an event is dispatched
+	ondurationchange: the default value must be null
+	onemptied: dispatching an Event at a <meta> element must trigger element.onemptied
+	onemptied: must be on the appropriate locations for GlobalEventHandlers
+	onemptied: the content attribute must be compiled into a function as the corresponding property
+	onemptied: the content attribute must execute when an event is dispatched
+	onemptied: the default value must be null
+	onended: dispatching an Event at a <meta> element must trigger element.onended
+	onended: must be on the appropriate locations for GlobalEventHandlers
+	onended: the content attribute must be compiled into a function as the corresponding property
+	onended: the content attribute must execute when an event is dispatched
+	onended: the default value must be null
+	onfocus: dispatching an Event at a <meta> element must trigger element.onfocus
+	onfocus: must be on the appropriate locations for GlobalEventHandlers
+	onfocus: the content attribute must be compiled into a function as the corresponding property
+	onfocus: the content attribute must execute when an event is dispatched
+	onfocus: the default value must be null
+	onformdata: dispatching an Event at a <meta> element must trigger element.onformdata
+	onformdata: must be on the appropriate locations for GlobalEventHandlers
+	onformdata: the content attribute must be compiled into a function as the corresponding property
+	onformdata: the content attribute must execute when an event is dispatched
+	onformdata: the default value must be null
+	oninput: dispatching an Event at a <meta> element must trigger element.oninput
+	oninput: must be on the appropriate locations for GlobalEventHandlers
+	oninput: the content attribute must be compiled into a function as the corresponding property
+	oninput: the content attribute must execute when an event is dispatched
+	oninput: the default value must be null
+	oninvalid: dispatching an Event at a <meta> element must trigger element.oninvalid
+	oninvalid: must be on the appropriate locations for GlobalEventHandlers
+	oninvalid: the content attribute must be compiled into a function as the corresponding property
+	oninvalid: the content attribute must execute when an event is dispatched
+	oninvalid: the default value must be null
+	onkeydown: dispatching an Event at a <meta> element must trigger element.onkeydown
+	onkeydown: must be on the appropriate locations for GlobalEventHandlers
+	onkeydown: the content attribute must be compiled into a function as the corresponding property
+	onkeydown: the content attribute must execute when an event is dispatched
+	onkeydown: the default value must be null
+	onkeypress: dispatching an Event at a <meta> element must trigger element.onkeypress
+	onkeypress: must be on the appropriate locations for GlobalEventHandlers
+	onkeypress: the content attribute must be compiled into a function as the corresponding property
+	onkeypress: the content attribute must execute when an event is dispatched
+	onkeypress: the default value must be null
+	onkeyup: dispatching an Event at a <meta> element must trigger element.onkeyup
+	onkeyup: must be on the appropriate locations for GlobalEventHandlers
+	onkeyup: the content attribute must be compiled into a function as the corresponding property
+	onkeyup: the content attribute must execute when an event is dispatched
+	onkeyup: the default value must be null
+	onload: dispatching an Event at a <meta> element must trigger element.onload
+	onload: must be on the appropriate locations for GlobalEventHandlers
+	onload: the content attribute must be compiled into a function as the corresponding property
+	onload: the content attribute must execute when an event is dispatched
+	onload: the default value must be null
+	onloadeddata: dispatching an Event at a <meta> element must trigger element.onloadeddata
+	onloadeddata: must be on the appropriate locations for GlobalEventHandlers
+	onloadeddata: the content attribute must be compiled into a function as the corresponding property
+	onloadeddata: the content attribute must execute when an event is dispatched
+	onloadeddata: the default value must be null
+	onloadedmetadata: dispatching an Event at a <meta> element must trigger element.onloadedmetadata
+	onloadedmetadata: must be on the appropriate locations for GlobalEventHandlers
+	onloadedmetadata: the content attribute must be compiled into a function as the corresponding property
+	onloadedmetadata: the content attribute must execute when an event is dispatched
+	onloadedmetadata: the default value must be null
+	onloadstart: dispatching an Event at a <meta> element must trigger element.onloadstart
+	onloadstart: must be on the appropriate locations for GlobalEventHandlers
+	onloadstart: the content attribute must be compiled into a function as the corresponding property
+	onloadstart: the content attribute must execute when an event is dispatched
+	onloadstart: the default value must be null
+	onmousedown: dispatching an Event at a <meta> element must trigger element.onmousedown
+	onmousedown: must be on the appropriate locations for GlobalEventHandlers
+	onmousedown: the content attribute must be compiled into a function as the corresponding property
+	onmousedown: the content attribute must execute when an event is dispatched
+	onmousedown: the default value must be null
+	onmouseenter: dispatching an Event at a <meta> element must trigger element.onmouseenter
+	onmouseenter: must be on the appropriate locations for GlobalEventHandlers
+	onmouseenter: the content attribute must be compiled into a function as the corresponding property
+	onmouseenter: the content attribute must execute when an event is dispatched
+	onmouseenter: the default value must be null
+	onmouseleave: dispatching an Event at a <meta> element must trigger element.onmouseleave
+	onmouseleave: must be on the appropriate locations for GlobalEventHandlers
+	onmouseleave: the content attribute must be compiled into a function as the corresponding property
+	onmouseleave: the content attribute must execute when an event is dispatched
+	onmouseleave: the default value must be null
+	onmousemove: dispatching an Event at a <meta> element must trigger element.onmousemove
+	onmousemove: must be on the appropriate locations for GlobalEventHandlers
+	onmousemove: the content attribute must be compiled into a function as the corresponding property
+	onmousemove: the content attribute must execute when an event is dispatched
+	onmousemove: the default value must be null
+	onmouseout: dispatching an Event at a <meta> element must trigger element.onmouseout
+	onmouseout: must be on the appropriate locations for GlobalEventHandlers
+	onmouseout: the content attribute must be compiled into a function as the corresponding property
+	onmouseout: the content attribute must execute when an event is dispatched
+	onmouseout: the default value must be null
+	onmouseover: dispatching an Event at a <meta> element must trigger element.onmouseover
+	onmouseover: must be on the appropriate locations for GlobalEventHandlers
+	onmouseover: the content attribute must be compiled into a function as the corresponding property
+	onmouseover: the content attribute must execute when an event is dispatched
+	onmouseover: the default value must be null
+	onmouseup: dispatching an Event at a <meta> element must trigger element.onmouseup
+	onmouseup: must be on the appropriate locations for GlobalEventHandlers
+	onmouseup: the content attribute must be compiled into a function as the corresponding property
+	onmouseup: the content attribute must execute when an event is dispatched
+	onmouseup: the default value must be null
+	onpaste: dispatching an Event at a <meta> element must trigger element.onpaste
+	onpaste: must be on the appropriate locations for GlobalEventHandlers
+	onpaste: the content attribute must be compiled into a function as the corresponding property
+	onpaste: the content attribute must execute when an event is dispatched
+	onpaste: the default value must be null
+	onpause: dispatching an Event at a <meta> element must trigger element.onpause
+	onpause: must be on the appropriate locations for GlobalEventHandlers
+	onpause: the content attribute must be compiled into a function as the corresponding property
+	onpause: the content attribute must execute when an event is dispatched
+	onpause: the default value must be null
+	onplay: dispatching an Event at a <meta> element must trigger element.onplay
+	onplay: must be on the appropriate locations for GlobalEventHandlers
+	onplay: the content attribute must be compiled into a function as the corresponding property
+	onplay: the content attribute must execute when an event is dispatched
+	onplay: the default value must be null
+	onplaying: dispatching an Event at a <meta> element must trigger element.onplaying
+	onplaying: must be on the appropriate locations for GlobalEventHandlers
+	onplaying: the content attribute must be compiled into a function as the corresponding property
+	onplaying: the content attribute must execute when an event is dispatched
+	onplaying: the default value must be null
+	onprogress: dispatching an Event at a <meta> element must trigger element.onprogress
+	onprogress: must be on the appropriate locations for GlobalEventHandlers
+	onprogress: the content attribute must be compiled into a function as the corresponding property
+	onprogress: the content attribute must execute when an event is dispatched
+	onprogress: the default value must be null
+	onratechange: dispatching an Event at a <meta> element must trigger element.onratechange
+	onratechange: must be on the appropriate locations for GlobalEventHandlers
+	onratechange: the content attribute must be compiled into a function as the corresponding property
+	onratechange: the content attribute must execute when an event is dispatched
+	onratechange: the default value must be null
+	onreset: dispatching an Event at a <meta> element must trigger element.onreset
+	onreset: must be on the appropriate locations for GlobalEventHandlers
+	onreset: the content attribute must be compiled into a function as the corresponding property
+	onreset: the content attribute must execute when an event is dispatched
+	onreset: the default value must be null
+	onresize: dispatching an Event at a <meta> element must trigger element.onresize
+	onresize: must be on the appropriate locations for GlobalEventHandlers
+	onresize: the content attribute must be compiled into a function as the corresponding property
+	onresize: the content attribute must execute when an event is dispatched
+	onresize: the default value must be null
+	onscroll: dispatching an Event at a <meta> element must trigger element.onscroll
+	onscroll: must be on the appropriate locations for GlobalEventHandlers
+	onscroll: the content attribute must be compiled into a function as the corresponding property
+	onscroll: the content attribute must execute when an event is dispatched
+	onscroll: the default value must be null
+	onscrollend: dispatching an Event at a <meta> element must trigger element.onscrollend
+	onscrollend: must be on the appropriate locations for GlobalEventHandlers
+	onscrollend: the content attribute must be compiled into a function as the corresponding property
+	onscrollend: the content attribute must execute when an event is dispatched
+	onscrollend: the default value must be null
+	onsecuritypolicyviolation: dispatching an Event at a <meta> element must trigger element.onsecuritypolicyviolation
+	onsecuritypolicyviolation: must be on the appropriate locations for GlobalEventHandlers
+	onsecuritypolicyviolation: the content attribute must be compiled into a function as the corresponding property
+	onsecuritypolicyviolation: the content attribute must execute when an event is dispatched
+	onsecuritypolicyviolation: the default value must be null
+	onseeked: dispatching an Event at a <meta> element must trigger element.onseeked
+	onseeked: must be on the appropriate locations for GlobalEventHandlers
+	onseeked: the content attribute must be compiled into a function as the corresponding property
+	onseeked: the content attribute must execute when an event is dispatched
+	onseeked: the default value must be null
+	onseeking: dispatching an Event at a <meta> element must trigger element.onseeking
+	onseeking: must be on the appropriate locations for GlobalEventHandlers
+	onseeking: the content attribute must be compiled into a function as the corresponding property
+	onseeking: the content attribute must execute when an event is dispatched
+	onseeking: the default value must be null
+	onselect: dispatching an Event at a <meta> element must trigger element.onselect
+	onselect: must be on the appropriate locations for GlobalEventHandlers
+	onselect: the content attribute must be compiled into a function as the corresponding property
+	onselect: the content attribute must execute when an event is dispatched
+	onselect: the default value must be null
+	onslotchange: dispatching an Event at a <meta> element must trigger element.onslotchange
+	onslotchange: must be on the appropriate locations for GlobalEventHandlers
+	onslotchange: the content attribute must be compiled into a function as the corresponding property
+	onslotchange: the content attribute must execute when an event is dispatched
+	onslotchange: the default value must be null
+	onstalled: dispatching an Event at a <meta> element must trigger element.onstalled
+	onstalled: must be on the appropriate locations for GlobalEventHandlers
+	onstalled: the content attribute must be compiled into a function as the corresponding property
+	onstalled: the content attribute must execute when an event is dispatched
+	onstalled: the default value must be null
+	onsubmit: dispatching an Event at a <meta> element must trigger element.onsubmit
+	onsubmit: must be on the appropriate locations for GlobalEventHandlers
+	onsubmit: the content attribute must be compiled into a function as the corresponding property
+	onsubmit: the content attribute must execute when an event is dispatched
+	onsubmit: the default value must be null
+	onsuspend: dispatching an Event at a <meta> element must trigger element.onsuspend
+	onsuspend: must be on the appropriate locations for GlobalEventHandlers
+	onsuspend: the content attribute must be compiled into a function as the corresponding property
+	onsuspend: the content attribute must execute when an event is dispatched
+	onsuspend: the default value must be null
+	ontimeupdate: dispatching an Event at a <meta> element must trigger element.ontimeupdate
+	ontimeupdate: must be on the appropriate locations for GlobalEventHandlers
+	ontimeupdate: the content attribute must be compiled into a function as the corresponding property
+	ontimeupdate: the content attribute must execute when an event is dispatched
+	ontimeupdate: the default value must be null
+	ontoggle: dispatching an Event at a <meta> element must trigger element.ontoggle
+	ontoggle: must be on the appropriate locations for GlobalEventHandlers
+	ontoggle: the content attribute must be compiled into a function as the corresponding property
+	ontoggle: the content attribute must execute when an event is dispatched
+	ontoggle: the default value must be null
+	onvolumechange: dispatching an Event at a <meta> element must trigger element.onvolumechange
+	onvolumechange: must be on the appropriate locations for GlobalEventHandlers
+	onvolumechange: the content attribute must be compiled into a function as the corresponding property
+	onvolumechange: the content attribute must execute when an event is dispatched
+	onvolumechange: the default value must be null
+	onwaiting: dispatching an Event at a <meta> element must trigger element.onwaiting
+	onwaiting: must be on the appropriate locations for GlobalEventHandlers
+	onwaiting: the content attribute must be compiled into a function as the corresponding property
+	onwaiting: the content attribute must execute when an event is dispatched
+	onwaiting: the default value must be null
+	onwebkitanimationend: must be on the appropriate locations for GlobalEventHandlers
+	onwebkitanimationend: the content attribute must be compiled into a function as the corresponding property
+	onwebkitanimationend: the default value must be null
+	onwebkitanimationiteration: must be on the appropriate locations for GlobalEventHandlers
+	onwebkitanimationiteration: the content attribute must be compiled into a function as the corresponding property
+	onwebkitanimationiteration: the default value must be null
+	onwebkitanimationstart: must be on the appropriate locations for GlobalEventHandlers
+	onwebkitanimationstart: the content attribute must be compiled into a function as the corresponding property
+	onwebkitanimationstart: the default value must be null
+	onwebkittransitionend: must be on the appropriate locations for GlobalEventHandlers
+	onwebkittransitionend: the content attribute must be compiled into a function as the corresponding property
+	onwebkittransitionend: the default value must be null
+	onwheel: dispatching an Event at a <meta> element must trigger element.onwheel
+	onwheel: must be on the appropriate locations for GlobalEventHandlers
+	onwheel: the content attribute must be compiled into a function as the corresponding property
+	onwheel: the content attribute must execute when an event is dispatched
+	onwheel: the default value must be null
+html/webappapis/scripting/events/event-handler-attributes-body-alt.html
+	not shadowed abort (document.createElement("body"))
+	not shadowed auxclick (document.createElement("body"))
+	not shadowed beforeinput (document.createElement("body"))
+	not shadowed beforematch (document.createElement("body"))
+	not shadowed beforetoggle (document.createElement("body"))
+	not shadowed cancel (document.createElement("body"))
+	not shadowed canplay (document.createElement("body"))
+	not shadowed canplaythrough (document.createElement("body"))
+	not shadowed change (document.createElement("body"))
+	not shadowed click (document.createElement("body"))
+	not shadowed close (document.createElement("body"))
+	not shadowed command (document.createElement("body"))
+	not shadowed contextlost (document.createElement("body"))
+	not shadowed contextmenu (document.createElement("body"))
+	not shadowed contextrestored (document.createElement("body"))
+	not shadowed copy (document.createElement("body"))
+	not shadowed cuechange (document.createElement("body"))
+	not shadowed cut (document.createElement("body"))
+	not shadowed dblclick (document.createElement("body"))
+	not shadowed drag (document.createElement("body"))
+	not shadowed dragend (document.createElement("body"))
+	not shadowed dragenter (document.createElement("body"))
+	not shadowed dragleave (document.createElement("body"))
+	not shadowed dragover (document.createElement("body"))
+	not shadowed dragstart (document.createElement("body"))
+	not shadowed drop (document.createElement("body"))
+	not shadowed durationchange (document.createElement("body"))
+	not shadowed emptied (document.createElement("body"))
+	not shadowed ended (document.createElement("body"))
+	not shadowed formdata (document.createElement("body"))
+	not shadowed input (document.createElement("body"))
+	not shadowed invalid (document.createElement("body"))
+	not shadowed keydown (document.createElement("body"))
+	not shadowed keypress (document.createElement("body"))
+	not shadowed keyup (document.createElement("body"))
+	not shadowed loadeddata (document.createElement("body"))
+	not shadowed loadedmetadata (document.createElement("body"))
+	not shadowed loadstart (document.createElement("body"))
+	not shadowed mousedown (document.createElement("body"))
+	not shadowed mouseenter (document.createElement("body"))
+	not shadowed mouseleave (document.createElement("body"))
+	not shadowed mousemove (document.createElement("body"))
+	not shadowed mouseout (document.createElement("body"))
+	not shadowed mouseover (document.createElement("body"))
+	not shadowed mouseup (document.createElement("body"))
+	not shadowed paste (document.createElement("body"))
+	not shadowed pause (document.createElement("body"))
+	not shadowed play (document.createElement("body"))
+	not shadowed playing (document.createElement("body"))
+	not shadowed progress (document.createElement("body"))
+	not shadowed ratechange (document.createElement("body"))
+	not shadowed reset (document.createElement("body"))
+	not shadowed scrollend (document.createElement("body"))
+	not shadowed securitypolicyviolation (document.createElement("body"))
+	not shadowed seeked (document.createElement("body"))
+	not shadowed seeking (document.createElement("body"))
+	not shadowed select (document.createElement("body"))
+	not shadowed slotchange (document.createElement("body"))
+	not shadowed stalled (document.createElement("body"))
+	not shadowed submit (document.createElement("body"))
+	not shadowed suspend (document.createElement("body"))
+	not shadowed timeupdate (document.createElement("body"))
+	not shadowed toggle (document.createElement("body"))
+	not shadowed volumechange (document.createElement("body"))
+	not shadowed waiting (document.createElement("body"))
+	not shadowed webkitanimationend (document.createElement("body"))
+	not shadowed webkitanimationiteration (document.createElement("body"))
+	not shadowed webkitanimationstart (document.createElement("body"))
+	not shadowed webkittransitionend (document.createElement("body"))
+	not shadowed wheel (document.createElement("body"))
+	shadowed afterprint (document.createElement("body"))
+	shadowed afterprint removal (document.createElement("body"))
+	shadowed beforeprint (document.createElement("body"))
+	shadowed beforeprint removal (document.createElement("body"))
+	shadowed beforeunload (document.createElement("body"))
+	shadowed beforeunload removal (document.createElement("body"))
+	shadowed blur (document.createElement("body"))
+	shadowed blur removal (document.createElement("body"))
+	shadowed error (document.createElement("body"))
+	shadowed error removal (document.createElement("body"))
+	shadowed focus (document.createElement("body"))
+	shadowed focus removal (document.createElement("body"))
+	shadowed hashchange (document.createElement("body"))
+	shadowed hashchange removal (document.createElement("body"))
+	shadowed languagechange (document.createElement("body"))
+	shadowed languagechange removal (document.createElement("body"))
+	shadowed load (document.createElement("body"))
+	shadowed load removal (document.createElement("body"))
+	shadowed message (document.createElement("body"))
+	shadowed message removal (document.createElement("body"))
+	shadowed messageerror (document.createElement("body"))
+	shadowed messageerror removal (document.createElement("body"))
+	shadowed offline (document.createElement("body"))
+	shadowed offline removal (document.createElement("body"))
+	shadowed online (document.createElement("body"))
+	shadowed online removal (document.createElement("body"))
+	shadowed pagehide (document.createElement("body"))
+	shadowed pagehide removal (document.createElement("body"))
+	shadowed pagereveal (document.createElement("body"))
+	shadowed pagereveal removal (document.createElement("body"))
+	shadowed pageshow (document.createElement("body"))
+	shadowed pageshow removal (document.createElement("body"))
+	shadowed pageswap (document.createElement("body"))
+	shadowed pageswap removal (document.createElement("body"))
+	shadowed popstate (document.createElement("body"))
+	shadowed popstate removal (document.createElement("body"))
+	shadowed rejectionhandled (document.createElement("body"))
+	shadowed rejectionhandled removal (document.createElement("body"))
+	shadowed resize (document.createElement("body"))
+	shadowed resize removal (document.createElement("body"))
+	shadowed scroll (document.createElement("body"))
+	shadowed scroll removal (document.createElement("body"))
+	shadowed storage (document.createElement("body"))
+	shadowed storage removal (document.createElement("body"))
+	shadowed unhandledrejection (document.createElement("body"))
+	shadowed unhandledrejection removal (document.createElement("body"))
+	shadowed unload (document.createElement("body"))
+	shadowed unload removal (document.createElement("body"))
+html/webappapis/scripting/events/event-handler-attributes-body-window.html
+	not shadowed abort (document.body)
+	not shadowed auxclick (document.body)
+	not shadowed beforeinput (document.body)
+	not shadowed beforematch (document.body)
+	not shadowed beforetoggle (document.body)
+	not shadowed cancel (document.body)
+	not shadowed canplay (document.body)
+	not shadowed canplaythrough (document.body)
+	not shadowed change (document.body)
+	not shadowed click (document.body)
+	not shadowed close (document.body)
+	not shadowed command (document.body)
+	not shadowed contextlost (document.body)
+	not shadowed contextmenu (document.body)
+	not shadowed contextrestored (document.body)
+	not shadowed copy (document.body)
+	not shadowed cuechange (document.body)
+	not shadowed cut (document.body)
+	not shadowed dblclick (document.body)
+	not shadowed drag (document.body)
+	not shadowed dragend (document.body)
+	not shadowed dragenter (document.body)
+	not shadowed dragleave (document.body)
+	not shadowed dragover (document.body)
+	not shadowed dragstart (document.body)
+	not shadowed drop (document.body)
+	not shadowed durationchange (document.body)
+	not shadowed emptied (document.body)
+	not shadowed ended (document.body)
+	not shadowed formdata (document.body)
+	not shadowed input (document.body)
+	not shadowed invalid (document.body)
+	not shadowed keydown (document.body)
+	not shadowed keypress (document.body)
+	not shadowed keyup (document.body)
+	not shadowed loadeddata (document.body)
+	not shadowed loadedmetadata (document.body)
+	not shadowed loadstart (document.body)
+	not shadowed mousedown (document.body)
+	not shadowed mouseenter (document.body)
+	not shadowed mouseleave (document.body)
+	not shadowed mousemove (document.body)
+	not shadowed mouseout (document.body)
+	not shadowed mouseover (document.body)
+	not shadowed mouseup (document.body)
+	not shadowed paste (document.body)
+	not shadowed pause (document.body)
+	not shadowed play (document.body)
+	not shadowed playing (document.body)
+	not shadowed progress (document.body)
+	not shadowed ratechange (document.body)
+	not shadowed reset (document.body)
+	not shadowed scrollend (document.body)
+	not shadowed securitypolicyviolation (document.body)
+	not shadowed seeked (document.body)
+	not shadowed seeking (document.body)
+	not shadowed select (document.body)
+	not shadowed slotchange (document.body)
+	not shadowed stalled (document.body)
+	not shadowed submit (document.body)
+	not shadowed suspend (document.body)
+	not shadowed timeupdate (document.body)
+	not shadowed toggle (document.body)
+	not shadowed volumechange (document.body)
+	not shadowed waiting (document.body)
+	not shadowed webkitanimationend (document.body)
+	not shadowed webkitanimationiteration (document.body)
+	not shadowed webkitanimationstart (document.body)
+	not shadowed webkittransitionend (document.body)
+	not shadowed wheel (document.body)
+	shadowed afterprint (document.body)
+	shadowed afterprint on body fires when event dispatched on window
+	shadowed afterprint removal (document.body)
+	shadowed beforeprint (document.body)
+	shadowed beforeprint on body fires when event dispatched on window
+	shadowed beforeprint removal (document.body)
+	shadowed beforeunload (document.body)
+	shadowed beforeunload on body fires when event dispatched on window
+	shadowed beforeunload removal (document.body)
+	shadowed blur (document.body)
+	shadowed blur on body fires when event dispatched on window
+	shadowed blur removal (document.body)
+	shadowed error (document.body)
+	shadowed error removal (document.body)
+	shadowed focus (document.body)
+	shadowed focus on body fires when event dispatched on window
+	shadowed focus removal (document.body)
+	shadowed hashchange (document.body)
+	shadowed hashchange on body fires when event dispatched on window
+	shadowed hashchange removal (document.body)
+	shadowed languagechange (document.body)
+	shadowed languagechange on body fires when event dispatched on window
+	shadowed languagechange removal (document.body)
+	shadowed load (document.body)
+	shadowed load on body fires when event dispatched on window
+	shadowed load removal (document.body)
+	shadowed message (document.body)
+	shadowed message on body fires when event dispatched on window
+	shadowed message removal (document.body)
+	shadowed messageerror (document.body)
+	shadowed messageerror on body fires when event dispatched on window
+	shadowed messageerror removal (document.body)
+	shadowed offline (document.body)
+	shadowed offline on body fires when event dispatched on window
+	shadowed offline removal (document.body)
+	shadowed online (document.body)
+	shadowed online on body fires when event dispatched on window
+	shadowed online removal (document.body)
+	shadowed pagehide (document.body)
+	shadowed pagehide on body fires when event dispatched on window
+	shadowed pagehide removal (document.body)
+	shadowed pagereveal (document.body)
+	shadowed pagereveal on body fires when event dispatched on window
+	shadowed pagereveal removal (document.body)
+	shadowed pageshow (document.body)
+	shadowed pageshow on body fires when event dispatched on window
+	shadowed pageshow removal (document.body)
+	shadowed pageswap (document.body)
+	shadowed pageswap on body fires when event dispatched on window
+	shadowed pageswap removal (document.body)
+	shadowed popstate (document.body)
+	shadowed popstate on body fires when event dispatched on window
+	shadowed popstate removal (document.body)
+	shadowed rejectionhandled (document.body)
+	shadowed rejectionhandled on body fires when event dispatched on window
+	shadowed rejectionhandled removal (document.body)
+	shadowed resize (document.body)
+	shadowed resize on body fires when event dispatched on window
+	shadowed resize removal (document.body)
+	shadowed scroll (document.body)
+	shadowed scroll on body fires when event dispatched on window
+	shadowed scroll removal (document.body)
+	shadowed storage (document.body)
+	shadowed storage on body fires when event dispatched on window
+	shadowed storage removal (document.body)
+	shadowed unhandledrejection (document.body)
+	shadowed unhandledrejection removal (document.body)
+	shadowed unload (document.body)
+	shadowed unload on body fires when event dispatched on window
+	shadowed unload removal (document.body)
+html/webappapis/scripting/events/event-handler-attributes-frameset-alt.html
+	not shadowed abort (document.createElement("frameset"))
+	not shadowed auxclick (document.createElement("frameset"))
+	not shadowed beforeinput (document.createElement("frameset"))
+	not shadowed beforematch (document.createElement("frameset"))
+	not shadowed beforetoggle (document.createElement("frameset"))
+	not shadowed cancel (document.createElement("frameset"))
+	not shadowed canplay (document.createElement("frameset"))
+	not shadowed canplaythrough (document.createElement("frameset"))
+	not shadowed change (document.createElement("frameset"))
+	not shadowed click (document.createElement("frameset"))
+	not shadowed close (document.createElement("frameset"))
+	not shadowed command (document.createElement("frameset"))
+	not shadowed contextlost (document.createElement("frameset"))
+	not shadowed contextmenu (document.createElement("frameset"))
+	not shadowed contextrestored (document.createElement("frameset"))
+	not shadowed copy (document.createElement("frameset"))
+	not shadowed cuechange (document.createElement("frameset"))
+	not shadowed cut (document.createElement("frameset"))
+	not shadowed dblclick (document.createElement("frameset"))
+	not shadowed drag (document.createElement("frameset"))
+	not shadowed dragend (document.createElement("frameset"))
+	not shadowed dragenter (document.createElement("frameset"))
+	not shadowed dragleave (document.createElement("frameset"))
+	not shadowed dragover (document.createElement("frameset"))
+	not shadowed dragstart (document.createElement("frameset"))
+	not shadowed drop (document.createElement("frameset"))
+	not shadowed durationchange (document.createElement("frameset"))
+	not shadowed emptied (document.createElement("frameset"))
+	not shadowed ended (document.createElement("frameset"))
+	not shadowed formdata (document.createElement("frameset"))
+	not shadowed input (document.createElement("frameset"))
+	not shadowed invalid (document.createElement("frameset"))
+	not shadowed keydown (document.createElement("frameset"))
+	not shadowed keypress (document.createElement("frameset"))
+	not shadowed keyup (document.createElement("frameset"))
+	not shadowed loadeddata (document.createElement("frameset"))
+	not shadowed loadedmetadata (document.createElement("frameset"))
+	not shadowed loadstart (document.createElement("frameset"))
+	not shadowed mousedown (document.createElement("frameset"))
+	not shadowed mouseenter (document.createElement("frameset"))
+	not shadowed mouseleave (document.createElement("frameset"))
+	not shadowed mousemove (document.createElement("frameset"))
+	not shadowed mouseout (document.createElement("frameset"))
+	not shadowed mouseover (document.createElement("frameset"))
+	not shadowed mouseup (document.createElement("frameset"))
+	not shadowed paste (document.createElement("frameset"))
+	not shadowed pause (document.createElement("frameset"))
+	not shadowed play (document.createElement("frameset"))
+	not shadowed playing (document.createElement("frameset"))
+	not shadowed progress (document.createElement("frameset"))
+	not shadowed ratechange (document.createElement("frameset"))
+	not shadowed reset (document.createElement("frameset"))
+	not shadowed scrollend (document.createElement("frameset"))
+	not shadowed securitypolicyviolation (document.createElement("frameset"))
+	not shadowed seeked (document.createElement("frameset"))
+	not shadowed seeking (document.createElement("frameset"))
+	not shadowed select (document.createElement("frameset"))
+	not shadowed slotchange (document.createElement("frameset"))
+	not shadowed stalled (document.createElement("frameset"))
+	not shadowed submit (document.createElement("frameset"))
+	not shadowed suspend (document.createElement("frameset"))
+	not shadowed timeupdate (document.createElement("frameset"))
+	not shadowed toggle (document.createElement("frameset"))
+	not shadowed volumechange (document.createElement("frameset"))
+	not shadowed waiting (document.createElement("frameset"))
+	not shadowed webkitanimationend (document.createElement("frameset"))
+	not shadowed webkitanimationiteration (document.createElement("frameset"))
+	not shadowed webkitanimationstart (document.createElement("frameset"))
+	not shadowed webkittransitionend (document.createElement("frameset"))
+	not shadowed wheel (document.createElement("frameset"))
+	shadowed afterprint (document.createElement("frameset"))
+	shadowed afterprint removal (document.createElement("frameset"))
+	shadowed beforeprint (document.createElement("frameset"))
+	shadowed beforeprint removal (document.createElement("frameset"))
+	shadowed beforeunload (document.createElement("frameset"))
+	shadowed beforeunload removal (document.createElement("frameset"))
+	shadowed blur (document.createElement("frameset"))
+	shadowed blur removal (document.createElement("frameset"))
+	shadowed error (document.createElement("frameset"))
+	shadowed error removal (document.createElement("frameset"))
+	shadowed focus (document.createElement("frameset"))
+	shadowed focus removal (document.createElement("frameset"))
+	shadowed hashchange (document.createElement("frameset"))
+	shadowed hashchange removal (document.createElement("frameset"))
+	shadowed languagechange (document.createElement("frameset"))
+	shadowed languagechange removal (document.createElement("frameset"))
+	shadowed load (document.createElement("frameset"))
+	shadowed load removal (document.createElement("frameset"))
+	shadowed message (document.createElement("frameset"))
+	shadowed message removal (document.createElement("frameset"))
+	shadowed messageerror (document.createElement("frameset"))
+	shadowed messageerror removal (document.createElement("frameset"))
+	shadowed offline (document.createElement("frameset"))
+	shadowed offline removal (document.createElement("frameset"))
+	shadowed online (document.createElement("frameset"))
+	shadowed online removal (document.createElement("frameset"))
+	shadowed pagehide (document.createElement("frameset"))
+	shadowed pagehide removal (document.createElement("frameset"))
+	shadowed pagereveal (document.createElement("frameset"))
+	shadowed pagereveal removal (document.createElement("frameset"))
+	shadowed pageshow (document.createElement("frameset"))
+	shadowed pageshow removal (document.createElement("frameset"))
+	shadowed pageswap (document.createElement("frameset"))
+	shadowed pageswap removal (document.createElement("frameset"))
+	shadowed popstate (document.createElement("frameset"))
+	shadowed popstate removal (document.createElement("frameset"))
+	shadowed rejectionhandled (document.createElement("frameset"))
+	shadowed rejectionhandled removal (document.createElement("frameset"))
+	shadowed resize (document.createElement("frameset"))
+	shadowed resize removal (document.createElement("frameset"))
+	shadowed scroll (document.createElement("frameset"))
+	shadowed scroll removal (document.createElement("frameset"))
+	shadowed storage (document.createElement("frameset"))
+	shadowed storage removal (document.createElement("frameset"))
+	shadowed unhandledrejection (document.createElement("frameset"))
+	shadowed unhandledrejection removal (document.createElement("frameset"))
+	shadowed unload (document.createElement("frameset"))
+	shadowed unload removal (document.createElement("frameset"))
+html/webappapis/scripting/events/event-handler-attributes-frameset-window.html
+	not shadowed abort (document.body)
+	not shadowed auxclick (document.body)
+	not shadowed beforeinput (document.body)
+	not shadowed beforematch (document.body)
+	not shadowed beforetoggle (document.body)
+	not shadowed cancel (document.body)
+	not shadowed canplay (document.body)
+	not shadowed canplaythrough (document.body)
+	not shadowed change (document.body)
+	not shadowed click (document.body)
+	not shadowed close (document.body)
+	not shadowed command (document.body)
+	not shadowed contextlost (document.body)
+	not shadowed contextmenu (document.body)
+	not shadowed contextrestored (document.body)
+	not shadowed copy (document.body)
+	not shadowed cuechange (document.body)
+	not shadowed cut (document.body)
+	not shadowed dblclick (document.body)
+	not shadowed drag (document.body)
+	not shadowed dragend (document.body)
+	not shadowed dragenter (document.body)
+	not shadowed dragleave (document.body)
+	not shadowed dragover (document.body)
+	not shadowed dragstart (document.body)
+	not shadowed drop (document.body)
+	not shadowed durationchange (document.body)
+	not shadowed emptied (document.body)
+	not shadowed ended (document.body)
+	not shadowed formdata (document.body)
+	not shadowed input (document.body)
+	not shadowed invalid (document.body)
+	not shadowed keydown (document.body)
+	not shadowed keypress (document.body)
+	not shadowed keyup (document.body)
+	not shadowed loadeddata (document.body)
+	not shadowed loadedmetadata (document.body)
+	not shadowed loadstart (document.body)
+	not shadowed mousedown (document.body)
+	not shadowed mouseenter (document.body)
+	not shadowed mouseleave (document.body)
+	not shadowed mousemove (document.body)
+	not shadowed mouseout (document.body)
+	not shadowed mouseover (document.body)
+	not shadowed mouseup (document.body)
+	not shadowed paste (document.body)
+	not shadowed pause (document.body)
+	not shadowed play (document.body)
+	not shadowed playing (document.body)
+	not shadowed progress (document.body)
+	not shadowed ratechange (document.body)
+	not shadowed reset (document.body)
+	not shadowed scrollend (document.body)
+	not shadowed securitypolicyviolation (document.body)
+	not shadowed seeked (document.body)
+	not shadowed seeking (document.body)
+	not shadowed select (document.body)
+	not shadowed slotchange (document.body)
+	not shadowed stalled (document.body)
+	not shadowed submit (document.body)
+	not shadowed suspend (document.body)
+	not shadowed timeupdate (document.body)
+	not shadowed toggle (document.body)
+	not shadowed volumechange (document.body)
+	not shadowed waiting (document.body)
+	not shadowed webkitanimationend (document.body)
+	not shadowed webkitanimationiteration (document.body)
+	not shadowed webkitanimationstart (document.body)
+	not shadowed webkittransitionend (document.body)
+	not shadowed wheel (document.body)
+	shadowed afterprint (document.body)
+	shadowed afterprint removal (document.body)
+	shadowed beforeprint (document.body)
+	shadowed beforeprint removal (document.body)
+	shadowed beforeunload (document.body)
+	shadowed beforeunload removal (document.body)
+	shadowed blur (document.body)
+	shadowed blur removal (document.body)
+	shadowed error (document.body)
+	shadowed error removal (document.body)
+	shadowed focus (document.body)
+	shadowed focus removal (document.body)
+	shadowed hashchange (document.body)
+	shadowed hashchange removal (document.body)
+	shadowed languagechange (document.body)
+	shadowed languagechange removal (document.body)
+	shadowed load (document.body)
+	shadowed load removal (document.body)
+	shadowed message (document.body)
+	shadowed message removal (document.body)
+	shadowed messageerror (document.body)
+	shadowed messageerror removal (document.body)
+	shadowed offline (document.body)
+	shadowed offline removal (document.body)
+	shadowed online (document.body)
+	shadowed online removal (document.body)
+	shadowed pagehide (document.body)
+	shadowed pagehide removal (document.body)
+	shadowed pagereveal (document.body)
+	shadowed pagereveal removal (document.body)
+	shadowed pageshow (document.body)
+	shadowed pageshow removal (document.body)
+	shadowed pageswap (document.body)
+	shadowed pageswap removal (document.body)
+	shadowed popstate (document.body)
+	shadowed popstate removal (document.body)
+	shadowed rejectionhandled (document.body)
+	shadowed rejectionhandled removal (document.body)
+	shadowed resize (document.body)
+	shadowed resize removal (document.body)
+	shadowed scroll (document.body)
+	shadowed scroll removal (document.body)
+	shadowed storage (document.body)
+	shadowed storage removal (document.body)
+	shadowed unhandledrejection (document.body)
+	shadowed unhandledrejection removal (document.body)
+	shadowed unload (document.body)
+	shadowed unload removal (document.body)
+html/webappapis/scripting/events/event-handler-attributes-window-frameset.html
+	not shadowed abort (window)
+	not shadowed auxclick (window)
+	not shadowed beforeinput (window)
+	not shadowed beforematch (window)
+	not shadowed beforetoggle (window)
+	not shadowed cancel (window)
+	not shadowed canplay (window)
+	not shadowed canplaythrough (window)
+	not shadowed change (window)
+	not shadowed click (window)
+	not shadowed close (window)
+	not shadowed command (window)
+	not shadowed contextlost (window)
+	not shadowed contextmenu (window)
+	not shadowed contextrestored (window)
+	not shadowed copy (window)
+	not shadowed cuechange (window)
+	not shadowed cut (window)
+	not shadowed dblclick (window)
+	not shadowed drag (window)
+	not shadowed dragend (window)
+	not shadowed dragenter (window)
+	not shadowed dragleave (window)
+	not shadowed dragover (window)
+	not shadowed dragstart (window)
+	not shadowed drop (window)
+	not shadowed durationchange (window)
+	not shadowed emptied (window)
+	not shadowed ended (window)
+	not shadowed formdata (window)
+	not shadowed input (window)
+	not shadowed invalid (window)
+	not shadowed keydown (window)
+	not shadowed keypress (window)
+	not shadowed keyup (window)
+	not shadowed loadeddata (window)
+	not shadowed loadedmetadata (window)
+	not shadowed loadstart (window)
+	not shadowed mousedown (window)
+	not shadowed mouseenter (window)
+	not shadowed mouseleave (window)
+	not shadowed mousemove (window)
+	not shadowed mouseout (window)
+	not shadowed mouseover (window)
+	not shadowed mouseup (window)
+	not shadowed paste (window)
+	not shadowed pause (window)
+	not shadowed play (window)
+	not shadowed playing (window)
+	not shadowed progress (window)
+	not shadowed ratechange (window)
+	not shadowed reset (window)
+	not shadowed scrollend (window)
+	not shadowed securitypolicyviolation (window)
+	not shadowed seeked (window)
+	not shadowed seeking (window)
+	not shadowed select (window)
+	not shadowed slotchange (window)
+	not shadowed stalled (window)
+	not shadowed submit (window)
+	not shadowed suspend (window)
+	not shadowed timeupdate (window)
+	not shadowed toggle (window)
+	not shadowed volumechange (window)
+	not shadowed waiting (window)
+	not shadowed webkitanimationend (window)
+	not shadowed webkitanimationiteration (window)
+	not shadowed webkitanimationstart (window)
+	not shadowed webkittransitionend (window)
+	not shadowed wheel (window)
+	shadowed afterprint (window)
+	shadowed afterprint removal (window)
+	shadowed beforeprint (window)
+	shadowed beforeprint removal (window)
+	shadowed beforeunload (window)
+	shadowed beforeunload removal (window)
+	shadowed blur (window)
+	shadowed blur removal (window)
+	shadowed error (window)
+	shadowed error removal (window)
+	shadowed focus (window)
+	shadowed focus removal (window)
+	shadowed hashchange (window)
+	shadowed hashchange removal (window)
+	shadowed languagechange (window)
+	shadowed languagechange removal (window)
+	shadowed load (window)
+	shadowed load removal (window)
+	shadowed message (window)
+	shadowed message removal (window)
+	shadowed messageerror (window)
+	shadowed messageerror removal (window)
+	shadowed offline (window)
+	shadowed offline removal (window)
+	shadowed online (window)
+	shadowed online removal (window)
+	shadowed pagehide (window)
+	shadowed pagehide removal (window)
+	shadowed pagereveal (window)
+	shadowed pagereveal removal (window)
+	shadowed pageshow (window)
+	shadowed pageshow removal (window)
+	shadowed pageswap (window)
+	shadowed pageswap removal (window)
+	shadowed popstate (window)
+	shadowed popstate removal (window)
+	shadowed rejectionhandled (window)
+	shadowed rejectionhandled removal (window)
+	shadowed resize (window)
+	shadowed resize removal (window)
+	shadowed scroll (window)
+	shadowed scroll removal (window)
+	shadowed storage (window)
+	shadowed storage removal (window)
+	shadowed unhandledrejection (window)
+	shadowed unhandledrejection removal (window)
+	shadowed unload (window)
+	shadowed unload removal (window)
+html/webappapis/scripting/events/event-handler-attributes-window.html
+	not shadowed abort (window)
+	not shadowed auxclick (window)
+	not shadowed beforeinput (window)
+	not shadowed beforematch (window)
+	not shadowed beforetoggle (window)
+	not shadowed cancel (window)
+	not shadowed canplay (window)
+	not shadowed canplaythrough (window)
+	not shadowed change (window)
+	not shadowed click (window)
+	not shadowed close (window)
+	not shadowed command (window)
+	not shadowed contextlost (window)
+	not shadowed contextmenu (window)
+	not shadowed contextrestored (window)
+	not shadowed copy (window)
+	not shadowed cuechange (window)
+	not shadowed cut (window)
+	not shadowed dblclick (window)
+	not shadowed drag (window)
+	not shadowed dragend (window)
+	not shadowed dragenter (window)
+	not shadowed dragleave (window)
+	not shadowed dragover (window)
+	not shadowed dragstart (window)
+	not shadowed drop (window)
+	not shadowed durationchange (window)
+	not shadowed emptied (window)
+	not shadowed ended (window)
+	not shadowed formdata (window)
+	not shadowed input (window)
+	not shadowed invalid (window)
+	not shadowed keydown (window)
+	not shadowed keypress (window)
+	not shadowed keyup (window)
+	not shadowed loadeddata (window)
+	not shadowed loadedmetadata (window)
+	not shadowed loadstart (window)
+	not shadowed mousedown (window)
+	not shadowed mouseenter (window)
+	not shadowed mouseleave (window)
+	not shadowed mousemove (window)
+	not shadowed mouseout (window)
+	not shadowed mouseover (window)
+	not shadowed mouseup (window)
+	not shadowed paste (window)
+	not shadowed pause (window)
+	not shadowed play (window)
+	not shadowed playing (window)
+	not shadowed progress (window)
+	not shadowed ratechange (window)
+	not shadowed reset (window)
+	not shadowed scrollend (window)
+	not shadowed securitypolicyviolation (window)
+	not shadowed seeked (window)
+	not shadowed seeking (window)
+	not shadowed select (window)
+	not shadowed slotchange (window)
+	not shadowed stalled (window)
+	not shadowed submit (window)
+	not shadowed suspend (window)
+	not shadowed timeupdate (window)
+	not shadowed toggle (window)
+	not shadowed volumechange (window)
+	not shadowed waiting (window)
+	not shadowed webkitanimationend (window)
+	not shadowed webkitanimationiteration (window)
+	not shadowed webkitanimationstart (window)
+	not shadowed webkittransitionend (window)
+	not shadowed wheel (window)
+	shadowed afterprint (window)
+	shadowed afterprint removal (window)
+	shadowed beforeprint (window)
+	shadowed beforeprint removal (window)
+	shadowed beforeunload (window)
+	shadowed beforeunload removal (window)
+	shadowed blur (window)
+	shadowed blur removal (window)
+	shadowed error (window)
+	shadowed error removal (window)
+	shadowed focus (window)
+	shadowed focus removal (window)
+	shadowed hashchange (window)
+	shadowed hashchange removal (window)
+	shadowed languagechange (window)
+	shadowed languagechange removal (window)
+	shadowed load (window)
+	shadowed load removal (window)
+	shadowed message (window)
+	shadowed message removal (window)
+	shadowed messageerror (window)
+	shadowed messageerror removal (window)
+	shadowed offline (window)
+	shadowed offline removal (window)
+	shadowed online (window)
+	shadowed online removal (window)
+	shadowed pagehide (window)
+	shadowed pagehide removal (window)
+	shadowed pagereveal (window)
+	shadowed pagereveal removal (window)
+	shadowed pageshow (window)
+	shadowed pageshow removal (window)
+	shadowed pageswap (window)
+	shadowed pageswap removal (window)
+	shadowed popstate (window)
+	shadowed popstate removal (window)
+	shadowed rejectionhandled (window)
+	shadowed rejectionhandled removal (window)
+	shadowed resize (window)
+	shadowed resize removal (window)
+	shadowed scroll (window)
+	shadowed scroll removal (window)
+	shadowed storage (window)
+	shadowed storage removal (window)
+	shadowed unhandledrejection (window)
+	shadowed unhandledrejection removal (window)
+	shadowed unload (window)
+	shadowed unload removal (window)
+html/webappapis/scripting/events/event-handler-attributes-windowless-body.html
+	Ignore setting of afterprint window event handlers on windowless body
+	Ignore setting of afterprint window event handlers on windowless frameset
+	Ignore setting of beforeprint window event handlers on windowless body
+	Ignore setting of beforeprint window event handlers on windowless frameset
+	Ignore setting of beforeunload window event handlers on windowless body
+	Ignore setting of beforeunload window event handlers on windowless frameset
+	Ignore setting of blur window event handlers on windowless body
+	Ignore setting of blur window event handlers on windowless frameset
+	Ignore setting of error window event handlers on windowless body
+	Ignore setting of error window event handlers on windowless frameset
+	Ignore setting of focus window event handlers on windowless body
+	Ignore setting of focus window event handlers on windowless frameset
+	Ignore setting of hashchange window event handlers on windowless body
+	Ignore setting of hashchange window event handlers on windowless frameset
+	Ignore setting of languagechange window event handlers on windowless body
+	Ignore setting of languagechange window event handlers on windowless frameset
+	Ignore setting of load window event handlers on windowless body
+	Ignore setting of load window event handlers on windowless frameset
+	Ignore setting of message window event handlers on windowless body
+	Ignore setting of message window event handlers on windowless frameset
+	Ignore setting of messageerror window event handlers on windowless body
+	Ignore setting of messageerror window event handlers on windowless frameset
+	Ignore setting of offline window event handlers on windowless body
+	Ignore setting of offline window event handlers on windowless frameset
+	Ignore setting of online window event handlers on windowless body
+	Ignore setting of online window event handlers on windowless frameset
+	Ignore setting of pagehide window event handlers on windowless body
+	Ignore setting of pagehide window event handlers on windowless frameset
+	Ignore setting of pagereveal window event handlers on windowless body
+	Ignore setting of pagereveal window event handlers on windowless frameset
+	Ignore setting of pageshow window event handlers on windowless body
+	Ignore setting of pageshow window event handlers on windowless frameset
+	Ignore setting of pageswap window event handlers on windowless body
+	Ignore setting of pageswap window event handlers on windowless frameset
+	Ignore setting of popstate window event handlers on windowless body
+	Ignore setting of popstate window event handlers on windowless frameset
+	Ignore setting of rejectionhandled window event handlers on windowless body
+	Ignore setting of rejectionhandled window event handlers on windowless frameset
+	Ignore setting of resize window event handlers on windowless body
+	Ignore setting of resize window event handlers on windowless frameset
+	Ignore setting of scroll window event handlers on windowless body
+	Ignore setting of scroll window event handlers on windowless frameset
+	Ignore setting of storage window event handlers on windowless body
+	Ignore setting of storage window event handlers on windowless frameset
+	Ignore setting of unhandledrejection window event handlers on windowless body
+	Ignore setting of unhandledrejection window event handlers on windowless frameset
+	Ignore setting of unload window event handlers on windowless body
+	Ignore setting of unload window event handlers on windowless frameset
+	Return null when getting the afterprint event handler of a windowless body
+	Return null when getting the afterprint event handler of a windowless frameset
+	Return null when getting the beforeprint event handler of a windowless body
+	Return null when getting the beforeprint event handler of a windowless frameset
+	Return null when getting the beforeunload event handler of a windowless body
+	Return null when getting the beforeunload event handler of a windowless frameset
+	Return null when getting the blur event handler of a windowless body
+	Return null when getting the blur event handler of a windowless frameset
+	Return null when getting the error event handler of a windowless body
+	Return null when getting the error event handler of a windowless frameset
+	Return null when getting the focus event handler of a windowless body
+	Return null when getting the focus event handler of a windowless frameset
+	Return null when getting the hashchange event handler of a windowless body
+	Return null when getting the hashchange event handler of a windowless frameset
+	Return null when getting the languagechange event handler of a windowless body
+	Return null when getting the languagechange event handler of a windowless frameset
+	Return null when getting the load event handler of a windowless body
+	Return null when getting the load event handler of a windowless frameset
+	Return null when getting the message event handler of a windowless body
+	Return null when getting the message event handler of a windowless frameset
+	Return null when getting the messageerror event handler of a windowless body
+	Return null when getting the messageerror event handler of a windowless frameset
+	Return null when getting the offline event handler of a windowless body
+	Return null when getting the offline event handler of a windowless frameset
+	Return null when getting the online event handler of a windowless body
+	Return null when getting the online event handler of a windowless frameset
+	Return null when getting the pagehide event handler of a windowless body
+	Return null when getting the pagehide event handler of a windowless frameset
+	Return null when getting the pagereveal event handler of a windowless body
+	Return null when getting the pagereveal event handler of a windowless frameset
+	Return null when getting the pageshow event handler of a windowless body
+	Return null when getting the pageshow event handler of a windowless frameset
+	Return null when getting the pageswap event handler of a windowless body
+	Return null when getting the pageswap event handler of a windowless frameset
+	Return null when getting the popstate event handler of a windowless body
+	Return null when getting the popstate event handler of a windowless frameset
+	Return null when getting the rejectionhandled event handler of a windowless body
+	Return null when getting the rejectionhandled event handler of a windowless frameset
+	Return null when getting the resize event handler of a windowless body
+	Return null when getting the resize event handler of a windowless frameset
+	Return null when getting the scroll event handler of a windowless body
+	Return null when getting the scroll event handler of a windowless frameset
+	Return null when getting the storage event handler of a windowless body
+	Return null when getting the storage event handler of a windowless frameset
+	Return null when getting the unhandledrejection event handler of a windowless body
+	Return null when getting the unhandledrejection event handler of a windowless frameset
+	Return null when getting the unload event handler of a windowless body
+	Return null when getting the unload event handler of a windowless frameset
+	abort is unaffected on a windowless body
+	abort is unaffected on a windowless frameset
+	auxclick is unaffected on a windowless body
+	auxclick is unaffected on a windowless frameset
+	beforeinput is unaffected on a windowless body
+	beforeinput is unaffected on a windowless frameset
+	beforematch is unaffected on a windowless body
+	beforematch is unaffected on a windowless frameset
+	beforetoggle is unaffected on a windowless body
+	beforetoggle is unaffected on a windowless frameset
+	cancel is unaffected on a windowless body
+	cancel is unaffected on a windowless frameset
+	canplay is unaffected on a windowless body
+	canplay is unaffected on a windowless frameset
+	canplaythrough is unaffected on a windowless body
+	canplaythrough is unaffected on a windowless frameset
+	change is unaffected on a windowless body
+	change is unaffected on a windowless frameset
+	click is unaffected on a windowless body
+	click is unaffected on a windowless frameset
+	close is unaffected on a windowless body
+	close is unaffected on a windowless frameset
+	command is unaffected on a windowless body
+	command is unaffected on a windowless frameset
+	contextlost is unaffected on a windowless body
+	contextlost is unaffected on a windowless frameset
+	contextmenu is unaffected on a windowless body
+	contextmenu is unaffected on a windowless frameset
+	contextrestored is unaffected on a windowless body
+	contextrestored is unaffected on a windowless frameset
+	copy is unaffected on a windowless body
+	copy is unaffected on a windowless frameset
+	cuechange is unaffected on a windowless body
+	cuechange is unaffected on a windowless frameset
+	cut is unaffected on a windowless body
+	cut is unaffected on a windowless frameset
+	dblclick is unaffected on a windowless body
+	dblclick is unaffected on a windowless frameset
+	drag is unaffected on a windowless body
+	drag is unaffected on a windowless frameset
+	dragend is unaffected on a windowless body
+	dragend is unaffected on a windowless frameset
+	dragenter is unaffected on a windowless body
+	dragenter is unaffected on a windowless frameset
+	dragleave is unaffected on a windowless body
+	dragleave is unaffected on a windowless frameset
+	dragover is unaffected on a windowless body
+	dragover is unaffected on a windowless frameset
+	dragstart is unaffected on a windowless body
+	dragstart is unaffected on a windowless frameset
+	drop is unaffected on a windowless body
+	drop is unaffected on a windowless frameset
+	durationchange is unaffected on a windowless body
+	durationchange is unaffected on a windowless frameset
+	emptied is unaffected on a windowless body
+	emptied is unaffected on a windowless frameset
+	ended is unaffected on a windowless body
+	ended is unaffected on a windowless frameset
+	formdata is unaffected on a windowless body
+	formdata is unaffected on a windowless frameset
+	input is unaffected on a windowless body
+	input is unaffected on a windowless frameset
+	invalid is unaffected on a windowless body
+	invalid is unaffected on a windowless frameset
+	keydown is unaffected on a windowless body
+	keydown is unaffected on a windowless frameset
+	keypress is unaffected on a windowless body
+	keypress is unaffected on a windowless frameset
+	keyup is unaffected on a windowless body
+	keyup is unaffected on a windowless frameset
+	loadeddata is unaffected on a windowless body
+	loadeddata is unaffected on a windowless frameset
+	loadedmetadata is unaffected on a windowless body
+	loadedmetadata is unaffected on a windowless frameset
+	loadstart is unaffected on a windowless body
+	loadstart is unaffected on a windowless frameset
+	mousedown is unaffected on a windowless body
+	mousedown is unaffected on a windowless frameset
+	mouseenter is unaffected on a windowless body
+	mouseenter is unaffected on a windowless frameset
+	mouseleave is unaffected on a windowless body
+	mouseleave is unaffected on a windowless frameset
+	mousemove is unaffected on a windowless body
+	mousemove is unaffected on a windowless frameset
+	mouseout is unaffected on a windowless body
+	mouseout is unaffected on a windowless frameset
+	mouseover is unaffected on a windowless body
+	mouseover is unaffected on a windowless frameset
+	mouseup is unaffected on a windowless body
+	mouseup is unaffected on a windowless frameset
+	paste is unaffected on a windowless body
+	paste is unaffected on a windowless frameset
+	pause is unaffected on a windowless body
+	pause is unaffected on a windowless frameset
+	play is unaffected on a windowless body
+	play is unaffected on a windowless frameset
+	playing is unaffected on a windowless body
+	playing is unaffected on a windowless frameset
+	progress is unaffected on a windowless body
+	progress is unaffected on a windowless frameset
+	ratechange is unaffected on a windowless body
+	ratechange is unaffected on a windowless frameset
+	reset is unaffected on a windowless body
+	reset is unaffected on a windowless frameset
+	scrollend is unaffected on a windowless body
+	scrollend is unaffected on a windowless frameset
+	securitypolicyviolation is unaffected on a windowless body
+	securitypolicyviolation is unaffected on a windowless frameset
+	seeked is unaffected on a windowless body
+	seeked is unaffected on a windowless frameset
+	seeking is unaffected on a windowless body
+	seeking is unaffected on a windowless frameset
+	select is unaffected on a windowless body
+	select is unaffected on a windowless frameset
+	slotchange is unaffected on a windowless body
+	slotchange is unaffected on a windowless frameset
+	stalled is unaffected on a windowless body
+	stalled is unaffected on a windowless frameset
+	submit is unaffected on a windowless body
+	submit is unaffected on a windowless frameset
+	suspend is unaffected on a windowless body
+	suspend is unaffected on a windowless frameset
+	timeupdate is unaffected on a windowless body
+	timeupdate is unaffected on a windowless frameset
+	toggle is unaffected on a windowless body
+	toggle is unaffected on a windowless frameset
+	volumechange is unaffected on a windowless body
+	volumechange is unaffected on a windowless frameset
+	waiting is unaffected on a windowless body
+	waiting is unaffected on a windowless frameset
+	webkitanimationend is unaffected on a windowless body
+	webkitanimationend is unaffected on a windowless frameset
+	webkitanimationiteration is unaffected on a windowless body
+	webkitanimationiteration is unaffected on a windowless frameset
+	webkitanimationstart is unaffected on a windowless body
+	webkitanimationstart is unaffected on a windowless frameset
+	webkittransitionend is unaffected on a windowless body
+	webkittransitionend is unaffected on a windowless frameset
+	wheel is unaffected on a windowless body
+	wheel is unaffected on a windowless frameset
+html/webappapis/scripting/events/event-handler-handleEvent-ignored.html
+	non-callable "message" handler that is instance of Function
+	plain object "mouseenter" handler
+html/webappapis/scripting/events/event-handler-idl-attribute-realm.window.html
+	Event handler IDL attribute compilation errors must be fired on the element's document's global
+	Event handler IDL attributes must return a function from the element's document's realm
+html/webappapis/scripting/events/event-handler-javascript.html
+	Event handlers starting with 'javascript:' should treat that as a label.
+html/webappapis/scripting/events/event-handler-onresize.html
+	body.onresize should set the window.onresize handler
+	document.onresize should set the document.onresize handler
+	meta.onresize should set the meta.onresize handler
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/body-element-synthetic-errorevent.html
+	error event has the right 5 args on Window, with a synthetic ErrorEvent
+	error event is weird (return true cancels; many args) on Window, with a synthetic ErrorEvent
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/body-element-synthetic-event.html
+	error event is normal (return true does not cancel; one arg) on Window, with a synthetic Event
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/document-synthetic-errorevent.html
+	Initial values of ErrorEvent members
+	error event is normal (return true does not cancel; one arg) on Document, with a synthetic ErrorEvent
+	error member can be set to arbitrary
+	error member can be set to null
+	error member can be set to undefined
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/document-synthetic-event.html
+	error event is normal (return true does not cancel; one arg) on Document, with a synthetic Event
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/frameset-element-synthetic-errorevent.html
+	error event has the right 5 args on Window, with a synthetic ErrorEvent
+	error event is weird (return true cancels; many args) on Window, with a synthetic ErrorEvent
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/frameset-element-synthetic-event.html
+	error event is normal (return true does not cancel; one arg) on Window, with a synthetic Event
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/script-element.html
+	error event behaves normally (return true does not cancel; one arg) on a script element, with a 404 error
+	error event behaves normally (return true does not cancel; one arg) on a script element, with a synthetic ErrorEvent
+	error event behaves normally (return true does not cancel; one arg) on a script element, with a synthetic Event
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/synthetic-errorevent-click.html
+	click event is normal (return true does not cancel; one arg) on Document, with a synthetic ErrorEvent
+	click event is normal (return true does not cancel; one arg) on Window, with a synthetic ErrorEvent
+	click event is normal (return true does not cancel; one arg) on Worker, with a synthetic ErrorEvent
+	click event is normal (return true does not cancel; one arg) on a script element, with a synthetic ErrorEvent
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/window-runtime-error.html
+	error event has the right 5 args on Window, with a runtime error
+	error event is weird (return true cancels; many args) on Window, with a runtime error
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/window-synthetic-errorevent.html
+	error event has the right 5 args on Window, with a synthetic ErrorEvent
+	error event is weird (return true cancels; many args) on Window, with a synthetic ErrorEvent
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/window-synthetic-event.html
+	error event is normal (return true does not cancel; one arg) on Window, with a synthetic Event
+html/webappapis/scripting/events/event-handler-processing-algorithm-error/worker.html
+	error event is normal (return true does not cancel; one arg) on Worker, with a syntax error in the worker code
+	error event is normal (return true does not cancel; one arg) on Worker, with a synthetic ErrorEvent
+	error event is normal (return true does not cancel; one arg) on Worker, with a synthetic Event
+html/webappapis/scripting/events/event-handler-processing-algorithm.html
+	blur listener returning false cancels event
+	click listener returning false cancels event
+	dblclick listener returning false cancels event
+	mouseover listener returning false cancels event (using Event)
+	mouseover listener returning false cancels event (using MouseEvent)
+	mouseover listener returning true doesn't cancel event (using Event)
+	mouseover listener returning true doesn't cancel event (using MouseEvent)
+html/webappapis/scripting/events/event-handler-removal.window.html
+	Event handler set through IDL should NOT be deactivated when the content attribute is removed.
+	Event handler set through IDL should be deactivated when the IDL attribute is set to null.
+	Event handler set through content attribute should be deactivated when the content attribute is removed.
+	Event handler set through content attribute should be removed when they are set to null.
+html/webappapis/scripting/events/event-handler-spec-example.window.html
+	Event handler listeners should be registered when they are first set to an object value (function "function() {}").
+html/webappapis/scripting/events/eventhandler-cancellation.html
+	Returning "" from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning "abc" from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning -1 from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning 0 from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning 1 from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning 2.5 from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning Infinity from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning NaN from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning Symbol(Symbol.toStringTag) from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning [object Object] from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning false from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning null from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	Returning true from [object Window]'s onerror event handler while ErrorEvent is firing should cancel the event
+	Returning undefined from [object Window]'s onerror event handler while ErrorEvent is firing should not cancel the event
+	event handler cancellation behavior
+html/webappapis/scripting/events/invalid-uncompiled-raw-handler-compiled-once.window.html
+	Invalid uncompiled raw handlers should only be compiled once
+html/webappapis/scripting/events/messageevent-constructor.https.html
+	MessageEvent constructor called as normal function
+html/webappapis/scripting/events/onerroreventhandler.html
+	onerror + !ErrorEvent + Window
+	onerror + Document
+	onerror + ErrorEvent + Window
+html/webappapis/scripting/events/uncompiled_event_handler_with_scripting_disabled.html
+	when scripting is disabled, the handler is never compiled
+html/webappapis/scripting/processing-model-2/addEventListener.html
+	window.onerror - addEventListener
+html/webappapis/scripting/processing-model-2/body-onerror-compile-error-data-url.html
+	<body onerror> - compile error in <script src=data:...> (column)
+html/webappapis/scripting/processing-model-2/body-onerror-compile-error.html
+	<body onerror> - compile error in <script>
+	<body onerror> - compile error in <script> (column)
+html/webappapis/scripting/processing-model-2/body-onerror-runtime-error.html
+	<body onerror> - runtime error in <script>
+	<body onerror> - runtime error in <script> (column)
+html/webappapis/scripting/processing-model-2/compile-error-cross-origin-setInterval.html
+	window.onerror - compile error in cross-origin setInterval
+html/webappapis/scripting/processing-model-2/compile-error-cross-origin-setTimeout.html
+	window.onerror - compile error in cross-origin setTimeout
+html/webappapis/scripting/processing-model-2/compile-error-cross-origin.html
+	window.onerror - compile error in <script src=//www1...> (column)
+html/webappapis/scripting/processing-model-2/compile-error-in-attribute.html
+	window.onerror - compile error in attribute (column)
+html/webappapis/scripting/processing-model-2/compile-error-in-setInterval.html
+	window.onerror - compile error in setInterval (column)
+html/webappapis/scripting/processing-model-2/compile-error-in-setTimeout.html
+	window.onerror - compile error in setTimeout (column)
+html/webappapis/scripting/processing-model-2/compile-error-same-origin-with-hash.html
+	window.onerror - compile error in <script src=...> with hash
+	window.onerror - compile error in <script src=...> with hash (column)
+html/webappapis/scripting/processing-model-2/compile-error-same-origin.html
+	window.onerror - compile error in <script src=...>
+	window.onerror - compile error in <script src=...> (column)
+html/webappapis/scripting/processing-model-2/compile-error.html
+	window.onerror - compile error in <script>
+	window.onerror - compile error in <script> (column)
+html/webappapis/scripting/processing-model-2/integration-with-the-javascript-agent-formalism/requires-failure.https.any.html
+	[[CanBlock]] in a Window
+html/webappapis/scripting/processing-model-2/integration-with-the-javascript-job-queue/promise-job-detached-iframe.html
+	No job with detached iframe's realm should be used for Promise.reject on fulfilled promise
+	No job with detached iframe's realm should be used for Promise.reject on rejected promise
+	Reaction job should not be skipped if onFulfilled handler belongs to fully active global
+	Reaction job should not be skipped if onRejected handler belongs to fully active global
+	Reaction job should run even if onFulfilled handler belongs to detached iframe
+	Reaction job should run even if onRejected handler belongs to detached iframe
+	Thenable job created by Promise.all should run even if it belongs to detached iframe
+	Thenable job created by Promise.allSettled should run even if it belongs to detached iframe
+	Thenable job created by Promise.any should run even if it belongs to detached iframe
+	Thenable job created by Promise.race should run even if it belongs to detached iframe
+	Thenable job created by reaction job for fulfillment should run even if it belongs to detached iframe
+	Thenable job created by reaction job for rejection should run even if it belongs to detached iframe
+	Thenable job for fulfilled promise should run even if it belongs to detached iframe
+	Thenable job for rejected promise should run even if it belongs to detached iframe
+html/webappapis/scripting/processing-model-2/integration-with-the-javascript-job-queue/promise-job-incumbent.html
+	Fulfillment handler on fulfilled promise
+	Fulfillment handler on pending-then-fulfilled promise
+	Rejection handler on pending-then-rejected promise
+	Rejection handler on rejected promise
+	Sanity check: this all works as expected with no promises involved
+	Thenable resolution
+html/webappapis/scripting/processing-model-2/runtime-error-cross-origin-setInterval.html
+	window.onerror - runtime error in cross-origin setInterval
+html/webappapis/scripting/processing-model-2/runtime-error-cross-origin-setTimeout.html
+	window.onerror - runtime error in cross-origin setTimeout
+html/webappapis/scripting/processing-model-2/runtime-error-cross-origin.html
+	window.onerror - runtime error in <script src=//www1...> (column)
+html/webappapis/scripting/processing-model-2/runtime-error-in-attribute.html
+	window.onerror - runtime error in attribute (column)
+html/webappapis/scripting/processing-model-2/runtime-error-in-body-onerror.html
+	runtime error in <body onerror>
+html/webappapis/scripting/processing-model-2/runtime-error-in-setInterval.html
+	window.onerror - runtime error in setInterval (column)
+html/webappapis/scripting/processing-model-2/runtime-error-in-setTimeout.html
+	window.onerror - runtime error in setTimeout (column)
+html/webappapis/scripting/processing-model-2/runtime-error-in-window-onerror.html
+	runtime error in window.onerror
+html/webappapis/scripting/processing-model-2/runtime-error-same-origin-with-hash.html
+	window.onerror - runtime error in <script src=...> with hash
+	window.onerror - runtime error in <script src=...> with hash (column)
+html/webappapis/scripting/processing-model-2/runtime-error-same-origin.html
+	window.onerror - runtime error in <script src=...>
+	window.onerror - runtime error in <script src=...> (column)
+html/webappapis/scripting/processing-model-2/runtime-error.html
+	window.onerror - runtime error in <script>
+	window.onerror - runtime error in <script> (column)
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-event-constructor.html
+	This tests the constructor for the PromiseRejectionEvent DOM class.
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events-attached-in-event.html
+	Attaching a handler in unhandledrejection should not trigger rejectionhandled.
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events-iframe.html
+	delayed handling: promise is created in iframe and being rejected elsewhere
+	no unhandledrejection/rejectionhandled: promise is created in iframe and being rejected elsewhere
+	unhandledrejection: promise is created in iframe and being rejected elsewhere
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events-many-promises.dedicatedworker.html
+	rejectionhandled: fires once for each of many rejections handled after they were reported
+	unhandledrejection: does not fire when many rejections are all handled in the same turn
+	unhandledrejection: does not fire when many rejections are handled in reverse order
+	unhandledrejection: fires once for each of many rejections in one turn
+	unhandledrejection: fires only for the rejections left unhandled
+	unhandledrejection: handling a reported batch does not suppress a batch rejected after it
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events-many-promises.html
+	rejectionhandled: fires once for each of many rejections handled after they were reported
+	unhandledrejection: does not fire when many rejections are all handled in the same turn
+	unhandledrejection: does not fire when many rejections are handled in reverse order
+	unhandledrejection: fires once for each of many rejections in one turn
+	unhandledrejection: fires only for the rejections left unhandled
+	unhandledrejection: handling a reported batch does not suppress a batch rejected after it
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events-onerror.html
+	Throwing inside an unhandledrejection handler invokes the error handler.
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events.dedicatedworker.html
+	delayed handling: a microtask delay before attaching a handler prevents both events (Promise.reject-created promise)
+	delayed handling: a microtask delay before attaching a handler prevents both events (immediately-rejected new Promise-created promise)
+	delayed handling: a microtask delay before attaching the handler, and before rejecting the promise, indirected through Promise.all
+	delayed handling: a nested-queueTask after promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-queueTask after promise creation/rejection, plus promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-queueTask before promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-task delay before attaching a handler causes unhandledrejection
+	delayed handling: delaying handling by setTimeout(,10) will cause both events to fire
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a queueTask
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a setTimeout
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a queueTask
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a setTimeout
+	mutationObserverMicrotask vs. queueTask ordering is not disturbed inside unhandledrejection events
+	no unhandledrejection/rejectionhandled: all inside a queued task, a rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a setTimeout-delayed rejection in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from throwing in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise from Promise.reject
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise from Promise.reject, indirecting through Promise.all
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a synchronously-rejected promise created with new Promise
+	unhandledrejection: from Promise.reject
+	unhandledrejection: from Promise.reject, indirected through Promise.all
+	unhandledrejection: from a setTimeout-delayed rejection
+	unhandledrejection: from a synchronous rejection in new Promise
+	unhandledrejection: from a task-delayed rejection
+	unhandledrejection: from a throw in a fulfillment handler
+	unhandledrejection: from a throw in a rejection handler attached one microtask after a setTimeout-delayed rejection
+	unhandledrejection: from a throw in a rejection handler chained off of Promise.reject
+	unhandledrejection: from a throw in a rejection handler chained off of a setTimeout-delayed rejection
+	unhandledrejection: from returning a Promise.reject-created rejection in a fulfillment handler
+	unhandledrejection: from returning a setTimeout-delayed rejection in a fulfillment handler
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events.html
+	delayed handling: a microtask delay before attaching a handler prevents both events (Promise.reject-created promise)
+	delayed handling: a microtask delay before attaching a handler prevents both events (immediately-rejected new Promise-created promise)
+	delayed handling: a microtask delay before attaching the handler, and before rejecting the promise, indirected through Promise.all
+	delayed handling: a nested-queueTask after promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-queueTask after promise creation/rejection, plus promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-queueTask before promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-task delay before attaching a handler causes unhandledrejection
+	delayed handling: a task delay before attaching a handler prevents unhandledrejection
+	delayed handling: delaying handling by setTimeout(,10) will cause both events to fire
+	delayed handling: delaying handling rejected promise created from createImageBitmap will cause both events to fire
+	delayed handling: queueTask after promise creation/rejection, plus many promise microtasks, is not too late to attach a rejection handler
+	delayed handling: queueTask after promise creation/rejection, plus promise microtasks, is not too late to attach a rejection handler
+	delayed handling: queueTask before promise creation/rejection, plus many promise microtasks, is not too late to attach a rejection handler
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a queueTask
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a setTimeout
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a queueTask
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a setTimeout
+	mutationObserverMicrotask vs. queueTask ordering is not disturbed inside unhandledrejection events
+	no unhandledrejection/rejectionhandled: all inside a queued task, a rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from createImageBitmap
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a setTimeout-delayed rejection in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from throwing in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise from Promise.reject
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise from Promise.reject, indirecting through Promise.all
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a synchronously-rejected promise created with new Promise
+	queueTask ordering vs. the task queued for unhandled rejection notification (1)
+	queueTask ordering vs. the task queued for unhandled rejection notification (2)
+	rejectionhandled is dispatched from a queued task, and not immediately
+	unhandledrejection: from Promise.reject
+	unhandledrejection: from Promise.reject, indirected through Promise.all
+	unhandledrejection: from a setTimeout-delayed rejection
+	unhandledrejection: from a synchronous rejection in new Promise
+	unhandledrejection: from a task-delayed rejection
+	unhandledrejection: from a throw in a fulfillment handler
+	unhandledrejection: from a throw in a rejection handler attached one microtask after a setTimeout-delayed rejection
+	unhandledrejection: from a throw in a rejection handler chained off of Promise.reject
+	unhandledrejection: from a throw in a rejection handler chained off of a setTimeout-delayed rejection
+	unhandledrejection: from createImageBitmap which is UA triggered
+	unhandledrejection: from returning a Promise.reject-created rejection in a fulfillment handler
+	unhandledrejection: from returning a setTimeout-delayed rejection in a fulfillment handler
+html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/promise-rejection-events.sharedworker.html
+	delayed handling: a microtask delay before attaching a handler prevents both events (Promise.reject-created promise)
+	delayed handling: a microtask delay before attaching a handler prevents both events (immediately-rejected new Promise-created promise)
+	delayed handling: a microtask delay before attaching the handler, and before rejecting the promise, indirected through Promise.all
+	delayed handling: a nested-queueTask after promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-queueTask after promise creation/rejection, plus promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-queueTask before promise creation/rejection, plus many promise microtasks, is too late to attach a rejection handler
+	delayed handling: a nested-task delay before attaching a handler causes unhandledrejection
+	delayed handling: delaying handling by setTimeout(,10) will cause both events to fire
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a queueTask
+	microtask nesting: attaching a handler inside a combination of mutationObserverMicrotask + promise microtasks, all inside a setTimeout
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a queueTask
+	microtask nesting: attaching a handler inside a combination of promise microtasks + mutationObserverMicrotask, all inside a setTimeout
+	mutationObserverMicrotask vs. queueTask ordering is not disturbed inside unhandledrejection events
+	no unhandledrejection/rejectionhandled: all inside a queued task, a rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a Promise.reject-created promise in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from returning a setTimeout-delayed rejection in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise created from throwing in a fulfillment handler
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise from Promise.reject
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a promise from Promise.reject, indirecting through Promise.all
+	no unhandledrejection/rejectionhandled: rejection handler attached synchronously to a synchronously-rejected promise created with new Promise
+	unhandledrejection: from Promise.reject
+	unhandledrejection: from Promise.reject, indirected through Promise.all
+	unhandledrejection: from a setTimeout-delayed rejection
+	unhandledrejection: from a synchronous rejection in new Promise
+	unhandledrejection: from a task-delayed rejection
+	unhandledrejection: from a throw in a fulfillment handler
+	unhandledrejection: from a throw in a rejection handler attached one microtask after a setTimeout-delayed rejection
+	unhandledrejection: from a throw in a rejection handler chained off of Promise.reject
+	unhandledrejection: from a throw in a rejection handler chained off of a setTimeout-delayed rejection
+	unhandledrejection: from returning a Promise.reject-created rejection in a fulfillment handler
+	unhandledrejection: from returning a setTimeout-delayed rejection in a fulfillment handler
+html/webappapis/scripting/processing-model-2/window-onerror-parse-error.html
+	correct number of calls to window.onerror
+	correct url passed to window.onerror
+html/webappapis/scripting/processing-model-2/window-onerror-runtime-error-throw.html
+	correct number of calls to window.onerror
+	correct url passed to window.onerror
+html/webappapis/scripting/processing-model-2/window-onerror-runtime-error.html
+	correct number of calls to window.onerror
+	correct url passed to window.onerror
+html/webappapis/scripting/processing-model-2/window-onerror-with-cross-frame-event-listeners-3.html
+	The error event from an event listener should fire on that listener's global
+html/webappapis/scripting/processing-model-2/window-onerror-with-cross-frame-event-listeners-4.html
+	The error event from an event listener should fire on that listener's global
+html/webappapis/scripting/reporterror-cross-realm-method.html
+	self.reportError() dispatches an "error" event for this's relevant global object
+html/webappapis/scripting/reporterror.any.html
+	self.reportError() (without arguments) throws
+	self.reportError() doesn't invoke getters

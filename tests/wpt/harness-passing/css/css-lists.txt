@@ -1,0 +1,689 @@
+# The testharness subtests under css/css-lists that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-lists/animations/list-style-image-interpolation.html
+	CSS Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/blue-20.png)]
+	CSS Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/blue-20.png)]
+	CSS Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/blue-20.png)]
+	CSS Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (-0.3) should be [none]
+	CSS Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (0) should be [none]
+	CSS Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (0.3) should be [none]
+	CSS Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (-0.3) should be [linear-gradient(-45deg, red, yellow)]
+	CSS Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (0) should be [linear-gradient(-45deg, red, yellow)]
+	CSS Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (0.3) should be [linear-gradient(-45deg, red, yellow)]
+	CSS Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (0.6) should be [linear-gradient(45deg, blue, orange)]
+	CSS Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (1) should be [linear-gradient(45deg, blue, orange)]
+	CSS Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (1.5) should be [linear-gradient(45deg, blue, orange)]
+	CSS Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (-0.3) should be [none]
+	CSS Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (0) should be [none]
+	CSS Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (0.3) should be [none]
+	CSS Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/blue-20.png)]
+	CSS Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/blue-20.png)]
+	CSS Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/blue-20.png)]
+	CSS Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (-0.3) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (0) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (0.3) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (0.6) should be [linear-gradient(45deg, blue, orange)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (1) should be [linear-gradient(45deg, blue, orange)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (1.5) should be [linear-gradient(45deg, blue, orange)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.5) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/green-20.png)]
+	CSS Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (0.6) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions with transition: all: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (1) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions with transition: all: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (1.5) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions with transition: all: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (0.6) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (1) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (1.5) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions with transition: all: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (0.6) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (1) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (1.5) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (0.6) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (1) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (1.5) should be [linear-gradient(45deg, blue, orange)]
+	CSS Transitions: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	CSS Transitions: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/blue-20.png)]
+	Web Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/blue-20.png)]
+	Web Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/blue-20.png)]
+	Web Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [inherit] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (-0.3) should be [none]
+	Web Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (0) should be [none]
+	Web Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (0.3) should be [none]
+	Web Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [initial] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (-0.3) should be [linear-gradient(-45deg, red, yellow)]
+	Web Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (0) should be [linear-gradient(-45deg, red, yellow)]
+	Web Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (0.3) should be [linear-gradient(-45deg, red, yellow)]
+	Web Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (0.6) should be [linear-gradient(45deg, blue, orange)]
+	Web Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (1) should be [linear-gradient(45deg, blue, orange)]
+	Web Animations: property <list-style-image> from [linear-gradient(-45deg, red, yellow)] to [linear-gradient(45deg, blue, orange)] at (1.5) should be [linear-gradient(45deg, blue, orange)]
+	Web Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (-0.3) should be [none]
+	Web Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (0) should be [none]
+	Web Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (0.3) should be [none]
+	Web Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [none] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/blue-20.png)]
+	Web Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/blue-20.png)]
+	Web Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/blue-20.png)]
+	Web Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [unset] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (-0.3) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (0) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (0.3) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (0.6) should be [linear-gradient(45deg, blue, orange)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (1) should be [linear-gradient(45deg, blue, orange)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [linear-gradient(45deg, blue, orange)] at (1.5) should be [linear-gradient(45deg, blue, orange)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/green-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.5) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from [url(../resources/stripes-20.png)] to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (-0.3) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (0) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (0.3) should be [url(../resources/green-20.png)]
+	Web Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (0.6) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (1) should be [url(../resources/stripes-20.png)]
+	Web Animations: property <list-style-image> from neutral to [url(../resources/stripes-20.png)] at (1.5) should be [url(../resources/stripes-20.png)]
+css/css-lists/counter-important.html
+	CSS Counters: !important flag parsing
+css/css-lists/css-lists-no-interpolation.html
+	CSS Animations: property <counter-increment> from [add 5] to [add 123] at (-0.3) should be [add 5]
+	CSS Animations: property <counter-increment> from [add 5] to [add 123] at (0) should be [add 5]
+	CSS Animations: property <counter-increment> from [add 5] to [add 123] at (0.3) should be [add 5]
+	CSS Animations: property <counter-increment> from [add 5] to [add 123] at (0.5) should be [add 123]
+	CSS Animations: property <counter-increment> from [add 5] to [add 123] at (0.6) should be [add 123]
+	CSS Animations: property <counter-increment> from [add 5] to [add 123] at (1) should be [add 123]
+	CSS Animations: property <counter-increment> from [add 5] to [add 123] at (1.5) should be [add 123]
+	CSS Animations: property <counter-increment> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Animations: property <counter-increment> from [initial] to [add 123] at (0) should be [initial]
+	CSS Animations: property <counter-increment> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Animations: property <counter-increment> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Animations: property <counter-increment> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Animations: property <counter-increment> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Animations: property <counter-increment> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Animations: property <counter-reset> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Animations: property <counter-reset> from [initial] to [add 123] at (0) should be [initial]
+	CSS Animations: property <counter-reset> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Animations: property <counter-reset> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Animations: property <counter-reset> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Animations: property <counter-reset> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Animations: property <counter-reset> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Animations: property <counter-set> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Animations: property <counter-set> from [initial] to [add 123] at (0) should be [initial]
+	CSS Animations: property <counter-set> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Animations: property <counter-set> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Animations: property <counter-set> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Animations: property <counter-set> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Animations: property <counter-set> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Animations: property <list-style-position> from [initial] to [inside] at (-0.3) should be [initial]
+	CSS Animations: property <list-style-position> from [initial] to [inside] at (0) should be [initial]
+	CSS Animations: property <list-style-position> from [initial] to [inside] at (0.3) should be [initial]
+	CSS Animations: property <list-style-position> from [initial] to [inside] at (0.5) should be [inside]
+	CSS Animations: property <list-style-position> from [initial] to [inside] at (0.6) should be [inside]
+	CSS Animations: property <list-style-position> from [initial] to [inside] at (1) should be [inside]
+	CSS Animations: property <list-style-position> from [initial] to [inside] at (1.5) should be [inside]
+	CSS Animations: property <list-style-type> from [initial] to [square] at (-0.3) should be [initial]
+	CSS Animations: property <list-style-type> from [initial] to [square] at (0) should be [initial]
+	CSS Animations: property <list-style-type> from [initial] to [square] at (0.3) should be [initial]
+	CSS Animations: property <list-style-type> from [initial] to [square] at (0.5) should be [square]
+	CSS Animations: property <list-style-type> from [initial] to [square] at (0.6) should be [square]
+	CSS Animations: property <list-style-type> from [initial] to [square] at (1) should be [square]
+	CSS Animations: property <list-style-type> from [initial] to [square] at (1.5) should be [square]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (-0.3) should be [add 5]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (0) should be [add 5]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (0.3) should be [add 5]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [initial] to [add 123] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-increment> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-reset> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-reset> from [initial] to [add 123] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-reset> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-reset> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-reset> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-reset> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-reset> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-set> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-set> from [initial] to [add 123] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-set> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-set> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-set> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-set> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <counter-set> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-position> from [initial] to [inside] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-position> from [initial] to [inside] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-position> from [initial] to [inside] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-position> from [initial] to [inside] at (0.5) should be [inside]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-position> from [initial] to [inside] at (0.6) should be [inside]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-position> from [initial] to [inside] at (1) should be [inside]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-position> from [initial] to [inside] at (1.5) should be [inside]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-type> from [initial] to [square] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-type> from [initial] to [square] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-type> from [initial] to [square] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-type> from [initial] to [square] at (0.5) should be [square]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-type> from [initial] to [square] at (0.6) should be [square]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-type> from [initial] to [square] at (1) should be [square]
+	CSS Transitions with transition-behavior:allow-discrete: property <list-style-type> from [initial] to [square] at (1.5) should be [square]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (-0.3) should be [add 5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (0) should be [add 5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (0.3) should be [add 5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [add 5] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [initial] to [add 123] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-increment> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-reset> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-reset> from [initial] to [add 123] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-reset> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-reset> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-reset> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-reset> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-reset> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-set> from [initial] to [add 123] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-set> from [initial] to [add 123] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-set> from [initial] to [add 123] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-set> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-set> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-set> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <counter-set> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-position> from [initial] to [inside] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-position> from [initial] to [inside] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-position> from [initial] to [inside] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-position> from [initial] to [inside] at (0.5) should be [inside]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-position> from [initial] to [inside] at (0.6) should be [inside]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-position> from [initial] to [inside] at (1) should be [inside]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-position> from [initial] to [inside] at (1.5) should be [inside]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-type> from [initial] to [square] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-type> from [initial] to [square] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-type> from [initial] to [square] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-type> from [initial] to [square] at (0.5) should be [square]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-type> from [initial] to [square] at (0.6) should be [square]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-type> from [initial] to [square] at (1) should be [square]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <list-style-type> from [initial] to [square] at (1.5) should be [square]
+	CSS Transitions with transition: all: property <counter-increment> from [add 5] to [add 123] at (-0.3) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [add 5] to [add 123] at (0) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [add 5] to [add 123] at (0.3) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [add 5] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [add 5] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [add 5] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [add 5] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [initial] to [add 123] at (-0.3) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [initial] to [add 123] at (0) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [initial] to [add 123] at (0.3) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition: all: property <counter-increment> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition: all: property <counter-reset> from [initial] to [add 123] at (-0.3) should be [add 123]
+	CSS Transitions with transition: all: property <counter-reset> from [initial] to [add 123] at (0) should be [add 123]
+	CSS Transitions with transition: all: property <counter-reset> from [initial] to [add 123] at (0.3) should be [add 123]
+	CSS Transitions with transition: all: property <counter-reset> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition: all: property <counter-reset> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition: all: property <counter-reset> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition: all: property <counter-reset> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition: all: property <counter-set> from [initial] to [add 123] at (-0.3) should be [add 123]
+	CSS Transitions with transition: all: property <counter-set> from [initial] to [add 123] at (0) should be [add 123]
+	CSS Transitions with transition: all: property <counter-set> from [initial] to [add 123] at (0.3) should be [add 123]
+	CSS Transitions with transition: all: property <counter-set> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions with transition: all: property <counter-set> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions with transition: all: property <counter-set> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions with transition: all: property <counter-set> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions with transition: all: property <list-style-position> from [initial] to [inside] at (-0.3) should be [inside]
+	CSS Transitions with transition: all: property <list-style-position> from [initial] to [inside] at (0) should be [inside]
+	CSS Transitions with transition: all: property <list-style-position> from [initial] to [inside] at (0.3) should be [inside]
+	CSS Transitions with transition: all: property <list-style-position> from [initial] to [inside] at (0.5) should be [inside]
+	CSS Transitions with transition: all: property <list-style-position> from [initial] to [inside] at (0.6) should be [inside]
+	CSS Transitions with transition: all: property <list-style-position> from [initial] to [inside] at (1) should be [inside]
+	CSS Transitions with transition: all: property <list-style-position> from [initial] to [inside] at (1.5) should be [inside]
+	CSS Transitions with transition: all: property <list-style-type> from [initial] to [square] at (-0.3) should be [square]
+	CSS Transitions with transition: all: property <list-style-type> from [initial] to [square] at (0) should be [square]
+	CSS Transitions with transition: all: property <list-style-type> from [initial] to [square] at (0.3) should be [square]
+	CSS Transitions with transition: all: property <list-style-type> from [initial] to [square] at (0.5) should be [square]
+	CSS Transitions with transition: all: property <list-style-type> from [initial] to [square] at (0.6) should be [square]
+	CSS Transitions with transition: all: property <list-style-type> from [initial] to [square] at (1) should be [square]
+	CSS Transitions with transition: all: property <list-style-type> from [initial] to [square] at (1.5) should be [square]
+	CSS Transitions: property <counter-increment> from [add 5] to [add 123] at (-0.3) should be [add 123]
+	CSS Transitions: property <counter-increment> from [add 5] to [add 123] at (0) should be [add 123]
+	CSS Transitions: property <counter-increment> from [add 5] to [add 123] at (0.3) should be [add 123]
+	CSS Transitions: property <counter-increment> from [add 5] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions: property <counter-increment> from [add 5] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions: property <counter-increment> from [add 5] to [add 123] at (1) should be [add 123]
+	CSS Transitions: property <counter-increment> from [add 5] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions: property <counter-increment> from [initial] to [add 123] at (-0.3) should be [add 123]
+	CSS Transitions: property <counter-increment> from [initial] to [add 123] at (0) should be [add 123]
+	CSS Transitions: property <counter-increment> from [initial] to [add 123] at (0.3) should be [add 123]
+	CSS Transitions: property <counter-increment> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions: property <counter-increment> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions: property <counter-increment> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions: property <counter-increment> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions: property <counter-reset> from [initial] to [add 123] at (-0.3) should be [add 123]
+	CSS Transitions: property <counter-reset> from [initial] to [add 123] at (0) should be [add 123]
+	CSS Transitions: property <counter-reset> from [initial] to [add 123] at (0.3) should be [add 123]
+	CSS Transitions: property <counter-reset> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions: property <counter-reset> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions: property <counter-reset> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions: property <counter-reset> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions: property <counter-set> from [initial] to [add 123] at (-0.3) should be [add 123]
+	CSS Transitions: property <counter-set> from [initial] to [add 123] at (0) should be [add 123]
+	CSS Transitions: property <counter-set> from [initial] to [add 123] at (0.3) should be [add 123]
+	CSS Transitions: property <counter-set> from [initial] to [add 123] at (0.5) should be [add 123]
+	CSS Transitions: property <counter-set> from [initial] to [add 123] at (0.6) should be [add 123]
+	CSS Transitions: property <counter-set> from [initial] to [add 123] at (1) should be [add 123]
+	CSS Transitions: property <counter-set> from [initial] to [add 123] at (1.5) should be [add 123]
+	CSS Transitions: property <list-style-position> from [initial] to [inside] at (-0.3) should be [inside]
+	CSS Transitions: property <list-style-position> from [initial] to [inside] at (0) should be [inside]
+	CSS Transitions: property <list-style-position> from [initial] to [inside] at (0.3) should be [inside]
+	CSS Transitions: property <list-style-position> from [initial] to [inside] at (0.5) should be [inside]
+	CSS Transitions: property <list-style-position> from [initial] to [inside] at (0.6) should be [inside]
+	CSS Transitions: property <list-style-position> from [initial] to [inside] at (1) should be [inside]
+	CSS Transitions: property <list-style-position> from [initial] to [inside] at (1.5) should be [inside]
+	CSS Transitions: property <list-style-type> from [initial] to [square] at (-0.3) should be [square]
+	CSS Transitions: property <list-style-type> from [initial] to [square] at (0) should be [square]
+	CSS Transitions: property <list-style-type> from [initial] to [square] at (0.3) should be [square]
+	CSS Transitions: property <list-style-type> from [initial] to [square] at (0.5) should be [square]
+	CSS Transitions: property <list-style-type> from [initial] to [square] at (0.6) should be [square]
+	CSS Transitions: property <list-style-type> from [initial] to [square] at (1) should be [square]
+	CSS Transitions: property <list-style-type> from [initial] to [square] at (1.5) should be [square]
+	Web Animations: property <counter-increment> from [add 5] to [add 123] at (-0.3) should be [add 5]
+	Web Animations: property <counter-increment> from [add 5] to [add 123] at (0) should be [add 5]
+	Web Animations: property <counter-increment> from [add 5] to [add 123] at (0.3) should be [add 5]
+	Web Animations: property <counter-increment> from [add 5] to [add 123] at (0.5) should be [add 123]
+	Web Animations: property <counter-increment> from [add 5] to [add 123] at (0.6) should be [add 123]
+	Web Animations: property <counter-increment> from [add 5] to [add 123] at (1) should be [add 123]
+	Web Animations: property <counter-increment> from [add 5] to [add 123] at (1.5) should be [add 123]
+	Web Animations: property <counter-increment> from [initial] to [add 123] at (-0.3) should be [initial]
+	Web Animations: property <counter-increment> from [initial] to [add 123] at (0) should be [initial]
+	Web Animations: property <counter-increment> from [initial] to [add 123] at (0.3) should be [initial]
+	Web Animations: property <counter-increment> from [initial] to [add 123] at (0.5) should be [add 123]
+	Web Animations: property <counter-increment> from [initial] to [add 123] at (0.6) should be [add 123]
+	Web Animations: property <counter-increment> from [initial] to [add 123] at (1) should be [add 123]
+	Web Animations: property <counter-increment> from [initial] to [add 123] at (1.5) should be [add 123]
+	Web Animations: property <counter-reset> from [initial] to [add 123] at (-0.3) should be [initial]
+	Web Animations: property <counter-reset> from [initial] to [add 123] at (0) should be [initial]
+	Web Animations: property <counter-reset> from [initial] to [add 123] at (0.3) should be [initial]
+	Web Animations: property <counter-reset> from [initial] to [add 123] at (0.5) should be [add 123]
+	Web Animations: property <counter-reset> from [initial] to [add 123] at (0.6) should be [add 123]
+	Web Animations: property <counter-reset> from [initial] to [add 123] at (1) should be [add 123]
+	Web Animations: property <counter-reset> from [initial] to [add 123] at (1.5) should be [add 123]
+	Web Animations: property <counter-set> from [initial] to [add 123] at (-0.3) should be [initial]
+	Web Animations: property <counter-set> from [initial] to [add 123] at (0) should be [initial]
+	Web Animations: property <counter-set> from [initial] to [add 123] at (0.3) should be [initial]
+	Web Animations: property <counter-set> from [initial] to [add 123] at (0.5) should be [add 123]
+	Web Animations: property <counter-set> from [initial] to [add 123] at (0.6) should be [add 123]
+	Web Animations: property <counter-set> from [initial] to [add 123] at (1) should be [add 123]
+	Web Animations: property <counter-set> from [initial] to [add 123] at (1.5) should be [add 123]
+	Web Animations: property <list-style-position> from [initial] to [inside] at (-0.3) should be [initial]
+	Web Animations: property <list-style-position> from [initial] to [inside] at (0) should be [initial]
+	Web Animations: property <list-style-position> from [initial] to [inside] at (0.3) should be [initial]
+	Web Animations: property <list-style-position> from [initial] to [inside] at (0.5) should be [inside]
+	Web Animations: property <list-style-position> from [initial] to [inside] at (0.6) should be [inside]
+	Web Animations: property <list-style-position> from [initial] to [inside] at (1) should be [inside]
+	Web Animations: property <list-style-position> from [initial] to [inside] at (1.5) should be [inside]
+	Web Animations: property <list-style-type> from [initial] to [square] at (-0.3) should be [initial]
+	Web Animations: property <list-style-type> from [initial] to [square] at (0) should be [initial]
+	Web Animations: property <list-style-type> from [initial] to [square] at (0.3) should be [initial]
+	Web Animations: property <list-style-type> from [initial] to [square] at (0.5) should be [square]
+	Web Animations: property <list-style-type> from [initial] to [square] at (0.6) should be [square]
+	Web Animations: property <list-style-type> from [initial] to [square] at (1) should be [square]
+	Web Animations: property <list-style-type> from [initial] to [square] at (1.5) should be [square]
+css/css-lists/inherit-overwrites.html
+	Inheritance of counter-increment replaces existing value
+	Inheritance of counter-reset replaces existing value
+css/css-lists/inheritance.html
+	Property counter-increment does not inherit
+	Property counter-increment has initial value none
+	Property counter-reset does not inherit
+	Property counter-reset has initial value none
+	Property list-style-image has initial value none
+	Property list-style-image inherits
+	Property list-style-position has initial value outside
+	Property list-style-position inherits
+	Property list-style-type has initial value disc
+	Property list-style-type inherits
+css/css-lists/li-counter-increment-computed-style.html
+	list-item counter-increment shouldn't be visible from computed style
+css/css-lists/list-and-block-textarea-001.html
+	list and block textarea
+css/css-lists/list-and-margin-collapse-001.html
+	list and margin collapse
+css/css-lists/list-and-margin-collapse-002.html
+	list and margin collapse
+css/css-lists/list-and-writing-mode-001.html
+	list and writing-mode
+css/css-lists/list-inside-contain.html
+	CSS Lists: list inside a contain ul
+css/css-lists/nested-list-with-list-style-type-none.html
+	CSS Lists: test the margin collapse of marker
+css/css-lists/parsing/content-invalid.html
+	e.style['content'] = "\\"z\\" counter(foo, inherit)" should not set the property value
+	e.style['content'] = "\\"z\\" counter(foo, initial)" should not set the property value
+	e.style['content'] = "\\"z\\" counter(foo, unset)" should not set the property value
+	e.style['content'] = "\\"z\\" counters(foo, \\"\\", inherit)" should not set the property value
+	e.style['content'] = "\\"z\\" counters(foo, \\"\\", initial)" should not set the property value
+	e.style['content'] = "\\"z\\" counters(foo, \\"\\", unset)" should not set the property value
+	e.style['content'] = "counter(foo, inherit) \\"z\\"" should not set the property value
+	e.style['content'] = "counter(foo, inherit)" should not set the property value
+	e.style['content'] = "counter(foo, initial) \\"z\\"" should not set the property value
+	e.style['content'] = "counter(foo, initial)" should not set the property value
+	e.style['content'] = "counter(foo, unset) \\"z\\"" should not set the property value
+	e.style['content'] = "counter(foo, unset)" should not set the property value
+	e.style['content'] = "counters(foo, \\"\\", inherit) \\"z\\"" should not set the property value
+	e.style['content'] = "counters(foo, \\"\\", inherit)" should not set the property value
+	e.style['content'] = "counters(foo, \\"\\", initial) \\"z\\"" should not set the property value
+	e.style['content'] = "counters(foo, \\"\\", initial)" should not set the property value
+	e.style['content'] = "counters(foo, \\"\\", unset) \\"z\\"" should not set the property value
+	e.style['content'] = "counters(foo, \\"\\", unset)" should not set the property value
+css/css-lists/parsing/counter-increment-computed.html
+	Property counter-increment value 'a 1 b 2 c 3 a 4 b 5'
+	Property counter-increment value 'a 1 b 2 c 3 d 4 e 5'
+	Property counter-increment value 'myCounter 5'
+	Property counter-increment value 'myCounter 7 otherCounter 8'
+	Property counter-increment value 'myCounter 7 otherCounter'
+	Property counter-increment value 'myCounter calc(10 + (sign(2cqw - 10px) * 10)) otherCounter calc(15 + (sign(2cqw - 10px) * 5))'
+	Property counter-increment value 'myCounter calc(10 + (sign(2cqw - 10px) * 5))'
+	Property counter-increment value 'myCounter otherCounter -8'
+	Property counter-increment value 'myCounter'
+	Property counter-increment value 'none'
+css/css-lists/parsing/counter-increment-invalid.html
+	e.style['counter-increment'] = "3" should not set the property value
+	e.style['counter-increment'] = "99 imagenum" should not set the property value
+	e.style['counter-increment'] = "default 1" should not set the property value
+	e.style['counter-increment'] = "inherit 1" should not set the property value
+	e.style['counter-increment'] = "initial 1" should not set the property value
+	e.style['counter-increment'] = "none chapter" should not set the property value
+	e.style['counter-increment'] = "reversed(chapter)" should not set the property value
+	e.style['counter-increment'] = "reversed(none)" should not set the property value
+	e.style['counter-increment'] = "revert 1" should not set the property value
+	e.style['counter-increment'] = "section -1, imagenum 99" should not set the property value
+	e.style['counter-increment'] = "section 3.14" should not set the property value
+	e.style['counter-increment'] = "unset 1" should not set the property value
+css/css-lists/parsing/counter-increment-valid.html
+	e.style['counter-increment'] = "a 1 b 2 c 3 a 4 b 5" should set the property value
+	e.style['counter-increment'] = "a 1 b 2 c 3 d 4 e 5" should set the property value
+	e.style['counter-increment'] = "a\\\\ 8 9" should set the property value
+	e.style['counter-increment'] = "none" should set the property value
+	e.style['counter-increment'] = "section -1" should set the property value
+	e.style['counter-increment'] = "section calc(1)" should set the property value
+	e.style['counter-increment'] = "section calc(10 + (5 * sign(2cqw - 10px)))" should set the property value
+css/css-lists/parsing/counter-reset-computed.html
+	Property counter-reset value 'a 1 b 2 c 3 a 4 b 5'
+	Property counter-reset value 'a 1 b 2 c 3 d 4 e 5'
+	Property counter-reset value 'myCounter 5'
+	Property counter-reset value 'myCounter 7 otherCounter 8'
+	Property counter-reset value 'myCounter 7 otherCounter'
+	Property counter-reset value 'myCounter calc(10 + (sign(2cqw - 10px) * 5)) otherCounter calc(15 + (sign(2cqw - 10px) * 5))'
+	Property counter-reset value 'myCounter calc(10 + (sign(2cqw - 10px) * 5))'
+	Property counter-reset value 'myCounter otherCounter -8'
+	Property counter-reset value 'myCounter'
+	Property counter-reset value 'none'
+css/css-lists/parsing/counter-reset-invalid.html
+	e.style['counter-reset'] = "3" should not set the property value
+	e.style['counter-reset'] = "99 imagenum" should not set the property value
+	e.style['counter-reset'] = "99 reversed(imagenum)" should not set the property value
+	e.style['counter-reset'] = "default 0" should not set the property value
+	e.style['counter-reset'] = "inherit 0" should not set the property value
+	e.style['counter-reset'] = "initial 0" should not set the property value
+	e.style['counter-reset'] = "none chapter" should not set the property value
+	e.style['counter-reset'] = "reversed(3)" should not set the property value
+	e.style['counter-reset'] = "reversed(chapter) none" should not set the property value
+	e.style['counter-reset'] = "reversed(none)" should not set the property value
+	e.style['counter-reset'] = "revert 0" should not set the property value
+	e.style['counter-reset'] = "section -1, imagenum 99" should not set the property value
+	e.style['counter-reset'] = "section 3.14" should not set the property value
+	e.style['counter-reset'] = "unset 0" should not set the property value
+css/css-lists/parsing/counter-reset-valid.html
+	e.style['counter-reset'] = "a 1 b 2 c 3 a 4 b 5" should set the property value
+	e.style['counter-reset'] = "a 1 b 2 c 3 d 4 e 5" should set the property value
+	e.style['counter-reset'] = "a\\\\ 8 9" should set the property value
+	e.style['counter-reset'] = "none" should set the property value
+	e.style['counter-reset'] = "section -1" should set the property value
+	e.style['counter-reset'] = "section calc(1)" should set the property value
+	e.style['counter-reset'] = "section calc(10 + (5 * sign(2cqw - 10px)))" should set the property value
+css/css-lists/parsing/counter-set-computed.html
+	Property counter-set value 'a 1 b 2 c 3 a 4 b 5'
+	Property counter-set value 'a 1 b 2 c 3 d 4 e 5'
+	Property counter-set value 'myCounter 5'
+	Property counter-set value 'myCounter 7 otherCounter 8'
+	Property counter-set value 'myCounter 7 otherCounter'
+	Property counter-set value 'myCounter calc(10 + (sign(2cqw - 10px) * 5)) otherCounter calc(15 + (sign(2cqw - 10px) * 5))'
+	Property counter-set value 'myCounter calc(10 + (sign(2cqw - 10px) * 5))'
+	Property counter-set value 'myCounter otherCounter 8'
+	Property counter-set value 'myCounter'
+	Property counter-set value 'none'
+css/css-lists/parsing/counter-set-invalid.html
+	e.style['counter-set'] = "3" should not set the property value
+	e.style['counter-set'] = "99 imagenum" should not set the property value
+	e.style['counter-set'] = "default 2" should not set the property value
+	e.style['counter-set'] = "inherit 2" should not set the property value
+	e.style['counter-set'] = "initial 2" should not set the property value
+	e.style['counter-set'] = "none chapter" should not set the property value
+	e.style['counter-set'] = "reversed(chapter)" should not set the property value
+	e.style['counter-set'] = "reversed(none)" should not set the property value
+	e.style['counter-set'] = "revert 2" should not set the property value
+	e.style['counter-set'] = "section -1, imagenum 99" should not set the property value
+	e.style['counter-set'] = "section 3.14" should not set the property value
+	e.style['counter-set'] = "unset 2" should not set the property value
+css/css-lists/parsing/counter-set-valid.html
+	e.style['counter-set'] = "a 1 b 2 c 3 a 4 b 5" should set the property value
+	e.style['counter-set'] = "a 1 b 2 c 3 d 4 e 5" should set the property value
+	e.style['counter-set'] = "a\\\\ 8 9" should set the property value
+	e.style['counter-set'] = "none" should set the property value
+	e.style['counter-set'] = "section -1" should set the property value
+	e.style['counter-set'] = "section calc(1)" should set the property value
+	e.style['counter-set'] = "section calc(10 + (5 * sign(2cqw - 10px)))" should set the property value
+css/css-lists/parsing/list-style-image-computed.sub.html
+	Property list-style-image value 'linear-gradient(calc(90deg - 45deg), rgb(0, 128, 0), rgb(0, 0, 255)'
+	Property list-style-image value 'linear-gradient(to left bottom, red , blue )'
+	Property list-style-image value 'none'
+	Property list-style-image value 'radial-gradient(10px at 20px 30px, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property list-style-image value 'radial-gradient(black 0% 0.5em, 25%, green 30% 60%, calc(100% * 3 / 4), white calc(100% - 20%) 100%'
+	Property list-style-image value 'url("https://web-platform.test/")'
+css/css-lists/parsing/list-style-image-invalid.html
+	e.style['list-style-image'] = "auto" should not set the property value
+	e.style['list-style-image'] = "url(\\"https://example.com/\\") none" should not set the property value
+css/css-lists/parsing/list-style-image-valid.html
+	e.style['list-style-image'] = "linear-gradient(to left bottom, red, blue)" should set the property value
+	e.style['list-style-image'] = "none" should set the property value
+	e.style['list-style-image'] = "url(\\"https://example.com/\\")" should set the property value
+css/css-lists/parsing/list-style-position-computed.html
+	Property list-style-position value 'inside'
+	Property list-style-position value 'outside'
+css/css-lists/parsing/list-style-position-invalid.html
+	e.style['list-style-position'] = "auto" should not set the property value
+css/css-lists/parsing/list-style-position-valid.html
+	e.style['list-style-position'] = "inside" should set the property value
+	e.style['list-style-position'] = "outside" should set the property value
+css/css-lists/parsing/list-style-type-computed.html
+	Property list-style-type value '"Note: "'
+	Property list-style-type value '"marker string"'
+	Property list-style-type value 'CounterStyleName'
+	Property list-style-type value 'armenian'
+	Property list-style-type value 'circle'
+	Property list-style-type value 'counter-Style-Name'
+	Property list-style-type value 'decimal'
+	Property list-style-type value 'decimal-leading-zero'
+	Property list-style-type value 'disc'
+	Property list-style-type value 'disclosure-closed'
+	Property list-style-type value 'disclosure-open'
+	Property list-style-type value 'georgian'
+	Property list-style-type value 'lower-alpha'
+	Property list-style-type value 'lower-greek'
+	Property list-style-type value 'lower-latin'
+	Property list-style-type value 'lower-roman'
+	Property list-style-type value 'none'
+	Property list-style-type value 'square'
+	Property list-style-type value 'symbols("string")'
+	Property list-style-type value 'symbols(alphabetic "first" "second")'
+	Property list-style-type value 'symbols(cyclic "string")'
+	Property list-style-type value 'symbols(cyclic "○" "●")'
+	Property list-style-type value 'symbols(fixed "1")'
+	Property list-style-type value 'symbols(numeric "first" "second")'
+	Property list-style-type value 'upper-alpha'
+	Property list-style-type value 'upper-latin'
+	Property list-style-type value 'upper-roman'
+css/css-lists/parsing/list-style-type-invalid.html
+	e.style['list-style-type'] = "\\"marker string\\" none" should not set the property value
+	e.style['list-style-type'] = "counter-Style-Name \\"marker string\\"" should not set the property value
+	e.style['list-style-type'] = "symbols(\\"a\\") extra" should not set the property value
+	e.style['list-style-type'] = "symbols(\\"s\\" symbolic)" should not set the property value
+	e.style['list-style-type'] = "symbols(alphabetic \\"a\\")" should not set the property value
+	e.style['list-style-type'] = "symbols(cyclic \\"a\\") disc" should not set the property value
+	e.style['list-style-type'] = "symbols(cyclic)" should not set the property value
+	e.style['list-style-type'] = "symbols(fixed url(\\"https://example.com\\"))" should not set the property value
+	e.style['list-style-type'] = "symbols(numeric \\"n\\")" should not set the property value
+	e.style['list-style-type'] = "symbols(repeating '○' '●')" should not set the property value
+css/css-lists/parsing/list-style-type-valid.html
+	e.style['list-style-type'] = "CounterStyleName" should set the property value
+	e.style['list-style-type'] = "\\"Note: \\"" should set the property value
+	e.style['list-style-type'] = "\\"marker string\\"" should set the property value
+	e.style['list-style-type'] = "armenian" should set the property value
+	e.style['list-style-type'] = "circle" should set the property value
+	e.style['list-style-type'] = "counter-Style-Name" should set the property value
+	e.style['list-style-type'] = "decimal" should set the property value
+	e.style['list-style-type'] = "decimal-leading-zero" should set the property value
+	e.style['list-style-type'] = "disc" should set the property value
+	e.style['list-style-type'] = "disclosure-closed" should set the property value
+	e.style['list-style-type'] = "disclosure-open" should set the property value
+	e.style['list-style-type'] = "georgian" should set the property value
+	e.style['list-style-type'] = "lower-alpha" should set the property value
+	e.style['list-style-type'] = "lower-greek" should set the property value
+	e.style['list-style-type'] = "lower-latin" should set the property value
+	e.style['list-style-type'] = "lower-roman" should set the property value
+	e.style['list-style-type'] = "none" should set the property value
+	e.style['list-style-type'] = "square" should set the property value
+	e.style['list-style-type'] = "symbols(alphabetic \\"first\\" \\"second\\")" should set the property value
+	e.style['list-style-type'] = "symbols(cyclic \\"string\\")" should set the property value
+	e.style['list-style-type'] = "symbols(cyclic \\"○\\" \\"●\\")" should set the property value
+	e.style['list-style-type'] = "symbols(fixed \\"1\\")" should set the property value
+	e.style['list-style-type'] = "symbols(numeric \\"first\\" \\"second\\")" should set the property value
+	e.style['list-style-type'] = "upper-alpha" should set the property value
+	e.style['list-style-type'] = "upper-latin" should set the property value
+	e.style['list-style-type'] = "upper-roman" should set the property value
+css/css-lists/parsing/list-style-valid.html
+	e.style['list-style'] = "inside none" should set the property value
+	e.style['list-style'] = "inside symbols(\\"a\\")" should set the property value
+	e.style['list-style'] = "inside" should set the property value
+	e.style['list-style'] = "none" should set the property value
+	e.style['list-style'] = "outside outside" should set the property value
+	e.style['list-style'] = "square" should set the property value
+	e.style['list-style'] = "symbols(\\"a\\")" should set the property value
+	e.style['list-style'] = "symbols(cyclic \\"a\\")" should set the property value
+	e.style['list-style'] = "symbols(numeric \\"a\\" \\"b\\")" should set the property value
+	e.style['list-style'] = "url(\\"https://example.com/\\")" should set the property value

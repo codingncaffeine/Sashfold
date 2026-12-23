@@ -7,7 +7,7 @@ The web-platform-tests: the same tests for every browser, from wpt.fyi. Chrome
 and Firefox at the very revision Sashfold is scored at (tests/wpt/REVISION),
 Safari from its latest run, which is of another revision and is said so.
 Sashfold's side is the committed lists, tests/wpt/passing.txt,
-tests/wpt/harness-passing.txt and tests/wpt/aam-passing.txt (the tests that
+tests/wpt/harness-passing/ and tests/wpt/aam-passing.txt (the tests that
 read the browser through the accessibility API), so nothing is run here. A test counts when it
 is in the directories Sashfold runs and both Chrome and Firefox have a result.
 
@@ -69,6 +69,23 @@ def results(run):
 def lines(name):
     # (A subtest's name may hold any byte: read as bytes, split at line ends.)
     return [line for line in (LISTS / name).read_bytes().split(b"\n") if line.strip() and not line.startswith(b"#")]
+
+
+def harness_lines():
+    # The scripted baseline, a folder of lists: a test's path on a line of its
+    # own, then its passing subtests, each after a tab. Given back as the
+    # path, a tab and the subtest, one line each.
+    found = []
+    for path in sorted((LISTS / "harness-passing").rglob("*.txt")):
+        test = None
+        for line in path.read_bytes().split(b"\n"):
+            if not line.strip() or line.startswith(b"#"):
+                continue
+            if not line.startswith(b"\t"):
+                test = line
+            elif test is not None:
+                found.append(test + line)
+    return found
 
 
 def area_of(path):
@@ -162,7 +179,7 @@ def compare(areas, leads):
             counted[path][name][1] += result["c"][1]
     # The accessibility API tests (core-aam's aamtests) have a baseline of
     # their own, written by tools/wpt-aam.sh.
-    scripted = lines("harness-passing.txt") + (lines("aam-passing.txt") if (LISTS / "aam-passing.txt").exists() else [])
+    scripted = harness_lines() + (lines("aam-passing.txt") if (LISTS / "aam-passing.txt").exists() else [])
     mine = collections.Counter(line.split(b"\t")[0].decode().split("?")[0] for line in scripted)
     total, passed, nothing = collections.Counter(), collections.Counter(), []
     for path, got in counted.items():

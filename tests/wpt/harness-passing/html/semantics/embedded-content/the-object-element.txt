@@ -1,0 +1,62 @@
+# The testharness subtests under html/semantics/embedded-content/the-object-element that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/embedded-content/the-object-element/block-object-with-ruby-crash.html
+	no crash
+html/semantics/embedded-content/the-object-element/document-getters-return-null-for-cross-origin.html
+	HTMLObjectElement.contentDocument for cross-origin document
+	HTMLObjectElement.getSVGDocument() for cross-origin document
+html/semantics/embedded-content/the-object-element/historical.html
+	object legacycaller should not be supported
+	object's codebase content attribute should not be supported
+	object's typeMustMatch IDL attribute should not be supported
+	object's typemustmatch content attribute should not be supported
+html/semantics/embedded-content/the-object-element/object-allowed-schemas.sub.window.html
+	about: allowed in object
+	blob: allowed in object
+	data: allowed in object
+	http: allowed in object
+	https: allowed in object
+	javascript: scheme not allowed in object
+html/semantics/embedded-content/the-object-element/object-attributes.html
+	object.contentWindow
+	object.contentWindow.name
+	object.height
+	object.width
+html/semantics/embedded-content/the-object-element/object-events.html
+	error event (using 'file:' protocol)
+	error event (using 'http:' protocol)
+	load event
+	load event of about:blank
+html/semantics/embedded-content/the-object-element/object-fallback-failed-cross-origin-navigation.sub.html
+	Verify fallback content for failed cross-origin navigations is shown correctly: http://nonexistent.not-web-platform.test:8000/foo.html
+	Verify fallback content for failed cross-origin navigations is shown correctly: http://www.not-web-platform.test:8000/foo.html
+html/semantics/embedded-content/the-object-element/object-handler.html
+	The nested browsing context must be navigated to the resource specified by the data attribute.
+	The object.data must not be updated if the browsing context gets further navigated.
+html/semantics/embedded-content/the-object-element/object-ignored-in-media-element.html
+	Test <object> being ignored inside media element
+html/semantics/embedded-content/the-object-element/object-image-click.sub.html
+	cross-origin-explicit
+	cross-origin-implicit
+	same-origin-explicit
+	same-origin-implicit
+html/semantics/embedded-content/the-object-element/object-image-display-none-loading.html
+	Test that object image not displayed is not loaded unnecessarily.
+html/semantics/embedded-content/the-object-element/object-in-display-none-load-event.html
+	Load event triggered on window without the object element load
+html/semantics/embedded-content/the-object-element/object-in-object-fallback-2.html
+	Test <object> nesting inside <object>
+html/semantics/embedded-content/the-object-element/object-javascript-url.html
+	javascript: in data attribute should do nothing
+	location.href = 'javascript:"test"' should fire a load event
+	location.href = 'javascript:1' should not fire a load event
+html/semantics/embedded-content/the-object-element/usemap-casing.html
+	Object with usemap of #blah1 should not match any of the areas (it does not support usemap)
+	Object with usemap of #paSSfield-killroyß should not match any of the areas (it does not support usemap)
+	Object with usemap of #sImPlE should not match any of the areas (it does not support usemap)
+	Object with usemap of #sanityCheck should not match any of the areas (it does not support usemap)
+	Object with usemap of #tÉdz5アパートFi should not match any of the areas (it does not support usemap)
+	Object with usemap of #åωk should not match any of the areas (it does not support usemap)
+	Object with usemap of #ΣΣ should not match any of the areas (it does not support usemap)
+	Object with usemap of #глупый should not match any of the areas (it does not support usemap)

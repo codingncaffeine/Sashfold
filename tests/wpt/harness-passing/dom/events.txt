@@ -1,0 +1,738 @@
+# The testharness subtests under dom/events that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+dom/events/AddEventListenerOptions-once.any.html
+	Multiple once listeners should be invoked even if the stopImmediatePropagation is set
+	Once listener should be added / removed like normal listeners
+	Once listener should be invoked only once
+	Once listener should be invoked only once even if the event is nested
+dom/events/AddEventListenerOptions-passive.any.html
+	Equivalence of option values
+	passive behavior of one listener should be unaffected by the presence of other listeners
+	preventDefault should be ignored if-and-only-if the passive option is true
+	returnValue should be ignored if-and-only-if the passive option is true
+dom/events/AddEventListenerOptions-signal.any.html
+	Aborting from a nested listener should remove it
+	Adding then aborting a listener in another listener does not call it
+	Passing an AbortSignal to addEventListener does not prevent removeEventListener
+	Removing a once listener works with a passed signal
+dom/events/Body-FrameSet-Event-Handlers.html
+	Enumerate HTMLBodyElement.onblur
+	Enumerate HTMLBodyElement.onerror
+	Enumerate HTMLBodyElement.onfocus
+	Enumerate HTMLBodyElement.onload
+	Enumerate HTMLBodyElement.onresize
+	Enumerate HTMLBodyElement.onscroll
+	Enumerate HTMLFrameSetElement.onblur
+	Enumerate HTMLFrameSetElement.onerror
+	Enumerate HTMLFrameSetElement.onfocus
+	Enumerate HTMLFrameSetElement.onload
+	Enumerate HTMLFrameSetElement.onresize
+	Enumerate HTMLFrameSetElement.onscroll
+	Forward HTMLBodyElement.onblur to Window
+	Forward HTMLBodyElement.onerror to Window
+	Forward HTMLBodyElement.onfocus to Window
+	Forward HTMLBodyElement.onload to Window
+	Forward HTMLBodyElement.onresize to Window
+	Forward HTMLBodyElement.onscroll to Window
+	Forward HTMLFrameSetElement.onblur to Window
+	Forward HTMLFrameSetElement.onerror to Window
+	Forward HTMLFrameSetElement.onfocus to Window
+	Forward HTMLFrameSetElement.onload to Window
+	Forward HTMLFrameSetElement.onresize to Window
+	Forward HTMLFrameSetElement.onscroll to Window
+	Reflect HTMLBodyElement.onblur
+	Reflect HTMLBodyElement.onerror
+	Reflect HTMLBodyElement.onfocus
+	Reflect HTMLBodyElement.onload
+	Reflect HTMLBodyElement.onresize
+	Reflect HTMLBodyElement.onscroll
+	Reflect HTMLFrameSetElement.onblur
+	Reflect HTMLFrameSetElement.onerror
+	Reflect HTMLFrameSetElement.onfocus
+	Reflect HTMLFrameSetElement.onload
+	Reflect HTMLFrameSetElement.onresize
+	Reflect HTMLFrameSetElement.onscroll
+	Set HTMLBodyElement.onblur
+	Set HTMLBodyElement.onerror
+	Set HTMLBodyElement.onfocus
+	Set HTMLBodyElement.onload
+	Set HTMLBodyElement.onresize
+	Set HTMLBodyElement.onscroll
+	Set HTMLFrameSetElement.onblur
+	Set HTMLFrameSetElement.onerror
+	Set HTMLFrameSetElement.onfocus
+	Set HTMLFrameSetElement.onload
+	Set HTMLFrameSetElement.onresize
+	Set HTMLFrameSetElement.onscroll
+dom/events/CustomEvent.html
+	CustomEvent dispatching.
+	First parameter to initCustomEvent should be mandatory.
+	initCustomEvent's default parameter values.
+dom/events/Event-cancelBubble.html
+	Event.cancelBubble=false must have no effect during event propagation.
+	Event.cancelBubble=false must have no effect.
+	Event.cancelBubble=true must set the stop propagation flag.
+	cancelBubble must be false after an event has been dispatched.
+	cancelBubble must be false when an event is initially created.
+	stopImmediatePropagation() must set cancelBubble to true.
+	stopPropagation() must set cancelBubble to true.
+dom/events/Event-constants.html
+	Constants for eventPhase on CustomEvent object.
+	Constants for eventPhase on Event interface object.
+	Constants for eventPhase on Event object.
+	Constants for eventPhase on Event prototype object.
+dom/events/Event-constructors.any.html
+	Event constructors
+	Event constructors 1
+	Event constructors 10
+	Event constructors 11
+	Event constructors 12
+	Event constructors 13
+	Event constructors 2
+	Event constructors 5
+	Event constructors 6
+	Event constructors 7
+	Event constructors 8
+	Event constructors 9
+dom/events/Event-defaultPrevented-after-dispatch.html
+	Default prevention via preventDefault
+	Default prevention via returnValue
+dom/events/Event-defaultPrevented.html
+	When an event is created, defaultPrevented should be initialized to false.
+	initEvent should unset defaultPrevented.
+	initEvent should work correctly (cancelable).
+	initEvent should work correctly (not cancelable).
+	preventDefault() should change defaultPrevented if cancelable is true.
+	preventDefault() should not change defaultPrevented if cancelable is false.
+	returnValue should change defaultPrevented if cancelable is true.
+	returnValue should not change defaultPrevented if cancelable is false.
+dom/events/Event-dispatch-bubbles-false.html
+	In DOMImplementation.createHTMLDocument()
+	In new Document()
+	In window.document with click event
+	In window.document with load event
+	In window.document.cloneNode(true)
+dom/events/Event-dispatch-bubbles-true.html
+	In DOMImplementation.createHTMLDocument()
+	In new Document()
+	In window.document with click event
+	In window.document with load event
+	In window.document.cloneNode(true)
+dom/events/Event-dispatch-click.html
+	basic with click()
+	basic with dispatchEvent()
+	basic with wrong event class
+	disabled checkbox should fire onclick
+	disabled checkbox should get legacy-canceled-activation behavior 2
+	disabled checkbox still has activation behavior
+	disabled checkbox still has activation behavior, part 2
+	disabled radio should fire onclick
+	disabled radio should get legacy-canceled-activation behavior 2
+	disabled radio still has activation behavior
+	disabled submit button should not activate
+	disabling checkbox in onclick listener shouldn't suppress onchange
+	disabling checkbox in onclick listener shouldn't suppress oninput
+	disabling radio in onclick listener shouldn't suppress onchange
+	disabling radio in onclick listener shouldn't suppress oninput
+	disconnected checkbox should be checked
+	disconnected checkbox should be checked from dispatchEvent(new MouseEvent('click'))
+	disconnected form should not submit
+	disconnected radio should be checked
+	disconnected radio should be checked from dispatchEvent(new MouseEvent('click'))
+	event state during post-click handling
+	look at parents only when event bubbles
+	pick the first with activation behavior <input type=checkbox>
+	pick the first with activation behavior <input type=radio>
+	redispatch during post-click handling
+	submit button should not activate if the event listener disables it
+	submit button that morphed from checkbox should not activate
+dom/events/Event-dispatch-click.tentative.html
+	checkbox morphed into another type should not mutate checked state
+	disabled checkbox should not be checked from label click
+	disabled checkbox should not be checked from label click by dispatchEvent
+	disabled radio should not be checked from label click
+	disabled radio should not be checked from label click by dispatchEvent
+	radio morphed into another type should not steal the existing checked state
+dom/events/Event-dispatch-detached-click.html
+	Click event can be dispatched to an element that is not in the document.
+	Click event on an element not in the document
+dom/events/Event-dispatch-detached-input-and-change.html
+	attached checkbox should emit input and change events on click().
+	attached checkbox should emit input and change events on dispatchEvent(new MouseEvent('click')).
+	attached radio should emit input and change events on click().
+	attached radio should emit input and change events on dispatchEvent(new MouseEvent('click')).
+	attached to shadow dom checkbox should emit input and change events on click().
+	attached to shadow dom checkbox should emit input and change events on dispatchEvent(new MouseEvent('click')).
+	attached to shadow dom radio should emit input and change events on click().
+	attached to shadow dom radio should emit input and change events on dispatchEvent(new MouseEvent('click')).
+	detached checkbox should not emit input or change events on click().
+	detached checkbox should not emit input or change events on dispatchEvent(new MouseEvent('click')).
+	detached radio should not emit input or change events on click().
+	detached radio should not emit input or change events on dispatchEvent(new MouseEvent('click')).
+dom/events/Event-dispatch-handlers-changed.html
+	 Dispatch additional events inside an event listener 
+dom/events/Event-dispatch-listener-order.window.html
+	Event-dispatch-listener-order
+dom/events/Event-dispatch-multiple-cancelBubble.html
+	Multiple dispatchEvent() and cancelBubble
+dom/events/Event-dispatch-multiple-stopPropagation.html
+	 Multiple dispatchEvent() and stopPropagation() 
+dom/events/Event-dispatch-omitted-capture.html
+	EventTarget.addEventListener with the capture argument omitted
+dom/events/Event-dispatch-on-disabled-elements.html
+	CSS Animation animationstart, animationiteration, animationend fire on disabled form elements
+	CSS Animation's animationcancel event fires on disabled form elements
+	CSS Transitions transitioncancel event fires on disabled form elements
+	CSS Transitions transitionrun, transitionstart, transitionend events fire on disabled form elements
+	Calling click() on disabled elements must not dispatch events.
+	Can dispatch CustomEvents at disabled HTML elements.
+	Can dispatch untrusted 'click' Events at disabled HTML elements.
+	Can dispatch untrusted Events at disabled HTML elements.
+dom/events/Event-dispatch-order-at-target.html
+	Listeners are invoked in correct order (AT_TARGET phase)
+dom/events/Event-dispatch-order.html
+	Event phases order
+dom/events/Event-dispatch-other-document.html
+	Custom event on an element in another document
+dom/events/Event-dispatch-redispatch.html
+	Redispatching DOMContentLoaded event after being dispatched
+	Redispatching event which is being dispatched
+	Redispatching mouseup event whose default action dispatches a click event
+	Synthesizing click on button...
+dom/events/Event-dispatch-reenter.html
+	 Dispatch additional events inside an event listener 
+dom/events/Event-dispatch-single-activation-behavior.html
+	When clicking child <A></A> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <A></A> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <A></A> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <A></A> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <A></A> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <A></A> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <A></A> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <A></A> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <A></A> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <A></A> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <A></A> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <A></A>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <AREA></AREA> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <A></A>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <A></A>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <A></A>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <A></A>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <A></A>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <A></A>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <A></A>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <INPUT type=checkbox></INPUT> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <A></A>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	When clicking child <INPUT type=radio></INPUT> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <A></A>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <AREA></AREA>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <FORM><INPUT type=image></INPUT></FORM>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <FORM><INPUT type=reset></INPUT></FORM>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <FORM><INPUT type=submit></INPUT></FORM>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+dom/events/Event-dispatch-target-moved.html
+	Event propagation path when an element in it is moved within the DOM
+dom/events/Event-dispatch-target-removed.html
+	Event propagation path when an element in it is removed from the DOM
+dom/events/Event-dispatch-throwing.html
+	Throwing in event listener with a single listeners
+	Throwing in event listener with multiple listeners
+dom/events/Event-init-while-dispatching.html
+	Calling initCustomEvent while dispatching.
+	Calling initEvent while dispatching.
+dom/events/Event-initEvent.html
+	Calling initEvent during propagation.
+	Calling initEvent multiple times (getting type).
+	Calling initEvent multiple times (not getting type).
+	Calling initEvent must not have an effect during dispatching.
+	Calling initEvent must unset the stop immediate propagation flag.
+	First parameter to initEvent should be mandatory.
+	Properties of initEvent(type, false, false)
+	Properties of initEvent(type, false, true)
+	Properties of initEvent(type, true, false)
+	Properties of initEvent(type, true, true)
+	Tests initEvent's default parameter values.
+dom/events/Event-propagation.html
+	Newly-created Event
+	Reinitialized after cancelBubble=true
+	Reinitialized after stopImmediatePropagation()
+	Reinitialized after stopPropagation()
+dom/events/Event-returnValue.html
+	When an event is created, returnValue should be initialized to true.
+	initEvent should unset returnValue.
+	preventDefault() should change returnValue if cancelable is true.
+	preventDefault() should not change returnValue if cancelable is false.
+	returnValue should change returnValue if cancelable is true.
+	returnValue=false should have no effect if cancelable is false.
+	returnValue=true should have no effect once the canceled flag was set.
+dom/events/Event-stopImmediatePropagation.html
+	Event's stopImmediatePropagation
+dom/events/Event-stopPropagation-cancel-bubbling.html
+	Event-stopPropagation-cancel-bubbling
+dom/events/Event-subclasses-constructors.html
+	CompositionEvent constructor (argument with non-default values)
+	Event constructor (argument with default values)
+	Event constructor (argument with non-default values)
+	Event constructor (empty argument)
+	Event constructor (no argument)
+	Event constructor (undefined argument)
+	FocusEvent constructor (argument with non-default values)
+	MouseEvent constructor (argument with non-default values)
+	SubclassedEvent constructor (argument with default values)
+	SubclassedEvent constructor (argument with non-default values)
+	SubclassedEvent constructor (empty argument)
+	SubclassedEvent constructor (no argument)
+	SubclassedEvent constructor (undefined argument)
+	UIEvent constructor (argument with non-default values)
+dom/events/Event-timestamp-cross-realm-getter.html
+	event.timeStamp is initialized using event's relevant global object
+dom/events/Event-timestamp-high-resolution.html
+	Constructed FocusEvent timestamp should be high resolution and have the same time origin as performance.now()
+	Constructed KeyboardEvent timestamp should be high resolution and have the same time origin as performance.now()
+	Constructed MouseEvent timestamp should be high resolution and have the same time origin as performance.now()
+	Constructed WheelEvent timestamp should be high resolution and have the same time origin as performance.now()
+dom/events/Event-type-empty.html
+	Constructor
+	initEvent
+dom/events/Event-type.html
+	Event.type should be initialized by initEvent
+	Event.type should be initialized by the constructor
+	Event.type should initially be the empty string
+dom/events/EventListener-addEventListener.sub.window.html
+	EventListener.addEventListener doesn't throw when a cross origin object is passed in.
+dom/events/EventListener-handleEvent.html
+	calls `handleEvent` method of `EventListener`
+	doesn't call `handleEvent` method on callable `EventListener`
+	performs `Get` every time event is dispatched
+	rethrows errors when getting `handleEvent`
+	throws if `handleEvent` is falsy and not callable
+	throws if `handleEvent` is thruthy and not callable
+dom/events/EventListener-invoke-legacy.html
+	Listener of animationend
+	Listener of animationstart
+	Listener of transitionend
+dom/events/EventListenerOptions-capture.html
+	Capture boolean should be honored correctly
+	Capture option should be honored correctly
+	Equivalence of option values
+dom/events/EventTarget-add-listener-platform-object.html
+	addEventListener with a platform object
+dom/events/EventTarget-add-remove-listener.any.html
+	Removing an event listener without explicit capture arg should succeed
+dom/events/EventTarget-addEventListener.any.html
+	Adding a null event listener should succeed
+dom/events/EventTarget-constructible.any.html
+	A constructed EventTarget can be used as expected
+	A constructed EventTarget implements dispatch correctly
+	EventTarget can be subclassed
+dom/events/EventTarget-dispatchEvent-returnvalue.html
+	Return value of EventTarget.dispatchEvent() affected by preventDefault().
+	Return value of EventTarget.dispatchEvent() affected by returnValue.
+dom/events/EventTarget-dispatchEvent.html
+	Calling dispatchEvent(null).
+	Capturing event listeners should be called before non-capturing ones
+	Event listeners added during dispatch should be called
+	Exceptions from event listeners must not be propagated.
+	If the event's dispatch flag is set, an InvalidStateError must be thrown.
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (CustomEvent).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (Event).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (Events).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (FocusEvent).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (HTMLEvents).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (KeyboardEvent).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (MouseEvent).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (MouseEvents).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (SVGEvents).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (UIEvent).
+	If the event's initialized flag is not set, an InvalidStateError must be thrown (UIEvents).
+dom/events/EventTarget-removeEventListener.any.html
+	removing a null event listener should succeed
+dom/events/EventTarget-this-of-listener.html
+	addEventListener should not require handleEvent to be defined on object listeners
+	dispatchEvent should invoke the current handleEvent method of the object
+	handleEvent properties added to a function after addEventListener are not reached
+	handleEvent properties added to a function before addEventListener are not reached
+	the this value inside the event listener callback should be the node
+	the this value inside the event listener object handleEvent should be the object
+dom/events/KeyEvent-initKeyEvent.html
+	KeyboardEvent.initKeyEvent shouldn't be defined (created by constructor)
+	KeyboardEvent.initKeyEvent shouldn't be defined (created by createEvent("KeyboardEvent")
+	KeyboardEvent.prototype.initKeyEvent shouldn't be defined
+dom/events/event-disabled-dynamic.html
+	disabled is honored properly in presence of dynamic changes
+dom/events/event-global-extra.window.html
+	window.event and element from another document
+	window.event should not be affected by nodes moving post-dispatch
+dom/events/event-global-set-before-handleEvent-lookup.window.html
+	window.event is set before 'handleEvent' lookup
+dom/events/event-global.html
+	event exists on window, which is initially set to undefined
+	window.event is only defined during dispatch
+	window.event is set to the current event during dispatch
+	window.event is set to the current event, which is the event passed to dispatch
+	window.event is set to the current event, which is the event passed to dispatch (2)
+	window.event is undefined if the target is in a shadow tree (event dispatched inside shadow tree)
+	window.event is undefined if the target is in a shadow tree (event dispatched outside shadow tree)
+	window.event is undefined inside window.onerror if the target is in a shadow tree (ErrorEvent dispatched inside shadow tree)
+dom/events/event-handler-attribute-replace-preserves-passive.html
+	Replacing a wheel event handler attribute on body via setAttribute preserves its passive flag
+	Replacing a wheel event handler attribute on document element via setAttribute preserves its passive flag
+dom/events/event-src-element-nullable.html
+	Event srcElement should be nullable
+dom/events/focus-event-document-move.html
+	Moving a node during mousedown should not crash
+dom/events/handler-count.html?document
+	Test addEventListener/removeEventListener on the document.
+	Test setting onanimationstart handler on the document.
+dom/events/handler-count.html?element
+	Test addEventListener/removeEventListener on the element.
+	Test setting onanimationstart handler on the element.
+dom/events/handler-count.html?window
+	Test addEventListener/removeEventListener on the window.
+	Test setting onanimationstart handler on the window.
+dom/events/label-default-action.html
+	Label default action should not trigger when clicked button removes itself
+dom/events/legacy-pre-activation-behavior.window.html
+	Use NONE phase during legacy-pre-activation behavior
+dom/events/mouse-event-retarget.html
+	offsetX is correctly adjusted
+dom/events/no-focus-events-at-clicking-editable-content-in-link.html
+	Click editable element in link
+	Click editable link
+dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html
+	A generic event with only passive listeners remains cancelable
+dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-body.html
+	non-passive wheel event listener on body
+dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html
+	non-passive wheel event listener on div
+dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-document.html
+	non-passive wheel event listener on document
+dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-root.html
+	non-passive wheel event listener on root
+dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-window.html
+	non-passive wheel event listener on window
+dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html
+	Synthetic mousewheel event with interface Event is not cancelable
+	Synthetic mousewheel event with interface WheelEvent is not cancelable
+	Synthetic touchcancel event with interface Event is not cancelable
+	Synthetic touchcancel event with interface TouchEvent is not cancelable
+	Synthetic touchend event with interface Event is not cancelable
+	Synthetic touchend event with interface TouchEvent is not cancelable
+	Synthetic touchmove event with interface Event is not cancelable
+	Synthetic touchmove event with interface TouchEvent is not cancelable
+	Synthetic touchstart event with interface Event is not cancelable
+	Synthetic touchstart event with interface TouchEvent is not cancelable
+	Synthetic wheel event with interface Event is not cancelable
+	Synthetic wheel event with interface WheelEvent is not cancelable
+dom/events/passive-by-default.html
+	mousewheel listener is non-passive by default for HTMLDivElement
+	mousewheel listener is non-passive with {passive:false} for HTMLBodyElement
+	mousewheel listener is non-passive with {passive:false} for HTMLDivElement
+	mousewheel listener is non-passive with {passive:false} for HTMLDocument
+	mousewheel listener is non-passive with {passive:false} for HTMLHtmlElement
+	mousewheel listener is non-passive with {passive:false} for Window
+	mousewheel listener is non-passive with {passive:undefined} for HTMLDivElement
+	mousewheel listener is passive by default for HTMLBodyElement
+	mousewheel listener is passive by default for HTMLDocument
+	mousewheel listener is passive by default for HTMLHtmlElement
+	mousewheel listener is passive by default for Window
+	mousewheel listener is passive with {passive:true} for HTMLBodyElement
+	mousewheel listener is passive with {passive:true} for HTMLDivElement
+	mousewheel listener is passive with {passive:true} for HTMLDocument
+	mousewheel listener is passive with {passive:true} for HTMLHtmlElement
+	mousewheel listener is passive with {passive:true} for Window
+	mousewheel listener is passive with {passive:undefined} for HTMLBodyElement
+	mousewheel listener is passive with {passive:undefined} for HTMLDocument
+	mousewheel listener is passive with {passive:undefined} for HTMLHtmlElement
+	mousewheel listener is passive with {passive:undefined} for Window
+	touchend listener is non-passive by default for HTMLBodyElement
+	touchend listener is non-passive by default for HTMLDivElement
+	touchend listener is non-passive by default for HTMLDocument
+	touchend listener is non-passive by default for HTMLHtmlElement
+	touchend listener is non-passive by default for Window
+	touchend listener is non-passive with {passive:false} for HTMLBodyElement
+	touchend listener is non-passive with {passive:false} for HTMLDivElement
+	touchend listener is non-passive with {passive:false} for HTMLDocument
+	touchend listener is non-passive with {passive:false} for HTMLHtmlElement
+	touchend listener is non-passive with {passive:false} for Window
+	touchend listener is non-passive with {passive:undefined} for HTMLBodyElement
+	touchend listener is non-passive with {passive:undefined} for HTMLDivElement
+	touchend listener is non-passive with {passive:undefined} for HTMLDocument
+	touchend listener is non-passive with {passive:undefined} for HTMLHtmlElement
+	touchend listener is non-passive with {passive:undefined} for Window
+	touchend listener is passive with {passive:true} for HTMLBodyElement
+	touchend listener is passive with {passive:true} for HTMLDivElement
+	touchend listener is passive with {passive:true} for HTMLDocument
+	touchend listener is passive with {passive:true} for HTMLHtmlElement
+	touchend listener is passive with {passive:true} for Window
+	touchmove listener is non-passive by default for HTMLDivElement
+	touchmove listener is non-passive with {passive:false} for HTMLBodyElement
+	touchmove listener is non-passive with {passive:false} for HTMLDivElement
+	touchmove listener is non-passive with {passive:false} for HTMLDocument
+	touchmove listener is non-passive with {passive:false} for HTMLHtmlElement
+	touchmove listener is non-passive with {passive:false} for Window
+	touchmove listener is non-passive with {passive:undefined} for HTMLDivElement
+	touchmove listener is passive by default for HTMLBodyElement
+	touchmove listener is passive by default for HTMLDocument
+	touchmove listener is passive by default for HTMLHtmlElement
+	touchmove listener is passive by default for Window
+	touchmove listener is passive with {passive:true} for HTMLBodyElement
+	touchmove listener is passive with {passive:true} for HTMLDivElement
+	touchmove listener is passive with {passive:true} for HTMLDocument
+	touchmove listener is passive with {passive:true} for HTMLHtmlElement
+	touchmove listener is passive with {passive:true} for Window
+	touchmove listener is passive with {passive:undefined} for HTMLBodyElement
+	touchmove listener is passive with {passive:undefined} for HTMLDocument
+	touchmove listener is passive with {passive:undefined} for HTMLHtmlElement
+	touchmove listener is passive with {passive:undefined} for Window
+	touchstart listener is non-passive by default for HTMLDivElement
+	touchstart listener is non-passive with {passive:false} for HTMLBodyElement
+	touchstart listener is non-passive with {passive:false} for HTMLDivElement
+	touchstart listener is non-passive with {passive:false} for HTMLDocument
+	touchstart listener is non-passive with {passive:false} for HTMLHtmlElement
+	touchstart listener is non-passive with {passive:false} for Window
+	touchstart listener is non-passive with {passive:undefined} for HTMLDivElement
+	touchstart listener is passive by default for HTMLBodyElement
+	touchstart listener is passive by default for HTMLDocument
+	touchstart listener is passive by default for HTMLHtmlElement
+	touchstart listener is passive by default for Window
+	touchstart listener is passive with {passive:true} for HTMLBodyElement
+	touchstart listener is passive with {passive:true} for HTMLDivElement
+	touchstart listener is passive with {passive:true} for HTMLDocument
+	touchstart listener is passive with {passive:true} for HTMLHtmlElement
+	touchstart listener is passive with {passive:true} for Window
+	touchstart listener is passive with {passive:undefined} for HTMLBodyElement
+	touchstart listener is passive with {passive:undefined} for HTMLDocument
+	touchstart listener is passive with {passive:undefined} for HTMLHtmlElement
+	touchstart listener is passive with {passive:undefined} for Window
+	wheel listener is non-passive by default for HTMLDivElement
+	wheel listener is non-passive with {passive:false} for HTMLBodyElement
+	wheel listener is non-passive with {passive:false} for HTMLDivElement
+	wheel listener is non-passive with {passive:false} for HTMLDocument
+	wheel listener is non-passive with {passive:false} for HTMLHtmlElement
+	wheel listener is non-passive with {passive:false} for Window
+	wheel listener is non-passive with {passive:undefined} for HTMLDivElement
+	wheel listener is passive by default for HTMLBodyElement
+	wheel listener is passive by default for HTMLDocument
+	wheel listener is passive by default for HTMLHtmlElement
+	wheel listener is passive by default for Window
+	wheel listener is passive with {passive:true} for HTMLBodyElement
+	wheel listener is passive with {passive:true} for HTMLDivElement
+	wheel listener is passive with {passive:true} for HTMLDocument
+	wheel listener is passive with {passive:true} for HTMLHtmlElement
+	wheel listener is passive with {passive:true} for Window
+	wheel listener is passive with {passive:undefined} for HTMLBodyElement
+	wheel listener is passive with {passive:undefined} for HTMLDocument
+	wheel listener is passive with {passive:undefined} for HTMLHtmlElement
+	wheel listener is passive with {passive:undefined} for Window
+dom/events/pointer-event-document-move.html
+	Moving a node to new document should move the registered event listeners together
+dom/events/preventDefault-during-activation-behavior.html
+	behavior of preventDefault during activation behavior
+dom/events/relatedTarget.window.html
+	Reset if target pointed to a shadow tree
+	Reset if target pointed to a shadow tree pre-dispatch
+dom/events/remove-all-listeners.html
+	Nested usage of once listeners should work.
+	Removing all listeners and then adding a new one should work.
+dom/events/scrolling/scroll-event-fired-to-element.html
+	scrollTop and scrollLeft being set with invalid scroll offset.
+	scrollTop and scrollLeft being set with the same value.
+	scrollTop and scrollLeft should fire scroll event.
+	scrollTop and scrollLeft when scrolling above maximum offset.
+dom/events/scrolling/scroll-event-fired-to-iframe.html
+	scrollX and scrollY being set with invalid scroll Scroll.
+	scrollX and scrollY being set with the same value.
+dom/events/scrolling/scrollIntoView-in-onscroll-to-sticky.html
+	scrollIntoView-in-onscroll-to-sticky
+dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html
+	scrolling state is false at the end of the test
+dom/events/scrolling/scrollend-event-fired-for-mandatory-snap-point-after-load.html
+	scrollend event fired after load for mandatory snap point
+dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollBy-auto
+	Tests scrollend event for calling scrollBy with behavior 'auto' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollBy-smooth
+	Tests scrollend event for calling scrollBy with behavior 'smooth' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollTo-auto
+	Tests scrollend event for calling scrollTo with behavior 'auto' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollTo-smooth
+	Tests scrollend event for calling scrollTo with behavior 'smooth' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-auto
+	Tests scrollend event for [scrollTop] behavior:'auto' on root.
+dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-smooth
+	Tests scrollend event for [scrollTop] behavior:'smooth' on root.
+dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollLeft-auto
+	Tests scrollend event for [scrollLeft] behavior:'auto' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollLeft-smooth
+	Tests scrollend event for [scrollLeft] behavior:'smooth' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-auto
+	Tests scrollend event for [scrollTop] behavior:'auto' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-smooth
+	Tests scrollend event for [scrollTop] behavior:'smooth' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=nested-scrollIntoView
+	Tests scrollend event for nested scrollIntoView.
+dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-end-block-end-behavior-auto
+	Tests scrollend event for scrollIntoView with behavior 'auto' on root.
+dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-start-block-start-behavior-smooth
+	Tests scrollend event for scrollIntoView with behavior 'smooth' on root.
+dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-end-block-end-behavior-auto
+	Tests scrollend event for scrollIntoView with behavior 'auto' on subframe.
+dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-start-block-start-behavior-smooth
+	Tests scrollend event for scrollIntoView with behavior 'smooth' on subframe.
+dom/events/scrolling/scrollend-event-handler-content-attributes.html
+	Tests scrollend event is fired to element event handler property
+	Tests scrollend event is handled by event handler content attribute.
+dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative.html
+	No scrollend is received after removing parent div
+	No scrollend is received after removing scrolling element
+dom/events/scrolling/scrollend-event-not-fired-on-no-scroll.html
+	No scroll via keys on div shouldn't fire scrollend.
+	No scroll via wheel on div shouldn't fire scrollend.
+dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html
+	snap to fractional offset fires scrollend exactly once.
+dom/events/scrolling/wheel-event-composed.html
+	wheel event must be composed
+dom/events/scrolling/wheel-event-no-scroll-after-prevent-default.html
+	When `preventDefault` is called on a WheelEvent, scrolling should be prevented.
+dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html
+	Two separate webdriver action chains should have different wheel event transactions
+dom/events/shadow-relatedTarget.html
+	relatedTarget should not leak at capturing phase, at window object.
+	relatedTarget should not leak at target.
+dom/events/webkit-animation-end-event.html
+	dispatchEvent of a webkitAnimationEnd event does not trigger an unprefixed event handler or listener
+	dispatchEvent of an animationend event does not trigger a prefixed event handler or listener
+	onanimationend and onwebkitanimationend are not aliases
+	onwebkitanimationend event handler should not trigger if an unprefixed event handler also exists
+	onwebkitanimationend event handler should not trigger if an unprefixed listener also exists
+	webkitAnimationEnd event listener is case sensitive
+	webkitAnimationEnd event listener should not trigger if an unprefixed event handler also exists
+	webkitAnimationEnd event listener should not trigger if an unprefixed listener also exists
+dom/events/webkit-animation-iteration-event.html
+	dispatchEvent of a webkitAnimationIteration event does not trigger an unprefixed event handler or listener
+	dispatchEvent of an animationiteration event does not trigger a prefixed event handler or listener
+	onanimationiteration and onwebkitanimationiteration are not aliases
+	onwebkitanimationiteration event handler should not trigger if an unprefixed event handler also exists
+	onwebkitanimationiteration event handler should not trigger if an unprefixed listener also exists
+	webkitAnimationIteration event listener is case sensitive
+	webkitAnimationIteration event listener should not trigger if an unprefixed event handler also exists
+	webkitAnimationIteration event listener should not trigger if an unprefixed listener also exists
+dom/events/webkit-animation-start-event.html
+	dispatchEvent of a webkitAnimationStart event does not trigger an unprefixed event handler or listener
+	dispatchEvent of an animationstart event does not trigger a prefixed event handler or listener
+	onanimationstart and onwebkitanimationstart are not aliases
+	onwebkitanimationstart event handler should not trigger if an unprefixed event handler also exists
+	onwebkitanimationstart event handler should not trigger if an unprefixed listener also exists
+	webkitAnimationStart event listener is case sensitive
+	webkitAnimationStart event listener should not trigger if an unprefixed event handler also exists
+	webkitAnimationStart event listener should not trigger if an unprefixed listener also exists
+dom/events/webkit-transition-end-event.html
+	dispatchEvent of a webkitTransitionEnd event does not trigger an unprefixed event handler or listener
+	dispatchEvent of an transitionend event does not trigger a prefixed event handler or listener
+	ontransitionend and onwebkittransitionend are not aliases
+	onwebkittransitionend event handler should not trigger if an unprefixed event handler also exists
+	onwebkittransitionend event handler should not trigger if an unprefixed listener also exists
+	webkitTransitionEnd event listener is case sensitive
+	webkitTransitionEnd event listener should not trigger if an unprefixed event handler also exists
+	webkitTransitionEnd event listener should not trigger if an unprefixed listener also exists
+dom/events/window-composed-path.html
+	window target has an empty path after dispatch
+dom/events/window-event-restored-after-throwing-onerror.html
+	window.event is restored after a throwing window.onerror handler

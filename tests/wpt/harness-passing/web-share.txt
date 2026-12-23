@@ -1,0 +1,33 @@
+# The testharness subtests under web-share that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+web-share/canShare-files.https.html
+	canShare with empty file list
+web-share/disabled-by-permissions-policy-cross-origin.https.sub.html
+	canShare() not allowed to share by default permissions policy cross-origin
+web-share/disabled-by-permissions-policy.https.sub.html
+	canShare() can be disabled by permissions policy
+web-share/idlharness.https.window.html
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: calling canShare(optional ShareData) on navigator with too few arguments must throw TypeError
+	Navigator interface: calling share(optional ShareData) on navigator with too few arguments must throw TypeError
+	Navigator interface: navigator must inherit property "canShare(optional ShareData)" with the proper type
+	Navigator interface: navigator must inherit property "share(optional ShareData)" with the proper type
+	Navigator interface: operation canShare(optional ShareData)
+	Navigator interface: operation share(optional ShareData)
+	Partial interface Navigator: member names are unique
+	Partial interface Navigator: original interface defined
+	Partial interface Navigator[2]: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	idl_test setup
+	idl_test validation
+web-share/share-empty.https.html
+	share with a null argument (same as empty dictionary)
+web-share/share-file-url-with-base-tag.https.html
+	canShare() rejects file:// URLs even with a file: base URL

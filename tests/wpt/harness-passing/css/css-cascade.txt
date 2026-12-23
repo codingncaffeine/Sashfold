@@ -1,0 +1,1521 @@
+# The testharness subtests under css/css-cascade that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-cascade/all-prop-initial-xml.html
+	-webkit-text-fill-color
+	-webkit-text-stroke-color
+	-webkit-text-stroke-width
+	align-content
+	align-items
+	align-self
+	alignment-baseline
+	anchor-name
+	anchor-scope
+	animation-composition
+	animation-delay
+	animation-direction
+	animation-duration
+	animation-fill-mode
+	animation-iteration-count
+	animation-name
+	animation-play-state
+	animation-range-end
+	animation-range-start
+	animation-timeline
+	animation-timing-function
+	appearance
+	aspect-ratio
+	backdrop-filter
+	backface-visibility
+	background-attachment
+	background-blend-mode
+	background-clip
+	background-color
+	background-image
+	background-origin
+	background-position
+	background-repeat
+	background-size
+	baseline-shift
+	baseline-source
+	border-block-end-color
+	border-block-end-style
+	border-block-end-width
+	border-block-start-color
+	border-block-start-style
+	border-block-start-width
+	border-bottom-color
+	border-bottom-left-radius
+	border-bottom-right-radius
+	border-bottom-style
+	border-bottom-width
+	border-collapse
+	border-end-end-radius
+	border-end-start-radius
+	border-image-outset
+	border-image-repeat
+	border-image-slice
+	border-image-source
+	border-image-width
+	border-inline-end-color
+	border-inline-end-style
+	border-inline-end-width
+	border-inline-start-color
+	border-inline-start-style
+	border-inline-start-width
+	border-left-color
+	border-left-style
+	border-left-width
+	border-right-color
+	border-right-style
+	border-right-width
+	border-spacing
+	border-start-end-radius
+	border-start-start-radius
+	border-top-color
+	border-top-left-radius
+	border-top-right-radius
+	border-top-style
+	border-top-width
+	bottom
+	box-decoration-break
+	box-shadow
+	box-sizing
+	break-after
+	break-before
+	break-inside
+	caption-side
+	clear
+	clip
+	clip-path
+	clip-rule
+	color
+	color-interpolation
+	color-interpolation-filters
+	column-count
+	column-fill
+	column-gap
+	column-rule-color
+	column-rule-style
+	column-rule-width
+	column-span
+	column-width
+	contain
+	contain-intrinsic-block-size
+	contain-intrinsic-height
+	contain-intrinsic-inline-size
+	contain-intrinsic-width
+	container-name
+	container-type
+	content
+	content-visibility
+	counter-increment
+	counter-reset
+	counter-set
+	cursor
+	cx
+	cy
+	d
+	direction
+	display
+	dominant-baseline
+	empty-cells
+	fill
+	fill-opacity
+	fill-rule
+	filter
+	flex-basis
+	flex-direction
+	flex-grow
+	flex-shrink
+	flex-wrap
+	float
+	flood-color
+	flood-opacity
+	flow-tolerance
+	font-family
+	font-feature-settings
+	font-kerning
+	font-language-override
+	font-size
+	font-stretch
+	font-style
+	font-synthesis-position
+	font-synthesis-small-caps
+	font-synthesis-style
+	font-synthesis-weight
+	font-variant-alternates
+	font-variant-caps
+	font-variant-east-asian
+	font-variant-ligatures
+	font-variant-numeric
+	font-variant-position
+	font-weight
+	grid-auto-columns
+	grid-auto-flow
+	grid-auto-rows
+	grid-column-end
+	grid-column-start
+	grid-lanes-direction
+	grid-lanes-pack
+	grid-row-end
+	grid-row-start
+	grid-template-areas
+	grid-template-columns
+	grid-template-rows
+	hyphenate-character
+	hyphens
+	image-orientation
+	image-rendering
+	image-resolution
+	initial-letter
+	inline-size
+	inset-block-end
+	inset-block-start
+	inset-inline-end
+	inset-inline-start
+	interactivity
+	isolation
+	justify-content
+	justify-items
+	justify-self
+	left
+	letter-spacing
+	lighting-color
+	line-break
+	line-fit-edge
+	line-height
+	list-style-image
+	list-style-position
+	list-style-type
+	margin-block-end
+	margin-block-start
+	margin-bottom
+	margin-inline-end
+	margin-inline-start
+	margin-left
+	margin-right
+	margin-top
+	marker-end
+	marker-mid
+	marker-start
+	mask-clip
+	mask-composite
+	mask-image
+	mask-mode
+	mask-origin
+	mask-position
+	mask-repeat
+	mask-size
+	max-block-size
+	max-height
+	max-inline-size
+	max-width
+	min-block-size
+	min-height
+	min-inline-size
+	min-width
+	mix-blend-mode
+	object-fit
+	object-position
+	object-view-box
+	opacity
+	order
+	orphans
+	outline-color
+	outline-offset
+	outline-style
+	outline-width
+	overflow-wrap
+	overflow-x
+	overflow-y
+	overscroll-behavior-block
+	overscroll-behavior-inline
+	overscroll-behavior-x
+	overscroll-behavior-y
+	padding-block-end
+	padding-block-start
+	padding-bottom
+	padding-inline-end
+	padding-inline-start
+	padding-left
+	padding-right
+	padding-top
+	paint-order
+	perspective
+	pointer-events
+	position
+	position-anchor
+	position-area
+	position-try-fallbacks
+	position-try-order
+	position-visibility
+	quotes
+	r
+	right
+	rotate
+	row-gap
+	rx
+	ry
+	scale
+	scroll-behavior
+	scroll-margin-block-end
+	scroll-margin-block-start
+	scroll-margin-bottom
+	scroll-margin-inline-end
+	scroll-margin-inline-start
+	scroll-margin-left
+	scroll-margin-right
+	scroll-margin-top
+	scroll-padding-block-end
+	scroll-padding-block-start
+	scroll-padding-bottom
+	scroll-padding-inline-end
+	scroll-padding-inline-start
+	scroll-padding-left
+	scroll-padding-right
+	scroll-padding-top
+	scroll-snap-align
+	scroll-snap-stop
+	scroll-snap-type
+	scroll-timeline-axis
+	scroll-timeline-name
+	setup
+	shape-image-threshold
+	shape-margin
+	shape-outside
+	shape-rendering
+	stop-color
+	stop-opacity
+	stroke
+	stroke-dasharray
+	stroke-dashoffset
+	stroke-linecap
+	stroke-linejoin
+	stroke-miterlimit
+	stroke-opacity
+	stroke-width
+	stylesheet takes effect
+	table-layout
+	text-align
+	text-align-last
+	text-anchor
+	text-box-edge
+	text-box-trim
+	text-decoration-color
+	text-decoration-line
+	text-decoration-skip-ink
+	text-decoration-style
+	text-decoration-thickness
+	text-indent
+	text-justify
+	text-orientation
+	text-overflow
+	text-rendering
+	text-shadow
+	text-transform
+	text-underline-offset
+	text-underline-position
+	text-wrap-mode
+	text-wrap-style
+	timeline-scope
+	top
+	transform
+	transform-box
+	transform-style
+	transition-behavior
+	transition-delay
+	transition-duration
+	transition-property
+	transition-timing-function
+	translate
+	unicode-bidi
+	user-select
+	vector-effect
+	view-timeline-axis
+	view-timeline-inset
+	view-timeline-name
+	visibility
+	white-space
+	widows
+	width
+	will-change
+	word-break
+	word-spacing
+	writing-mode
+	x
+	y
+	z-index
+css/css-cascade/all-prop-revert-layer-noop.html?include=0
+	a
+	base
+	caption
+	del
+	embed
+	h3
+	i
+	li
+	meter
+	p
+	s
+	source
+	table
+	time
+	wbr
+css/css-cascade/all-prop-revert-layer-noop.html?include=1
+	abbr
+	bdi
+	cite
+	details
+	fieldset
+	h4
+	iframe
+	link
+	nav
+	param
+	samp
+	span
+	tbody
+	title
+	z-custom
+css/css-cascade/all-prop-revert-layer-noop.html?include=2
+	address
+	bdo
+	code
+	dfn
+	figcaption
+	h5
+	img
+	main
+	noscript
+	pre
+	script
+	strong
+	td
+	tr
+css/css-cascade/all-prop-revert-layer-noop.html?include=3
+	area
+	blockquote
+	col
+	dialog
+	figure
+	h6
+	input
+	map
+	object
+	progress
+	search
+	style
+	template
+	track
+css/css-cascade/all-prop-revert-layer-noop.html?include=4
+	article
+	body
+	colgroup
+	div
+	footer
+	head
+	ins
+	mark
+	ol
+	q
+	section
+	sub
+	textarea
+	u
+css/css-cascade/all-prop-revert-layer-noop.html?include=5
+	aside
+	br
+	data
+	dl
+	form
+	header
+	kbd
+	math
+	optgroup
+	rp
+	select
+	summary
+	tfoot
+	ul
+css/css-cascade/all-prop-revert-layer-noop.html?include=6
+	audio
+	button
+	datalist
+	dt
+	h1
+	hr
+	label
+	menu
+	option
+	rt
+	slot
+	sup
+	th
+	var
+css/css-cascade/all-prop-revert-layer-noop.html?include=7
+	b
+	canvas
+	dd
+	em
+	h2
+	html
+	legend
+	meta
+	output
+	ruby
+	small
+	svg
+	thead
+	video
+css/css-cascade/all-prop-revert-layer.html
+	align-content
+	align-items
+	align-self
+	alignment-baseline
+	animation-composition
+	animation-delay
+	animation-direction
+	animation-duration
+	animation-fill-mode
+	animation-iteration-count
+	animation-name
+	animation-play-state
+	animation-range-end
+	animation-range-start
+	animation-timeline
+	animation-timing-function
+	appearance
+	aspect-ratio
+	backdrop-filter
+	backface-visibility
+	background-attachment
+	background-blend-mode
+	background-clip
+	background-color
+	background-image
+	background-origin
+	background-position
+	background-repeat
+	background-size
+	baseline-shift
+	baseline-source
+	block-size
+	border-collapse
+	border-end-end-radius
+	border-end-start-radius
+	border-image-outset
+	border-image-repeat
+	border-image-slice
+	border-image-source
+	border-image-width
+	border-spacing
+	border-start-end-radius
+	border-start-start-radius
+	bottom
+	box-decoration-break
+	box-shadow
+	box-sizing
+	break-after
+	break-before
+	break-inside
+	caption-side
+	clear
+	clip
+	clip-rule
+	color
+	color-interpolation
+	color-interpolation-filters
+	column-count
+	column-fill
+	column-gap
+	column-rule-color
+	column-rule-style
+	column-rule-width
+	column-span
+	column-width
+	contain
+	contain-intrinsic-block-size
+	contain-intrinsic-inline-size
+	container-name
+	container-type
+	content
+	content-visibility
+	counter-increment
+	counter-reset
+	counter-set
+	cursor
+	cx
+	cy
+	d
+	direction
+	display
+	dominant-baseline
+	empty-cells
+	fill
+	fill-opacity
+	fill-rule
+	flex-basis
+	flex-direction
+	flex-grow
+	flex-shrink
+	flex-wrap
+	float
+	flood-color
+	flood-opacity
+	font-family
+	font-feature-settings
+	font-kerning
+	font-language-override
+	font-size
+	font-stretch
+	font-style
+	font-variant-alternates
+	font-variant-caps
+	font-variant-east-asian
+	font-variant-ligatures
+	font-variant-numeric
+	font-variant-position
+	font-weight
+	grid-auto-columns
+	grid-auto-flow
+	grid-auto-rows
+	grid-column-end
+	grid-column-start
+	grid-row-end
+	grid-row-start
+	grid-template-areas
+	grid-template-columns
+	grid-template-rows
+	height
+	hyphenate-character
+	hyphens
+	image-orientation
+	image-rendering
+	initial-letter
+	inline-size
+	inset-block-end
+	inset-block-start
+	inset-inline-end
+	inset-inline-start
+	isolation
+	justify-content
+	justify-items
+	justify-self
+	left
+	letter-spacing
+	lighting-color
+	line-break
+	line-height
+	list-style-image
+	list-style-position
+	list-style-type
+	margin-block-end
+	margin-block-start
+	margin-bottom
+	margin-inline-end
+	margin-inline-start
+	margin-left
+	margin-right
+	margin-top
+	marker-end
+	marker-mid
+	marker-start
+	mask-clip
+	mask-composite
+	mask-image
+	mask-mode
+	mask-origin
+	mask-repeat
+	mask-size
+	max-block-size
+	max-height
+	max-inline-size
+	max-width
+	min-block-size
+	min-height
+	min-inline-size
+	min-width
+	mix-blend-mode
+	object-fit
+	object-position
+	object-view-box
+	opacity
+	order
+	orphans
+	outline-color
+	outline-offset
+	outline-style
+	outline-width
+	overflow-wrap
+	overflow-x
+	overflow-y
+	overscroll-behavior-block
+	overscroll-behavior-inline
+	overscroll-behavior-x
+	overscroll-behavior-y
+	padding-block-end
+	padding-block-start
+	padding-bottom
+	padding-inline-end
+	padding-inline-start
+	padding-left
+	padding-right
+	padding-top
+	paint-order
+	perspective
+	perspective-origin
+	pointer-events
+	position
+	quotes
+	r
+	right
+	rotate
+	row-gap
+	rx
+	ry
+	scale
+	scroll-behavior
+	scroll-margin-block-end
+	scroll-margin-block-start
+	scroll-margin-bottom
+	scroll-margin-inline-end
+	scroll-margin-inline-start
+	scroll-margin-left
+	scroll-margin-right
+	scroll-margin-top
+	scroll-padding-block-end
+	scroll-padding-block-start
+	scroll-padding-bottom
+	scroll-padding-inline-end
+	scroll-padding-inline-start
+	scroll-padding-left
+	scroll-padding-right
+	scroll-padding-top
+	scroll-snap-align
+	scroll-snap-stop
+	scroll-snap-type
+	scroll-timeline-axis
+	scroll-timeline-name
+	shape-image-threshold
+	shape-margin
+	shape-outside
+	shape-rendering
+	stop-color
+	stop-opacity
+	stroke
+	stroke-dasharray
+	stroke-dashoffset
+	stroke-linecap
+	stroke-linejoin
+	stroke-miterlimit
+	stroke-opacity
+	stroke-width
+	table-layout
+	text-align
+	text-align-last
+	text-anchor
+	text-decoration-color
+	text-decoration-line
+	text-decoration-skip-ink
+	text-decoration-style
+	text-decoration-thickness
+	text-indent
+	text-justify
+	text-orientation
+	text-overflow
+	text-rendering
+	text-shadow
+	text-transform
+	text-underline-offset
+	text-underline-position
+	text-wrap-style
+	timeline-scope
+	top
+	transform
+	transform-box
+	transform-origin
+	transform-style
+	transition-behavior
+	transition-delay
+	transition-duration
+	transition-property
+	transition-timing-function
+	translate
+	unicode-bidi
+	user-select
+	vector-effect
+	view-timeline-axis
+	view-timeline-inset
+	view-timeline-name
+	visibility
+	white-space
+	widows
+	width
+	will-change
+	word-break
+	word-spacing
+	writing-mode
+	x
+	y
+	z-index
+css/css-cascade/all-prop-revert-noop.html?include=0
+	a
+	base
+	caption
+	del
+	embed
+	h3
+	i
+	li
+	meter
+	p
+	s
+	source
+	table
+	time
+	wbr
+css/css-cascade/all-prop-revert-noop.html?include=1
+	abbr
+	bdi
+	cite
+	details
+	fieldset
+	h4
+	iframe
+	link
+	nav
+	param
+	samp
+	span
+	tbody
+	title
+	z-custom
+css/css-cascade/all-prop-revert-noop.html?include=2
+	address
+	bdo
+	code
+	dfn
+	figcaption
+	h5
+	img
+	main
+	noscript
+	pre
+	script
+	strong
+	td
+	tr
+css/css-cascade/all-prop-revert-noop.html?include=3
+	area
+	blockquote
+	col
+	dialog
+	figure
+	h6
+	input
+	map
+	object
+	progress
+	search
+	style
+	template
+	track
+css/css-cascade/all-prop-revert-noop.html?include=4
+	article
+	body
+	colgroup
+	div
+	footer
+	head
+	ins
+	mark
+	ol
+	q
+	section
+	sub
+	textarea
+	u
+css/css-cascade/all-prop-revert-noop.html?include=5
+	aside
+	br
+	data
+	dl
+	form
+	header
+	kbd
+	math
+	optgroup
+	rp
+	select
+	summary
+	tfoot
+	ul
+css/css-cascade/all-prop-revert-noop.html?include=6
+	audio
+	button
+	datalist
+	dt
+	h1
+	hr
+	label
+	menu
+	option
+	rt
+	slot
+	sup
+	th
+	var
+css/css-cascade/all-prop-revert-noop.html?include=7
+	b
+	canvas
+	dd
+	em
+	h2
+	html
+	legend
+	meta
+	output
+	ruby
+	small
+	svg
+	thead
+	video
+css/css-cascade/at-scope-parsing.html
+	@scope ( is not valid
+	@scope ( to (.b) is not valid
+	@scope ( {} is not valid
+	@scope () is not valid
+	@scope () to () is not valid
+	@scope (.a + .b) is valid
+	@scope (.a <> .b, .c) is not valid
+	@scope (.a is not valid
+	@scope (.a to (.b) is not valid
+	@scope (.a) 1px (.c) is not valid
+	@scope (.a) from (.c) is not valid
+	@scope (.a) is valid
+	@scope (.a) to (& > &) is valid
+	@scope (.a) to (&) is valid
+	@scope (.a) to (+ .b) is valid
+	@scope (.a) to (.b) is valid
+	@scope (.a) to (.b:hover, #c, div) is valid
+	@scope (.a) to (> .b) is valid
+	@scope (.a) to (div::before) is not valid
+	@scope (.a) to (~ .b) is valid
+	@scope (.a) to unknown (.c) is not valid
+	@scope (.a) to unknown(c) is not valid
+	@scope (.a) unknown (.c) is not valid
+	@scope (.a)to (.b) is valid
+	@scope (.a, .c <> .d) is not valid
+	@scope (.a:hover) is valid
+	@scope (.a:hover, #b, div) is valid
+	@scope (.c <> .d) is not valid
+	@scope (:is(div, span)) is valid
+	@scope (> &) to (>>) is not valid
+	@scope (div::after) is not valid
+	@scope (div::before) is not valid
+	@scope (slotted(div)) is not valid
+	@scope ))) is not valid
+	@scope 1px is not valid
+	@scope creep is not valid
+	@scope div is not valid
+	@scope is valid
+	@scope to () is not valid
+	@scope to (.a) is valid
+	@scope to is not valid
+	@scope unknown(.a) is not valid
+	@scope } is not valid
+css/css-cascade/at-scope-relative-syntax.html
+	> .foo in .nest,@scope created by insertRule valid
+	> .foo in .nest,@scope created by string valid
+	> .foo in .nest,@scope,@media screen created by insertRule valid
+	> .foo in .nest,@scope,@media screen created by string valid
+	> .foo in @scope,.nest created by insertRule valid
+	> .foo in @scope,.nest created by string valid
+	> .foo in @scope,.nest,@media screen created by insertRule valid
+	> .foo in @scope,.nest,@media screen created by string valid
+css/css-cascade/idlharness.html
+	CSSLayerBlockRule interface object length
+	CSSLayerBlockRule interface object name
+	CSSLayerBlockRule interface: attribute name
+	CSSLayerBlockRule interface: block must inherit property "name" with the proper type
+	CSSLayerBlockRule interface: existence and properties of interface object
+	CSSLayerBlockRule interface: existence and properties of interface prototype object
+	CSSLayerBlockRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSLayerBlockRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSLayerBlockRule must be primary interface of block
+	CSSLayerStatementRule interface object length
+	CSSLayerStatementRule interface object name
+	CSSLayerStatementRule interface: attribute nameList
+	CSSLayerStatementRule interface: existence and properties of interface object
+	CSSLayerStatementRule interface: existence and properties of interface prototype object
+	CSSLayerStatementRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSLayerStatementRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSLayerStatementRule interface: statement must inherit property "nameList" with the proper type
+	CSSLayerStatementRule must be primary interface of statement
+	CSSScopeRule interface object length
+	CSSScopeRule interface object name
+	CSSScopeRule interface: attribute end
+	CSSScopeRule interface: attribute start
+	CSSScopeRule interface: existence and properties of interface object
+	CSSScopeRule interface: existence and properties of interface prototype object
+	CSSScopeRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSScopeRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSScopeRule interface: scope must inherit property "end" with the proper type
+	CSSScopeRule interface: scope must inherit property "start" with the proper type
+	CSSScopeRule must be primary interface of scope
+	Stringification of block
+	Stringification of scope
+	Stringification of statement
+	idl_test setup
+	idl_test validation
+css/css-cascade/import-conditions.html
+	(width >= 0px) supports(display:block) is not a valid import condition
+	(width >= 0px) supports(foo:bar) is not a valid import condition
+	layer supports(selector(a)) is a valid import condition
+	layer(A.B) supports(font-format(opentype)) is a valid import condition
+	supports(()) is not a valid import condition
+	supports((display:block) and (display:flex)) is a valid import condition
+	supports((display:block) and (foo:bar)) is not a valid import condition
+	supports((display:block) or (display:flex)) is a valid import condition
+	supports((display:block) or (foo:bar)) is a valid import condition
+	supports((display:flex)) is a valid import condition
+	supports() is not a valid import condition
+	supports(at-rule(@doesnotexist)) is not a valid import condition
+	supports(at-rule(@import)) is a valid import condition
+	supports(at-rule(@media) or at-rule(@doesnotexist)) is a valid import condition
+	supports(display: block !important) is a valid import condition
+	supports(display:block) (width >= 0px) is a valid import condition
+	supports(display:block) is a valid import condition
+	supports(font-format(invalid)) is not a valid import condition
+	supports(font-format(opentype)) is a valid import condition
+	supports(font-format(woff)) is a valid import condition
+	supports(font-tech(invalid)) is not a valid import condition
+	supports(foo:bar) is not a valid import condition
+	supports(not (display: flex)) is not a valid import condition
+	supports(selector(a)) is a valid import condition
+	supports(selector(p + a)) is a valid import condition
+	supports(selector(p > a)) is a valid import condition
+	supports(selector(p a)) is a valid import condition
+	supports(supports(display:block)) is not a valid import condition
+css/css-cascade/important-vs-inline-001.html
+	CSS Cascade: inline style loses to !important
+	CSS Cascade: inline style loses to !important 1
+	CSS Cascade: inline style loses to !important 2
+	CSS Cascade: inline style loses to !important 3
+css/css-cascade/important-vs-inline-002.html
+	CSS Cascade: inline style loses to !important
+	CSS Cascade: inline style loses to !important 1
+	CSS Cascade: inline style loses to !important 2
+	CSS Cascade: inline style loses to !important 3
+css/css-cascade/important-vs-inline-003.html
+	CSS Cascade: inline style loses to !important
+css/css-cascade/inherit-initial.html
+	background-color:inherit on root element should compute to 'rgba(0, 0, 0, 0)'.
+	overflow:inherit on root element should compute to 'visible'.
+	position:inherit on root element should compute to 'static'.
+	z-index:inherit on root element should compute to 'auto'.
+css/css-cascade/inline-style-background.html
+	inline-style-background
+css/css-cascade/layer-basic.html
+	A1 Anonymous layers
+	A2 Anonymous layers
+	A3 Anonymous layers
+	A4 Anonymous layers
+	A5 Anonymous layers
+	A6 Anonymous layers
+	A7 Anonymous layers
+	A8 Anonymous layers
+	A9 Anonymous layers
+	B1 Named layers
+	B10 Named layers
+	B2 Named layers
+	B3 Named layers
+	B4 Named layers
+	B5 Named layers
+	B6 Named layers
+	B7 Named layers
+	B8 Named layers
+	B9 Named layers
+	C1 Named layers shorthand
+	C2 Named layers shorthand
+	C3 Named layers shorthand
+	C4 Named layers shorthand
+	C5 Named layers shorthand
+	D1 Mixed named and anonymous layers
+	D2 Mixed named and anonymous layers
+	D3 Mixed named and anonymous layers
+	D4 Mixed named and anonymous layers
+	D5 Mixed named and anonymous layers
+	E1 Statement syntax
+	E2 Statement syntax
+	E3 Statement syntax
+	E4 Statement syntax
+	E5 Statement syntax
+css/css-cascade/layer-counter-style-override.html
+	@counter-style override between layers
+	@counter-style override update with appended sheet 1
+	@counter-style override update with appended sheet 2
+	@counter-style unlayered overrides layered
+css/css-cascade/layer-cssom-order-reverse-at-property.html
+	Delete layer invalidates @property
+	Insert layer invalidates @property
+css/css-cascade/layer-cssom-order-reverse.html
+	Delete layer invalidates style
+	Insert layer invalidates style
+css/css-cascade/layer-font-face-override.html
+	@font-face unlayered overrides layered
+css/css-cascade/layer-import.html
+	A1 Layer rules with import
+	A2 Layer rules with import
+	A3 Layer rules with import
+	A4 Layer rules with import
+	B1 Anonymous imports
+	B2 Anonymous imports
+	B3 Anonymous imports
+	B4 Anonymous imports
+	C1 Named imports
+	C2 Named imports
+	C3 Named imports
+	C4 Named imports
+	C5 Named imports
+	C6 Named imports
+	C7 Named imports
+	C8 Named imports
+	C9 Named imports
+	D1 Layer statement with imports
+	D2 Layer statement with imports
+	D3 Layer statement with imports
+	D4 Layer statement with imports
+	D5 Layer statement with imports
+	D6 Layer statement with imports
+	E1 Named imports establish layer even with network errors
+css/css-cascade/layer-important.html
+	A1 Unlayered !important style
+	B1 Same specificity, layered !important first
+	C1 Same specificity, layered !important second
+	D1 Same specificity, all !important
+	D2 Same specificity, all !important
+	D3 Same specificity, all !important
+	D4 Same specificity, all !important
+	E1 Different specificity, all !important
+	E2 Different specificity, all !important
+css/css-cascade/layer-keyframes-override.html
+	@keyframes override between layers
+	@keyframes override update with appended sheet 1
+	@keyframes override update with appended sheet 2
+	@keyframes unlayered overrides layered
+css/css-cascade/layer-media-query.html
+	A1 Basic
+	A2 Basic
+	B1 Basic import
+	B2 Basic import
+	C1 Reordering
+	C2 Reordering
+	C3 Reordering
+	C4 Reordering
+css/css-cascade/layer-property-override.html
+	@property override between layers
+	@property override update with appended sheet 1
+	@property override update with appended sheet 2
+	@property unlayered overrides layered
+css/css-cascade/layer-replaceSync-clears-stale.html
+	replaceSync clears stale layer statements
+css/css-cascade/layer-rules-cssom.html
+	Anonymous layer block name
+	Basic layer block name
+	Basic layer statement name
+	Import into anonymous layer
+	Import into named layer
+	Import without layer
+	Layer statement with multiple names
+	Nested layer block names
+	Nested layer statement name lists
+css/css-cascade/layer-statement-before-import.html
+	deleteRule after imports
+	deleteRule before imports
+	insert other rules before the first layer statement without imports
+	insert other rules to pre-import layer statements fails
+	insertRule after imports
+	insertRule before imports
+	length and item
+css/css-cascade/layer-stylesheet-multi-adoption.html
+	layer-stylesheet-multi-adoption
+css/css-cascade/layer-vs-inline-style.html
+	Important inline style > important layered style
+	Important inline style > normal layered style
+	Normal inline style < important layered style
+	Normal inline style > normal layered style
+css/css-cascade/parsing/all-invalid.html
+	e.style['all'] = "auto" should not set the property value
+	e.style['all'] = "filter" should not set the property value
+	e.style['all'] = "inherit initial" should not set the property value
+	e.style['all'] = "initial unset" should not set the property value
+	e.style['all'] = "none" should not set the property value
+	e.style['all'] = "opacity transform" should not set the property value
+	e.style['all'] = "unset inherit" should not set the property value
+css/css-cascade/parsing/all-valid.html
+	e.style['all'] = "inherit" should set the property value
+	e.style['all'] = "initial" should set the property value
+	e.style['all'] = "unset" should set the property value
+css/css-cascade/parsing/layer-import-parsing.html
+	@import "nonexist.css" layer(A); should be a valid layered import rule
+	@import "nonexist.css" layer(A.B); should be a valid layered import rule
+	@import "nonexist.css" layer; should be a valid layered import rule
+	@import url("nonexist.css") layer(); should still be a valid import rule with an invalid layer declaration
+	@import url("nonexist.css") layer(A . B); should still be a valid import rule with an invalid layer declaration
+	@import url("nonexist.css") layer(A B); should still be a valid import rule with an invalid layer declaration
+	@import url("nonexist.css") layer(A); should be a valid layered import rule
+	@import url("nonexist.css") layer(A, B, C); should still be a valid import rule with an invalid layer declaration
+	@import url("nonexist.css") layer(A.B); should be a valid layered import rule
+	@import url("nonexist.css") layer; should be a valid layered import rule
+	@import url(nonexist.css) layer(A); should be a valid layered import rule
+	@import url(nonexist.css) layer(A.B); should be a valid layered import rule
+	@import url(nonexist.css) layer; should be a valid layered import rule
+css/css-cascade/parsing/layer.html
+	@layer A . A; should be an invalid rule
+	@layer A . B {\n} should be an invalid rule
+	@layer A {\n} should be a valid rule
+	@layer A, B, C {\n} should be an invalid rule
+	@layer A, B, C; should be a valid rule
+	@layer A, B.C.D, C; should be a valid rule
+	@layer A.A; should be a valid rule
+	@layer A.B {\n} should be a valid rule
+	@layer A; should be a valid rule
+	@layer {\n} should be a valid rule
+	@layer; should be an invalid rule
+css/css-cascade/parsing/supports-import-parsing.html
+	@import "nonexist.css" supports(display:block); should be a valid supports() import rule
+	@import url("nonexist.css") layer supports(); should be an invalid import rule due to an invalid supports() declaration
+	@import url("nonexist.css") layer supports(foo: bar); should be an invalid import rule due to an invalid supports() declaration
+	@import url("nonexist.css") layer(A) supports((display: flex) or (foo: bar)); should be a valid supports() import rule
+	@import url("nonexist.css") layer(A.B) supports((display: flex) and (foo: bar)); should be a valid supports() import rule
+	@import url("nonexist.css") supports((display: flex) and (display: block)); should be a valid supports() import rule
+	@import url("nonexist.css") supports((display: flex) or (display: block)); should be a valid supports() import rule
+	@import url("nonexist.css") supports((display: flex) or (foo: bar)); should be a valid supports() import rule
+	@import url("nonexist.css") supports((display:flex)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(); should be an invalid import rule due to an invalid supports() declaration
+	@import url("nonexist.css") supports(at-rule(@doesnotexist)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(at-rule(@import)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(display: block !important); should be a valid supports() import rule
+	@import url("nonexist.css") supports(display:block); should be a valid supports() import rule
+	@import url("nonexist.css") supports(font-format(opentype)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(font-tech(color-colrv1)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(foo: bar); should be an invalid import rule due to an invalid supports() declaration
+	@import url("nonexist.css") supports(not (display: flex)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(selector(a)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(selector(p + a)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(selector(p > a)); should be a valid supports() import rule
+	@import url("nonexist.css") supports(selector(p a)); should be a valid supports() import rule
+	@import url("nonexist.css") supports; should still be a valid import rule with an invalid supports() declaration
+	@import url(nonexist.css) supports(display:block); should be a valid supports() import rule
+css/css-cascade/presentational-hints-cascade.html
+	Presentational hints have lower precedence than layered style
+	Presentational hints have lower precedence than regular author style sheets
+	Presentational hints have lower precedence than the style attribute
+css/css-cascade/presentational-hints-rollback.html
+	#tests > * 10
+	#tests > * 11
+	#tests > * 12
+	#tests > * 13
+	#tests > * 14
+	#tests > * 15
+	#tests > * 16
+	#tests > * 5
+	#tests > * 6
+	#tests > * 7
+	#tests > * 8
+	#tests > * 9
+css/css-cascade/revert-layer-008.html
+	'revert-layer' should revert font-size to 20px and trigger a smooth transition
+css/css-cascade/revert-rule-basic.html
+	A chain of revert-rule works
+	Cascade order determines the previous rule, not order of appearance
+	Reverting from style attribute reverts to regular rules
+	The revert-rule keyword rolls back to the previous rule
+css/css-cascade/revert-rule-custom-property.html
+	revert-rule in a custom property
+css/css-cascade/revert-rule-cycle.tentative.html
+	Cycle between revert-rule !important and revert-layer resolves to unset instead of lower layers
+	Multi-layer chain cycle with revert-rule !important resolves to unset instead of lower layers
+css/css-cascade/revert-rule-important.html
+	revert-rule in !important declaration reverts across layers
+	revert-rule in !important declaration reverts to earlier normal rule if the !important rule comes later
+	revert-rule in !important declaration reverts to later normal rule if the !important rule comes first
+css/css-cascade/revert-rule-layer.html
+	The revert-rule does not unconditionally cross layers
+	The revert-rule keyword can cross layers
+css/css-cascade/revert-rule-revert-layer.html
+	Combination of revert-layer and revert-rule
+	Combination of revert-rule and revert-layer
+	Combination revert-layer/revert-rule/revert-layer
+	Combination revert-rule/revert-layer/revert-rule
+	Combination revert-rule/revert-rule/revert-layer
+css/css-cascade/revert-rule-shadow.html
+	revert-rule chain across document rule and :host rule
+	revert-rule in ::part() rule falls back to earlier ::part() rule
+	revert-rule in ::part() rule falls back to shadow-internal rule
+	revert-rule in :host rule has no effect when a document rule already wins
+	revert-rule in document rule falls back to ::slotted rule
+	revert-rule in document rule falls back to :host rule
+	revert-rule in document rule falls back to the winning :host rule
+	revert-rule in higher-specificity ::part() rule falls back to lower-specificity ::part() rule
+	revert-rule in shadow-internal rule has no effect when ::part() rule wins
+	revert-rule in third ::part() rule falls back to second ::part() rule
+	revert-rule on host and ::part() rule on part are independent
+	revert-rule with no shadow fallback falls through to unset (inherited)
+css/css-cascade/revert-val-003.html
+	revert works with transitions
+css/css-cascade/revert-val-004.html
+	The revert keyword works with the all property
+css/css-cascade/revert-val-005.html
+	The revert keyword works with logical properties
+	The revert keyword works with physical properties
+css/css-cascade/revert-val-006.html
+	The revert keyword works with @keyframes
+css/css-cascade/revert-val-007.html
+	A @keyframe animation with revert works when applied to multiple identical elements
+css/css-cascade/revert-val-008.html
+	The revert keyword works in the final frame of a web animation
+css/css-cascade/revert-val-009.html
+	The revert keyword works in implicit keyframes
+css/css-cascade/revert-val-010.html
+	The revert works when appearing in setKeyframes
+css/css-cascade/revert-val-011.html
+	CSS Cascade: 'revert' from mutating inline style
+	CSS Cascade: 'revert' from mutating inline style 1
+	CSS Cascade: 'revert' from mutating inline style 2
+css/css-cascade/scope-container.html
+	Style rules within @container are scoped
+css/css-cascade/scope-cssom.html
+	CSSScopeRule is a CSSGroupingRule
+	CSSScopeRule.cssText, implicit scope
+	CSSScopeRule.cssText, limit only
+	CSSScopeRule.cssText, root and limit
+	CSSScopeRule.cssText, root only
+	CSSScopeRule.end, implicit scope
+	CSSScopeRule.end, limit only
+	CSSScopeRule.end, root and limit
+	CSSScopeRule.end, root only
+	CSSScopeRule.start, implicit scope
+	CSSScopeRule.start, limit only
+	CSSScopeRule.start, root and limit
+	CSSScopeRule.start, root only
+css/css-cascade/scope-declarations.html
+	Declarations are parsed into CSSNestedDeclarations, prelude=
+	Declarations are parsed into CSSNestedDeclarations, prelude=(.a)
+	Scoped declarations apply to implicit scoping root
+	Scoped declarations apply to the scoping root
+	Scoped declarations apply with zero specificity
+css/css-cascade/scope-deep.html
+	Deep @scope nesting
+css/css-cascade/scope-evaluation.html
+	:scope direct adjacent sibling
+	:scope in two different compounds
+	:scope indirect adjacent sibling
+	:scope selecting itself
+	Any scope limit makes the element out of scope
+	Inner @scope with :scope in from-selector
+	Multiple scopes from same @scope-rule, both limited
+	Multiple scopes from same @scope-rule, only one limited
+	Multiple scopes, :scope pseudo in to-selector
+	Nested scopes
+	Nested scopes, :has(:scope ...) in inner from-selector
+	Nested scopes, inner scoping root may be the outer scoping root
+	Nested scopes, inner scoping root must be in the outer scope
+	Nested scopes, reverse
+	Nested scopes, with to-selector
+	Relative selector inside @scope
+	Scope can not match its own root without :scope
+	Scope root with :has()
+	Scope with no elements
+	Selecting self with :scope
+	Simulated inclusive scoping limit
+	Single scope
+	Single scope with limit
+	Single scope, :scope pseudo in main selector
+	Single scope, :scope pseudo in to-selector
+	The scoping limit is not in scope
+css/css-cascade/scope-focus.html
+	:focus in intermediate limit, :scope in subject
+	:focus in limit, :scope in subject
+	:focus via :scope in non-subject
+	:focus via :scope in subject
+css/css-cascade/scope-implicit-external.html
+	@scope with external stylesheet through @import
+	@scope with external stylesheet through link element
+css/css-cascade/scope-implicit.html
+	:scope can style implicit root
+	@scope with effectively empty :is() must not match anything
+	@scope without prelude implicitly scopes to parent of owner node
+	@scope works with two identical stylesheets
+	Implicit @scope has implicitly added :scope descendant combinator
+	Implicit @scope sandwiched between non-implicit scopes
+	Implicit @scope sandwiched right under an explicit scope
+	Implicit @scope with inner nesting selector
+	Implicit @scope with inner relative selector
+	Implicit @scope with limit
+	Proximity calculation of multiple implicit @scope
+css/css-cascade/scope-import-implicit.html
+	Scope-imported rule applies within implicit scope
+	Scope-imported rule does not apply outside of implicit scope
+css/css-cascade/scope-import-inner-scope.html
+	@scope within scope-imported does not ignore import scope
+	@scope within scope-imported stylesheet matches
+css/css-cascade/scope-import-multiple.html
+	A stylesheet may be imported multiple times, and scoped differently
+	Scope-imported rule does not apply outside of scope
+css/css-cascade/scope-import-parent-pseudo.html
+	The & selector behaves like :scope
+	The & selector matches the scoping root
+css/css-cascade/scope-import-scope-end.html
+	Scope-imported rule applies within scope, above limit
+	Scope-imported rule does not apply below limit
+css/css-cascade/scope-import-scope-pseudo.html
+	The :scope pseudo-class works in imported stylesheets
+css/css-cascade/scope-import-scope-start.html
+	Scope-imported rule applies within scope
+	Scope-imported rule does not apply outside of scope
+css/css-cascade/scope-invalidation.html
+	:not(scope) in ancestor
+	:not(scope) in limit ancestor
+	:not(scope) in limit subject
+	:not(scope) in subject
+	:nth-child() in scope limit
+	:nth-child() in scope root
+	Ancestor element affecting nested scope root (Through latter selector in list)
+	Element becoming root via + combinator
+	Element becoming root via ~ combinator
+	Element becoming root, with :scope in subject
+	Element becoming root, with :scope selected by ~ combinator
+	Element becoming scope root
+	Element becoming scope root (selector list)
+	Element becoming scope root, with inner :scope rule
+	Modifying selectorText invalidates affected elements
+	Modifying selectorText invalidates affected elements (>)
+	Parent element affecting scope limit
+	Parent element becoming scope limit
+	Parent element becoming scope limit (selector list)
+	Parent element of subject affecting scope limit
+	Relative selectors set with selectorText are relative to :scope and &
+	Sandwiched deep implicit scope root, :scope in subject
+	Scope limit with :has()
+	Scope root with :has()
+	Scope root with :has(), :scope both subject and non-subject
+	Scope root with :has(), :scope subject
+	Sibling element affecting scope limit
+	Subject element becoming scope limit
+	Toggling inner/outer scope roots
+css/css-cascade/scope-layer.html
+	Style rules within @layer are scoped
+css/css-cascade/scope-media.html
+	Style rules within @media are scoped
+css/css-cascade/scope-name-defining-rules.html
+	@keyframes is unaffected by @scope
+	@keyframes is unaffected by non-matching @scope
+	@property is unaffected by @scope
+	@property is unaffected by non-matching @scope
+css/css-cascade/scope-nesting.html
+	:scope within nested and scoped rule
+	:scope within nested and scoped rule (implied &)
+	:scope within nested and scoped rule (relative)
+	@scope nested within style rule
+	Implicit (prelude-less) @scope as a nested group rule
+	Implicit :scope in <scope-end>
+	Implicit rule within nested @scope 
+	Implicit rule within nested @scope (proximity)
+	Insert a CSSNestedDeclarations rule directly in top-level @scope
+	Insert a nested style rule within @scope, &
+	Insert a nested style rule within @scope, :scope
+	Modifying selectorText invalidates inner scoped rules
+	Modifying selectorText invalidates inner scoped rules (nested declarations)
+	Mutating selectorText on outer style rule causes correct inner specificity
+	Nested :scope inside an :is
+	Nested nesting-selectors within scope's <stylesheet> select inclusive descendants of the scope root
+	Nesting-selector in <scope-end>
+	Nesting-selector within :scope rule
+	Nesting-selector within :scope rule (double nested)
+	Parent pseudo class within body of nested @scope
+	Parent pseudo class within scope-start
+	Relative selectors in <scope-end>
+	Scoped nested group rule
+	Scoped nested within another scope
+css/css-cascade/scope-overlapping-has.html
+	:has() with inner :scope works when scopes overlap
+css/css-cascade/scope-proximity.html
+	Alternating light/dark
+	Identical root with further proximity is not ignored
+	Most proximate match wins under multiple scoping roots
+	Proximity wins over order of appearance
+	Specificity wins over proximity
+css/css-cascade/scope-shadow.html
+	:scope matches host via the scoping root
+	:scope within :is() matches host via the scoping root
+	@scope can match :host
+	@scope can match :host(...)
+	Implicit @scope as direct child of shadow root
+	Implicit @scope in construted stylesheet
+	Matching :host via &, :scope (non-subject)
+	Matching :host via &, :scope (non-subject, >)
+	Matching :host via &, :scope (subject)
+css/css-cascade/scope-specificity.html
+	@scope (#main) to (.b) { .a {  } } and .a
+	@scope (#main) { & .b {  } } and :where(#main) .b
+	@scope (#main) { .b {  } } and .b
+	@scope (#main) { :scope .b {  } } and .a .b
+	@scope (#main) { :scope .b {  } } and :scope .b
+	@scope (#main) { > .a {  } } and :where(#main) > .a
+	@scope (#main) { @scope (.a) { .b {  } } } and .b
+	@scope (#main) { div .b {  } } and div .b
+	@scope (#main) { div.b {  } } and div.b
+	@scope (#main, .foo, .bar) { #a {  } } and #a
+	@scope { & .b {  } } and :where(:scope) .b
+css/css-cascade/scope-style-sharing-001.html
+	@scope with sibling style sharing, first sibling enters scope
+	@scope with sibling style sharing, first sibling enters scope with :has
+	@scope with sibling style sharing, first sibling enters scope with ID selector
+	@scope with sibling style sharing, first sibling exits implicit scope
+	@scope with sibling style sharing, first sibling has implicit scope
+	@scope with sibling style sharing, first sibling matches scope
+	@scope with sibling style sharing, second sibling enters scope
+	@scope with sibling style sharing, second sibling enters scope with :has
+	@scope with sibling style sharing, second sibling enters scope with ID selector
+	@scope with sibling style sharing, second sibling exits implicit scope
+	@scope with sibling style sharing, second sibling exits scope
+	@scope with sibling style sharing, second sibling has implicit scope
+	@scope with sibling style sharing, with child relative implicit scope selector
+css/css-cascade/scope-style-sharing-002.html
+	@scope with cousin style sharing, first sibling does not have implicit scope
+	@scope with cousin style sharing, first sibling enters scope
+	@scope with cousin style sharing, first sibling enters scope ID selector
+	@scope with cousin style sharing, first sibling enters scope with :has
+	@scope with cousin style sharing, first sibling exits scope
+	@scope with cousin style sharing, first sibling parent does not have implicit scope
+	@scope with cousin style sharing, second sibling does not have implicit scope
+	@scope with cousin style sharing, second sibling enters scope
+	@scope with cousin style sharing, second sibling enters scope ID selector
+	@scope with cousin style sharing, second sibling enters scope with :has
+	@scope with cousin style sharing, second sibling exits scope
+	@scope with cousin style sharing, second sibling parent does not have implicit scope
+	@scope with cousin style sharing, with child relative implicit scope selector
+css/css-cascade/scope-supports.html
+	Style rules within @supports are scoped
+css/css-cascade/scope-visited-cssom.html
+	:link as scoped selector
+	:link as scoping limit
+	:link as scoping root
+	:link as scoping root, :scope
+	:not(:link) as scoped selector
+	:not(:link) as scoping limit
+	:not(:link) as scoping root
+	:not(:link) as scoping root, :scope
+	:not(:visited) as scoped selector
+	:not(:visited) as scoping limit
+	:not(:visited) as scoping root
+	:not(:visited) as scoping root, :scope
+	:visited as scoped selector
+	:visited as scoping limit
+	:visited as scoping root
+	:visited as scoping root, :scope
+css/css-cascade/unset-value-storage.html
+	Storage of "unset" value

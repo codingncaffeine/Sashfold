@@ -1,0 +1,44 @@
+# The testharness subtests under dom/abort that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+dom/abort/AbortSignal.any.html
+	signal returned by AbortSignal.abort() should not fire abort event
+	the AbortSignal.abort() static returns an already aborted signal
+dom/abort/abort-signal-any.any.html
+	Abort events for AbortSignal.any() signals fire in the right order (using AbortController)
+	AbortSignal.any() can be passed the same signal more than once (using AbortController)
+	AbortSignal.any() follows a single signal (using AbortController)
+	AbortSignal.any() follows multiple signals (using AbortController)
+	AbortSignal.any() returns an aborted signal if passed an aborted signal (using AbortController)
+	AbortSignal.any() signals are composable (using AbortController)
+	AbortSignal.any() uses the first instance of a duplicate signal (using AbortController)
+	AbortSignal.any() works with an empty array of signals
+	AbortSignal.any() works with intermediate signals (using AbortController)
+	AbortSignal.any() works with signals returned by AbortSignal.timeout() (using AbortController)
+	Dependent signals for AbortSignal.any() should use the same DOMException instance from the already aborted source signal (using AbortController)
+	Dependent signals for AbortSignal.any() should use the same DOMException instance from the source signal being aborted later (using AbortController)
+dom/abort/abort-signal-timeout.html
+	Signal returned by AbortSignal.timeout() is not aborted after frame detach
+dom/abort/event.any.html
+	AbortController abort() should fire event synchronously
+	AbortController abort(null) should set signal.reason
+	AbortController abort(reason) should set signal.reason
+	AbortController abort(undefined) creates an "AbortError" DOMException
+	AbortController.signal.reason returns the same DOMException
+	AbortSignal.reason returns the same DOMException
+	aborting AbortController without reason creates an "AbortError" DOMException
+	controller.abort() should do nothing the second time it is called
+	controller.signal should always return the same object
+	event handler should not be called if added after controller.abort()
+	static aborting signal should have right properties
+	static aborting signal with reason should set signal.reason
+	the abort event should have the right properties
+	throwIfAborted() should not throw if signal not aborted
+	throwIfAborted() should throw abort.reason if signal aborted
+	throwIfAborted() should throw primitive abort.reason if signal aborted
+dom/abort/reason-constructor.html
+	AbortSignal.reason.constructor should be from iframe
+dom/abort/timeout.any.html
+	AbortSignal timeouts fire in order
+	AbortSignal.timeout() returns a non-aborted signal
+	Signal returned by AbortSignal.timeout() times out

@@ -1,0 +1,816 @@
+# The testharness subtests under css/css-inline that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-inline/animation/alignment-baseline-no-interpolation.html
+	CSS Animations: property <alignment-baseline> from [initial] to [central] at (-0.3) should be [initial]
+	CSS Animations: property <alignment-baseline> from [initial] to [central] at (0) should be [initial]
+	CSS Animations: property <alignment-baseline> from [initial] to [central] at (0.3) should be [initial]
+	CSS Animations: property <alignment-baseline> from [initial] to [central] at (0.5) should be [central]
+	CSS Animations: property <alignment-baseline> from [initial] to [central] at (0.6) should be [central]
+	CSS Animations: property <alignment-baseline> from [initial] to [central] at (1) should be [central]
+	CSS Animations: property <alignment-baseline> from [initial] to [central] at (1.5) should be [central]
+	CSS Transitions with transition-behavior:allow-discrete: property <alignment-baseline> from [initial] to [central] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <alignment-baseline> from [initial] to [central] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <alignment-baseline> from [initial] to [central] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <alignment-baseline> from [initial] to [central] at (0.5) should be [central]
+	CSS Transitions with transition-behavior:allow-discrete: property <alignment-baseline> from [initial] to [central] at (0.6) should be [central]
+	CSS Transitions with transition-behavior:allow-discrete: property <alignment-baseline> from [initial] to [central] at (1) should be [central]
+	CSS Transitions with transition-behavior:allow-discrete: property <alignment-baseline> from [initial] to [central] at (1.5) should be [central]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <alignment-baseline> from [initial] to [central] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <alignment-baseline> from [initial] to [central] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <alignment-baseline> from [initial] to [central] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <alignment-baseline> from [initial] to [central] at (0.5) should be [central]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <alignment-baseline> from [initial] to [central] at (0.6) should be [central]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <alignment-baseline> from [initial] to [central] at (1) should be [central]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <alignment-baseline> from [initial] to [central] at (1.5) should be [central]
+	CSS Transitions with transition: all: property <alignment-baseline> from [initial] to [central] at (-0.3) should be [central]
+	CSS Transitions with transition: all: property <alignment-baseline> from [initial] to [central] at (0) should be [central]
+	CSS Transitions with transition: all: property <alignment-baseline> from [initial] to [central] at (0.3) should be [central]
+	CSS Transitions with transition: all: property <alignment-baseline> from [initial] to [central] at (0.5) should be [central]
+	CSS Transitions with transition: all: property <alignment-baseline> from [initial] to [central] at (0.6) should be [central]
+	CSS Transitions with transition: all: property <alignment-baseline> from [initial] to [central] at (1) should be [central]
+	CSS Transitions with transition: all: property <alignment-baseline> from [initial] to [central] at (1.5) should be [central]
+	CSS Transitions: property <alignment-baseline> from [initial] to [central] at (-0.3) should be [central]
+	CSS Transitions: property <alignment-baseline> from [initial] to [central] at (0) should be [central]
+	CSS Transitions: property <alignment-baseline> from [initial] to [central] at (0.3) should be [central]
+	CSS Transitions: property <alignment-baseline> from [initial] to [central] at (0.5) should be [central]
+	CSS Transitions: property <alignment-baseline> from [initial] to [central] at (0.6) should be [central]
+	CSS Transitions: property <alignment-baseline> from [initial] to [central] at (1) should be [central]
+	CSS Transitions: property <alignment-baseline> from [initial] to [central] at (1.5) should be [central]
+	Web Animations: property <alignment-baseline> from [initial] to [central] at (-0.3) should be [initial]
+	Web Animations: property <alignment-baseline> from [initial] to [central] at (0) should be [initial]
+	Web Animations: property <alignment-baseline> from [initial] to [central] at (0.3) should be [initial]
+	Web Animations: property <alignment-baseline> from [initial] to [central] at (0.5) should be [central]
+	Web Animations: property <alignment-baseline> from [initial] to [central] at (0.6) should be [central]
+	Web Animations: property <alignment-baseline> from [initial] to [central] at (1) should be [central]
+	Web Animations: property <alignment-baseline> from [initial] to [central] at (1.5) should be [central]
+css/css-inline/animation/baseline-shift-composition.html
+	Compositing CSS Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (-0.5) should be [114px]
+	Compositing CSS Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (0) should be [110px]
+	Compositing CSS Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (0.5) should be [106px]
+	Compositing CSS Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (1) should be [102px]
+	Compositing CSS Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (1.5) should be [98px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (-0.3) should be [120px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (0) should be [150px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (0.5) should be [200px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (1) should be [250px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (1.5) should be [300px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (-0.3) should be [135px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (0) should be [150px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (0.5) should be [175px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (1) should be [200px]
+	Compositing CSS Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (1.5) should be [225px]
+	Compositing Web Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (-0.5) should be [114px]
+	Compositing Web Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (0) should be [110px]
+	Compositing Web Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (0.5) should be [106px]
+	Compositing Web Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (1) should be [102px]
+	Compositing Web Animations: property <baseline-shift> underlying [100px] from add [10px] to add [2px] at (1.5) should be [98px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (-0.3) should be [120px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (0) should be [150px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (0.5) should be [200px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (1) should be [250px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to add [200px] at (1.5) should be [300px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (-0.3) should be [135px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (0) should be [150px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (0.5) should be [175px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (1) should be [200px]
+	Compositing Web Animations: property <baseline-shift> underlying [50px] from add [100px] to replace [200px] at (1.5) should be [225px]
+css/css-inline/animation/dominant-baseline-no-interpolation.html
+	CSS Animations: property <dominant-baseline> from [initial] to [middle] at (-0.3) should be [initial]
+	CSS Animations: property <dominant-baseline> from [initial] to [middle] at (0) should be [initial]
+	CSS Animations: property <dominant-baseline> from [initial] to [middle] at (0.3) should be [initial]
+	CSS Animations: property <dominant-baseline> from [initial] to [middle] at (0.5) should be [middle]
+	CSS Animations: property <dominant-baseline> from [initial] to [middle] at (0.6) should be [middle]
+	CSS Animations: property <dominant-baseline> from [initial] to [middle] at (1) should be [middle]
+	CSS Animations: property <dominant-baseline> from [initial] to [middle] at (1.5) should be [middle]
+	CSS Transitions with transition-behavior:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (0.5) should be [middle]
+	CSS Transitions with transition-behavior:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (0.6) should be [middle]
+	CSS Transitions with transition-behavior:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (1) should be [middle]
+	CSS Transitions with transition-behavior:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (1.5) should be [middle]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (0.5) should be [middle]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (0.6) should be [middle]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (1) should be [middle]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <dominant-baseline> from [initial] to [middle] at (1.5) should be [middle]
+	CSS Transitions with transition: all: property <dominant-baseline> from [initial] to [middle] at (-0.3) should be [middle]
+	CSS Transitions with transition: all: property <dominant-baseline> from [initial] to [middle] at (0) should be [middle]
+	CSS Transitions with transition: all: property <dominant-baseline> from [initial] to [middle] at (0.3) should be [middle]
+	CSS Transitions with transition: all: property <dominant-baseline> from [initial] to [middle] at (0.5) should be [middle]
+	CSS Transitions with transition: all: property <dominant-baseline> from [initial] to [middle] at (0.6) should be [middle]
+	CSS Transitions with transition: all: property <dominant-baseline> from [initial] to [middle] at (1) should be [middle]
+	CSS Transitions with transition: all: property <dominant-baseline> from [initial] to [middle] at (1.5) should be [middle]
+	CSS Transitions: property <dominant-baseline> from [initial] to [middle] at (-0.3) should be [middle]
+	CSS Transitions: property <dominant-baseline> from [initial] to [middle] at (0) should be [middle]
+	CSS Transitions: property <dominant-baseline> from [initial] to [middle] at (0.3) should be [middle]
+	CSS Transitions: property <dominant-baseline> from [initial] to [middle] at (0.5) should be [middle]
+	CSS Transitions: property <dominant-baseline> from [initial] to [middle] at (0.6) should be [middle]
+	CSS Transitions: property <dominant-baseline> from [initial] to [middle] at (1) should be [middle]
+	CSS Transitions: property <dominant-baseline> from [initial] to [middle] at (1.5) should be [middle]
+	Web Animations: property <dominant-baseline> from [initial] to [middle] at (-0.3) should be [initial]
+	Web Animations: property <dominant-baseline> from [initial] to [middle] at (0) should be [initial]
+	Web Animations: property <dominant-baseline> from [initial] to [middle] at (0.3) should be [initial]
+	Web Animations: property <dominant-baseline> from [initial] to [middle] at (0.5) should be [middle]
+	Web Animations: property <dominant-baseline> from [initial] to [middle] at (0.6) should be [middle]
+	Web Animations: property <dominant-baseline> from [initial] to [middle] at (1) should be [middle]
+	Web Animations: property <dominant-baseline> from [initial] to [middle] at (1.5) should be [middle]
+css/css-inline/animation/initial-letter-no-interpolation.html
+	CSS Animations: property <initial-letter> from [initial] to [123] at (-0.3) should be [initial]
+	CSS Animations: property <initial-letter> from [initial] to [123] at (0) should be [initial]
+	CSS Animations: property <initial-letter> from [initial] to [123] at (0.3) should be [initial]
+	CSS Animations: property <initial-letter> from [initial] to [123] at (0.5) should be [123]
+	CSS Animations: property <initial-letter> from [initial] to [123] at (0.6) should be [123]
+	CSS Animations: property <initial-letter> from [initial] to [123] at (1) should be [123]
+	CSS Animations: property <initial-letter> from [initial] to [123] at (1.5) should be [123]
+	CSS Transitions with transition-behavior:allow-discrete: property <initial-letter> from [initial] to [123] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <initial-letter> from [initial] to [123] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <initial-letter> from [initial] to [123] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <initial-letter> from [initial] to [123] at (0.5) should be [123]
+	CSS Transitions with transition-behavior:allow-discrete: property <initial-letter> from [initial] to [123] at (0.6) should be [123]
+	CSS Transitions with transition-behavior:allow-discrete: property <initial-letter> from [initial] to [123] at (1) should be [123]
+	CSS Transitions with transition-behavior:allow-discrete: property <initial-letter> from [initial] to [123] at (1.5) should be [123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <initial-letter> from [initial] to [123] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <initial-letter> from [initial] to [123] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <initial-letter> from [initial] to [123] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <initial-letter> from [initial] to [123] at (0.5) should be [123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <initial-letter> from [initial] to [123] at (0.6) should be [123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <initial-letter> from [initial] to [123] at (1) should be [123]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <initial-letter> from [initial] to [123] at (1.5) should be [123]
+	CSS Transitions with transition: all: property <initial-letter> from [initial] to [123] at (-0.3) should be [123]
+	CSS Transitions with transition: all: property <initial-letter> from [initial] to [123] at (0) should be [123]
+	CSS Transitions with transition: all: property <initial-letter> from [initial] to [123] at (0.3) should be [123]
+	CSS Transitions with transition: all: property <initial-letter> from [initial] to [123] at (0.5) should be [123]
+	CSS Transitions with transition: all: property <initial-letter> from [initial] to [123] at (0.6) should be [123]
+	CSS Transitions with transition: all: property <initial-letter> from [initial] to [123] at (1) should be [123]
+	CSS Transitions with transition: all: property <initial-letter> from [initial] to [123] at (1.5) should be [123]
+	CSS Transitions: property <initial-letter> from [initial] to [123] at (-0.3) should be [123]
+	CSS Transitions: property <initial-letter> from [initial] to [123] at (0) should be [123]
+	CSS Transitions: property <initial-letter> from [initial] to [123] at (0.3) should be [123]
+	CSS Transitions: property <initial-letter> from [initial] to [123] at (0.5) should be [123]
+	CSS Transitions: property <initial-letter> from [initial] to [123] at (0.6) should be [123]
+	CSS Transitions: property <initial-letter> from [initial] to [123] at (1) should be [123]
+	CSS Transitions: property <initial-letter> from [initial] to [123] at (1.5) should be [123]
+	Web Animations: property <initial-letter> from [initial] to [123] at (-0.3) should be [initial]
+	Web Animations: property <initial-letter> from [initial] to [123] at (0) should be [initial]
+	Web Animations: property <initial-letter> from [initial] to [123] at (0.3) should be [initial]
+	Web Animations: property <initial-letter> from [initial] to [123] at (0.5) should be [123]
+	Web Animations: property <initial-letter> from [initial] to [123] at (0.6) should be [123]
+	Web Animations: property <initial-letter> from [initial] to [123] at (1) should be [123]
+	Web Animations: property <initial-letter> from [initial] to [123] at (1.5) should be [123]
+css/css-inline/baseline-shift/baseline-shift-sub-super.html
+	baseline-shift: sub is below baseline
+	baseline-shift: super is above baseline
+css/css-inline/baseline-source/baseline-source-computed.html
+	Property baseline-source value 'auto'
+	Property baseline-source value 'first'
+	Property baseline-source value 'last'
+css/css-inline/baseline-source/baseline-source-first-001.html
+	.target > * 10
+	.target > * 11
+	.target > * 12
+	.target > * 13
+	.target > * 14
+	.target > * 16
+	.target > * 18
+	.target > * 19
+	.target > * 2
+	.target > * 20
+	.target > * 21
+	.target > * 22
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-first-002.html
+	.target > * 10
+	.target > * 11
+	.target > * 12
+	.target > * 13
+	.target > * 14
+	.target > * 16
+	.target > * 18
+	.target > * 19
+	.target > * 2
+	.target > * 20
+	.target > * 21
+	.target > * 22
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-first-003.html
+	.target > * 10
+	.target > * 11
+	.target > * 12
+	.target > * 13
+	.target > * 14
+	.target > * 16
+	.target > * 18
+	.target > * 19
+	.target > * 2
+	.target > * 20
+	.target > * 21
+	.target > * 22
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-first-textarea-001.tentative.html
+	.target > * 10
+	.target > * 12
+	.target > * 2
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-first-textarea-002.tentative.html
+	.target > * 10
+	.target > * 12
+	.target > * 2
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-first-textarea-003.tentative.html
+	.target > * 10
+	.target > * 12
+	.target > * 2
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-invalid.html
+	e.style['baseline-source'] = "10%" should not set the property value
+	e.style['baseline-source'] = "3px" should not set the property value
+	e.style['baseline-source'] = "auto first" should not set the property value
+	e.style['baseline-source'] = "default" should not set the property value
+	e.style['baseline-source'] = "first auto" should not set the property value
+	e.style['baseline-source'] = "foobar" should not set the property value
+css/css-inline/baseline-source/baseline-source-last-001.html
+	.target > * 1
+	.target > * 10
+	.target > * 12
+	.target > * 14
+	.target > * 16
+	.target > * 18
+	.target > * 2
+	.target > * 20
+	.target > * 22
+	.target > * 3
+	.target > * 4
+	.target > * 5
+	.target > * 6
+	.target > * 7
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-last-002.html
+	.target > * 1
+	.target > * 10
+	.target > * 12
+	.target > * 14
+	.target > * 15
+	.target > * 16
+	.target > * 17
+	.target > * 18
+	.target > * 2
+	.target > * 20
+	.target > * 22
+	.target > * 4
+	.target > * 5
+	.target > * 6
+	.target > * 7
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-last-003.html
+	.target > * 1
+	.target > * 10
+	.target > * 12
+	.target > * 14
+	.target > * 16
+	.target > * 18
+	.target > * 2
+	.target > * 20
+	.target > * 22
+	.target > * 4
+	.target > * 5
+	.target > * 6
+	.target > * 7
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-last-textarea-001.tentative.html
+	.target > * 10
+	.target > * 12
+	.target > * 2
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-last-textarea-002.tentative.html
+	.target > * 10
+	.target > * 12
+	.target > * 2
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-last-textarea-003.tentative.html
+	.target > * 10
+	.target > * 12
+	.target > * 2
+	.target > * 4
+	.target > * 6
+	.target > * 8
+css/css-inline/baseline-source/baseline-source-no-interpolation.html
+	CSS Animations: property <baseline-source> from [initial] to [last] at (-0.3) should be [initial]
+	CSS Animations: property <baseline-source> from [initial] to [last] at (0) should be [initial]
+	CSS Animations: property <baseline-source> from [initial] to [last] at (0.3) should be [initial]
+	CSS Animations: property <baseline-source> from [initial] to [last] at (0.5) should be [last]
+	CSS Animations: property <baseline-source> from [initial] to [last] at (0.6) should be [last]
+	CSS Animations: property <baseline-source> from [initial] to [last] at (1) should be [last]
+	CSS Animations: property <baseline-source> from [initial] to [last] at (1.5) should be [last]
+	CSS Transitions with transition-behavior:allow-discrete: property <baseline-source> from [initial] to [last] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <baseline-source> from [initial] to [last] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <baseline-source> from [initial] to [last] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <baseline-source> from [initial] to [last] at (0.5) should be [last]
+	CSS Transitions with transition-behavior:allow-discrete: property <baseline-source> from [initial] to [last] at (0.6) should be [last]
+	CSS Transitions with transition-behavior:allow-discrete: property <baseline-source> from [initial] to [last] at (1) should be [last]
+	CSS Transitions with transition-behavior:allow-discrete: property <baseline-source> from [initial] to [last] at (1.5) should be [last]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <baseline-source> from [initial] to [last] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <baseline-source> from [initial] to [last] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <baseline-source> from [initial] to [last] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <baseline-source> from [initial] to [last] at (0.5) should be [last]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <baseline-source> from [initial] to [last] at (0.6) should be [last]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <baseline-source> from [initial] to [last] at (1) should be [last]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <baseline-source> from [initial] to [last] at (1.5) should be [last]
+	CSS Transitions with transition: all: property <baseline-source> from [initial] to [last] at (-0.3) should be [last]
+	CSS Transitions with transition: all: property <baseline-source> from [initial] to [last] at (0) should be [last]
+	CSS Transitions with transition: all: property <baseline-source> from [initial] to [last] at (0.3) should be [last]
+	CSS Transitions with transition: all: property <baseline-source> from [initial] to [last] at (0.5) should be [last]
+	CSS Transitions with transition: all: property <baseline-source> from [initial] to [last] at (0.6) should be [last]
+	CSS Transitions with transition: all: property <baseline-source> from [initial] to [last] at (1) should be [last]
+	CSS Transitions with transition: all: property <baseline-source> from [initial] to [last] at (1.5) should be [last]
+	CSS Transitions: property <baseline-source> from [initial] to [last] at (-0.3) should be [last]
+	CSS Transitions: property <baseline-source> from [initial] to [last] at (0) should be [last]
+	CSS Transitions: property <baseline-source> from [initial] to [last] at (0.3) should be [last]
+	CSS Transitions: property <baseline-source> from [initial] to [last] at (0.5) should be [last]
+	CSS Transitions: property <baseline-source> from [initial] to [last] at (0.6) should be [last]
+	CSS Transitions: property <baseline-source> from [initial] to [last] at (1) should be [last]
+	CSS Transitions: property <baseline-source> from [initial] to [last] at (1.5) should be [last]
+	Web Animations: property <baseline-source> from [initial] to [last] at (-0.3) should be [initial]
+	Web Animations: property <baseline-source> from [initial] to [last] at (0) should be [initial]
+	Web Animations: property <baseline-source> from [initial] to [last] at (0.3) should be [initial]
+	Web Animations: property <baseline-source> from [initial] to [last] at (0.5) should be [last]
+	Web Animations: property <baseline-source> from [initial] to [last] at (0.6) should be [last]
+	Web Animations: property <baseline-source> from [initial] to [last] at (1) should be [last]
+	Web Animations: property <baseline-source> from [initial] to [last] at (1.5) should be [last]
+css/css-inline/baseline-source/baseline-source-valid.html
+	e.style['baseline-source'] = "auto" should set the property value
+	e.style['baseline-source'] = "first" should set the property value
+	e.style['baseline-source'] = "last" should set the property value
+css/css-inline/baseline-source/baseline-source-vertical-align.html
+	baseline-source-vertical-align
+css/css-inline/inheritance.html
+	Property alignment-baseline does not inherit
+	Property alignment-baseline has initial value baseline
+	Property baseline-shift does not inherit
+	Property baseline-shift has initial value 0px
+	Property dominant-baseline has initial value auto
+	Property dominant-baseline inherits
+	Property line-height has initial value normal
+	Property line-height inherits
+	Property vertical-align does not inherit
+	Property vertical-align has initial value baseline
+css/css-inline/initial-letter/initial-letter-computed.html
+	Property initial-letter value '1.23 456'
+	Property initial-letter value '1.23 calc(45.6)'
+	Property initial-letter value '1.23 drop'
+	Property initial-letter value '1.23 raise'
+	Property initial-letter value '1.23'
+	Property initial-letter value 'drop 1.23'
+	Property initial-letter value 'normal'
+	Property initial-letter value 'raise 1.23'
+css/css-inline/initial-letter/initial-letter-invalid.html
+	e.style['initial-letter'] = "-1" should not set the property value
+	e.style['initial-letter'] = "0" should not set the property value
+	e.style['initial-letter'] = "0.5" should not set the property value
+	e.style['initial-letter'] = "1 -1" should not set the property value
+	e.style['initial-letter'] = "1 0" should not set the property value
+	e.style['initial-letter'] = "1 0.5" should not set the property value
+	e.style['initial-letter'] = "1 1.5" should not set the property value
+	e.style['initial-letter'] = "1 2 3" should not set the property value
+	e.style['initial-letter'] = "1 drop 3" should not set the property value
+	e.style['initial-letter'] = "1 foobar 3" should not set the property value
+	e.style['initial-letter'] = "1 raise 3" should not set the property value
+	e.style['initial-letter'] = "drop 1 2" should not set the property value
+	e.style['initial-letter'] = "drop" should not set the property value
+	e.style['initial-letter'] = "foobar" should not set the property value
+	e.style['initial-letter'] = "raise 1 2" should not set the property value
+	e.style['initial-letter'] = "raise" should not set the property value
+css/css-inline/initial-letter/initial-letter-sign-function.html
+	Property initial-letter value 'calc(sign(1rem - 1px) * 1.5)'
+css/css-inline/initial-letter/initial-letter-valid.html
+	e.style['initial-letter'] = "1.23 456" should set the property value
+	e.style['initial-letter'] = "1.23 calc(45.6)" should set the property value
+	e.style['initial-letter'] = "1.23 drop" should set the property value
+	e.style['initial-letter'] = "1.23 raise" should set the property value
+	e.style['initial-letter'] = "1.23" should set the property value
+	e.style['initial-letter'] = "drop 1.23" should set the property value
+	e.style['initial-letter'] = "normal" should set the property value
+	e.style['initial-letter'] = "raise 1.23" should set the property value
+css/css-inline/inline-crash-chrome-001.html
+	did not crash
+css/css-inline/parsing/alignment-baseline-computed.html
+	Property alignment-baseline value 'alphabetic'
+	Property alignment-baseline value 'baseline'
+	Property alignment-baseline value 'central'
+	Property alignment-baseline value 'hanging'
+	Property alignment-baseline value 'ideographic'
+	Property alignment-baseline value 'mathematical'
+	Property alignment-baseline value 'middle'
+	Property alignment-baseline value 'text-bottom'
+	Property alignment-baseline value 'text-top'
+css/css-inline/parsing/alignment-baseline-invalid.html
+	e.style['alignment-baseline'] = "auto" should not set the property value
+	e.style['alignment-baseline'] = "baseline text-bottom" should not set the property value
+	e.style['alignment-baseline'] = "bottom" should not set the property value
+	e.style['alignment-baseline'] = "center" should not set the property value
+	e.style['alignment-baseline'] = "none" should not set the property value
+	e.style['alignment-baseline'] = "top" should not set the property value
+css/css-inline/parsing/alignment-baseline-valid.html
+	e.style['alignment-baseline'] = "alphabetic" should set the property value
+	e.style['alignment-baseline'] = "baseline" should set the property value
+	e.style['alignment-baseline'] = "central" should set the property value
+	e.style['alignment-baseline'] = "hanging" should set the property value
+	e.style['alignment-baseline'] = "ideographic" should set the property value
+	e.style['alignment-baseline'] = "mathematical" should set the property value
+	e.style['alignment-baseline'] = "middle" should set the property value
+	e.style['alignment-baseline'] = "text-bottom" should set the property value
+	e.style['alignment-baseline'] = "text-top" should set the property value
+css/css-inline/parsing/baseline-shift-computed.html
+	Property baseline-shift value '-10px'
+	Property baseline-shift value '20%'
+	Property baseline-shift value 'bottom'
+	Property baseline-shift value 'calc(10px - 0.5em)'
+	Property baseline-shift value 'center'
+	Property baseline-shift value 'sub'
+	Property baseline-shift value 'super'
+	Property baseline-shift value 'top'
+css/css-inline/parsing/baseline-shift-invalid.html
+	e.style['baseline-shift'] = "-10px 20%" should not set the property value
+	e.style['baseline-shift'] = "20px sub" should not set the property value
+	e.style['baseline-shift'] = "5" should not set the property value
+	e.style['baseline-shift'] = "calc(2em + 3ex), 0" should not set the property value
+	e.style['baseline-shift'] = "sub super" should not set the property value
+css/css-inline/parsing/baseline-shift-valid.html
+	e.style['baseline-shift'] = "-10px" should set the property value
+	e.style['baseline-shift'] = "0" should set the property value
+	e.style['baseline-shift'] = "20%" should set the property value
+	e.style['baseline-shift'] = "bottom" should set the property value
+	e.style['baseline-shift'] = "calc(2em + 3ex)" should set the property value
+	e.style['baseline-shift'] = "center" should set the property value
+	e.style['baseline-shift'] = "sub" should set the property value
+	e.style['baseline-shift'] = "super" should set the property value
+	e.style['baseline-shift'] = "top" should set the property value
+css/css-inline/parsing/dominant-baseline-computed.html
+	Property dominant-baseline value 'alphabetic'
+	Property dominant-baseline value 'auto'
+	Property dominant-baseline value 'central'
+	Property dominant-baseline value 'hanging'
+	Property dominant-baseline value 'ideographic'
+	Property dominant-baseline value 'mathematical'
+	Property dominant-baseline value 'middle'
+	Property dominant-baseline value 'text-bottom'
+	Property dominant-baseline value 'text-top'
+css/css-inline/parsing/dominant-baseline-invalid.html
+	e.style['dominant-baseline'] = "alphabetic, ideographic" should not set the property value
+	e.style['dominant-baseline'] = "middle central" should not set the property value
+	e.style['dominant-baseline'] = "none" should not set the property value
+	e.style['dominant-baseline'] = "normal" should not set the property value
+css/css-inline/parsing/dominant-baseline-valid.html
+	e.style['dominant-baseline'] = "alphabetic" should set the property value
+	e.style['dominant-baseline'] = "auto" should set the property value
+	e.style['dominant-baseline'] = "central" should set the property value
+	e.style['dominant-baseline'] = "hanging" should set the property value
+	e.style['dominant-baseline'] = "ideographic" should set the property value
+	e.style['dominant-baseline'] = "mathematical" should set the property value
+	e.style['dominant-baseline'] = "middle" should set the property value
+	e.style['dominant-baseline'] = "text-bottom" should set the property value
+	e.style['dominant-baseline'] = "text-top" should set the property value
+css/css-inline/parsing/line-height-computed.html
+	Property line-height value '0%'
+	Property line-height value '0'
+	Property line-height value '0px'
+	Property line-height value '10px'
+	Property line-height value '2'
+	Property line-height value '200%'
+	Property line-height value 'calc(10 + (sign(2cqw - 10px) * 5))'
+	Property line-height value 'calc(10% + (sign(2cqw - 10px) * 5%))'
+	Property line-height value 'calc(10px + (sign(2cqw - 10px) * 5px))'
+	Property line-height value 'calc(10px + 0.5em)'
+	Property line-height value 'calc(10px - 0.5em)'
+	Property line-height value 'calc(200% + 10px)'
+	Property line-height value 'normal'
+css/css-inline/parsing/line-height-invalid.html
+	e.style['line-height'] = "-10px" should not set the property value
+	e.style['line-height'] = "2 10px" should not set the property value
+	e.style['line-height'] = "200% 3" should not set the property value
+	e.style['line-height'] = "3 auto" should not set the property value
+	e.style['line-height'] = "auto 10px" should not set the property value
+	e.style['line-height'] = "auto" should not set the property value
+css/css-inline/parsing/line-height-valid.html
+	e.style['line-height'] = "0" should set the property value
+	e.style['line-height'] = "0%" should set the property value
+	e.style['line-height'] = "0px" should set the property value
+	e.style['line-height'] = "10px" should set the property value
+	e.style['line-height'] = "2" should set the property value
+	e.style['line-height'] = "200%" should set the property value
+	e.style['line-height'] = "calc(200% + 10px)" should set the property value
+	e.style['line-height'] = "normal" should set the property value
+css/css-inline/parsing/vertical-align-computed.html
+	Property vertical-align value '-10px'
+	Property vertical-align value '0'
+	Property vertical-align value '0px baseline'
+	Property vertical-align value '0px'
+	Property vertical-align value '20%'
+	Property vertical-align value 'alphabetic'
+	Property vertical-align value 'baseline 0'
+	Property vertical-align value 'baseline'
+	Property vertical-align value 'bottom'
+	Property vertical-align value 'calc(10px - 0.5em)'
+	Property vertical-align value 'calc(20% + 10px)'
+	Property vertical-align value 'center'
+	Property vertical-align value 'central'
+	Property vertical-align value 'first'
+	Property vertical-align value 'ideographic'
+	Property vertical-align value 'last'
+	Property vertical-align value 'mathematical'
+	Property vertical-align value 'middle'
+	Property vertical-align value 'sub'
+	Property vertical-align value 'super'
+	Property vertical-align value 'text-bottom'
+	Property vertical-align value 'text-top'
+	Property vertical-align value 'top'
+css/css-inline/parsing/vertical-align-invalid.html
+	e.style['vertical-align'] = "20% sub" should not set the property value
+	e.style['vertical-align'] = "auto" should not set the property value
+	e.style['vertical-align'] = "baseline middle" should not set the property value
+	e.style['vertical-align'] = "first last" should not set the property value
+	e.style['vertical-align'] = "first, last" should not set the property value
+	e.style['vertical-align'] = "none" should not set the property value
+	e.style['vertical-align'] = "sub super" should not set the property value
+	e.style['vertical-align'] = "super 10px" should not set the property value
+	e.style['vertical-align'] = "text-top, bottom" should not set the property value
+css/css-inline/parsing/vertical-align-valid.html
+	e.style['vertical-align'] = "-10px" should set the property value
+	e.style['vertical-align'] = "0" should set the property value
+	e.style['vertical-align'] = "0.5em" should set the property value
+	e.style['vertical-align'] = "0px baseline" should set the property value
+	e.style['vertical-align'] = "0px" should set the property value
+	e.style['vertical-align'] = "1em last" should set the property value
+	e.style['vertical-align'] = "20%" should set the property value
+	e.style['vertical-align'] = "alphabetic" should set the property value
+	e.style['vertical-align'] = "baseline 0" should set the property value
+	e.style['vertical-align'] = "baseline super" should set the property value
+	e.style['vertical-align'] = "baseline" should set the property value
+	e.style['vertical-align'] = "bottom" should set the property value
+	e.style['vertical-align'] = "calc(20% - 10px)" should set the property value
+	e.style['vertical-align'] = "center" should set the property value
+	e.style['vertical-align'] = "central" should set the property value
+	e.style['vertical-align'] = "first baseline" should set the property value
+	e.style['vertical-align'] = "first" should set the property value
+	e.style['vertical-align'] = "ideographic" should set the property value
+	e.style['vertical-align'] = "last baseline sub" should set the property value
+	e.style['vertical-align'] = "last" should set the property value
+	e.style['vertical-align'] = "mathematical" should set the property value
+	e.style['vertical-align'] = "middle 0" should set the property value
+	e.style['vertical-align'] = "middle" should set the property value
+	e.style['vertical-align'] = "sub" should set the property value
+	e.style['vertical-align'] = "super middle first" should set the property value
+	e.style['vertical-align'] = "super" should set the property value
+	e.style['vertical-align'] = "text-bottom" should set the property value
+	e.style['vertical-align'] = "text-top first 10%" should set the property value
+	e.style['vertical-align'] = "text-top" should set the property value
+	e.style['vertical-align'] = "top" should set the property value
+css/css-inline/text-box-trim/parsing/inheritance.html
+	Property text-box-edge has initial value auto
+	Property text-box-edge inherits
+	Property text-box-trim does not inherit
+	Property text-box-trim has initial value none
+css/css-inline/text-box-trim/parsing/text-box-computed.html
+	Property text-box value 'auto none'
+	Property text-box value 'auto trim-both'
+	Property text-box value 'auto'
+	Property text-box value 'cap alphabetic none'
+	Property text-box value 'cap alphabetic trim-start'
+	Property text-box value 'cap alphabetic'
+	Property text-box value 'cap text trim-both'
+	Property text-box value 'cap text trim-end'
+	Property text-box value 'ex text trim-both'
+	Property text-box value 'ex text trim-end'
+	Property text-box value 'ideographic none'
+	Property text-box value 'ideographic'
+	Property text-box value 'none auto'
+	Property text-box value 'none cap text'
+	Property text-box value 'none text'
+	Property text-box value 'none'
+	Property text-box value 'normal'
+	Property text-box value 'text alphabetic trim-both'
+	Property text-box value 'text alphabetic trim-end'
+	Property text-box value 'text alphabetic'
+	Property text-box value 'text text none'
+	Property text-box value 'text text trim-both'
+	Property text-box value 'text text trim-end'
+	Property text-box value 'text'
+	Property text-box value 'trim-both auto'
+	Property text-box value 'trim-both cap alphabetic'
+	Property text-box value 'trim-both text'
+	Property text-box value 'trim-both'
+	Property text-box value 'trim-end cap text'
+	Property text-box value 'trim-end ex text'
+	Property text-box value 'trim-end text alphabetic'
+	Property text-box value 'trim-end'
+	Property text-box value 'trim-start auto'
+	Property text-box value 'trim-start cap alphabetic'
+	Property text-box value 'trim-start ideographic ideographic'
+	Property text-box value 'trim-start ideographic-ink ideographic-ink'
+	Property text-box value 'trim-start text'
+	Property text-box value 'trim-start'
+css/css-inline/text-box-trim/parsing/text-box-edge-computed.html
+	Property text-box-edge value 'alphabetic'
+	Property text-box-edge value 'auto'
+	Property text-box-edge value 'cap alphabetic'
+	Property text-box-edge value 'cap ideographic'
+	Property text-box-edge value 'cap ideographic-ink'
+	Property text-box-edge value 'cap text'
+	Property text-box-edge value 'cap'
+	Property text-box-edge value 'ex alphabetic'
+	Property text-box-edge value 'ex ideographic'
+	Property text-box-edge value 'ex ideographic-ink'
+	Property text-box-edge value 'ex text'
+	Property text-box-edge value 'ex'
+	Property text-box-edge value 'ideographic alphabetic'
+	Property text-box-edge value 'ideographic ideographic'
+	Property text-box-edge value 'ideographic ideographic-ink'
+	Property text-box-edge value 'ideographic text'
+	Property text-box-edge value 'ideographic'
+	Property text-box-edge value 'ideographic-ink alphabetic'
+	Property text-box-edge value 'ideographic-ink ideographic'
+	Property text-box-edge value 'ideographic-ink ideographic-ink'
+	Property text-box-edge value 'ideographic-ink text'
+	Property text-box-edge value 'ideographic-ink'
+	Property text-box-edge value 'text alphabetic'
+	Property text-box-edge value 'text ideographic'
+	Property text-box-edge value 'text ideographic-ink'
+	Property text-box-edge value 'text text'
+	Property text-box-edge value 'text'
+css/css-inline/text-box-trim/parsing/text-box-edge-invalid.html
+	e.style['text-box-edge'] = "alphabetic text" should not set the property value
+	e.style['text-box-edge'] = "auto auto" should not set the property value
+	e.style['text-box-edge'] = "auto leading" should not set the property value
+	e.style['text-box-edge'] = "auto text" should not set the property value
+	e.style['text-box-edge'] = "cap leading" should not set the property value
+	e.style['text-box-edge'] = "ex leading" should not set the property value
+	e.style['text-box-edge'] = "ideographic leading" should not set the property value
+	e.style['text-box-edge'] = "ideographic-ink leading" should not set the property value
+	e.style['text-box-edge'] = "leading auto" should not set the property value
+	e.style['text-box-edge'] = "leading cap" should not set the property value
+	e.style['text-box-edge'] = "leading ex" should not set the property value
+	e.style['text-box-edge'] = "leading ideographic" should not set the property value
+	e.style['text-box-edge'] = "leading ideographic-ink" should not set the property value
+	e.style['text-box-edge'] = "leading leading" should not set the property value
+	e.style['text-box-edge'] = "leading text" should not set the property value
+	e.style['text-box-edge'] = "leading" should not set the property value
+	e.style['text-box-edge'] = "none" should not set the property value
+	e.style['text-box-edge'] = "normal text" should not set the property value
+	e.style['text-box-edge'] = "normal" should not set the property value
+	e.style['text-box-edge'] = "text auto" should not set the property value
+	e.style['text-box-edge'] = "text cap" should not set the property value
+	e.style['text-box-edge'] = "text ex" should not set the property value
+	e.style['text-box-edge'] = "text leading" should not set the property value
+	e.style['text-box-edge'] = "text none" should not set the property value
+	e.style['text-box-edge'] = "text text text" should not set the property value
+css/css-inline/text-box-trim/parsing/text-box-edge-valid.html
+	e.style['text-box-edge'] = "alphabetic" should set the property value
+	e.style['text-box-edge'] = "auto" should set the property value
+	e.style['text-box-edge'] = "cap alphabetic" should set the property value
+	e.style['text-box-edge'] = "cap ideographic" should set the property value
+	e.style['text-box-edge'] = "cap ideographic-ink" should set the property value
+	e.style['text-box-edge'] = "cap text" should set the property value
+	e.style['text-box-edge'] = "cap" should set the property value
+	e.style['text-box-edge'] = "ex alphabetic" should set the property value
+	e.style['text-box-edge'] = "ex ideographic" should set the property value
+	e.style['text-box-edge'] = "ex ideographic-ink" should set the property value
+	e.style['text-box-edge'] = "ex text" should set the property value
+	e.style['text-box-edge'] = "ex" should set the property value
+	e.style['text-box-edge'] = "ideographic alphabetic" should set the property value
+	e.style['text-box-edge'] = "ideographic ideographic" should set the property value
+	e.style['text-box-edge'] = "ideographic ideographic-ink" should set the property value
+	e.style['text-box-edge'] = "ideographic text" should set the property value
+	e.style['text-box-edge'] = "ideographic" should set the property value
+	e.style['text-box-edge'] = "ideographic-ink alphabetic" should set the property value
+	e.style['text-box-edge'] = "ideographic-ink ideographic" should set the property value
+	e.style['text-box-edge'] = "ideographic-ink ideographic-ink" should set the property value
+	e.style['text-box-edge'] = "ideographic-ink text" should set the property value
+	e.style['text-box-edge'] = "ideographic-ink" should set the property value
+	e.style['text-box-edge'] = "text alphabetic" should set the property value
+	e.style['text-box-edge'] = "text ideographic" should set the property value
+	e.style['text-box-edge'] = "text ideographic-ink" should set the property value
+	e.style['text-box-edge'] = "text text" should set the property value
+	e.style['text-box-edge'] = "text" should set the property value
+css/css-inline/text-box-trim/parsing/text-box-invalid.html
+	e.style['text-box'] = "alphabetic cap" should not set the property value
+	e.style['text-box'] = "alphabetic text" should not set the property value
+	e.style['text-box'] = "auto auto" should not set the property value
+	e.style['text-box'] = "auto normal" should not set the property value
+	e.style['text-box'] = "cap none alphabetic" should not set the property value
+	e.style['text-box'] = "cap trim-both alphabetic" should not set the property value
+	e.style['text-box'] = "em" should not set the property value
+	e.style['text-box'] = "leading" should not set the property value
+	e.style['text-box'] = "none none" should not set the property value
+	e.style['text-box'] = "normal none" should not set the property value
+	e.style['text-box'] = "normal normal" should not set the property value
+	e.style['text-box'] = "normal text" should not set the property value
+	e.style['text-box'] = "text cap" should not set the property value
+	e.style['text-box'] = "text ex" should not set the property value
+	e.style['text-box'] = "text none text" should not set the property value
+	e.style['text-box'] = "text normal" should not set the property value
+	e.style['text-box'] = "text trim-both text" should not set the property value
+	e.style['text-box'] = "trim-both leading" should not set the property value
+css/css-inline/text-box-trim/parsing/text-box-shorthand.html
+	e.style['text-box'] = "cap" should not set unrelated longhands
+	e.style['text-box'] = "cap" should set text-box-edge
+	e.style['text-box'] = "cap" should set text-box-trim
+	e.style['text-box'] = "ex text" should not set unrelated longhands
+	e.style['text-box'] = "ex text" should set text-box-edge
+	e.style['text-box'] = "ex text" should set text-box-trim
+	e.style['text-box'] = "none" should not set unrelated longhands
+	e.style['text-box'] = "none" should set text-box-edge
+	e.style['text-box'] = "none" should set text-box-trim
+	e.style['text-box'] = "normal" should not set unrelated longhands
+	e.style['text-box'] = "normal" should set text-box-edge
+	e.style['text-box'] = "normal" should set text-box-trim
+	e.style['text-box'] = "trim-end alphabetic" should not set unrelated longhands
+	e.style['text-box'] = "trim-end alphabetic" should set text-box-edge
+	e.style['text-box'] = "trim-end alphabetic" should set text-box-trim
+	e.style['text-box'] = "trim-start" should not set unrelated longhands
+	e.style['text-box'] = "trim-start" should set text-box-edge
+	e.style['text-box'] = "trim-start" should set text-box-trim
+css/css-inline/text-box-trim/parsing/text-box-trim-computed.html
+	Property text-box-trim value 'none'
+	Property text-box-trim value 'trim-both'
+	Property text-box-trim value 'trim-end'
+	Property text-box-trim value 'trim-start'
+css/css-inline/text-box-trim/parsing/text-box-trim-invalid.html
+	e.style['text-box-trim'] = "auto" should not set the property value
+	e.style['text-box-trim'] = "both" should not set the property value
+	e.style['text-box-trim'] = "end" should not set the property value
+	e.style['text-box-trim'] = "normal" should not set the property value
+	e.style['text-box-trim'] = "start" should not set the property value
+	e.style['text-box-trim'] = "trim-start trim-end" should not set the property value
+css/css-inline/text-box-trim/parsing/text-box-trim-valid.html
+	e.style['text-box-trim'] = "none" should set the property value
+	e.style['text-box-trim'] = "trim-both" should set the property value
+	e.style['text-box-trim'] = "trim-end" should set the property value
+	e.style['text-box-trim'] = "trim-start" should set the property value
+css/css-inline/text-box-trim/parsing/text-box-valid.html
+	e.style['text-box'] = "auto none" should set the property value
+	e.style['text-box'] = "auto trim-both" should set the property value
+	e.style['text-box'] = "auto" should set the property value
+	e.style['text-box'] = "cap alphabetic none" should set the property value
+	e.style['text-box'] = "cap alphabetic trim-start" should set the property value
+	e.style['text-box'] = "cap alphabetic" should set the property value
+	e.style['text-box'] = "cap text trim-both" should set the property value
+	e.style['text-box'] = "cap text trim-end" should set the property value
+	e.style['text-box'] = "ex text trim-both" should set the property value
+	e.style['text-box'] = "ex text trim-end" should set the property value
+	e.style['text-box'] = "ideographic none" should set the property value
+	e.style['text-box'] = "ideographic" should set the property value
+	e.style['text-box'] = "none auto" should set the property value
+	e.style['text-box'] = "none cap text" should set the property value
+	e.style['text-box'] = "none text" should set the property value
+	e.style['text-box'] = "none" should set the property value
+	e.style['text-box'] = "normal" should set the property value
+	e.style['text-box'] = "text alphabetic trim-both" should set the property value
+	e.style['text-box'] = "text alphabetic trim-end" should set the property value
+	e.style['text-box'] = "text alphabetic" should set the property value
+	e.style['text-box'] = "text text none" should set the property value
+	e.style['text-box'] = "text text trim-both" should set the property value
+	e.style['text-box'] = "text text trim-end" should set the property value
+	e.style['text-box'] = "text" should set the property value
+	e.style['text-box'] = "trim-both auto" should set the property value
+	e.style['text-box'] = "trim-both cap alphabetic" should set the property value
+	e.style['text-box'] = "trim-both text" should set the property value
+	e.style['text-box'] = "trim-both" should set the property value
+	e.style['text-box'] = "trim-end cap text" should set the property value
+	e.style['text-box'] = "trim-end ex text" should set the property value
+	e.style['text-box'] = "trim-end text alphabetic" should set the property value
+	e.style['text-box'] = "trim-end" should set the property value
+	e.style['text-box'] = "trim-start auto" should set the property value
+	e.style['text-box'] = "trim-start cap alphabetic" should set the property value
+	e.style['text-box'] = "trim-start ideographic ideographic" should set the property value
+	e.style['text-box'] = "trim-start ideographic-ink ideographic-ink" should set the property value
+	e.style['text-box'] = "trim-start text" should set the property value
+	e.style['text-box'] = "trim-start" should set the property value
+css/css-inline/text-box-trim/text-box-on-non-root-inline-box.html
+	.aqua 1
+	.aqua 2
+	.aqua 3
+	.aqua 4
+css/css-inline/text-box-trim/text-box-trim-om-001.html
+	elementFromPoint: 10px above the client rect
+	elementFromPoint: 10px below the client rect
+	getBoundingClientRect.height
+	getBoundingClientRect.top

@@ -1,0 +1,144 @@
+# The testharness subtests under domxpath that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+domxpath/booleans.html
+	"!=" operator depending on the context node
+	"<" operator depending on the context node
+	"<=" operator depending on the context node
+	"=" operator depending on the context node
+	">" operator depending on the context node
+	">=" operator depending on the context node
+	"or" operator depending on the context node
+domxpath/document.tentative.html
+	XPath parent of documentElement
+domxpath/elements-are-parents-of-their-attributes.html
+	Attributes are not children of their parents
+	Elements are parents of their attributes
+domxpath/evaluator-constructor.html
+	Constructor with 'new'
+	Constructor without 'new'
+domxpath/evaluator-cross-realm.tentative.html
+	evaluator from realm with HTML associated document, context node in HTML document, no namespace resolver
+	evaluator from realm with HTML associated document, context node in XML document, no namespace resolver
+	evaluator from realm with XML associated document, context node in HTML document, no namespace resolver
+	evaluator from realm with XML associated document, context node in XML document, no namespace resolver
+domxpath/evaluator-different-document.tentative.html
+	evaluate operation on HTML document, context node in HTML document, no namespace resolver
+	evaluate operation on HTML document, context node in HTML document, with namespace resolver
+	evaluate operation on HTML document, context node in XML document, no namespace resolver
+	evaluate operation on HTML document, context node in XML document, with namespace resolver
+	evaluate operation on XML document, context node in HTML document, no namespace resolver
+	evaluate operation on XML document, context node in HTML document, with namespace resolver
+	evaluate operation on XML document, context node in XML document, no namespace resolver
+	evaluate operation on XML document, context node in XML document, with namespace resolver
+domxpath/expression-cross-realm.tentative.html
+	expression from realm with HTML associated document, context node in HTML document, no namespace resolver
+	expression from realm with HTML associated document, context node in XML document, no namespace resolver
+	expression from realm with XML associated document, context node in HTML document, no namespace resolver
+	expression from realm with XML associated document, context node in XML document, no namespace resolver
+domxpath/expression-different-document.tentative.html
+	expression from HTML document, context node in HTML document, no namespace resolver
+	expression from HTML document, context node in HTML document, with namespace resolver
+	expression from HTML document, context node in XML document, no namespace resolver
+	expression from HTML document, context node in XML document, with namespace resolver
+	expression from XML document, context node in HTML document, no namespace resolver
+	expression from XML document, context node in HTML document, with namespace resolver
+	expression from XML document, context node in XML document, no namespace resolver
+	expression from XML document, context node in XML document, with namespace resolver
+domxpath/fn-concat.html
+	concat() arguments depending on the context node
+domxpath/fn-contains.html
+	contains() arguments depending on the context node
+domxpath/fn-id.html
+	id(" test1 "): <html><head></head><body><root><div id="test1">Match</div></root></body></html>
+	id(""): <html><head></head><body><root><div id="">Empty ID</div></root></body></html>
+	id("Test1"): <html><head></head><body><root><div id="test1">No match</div></root></body></html>
+	id("duplicate"): <html><head></head><body><root><div id="duplicate">First</div><div id="duplicate">Second</div></root></body></html>
+	id("nonexistent"): <html><head></head><body><root><div id="test1">No match</div></root></body></html>
+	id("test-1"): <html><head></head><body><root><div id="test-1">Match</div></root></body></html>
+	id("test1 test2"): <html><head></head><body><root><div id="test1">First</div><div id="test2">Second</div></root></body></html>
+	id("test1"): <html><head></head><body><root><div id="test1">Match</div></root></body></html>
+domxpath/fn-lang.html
+	lang("en"): <html><head></head><body><root><match xml:lang="EN"></match></root></body></html>
+	lang("en"): <html><head></head><body><root><match xml:lang="en"></match></root></body></html>
+	lang("en"): <html><head></head><body><root><match xml:lang="en-us"></match></root></body></html>
+	lang("en"): <html><head></head><body><root><unmatch></unmatch></root></body></html>
+	lang("ja"): <html><head></head><body><root xml:lang="ja"><match></match></root></body></html>
+	lang("ja"): <html><head></head><body><root xml:lang="ja-jp"><unmatch xml:lang="ja_JP"></unmatch></root></body></html>
+	lang("ko"): <html><head></head><body><root><unmatch xml:lang="Ko"></unmatch></root></body></html>
+domxpath/fn-normalize-space.html
+	normalize-space() should handle only #x20, #x9, #xD, and #xA
+	normalize-space() without arguments
+domxpath/fn-starts-with.html
+	starts-with() arguments depending on the context node
+domxpath/fn-substring-after.html
+	substring-after() arguments depending on the context node
+domxpath/fn-substring-before.html
+	substring-before() arguments depending on the context node
+domxpath/fn-substring.html
+	substring() arguments depending on the context node
+domxpath/fn-translate.html
+	translate() arguments depending on the context node
+domxpath/lexical-structure.html
+	ExprWhitespace: Only #x20 #x9 #xD or #xA must be handled as a whitespace.
+	Literal: Only ' and " should be handled as literal quotes.
+domxpath/node-set-tree-order.html
+	Temporary node sets created during evaluation must be in tree order
+domxpath/node-sets.html
+	| operator should evaluate both sides of expressions with the same context node
+domxpath/numbers.html
+	"*" operator depending on the context node
+	"+" operator depending on the context node
+	"-" operator depending on the context node
+	"div" operator depending on the context node
+	"mod" operator depending on the context node
+domxpath/predicates.html
+	An expression in a predicate should not change the context node
+domxpath/resolver-callback-interface.html
+	callable resolver
+	callable resolver: no 'lookupNamespaceURI' lookups
+	callable resolver: result is not cached
+	object resolver
+	object resolver: 'lookupNamespaceURI' is not cached
+	object resolver: this value and `prefix` argument
+domxpath/resolver-non-string-result.html
+	boolean
+	null
+	number
+	undefined
+domxpath/result-iterateNext.html
+	Calling iterateNext on a non-iterable XPathResult after modifying the DOM should throw a TypeError.
+	Calling iterateNext on a non-iterable XPathResult should throw a TypeError.
+	Using an ordered iterator without modifying the dom should yield the expected elements in correct order without errors.
+	Using an unordered iterator without modifying the dom should yield the correct number of elements without errors.
+	invalidIteratorState should be false for non-iterable results.
+domxpath/text-html-attributes.html
+	Select HTML element with non-ascii attribute 2
+	Select SVG element based on mixed case attribute
+	Select SVG element with non-ascii attribute 1
+	Select SVG element with non-ascii attribute 2
+	Select SVG elements with refX attribute
+	Select SVG elements with refX attribute incorrect case
+	Select SVG elements with refX attribute lowercase
+	Select both HTML and SVG elements based on attribute
+	Select both HTML and SVG elements based on mixed case attribute
+	Select html element based on attribute
+	Select html element based on attribute mixed case
+	svg element with XLink attribute
+	xmlns attribute
+domxpath/text-html-elements.html
+	HTML elements mixed case
+	HTML elements mixed use of prefix
+	HTML elements namespace prefix
+	HTML elements no namespace prefix
+	Non-ascii HTML element2
+	SVG elements mixed case selector
+	SVG elements namespace prefix
+	SVG elements no namespace prefix
+	Throw with invalid prefix
+domxpath/xpath-shadow-dom.html
+	XPath //span should find element in Declarative Shadow DOM when evaluated on the element itself
+	XPath //span should find element in Imperative Shadow DOM when evaluated on the element itself
+domxpath/xpathevaluatorbase-creatensresolver.html
+	createNSResolver() should return the specified node as is. (HTMLDocument)
+	createNSResolver() should return the specified node as is. (XPathEvaluator)

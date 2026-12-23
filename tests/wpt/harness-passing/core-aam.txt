@@ -1,0 +1,12 @@
+# The testharness subtests under core-aam that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+core-aam/role/roles-contextual.html
+	role-map-region
+	role-map-region-aria-label-empty
+	role-map-region-aria-label-whitespace
+	role-map-region-aria-labelledby
+	role-map-region-aria-labelledby-non-existing
+	role-map-region-nameless
+	role-map-region-title
+	role-map-region-title-empty

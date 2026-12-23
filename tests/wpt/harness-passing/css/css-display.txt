@@ -1,0 +1,389 @@
+# The testharness subtests under css/css-display that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-display/accessibility/display-contents-role-and-label.html
+	Label: aside with display: contents and aria-label has complementary role
+	Label: button with display: contents has button role
+	Label: button with display: contents is labelled via aria-label
+	Label: button with display: contents is labelled via label for/id association
+	Label: button with display: contents is labelled via name from contents
+	Label: button with display: contents is labelled via referenced hidden span
+	Label: button with explicit button role and display: contents has button role
+	Label: div with button role and display: contents has button role
+	Label: div with button role, tabindex=0 and display: contents has button role
+	Label: div with heading role, aria-level=3 and display: contents has heading role
+	Label: div with link role and display: contents has link role
+	Label: div with link role, tabindex=0 and display: contents has link role
+	Label: div with role complementary, aria-label and display: contents has complementary role
+	Label: div with role form, aria-label and display: contents has form role
+	Label: div with role group with display: contents is labelled via aria-label
+	Label: div with role navigation, aria-label and display: contents has navigation role
+	Label: div with role region, aria-label and display: contents has region role
+	Label: div with role search and display: contents has search role
+	Label: form with display: contents has form role
+	Label: g element with display: contents, as child of svg, is labelled via title element
+	Label: h3 with display: contents has heading role
+	Label: h3 with display: contents is labelled via name from contents
+	Label: link with display: contents has link role
+	Label: link with display: contents is labelled via aria-labelledby
+	Label: link with display: contents is labelled via name from contents
+	Label: link with explicit link role and display: contents has link role
+	Label: nav with display: contents and aria-label has navigation role
+	Label: nav with display: contents is labelled via aria-labelledby
+	Label: section with aria-label and display: contents has region role
+	Label: span with heading role, aria-level=1 and display: contents has heading role
+	Role: aside with display: contents and aria-label has complementary role
+	Role: button with display: contents has button role
+	Role: button with display: contents is labelled via aria-label
+	Role: button with display: contents is labelled via label for/id association
+	Role: button with display: contents is labelled via name from contents
+	Role: button with display: contents is labelled via referenced hidden span
+	Role: button with explicit button role and display: contents has button role
+	Role: div with button role and display: contents has button role
+	Role: div with button role, tabindex=0 and display: contents has button role
+	Role: div with heading role, aria-level=3 and display: contents has heading role
+	Role: div with link role and display: contents has link role
+	Role: div with link role, tabindex=0 and display: contents has link role
+	Role: div with role complementary, aria-label and display: contents has complementary role
+	Role: div with role form, aria-label and display: contents has form role
+	Role: div with role group with display: contents is labelled via aria-label
+	Role: div with role navigation, aria-label and display: contents has navigation role
+	Role: div with role region, aria-label and display: contents has region role
+	Role: div with role search and display: contents has search role
+	Role: form with display: contents has form role
+	Role: g element with display: contents, as child of svg, is labelled via title element
+	Role: h3 with display: contents has heading role
+	Role: h3 with display: contents is labelled via name from contents
+	Role: link with display: contents has link role
+	Role: link with display: contents is labelled via aria-labelledby
+	Role: link with display: contents is labelled via name from contents
+	Role: link with explicit link role and display: contents has link role
+	Role: nav with display: contents and aria-label has navigation role
+	Role: nav with display: contents is labelled via aria-labelledby
+	Role: section with aria-label and display: contents has region role
+	Role: span with heading role, aria-level=1 and display: contents has heading role
+	div with display: contents has generic role
+	div with gridcell role and display: contents, within div with role row contained in a div with role grid both with display: contents, has gridcell role
+	div with list role and display: contents has list role
+	div with list role and display: contents has list role (child div with listitem role has display: contents)
+	div with listitem role (as child of div with list role), both with display: contents, has listitem role
+	div with listitem role with display: contents, as child of div with list role, has listitem role
+	div with listitem role, as child of div with display: contents, has listitem role
+	div with role banner and display: contents has banner role
+	div with role columnheader with display: contents, in div with role rowgroup within div with grid role both with display: contents, has rowgroup role
+	div with role columnheader with display: contents, in div with role rowgroup within div with table role both with display: contents, has columnheader role
+	div with role contentinfo and display: contents has contentinfo role
+	div with role grid with display: contents has grid role
+	div with role main and display: contents has main role
+	div with role rowgroup in div with role grid, both with display: contents, has rowgroup role
+	div with role rowgroup in div with role table, both with display: contents, has rowgroup role
+	div with role table with display: contents has table role
+	div with role treegrid and display: contents has treegrid role
+	footer with display: contents has contentinfo role
+	header with display: contents has banner role
+	li as child of ol with role list, both with display: contents, has listitem role
+	li as child of ul with role list, both with display: contents, has listitem role
+	li with display: contents, as child of ol with role list, has listitem role
+	li with display: contents, as child of ul with role list, has listitem role
+	li with role treeitem and display: contents, within ul with role tree and display: contents, has treeitem role
+	li with role treeitem and display: contents, within ul with role=group (within ul with role tree and display: contents), has treeitem role
+	li, as child of ol with role list and display: contents, has listitem role
+	li, as child of ul with role list and display: contents, has listitem role
+	listitem within ul with display: contents, as child of div with display: grid, has listitem role
+	main with display: contents has main role
+	ol with role list and display: contents has list role
+	ol with role list and display: contents has list role (child li has display: contents)
+	search with display: contents has search role
+	span with display: contents has generic role
+	table with role table and display: contents has table role
+	table with role treegrid and display: contents has treegrid role
+	td (no explicit role) as child of tr with display: contents, within table with role=grid with display: flex, has gridcell role
+	td as child of tr with display: contents, within table with display: flex, has cell role
+	td as child of tr with display: contents, within table with role=table with display: flex, has cell role
+	td within table with role grid, both with display: contents, has gridcell role
+	td within tr both with display: contents, in table with role table and display: contents, has columnheader role
+	td within tr in table with role table, all with display: contents, has cell role
+	th as child of tr with display: contents, within table with role=grid with display: flex, has columnheader role
+	th as child of tr with display: contents, within table with role=table with display: flex, has columnheader role
+	th within table with role grid, both with display: contents, has columnheader role
+	tr in table with role table and display: contents has row role
+	tr with display: contents, within table with display: flex, has row role
+	tr with display: contents, within table with role=grid with display: flex, has row role
+	tr with display: contents, within table with role=table with display: flex, has row role
+	ul with display: contents, as child of div with display: grid, has list role
+	ul with role list and display: contents (child li has display: contents) has list role
+	ul with role list and display: contents has list role
+	ul with role tree and display: contents has tree role
+css/css-display/animations/display-interpolation-none.html
+	CSS Animations: property <display> from [none] to [flex] at (-1) should be [none]
+	CSS Animations: property <display> from [none] to [flex] at (0) should be [none]
+	CSS Animations: property <display> from [none] to [flex] at (0.3) should be [flex]
+	CSS Animations: property <display> from [none] to [flex] at (0.5) should be [flex]
+	CSS Animations: property <display> from [none] to [flex] at (1) should be [flex]
+	CSS Animations: property <display> from [none] to [flex] at (2) should be [flex]
+	CSS Transitions: property <display> from [flex] to [none] at (1) should be [none]
+	CSS Transitions: property <display> from [none] to [flex] at (-0.3) should be [flex]
+	CSS Transitions: property <display> from [none] to [flex] at (0) should be [flex]
+	CSS Transitions: property <display> from [none] to [flex] at (0.3) should be [flex]
+	CSS Transitions: property <display> from [none] to [flex] at (0.5) should be [flex]
+	CSS Transitions: property <display> from [none] to [flex] at (0.6) should be [flex]
+	CSS Transitions: property <display> from [none] to [flex] at (1) should be [flex]
+	CSS Transitions: property <display> from [none] to [flex] at (1.5) should be [flex]
+	Web Animations: property <display> from [none] to [flex] at (-1) should be [none]
+	Web Animations: property <display> from [none] to [flex] at (0) should be [none]
+	Web Animations: property <display> from [none] to [flex] at (0.3) should be [flex]
+	Web Animations: property <display> from [none] to [flex] at (0.5) should be [flex]
+	Web Animations: property <display> from [none] to [flex] at (1) should be [flex]
+	Web Animations: property <display> from [none] to [flex] at (2) should be [flex]
+css/css-display/animations/display-interpolation.html
+	CSS Animations: property <display> from [grid] to [flex] at (-0.3) should be [grid]
+	CSS Animations: property <display> from [grid] to [flex] at (0) should be [grid]
+	CSS Animations: property <display> from [grid] to [flex] at (0.3) should be [grid]
+	CSS Animations: property <display> from [grid] to [flex] at (0.5) should be [flex]
+	CSS Animations: property <display> from [grid] to [flex] at (0.6) should be [flex]
+	CSS Animations: property <display> from [grid] to [flex] at (1) should be [flex]
+	CSS Animations: property <display> from [grid] to [flex] at (1.5) should be [flex]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [grid] to [flex] at (-0.3) should be [grid]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [grid] to [flex] at (0) should be [grid]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [grid] to [flex] at (0.3) should be [grid]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [grid] to [flex] at (0.5) should be [flex]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [grid] to [flex] at (0.6) should be [flex]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [grid] to [flex] at (1) should be [flex]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [grid] to [flex] at (1.5) should be [flex]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [grid] to [flex] at (-0.3) should be [grid]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [grid] to [flex] at (0) should be [grid]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [grid] to [flex] at (0.3) should be [grid]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [grid] to [flex] at (0.5) should be [flex]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [grid] to [flex] at (0.6) should be [flex]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [grid] to [flex] at (1) should be [flex]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [grid] to [flex] at (1.5) should be [flex]
+	CSS Transitions with transition: all: property <display> from [grid] to [flex] at (-0.3) should be [flex]
+	CSS Transitions with transition: all: property <display> from [grid] to [flex] at (0) should be [flex]
+	CSS Transitions with transition: all: property <display> from [grid] to [flex] at (0.3) should be [flex]
+	CSS Transitions with transition: all: property <display> from [grid] to [flex] at (0.5) should be [flex]
+	CSS Transitions with transition: all: property <display> from [grid] to [flex] at (0.6) should be [flex]
+	CSS Transitions with transition: all: property <display> from [grid] to [flex] at (1) should be [flex]
+	CSS Transitions with transition: all: property <display> from [grid] to [flex] at (1.5) should be [flex]
+	CSS Transitions: property <display> from [grid] to [flex] at (-0.3) should be [flex]
+	CSS Transitions: property <display> from [grid] to [flex] at (0) should be [flex]
+	CSS Transitions: property <display> from [grid] to [flex] at (0.3) should be [flex]
+	CSS Transitions: property <display> from [grid] to [flex] at (0.5) should be [flex]
+	CSS Transitions: property <display> from [grid] to [flex] at (0.6) should be [flex]
+	CSS Transitions: property <display> from [grid] to [flex] at (1) should be [flex]
+	CSS Transitions: property <display> from [grid] to [flex] at (1.5) should be [flex]
+	Web Animations: property <display> from [grid] to [flex] at (-0.3) should be [grid]
+	Web Animations: property <display> from [grid] to [flex] at (0) should be [grid]
+	Web Animations: property <display> from [grid] to [flex] at (0.3) should be [grid]
+	Web Animations: property <display> from [grid] to [flex] at (0.5) should be [flex]
+	Web Animations: property <display> from [grid] to [flex] at (0.6) should be [flex]
+	Web Animations: property <display> from [grid] to [flex] at (1) should be [flex]
+	Web Animations: property <display> from [grid] to [flex] at (1.5) should be [flex]
+css/css-display/display-contents-computed-style.html
+	Resolved value should be computed value, not used value, for display:contents
+	Serialization of computed style value for display:contents
+	display:contents element as inherit parent - explicit inheritance
+	display:contents element as inherit parent - implicit inheritance
+	display:contents is blockified for root elements
+css/css-display/display-contents-focusable-001.html
+	element with display:contents is focusable
+css/css-display/display-contents-parsing-001.html
+	Tests that the 'contents' value for the 'display' property is correctly parsed
+css/css-display/display-contents-pseudo-click-target.html
+	Clicking a display: contents pseudo-element targets that element
+css/css-display/display-contents-svg-anchor-child.html
+	Loading this page should not cause a crash.
+css/css-display/display-contents-svg-switch-child.html
+	Loading this page should not cause a crash.
+css/css-display/display-first-line-001.html
+	display of first-line
+css/css-display/display-list-item-height-after-dom-change.html
+	List item height after DOM change.
+css/css-display/display-math-on-non-mathml-elements.html
+	computed display on <div style="display: block math;">
+	computed display on <div style="display: inline math;">
+	computed display on <div style="display: math block;">
+	computed display on <div style="display: math inline;">
+	computed display on <div style="display: math;">
+	computed display on <svg style="display: block math;">
+	computed display on <svg style="display: inline math;">
+	computed display on <svg style="display: math block;">
+	computed display on <svg style="display: math inline;">
+	computed display on <svg style="display: math;">
+css/css-display/display-math-on-pseudo-elements-001.html
+	computed display on ::before and ::after for <div class="block">
+	computed display on ::before and ::after for <div class="inline">
+	computed display on ::before and ::after for <math class="block">
+	computed display on ::before and ::after for <math class="inline">
+	computed display on ::before and ::after for <mrow class="block">
+	computed display on ::before and ::after for <mrow class="inline">
+css/css-display/display-with-float-dynamic.html
+	computed style for float
+css/css-display/display-with-float.html
+	computed style for float
+css/css-display/empty-text-baseline-001.html
+	Empty second line in #inner does not generate baseline for #span
+	Empty second line in #inner does not generate baseline for #span with white-space: pre
+	Empty second line in #inner does not generate baseline for #span with white-space: pre-line
+css/css-display/empty-text-baseline-002.html
+	Empty content pseudo-element does not generate baseline
+	Empty content pseudo-element does not generate baseline with white-space: pre
+css/css-display/focus/display-contents-focus.html
+	button with display: contents is focusable
+	div with role button, tabindex=-1 and display: contents is focusable
+	div with role button, tabindex=0 and display: contents is focusable
+	link with display: contents is focusable
+	span with role link, tabindex=0 and display: contents is focusable
+css/css-display/inheritance.html
+	Property display does not inherit
+	Property display has initial value inline
+css/css-display/parsing/display-computed.html
+	Property display value 'block flex'
+	Property display value 'block flow'
+	Property display value 'block flow-root'
+	Property display value 'block grid'
+	Property display value 'block table'
+	Property display value 'block'
+	Property display value 'contents'
+	Property display value 'flex block'
+	Property display value 'flex inline'
+	Property display value 'flex'
+	Property display value 'flow block'
+	Property display value 'flow inline'
+	Property display value 'flow-root block'
+	Property display value 'flow-root inline'
+	Property display value 'flow-root'
+	Property display value 'grid block'
+	Property display value 'grid inline'
+	Property display value 'grid'
+	Property display value 'inline flex'
+	Property display value 'inline flow'
+	Property display value 'inline flow-root'
+	Property display value 'inline grid'
+	Property display value 'inline table'
+	Property display value 'inline'
+	Property display value 'inline-block'
+	Property display value 'inline-flex'
+	Property display value 'inline-grid'
+	Property display value 'inline-table'
+	Property display value 'list-item'
+	Property display value 'none'
+	Property display value 'table block'
+	Property display value 'table inline'
+	Property display value 'table'
+	Property display value 'table-caption'
+	Property display value 'table-cell'
+	Property display value 'table-column'
+	Property display value 'table-column-group'
+	Property display value 'table-footer-group'
+	Property display value 'table-header-group'
+	Property display value 'table-row'
+	Property display value 'table-row-group'
+	position absolute affects computed display
+	position fixed affects computed display
+css/css-display/parsing/display-invalid.html
+	e.style['display'] = "block block" should not set the property value
+	e.style['display'] = "block inline" should not set the property value
+	e.style['display'] = "block list-item block" should not set the property value
+	e.style['display'] = "block list-item flow-root list-item" should not set the property value
+	e.style['display'] = "contents list-item" should not set the property value
+	e.style['display'] = "flex flex" should not set the property value
+	e.style['display'] = "flex grid" should not set the property value
+	e.style['display'] = "flex list-item" should not set the property value
+	e.style['display'] = "flex ruby" should not set the property value
+	e.style['display'] = "flex table" should not set the property value
+	e.style['display'] = "flex table-row-group" should not set the property value
+	e.style['display'] = "flow flow list-item" should not set the property value
+	e.style['display'] = "flow flow" should not set the property value
+	e.style['display'] = "flow flow-root" should not set the property value
+	e.style['display'] = "flow list-item flow" should not set the property value
+	e.style['display'] = "flow ruby" should not set the property value
+	e.style['display'] = "flow table-row" should not set the property value
+	e.style['display'] = "flow-root flow-root" should not set the property value
+	e.style['display'] = "flow-root list-item block list-item" should not set the property value
+	e.style['display'] = "flow-root ruby" should not set the property value
+	e.style['display'] = "grid flex" should not set the property value
+	e.style['display'] = "grid flow list-item" should not set the property value
+	e.style['display'] = "grid inline-grid" should not set the property value
+	e.style['display'] = "grid ruby" should not set the property value
+	e.style['display'] = "grid table" should not set the property value
+	e.style['display'] = "inline inline" should not set the property value
+	e.style['display'] = "list-item block block" should not set the property value
+	e.style['display'] = "list-item block flow-root list-item" should not set the property value
+	e.style['display'] = "list-item block list-item" should not set the property value
+	e.style['display'] = "list-item contents" should not set the property value
+	e.style['display'] = "list-item flow-root block list-item" should not set the property value
+	e.style['display'] = "list-item flow-root flow" should not set the property value
+	e.style['display'] = "list-item flow-root list-item" should not set the property value
+	e.style['display'] = "list-item grid" should not set the property value
+	e.style['display'] = "list-item list-item" should not set the property value
+	e.style['display'] = "list-item ruby" should not set the property value
+	e.style['display'] = "list-item table" should not set the property value
+	e.style['display'] = "none flow" should not set the property value
+	e.style['display'] = "none flow-root" should not set the property value
+	e.style['display'] = "none grid" should not set the property value
+	e.style['display'] = "none list-item" should not set the property value
+	e.style['display'] = "none ruby" should not set the property value
+	e.style['display'] = "ruby flex" should not set the property value
+	e.style['display'] = "ruby flow" should not set the property value
+	e.style['display'] = "ruby flow-root" should not set the property value
+	e.style['display'] = "ruby grid" should not set the property value
+	e.style['display'] = "ruby list-item" should not set the property value
+	e.style['display'] = "ruby ruby" should not set the property value
+	e.style['display'] = "ruby table" should not set the property value
+	e.style['display'] = "table flex" should not set the property value
+	e.style['display'] = "table flow-root" should not set the property value
+	e.style['display'] = "table ruby" should not set the property value
+	e.style['display'] = "table table" should not set the property value
+	e.style['display'] = "table-row flow" should not set the property value
+	e.style['display'] = "table-row-group flow-root" should not set the property value
+css/css-display/parsing/display-valid.html
+	e.style['display'] = "block" should set the property value
+	e.style['display'] = "contents" should set the property value
+	e.style['display'] = "flex" should set the property value
+	e.style['display'] = "flow-root" should set the property value
+	e.style['display'] = "grid" should set the property value
+	e.style['display'] = "inline" should set the property value
+	e.style['display'] = "inline-block" should set the property value
+	e.style['display'] = "inline-flex" should set the property value
+	e.style['display'] = "inline-grid" should set the property value
+	e.style['display'] = "inline-table" should set the property value
+	e.style['display'] = "list-item" should set the property value
+	e.style['display'] = "none" should set the property value
+	e.style['display'] = "table" should set the property value
+	e.style['display'] = "table-caption" should set the property value
+	e.style['display'] = "table-cell" should set the property value
+	e.style['display'] = "table-column" should set the property value
+	e.style['display'] = "table-column-group" should set the property value
+	e.style['display'] = "table-footer-group" should set the property value
+	e.style['display'] = "table-header-group" should set the property value
+	e.style['display'] = "table-row" should set the property value
+	e.style['display'] = "table-row-group" should set the property value
+css/css-display/parsing/tentative/display-computed.html
+	Property display value 'block grid-lanes'
+	Property display value 'grid-lanes block'
+	Property display value 'grid-lanes'
+	Property display value 'inline-grid-lanes'
+	position absolute affects computed display
+	position fixed affects computed display
+css/css-display/parsing/tentative/display-valid.html
+	e.style['display'] = "grid-lanes" should set the property value
+	e.style['display'] = "inline grid-lanes" should set the property value
+	e.style['display'] = "inline-grid-lanes" should set the property value
+css/css-display/reading-flow/tentative/reading-flow-invalid.html
+	e.style['reading-flow'] = "100%" should not set the property value
+	e.style['reading-flow'] = "10px" should not set the property value
+	e.style['reading-flow'] = "auto" should not set the property value
+	e.style['reading-flow'] = "flex-visual flex-flow" should not set the property value
+	e.style['reading-flow'] = "legacy" should not set the property value
+	e.style['reading-flow'] = "none" should not set the property value
+	e.style['reading-flow'] = "normal auto" should not set the property value
+css/css-display/reading-flow/tentative/reading-order-invalid.html
+	e.style['reading-order'] = "1 2" should not set the property value
+	e.style['reading-order'] = "1.5" should not set the property value
+	e.style['reading-order'] = "100%" should not set the property value
+	e.style['reading-order'] = "10px" should not set the property value
+	e.style['reading-order'] = "auto" should not set the property value
+	e.style['reading-order'] = "flex-visual" should not set the property value
+	e.style['reading-order'] = "legacy" should not set the property value
+	e.style['reading-order'] = "none" should not set the property value
+	e.style['reading-order'] = "normal auto" should not set the property value

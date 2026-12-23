@@ -1,0 +1,437 @@
+# The testharness subtests under media-source that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+media-source/SourceBuffer-abort-readyState.html
+	SourceBuffer#abort() (video/mp4) : If the readyState attribute of the parent media source is not in the "open" state then throw an INVALID_STATE_ERR exception and abort these steps.
+	SourceBuffer#abort() (video/webm; codecs="vorbis,vp8") : If the readyState attribute of the parent media source is not in the "open" state then throw an INVALID_STATE_ERR exception and abort these steps.
+media-source/SourceBuffer-abort-removed.html
+	SourceBuffer#abort (video/mp4) : if this object has been removed from the sourceBuffers attribute of the parent media source, then throw an INVALID_STATE_ERR exception and abort these steps.
+	SourceBuffer#abort (video/webm; codecs="vorbis,vp8") : if this object has been removed from the sourceBuffers attribute of the parent media source, then throw an INVALID_STATE_ERR exception and abort these steps.
+media-source/SourceBuffer-abort-updating.html
+	SourceBuffer#abort() (video/mp4) : Check the algorithm when the updating attribute is true.
+	SourceBuffer#abort() (video/webm; codecs="vorbis,vp8") : Check the algorithm when the updating attribute is true.
+media-source/SourceBuffer-abort.html
+	SourceBuffer#abort() (video/mp4): Check the values of appendWindowStart and appendWindowEnd.
+	SourceBuffer#abort() (video/webm; codecs="vorbis,vp8"): Check the values of appendWindowStart and appendWindowEnd.
+media-source/SourceBuffer-appendWindowEnd-rounding.html
+	setup
+media-source/SourceBuffer-short-frame-endOfStream.html
+	endOfStream() with short frame duration
+	setup
+media-source/URL-createObjectURL-null.html
+	URL.createObjectURL(null)
+media-source/URL-createObjectURL-revoke.html
+	Check no auto-revoking behavior with URL.createObjectURL(MediaSource).
+	Check revoking behavior of URL.revokeObjectURL(url).
+media-source/URL-createObjectURL.html
+	URL.createObjectURL(mediaSource) should return a unique Blob URI.
+media-source/dedicated-worker/mediasource-worker-handle.html
+	MediaSource construction in DedicatedWorker context must fail if Window context did not claim MSE supported in DedicatedWorker
+	Test main-thread MediaSource does not have handle getter
+media-source/dedicated-worker/mediasource-worker-objecturl.html
+	MediaSource construction in DedicatedWorker context must fail if Window context did not claim MSE supported in DedicatedWorker
+media-source/idlharness.any.html
+	MediaSource interface object length
+	MediaSource interface object name
+	MediaSource interface: attribute activeSourceBuffers
+	MediaSource interface: attribute canConstructInDedicatedWorker
+	MediaSource interface: attribute duration
+	MediaSource interface: attribute onsourceclose
+	MediaSource interface: attribute onsourceended
+	MediaSource interface: attribute onsourceopen
+	MediaSource interface: attribute readyState
+	MediaSource interface: attribute sourceBuffers
+	MediaSource interface: calling addSourceBuffer(DOMString) on mediaSource with too few arguments must throw TypeError
+	MediaSource interface: calling endOfStream(optional EndOfStreamError) on mediaSource with too few arguments must throw TypeError
+	MediaSource interface: calling isTypeSupported(DOMString) on mediaSource with too few arguments must throw TypeError
+	MediaSource interface: calling removeSourceBuffer(SourceBuffer) on mediaSource with too few arguments must throw TypeError
+	MediaSource interface: calling setLiveSeekableRange(double, double) on mediaSource with too few arguments must throw TypeError
+	MediaSource interface: existence and properties of interface object
+	MediaSource interface: existence and properties of interface prototype object
+	MediaSource interface: existence and properties of interface prototype object's "constructor" property
+	MediaSource interface: existence and properties of interface prototype object's @@unscopables property
+	MediaSource interface: mediaSource must inherit property "activeSourceBuffers" with the proper type
+	MediaSource interface: mediaSource must inherit property "addSourceBuffer(DOMString)" with the proper type
+	MediaSource interface: mediaSource must inherit property "canConstructInDedicatedWorker" with the proper type
+	MediaSource interface: mediaSource must inherit property "clearLiveSeekableRange()" with the proper type
+	MediaSource interface: mediaSource must inherit property "duration" with the proper type
+	MediaSource interface: mediaSource must inherit property "endOfStream(optional EndOfStreamError)" with the proper type
+	MediaSource interface: mediaSource must inherit property "isTypeSupported(DOMString)" with the proper type
+	MediaSource interface: mediaSource must inherit property "onsourceclose" with the proper type
+	MediaSource interface: mediaSource must inherit property "onsourceended" with the proper type
+	MediaSource interface: mediaSource must inherit property "onsourceopen" with the proper type
+	MediaSource interface: mediaSource must inherit property "readyState" with the proper type
+	MediaSource interface: mediaSource must inherit property "removeSourceBuffer(SourceBuffer)" with the proper type
+	MediaSource interface: mediaSource must inherit property "setLiveSeekableRange(double, double)" with the proper type
+	MediaSource interface: mediaSource must inherit property "sourceBuffers" with the proper type
+	MediaSource interface: mediaSource must not have property "handle"
+	MediaSource interface: member handle
+	MediaSource interface: operation addSourceBuffer(DOMString)
+	MediaSource interface: operation clearLiveSeekableRange()
+	MediaSource interface: operation endOfStream(optional EndOfStreamError)
+	MediaSource interface: operation isTypeSupported(DOMString)
+	MediaSource interface: operation removeSourceBuffer(SourceBuffer)
+	MediaSource interface: operation setLiveSeekableRange(double, double)
+	MediaSource must be primary interface of mediaSource
+	Partial interface AudioTrack: member names are unique
+	Partial interface AudioTrack: original interface defined
+	Partial interface AudioTrack: valid exposure set
+	Partial interface TextTrack: member names are unique
+	Partial interface TextTrack: original interface defined
+	Partial interface TextTrack: valid exposure set
+	Partial interface VideoTrack: member names are unique
+	Partial interface VideoTrack: original interface defined
+	Partial interface VideoTrack: valid exposure set
+	SourceBuffer interface object length
+	SourceBuffer interface object name
+	SourceBuffer interface: attribute appendWindowEnd
+	SourceBuffer interface: attribute appendWindowStart
+	SourceBuffer interface: attribute buffered
+	SourceBuffer interface: attribute mode
+	SourceBuffer interface: attribute onabort
+	SourceBuffer interface: attribute onerror
+	SourceBuffer interface: attribute onupdate
+	SourceBuffer interface: attribute onupdateend
+	SourceBuffer interface: attribute onupdatestart
+	SourceBuffer interface: attribute timestampOffset
+	SourceBuffer interface: attribute updating
+	SourceBuffer interface: calling appendBuffer(BufferSource) on sourceBuffer with too few arguments must throw TypeError
+	SourceBuffer interface: calling changeType(DOMString) on sourceBuffer with too few arguments must throw TypeError
+	SourceBuffer interface: calling remove(double, unrestricted double) on sourceBuffer with too few arguments must throw TypeError
+	SourceBuffer interface: existence and properties of interface object
+	SourceBuffer interface: existence and properties of interface prototype object
+	SourceBuffer interface: existence and properties of interface prototype object's "constructor" property
+	SourceBuffer interface: existence and properties of interface prototype object's @@unscopables property
+	SourceBuffer interface: operation abort()
+	SourceBuffer interface: operation appendBuffer(BufferSource)
+	SourceBuffer interface: operation changeType(DOMString)
+	SourceBuffer interface: operation remove(double, unrestricted double)
+	SourceBuffer interface: sourceBuffer must inherit property "abort()" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "appendBuffer(BufferSource)" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "appendWindowEnd" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "appendWindowStart" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "buffered" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "changeType(DOMString)" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "mode" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "onabort" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "onerror" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "onupdate" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "onupdateend" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "onupdatestart" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "remove(double, unrestricted double)" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "timestampOffset" with the proper type
+	SourceBuffer interface: sourceBuffer must inherit property "updating" with the proper type
+	SourceBuffer must be primary interface of sourceBuffer
+	SourceBufferList interface object length
+	SourceBufferList interface object name
+	SourceBufferList interface: attribute length
+	SourceBufferList interface: attribute onaddsourcebuffer
+	SourceBufferList interface: attribute onremovesourcebuffer
+	SourceBufferList interface: existence and properties of interface object
+	SourceBufferList interface: existence and properties of interface prototype object
+	SourceBufferList interface: existence and properties of interface prototype object's "constructor" property
+	SourceBufferList interface: existence and properties of interface prototype object's @@unscopables property
+	SourceBufferList interface: mediaSource.sourceBuffers must inherit property "length" with the proper type
+	SourceBufferList interface: mediaSource.sourceBuffers must inherit property "onaddsourcebuffer" with the proper type
+	SourceBufferList interface: mediaSource.sourceBuffers must inherit property "onremovesourcebuffer" with the proper type
+	SourceBufferList must be primary interface of mediaSource.sourceBuffers
+	Stringification of mediaSource
+	Stringification of mediaSource.sourceBuffers
+	Stringification of sourceBuffer
+	idl_test setup
+	idl_test validation
+media-source/last-frame-dimensions.html
+	setup
+media-source/mediasource-activesourcebuffers.html
+	Active SourceBuffers must appear in the same order as they appear in the sourceBuffers attribute: audio is first sourceBuffer, audio media appended first
+	Active SourceBuffers must appear in the same order as they appear in the sourceBuffers attribute: video is first sourceBuffer, video media appended first
+	SourceBuffer added to activeSourceBuffers list when its only audio track gets loaded (and thus becomes enabled).
+	SourceBuffer added to activeSourceBuffers list when its only video track gets loaded (and thus becomes selected).
+media-source/mediasource-addsourcebuffer-mode.html
+	addSourceBuffer() sets SourceBuffer.mode to 'segments' when the generate timestamps flag is false
+media-source/mediasource-addsourcebuffer.html
+	Test addSourceBuffer() audio only
+	Test addSourceBuffer() in 'ended' state.
+	Test addSourceBuffer() video only
+	Test addSourceBuffer() with AAC and H.264
+	Test addSourceBuffer() with AAC and H.264 in separate SourceBuffers
+	Test addSourceBuffer() with Vorbis and VP8
+	Test addSourceBuffer() with Vorbis and VP8 in separate SourceBuffers
+	Test addSourceBuffer() with empty type
+	Test addSourceBuffer() with null
+	Test addSourceBuffer() with unsupported type
+media-source/mediasource-append-buffer.html
+	Test MediaSource.endOfStream() during a pending appendBuffer() for one of its SourceBuffers.
+	Test MediaSource.removeSourceBuffer() call during a pending appendBuffer().
+	Test SourceBuffer.abort() call during a pending appendBuffer().
+	Test SourceBuffer.appendBuffer() call during a pending appendBuffer().
+	Test SourceBuffer.appendBuffer() event dispatching.
+	Test SourceBuffer.appendBuffer() triggering an 'ended' to 'open' transition.
+	Test abort after appendBuffer update ends.
+	Test abort after removing sourcebuffer.
+	Test appendBuffer more Audio tracks than Video tracks
+	Test appending a neutered ArrayBuffer.
+	Test appending a neutered ArrayBufferView.
+	Test appending after removeSourceBuffer().
+	Test appending an empty ArrayBuffer.
+	Test appending an empty ArrayBufferView.
+	Test appending null.
+	Test set MediaSource.duration during a pending appendBuffer() for one of its SourceBuffers.
+	Test set SourceBuffer.timestampOffset during a pending appendBuffer().
+	Test zero byte SourceBuffer.appendBuffer() call triggering an 'ended' to 'open' transition.
+media-source/mediasource-appendwindow.html
+	Test appendWindowStart and appendWindowEnd value after a sourceBuffer.abort().
+	Test appendwindow throw error when mediasource object is not associated with a sourebuffer.
+	Test correctly reset appendWindowStart and appendWindowEnd values
+	Test read appendWindowStart and appendWindowEnd initial values.
+	Test set appendWindowStart and appendWindowEnd when source buffer updating.
+	Test set correct values to appendWindowStart and appendWindowEnd.
+	Test set wrong values to appendWindowStart and appendWindowEnd.
+media-source/mediasource-attach-stops-delaying-load-event.html
+	MediaSource attachment should immediately stop delaying the load event
+media-source/mediasource-buffered.html
+	Get buffered range after removing sourcebuffer.
+	Get buffered range when only init segment is appended.
+	Get buffered range when sourcebuffer is empty.
+	Muxed content empty buffered ranges.
+media-source/mediasource-changetype-play-implicit.html
+	Check if browser supports enough test media types and pairs of audio-only or video-only media with same bytestream format
+	Test audio-only implicit changeType for audio/webm; codecs="vorbis" <-> audio/webm; codecs="vorbis"
+	Test audio-only implicit changeType for audio/webm; codecs="vorbis" <-> audio/webm; codecs="vorbis" (using types without codecs parameters for addSourceBuffer)
+	Test video-only implicit changeType for video/mp4; codecs="avc1.4D4001" <-> video/mp4; codecs="avc1.4D4001"
+	Test video-only implicit changeType for video/mp4; codecs="avc1.4D4001" <-> video/mp4; codecs="avc1.4D4001" (using types without codecs parameters for addSourceBuffer)
+	Test video-only implicit changeType for video/webm; codecs="vp8" <-> video/webm; codecs="vp8"
+	Test video-only implicit changeType for video/webm; codecs="vp8" <-> video/webm; codecs="vp8" (using types without codecs parameters for addSourceBuffer)
+	Test video-only implicit changeType for video/webm; codecs="vp9" <-> video/webm; codecs="vp9"
+	Test video-only implicit changeType for video/webm; codecs="vp9" <-> video/webm; codecs="vp9" (using types without codecs parameters for addSourceBuffer)
+media-source/mediasource-changetype-play-negative.html
+	Check if browser supports enough test media types across audio and video for changeType negative tests
+	Negative test audio<->video changeType for audio/mp4; codecs="mp4a.40.2" <-> video/mp4; codecs="avc1.4D4001"
+	Negative test audio<->video changeType for audio/mp4; codecs="mp4a.40.2" <-> video/mp4; codecs="avc1.4D4001" (using types without codecs parameters)
+	Negative test audio<->video changeType for audio/webm; codecs="vorbis" <-> video/mp4; codecs="avc1.4D4001"
+	Negative test audio<->video changeType for audio/webm; codecs="vorbis" <-> video/mp4; codecs="avc1.4D4001" (using types without codecs parameters)
+	Negative test audio<->video changeType for audio/webm; codecs="vorbis" <-> video/webm; codecs="vp8"
+	Negative test audio<->video changeType for audio/webm; codecs="vorbis" <-> video/webm; codecs="vp8" (using types without codecs parameters)
+	Negative test audio<->video changeType for audio/webm; codecs="vorbis" <-> video/webm; codecs="vp9"
+	Negative test audio<->video changeType for audio/webm; codecs="vorbis" <-> video/webm; codecs="vp9" (using types without codecs parameters)
+	Negative test audio<->video implicit changeType for audio/mp4; codecs="mp4a.40.2" <-> video/mp4; codecs="avc1.4D4001"
+	Negative test audio<->video implicit changeType for audio/mp4; codecs="mp4a.40.2" <-> video/mp4; codecs="avc1.4D4001" (without codecs parameters for addSourceBuffer)
+	Negative test audio<->video implicit changeType for audio/webm; codecs="vorbis" <-> video/webm; codecs="vp8"
+	Negative test audio<->video implicit changeType for audio/webm; codecs="vorbis" <-> video/webm; codecs="vp8" (without codecs parameters for addSourceBuffer)
+	Negative test audio<->video implicit changeType for audio/webm; codecs="vorbis" <-> video/webm; codecs="vp9"
+	Negative test audio<->video implicit changeType for audio/webm; codecs="vorbis" <-> video/webm; codecs="vp9" (without codecs parameters for addSourceBuffer)
+	Negative test video<->audio changeType for video/mp4; codecs="avc1.4D4001" <-> audio/mp4; codecs="mp4a.40.2"
+	Negative test video<->audio changeType for video/mp4; codecs="avc1.4D4001" <-> audio/mp4; codecs="mp4a.40.2" (using types without codecs parameters)
+	Negative test video<->audio changeType for video/webm; codecs="vp8" <-> audio/mp4; codecs="mp4a.40.2"
+	Negative test video<->audio changeType for video/webm; codecs="vp8" <-> audio/mp4; codecs="mp4a.40.2" (using types without codecs parameters)
+	Negative test video<->audio changeType for video/webm; codecs="vp8" <-> audio/webm; codecs="vorbis"
+	Negative test video<->audio changeType for video/webm; codecs="vp8" <-> audio/webm; codecs="vorbis" (using types without codecs parameters)
+	Negative test video<->audio changeType for video/webm; codecs="vp9" <-> audio/mp4; codecs="mp4a.40.2"
+	Negative test video<->audio changeType for video/webm; codecs="vp9" <-> audio/mp4; codecs="mp4a.40.2" (using types without codecs parameters)
+	Negative test video<->audio changeType for video/webm; codecs="vp9" <-> audio/webm; codecs="vorbis"
+	Negative test video<->audio changeType for video/webm; codecs="vp9" <-> audio/webm; codecs="vorbis" (using types without codecs parameters)
+	Negative test video<->audio implicit changeType for video/mp4; codecs="avc1.4D4001" <-> audio/mp4; codecs="mp4a.40.2"
+	Negative test video<->audio implicit changeType for video/mp4; codecs="avc1.4D4001" <-> audio/mp4; codecs="mp4a.40.2" (without codecs parameters for addSourceBuffer)
+	Negative test video<->audio implicit changeType for video/webm; codecs="vp8" <-> audio/webm; codecs="vorbis"
+	Negative test video<->audio implicit changeType for video/webm; codecs="vp8" <-> audio/webm; codecs="vorbis" (without codecs parameters for addSourceBuffer)
+	Negative test video<->audio implicit changeType for video/webm; codecs="vp9" <-> audio/webm; codecs="vorbis"
+	Negative test video<->audio implicit changeType for video/webm; codecs="vp9" <-> audio/webm; codecs="vorbis" (without codecs parameters for addSourceBuffer)
+media-source/mediasource-changetype-play-without-codecs-parameter.html
+	Check if browser supports enough test media types
+	Test audio-only changeType for audio/webm; codecs="vorbis" <-> audio/webm; codecs="vorbis" (using types without codecs parameters)
+	Test video-only changeType for video/mp4; codecs="avc1.4D4001" <-> video/mp4; codecs="avc1.4D4001" (using types without codecs parameters)
+	Test video-only changeType for video/mp4; codecs="avc1.4D4001" <-> video/webm; codecs="vp8" (using types without codecs parameters)
+	Test video-only changeType for video/mp4; codecs="avc1.4D4001" <-> video/webm; codecs="vp9" (using types without codecs parameters)
+	Test video-only changeType for video/webm; codecs="vp8" <-> video/webm; codecs="vp8" (using types without codecs parameters)
+	Test video-only changeType for video/webm; codecs="vp9" <-> video/webm; codecs="vp9" (using types without codecs parameters)
+media-source/mediasource-changetype-play.html
+	Check if browser supports enough test media types
+	Test audio-only changeType for audio/webm; codecs="vorbis" <-> audio/webm; codecs="vorbis"
+	Test video-only changeType for video/mp4; codecs="avc1.4D4001" <-> video/mp4; codecs="avc1.4D4001"
+	Test video-only changeType for video/mp4; codecs="avc1.4D4001" <-> video/webm; codecs="vp8"
+	Test video-only changeType for video/mp4; codecs="avc1.4D4001" <-> video/webm; codecs="vp9"
+	Test video-only changeType for video/webm; codecs="vp8" <-> video/webm; codecs="vp8"
+	Test video-only changeType for video/webm; codecs="vp9" <-> video/webm; codecs="vp9"
+media-source/mediasource-changetype.html
+	Test changeType after SourceBuffer removed from mediaSource.
+	Test changeType retains previous mode when changing to type that doesn't generate timestamps
+	Test changeType transitioning readyState from 'ended' to 'open'.
+	Test changeType while update pending.
+	Test changeType with an empty type.
+	Test changeType with null type.
+	Test changeType with unsupported type.
+media-source/mediasource-closed.html
+	Test addSourceBuffer() while closed.
+	Test attribute values on a closed MediaSource object.
+	Test endOfStream() while closed.
+	Test endOfStream(decode) while closed.
+	Test endOfStream(network) while closed.
+	Test getting duration while open->closed.
+	Test removeSourceBuffer() while closed.
+	Test setting duration while closed.
+	Test setting duration while open->closed.
+	Test sourcebuffer.abort when closed.
+media-source/mediasource-config-change-mp4-v-bitrate.html
+	Tests mp4 video-only bitrate changes.
+media-source/mediasource-config-change-mp4-v-framerate.html
+	Tests mp4 video-only frame rate changes.
+media-source/mediasource-config-change-webm-a-bitrate.html
+	Tests webm audio-only bitrate changes.
+media-source/mediasource-config-change-webm-v-bitrate.html
+	Tests webm video-only bitrate changes.
+media-source/mediasource-config-change-webm-v-framerate.html
+	Tests webm video-only frame rate changes.
+media-source/mediasource-duration-boundaryconditions.html
+	Set duration to 1
+	Set duration to 2^31 - 1
+	Set duration to NaN
+	Set duration to Number.MAX_VALUE
+	Set duration to Number.MAX_VALUE - 1
+	Set duration to Number.MIN_VALUE
+	Set duration to Number.MIN_VALUE - 1
+	Set duration to Number.NEGATIVE_INFINITY
+	Set duration to Number.POSITIVE_INFINITY
+	Set duration to a negative double.
+	Set duration to a positive double.
+	Set duration to lowest value.
+media-source/mediasource-duration.html
+	Increasing the duration does not trigger any SourceBuffer update
+	Increasing the duration during media playback does not trigger any SourceBuffer update
+	Test setting the duration to less than the highest starting presentation timestamp will throw
+	Truncating the duration throws an InvalidStateError exception when new duration is less than a buffered coded frame presentation time
+	Truncating the duration throws an InvalidStateError exception when new duration is less than the highest buffered range start time of one of the track buffers
+media-source/mediasource-endofstream-invaliderror.html
+	Test MediaSource.endOfStream() when readyState is ended.
+	Test MediaSource.endOfStream() with invalid empty error string.
+	Test MediaSource.endOfStream() with invalid non-empty error string.
+	Test MediaSource.endOfStream() with invalid null error parameter.
+	Test MediaSource.endOfStream(decode) when readyState is ended.
+	Test MediaSource.endOfStream(network) when readyState is ended.
+media-source/mediasource-endofstream.html
+	MediaSource.endOfStream(): duration and buffered range end time before and after endOfStream
+	MediaSource.endOfStream(): duration truncated to 0 when there are no buffered coded frames
+media-source/mediasource-h264-play-starved.html
+	Enough frames are played when the decoder is starved.
+media-source/mediasource-is-type-supported.html
+	Test invalid MIME format ""
+	Test invalid MIME format "null"
+	Test invalid MIME format "unsupported_mediatype"
+	Test invalid MIME format "video"
+	Test invalid MIME format "video/"
+	Test invalid MIME format "video/webm;codecs="
+	Test invalid MIME format "video/webm;codecs=""
+	Test invalid MIME format "video/webm;codecs="""
+	Test invalid MIME format "video/webm;codecs=",""
+	Test invalid MSE MIME media type "image/jpeg"
+	Test invalid MSE MIME media type "text/html"
+	Test invalid MSE MIME media type "xxx"
+	Test invalid codec ID "audio/mp4;codecs="mp4a""
+	Test invalid codec ID "audio/mp4;codecs="mp4a.40""
+	Test invalid codec ID "audio/mp4;codecs="mp4a.40.""
+	Test invalid codec ID "audio/mp4;codecs="mp4a.67.3""
+	Test invalid inclusion of codecs parameter for mpeg audio types "audio/aac;codecs="aac""
+	Test invalid inclusion of codecs parameter for mpeg audio types "audio/aac;codecs="adts""
+	Test invalid inclusion of codecs parameter for mpeg audio types "audio/aac;codecs="mp4a.40""
+	Test invalid inclusion of codecs parameter for mpeg audio types "audio/mpeg;codecs="mp3""
+	Test invalid inclusion of codecs parameter for mpeg audio types "audio/mpeg;codecs="mp4a.69""
+	Test invalid inclusion of codecs parameter for mpeg audio types "audio/mpeg;codecs="mp4a.6B""
+	Test invalid mismatch between MIME type and codec ID "audio/mp4;codecs="avc1.4d001e""
+	Test invalid mismatch between MIME type and codec ID "audio/mp4;codecs="vorbis""
+	Test invalid mismatch between MIME type and codec ID "audio/webm;codecs="mp4a.40.2""
+	Test invalid mismatch between MIME type and codec ID "audio/webm;codecs="vp8""
+	Test invalid mismatch between MIME type and codec ID "video/mp4;codecs="vorbis""
+	Test invalid mismatch between MIME type and codec ID "video/mp4;codecs="vp8""
+	Test invalid mismatch between MIME type and codec ID "video/webm;codecs="mp4a.40.2""
+	Test valid MP4 type "audio/mp4;codecs="Opus""
+	Test valid MP4 type "audio/mp4;codecs="fLaC""
+	Test valid MP4 type "audio/mp4;codecs="mp4a.40.2""
+	Test valid MP4 type "audio/mp4;codecs="mp4a.40.5""
+	Test valid MP4 type "video/mp4;codecs="Opus""
+	Test valid MP4 type "video/mp4;codecs="avc1.42001e""
+	Test valid MP4 type "video/mp4;codecs="avc1.4d001e""
+	Test valid MP4 type "video/mp4;codecs="avc1.4d001e,mp4a.40.2""
+	Test valid MP4 type "video/mp4;codecs="avc1.4d001e,mp4a.40.5""
+	Test valid MP4 type "video/mp4;codecs="fLaC""
+	Test valid MP4 type "video/mp4;codecs="mp4a.40.2 , avc1.4d001e ""
+	Test valid MP4 type "video/mp4;codecs="mp4a.40.2""
+	Test valid WebM type "AUDIO/WEBM;CODECS="vorbis""
+	Test valid WebM type "audio/webm;codecs="opus""
+	Test valid WebM type "audio/webm;codecs="vorbis""
+	Test valid WebM type "audio/webm;codecs=vorbis;test="6""
+	Test valid WebM type "video/webm;codecs="opus""
+	Test valid WebM type "video/webm;codecs="vorbis""
+	Test valid WebM type "video/webm;codecs="vorbis, vp8""
+	Test valid WebM type "video/webm;codecs="vp8""
+	Test valid WebM type "video/webm;codecs="vp8,vorbis""
+media-source/mediasource-liveseekable.html
+	clearLiveSeekableRange does not restrict to not currently updating
+	clearLiveSeekableRange returns with no error when conditions are correct
+	clearLiveSeekableRange throws an InvalidStateError exception if the readyState attribute is not 'open'
+	setLiveSeekableRange does not restrict to not currently updating
+	setLiveSeekableRange returns with no error when conditions are correct
+	setLiveSeekableRange throws an InvalidStateError exception if the readyState attribute is not 'open'
+media-source/mediasource-multiple-attach.html
+	Generate multiple unique URLs via URL.createObjectURL and revoke an URL
+	Test that MediaSource can reattach if closed first
+media-source/mediasource-preload.html
+	error occurs with bogus blob URL (corrupted MediaSource object URL) and element preload=auto
+	error occurs with bogus blob URL (corrupted MediaSource object URL) and element preload=metadata
+	error occurs with bogus blob URL (corrupted MediaSource object URL) and element preload=none
+	error occurs with bogus blob URL (revoked MediaSource object URL) and element preload=auto
+	error occurs with bogus blob URL (revoked MediaSource object URL) and element preload=metadata
+	error occurs with bogus blob URL (revoked MediaSource object URL) and element preload=none
+	sourceopen occurs with element preload=auto
+	sourceopen occurs with element preload=metadata
+	sourceopen occurs with element preload=none
+media-source/mediasource-remove.html
+	Test remove after SourceBuffer removed from mediaSource.
+	Test remove transitioning readyState from 'ended' to 'open'.
+	Test remove while update pending.
+	Test remove with a NEGATIVE_INFINITY end.
+	Test remove with a NaN duration.
+	Test remove with a NaN end.
+	Test remove with a nanosecond range.
+	Test remove with a start at the duration.
+	Test remove with a start beyond the duration.
+	Test remove with a start larger than the end.
+	Test remove with an negative start.
+	Test remove with non-finite start.
+	Test removing all appended data.
+media-source/mediasource-removesourcebuffer.html
+	Test abort event when removeSourceBuffer() called while SourceBuffer is updating
+	Test addSourceBuffer(), removeSourceBuffer(), addSourceBuffer() sequence.
+	Test calling removeSourceBuffer() for a sourceBuffer belonging to a different mediaSource instance.
+	Test calling removeSourceBuffer() in ended state.
+	Test calling removeSourceBuffer() twice with the same object.
+	Test removeSourceBuffer() with null
+media-source/mediasource-seekable.html
+	Get seekable time ranges when the sourcebuffer is empty.
+media-source/mediasource-sourcebuffer-mode.html
+	Test initial value of SourceBuffer.mode is "segments"
+	Test setting SourceBuffer.mode
+	Test setting SourceBuffer.mode and SourceBuffer.timestampOffset while parsing media segment.
+	Test setting SourceBuffer.mode triggers parent MediaSource 'ended' to 'open' transition.
+	Test setting SourceBuffer.mode while still updating
+	Test setting a removed SourceBuffer's mode
+media-source/mediasource-sourcebufferlist.html
+	Test SourceBufferList event dispatching.
+	Test SourceBufferList getter method
+	Test out-of-range SourceBufferList indexed property getter behavior
+	Test removesourcebuffer event firing on sourceBuffers and activeSourceBuffers when MediaSource closes.
+	Test that only 1 removesourcebuffer event fires on each SourceBufferList when the MediaSource closes.
+media-source/mediasource-timestamp-offset.html
+	Test getting the initial value of timestampOffset.
+	Test setting SourceBuffer.timestampOffset to NaN.
+	Test setting SourceBuffer.timestampOffset to a negative number.
+	Test setting SourceBuffer.timestampOffset to a number string.
+	Test setting SourceBuffer.timestampOffset to a positive number.
+	Test setting SourceBuffer.timestampOffset to an empty string.
+	Test setting SourceBuffer.timestampOffset to false.
+	Test setting SourceBuffer.timestampOffset to negative infinity.
+	Test setting SourceBuffer.timestampOffset to null.
+	Test setting SourceBuffer.timestampOffset to positive infinity.
+	Test setting SourceBuffer.timestampOffset to true.
+	Test setting SourceBuffer.timestampOffset to undefined.
+	Test setting SourceBuffer.timestampOffset to zero.
+	Test setting timestampOffset in 'ended' state causes a transition to 'open'.
+	Test setting timestampoffset after removing the sourcebuffer.

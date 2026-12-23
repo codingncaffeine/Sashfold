@@ -1,0 +1,1298 @@
+# The testharness subtests under wasm/jsapi that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+wasm/jsapi/constructor/compile.any.html
+	Branding
+	Changing the buffer
+	Empty buffer
+	Invalid arguments
+	Invalid code
+	Missing argument
+	Promise type
+	Result type
+	Stray argument
+wasm/jsapi/constructor/instantiate-bad-imports.any.html
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: ""
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: 0.1
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: 1
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: NaN
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: null
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: object "[object Object]"
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: true
+	WebAssembly.instantiate(buffer): Importing a function with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: ""
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: BigInt
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: null
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: true
+	WebAssembly.instantiate(buffer): Importing an f32 global with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(buffer): Importing an f32 mutable global with a primitive value
+	WebAssembly.instantiate(buffer): Importing an f32 mutable global with an immutable Global object
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: ""
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: BigInt
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: null
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: true
+	WebAssembly.instantiate(buffer): Importing an f64 global with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(buffer): Importing an f64 mutable global with a primitive value
+	WebAssembly.instantiate(buffer): Importing an f64 mutable global with an immutable Global object
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: ""
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: BigInt
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: null
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: true
+	WebAssembly.instantiate(buffer): Importing an i32 global with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(buffer): Importing an i32 mutable global with a primitive value
+	WebAssembly.instantiate(buffer): Importing an i32 mutable global with an immutable Global object
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: ""
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: Number
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: null
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: true
+	WebAssembly.instantiate(buffer): Importing an i64 global with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(buffer): Importing an i64 mutable global with a primitive value
+	WebAssembly.instantiate(buffer): Importing an i64 mutable global with an immutable Global object
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: ""
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: 0.1
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: 1
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: NaN
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: Object.create(WebAssembly.Memory.prototype)
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: WebAssembly.Memory
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: WebAssembly.Memory object (too large)
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: WebAssembly.Memory.prototype
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: null
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: true
+	WebAssembly.instantiate(buffer): Importing memory with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: ""
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: 0.1
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: 1
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: NaN
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: Object.create(WebAssembly.Table.prototype)
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: WebAssembly.Table
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: WebAssembly.Table object (too large)
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: WebAssembly.Table.prototype
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: null
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: true
+	WebAssembly.instantiate(buffer): Importing table with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(buffer): Imports argument with missing property: empty object
+	WebAssembly.instantiate(buffer): Imports argument with missing property: undefined
+	WebAssembly.instantiate(buffer): Imports argument with missing property: wrong property
+	WebAssembly.instantiate(buffer): Missing imports argument
+	WebAssembly.instantiate(buffer): Non-object imports argument: ""
+	WebAssembly.instantiate(buffer): Non-object imports argument: 0.1
+	WebAssembly.instantiate(buffer): Non-object imports argument: 1
+	WebAssembly.instantiate(buffer): Non-object imports argument: NaN
+	WebAssembly.instantiate(buffer): Non-object imports argument: null
+	WebAssembly.instantiate(buffer): Non-object imports argument: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Non-object imports argument: true
+	WebAssembly.instantiate(buffer): Non-object module: ""
+	WebAssembly.instantiate(buffer): Non-object module: 0.1
+	WebAssembly.instantiate(buffer): Non-object module: 1
+	WebAssembly.instantiate(buffer): Non-object module: NaN
+	WebAssembly.instantiate(buffer): Non-object module: null
+	WebAssembly.instantiate(buffer): Non-object module: symbol "Symbol()"
+	WebAssembly.instantiate(buffer): Non-object module: true
+	WebAssembly.instantiate(buffer): Non-object module: undefined
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: ""
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: 0.1
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: 1
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: NaN
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: null
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: object "[object Object]"
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: true
+	WebAssembly.instantiate(module): Importing a function with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: ""
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: BigInt
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: null
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: true
+	WebAssembly.instantiate(module): Importing an f32 global with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(module): Importing an f32 mutable global with a primitive value
+	WebAssembly.instantiate(module): Importing an f32 mutable global with an immutable Global object
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: ""
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: BigInt
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: null
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: true
+	WebAssembly.instantiate(module): Importing an f64 global with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(module): Importing an f64 mutable global with a primitive value
+	WebAssembly.instantiate(module): Importing an f64 mutable global with an immutable Global object
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: ""
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: BigInt
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: null
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: true
+	WebAssembly.instantiate(module): Importing an i32 global with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(module): Importing an i32 mutable global with a primitive value
+	WebAssembly.instantiate(module): Importing an i32 mutable global with an immutable Global object
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: ""
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: Number
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: null
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: true
+	WebAssembly.instantiate(module): Importing an i64 global with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(module): Importing an i64 mutable global with a primitive value
+	WebAssembly.instantiate(module): Importing an i64 mutable global with an immutable Global object
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: ""
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: 0.1
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: 1
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: NaN
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: Object.create(WebAssembly.Memory.prototype)
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: WebAssembly.Memory
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: WebAssembly.Memory object (too large)
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: WebAssembly.Memory.prototype
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: null
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: true
+	WebAssembly.instantiate(module): Importing memory with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: ""
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: 0.1
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: 1
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: NaN
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: Object.create(WebAssembly.Table.prototype)
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: WebAssembly.Table
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: WebAssembly.Table object (too large)
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: WebAssembly.Table.prototype
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: null
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: plain object
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: symbol "Symbol()"
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: true
+	WebAssembly.instantiate(module): Importing table with an incorrectly-typed value: undefined
+	WebAssembly.instantiate(module): Imports argument with missing property: empty object
+	WebAssembly.instantiate(module): Imports argument with missing property: undefined
+	WebAssembly.instantiate(module): Imports argument with missing property: wrong property
+	WebAssembly.instantiate(module): Missing imports argument
+	WebAssembly.instantiate(module): Non-object imports argument: ""
+	WebAssembly.instantiate(module): Non-object imports argument: 0.1
+	WebAssembly.instantiate(module): Non-object imports argument: 1
+	WebAssembly.instantiate(module): Non-object imports argument: NaN
+	WebAssembly.instantiate(module): Non-object imports argument: null
+	WebAssembly.instantiate(module): Non-object imports argument: symbol "Symbol()"
+	WebAssembly.instantiate(module): Non-object imports argument: true
+	WebAssembly.instantiate(module): Non-object module: ""
+	WebAssembly.instantiate(module): Non-object module: 0.1
+	WebAssembly.instantiate(module): Non-object module: 1
+	WebAssembly.instantiate(module): Non-object module: NaN
+	WebAssembly.instantiate(module): Non-object module: null
+	WebAssembly.instantiate(module): Non-object module: symbol "Symbol()"
+	WebAssembly.instantiate(module): Non-object module: true
+	WebAssembly.instantiate(module): Non-object module: undefined
+wasm/jsapi/constructor/instantiate.any.html
+	Branding
+	Changing the buffer
+	Empty buffer
+	Empty module with empty imports argument: BufferSource argument
+	Empty module with empty imports argument: Module argument
+	Empty module with undefined imports argument: BufferSource argument
+	Empty module with undefined imports argument: Module argument
+	Empty module without imports argument: BufferSource argument
+	Empty module without imports argument: Module argument
+	Invalid arguments
+	Invalid code
+	Missing arguments
+	Multiple i64 arguments: BufferSource argument
+	Multiple i64 arguments: Module argument
+	No imports: BufferSource argument
+	No imports: Module argument
+	Promise type
+	Synchronous options handling: Buffer argument
+	Synchronous options handling: Module argument
+	export i64-returning function: BufferSource argument
+	export i64-returning function: Module argument
+	exports and imports: BufferSource argument
+	exports and imports: Module argument
+	exports with empty name: function: BufferSource argument
+	exports with empty name: function: Module argument
+	exports with empty name: global: BufferSource argument
+	exports with empty name: global: Module argument
+	exports with empty name: table: BufferSource argument
+	exports with empty name: table: Module argument
+	getter order for imports object: BufferSource argument
+	getter order for imports object: Module argument
+	i32 mutable WebAssembly.Global import: BufferSource argument
+	i32 mutable WebAssembly.Global import: Module argument
+	i64 exports and imports: BufferSource argument
+	i64 exports and imports: Module argument
+	i64 mutable WebAssembly.Global import: BufferSource argument
+	i64 mutable WebAssembly.Global import: Module argument
+	import with function that takes and returns i32: BufferSource argument
+	import with function that takes and returns i32: Module argument
+	import with function that takes and returns i64: BufferSource argument
+	import with function that takes and returns i64: Module argument
+	import with i32-returning function: BufferSource argument
+	import with i32-returning function: Module argument
+	import with i32-taking function: BufferSource argument
+	import with i32-taking function: Module argument
+	import with i64-returning function: BufferSource argument
+	import with i64-returning function: Module argument
+	import with i64-taking function: BufferSource argument
+	import with i64-taking function: Module argument
+	imports with empty module names: BufferSource argument
+	imports with empty module names: Module argument
+	imports with empty names: BufferSource argument
+	imports with empty names: Module argument
+	imports: BufferSource argument
+	imports: Module argument
+	stray argument: BufferSource argument
+	stray argument: Module argument
+wasm/jsapi/constructor/multi-value.any.html
+	multiple return values from js to wasm
+	multiple return values from wasm to js
+	multiple return values inside wasm
+wasm/jsapi/constructor/toStringTag.any.html
+	@@toStringTag exists on the namespace object with the appropriate descriptor
+	Object.prototype.toString applied after deleting @@toStringTag
+	Object.prototype.toString applied after modifying the namespace object's @@toStringTag
+	Object.prototype.toString applied to the namespace object
+wasm/jsapi/constructor/validate.any.html
+	Branding
+	Invalid arguments
+	Missing argument
+	Stray argument
+	Validating module [0 61 73 6d 0 0 0 0] in Int16Array
+	Validating module [0 61 73 6d 0 0 0 0] in Int32Array
+	Validating module [0 61 73 6d 0 0 0 0] in Int8Array
+	Validating module [0 61 73 6d 0 0 0 0] in Uint16Array
+	Validating module [0 61 73 6d 0 0 0 0] in Uint32Array
+	Validating module [0 61 73 6d 0 0 0 0] in Uint8Array
+	Validating module [0 61 73 6d 1 0 0 0 0 0] in Int16Array
+	Validating module [0 61 73 6d 1 0 0 0 0 0] in Int8Array
+	Validating module [0 61 73 6d 1 0 0 0 0 0] in Uint16Array
+	Validating module [0 61 73 6d 1 0 0 0 0 0] in Uint8Array
+	Validating module [0 61 73 6d 1 0 0 0 0 1 0] in Int8Array
+	Validating module [0 61 73 6d 1 0 0 0 0 1 0] in Uint8Array
+	Validating module [0 61 73 6d 1 0 0 0 0 2 1 61] in Int16Array
+	Validating module [0 61 73 6d 1 0 0 0 0 2 1 61] in Int32Array
+	Validating module [0 61 73 6d 1 0 0 0 0 2 1 61] in Int8Array
+	Validating module [0 61 73 6d 1 0 0 0 0 2 1 61] in Uint16Array
+	Validating module [0 61 73 6d 1 0 0 0 0 2 1 61] in Uint32Array
+	Validating module [0 61 73 6d 1 0 0 0 0 2 1 61] in Uint8Array
+	Validating module [0 61 73 6d 1 0 0 0] in Int16Array
+	Validating module [0 61 73 6d 1 0 0 0] in Int32Array
+	Validating module [0 61 73 6d 1 0 0 0] in Int8Array
+	Validating module [0 61 73 6d 1 0 0 0] in Uint16Array
+	Validating module [0 61 73 6d 1 0 0 0] in Uint32Array
+	Validating module [0 61 73 6d 1 0 0 0] in Uint8Array
+	Validating module [0 61 73 6d 1 0 0] in Int8Array
+	Validating module [0 61 73 6d 1 0 0] in Uint8Array
+	Validating module [0 61 73 6d 1 0] in Int16Array
+	Validating module [0 61 73 6d 1 0] in Int8Array
+	Validating module [0 61 73 6d 1 0] in Uint16Array
+	Validating module [0 61 73 6d 1 0] in Uint8Array
+	Validating module [0 61 73 6d 1] in Int8Array
+	Validating module [0 61 73 6d 1] in Uint8Array
+	Validating module [0 61 73 6d 2 0 0 0] in Int16Array
+	Validating module [0 61 73 6d 2 0 0 0] in Int32Array
+	Validating module [0 61 73 6d 2 0 0 0] in Int8Array
+	Validating module [0 61 73 6d 2 0 0 0] in Uint16Array
+	Validating module [0 61 73 6d 2 0 0 0] in Uint32Array
+	Validating module [0 61 73 6d 2 0 0 0] in Uint8Array
+	Validating module [0 61 73 6d] in Int16Array
+	Validating module [0 61 73 6d] in Int32Array
+	Validating module [0 61 73 6d] in Int8Array
+	Validating module [0 61 73 6d] in Uint16Array
+	Validating module [0 61 73 6d] in Uint32Array
+	Validating module [0 61 73 6d] in Uint8Array
+	Validating module [0 61 73] in Int8Array
+	Validating module [0 61 73] in Uint8Array
+	Validating module [0 61] in Int16Array
+	Validating module [0 61] in Int8Array
+	Validating module [0 61] in Uint16Array
+	Validating module [0 61] in Uint8Array
+	Validating module [0] in Int8Array
+	Validating module [0] in Uint8Array
+	Validating module [] in Int16Array
+	Validating module [] in Int32Array
+	Validating module [] in Int8Array
+	Validating module [] in Uint16Array
+	Validating module [] in Uint32Array
+	Validating module [] in Uint8Array
+wasm/jsapi/esm-integration/namespace-instance.tentative.any.html
+	WebAssembly.namespaceInstance() should throw TypeError for non-WebAssembly namespaces
+wasm/jsapi/exception/basic.tentative.any.html
+	Imported JS function throws
+	Imported JS function throws, Wasm catches and rethrows
+	Wasm function throws argument
+	Wasm function throws integer
+	Wasm function throws null
+wasm/jsapi/exception/constructor.tentative.any.html
+	Calling
+	Invalid descriptor argument
+	Invalid exception argument
+	No arguments
+	length
+	name
+wasm/jsapi/exception/getArg.tentative.any.html
+	Getting out-of-range argument
+	Index out of bounds
+	Invalid exception argument
+	getArg
+wasm/jsapi/exception/identity.tentative.any.html
+	Identity check
+wasm/jsapi/exception/is.tentative.any.html
+	Invalid exception argument
+	Missing arguments
+	is
+wasm/jsapi/exception/toString.tentative.any.html
+	@@toStringTag exists on the prototype with the appropriate descriptor
+	Object.prototype.toString on an Exception
+wasm/jsapi/functions/incumbent.html
+	Sanity check: this all works as expected synchronously
+wasm/jsapi/gc/casts.tentative.any.html
+	anyref casts
+	arrayref casts
+	concrete array casts
+	concrete func casts
+	concrete struct casts
+	eqref casts
+	externref casts
+	funcref casts
+	i31ref casts
+	null casts
+	structref casts
+wasm/jsapi/gc/exported-object.tentative.any.html
+	GC objects as map keys
+	GC objects as set element
+	GC objects as weak map keys
+	GC objects as weak set element
+	defineProperty
+	delete (non-strict mode)
+	delete (strict mode)
+	getPrototypeOf
+	isExtensible
+	ownPropertyNames
+	preventExtensions
+	property access
+	property assignment (non-strict mode)
+	property assignment (strict mode)
+	sealing
+	setPrototypeOf
+	toString
+	typeof
+	valueOf
+wasm/jsapi/gc/i31.tentative.any.html
+	Check i31ref argument type
+	Number conversion to i31ref
+	Numbers in i31 range are i31ref, not hostref
+	i31ref conversion to Number
+	i31ref global
+	i31ref table
+wasm/jsapi/global/constructor.any.html
+	BigInt value for type f32
+	BigInt value for type f64
+	BigInt value for type i32
+	Calling
+	Construct v128 global
+	Default value for type f32
+	Default value for type f64
+	Default value for type i32
+	Explicit value "3" for type f32
+	Explicit value "3" for type f64
+	Explicit value "3" for type i32
+	Explicit value "3" for type i64
+	Explicit value 123n for type i64
+	Explicit value 2 for type f32
+	Explicit value 2 for type f64
+	Explicit value 2 for type i32
+	Explicit value false for type f32
+	Explicit value false for type f64
+	Explicit value false for type i32
+	Explicit value false for type i64
+	Explicit value null for type f32
+	Explicit value null for type f64
+	Explicit value null for type i32
+	Explicit value object with toString returning bigint for type i64
+	Explicit value object with toString returning number for type f32
+	Explicit value object with toString returning number for type f64
+	Explicit value object with toString returning number for type i32
+	Explicit value object with toString returning string for type f32
+	Explicit value object with toString returning string for type f64
+	Explicit value object with toString returning string for type i32
+	Explicit value object with toString returning string for type i64
+	Explicit value object with valueOf returning bigint for type i64
+	Explicit value object with valueOf returning number for type f32
+	Explicit value object with valueOf returning number for type f64
+	Explicit value object with valueOf returning number for type i32
+	Explicit value object with valueOf returning string for type f32
+	Explicit value object with valueOf returning string for type f64
+	Explicit value object with valueOf returning string for type i32
+	Explicit value object with valueOf returning string for type i64
+	Explicit value true for type f32
+	Explicit value true for type f64
+	Explicit value true for type i32
+	Explicit value true for type i64
+	Explicit value undefined for type f32
+	Explicit value undefined for type f64
+	Explicit value undefined for type i32
+	Explicit value undefined for type i64
+	Invalid descriptor argument
+	Invalid type argument
+	No arguments
+	Order of evaluation
+	Pass non-bigint as i64 Global value: 666
+	Pass non-bigint as i64 Global value: null
+	Pass non-bigint as i64 Global value: object "5"
+	Pass non-bigint as i64 Global value: object "[object Object]"
+	Pass non-bigint as i64 Global value: symbol "Symbol()"
+	Stray argument
+	i64 with default
+	length
+	name
+wasm/jsapi/global/toString.any.html
+	@@toStringTag exists on the prototype with the appropriate descriptor
+	Object.prototype.toString on an Global
+wasm/jsapi/global/value-get-set.any.html
+	Branding
+	Calling setter without argument
+	Immutable f32 (empty string)
+	Immutable f32 (false)
+	Immutable f32 (missing)
+	Immutable f32 (null)
+	Immutable f32 (undefined)
+	Immutable f32 (zero)
+	Immutable f32 with ToNumber side-effects (empty string)
+	Immutable f32 with ToNumber side-effects (false)
+	Immutable f32 with ToNumber side-effects (missing)
+	Immutable f32 with ToNumber side-effects (null)
+	Immutable f32 with ToNumber side-effects (undefined)
+	Immutable f32 with ToNumber side-effects (zero)
+	Immutable f64 (empty string)
+	Immutable f64 (false)
+	Immutable f64 (missing)
+	Immutable f64 (null)
+	Immutable f64 (undefined)
+	Immutable f64 (zero)
+	Immutable f64 with ToNumber side-effects (empty string)
+	Immutable f64 with ToNumber side-effects (false)
+	Immutable f64 with ToNumber side-effects (missing)
+	Immutable f64 with ToNumber side-effects (null)
+	Immutable f64 with ToNumber side-effects (undefined)
+	Immutable f64 with ToNumber side-effects (zero)
+	Immutable i32 (empty string)
+	Immutable i32 (false)
+	Immutable i32 (missing)
+	Immutable i32 (null)
+	Immutable i32 (undefined)
+	Immutable i32 (zero)
+	Immutable i32 with ToNumber side-effects (empty string)
+	Immutable i32 with ToNumber side-effects (false)
+	Immutable i32 with ToNumber side-effects (missing)
+	Immutable i32 with ToNumber side-effects (null)
+	Immutable i32 with ToNumber side-effects (undefined)
+	Immutable i32 with ToNumber side-effects (zero)
+	Immutable i64 (empty string)
+	Immutable i64 (false)
+	Immutable i64 (missing)
+	Immutable i64 (null)
+	Immutable i64 (undefined)
+	Immutable i64 (zero)
+	Immutable i64 with ToNumber side-effects (empty string)
+	Immutable i64 with ToNumber side-effects (false)
+	Immutable i64 with ToNumber side-effects (missing)
+	Immutable i64 with ToNumber side-effects (null)
+	Immutable i64 with ToNumber side-effects (undefined)
+	Immutable i64 with ToNumber side-effects (zero)
+	Mutable f32 (one)
+	Mutable f32 (string)
+	Mutable f32 (true on prototype)
+	Mutable f32 (true)
+	Mutable f64 (one)
+	Mutable f64 (string)
+	Mutable f64 (true on prototype)
+	Mutable f64 (true)
+	Mutable i32 (one)
+	Mutable i32 (string)
+	Mutable i32 (true on prototype)
+	Mutable i32 (true)
+	Mutable i64 (one)
+	Mutable i64 (string)
+	Mutable i64 (true on prototype)
+	Mutable i64 (true)
+	Stray argument
+	i64 mutability
+wasm/jsapi/global/valueOf.any.html
+	Branding
+	Stray argument
+wasm/jsapi/idlharness.any.html
+	Exception interface object length
+	Exception interface object name
+	Exception interface: attribute stack
+	Exception interface: existence and properties of interface object
+	Exception interface: existence and properties of interface prototype object
+	Exception interface: existence and properties of interface prototype object's "constructor" property
+	Exception interface: existence and properties of interface prototype object's @@unscopables property
+	Exception interface: operation getArg(Tag, unsigned long)
+	Exception interface: operation is(Tag)
+	Global interface object length
+	Global interface object name
+	Global interface: attribute value
+	Global interface: existence and properties of interface object
+	Global interface: existence and properties of interface prototype object
+	Global interface: existence and properties of interface prototype object's "constructor" property
+	Global interface: existence and properties of interface prototype object's @@unscopables property
+	Global interface: operation valueOf()
+	Instance interface object length
+	Instance interface object name
+	Instance interface: [object WebAssembly.Instance] must inherit property "exports" with the proper type
+	Instance interface: attribute exports
+	Instance interface: existence and properties of interface object
+	Instance interface: existence and properties of interface prototype object
+	Instance interface: existence and properties of interface prototype object's "constructor" property
+	Instance interface: existence and properties of interface prototype object's @@unscopables property
+	Instance must be primary interface of [object WebAssembly.Instance]
+	Memory interface object length
+	Memory interface object name
+	Memory interface: [object WebAssembly.Memory] must inherit property "buffer" with the proper type
+	Memory interface: [object WebAssembly.Memory] must inherit property "grow(AddressValue)" with the proper type
+	Memory interface: [object WebAssembly.Memory] must inherit property "toFixedLengthBuffer()" with the proper type
+	Memory interface: [object WebAssembly.Memory] must inherit property "toResizableBuffer()" with the proper type
+	Memory interface: attribute buffer
+	Memory interface: calling grow(AddressValue) on [object WebAssembly.Memory] with too few arguments must throw TypeError
+	Memory interface: existence and properties of interface object
+	Memory interface: existence and properties of interface prototype object
+	Memory interface: existence and properties of interface prototype object's "constructor" property
+	Memory interface: existence and properties of interface prototype object's @@unscopables property
+	Memory interface: operation grow(AddressValue)
+	Memory interface: operation toFixedLengthBuffer()
+	Memory interface: operation toResizableBuffer()
+	Memory must be primary interface of [object WebAssembly.Memory]
+	Module interface object length
+	Module interface object name
+	Module interface: [object WebAssembly.Module] must inherit property "customSections(Module, DOMString)" with the proper type
+	Module interface: [object WebAssembly.Module] must inherit property "exports(Module)" with the proper type
+	Module interface: [object WebAssembly.Module] must inherit property "imports(Module)" with the proper type
+	Module interface: calling customSections(Module, DOMString) on [object WebAssembly.Module] with too few arguments must throw TypeError
+	Module interface: calling exports(Module) on [object WebAssembly.Module] with too few arguments must throw TypeError
+	Module interface: calling imports(Module) on [object WebAssembly.Module] with too few arguments must throw TypeError
+	Module interface: existence and properties of interface object
+	Module interface: existence and properties of interface prototype object
+	Module interface: existence and properties of interface prototype object's "constructor" property
+	Module interface: existence and properties of interface prototype object's @@unscopables property
+	Module interface: operation customSections(Module, DOMString)
+	Module interface: operation exports(Module)
+	Module interface: operation imports(Module)
+	Module must be primary interface of [object WebAssembly.Module]
+	Stringification of [object WebAssembly.Instance]
+	Stringification of [object WebAssembly.Memory]
+	Stringification of [object WebAssembly.Module]
+	Table interface object length
+	Table interface object name
+	Table interface: attribute length
+	Table interface: existence and properties of interface object
+	Table interface: existence and properties of interface prototype object
+	Table interface: existence and properties of interface prototype object's "constructor" property
+	Table interface: existence and properties of interface prototype object's @@unscopables property
+	Table interface: operation get(AddressValue)
+	Table interface: operation grow(AddressValue, optional any)
+	Table interface: operation set(AddressValue, optional any)
+	Tag interface object length
+	Tag interface object name
+	Tag interface: existence and properties of interface object
+	Tag interface: existence and properties of interface prototype object
+	Tag interface: existence and properties of interface prototype object's "constructor" property
+	Tag interface: existence and properties of interface prototype object's @@unscopables property
+	WebAssembly namespace: [[Extensible]] is true
+	WebAssembly namespace: [[Prototype]] is Object.prototype
+	WebAssembly namespace: attribute JSTag
+	WebAssembly namespace: extended attributes
+	WebAssembly namespace: has no length property
+	WebAssembly namespace: has no name property
+	WebAssembly namespace: operation compile(AllowSharedBufferSource, optional WebAssemblyCompileOptions)
+	WebAssembly namespace: operation instantiate(AllowSharedBufferSource, optional object, optional WebAssemblyCompileOptions)
+	WebAssembly namespace: operation instantiate(Module, optional object)
+	WebAssembly namespace: operation validate(AllowSharedBufferSource, optional WebAssemblyCompileOptions)
+	WebAssembly namespace: property descriptor
+	WebAssembly namespace: typeof is "object"
+	idl_test setup
+	idl_test validation
+wasm/jsapi/instance/constructor-bad-imports.any.html
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: ""
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: 0.1
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: 1
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: NaN
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: null
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: object "[object Object]"
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: symbol "Symbol()"
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: true
+	new WebAssembly.Instance(module): Importing a function with an incorrectly-typed value: undefined
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: ""
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: BigInt
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: null
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: plain object
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: symbol "Symbol()"
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: true
+	new WebAssembly.Instance(module): Importing an f32 global with an incorrectly-typed value: undefined
+	new WebAssembly.Instance(module): Importing an f32 mutable global with a primitive value
+	new WebAssembly.Instance(module): Importing an f32 mutable global with an immutable Global object
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: ""
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: BigInt
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: null
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: plain object
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: symbol "Symbol()"
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: true
+	new WebAssembly.Instance(module): Importing an f64 global with an incorrectly-typed value: undefined
+	new WebAssembly.Instance(module): Importing an f64 mutable global with a primitive value
+	new WebAssembly.Instance(module): Importing an f64 mutable global with an immutable Global object
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: ""
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: BigInt
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: null
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: plain object
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: symbol "Symbol()"
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: true
+	new WebAssembly.Instance(module): Importing an i32 global with an incorrectly-typed value: undefined
+	new WebAssembly.Instance(module): Importing an i32 mutable global with a primitive value
+	new WebAssembly.Instance(module): Importing an i32 mutable global with an immutable Global object
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: ""
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: Number
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: Object.create(WebAssembly.Global.prototype)
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global object (wrong value type)
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: WebAssembly.Global.prototype
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: null
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: plain object
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: symbol "Symbol()"
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: true
+	new WebAssembly.Instance(module): Importing an i64 global with an incorrectly-typed value: undefined
+	new WebAssembly.Instance(module): Importing an i64 mutable global with a primitive value
+	new WebAssembly.Instance(module): Importing an i64 mutable global with an immutable Global object
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: ""
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: 0.1
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: 1
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: NaN
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: Object.create(WebAssembly.Memory.prototype)
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: WebAssembly.Memory
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: WebAssembly.Memory object (too large)
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: WebAssembly.Memory.prototype
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: null
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: plain object
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: symbol "Symbol()"
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: true
+	new WebAssembly.Instance(module): Importing memory with an incorrectly-typed value: undefined
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: ""
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: 0.1
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: 1
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: NaN
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: Object.create(WebAssembly.Table.prototype)
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: WebAssembly.Table
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: WebAssembly.Table object (too large)
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: WebAssembly.Table.prototype
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: null
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: plain object
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: symbol "Symbol()"
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: true
+	new WebAssembly.Instance(module): Importing table with an incorrectly-typed value: undefined
+	new WebAssembly.Instance(module): Imports argument with missing property: empty object
+	new WebAssembly.Instance(module): Imports argument with missing property: undefined
+	new WebAssembly.Instance(module): Imports argument with missing property: wrong property
+	new WebAssembly.Instance(module): Missing imports argument
+	new WebAssembly.Instance(module): Non-object imports argument: ""
+	new WebAssembly.Instance(module): Non-object imports argument: 0.1
+	new WebAssembly.Instance(module): Non-object imports argument: 1
+	new WebAssembly.Instance(module): Non-object imports argument: NaN
+	new WebAssembly.Instance(module): Non-object imports argument: null
+	new WebAssembly.Instance(module): Non-object imports argument: symbol "Symbol()"
+	new WebAssembly.Instance(module): Non-object imports argument: true
+	new WebAssembly.Instance(module): Non-object module: ""
+	new WebAssembly.Instance(module): Non-object module: 0.1
+	new WebAssembly.Instance(module): Non-object module: 1
+	new WebAssembly.Instance(module): Non-object module: NaN
+	new WebAssembly.Instance(module): Non-object module: null
+	new WebAssembly.Instance(module): Non-object module: symbol "Symbol()"
+	new WebAssembly.Instance(module): Non-object module: true
+	new WebAssembly.Instance(module): Non-object module: undefined
+wasm/jsapi/instance/constructor-caching.any.html
+	constructor-caching
+wasm/jsapi/instance/constructor.any.html
+	Calling
+	Empty module with empty imports argument
+	Empty module with undefined imports argument
+	Empty module without imports argument
+	Multiple i64 arguments
+	No arguments
+	No imports
+	Non-Module arguments
+	export i64-returning function
+	exports and imports
+	exports with empty name: function
+	exports with empty name: global
+	exports with empty name: table
+	getter order for imports object
+	i32 mutable WebAssembly.Global import
+	i64 exports and imports
+	i64 mutable WebAssembly.Global import
+	import with function that takes and returns i32
+	import with function that takes and returns i64
+	import with i32-returning function
+	import with i32-taking function
+	import with i64-returning function
+	import with i64-taking function
+	imports
+	imports with empty module names
+	imports with empty names
+	length
+	name
+	stray argument
+wasm/jsapi/instance/exports.any.html
+	Branding
+	Setting (sloppy mode)
+	Setting (strict mode)
+	Stray argument
+wasm/jsapi/instance/toString.any.html
+	@@toStringTag exists on the prototype with the appropriate descriptor
+	Object.prototype.toString on an Instance
+wasm/jsapi/interface.any.html
+	WebAssembly.CompileError: property descriptor
+	WebAssembly.CompileError: prototype
+	WebAssembly.CompileError: prototype.constructor
+	WebAssembly.Global.value
+	WebAssembly.Global.value: getter
+	WebAssembly.Global.value: setter
+	WebAssembly.Global.valueOf
+	WebAssembly.Global.valueOf: length
+	WebAssembly.Global.valueOf: name
+	WebAssembly.Global: property descriptor
+	WebAssembly.Global: prototype
+	WebAssembly.Global: prototype.constructor
+	WebAssembly.Instance.exports
+	WebAssembly.Instance.exports: getter
+	WebAssembly.Instance.exports: setter
+	WebAssembly.Instance: property descriptor
+	WebAssembly.Instance: prototype
+	WebAssembly.Instance: prototype.constructor
+	WebAssembly.LinkError: property descriptor
+	WebAssembly.LinkError: prototype
+	WebAssembly.LinkError: prototype.constructor
+	WebAssembly.Memory.buffer
+	WebAssembly.Memory.buffer: getter
+	WebAssembly.Memory.buffer: setter
+	WebAssembly.Memory.grow
+	WebAssembly.Memory.grow: length
+	WebAssembly.Memory.grow: name
+	WebAssembly.Memory: property descriptor
+	WebAssembly.Memory: prototype
+	WebAssembly.Memory: prototype.constructor
+	WebAssembly.Module.customSections
+	WebAssembly.Module.customSections: length
+	WebAssembly.Module.customSections: name
+	WebAssembly.Module.exports
+	WebAssembly.Module.exports: length
+	WebAssembly.Module.exports: name
+	WebAssembly.Module.imports
+	WebAssembly.Module.imports: length
+	WebAssembly.Module.imports: name
+	WebAssembly.Module: property descriptor
+	WebAssembly.Module: prototype
+	WebAssembly.Module: prototype.constructor
+	WebAssembly.RuntimeError: property descriptor
+	WebAssembly.RuntimeError: prototype
+	WebAssembly.RuntimeError: prototype.constructor
+	WebAssembly.Table.get
+	WebAssembly.Table.get: length
+	WebAssembly.Table.get: name
+	WebAssembly.Table.grow
+	WebAssembly.Table.grow: length
+	WebAssembly.Table.grow: name
+	WebAssembly.Table.length
+	WebAssembly.Table.length: getter
+	WebAssembly.Table.length: setter
+	WebAssembly.Table.set
+	WebAssembly.Table.set: length
+	WebAssembly.Table.set: name
+	WebAssembly.Table: property descriptor
+	WebAssembly.Table: prototype
+	WebAssembly.Table: prototype.constructor
+	WebAssembly.compile
+	WebAssembly.compile: length
+	WebAssembly.compile: name
+	WebAssembly.instantiate
+	WebAssembly.instantiate: length
+	WebAssembly.instantiate: name
+	WebAssembly.validate
+	WebAssembly.validate: length
+	WebAssembly.validate: name
+	WebAssembly: calling
+	WebAssembly: constructing
+	WebAssembly: property descriptor
+wasm/jsapi/js-string/basic.any.html
+	basic
+	basic 1
+	basic 2
+	basic 3
+	basic 4
+wasm/jsapi/js-string/constants.any.html
+	constants
+	constants 1
+	constants 10
+	constants 11
+	constants 12
+	constants 13
+	constants 14
+	constants 15
+	constants 16
+	constants 17
+	constants 18
+	constants 19
+	constants 2
+	constants 20
+	constants 21
+	constants 22
+	constants 23
+	constants 24
+	constants 25
+	constants 26
+	constants 27
+	constants 28
+	constants 29
+	constants 3
+	constants 30
+	constants 31
+	constants 32
+	constants 33
+	constants 34
+	constants 35
+	constants 36
+	constants 37
+	constants 38
+	constants 39
+	constants 4
+	constants 5
+	constants 6
+	constants 7
+	constants 8
+	constants 9
+wasm/jsapi/js-string/imports.any.html
+	imports
+wasm/jsapi/jspi/js-promise-integration.any.html
+	Always get a Promise
+	Catch rejected promise
+	Do suspend even if the import's return value is not a Promise by wrapping it with Promise.resolve
+	Make sure we actually suspend
+	Promising function always entered
+	Promising with no return
+	Suspend once
+	Suspend two modules
+	Suspend/resume in a loop
+	Suspending with mismatched args and via Proxy
+	Test sandwich with no suspension
+	Test sandwich with suspension
+	Valid use of API
+wasm/jsapi/jspi/notraps.any.html
+	catch SuspendError
+	throw on reentrance
+	unwrapped export
+wasm/jsapi/jspi/rejects.any.html
+	Stack overflow
+	Throw after the first suspension
+	Throw and propagate via Promise
+	Throw before suspending
+	Try to suspend JS
+wasm/jsapi/memory/buffer.any.html
+	Branding
+	Setting (sloppy mode)
+	Setting (strict mode)
+	Stray argument
+wasm/jsapi/memory/constructor-shared.tentative.any.html
+	Order of evaluation for descriptor (with shared)
+	Shared memory
+	Shared memory without maximum
+wasm/jsapi/memory/constructor.any.html
+	Calling
+	Initial value exceeds maximum
+	Invalid descriptor argument
+	No arguments
+	Non-zero initial
+	Order of evaluation for descriptor
+	Out-of-range initial value in descriptor: -1
+	Out-of-range initial value in descriptor: -Infinity
+	Out-of-range initial value in descriptor: 4294967296
+	Out-of-range initial value in descriptor: 68719476736
+	Out-of-range initial value in descriptor: Infinity
+	Out-of-range initial value in descriptor: NaN
+	Out-of-range maximum value in descriptor: -1
+	Out-of-range maximum value in descriptor: -Infinity
+	Out-of-range maximum value in descriptor: 4294967296
+	Out-of-range maximum value in descriptor: 68719476736
+	Out-of-range maximum value in descriptor: Infinity
+	Out-of-range maximum value in descriptor: NaN
+	Proxy descriptor
+	Stray argument
+	Undefined initial value in descriptor
+	Zero initial
+	length
+	name
+wasm/jsapi/memory/grow.any.html
+	Branding
+	Growing shared memory does not detach old buffer
+	Missing arguments
+	Non-zero initial
+	Out-of-range argument: "0x100000000"
+	Out-of-range argument: -1
+	Out-of-range argument: -Infinity
+	Out-of-range argument: 4294967296
+	Out-of-range argument: 68719476736
+	Out-of-range argument: Infinity
+	Out-of-range argument: NaN
+	Out-of-range argument: object "[object Object]"
+	Out-of-range argument: undefined
+	Stray argument
+	Zero initial
+	Zero initial growing too much
+	Zero initial with respected maximum
+	Zero initial with respected maximum grown twice
+	Zero initial with valueOf
+wasm/jsapi/memory/to-fixed-length-buffer-shared.any.html
+	toFixedLengthBuffer caching behavior
+wasm/jsapi/memory/to-fixed-length-buffer.any.html
+	API surface
+	toFixedLengthBuffer caching behavior
+wasm/jsapi/memory/to-resizable-buffer-shared.any.html
+	toResizableBuffer caching behavior
+	toResizableBuffer max size
+wasm/jsapi/memory/to-resizable-buffer.any.html
+	API surface
+	Resizable buffers from Memory cannot be detached by JS
+	Resizing a Memory's resizable buffer
+	toResizableBuffer caching behavior
+	toResizableBuffer max size
+wasm/jsapi/memory/toString.any.html
+	@@toStringTag exists on the prototype with the appropriate descriptor
+	Object.prototype.toString on an Memory
+wasm/jsapi/module/constructor.any.html
+	Calling
+	Empty buffer
+	Extensibility
+	Invalid arguments
+	Invalid code
+	No arguments
+	Prototype
+	Stray argument
+	length
+	name
+wasm/jsapi/module/customSections.any.html
+	Branding
+	Custom sections
+	Custom sections with U+FFFD
+	Custom sections with surrogate pairs
+	Empty module
+	Empty module: array caching
+	Missing arguments
+	Non-Module arguments
+	Stray argument
+wasm/jsapi/module/exports.any.html
+	Branding
+	Empty module
+	Empty module: array caching
+	Missing arguments
+	Non-Module arguments
+	Return type
+	Stray argument
+	exports
+	exports with empty name: function
+	exports with empty name: global
+	exports with empty name: table
+wasm/jsapi/module/imports.any.html
+	Branding
+	Empty module
+	Empty module: array caching
+	Missing arguments
+	Non-Module arguments
+	Return type
+	Stray argument
+	imports
+	imports with empty module name
+	imports with empty module names and names
+	imports with empty names
+wasm/jsapi/module/moduleSource.tentative.any.html
+	AbstractModuleSource is not a global
+wasm/jsapi/module/toString.any.html
+	@@toStringTag exists on the prototype with the appropriate descriptor
+	Object.prototype.toString on an Module
+wasm/jsapi/proto-from-ctor-realm.html
+	WebAssembly.CompileError: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	WebAssembly.CompileError: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	WebAssembly.CompileError: Proxy of cross-realm NewTarget with `true` prototype
+	WebAssembly.CompileError: bound Proxy of cross-realm NewTarget with `false` prototype
+	WebAssembly.CompileError: bound bound cross-realm NewTarget with `null` prototype
+	WebAssembly.CompileError: bound cross-realm NewTarget with `undefined` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `""` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `"str"` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `-1` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `0` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `false` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `null` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `true` prototype
+	WebAssembly.CompileError: cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Global: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	WebAssembly.Global: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	WebAssembly.Global: Proxy of cross-realm NewTarget with `true` prototype
+	WebAssembly.Global: bound Proxy of cross-realm NewTarget with `false` prototype
+	WebAssembly.Global: bound bound cross-realm NewTarget with `null` prototype
+	WebAssembly.Global: bound cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Global: cross-realm NewTarget with `""` prototype
+	WebAssembly.Global: cross-realm NewTarget with `"str"` prototype
+	WebAssembly.Global: cross-realm NewTarget with `-1` prototype
+	WebAssembly.Global: cross-realm NewTarget with `0` prototype
+	WebAssembly.Global: cross-realm NewTarget with `false` prototype
+	WebAssembly.Global: cross-realm NewTarget with `null` prototype
+	WebAssembly.Global: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	WebAssembly.Global: cross-realm NewTarget with `true` prototype
+	WebAssembly.Global: cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Instance: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	WebAssembly.Instance: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	WebAssembly.Instance: Proxy of cross-realm NewTarget with `true` prototype
+	WebAssembly.Instance: bound Proxy of cross-realm NewTarget with `false` prototype
+	WebAssembly.Instance: bound bound cross-realm NewTarget with `null` prototype
+	WebAssembly.Instance: bound cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `""` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `"str"` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `-1` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `0` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `false` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `null` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `true` prototype
+	WebAssembly.Instance: cross-realm NewTarget with `undefined` prototype
+	WebAssembly.LinkError: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	WebAssembly.LinkError: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	WebAssembly.LinkError: Proxy of cross-realm NewTarget with `true` prototype
+	WebAssembly.LinkError: bound Proxy of cross-realm NewTarget with `false` prototype
+	WebAssembly.LinkError: bound bound cross-realm NewTarget with `null` prototype
+	WebAssembly.LinkError: bound cross-realm NewTarget with `undefined` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `""` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `"str"` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `-1` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `0` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `false` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `null` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `true` prototype
+	WebAssembly.LinkError: cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Memory: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	WebAssembly.Memory: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	WebAssembly.Memory: Proxy of cross-realm NewTarget with `true` prototype
+	WebAssembly.Memory: bound Proxy of cross-realm NewTarget with `false` prototype
+	WebAssembly.Memory: bound bound cross-realm NewTarget with `null` prototype
+	WebAssembly.Memory: bound cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `""` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `"str"` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `-1` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `0` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `false` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `null` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `true` prototype
+	WebAssembly.Memory: cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Module: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	WebAssembly.Module: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	WebAssembly.Module: Proxy of cross-realm NewTarget with `true` prototype
+	WebAssembly.Module: bound Proxy of cross-realm NewTarget with `false` prototype
+	WebAssembly.Module: bound bound cross-realm NewTarget with `null` prototype
+	WebAssembly.Module: bound cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Module: cross-realm NewTarget with `""` prototype
+	WebAssembly.Module: cross-realm NewTarget with `"str"` prototype
+	WebAssembly.Module: cross-realm NewTarget with `-1` prototype
+	WebAssembly.Module: cross-realm NewTarget with `0` prototype
+	WebAssembly.Module: cross-realm NewTarget with `false` prototype
+	WebAssembly.Module: cross-realm NewTarget with `null` prototype
+	WebAssembly.Module: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	WebAssembly.Module: cross-realm NewTarget with `true` prototype
+	WebAssembly.Module: cross-realm NewTarget with `undefined` prototype
+	WebAssembly.RuntimeError: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	WebAssembly.RuntimeError: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	WebAssembly.RuntimeError: Proxy of cross-realm NewTarget with `true` prototype
+	WebAssembly.RuntimeError: bound Proxy of cross-realm NewTarget with `false` prototype
+	WebAssembly.RuntimeError: bound bound cross-realm NewTarget with `null` prototype
+	WebAssembly.RuntimeError: bound cross-realm NewTarget with `undefined` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `""` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `"str"` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `-1` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `0` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `false` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `null` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `true` prototype
+	WebAssembly.RuntimeError: cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Table: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
+	WebAssembly.Table: Proxy of bound cross-realm NewTarget with `NaN` prototype
+	WebAssembly.Table: Proxy of cross-realm NewTarget with `true` prototype
+	WebAssembly.Table: bound Proxy of cross-realm NewTarget with `false` prototype
+	WebAssembly.Table: bound bound cross-realm NewTarget with `null` prototype
+	WebAssembly.Table: bound cross-realm NewTarget with `undefined` prototype
+	WebAssembly.Table: cross-realm NewTarget with `""` prototype
+	WebAssembly.Table: cross-realm NewTarget with `"str"` prototype
+	WebAssembly.Table: cross-realm NewTarget with `-1` prototype
+	WebAssembly.Table: cross-realm NewTarget with `0` prototype
+	WebAssembly.Table: cross-realm NewTarget with `false` prototype
+	WebAssembly.Table: cross-realm NewTarget with `null` prototype
+	WebAssembly.Table: cross-realm NewTarget with `symbol "Symbol()"` prototype
+	WebAssembly.Table: cross-realm NewTarget with `true` prototype
+	WebAssembly.Table: cross-realm NewTarget with `undefined` prototype
+wasm/jsapi/prototypes.any.html
+	_Global
+	_Instance
+	_Memory
+	_Module
+	_Table
+wasm/jsapi/table/constructor.any.html
+	Basic (non-zero)
+	Basic (zero)
+	Calling
+	Empty descriptor
+	Initial value exceeds maximum
+	Invalid descriptor argument
+	No arguments
+	Order of evaluation for descriptor
+	Out-of-range initial value in descriptor: -1
+	Out-of-range initial value in descriptor: -Infinity
+	Out-of-range initial value in descriptor: 4294967296
+	Out-of-range initial value in descriptor: 68719476736
+	Out-of-range initial value in descriptor: Infinity
+	Out-of-range initial value in descriptor: NaN
+	Out-of-range maximum value in descriptor: -1
+	Out-of-range maximum value in descriptor: -Infinity
+	Out-of-range maximum value in descriptor: 4294967296
+	Out-of-range maximum value in descriptor: 68719476736
+	Out-of-range maximum value in descriptor: Infinity
+	Out-of-range maximum value in descriptor: NaN
+	Proxy descriptor
+	Stray argument
+	Type conversion for descriptor.element
+	Undefined element value in descriptor
+	Undefined initial value in descriptor
+	initialize anyfunc table with a bad default value
+	initialize anyfunc table with a bad default value and a bad descriptor
+	initialize anyfunc table with default value
+	initialize externref table with default value
+	initialize table with a wrong element value
+	length
+	name
+wasm/jsapi/table/get-set.any.html
+	Arguments for anyfunc table set
+	Arguments for externref table set
+	Basic
+	Branding: get
+	Branding: set
+	Getting out-of-range argument: "0x100000000"
+	Getting out-of-range argument: -1
+	Getting out-of-range argument: -Infinity
+	Getting out-of-range argument: 4294967296
+	Getting out-of-range argument: 68719476736
+	Getting out-of-range argument: Infinity
+	Getting out-of-range argument: NaN
+	Getting out-of-range argument: object "[object Object]"
+	Getting out-of-range argument: undefined
+	Growing
+	Missing arguments: get
+	Missing arguments: set
+	Order of argument conversion
+	Setting non-function
+	Setting non-wasm arrow function
+	Setting non-wasm function
+	Setting out-of-bounds
+	Setting out-of-range argument: "0x100000000"
+	Setting out-of-range argument: -1
+	Setting out-of-range argument: -Infinity
+	Setting out-of-range argument: 4294967296
+	Setting out-of-range argument: 68719476736
+	Setting out-of-range argument: Infinity
+	Setting out-of-range argument: NaN
+	Setting out-of-range argument: object "[object Object]"
+	Setting out-of-range argument: undefined
+	Stray argument
+wasm/jsapi/table/grow.any.html
+	Basic
+	Branding
+	Exceeded maximum
+	Grow with JS-function argument
+	Grow with exported-function argument
+	Grow with non-function argument
+	Missing arguments
+	Out-of-range argument: "0x100000000"
+	Out-of-range argument: -1
+	Out-of-range argument: -Infinity
+	Out-of-range argument: 4294967296
+	Out-of-range argument: 68719476736
+	Out-of-range argument: Infinity
+	Out-of-range argument: NaN
+	Out-of-range argument: object "[object Object]"
+	Out-of-range argument: undefined
+	Reached maximum
+	Stray argument
+wasm/jsapi/table/length.any.html
+	Branding
+	Setting (sloppy mode)
+	Setting (strict mode)
+	Stray argument
+wasm/jsapi/table/toString.any.html
+	@@toStringTag exists on the prototype with the appropriate descriptor
+	Object.prototype.toString on an Table
+wasm/jsapi/tag/constructor.tentative.any.html
+	Calling
+	Invalid descriptor argument
+	Invalid type parameter
+	No arguments
+	length
+	name
+wasm/jsapi/tag/toString.tentative.any.html
+	@@toStringTag exists on the prototype with the appropriate descriptor
+	Object.prototype.toString on a Tag

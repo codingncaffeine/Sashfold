@@ -1,0 +1,283 @@
+# The testharness subtests under compression that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+compression/compression-bad-chunks.any.html
+	chunk of type SharedArrayBuffer should error the stream for deflate
+	chunk of type SharedArrayBuffer should error the stream for deflate-raw
+	chunk of type SharedArrayBuffer should error the stream for gzip
+	chunk of type array should error the stream for deflate
+	chunk of type array should error the stream for deflate-raw
+	chunk of type array should error the stream for gzip
+	chunk of type null should error the stream for deflate
+	chunk of type null should error the stream for deflate-raw
+	chunk of type null should error the stream for gzip
+	chunk of type numeric should error the stream for deflate
+	chunk of type numeric should error the stream for deflate-raw
+	chunk of type numeric should error the stream for gzip
+	chunk of type object, not BufferSource should error the stream for deflate
+	chunk of type object, not BufferSource should error the stream for deflate-raw
+	chunk of type object, not BufferSource should error the stream for gzip
+	chunk of type shared Uint8Array should error the stream for deflate
+	chunk of type shared Uint8Array should error the stream for deflate-raw
+	chunk of type shared Uint8Array should error the stream for gzip
+	chunk of type undefined should error the stream for deflate
+	chunk of type undefined should error the stream for deflate-raw
+	chunk of type undefined should error the stream for gzip
+compression/compression-constructor-error.any.html
+	"a" should cause the constructor to throw
+	no input should cause the constructor to throw
+	non-string input should cause the constructor to throw
+compression/compression-including-empty-chunk.any.html
+	the result of compressing [,Hello,Hello] with deflate should be 'HelloHello'
+	the result of compressing [,Hello,Hello] with deflate-raw should be 'HelloHello'
+	the result of compressing [,Hello,Hello] with gzip should be 'HelloHello'
+	the result of compressing [Hello,,Hello] with deflate should be 'HelloHello'
+	the result of compressing [Hello,,Hello] with deflate-raw should be 'HelloHello'
+	the result of compressing [Hello,,Hello] with gzip should be 'HelloHello'
+	the result of compressing [Hello,Hello,] with deflate should be 'HelloHello'
+	the result of compressing [Hello,Hello,] with deflate-raw should be 'HelloHello'
+	the result of compressing [Hello,Hello,] with gzip should be 'HelloHello'
+compression/compression-large-flush-output.any.html
+	deflate compression with large flush output
+	deflate-raw compression with large flush output
+	gzip compression with large flush output
+compression/compression-multiple-chunks.any.html
+	compressing 10 chunks with deflate should work
+	compressing 10 chunks with deflate-raw should work
+	compressing 10 chunks with gzip should work
+	compressing 11 chunks with deflate should work
+	compressing 11 chunks with deflate-raw should work
+	compressing 11 chunks with gzip should work
+	compressing 12 chunks with deflate should work
+	compressing 12 chunks with deflate-raw should work
+	compressing 12 chunks with gzip should work
+	compressing 13 chunks with deflate should work
+	compressing 13 chunks with deflate-raw should work
+	compressing 13 chunks with gzip should work
+	compressing 14 chunks with deflate should work
+	compressing 14 chunks with deflate-raw should work
+	compressing 14 chunks with gzip should work
+	compressing 15 chunks with deflate should work
+	compressing 15 chunks with deflate-raw should work
+	compressing 15 chunks with gzip should work
+	compressing 16 chunks with deflate should work
+	compressing 16 chunks with deflate-raw should work
+	compressing 16 chunks with gzip should work
+	compressing 2 chunks with deflate should work
+	compressing 2 chunks with deflate-raw should work
+	compressing 2 chunks with gzip should work
+	compressing 3 chunks with deflate should work
+	compressing 3 chunks with deflate-raw should work
+	compressing 3 chunks with gzip should work
+	compressing 4 chunks with deflate should work
+	compressing 4 chunks with deflate-raw should work
+	compressing 4 chunks with gzip should work
+	compressing 5 chunks with deflate should work
+	compressing 5 chunks with deflate-raw should work
+	compressing 5 chunks with gzip should work
+	compressing 6 chunks with deflate should work
+	compressing 6 chunks with deflate-raw should work
+	compressing 6 chunks with gzip should work
+	compressing 7 chunks with deflate should work
+	compressing 7 chunks with deflate-raw should work
+	compressing 7 chunks with gzip should work
+	compressing 8 chunks with deflate should work
+	compressing 8 chunks with deflate-raw should work
+	compressing 8 chunks with gzip should work
+	compressing 9 chunks with deflate should work
+	compressing 9 chunks with deflate-raw should work
+	compressing 9 chunks with gzip should work
+compression/compression-output-length.any.html
+	the length of deflate data should be shorter than that of the original data
+	the length of deflate-raw data should be shorter than that of the original data
+	the length of gzip data should be shorter than that of the original data
+compression/compression-stream.any.html
+	CompressionStream constructor should throw on invalid format
+	deflate empty data should be reinflated back to its origin
+	deflate large amount data should be reinflated back to its origin
+	deflate small amount data should be reinflated back to its origin
+	deflate-raw empty data should be reinflated back to its origin
+	deflate-raw large amount data should be reinflated back to its origin
+	deflate-raw small amount data should be reinflated back to its origin
+	gzip empty data should be reinflated back to its origin
+	gzip large amount data should be reinflated back to its origin
+	gzip small amount data should be reinflated back to its origin
+compression/compression-with-detach.any.html
+	data should be correctly compressed even if input is detached partway
+compression/decompression-bad-chunks.any.html
+	chunk of type SharedArrayBuffer should error the stream for deflate
+	chunk of type SharedArrayBuffer should error the stream for deflate-raw
+	chunk of type SharedArrayBuffer should error the stream for gzip
+	chunk of type array should error the stream for deflate
+	chunk of type array should error the stream for deflate-raw
+	chunk of type array should error the stream for gzip
+	chunk of type invalid deflate bytes should error the stream for deflate
+	chunk of type invalid deflate bytes should error the stream for deflate-raw
+	chunk of type invalid deflate bytes should error the stream for gzip
+	chunk of type invalid gzip bytes should error the stream for deflate
+	chunk of type invalid gzip bytes should error the stream for deflate-raw
+	chunk of type invalid gzip bytes should error the stream for gzip
+	chunk of type null should error the stream for deflate
+	chunk of type null should error the stream for deflate-raw
+	chunk of type null should error the stream for gzip
+	chunk of type numeric should error the stream for deflate
+	chunk of type numeric should error the stream for deflate-raw
+	chunk of type numeric should error the stream for gzip
+	chunk of type object, not BufferSource should error the stream for deflate
+	chunk of type object, not BufferSource should error the stream for deflate-raw
+	chunk of type object, not BufferSource should error the stream for gzip
+	chunk of type shared Uint8Array should error the stream for deflate
+	chunk of type shared Uint8Array should error the stream for deflate-raw
+	chunk of type shared Uint8Array should error the stream for gzip
+	chunk of type undefined should error the stream for deflate
+	chunk of type undefined should error the stream for deflate-raw
+	chunk of type undefined should error the stream for gzip
+compression/decompression-buffersource.any.html
+	chunk of type ArrayBuffer should work for deflate
+	chunk of type ArrayBuffer should work for deflate-raw
+	chunk of type ArrayBuffer should work for gzip
+	chunk of type DataView should work for deflate
+	chunk of type DataView should work for deflate-raw
+	chunk of type DataView should work for gzip
+	chunk of type Float16Array should work for deflate
+	chunk of type Float16Array should work for deflate-raw
+	chunk of type Float16Array should work for gzip
+	chunk of type Float32Array should work for deflate
+	chunk of type Float32Array should work for deflate-raw
+	chunk of type Float32Array should work for gzip
+	chunk of type Float64Array should work for deflate
+	chunk of type Float64Array should work for deflate-raw
+	chunk of type Float64Array should work for gzip
+	chunk of type Int16Array should work for deflate
+	chunk of type Int16Array should work for deflate-raw
+	chunk of type Int16Array should work for gzip
+	chunk of type Int32Array should work for deflate
+	chunk of type Int32Array should work for deflate-raw
+	chunk of type Int32Array should work for gzip
+	chunk of type Int8Array should work for deflate
+	chunk of type Int8Array should work for deflate-raw
+	chunk of type Int8Array should work for gzip
+	chunk of type Uint16Array should work for deflate
+	chunk of type Uint16Array should work for deflate-raw
+	chunk of type Uint16Array should work for gzip
+	chunk of type Uint32Array should work for deflate
+	chunk of type Uint32Array should work for deflate-raw
+	chunk of type Uint32Array should work for gzip
+	chunk of type Uint8Array should work for deflate
+	chunk of type Uint8Array should work for deflate-raw
+	chunk of type Uint8Array should work for gzip
+	chunk of type Uint8ClampedArray should work for deflate
+	chunk of type Uint8ClampedArray should work for deflate-raw
+	chunk of type Uint8ClampedArray should work for gzip
+compression/decompression-constructor-error.any.html
+	"a" should cause the constructor to throw
+	no input should cause the constructor to throw
+	non-string input should cause the constructor to throw
+compression/decompression-correct-input.any.html
+	decompressing deflate input should work
+	decompressing deflate-raw input should work
+	decompressing gzip input should work
+compression/decompression-corrupt-input.any.html
+	format 'deflate' field ADLER should be error for 255
+	format 'deflate' field CMF should be error for 0
+	format 'deflate' field DATA should be error for 5
+	format 'deflate' field DATA should be success for 4
+	format 'deflate' field FLG should be error for 157
+	format 'deflate' field FLG should be success for 1
+	format 'deflate' field FLG should be success for 218
+	format 'deflate' field FLG should be success for 94
+	format 'gzip' field CM should be error for 0
+	format 'gzip' field CRC should be error for 0
+	format 'gzip' field DATA should be error for 3
+	format 'gzip' field DATA should be success for 4
+	format 'gzip' field FLG should be error for 2
+	format 'gzip' field FLG should be success for 1
+	format 'gzip' field ID should be error for 255
+	format 'gzip' field ISIZE should be error for 1
+	format 'gzip' field MTIME should be success for 255
+	format 'gzip' field OS should be success for 128
+	format 'gzip' field XFL should be success for 255
+	the deflate input compressed with dictionary should give an error
+	the unchanged input for 'deflate' should decompress successfully
+	the unchanged input for 'gzip' should decompress successfully
+	trailing junk for 'deflate' should give an error
+	trailing junk for 'gzip' should give an error
+	truncating the input for 'deflate' should give an error
+	truncating the input for 'gzip' should give an error
+compression/decompression-empty-input.any.html
+	decompressing deflate empty input should work
+	decompressing deflate-raw empty input should work
+	decompressing gzip empty input should work
+compression/decompression-split-chunk.any.html
+	decompressing splitted chunk into pieces of size 1 should work in deflate
+	decompressing splitted chunk into pieces of size 1 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 1 should work in gzip
+	decompressing splitted chunk into pieces of size 10 should work in deflate
+	decompressing splitted chunk into pieces of size 10 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 10 should work in gzip
+	decompressing splitted chunk into pieces of size 11 should work in deflate
+	decompressing splitted chunk into pieces of size 11 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 11 should work in gzip
+	decompressing splitted chunk into pieces of size 12 should work in deflate
+	decompressing splitted chunk into pieces of size 12 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 12 should work in gzip
+	decompressing splitted chunk into pieces of size 13 should work in deflate
+	decompressing splitted chunk into pieces of size 13 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 13 should work in gzip
+	decompressing splitted chunk into pieces of size 14 should work in deflate
+	decompressing splitted chunk into pieces of size 14 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 14 should work in gzip
+	decompressing splitted chunk into pieces of size 15 should work in deflate
+	decompressing splitted chunk into pieces of size 15 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 15 should work in gzip
+	decompressing splitted chunk into pieces of size 2 should work in deflate
+	decompressing splitted chunk into pieces of size 2 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 2 should work in gzip
+	decompressing splitted chunk into pieces of size 3 should work in deflate
+	decompressing splitted chunk into pieces of size 3 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 3 should work in gzip
+	decompressing splitted chunk into pieces of size 4 should work in deflate
+	decompressing splitted chunk into pieces of size 4 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 4 should work in gzip
+	decompressing splitted chunk into pieces of size 5 should work in deflate
+	decompressing splitted chunk into pieces of size 5 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 5 should work in gzip
+	decompressing splitted chunk into pieces of size 6 should work in deflate
+	decompressing splitted chunk into pieces of size 6 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 6 should work in gzip
+	decompressing splitted chunk into pieces of size 7 should work in deflate
+	decompressing splitted chunk into pieces of size 7 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 7 should work in gzip
+	decompressing splitted chunk into pieces of size 8 should work in deflate
+	decompressing splitted chunk into pieces of size 8 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 8 should work in gzip
+	decompressing splitted chunk into pieces of size 9 should work in deflate
+	decompressing splitted chunk into pieces of size 9 should work in deflate-raw
+	decompressing splitted chunk into pieces of size 9 should work in gzip
+compression/decompression-uint8array-output.any.html
+	decompressing deflate output should give Uint8Array chunks
+	decompressing deflate-raw output should give Uint8Array chunks
+	decompressing gzip output should give Uint8Array chunks
+compression/decompression-with-detach.any.html
+	data should be correctly decompressed even if input is detached partway
+compression/idlharness.https.any.html
+	CompressionStream includes GenericTransformStream: member names are unique
+	CompressionStream interface object length
+	CompressionStream interface object name
+	CompressionStream interface: existence and properties of interface object
+	CompressionStream interface: existence and properties of interface prototype object
+	CompressionStream interface: existence and properties of interface prototype object's "constructor" property
+	CompressionStream interface: existence and properties of interface prototype object's @@unscopables property
+	CompressionStream must be primary interface of new CompressionStream("deflate")
+	DecompressionStream includes GenericTransformStream: member names are unique
+	DecompressionStream interface object length
+	DecompressionStream interface object name
+	DecompressionStream interface: existence and properties of interface object
+	DecompressionStream interface: existence and properties of interface prototype object
+	DecompressionStream interface: existence and properties of interface prototype object's "constructor" property
+	DecompressionStream interface: existence and properties of interface prototype object's @@unscopables property
+	DecompressionStream must be primary interface of new DecompressionStream("deflate")
+	Stringification of new CompressionStream("deflate")
+	Stringification of new DecompressionStream("deflate")
+	idl_test setup
+	idl_test validation

@@ -1,0 +1,43 @@
+# The testharness subtests under content-security-policy/wasm-unsafe-eval that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+content-security-policy/wasm-unsafe-eval/default-src-blocks-wasm-streaming.any.html
+	WebAssembly.compileStreaming() is blocked
+	WebAssembly.instantiateStreaming() is blocked
+content-security-policy/wasm-unsafe-eval/default-src-blocks-wasm.any.html
+	WebAssembly.compile() is blocked
+	WebAssembly.instantiate() is blocked
+	new WebAssembly.Module() is blocked
+content-security-policy/wasm-unsafe-eval/default-src-unsafe-eval-allows-wasm.any.html
+	WebAssembly.compile() is allowed
+	WebAssembly.compileStreaming() is allowed
+	WebAssembly.instantiate() is allowed
+	WebAssembly.instantiateStreaming() is allowed
+	new WebAssembly.Module() is allowed
+content-security-policy/wasm-unsafe-eval/default-src-wasm-unsafe-eval-allows-wasm.any.html
+	WebAssembly.compile() is allowed
+	WebAssembly.compileStreaming() is allowed
+	WebAssembly.instantiate() is allowed
+	WebAssembly.instantiateStreaming() is allowed
+	new WebAssembly.Module() is allowed
+content-security-policy/wasm-unsafe-eval/script-src-blocks-wasm-streaming.any.html
+	WebAssembly.compileStreaming() is blocked
+	WebAssembly.instantiateStreaming() is blocked
+content-security-policy/wasm-unsafe-eval/script-src-blocks-wasm.any.html
+	WebAssembly.compile() is blocked
+	WebAssembly.instantiate() is blocked
+	new WebAssembly.Module() is blocked
+content-security-policy/wasm-unsafe-eval/script-src-spv-asynch.any.html
+	script-src-spv-asynch
+content-security-policy/wasm-unsafe-eval/script-src-unsafe-eval-allows-wasm.any.html
+	WebAssembly.compile() is allowed
+	WebAssembly.compileStreaming() is allowed
+	WebAssembly.instantiate() is allowed
+	WebAssembly.instantiateStreaming() is allowed
+	new WebAssembly.Module() is allowed
+content-security-policy/wasm-unsafe-eval/script-src-wasm-unsafe-eval-allows-wasm.any.html
+	WebAssembly.compile() is allowed
+	WebAssembly.compileStreaming() is allowed
+	WebAssembly.instantiate() is allowed
+	WebAssembly.instantiateStreaming() is allowed
+	new WebAssembly.Module() is allowed

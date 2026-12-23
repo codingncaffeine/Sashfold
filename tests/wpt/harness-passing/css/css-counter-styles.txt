@@ -1,0 +1,168 @@
+# The testharness subtests under css/css-counter-styles that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-counter-styles/counter-style-at-rule/additive-symbols-syntax.html
+	@counter-style 'additive-symbols: "X" 1' is valid
+	@counter-style 'additive-symbols: ' is invalid
+	@counter-style 'additive-symbols: -1 "X"' is invalid
+	@counter-style 'additive-symbols: 0 "X"' is valid
+	@counter-style 'additive-symbols: 1 "I", 5 "V"' is invalid
+	@counter-style 'additive-symbols: 1 "X"' is valid
+	@counter-style 'additive-symbols: 1 "X", 1 "Y"' is invalid
+	@counter-style 'additive-symbols: 5 "V", 1 "I"' is valid
+css/css-counter-styles/counter-style-at-rule/fallback.html
+	@counter-style 'fallback: "bar"' is invalid
+	@counter-style 'fallback: bar' is valid
+	@counter-style 'fallback: foo\\{\\}bar' is valid
+	@counter-style 'fallback: inherit' is invalid
+	@counter-style 'fallback: initial' is invalid
+	@counter-style 'fallback: none' is invalid
+	@counter-style 'fallback: unset' is invalid
+css/css-counter-styles/counter-style-at-rule/name-syntax.html
+	@counter-style name  is invalid
+	@counter-style name circle is invalid
+	@counter-style name cjk-decimal is valid
+	@counter-style name decimal is invalid
+	@counter-style name decimal-leading-zero is valid
+	@counter-style name disc is invalid
+	@counter-style name disclosure-closed is invalid
+	@counter-style name disclosure-open is invalid
+	@counter-style name ethiopic-numeric is valid
+	@counter-style name foo is valid
+	@counter-style name inherit is invalid
+	@counter-style name initial is invalid
+	@counter-style name japanese-informal is valid
+	@counter-style name lower-alpha is valid
+	@counter-style name none is invalid
+	@counter-style name square is invalid
+	@counter-style name unset is invalid
+css/css-counter-styles/counter-style-at-rule/negative-syntax.html
+	@counter-style 'negative: "X" "X" "X"' is invalid
+	@counter-style 'negative: "X" "X"' is valid
+	@counter-style 'negative: "X"' is valid
+css/css-counter-styles/counter-style-at-rule/pad-syntax.html
+	@counter-style 'pad: "X" -1' is invalid
+	@counter-style 'pad: "X" 10' is valid
+	@counter-style 'pad: "X"' is invalid
+	@counter-style 'pad: -1 "X"' is invalid
+	@counter-style 'pad: 0 "X"' is valid
+	@counter-style 'pad: 10 "X" "Y"' is invalid
+	@counter-style 'pad: 10 "X"' is valid
+	@counter-style 'pad: 10 10 "X"' is invalid
+	@counter-style 'pad: 10' is invalid
+css/css-counter-styles/counter-style-at-rule/prefix-suffix-syntax.html
+	@counter-style 'prefix: "inherit"' is valid
+	@counter-style 'prefix: "initial"' is valid
+	@counter-style 'prefix: "string"' is valid
+	@counter-style 'prefix: "unset"' is valid
+	@counter-style 'prefix: ' is invalid
+	@counter-style 'prefix: custom-ident' is valid
+	@counter-style 'prefix: foo bar' is invalid
+	@counter-style 'prefix: inherit' is invalid
+	@counter-style 'prefix: initial' is invalid
+	@counter-style 'prefix: linear-gradient(yellow, blue)' is valid
+	@counter-style 'prefix: unset' is invalid
+	@counter-style 'prefix: url("https://example.com/foo.png")' is valid
+	@counter-style 'prefix: url(https://example.com/foo.png)' is valid
+	@counter-style 'suffix: "inherit"' is valid
+	@counter-style 'suffix: "initial"' is valid
+	@counter-style 'suffix: "string"' is valid
+	@counter-style 'suffix: "unset"' is valid
+	@counter-style 'suffix: ' is invalid
+	@counter-style 'suffix: custom-ident' is valid
+	@counter-style 'suffix: foo bar' is invalid
+	@counter-style 'suffix: inherit' is invalid
+	@counter-style 'suffix: initial' is invalid
+	@counter-style 'suffix: linear-gradient(yellow, blue)' is valid
+	@counter-style 'suffix: unset' is invalid
+	@counter-style 'suffix: url("https://example.com/foo.png")' is valid
+	@counter-style 'suffix: url(https://example.com/foo.png)' is valid
+css/css-counter-styles/counter-style-at-rule/range-syntax.html
+	@counter-style 'range: ' is invalid
+	@counter-style 'range: 0 -1' is invalid
+	@counter-style 'range: 0 infinite' is valid
+	@counter-style 'range: auto' is valid
+	@counter-style 'range: infinite 0' is valid
+	@counter-style 'range: infinite 0, 5 10, 100 infinite' is valid
+	@counter-style 'range: infinite 10, 5 20, 15 infinite' is valid
+	@counter-style 'range: infinite infinite' is valid
+css/css-counter-styles/counter-style-at-rule/speak-as-syntax.html
+	@counter-style 'speak-as: auto' is valid
+	@counter-style 'speak-as: bar' is valid
+	@counter-style 'speak-as: bullets numbers' is invalid
+	@counter-style 'speak-as: bullets' is valid
+	@counter-style 'speak-as: inherit' is invalid
+	@counter-style 'speak-as: initial' is invalid
+	@counter-style 'speak-as: none' is invalid
+	@counter-style 'speak-as: numbers' is valid
+	@counter-style 'speak-as: spell-out' is valid
+	@counter-style 'speak-as: spellout' is valid
+	@counter-style 'speak-as: unset' is invalid
+	@counter-style 'speak-as: words' is valid
+css/css-counter-styles/counter-style-at-rule/symbols-syntax.html
+	@counter-style 'symbols: "X" "X"' is valid
+	@counter-style 'symbols: "X"' is valid
+	@counter-style 'symbols: ' is invalid
+	@counter-style 'symbols: default "X"' is invalid
+	@counter-style 'symbols: ident "X" url("foo.jpg")' is valid
+	@counter-style 'symbols: ident "X"' is valid
+	@counter-style 'symbols: inherit "X" "X"' is invalid
+	@counter-style 'symbols: initial "X" "X"' is invalid
+	@counter-style 'symbols: revert "X"' is invalid
+	@counter-style 'symbols: revert-layer "X"' is invalid
+	@counter-style 'symbols: unset "X" "X"' is invalid
+css/css-counter-styles/counter-style-at-rule/system-syntax.html
+	@counter-style 'system: additive' is valid
+	@counter-style 'system: alphabetic' is valid
+	@counter-style 'system: cyclic cyclic' is invalid
+	@counter-style 'system: cyclic' is valid
+	@counter-style 'system: extends bar' is valid
+	@counter-style 'system: extends foo\\{\\}bar' is valid
+	@counter-style 'system: extends inherit' is invalid
+	@counter-style 'system: extends initial' is invalid
+	@counter-style 'system: extends none' is invalid
+	@counter-style 'system: extends unset' is invalid
+	@counter-style 'system: fixed -1' is valid
+	@counter-style 'system: fixed 100' is valid
+	@counter-style 'system: fixed' is valid
+	@counter-style 'system: float' is invalid
+	@counter-style 'system: numeric' is valid
+	@counter-style 'system: symbolic' is valid
+css/css-counter-styles/idlharness.html
+	CSSCounterStyleRule interface object length
+	CSSCounterStyleRule interface object name
+	CSSCounterStyleRule interface: attribute additiveSymbols
+	CSSCounterStyleRule interface: attribute fallback
+	CSSCounterStyleRule interface: attribute name
+	CSSCounterStyleRule interface: attribute negative
+	CSSCounterStyleRule interface: attribute pad
+	CSSCounterStyleRule interface: attribute prefix
+	CSSCounterStyleRule interface: attribute range
+	CSSCounterStyleRule interface: attribute speakAs
+	CSSCounterStyleRule interface: attribute suffix
+	CSSCounterStyleRule interface: attribute symbols
+	CSSCounterStyleRule interface: attribute system
+	CSSCounterStyleRule interface: counter must inherit property "additiveSymbols" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "fallback" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "name" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "negative" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "pad" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "prefix" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "range" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "speakAs" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "suffix" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "symbols" with the proper type
+	CSSCounterStyleRule interface: counter must inherit property "system" with the proper type
+	CSSCounterStyleRule interface: existence and properties of interface object
+	CSSCounterStyleRule interface: existence and properties of interface prototype object
+	CSSCounterStyleRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSCounterStyleRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSCounterStyleRule must be primary interface of counter
+	CSSRule interface: constant COUNTER_STYLE_RULE on interface object
+	CSSRule interface: constant COUNTER_STYLE_RULE on interface prototype object
+	CSSRule interface: counter must inherit property "COUNTER_STYLE_RULE" with the proper type
+	Partial interface CSSRule: member names are unique
+	Partial interface CSSRule: original interface defined
+	Stringification of counter
+	idl_test setup
+	idl_test validation

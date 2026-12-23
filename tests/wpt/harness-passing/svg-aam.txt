@@ -1,0 +1,58 @@
+# The testharness subtests under svg-aam that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+svg-aam/name/comp_host_language_label.html
+	[xlink:title][href] > circle
+	[xlink:title][href] > g
+	[xlink:title][href] > polygon
+	[xlink:title][href] > rect
+	[xlink:title][xlink:href] > circle
+	[xlink:title][xlink:href] > g
+	[xlink:title][xlink:href] > polygon
+	[xlink:title][xlink:href] > rect
+	a > circle > title
+	a > polygon > title
+	a > rect > title
+	button > circle > title
+	button > polygon > title
+	button > rect > title
+	circle > title
+	g > title
+	polygon > title
+	rect > title
+svg-aam/name/comp_label.html
+	[aria-labelledby] > circle
+	[aria-labelledby] > g
+	[aria-labelledby] > polygon
+	[aria-labelledby] > rect
+svg-aam/name/comp_labelledby.html
+	[aria-label][aria-labelledby] > circle
+	[aria-label][aria-labelledby] > g
+	[aria-label][aria-labelledby] > polygon
+	[aria-label][aria-labelledby] > rect
+	[aria-labelledby="{[aria-label]} {[xlink:title]} {* > [title]}"] > g
+	[aria-labelledby] > circle
+	[aria-labelledby] > g
+	[aria-labelledby] > polygon
+	[aria-labelledby] > rect
+svg-aam/role/role-img.tentative.html
+	Label: el-image (empty label due to missing image>title element)
+	Label: el-image (label from w/ aria-label)
+	Role: el-image (empty label due to missing image>title element)
+	Role: el-image (label from image>title element)
+	Role: el-image (label from w/ aria-label)
+svg-aam/role/roles-generic.html
+	el-circle
+	el-ellipse
+	el-foreignObject
+	el-g
+	el-line
+	el-path
+	el-polygon
+	el-polyline
+	el-rect
+svg-aam/role/roles.html
+	el-a[href]
+	el-a[xlink:href]
+	el-g
+	el-image

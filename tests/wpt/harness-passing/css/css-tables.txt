@@ -1,0 +1,752 @@
+# The testharness subtests under css/css-tables that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-tables/absolute-tables-001.html
+	.tbl 1
+	.tbl 2
+	.tbl 3
+	.tbl 4
+	.tbl 5
+	.tbl 6
+	.tbl 7
+	.tbl 8
+css/css-tables/absolute-tables-002.html
+	.table 1
+	.table 3
+	.table 4
+css/css-tables/absolute-tables-003.html
+	.table 3
+	.table 4
+css/css-tables/absolute-tables-004.html
+	.table 1
+	.table 2
+	.table 4
+css/css-tables/absolute-tables-005.html
+	.table 1
+	.table 2
+css/css-tables/animations/border-spacing-interpolation.html
+	CSS Animations: property <border-spacing> from [0px] to [10px] at (-0.3) should be [0px 0px]
+	CSS Animations: property <border-spacing> from [0px] to [10px] at (0) should be [0px 0px]
+	CSS Animations: property <border-spacing> from [0px] to [10px] at (0.3) should be [3px 3px]
+	CSS Animations: property <border-spacing> from [0px] to [10px] at (0.6) should be [6px 6px]
+	CSS Animations: property <border-spacing> from [0px] to [10px] at (1) should be [10px 10px]
+	CSS Animations: property <border-spacing> from [0px] to [10px] at (1.5) should be [15px 15px]
+	CSS Animations: property <border-spacing> from [inherit] to [20px] at (-0.3) should be [33px 33px]
+	CSS Animations: property <border-spacing> from [inherit] to [20px] at (0) should be [30px 30px]
+	CSS Animations: property <border-spacing> from [inherit] to [20px] at (0.3) should be [27px 27px]
+	CSS Animations: property <border-spacing> from [inherit] to [20px] at (0.6) should be [24px 24px]
+	CSS Animations: property <border-spacing> from [inherit] to [20px] at (1) should be [20px 20px]
+	CSS Animations: property <border-spacing> from [inherit] to [20px] at (1.5) should be [15px 15px]
+	CSS Animations: property <border-spacing> from [initial] to [20px] at (-0.3) should be [0px 0px]
+	CSS Animations: property <border-spacing> from [initial] to [20px] at (0) should be [0px 0px]
+	CSS Animations: property <border-spacing> from [initial] to [20px] at (0.3) should be [6px 6px]
+	CSS Animations: property <border-spacing> from [initial] to [20px] at (0.6) should be [12px 12px]
+	CSS Animations: property <border-spacing> from [initial] to [20px] at (1) should be [20px 20px]
+	CSS Animations: property <border-spacing> from [initial] to [20px] at (1.5) should be [30px 30px]
+	CSS Animations: property <border-spacing> from [unset] to [20px] at (-0.3) should be [33px 33px]
+	CSS Animations: property <border-spacing> from [unset] to [20px] at (0) should be [30px 30px]
+	CSS Animations: property <border-spacing> from [unset] to [20px] at (0.3) should be [27px 27px]
+	CSS Animations: property <border-spacing> from [unset] to [20px] at (0.6) should be [24px 24px]
+	CSS Animations: property <border-spacing> from [unset] to [20px] at (1) should be [20px 20px]
+	CSS Animations: property <border-spacing> from [unset] to [20px] at (1.5) should be [15px 15px]
+	CSS Animations: property <border-spacing> from neutral to [20px] at (-0.3) should be [7px 7px]
+	CSS Animations: property <border-spacing> from neutral to [20px] at (0) should be [10px 10px]
+	CSS Animations: property <border-spacing> from neutral to [20px] at (0.3) should be [13px 13px]
+	CSS Animations: property <border-spacing> from neutral to [20px] at (0.6) should be [16px 16px]
+	CSS Animations: property <border-spacing> from neutral to [20px] at (1) should be [20px 20px]
+	CSS Animations: property <border-spacing> from neutral to [20px] at (1.5) should be [25px 25px]
+	CSS Transitions with transition: all: property <border-spacing> from [0px] to [10px] at (-0.3) should be [0px 0px]
+	CSS Transitions with transition: all: property <border-spacing> from [0px] to [10px] at (0) should be [0px 0px]
+	CSS Transitions with transition: all: property <border-spacing> from [0px] to [10px] at (0.3) should be [3px 3px]
+	CSS Transitions with transition: all: property <border-spacing> from [0px] to [10px] at (0.6) should be [6px 6px]
+	CSS Transitions with transition: all: property <border-spacing> from [0px] to [10px] at (1) should be [10px 10px]
+	CSS Transitions with transition: all: property <border-spacing> from [0px] to [10px] at (1.5) should be [15px 15px]
+	CSS Transitions with transition: all: property <border-spacing> from [inherit] to [20px] at (-0.3) should be [33px 33px]
+	CSS Transitions with transition: all: property <border-spacing> from [inherit] to [20px] at (0) should be [30px 30px]
+	CSS Transitions with transition: all: property <border-spacing> from [inherit] to [20px] at (0.3) should be [27px 27px]
+	CSS Transitions with transition: all: property <border-spacing> from [inherit] to [20px] at (0.6) should be [24px 24px]
+	CSS Transitions with transition: all: property <border-spacing> from [inherit] to [20px] at (1) should be [20px 20px]
+	CSS Transitions with transition: all: property <border-spacing> from [inherit] to [20px] at (1.5) should be [15px 15px]
+	CSS Transitions with transition: all: property <border-spacing> from [initial] to [20px] at (-0.3) should be [0px 0px]
+	CSS Transitions with transition: all: property <border-spacing> from [initial] to [20px] at (0) should be [0px 0px]
+	CSS Transitions with transition: all: property <border-spacing> from [initial] to [20px] at (0.3) should be [6px 6px]
+	CSS Transitions with transition: all: property <border-spacing> from [initial] to [20px] at (0.6) should be [12px 12px]
+	CSS Transitions with transition: all: property <border-spacing> from [initial] to [20px] at (1) should be [20px 20px]
+	CSS Transitions with transition: all: property <border-spacing> from [initial] to [20px] at (1.5) should be [30px 30px]
+	CSS Transitions with transition: all: property <border-spacing> from [unset] to [20px] at (-0.3) should be [33px 33px]
+	CSS Transitions with transition: all: property <border-spacing> from [unset] to [20px] at (0) should be [30px 30px]
+	CSS Transitions with transition: all: property <border-spacing> from [unset] to [20px] at (0.3) should be [27px 27px]
+	CSS Transitions with transition: all: property <border-spacing> from [unset] to [20px] at (0.6) should be [24px 24px]
+	CSS Transitions with transition: all: property <border-spacing> from [unset] to [20px] at (1) should be [20px 20px]
+	CSS Transitions with transition: all: property <border-spacing> from [unset] to [20px] at (1.5) should be [15px 15px]
+	CSS Transitions with transition: all: property <border-spacing> from neutral to [20px] at (-0.3) should be [7px 7px]
+	CSS Transitions with transition: all: property <border-spacing> from neutral to [20px] at (0) should be [10px 10px]
+	CSS Transitions with transition: all: property <border-spacing> from neutral to [20px] at (0.3) should be [13px 13px]
+	CSS Transitions with transition: all: property <border-spacing> from neutral to [20px] at (0.6) should be [16px 16px]
+	CSS Transitions with transition: all: property <border-spacing> from neutral to [20px] at (1) should be [20px 20px]
+	CSS Transitions with transition: all: property <border-spacing> from neutral to [20px] at (1.5) should be [25px 25px]
+	CSS Transitions: property <border-spacing> from [0px] to [10px] at (-0.3) should be [0px 0px]
+	CSS Transitions: property <border-spacing> from [0px] to [10px] at (0) should be [0px 0px]
+	CSS Transitions: property <border-spacing> from [0px] to [10px] at (0.3) should be [3px 3px]
+	CSS Transitions: property <border-spacing> from [0px] to [10px] at (0.6) should be [6px 6px]
+	CSS Transitions: property <border-spacing> from [0px] to [10px] at (1) should be [10px 10px]
+	CSS Transitions: property <border-spacing> from [0px] to [10px] at (1.5) should be [15px 15px]
+	CSS Transitions: property <border-spacing> from [inherit] to [20px] at (-0.3) should be [33px 33px]
+	CSS Transitions: property <border-spacing> from [inherit] to [20px] at (0) should be [30px 30px]
+	CSS Transitions: property <border-spacing> from [inherit] to [20px] at (0.3) should be [27px 27px]
+	CSS Transitions: property <border-spacing> from [inherit] to [20px] at (0.6) should be [24px 24px]
+	CSS Transitions: property <border-spacing> from [inherit] to [20px] at (1) should be [20px 20px]
+	CSS Transitions: property <border-spacing> from [inherit] to [20px] at (1.5) should be [15px 15px]
+	CSS Transitions: property <border-spacing> from [initial] to [20px] at (-0.3) should be [0px 0px]
+	CSS Transitions: property <border-spacing> from [initial] to [20px] at (0) should be [0px 0px]
+	CSS Transitions: property <border-spacing> from [initial] to [20px] at (0.3) should be [6px 6px]
+	CSS Transitions: property <border-spacing> from [initial] to [20px] at (0.6) should be [12px 12px]
+	CSS Transitions: property <border-spacing> from [initial] to [20px] at (1) should be [20px 20px]
+	CSS Transitions: property <border-spacing> from [initial] to [20px] at (1.5) should be [30px 30px]
+	CSS Transitions: property <border-spacing> from [unset] to [20px] at (-0.3) should be [33px 33px]
+	CSS Transitions: property <border-spacing> from [unset] to [20px] at (0) should be [30px 30px]
+	CSS Transitions: property <border-spacing> from [unset] to [20px] at (0.3) should be [27px 27px]
+	CSS Transitions: property <border-spacing> from [unset] to [20px] at (0.6) should be [24px 24px]
+	CSS Transitions: property <border-spacing> from [unset] to [20px] at (1) should be [20px 20px]
+	CSS Transitions: property <border-spacing> from [unset] to [20px] at (1.5) should be [15px 15px]
+	CSS Transitions: property <border-spacing> from neutral to [20px] at (-0.3) should be [7px 7px]
+	CSS Transitions: property <border-spacing> from neutral to [20px] at (0) should be [10px 10px]
+	CSS Transitions: property <border-spacing> from neutral to [20px] at (0.3) should be [13px 13px]
+	CSS Transitions: property <border-spacing> from neutral to [20px] at (0.6) should be [16px 16px]
+	CSS Transitions: property <border-spacing> from neutral to [20px] at (1) should be [20px 20px]
+	CSS Transitions: property <border-spacing> from neutral to [20px] at (1.5) should be [25px 25px]
+	Web Animations: property <border-spacing> from [0px] to [10px] at (-0.3) should be [0px 0px]
+	Web Animations: property <border-spacing> from [0px] to [10px] at (0) should be [0px 0px]
+	Web Animations: property <border-spacing> from [0px] to [10px] at (0.3) should be [3px 3px]
+	Web Animations: property <border-spacing> from [0px] to [10px] at (0.6) should be [6px 6px]
+	Web Animations: property <border-spacing> from [0px] to [10px] at (1) should be [10px 10px]
+	Web Animations: property <border-spacing> from [0px] to [10px] at (1.5) should be [15px 15px]
+	Web Animations: property <border-spacing> from [inherit] to [20px] at (-0.3) should be [33px 33px]
+	Web Animations: property <border-spacing> from [inherit] to [20px] at (0) should be [30px 30px]
+	Web Animations: property <border-spacing> from [inherit] to [20px] at (0.3) should be [27px 27px]
+	Web Animations: property <border-spacing> from [inherit] to [20px] at (0.6) should be [24px 24px]
+	Web Animations: property <border-spacing> from [inherit] to [20px] at (1) should be [20px 20px]
+	Web Animations: property <border-spacing> from [inherit] to [20px] at (1.5) should be [15px 15px]
+	Web Animations: property <border-spacing> from [initial] to [20px] at (-0.3) should be [0px 0px]
+	Web Animations: property <border-spacing> from [initial] to [20px] at (0) should be [0px 0px]
+	Web Animations: property <border-spacing> from [initial] to [20px] at (0.3) should be [6px 6px]
+	Web Animations: property <border-spacing> from [initial] to [20px] at (0.6) should be [12px 12px]
+	Web Animations: property <border-spacing> from [initial] to [20px] at (1) should be [20px 20px]
+	Web Animations: property <border-spacing> from [initial] to [20px] at (1.5) should be [30px 30px]
+	Web Animations: property <border-spacing> from [unset] to [20px] at (-0.3) should be [33px 33px]
+	Web Animations: property <border-spacing> from [unset] to [20px] at (0) should be [30px 30px]
+	Web Animations: property <border-spacing> from [unset] to [20px] at (0.3) should be [27px 27px]
+	Web Animations: property <border-spacing> from [unset] to [20px] at (0.6) should be [24px 24px]
+	Web Animations: property <border-spacing> from [unset] to [20px] at (1) should be [20px 20px]
+	Web Animations: property <border-spacing> from [unset] to [20px] at (1.5) should be [15px 15px]
+	Web Animations: property <border-spacing> from neutral to [20px] at (-0.3) should be [7px 7px]
+	Web Animations: property <border-spacing> from neutral to [20px] at (0) should be [10px 10px]
+	Web Animations: property <border-spacing> from neutral to [20px] at (0.3) should be [13px 13px]
+	Web Animations: property <border-spacing> from neutral to [20px] at (0.6) should be [16px 16px]
+	Web Animations: property <border-spacing> from neutral to [20px] at (1) should be [20px 20px]
+	Web Animations: property <border-spacing> from neutral to [20px] at (1.5) should be [25px 25px]
+css/css-tables/auto-layout-calc-width-001.html
+	#theTable 1
+css/css-tables/border-spacing-included-in-sizes-001.html
+	tbody 1
+	tbody 2
+	tbody 3
+	tfoot tr 4
+css/css-tables/border-writing-mode-dynamic-001.html
+	Table borders track writing mode changes
+css/css-tables/bounding-box-computation-1.html
+	Control test: Table height is 120px
+	Control test: Table width is 120px
+	Table-cell is 100px tall
+	Table-cell is 100px wide
+	Table-row is 100px tall
+	Table-row is 100px wide
+	Table-row-group is 100px tall
+	Table-row-group is 100px wide
+css/css-tables/bounding-box-computation-2.html
+	Control test: Table height is 120px
+	Control test: Table width is 120px
+	Table-cell is 100px tall
+	Table-cell is 100px wide
+	Table-row is 100px tall
+	Table-row is 100px wide
+	Table-row-group is 100px tall
+	Table-row-group is 100px wide
+css/css-tables/bounding-box-computation-3.html
+	Control test: Table height is 120px
+	Control test: Table width is 120px
+	First (empty) table-row-group is 0px tall
+	First (empty) table-row-group should be located at 10px left
+	Second table-row-group is 100px tall
+	Second table-row-group is 100px wide
+	Second table-row-group should be located at 10px left
+	Second table-row-group should be located at 10px top
+css/css-tables/caption-cyclic-percentage.html
+	max-width
+css/css-tables/caption-side-1.html
+	Caption-side inherits and reorder captions properly
+	Multiple captions can be rendered
+css/css-tables/caption-writing-mode-002.html
+	caption-writing-mode-002
+css/css-tables/chrome-rowspan-bug.html
+	table tracks correct use of rowspan
+css/css-tables/col_removal.html
+	Table grid syncs after COL removal
+css/css-tables/collapsed-border-writing-mode-color.html
+	Collapsed border between rows are table writing mode aware
+css/css-tables/colspan-001.html
+	td 1
+	td 2
+	td 3
+	td 4
+	td 5
+css/css-tables/colspan-002.html
+	td 1
+	td 2
+	td 3
+	td 4
+	td 5
+css/css-tables/colspan-003.html
+	td 1
+	td 2
+	td 3
+	td 4
+	td 5
+css/css-tables/column-track-merging.html
+	main table 10
+	main table 11
+	main table 12
+	main table 2
+	main table 5
+	main table 9
+css/css-tables/dynamic-rowspan-change.html
+	main table 1
+	main table 2
+css/css-tables/fixed-layout-1.html
+	Table-layout:fixed deals with columns generated by subsequent rows
+	Table-layout:fixed distributes width equally to all auto-columns
+	Table-layout:fixed grows the table if needed for minimum-width
+	Table-layout:fixed takes visual order into account, not dom order
+css/css-tables/fixed-layout-2.html
+	100%
+	10px
+	auto
+	calc(10px + 100%)
+	max-content
+css/css-tables/fixed-layout-calc-width-001.html
+	#theTable 1
+css/css-tables/fractional-percent-width.html
+	.cell 1
+	.cell 2
+	.cell 3
+css/css-tables/height-distribution/computing-row-measure-0.html
+	Checking intermediate min-content height for span 1 (1)
+	Checking intermediate min-content height for span 1 (3)
+css/css-tables/height-distribution/computing-row-measure-1.html
+	Checking intermediate min-content width for span 2 (1)
+	Checking intermediate min-content width for span 2 (3)
+css/css-tables/height-distribution/extra-height-given-to-all-row-groups-003.html
+	#theTable 1
+css/css-tables/height-distribution/extra-height-given-to-all-row-groups-004.html
+	#theTable 1
+css/css-tables/height-distribution/percentage-sizing-of-table-cell-children.html
+	Percentages resolve based on the column width
+	Percentages resolve based on the final column width
+	Unresolvable percentage heights are resolved as auto in first pass (replaced elements)
+	Unresolvable percentage heights are resolved as auto in first pass (unscrollable overflow)
+	Unresolvable percentage widths are resolved as auto in first pass (scrollable overflow)
+	Unresolvable percentage widths are resolved as auto in first pass (unscrollable overflow)
+css/css-tables/html-to-css-mapping-1.html
+	HTML -> CSS Mapping is applied correctly on improper table markup (no table => no border-spacing, but padding)
+	HTML -> CSS Mapping is applied correctly on improper table markup (no td => border-spacing, but no padding)
+	HTML -> CSS Mapping is applied correctly on proper table markup (border-spacing, padding)
+css/css-tables/html-to-css-mapping-2.html
+	1: HTML -> CSS Mapping for borders is applied correctly on table markup (table left color)
+	1: HTML -> CSS Mapping for borders is applied correctly on table markup (table left width)
+	3a: HTML -> CSS Mapping for borders is applied correctly on table markup (table left color)
+	3a: HTML -> CSS Mapping for borders is applied correctly on table markup (table left style)
+	3a: HTML -> CSS Mapping for borders is applied correctly on table markup (table left width)
+	3b: HTML -> CSS Mapping for borders is applied correctly on table markup (td top style)
+	3b: HTML -> CSS Mapping for borders is applied correctly on table markup (td top width)
+	3c: HTML -> CSS Mapping for borders is applied correctly on table markup (td left style)
+	3c: HTML -> CSS Mapping for borders is applied correctly on table markup (td left width)
+	4: HTML -> CSS Mapping for borders is applied correctly on table markup (table left color)
+	4: HTML -> CSS Mapping for borders is applied correctly on table markup (table left style)
+	4: HTML -> CSS Mapping for borders is applied correctly on table markup (table left width)
+	4: HTML -> CSS Mapping for borders is applied correctly on table markup (td left width)
+	5b: HTML -> CSS Mapping for borders is applied correctly on table markup (table right color)
+	5b: HTML -> CSS Mapping for borders is applied correctly on table markup (table right style)
+	5b: HTML -> CSS Mapping for borders is applied correctly on table markup (table right width)
+css/css-tables/html5-table-formatting-1.html
+	Table-columns are taken into account after missing cells are generated (empty line)
+	Table-columns are taken into account after missing cells are generated (non-empty line)
+	Table-columns are taken into account after missing cells are generated (partially empty line)
+css/css-tables/html5-table-formatting-2.html
+	Border-spacing is added between any two unmerged columns (1)
+	Border-spacing is added between any two unmerged columns (2)
+	Border-spacing is added between any two unmerged columns (3)
+	Border-spacing is added between any two unmerged columns (4)
+	Border-spacing is added between any two unmerged columns (5)
+	Border-spacing is added between any two unmerged rows (1)
+	Border-spacing is added between any two unmerged rows (2)
+	Border-spacing is added between any two unmerged rows (3)
+	Border-spacing is added between any two unmerged rows (4)
+	Border-spacing is added between any two unmerged rows (5)
+	Explicitely defined columns are not merged
+	Explicitely defined rows are not merged
+css/css-tables/html5-table-formatting-3.html
+	Anonymous consecutive columns spanned by the same set of cells are merged
+	Anonymous consecutive rows spanned by the same set of cells are merged
+	Control test for table-cell padding and border-spacing (height)
+	Control test for table-cell padding and border-spacing, etc (width)
+	Explicitely-defined consecutive columns spanned by the same set of cells are not merged
+	Explicitely-defined consecutive rows spanned by the same set of cells are not merged
+css/css-tables/html5-table-formatting-fixed-layout-1.html
+	Redundant rows of fixed-layout tables are not being merged
+css/css-tables/inheritance.html
+	Property border-collapse has initial value separate
+	Property border-collapse inherits
+	Property border-spacing inherits
+	Property caption-side has initial value top
+	Property caption-side inherits
+	Property empty-cells has initial value show
+	Property empty-cells inherits
+	Property table-layout does not inherit
+	Property table-layout has initial value auto
+css/css-tables/no-overflow-with-table-cell-margins.html
+	no-overflow-with-table-cell-margins
+css/css-tables/parsing/border-collapse-computed.html
+	Property border-collapse value 'collapse'
+	Property border-collapse value 'separate'
+css/css-tables/parsing/border-collapse-invalid.html
+	e.style['border-collapse'] = "none" should not set the property value
+	e.style['border-collapse'] = "separate collapse" should not set the property value
+css/css-tables/parsing/border-collapse-valid.html
+	e.style['border-collapse'] = "collapse" should set the property value
+	e.style['border-collapse'] = "separate" should set the property value
+css/css-tables/parsing/border-spacing-computed.html
+	Property border-spacing value '10px 20px'
+css/css-tables/parsing/border-spacing-invalid.html
+	e.style['border-spacing'] = "-20px" should not set the property value
+	e.style['border-spacing'] = "10%" should not set the property value
+	e.style['border-spacing'] = "30" should not set the property value
+	e.style['border-spacing'] = "40px 50px 60px" should not set the property value
+css/css-tables/parsing/border-spacing-valid.html
+	e.style['border-spacing'] = "0px" should set the property value
+	e.style['border-spacing'] = "10px 20px" should set the property value
+	e.style['border-spacing'] = "calc(10px + 0.5em) calc(10px - 0.5em)" should set the property value
+css/css-tables/parsing/caption-side-computed.html
+	Property caption-side value 'bottom'
+	Property caption-side value 'top'
+css/css-tables/parsing/caption-side-invalid.html
+	e.style['caption-side'] = "auto" should not set the property value
+	e.style['caption-side'] = "left" should not set the property value
+	e.style['caption-side'] = "right" should not set the property value
+	e.style['caption-side'] = "top bottom" should not set the property value
+css/css-tables/parsing/caption-side-valid.html
+	e.style['caption-side'] = "bottom" should set the property value
+	e.style['caption-side'] = "top" should set the property value
+css/css-tables/parsing/empty-cells-computed.html
+	Property empty-cells value 'hide'
+	Property empty-cells value 'show'
+css/css-tables/parsing/empty-cells-invalid.html
+	e.style['empty-cells'] = "auto" should not set the property value
+	e.style['empty-cells'] = "show hide" should not set the property value
+css/css-tables/parsing/empty-cells-valid.html
+	e.style['empty-cells'] = "hide" should set the property value
+	e.style['empty-cells'] = "show" should set the property value
+css/css-tables/parsing/table-layout-computed.html
+	Property table-layout value 'auto'
+	Property table-layout value 'fixed'
+css/css-tables/parsing/table-layout-invalid.html
+	e.style['table-layout'] = "auto fixed" should not set the property value
+	e.style['table-layout'] = "none" should not set the property value
+css/css-tables/parsing/table-layout-valid.html
+	e.style['table-layout'] = "auto" should set the property value
+	e.style['table-layout'] = "fixed" should set the property value
+css/css-tables/percent-width-ignored-002.tentative.html
+	#stf 1
+css/css-tables/table-cell-scroll-height.html
+	scrollHeight on scrollable table cell
+css/css-tables/table-cell-writing-mode-computed.html
+	Computed value of orthogonal writing-mode on table cell
+css/css-tables/table-model-fixup-2.html
+	Replaced elements inside a table cannot be table-cell and are considered inline -- img elements (top)
+	Replaced elements inside a table cannot be table-cell and are considered inline -- input elements (top)
+	Replaced elements inside a table cannot be table-column and are considered inline -- img elements (top)
+	Replaced elements inside a table cannot be table-column and are considered inline -- img elements (width)
+	Replaced elements inside a table cannot be table-column and are considered inline -- input elements (top)
+	Replaced elements inside a table cannot be table-row and are considered inline -- img elements (width)
+	Replaced elements outside a table cannot be inline-table and are considered inline -- img elements
+	Replaced elements outside a table cannot be inline-table and are considered inline -- input=button elements
+	Replaced elements outside a table cannot be inline-table and are considered inline -- input=file elements
+	Replaced elements outside a table cannot be inline-table and are considered inline -- input=text elements
+	Replaced elements outside a table cannot be table-caption and are considered inline -- img elements
+	Replaced elements outside a table cannot be table-cell and are considered inline -- img elements
+	Replaced elements outside a table cannot be table-cell and are considered inline -- input=button elements
+	Replaced elements outside a table cannot be table-cell and are considered inline -- input=file elements
+	Replaced elements outside a table cannot be table-cell and are considered inline -- input=text elements
+	Replaced elements outside a table cannot be table-column and are considered inline -- img elements
+	Replaced elements outside a table cannot be table-column and are considered inline -- input=button elements
+	Replaced elements outside a table cannot be table-column and are considered inline -- input=file elements
+	Replaced elements outside a table cannot be table-column and are considered inline inline -- input=text elements
+	Replaced elements outside a table cannot be table-row and are considered inline -- img elements
+	Replaced elements outside a table cannot be table-row and are considered inline -- input=button elements
+	Replaced elements outside a table cannot be table-row and are considered inline -- input=file elements
+	Replaced elements outside a table cannot be table-row and are considered inline -- input=text elements
+	Replaced elements outside a table cannot be table-row-group and are considered inline -- img elements
+	Replaced elements outside a table cannot be table-row-group and are considered inline -- input=button elements
+	Replaced elements outside a table cannot be table-row-group and are considered inline -- input=file elements
+	Replaced elements outside a table cannot be table-row-group and are considered inline -- input=text elements
+css/css-tables/table-model-fixup.html
+	1.1. Children of a table-column are treated as if they had display: none.
+	1.2. Children of a table-column-group which are not a table-column are treated as if they had display: none.
+	1.4. Anonymous inline boxes which contains only white space and are between two immediate siblings *each* of which is a table-non-root element, are treated as if they had display: none.
+	2.1. An anonymous table-row box must be generated around each sequence of consecutive children of a table-root box which are not proper table child boxes. (1/2)
+	2.1. An anonymous table-row box must be generated around each sequence of consecutive children of a table-root box which are not proper table child boxes. (2/2)
+	2.2. An anonymous table-row box must be generated around each sequence of consecutive children of a table-row-grouping box which are not table-row boxes. (3/3)
+	2.3 happens after 2.1. and 2.2. (1/2)
+	2.3 happens after 2.1. and 2.2. (2/2)
+	3.2. An anonymous table or inline-table box must be generated around each sequence of consecutive proper table child box which are misparented
+css/css-tables/table-position-sticky-computed.html
+	Computed value of position:sticky on TBODY
+	Computed value of position:sticky on TD
+	Computed value of position:sticky on TFOOT
+	Computed value of position:sticky on THEAD
+	Computed value of position:sticky on TR
+css/css-tables/tentative/baseline-table.html
+	.container 1
+	.container 10
+	.container 15
+	.container 2
+	.container 5
+	.container 7
+	.container 8
+	.container 9
+css/css-tables/tentative/baseline-td.html
+	table, .display-table 1
+	table, .display-table 2
+	table, .display-table 4
+	table, .display-table 5
+css/css-tables/tentative/caption.html
+	table 10
+	table 11
+	table 12
+	table 4
+	table 5
+	table 7
+	table 8
+	table 9
+css/css-tables/tentative/col-collapse-table-size.html
+	main table 1
+	main table 2
+	main table 3
+	main table 4
+	main table 5
+css/css-tables/tentative/colgroup-col.html
+	table 1
+	table 2
+	table 5
+css/css-tables/tentative/colspan-redistribution.html
+	table 1
+	table 10
+	table 11
+	table 13
+	table 2
+	table 20
+	table 21
+	table 24
+	table 27
+	table 28
+	table 29
+	table 30
+	table 31
+	table 4
+	table 6
+	table 7
+	table 9
+css/css-tables/tentative/column-widths.html
+	table 1
+	table 10
+	table 11
+	table 14
+	table 15
+	table 16
+	table 19
+	table 2
+	table 21
+	table 22
+	table 23
+	table 25
+	table 26
+	table 27
+	table 28
+	table 29
+	table 30
+	table 4
+	table 6
+	table 9
+css/css-tables/tentative/element-sizing.html
+	table 1
+	table 2
+css/css-tables/tentative/rowspan-height-redistribution.html
+	table 1
+	table 10
+	table 11
+	table 12
+	table 16
+	table 19
+	table 24
+	table 6
+css/css-tables/tentative/table-fixed-minmax.html
+	table's width inside an absolute block is infinite
+	table's width inside flexbox width:auto is not infinite
+	table's width inside grid width:auto is not infinite
+css/css-tables/tentative/table-height-redistribution.html
+	table 1
+	table 10
+	table 12
+	table 13
+	table 14
+	table 15
+	table 16
+	table 2
+	table 23
+	table 24
+	table 3
+	table 4
+	table 6
+	table 7
+	table 8
+	table 9
+css/css-tables/tentative/table-limited-quirks.html
+	decoration propagates into table
+	table 1
+	table 3
+	table 4
+	table 6
+css/css-tables/tentative/table-minmax.html
+	table 10
+	table 16
+	table 3
+	table 4
+	table 5
+	table 6
+	table 7
+	table 8
+	table 9
+css/css-tables/tentative/table-quirks.html
+	table 3
+	table 4
+css/css-tables/tentative/table-width-redistribution-fixed-padding.html
+	table 1
+	table 10
+	table 2
+	table 3
+	table 4
+css/css-tables/tentative/table-width-redistribution-fixed.html
+	table 1
+	table 10
+	table 11
+	table 14
+	table 15
+	table 16
+	table 17
+	table 18
+	table 2
+	table 20
+	table 21
+	table 23
+	table 24
+	table 25
+	table 26
+	table 4
+	table 5
+	table 6
+	table 7
+	table 9
+css/css-tables/tentative/table-width-redistribution.html
+	table 15
+	table 16
+	table 17
+	table 18
+	table 2
+	table 20
+	table 21
+	table 22
+	table 5
+	table 7
+	table 8
+css/css-tables/tentative/tbody-height-redistribution.html
+	table 1
+	table 6
+css/css-tables/tentative/td-box-sizing-001.html
+	table 1
+	table 10
+	table 12
+	table 13
+	table 2
+	table 3
+	table 4
+	table 5
+	table 7
+	table 9
+css/css-tables/tentative/td-box-sizing-002.html
+	.t 1
+	.t 10
+	.t 12
+	.t 14
+	.t 15
+	.t 2
+	.t 4
+	.t 5
+	.t 7
+	.t 8
+	.t 9
+css/css-tables/tentative/td-box-sizing-003.html
+	table 1
+	table 11
+	table 2
+	table 3
+	table 4
+css/css-tables/visibility-collapse-col-001.html
+	col visibility:collapse doesn't change table height
+css/css-tables/visibility-collapse-col-002.html
+	col visibility:collapse doesn't change table height
+css/css-tables/visibility-collapse-col-003.html
+	col visibility:collapse doesn't change table height
+css/css-tables/visibility-collapse-col-004-dynamic.html
+	col visibility:collapse doesn't change table height
+css/css-tables/visibility-collapse-col-005.html
+	col visibility:collapse doesn't change table height
+css/css-tables/visibility-collapse-colspan-001.html
+	col visibility:collapse doesn't change table height
+css/css-tables/visibility-collapse-colspan-002.html
+	col visibility:collapse doesn't change table height
+css/css-tables/visibility-collapse-colspan-crash.html
+	No crash or assertion failure. crbug.com/174167
+css/css-tables/visibility-collapse-non-rowcol-001.html
+	span visibility:collapse has no effect on span height
+	span visibility:collapse has no effect on span width
+	table height is unchanged
+	table width is unchanged
+	td visibility:collapse has no effect on td height
+	td visibility:collapse has no effect on td width
+css/css-tables/visibility-collapse-row-001.html
+	row visibility:collapse doesn't change table width, unlike display:none
+css/css-tables/visibility-collapse-row-002-dynamic.html
+	row visibility:collapse doesn't change table width, unlike display:none
+css/css-tables/visibility-collapse-row-003-dynamic.html
+	row visibility:collapse doesn't change table width, unlike display:none
+css/css-tables/visibility-collapse-row-group-001.html
+	row group visibility:collapse doesn't change table width
+	the third row stays the same
+css/css-tables/visibility-collapse-row-group-002.html
+	row group visibility:collapse doesn't change table width
+css/css-tables/visibility-collapse-rowspan-001.html
+	spanning row visibility:collapse doesn't change height in this case
+	spanning row visibility:collapse doesn't change table width
+css/css-tables/visibility-collapse-rowspan-002-border-separate.html
+	first row stays the same height
+	fourth row stays the same height
+	spanning row visibility:collapse doesn't change table width
+	third row stays the same height
+css/css-tables/visibility-collapse-rowspan-002.html
+	first row stays the same height
+	fourth row stays the same height
+	spanning row visibility:collapse doesn't change table width
+	third row stays the same height
+css/css-tables/visibility-collapse-rowspan-003-border-separate.html
+	fifth row height doesn't change
+	first row height doesn't change
+	fourth row height doesn't change
+	second row height doesn't change
+	spanning row visibility:collapse doesn't change table width
+css/css-tables/visibility-collapse-rowspan-003.html
+	fifth row height doesn't change
+	first row height doesn't change
+	fourth row height doesn't change
+	second row height doesn't change
+	spanning row visibility:collapse doesn't change table width
+css/css-tables/visibility-collapse-rowspan-004-dynamic.html
+	(2nd collapse) spanning row visibility:collapse doesn't change table width
+	spanning row visibility:collapse doesn't change table width
+	when third row is collapsed again, first row stays the same height
+	when third row is collapsed again, fourth row stays the same height
+	when third row is collapsed again, second row stays the same height
+	when third row is collapsed, first row stays the same height
+	when third row is collapsed, fourth row stays the same height
+	when third row is collapsed, second row stays the same height
+	when third row is visible, fifth row stays the same height
+	when third row is visible, first row stays the same height
+	when third row is visible, fourth row stays the same height
+	when third row is visible, second row stays the same height
+	when third row is visible, spanning cell stays the same height
+	when third row is visible, third row stays the same height
+css/css-tables/visibility-collapse-rowspan-crash.html
+	No crash or assertion failure. crbug.com/753515
+css/css-tables/visibility-hidden-col-001.html
+	visibility:hidden doesn't change table height
+	visibility:hidden doesn't change table width
+css/css-tables/visibility-hidden-nested-001.html
+	cell visibility:hidden doesn't change cell height
+	cell visibility:hidden doesn't change cell width
+	row visibility:hidden doesn't change row height
+	row visibility:hidden doesn't change row width
+	span visibility:hidden doesn't change span height
+	span visibility:hidden doesn't change span width
+	table visibility:hidden doesn't change table height
+	table visibility:hidden doesn't change table width
+css/css-tables/visibility-hidden-nested-002.html
+	hidden and visible cells should have same height
+	hidden and visible cells should have same width
+	table visibility:hidden doesn't change table height
+	table visibility:hidden doesn't change table width
+css/css-tables/visibility-hidden-row-001.html
+	Table height is 222px
+	row visibility:hidden doesn't change table height
+	row visibility:hidden doesn't change table width
+css/css-tables/visibility-hidden-row-002.html
+	Table height is 222px
+	row visibility:hidden doesn't change table height
+	row visibility:hidden doesn't change table width
+css/css-tables/width-distribution/computing-column-measure-0.html
+	Checking intermediate min-content width for span 1 (1)
+	Checking intermediate min-content width for span 1 (2)
+	Checking intermediate min-content width for span 1 (3)
+css/css-tables/width-distribution/computing-column-measure-2.html
+	Table recalculations should match the reference
+css/css-tables/width-distribution/computing-table-width-0.html
+	Width is 100px due to 100px content size of caption
+css/css-tables/width-distribution/computing-table-width-1.html
+	The box should be 300px since that is the size of the content
+css/css-tables/width-distribution/distribution-algo-1.html
+	The box should be 300px since that is the size of the content
+	The first cell is 100px wide due to its content's size
+	The first cell is 200px wide due to its content's size
+css/css-tables/width-distribution/distribution-algo-2.html
+	The box should be 300px since that is the size of the content
+	The first cell is 100px wide due to its content's size
+	The first cell is 200px wide due to its content's size
+css/css-tables/width-distribution/distribution-algo-min-content-guess.html
+	The box should be 300px since that is the size of the content
+	The first cell is 100px wide due to its content's size
+	The first cell is 200px wide due to its content's size
+css/css-tables/width-distribution/distribution-algo-min-content-percent-guess.html
+	The box should be 400px since that is the size of the content
+	The first cell is 200px due to its 50% specified width is greater than 
+	The second cell is 200px due to the 50% set on the first cell and the second gets distributed the remaining space since its auto
+css/css-tables/width-distribution/distribution-algo-min-content-specified-guess.1.html
+	The box should be 75px due to its min-content size.
+css/css-tables/width-distribution/td-max-width-auto-layout.html
+	Cell with max-width equal to width is not affected
+	Cell with max-width larger than width is not affected
+	Cell without max-width is not affected
+css/css-tables/width-distribution/td-min-width-auto-layout.html
+	Cell with min-width equal to width is not affected
+	Cell with min-width larger than width is expanded
+	Cell with min-width smaller than width is not affected
+css/css-tables/width-distribution/td-with-subpixel-padding-vertical-rl.html
+	td-with-subpixel-padding-vertical-rl
+css/css-tables/width-distribution/td-with-subpixel-padding.html
+	td-with-subpixel-padding

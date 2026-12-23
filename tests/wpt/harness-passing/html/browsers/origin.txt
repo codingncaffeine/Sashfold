@@ -1,0 +1,300 @@
+# The testharness subtests under html/browsers/origin that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/browsers/origin/api/file-scheme-origin.tentative.any.html
+	`Origin.from('file://')` opaque origins.
+html/browsers/origin/api/origin-comparison.any.html
+	Comparison of `Origin.from(<url-string>)` opaque origins.
+	Comparison of `new Origin()` opaque origins.
+	Comparison of tuple origins.
+	Comparisons are schemeful.
+html/browsers/origin/api/origin-from-global.any.html
+	Origin.from(globalThis) is a tuple origin.
+html/browsers/origin/api/origin-from-hyperlinkelementutils.window.html
+	Origin.from(<a href="about:blank">) returns an opaque origin.
+	Origin.from(<a href="blob:https://example.com/some-guid">) returns a tuple origin.
+	Origin.from(<a href="blob:weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(<a href="blob:weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(<a href="data:text/plain,opaque">) returns an opaque origin.
+	Origin.from(<a href="ftp://example.com/">) returns a tuple origin.
+	Origin.from(<a href="ftp://ftp.example">) returns a tuple origin.
+	Origin.from(<a href="http://site.example">) returns a tuple origin.
+	Origin.from(<a href="http://sub.site.example">) returns a tuple origin.
+	Origin.from(<a href="https://127.0.0.1/">) returns a tuple origin.
+	Origin.from(<a href="https://[::1]/">) returns a tuple origin.
+	Origin.from(<a href="https://example.com/path?query#fragment">) returns a tuple origin.
+	Origin.from(<a href="https://has.a.port:1234/and/path">) returns a tuple origin.
+	Origin.from(<a href="https://site.example">) returns a tuple origin.
+	Origin.from(<a href="https://site.example:123">) returns a tuple origin.
+	Origin.from(<a href="https://sub.site.example">) returns a tuple origin.
+	Origin.from(<a href="https://sub.site.example:123">) returns a tuple origin.
+	Origin.from(<a href="https://trailing.slash/">) returns a tuple origin.
+	Origin.from(<a href="https://user:pass@site.example">) returns a tuple origin.
+	Origin.from(<a href="https://xn--mlauted-m2a.example">) returns a tuple origin.
+	Origin.from(<a href="https://ümlauted.example">) returns a tuple origin.
+	Origin.from(<a href="weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(<a href="weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(<a href="ws://ws.example">) returns a tuple origin.
+	Origin.from(<a href="wss://wss.example">) returns a tuple origin.
+	Origin.from(<a>) throws.
+	Origin.from(<area href="about:blank">) returns an opaque origin.
+	Origin.from(<area href="blob:https://example.com/some-guid">) returns a tuple origin.
+	Origin.from(<area href="blob:weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(<area href="blob:weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(<area href="data:text/plain,opaque">) returns an opaque origin.
+	Origin.from(<area href="ftp://example.com/">) returns a tuple origin.
+	Origin.from(<area href="ftp://ftp.example">) returns a tuple origin.
+	Origin.from(<area href="http://site.example">) returns a tuple origin.
+	Origin.from(<area href="http://sub.site.example">) returns a tuple origin.
+	Origin.from(<area href="https://127.0.0.1/">) returns a tuple origin.
+	Origin.from(<area href="https://[::1]/">) returns a tuple origin.
+	Origin.from(<area href="https://example.com/path?query#fragment">) returns a tuple origin.
+	Origin.from(<area href="https://has.a.port:1234/and/path">) returns a tuple origin.
+	Origin.from(<area href="https://site.example">) returns a tuple origin.
+	Origin.from(<area href="https://site.example:123">) returns a tuple origin.
+	Origin.from(<area href="https://sub.site.example">) returns a tuple origin.
+	Origin.from(<area href="https://sub.site.example:123">) returns a tuple origin.
+	Origin.from(<area href="https://trailing.slash/">) returns a tuple origin.
+	Origin.from(<area href="https://user:pass@site.example">) returns a tuple origin.
+	Origin.from(<area href="https://xn--mlauted-m2a.example">) returns a tuple origin.
+	Origin.from(<area href="https://ümlauted.example">) returns a tuple origin.
+	Origin.from(<area href="weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(<area href="weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(<area href="ws://ws.example">) returns a tuple origin.
+	Origin.from(<area href="wss://wss.example">) returns a tuple origin.
+	Origin.from(<area>) throws.
+	Origin.from(MathML <a>) throws.
+	Origin.from(SVG <a href="about:blank">) returns an opaque origin.
+	Origin.from(SVG <a href="blob:https://example.com/some-guid">) returns a tuple origin.
+	Origin.from(SVG <a href="blob:weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(SVG <a href="blob:weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(SVG <a href="data:text/plain,opaque">) returns an opaque origin.
+	Origin.from(SVG <a href="ftp://example.com/">) returns a tuple origin.
+	Origin.from(SVG <a href="ftp://ftp.example">) returns a tuple origin.
+	Origin.from(SVG <a href="http://site.example">) returns a tuple origin.
+	Origin.from(SVG <a href="http://sub.site.example">) returns a tuple origin.
+	Origin.from(SVG <a href="https://127.0.0.1/">) returns a tuple origin.
+	Origin.from(SVG <a href="https://[::1]/">) returns a tuple origin.
+	Origin.from(SVG <a href="https://example.com/path?query#fragment">) returns a tuple origin.
+	Origin.from(SVG <a href="https://has.a.port:1234/and/path">) returns a tuple origin.
+	Origin.from(SVG <a href="https://site.example">) returns a tuple origin.
+	Origin.from(SVG <a href="https://site.example:123">) returns a tuple origin.
+	Origin.from(SVG <a href="https://sub.site.example">) returns a tuple origin.
+	Origin.from(SVG <a href="https://sub.site.example:123">) returns a tuple origin.
+	Origin.from(SVG <a href="https://trailing.slash/">) returns a tuple origin.
+	Origin.from(SVG <a href="https://user:pass@site.example">) returns a tuple origin.
+	Origin.from(SVG <a href="https://xn--mlauted-m2a.example">) returns a tuple origin.
+	Origin.from(SVG <a href="https://ümlauted.example">) returns a tuple origin.
+	Origin.from(SVG <a href="weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(SVG <a href="weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(SVG <a href="ws://ws.example">) returns a tuple origin.
+	Origin.from(SVG <a href="wss://wss.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="about:blank">) returns an opaque origin.
+	Origin.from(SVG <a xlink:href="blob:https://example.com/some-guid">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="blob:weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(SVG <a xlink:href="blob:weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(SVG <a xlink:href="data:text/plain,opaque">) returns an opaque origin.
+	Origin.from(SVG <a xlink:href="ftp://example.com/">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="ftp://ftp.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="http://site.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="http://sub.site.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://127.0.0.1/">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://[::1]/">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://example.com/path?query#fragment">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://has.a.port:1234/and/path">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://site.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://site.example:123">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://sub.site.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://sub.site.example:123">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://trailing.slash/">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://user:pass@site.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://xn--mlauted-m2a.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="https://ümlauted.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="weird-hierarchical-protocol://host/path?etc">) returns an opaque origin.
+	Origin.from(SVG <a xlink:href="weird-protocol:whatever">) returns an opaque origin.
+	Origin.from(SVG <a xlink:href="ws://ws.example">) returns a tuple origin.
+	Origin.from(SVG <a xlink:href="wss://wss.example">) returns a tuple origin.
+	Origin.from(SVG <a>) throws.
+html/browsers/origin/api/origin-from-location.window.html
+	Origin.from(Location) throws for cross-origin frames.
+	Origin.from(window.location) throws.
+html/browsers/origin/api/origin-from-messageevent-opaque.window.html
+	Origin.from(MessageEvent) returns an opaque origin for a sandboxed frame.
+	Origin.from(MessageEvent) returns the same opaque origin for each message from a sandboxed frame.
+html/browsers/origin/api/origin-from-messageevent.window.html
+	Constructed `MessageEvent` objects have no real origins.
+	Origin.from(MessageEvent) returns a tuple origin for messages from cross-origin frames.
+	Origin.from(MessageEvent) returns a tuple origin for messages from same-origin frames.
+	Origin.from(MessageEvent) returns an opaque origin for messages from sandboxed frames.
+html/browsers/origin/api/origin-from-origin.any.html
+	Origin.from(Origin.from("about:blank")) is an opaque origin.
+	Origin.from(Origin.from("blob:https://example.com/some-guid")) is an tuple origin.
+	Origin.from(Origin.from("blob:weird-hierarchical-protocol://host/path?etc")) is an opaque origin.
+	Origin.from(Origin.from("blob:weird-protocol:whatever")) is an opaque origin.
+	Origin.from(Origin.from("data:text/plain,opaque")) is an opaque origin.
+	Origin.from(Origin.from("ftp://example.com/")) is an tuple origin.
+	Origin.from(Origin.from("ftp://ftp.example")) is an tuple origin.
+	Origin.from(Origin.from("http://site.example")) is an tuple origin.
+	Origin.from(Origin.from("http://sub.site.example")) is an tuple origin.
+	Origin.from(Origin.from("https://127.0.0.1/")) is an tuple origin.
+	Origin.from(Origin.from("https://[::1]/")) is an tuple origin.
+	Origin.from(Origin.from("https://example.com/path?query#fragment")) is an tuple origin.
+	Origin.from(Origin.from("https://has.a.port:1234/and/path")) is an tuple origin.
+	Origin.from(Origin.from("https://site.example")) is an tuple origin.
+	Origin.from(Origin.from("https://site.example:123")) is an tuple origin.
+	Origin.from(Origin.from("https://sub.site.example")) is an tuple origin.
+	Origin.from(Origin.from("https://sub.site.example:123")) is an tuple origin.
+	Origin.from(Origin.from("https://trailing.slash/")) is an tuple origin.
+	Origin.from(Origin.from("https://user:pass@site.example")) is an tuple origin.
+	Origin.from(Origin.from("https://xn--mlauted-m2a.example")) is an tuple origin.
+	Origin.from(Origin.from("https://ümlauted.example")) is an tuple origin.
+	Origin.from(Origin.from("weird-hierarchical-protocol://host/path?etc")) is an opaque origin.
+	Origin.from(Origin.from("weird-protocol:whatever")) is an opaque origin.
+	Origin.from(Origin.from("ws://ws.example")) is an tuple origin.
+	Origin.from(Origin.from("wss://wss.example")) is an tuple origin.
+html/browsers/origin/api/origin-from-string.any.html
+	Origin.from("") throws a TypeError.
+	Origin.from("about:blank") is an opaque origin.
+	Origin.from("blob:https://example.com/some-guid") is a tuple origin.
+	Origin.from("blob:weird-hierarchical-protocol://host/path?etc") is an opaque origin.
+	Origin.from("blob:weird-protocol:whatever") is an opaque origin.
+	Origin.from("data:text/plain,opaque") is an opaque origin.
+	Origin.from("ftp://example.com/") is a tuple origin.
+	Origin.from("ftp://ftp.example") is a tuple origin.
+	Origin.from("http://site.example") is a tuple origin.
+	Origin.from("http://sub.site.example") is a tuple origin.
+	Origin.from("https://127.0.0.1/") is a tuple origin.
+	Origin.from("https://[::1]/") is a tuple origin.
+	Origin.from("https://example.com/path?query#fragment") is a tuple origin.
+	Origin.from("https://has.a.port:1234/and/path") is a tuple origin.
+	Origin.from("https://site.example") is a tuple origin.
+	Origin.from("https://site.example:123") is a tuple origin.
+	Origin.from("https://sub.site.example") is a tuple origin.
+	Origin.from("https://sub.site.example:123") is a tuple origin.
+	Origin.from("https://trailing.slash/") is a tuple origin.
+	Origin.from("https://user:pass@site.example") is a tuple origin.
+	Origin.from("https://xn--mlauted-m2a.example") is a tuple origin.
+	Origin.from("https://ümlauted.example") is a tuple origin.
+	Origin.from("not-valid") throws a TypeError.
+	Origin.from("weird-hierarchical-protocol://host/path?etc") is an opaque origin.
+	Origin.from("weird-protocol:whatever") is an opaque origin.
+	Origin.from("ws://ws.example") is a tuple origin.
+	Origin.from("wss://wss.example") is a tuple origin.
+html/browsers/origin/api/origin-from-url.any.html
+	Origin.from("") throws a TypeError.
+	Origin.from("about:blank") is an opaque origin.
+	Origin.from("blob:https://example.com/some-guid") is a tuple origin.
+	Origin.from("blob:weird-hierarchical-protocol://host/path?etc") is an opaque origin.
+	Origin.from("blob:weird-protocol:whatever") is an opaque origin.
+	Origin.from("data:text/plain,opaque") is an opaque origin.
+	Origin.from("ftp://example.com/") is a tuple origin.
+	Origin.from("ftp://ftp.example") is a tuple origin.
+	Origin.from("http://site.example") is a tuple origin.
+	Origin.from("http://sub.site.example") is a tuple origin.
+	Origin.from("https://127.0.0.1/") is a tuple origin.
+	Origin.from("https://[::1]/") is a tuple origin.
+	Origin.from("https://example.com/path?query#fragment") is a tuple origin.
+	Origin.from("https://has.a.port:1234/and/path") is a tuple origin.
+	Origin.from("https://site.example") is a tuple origin.
+	Origin.from("https://site.example:123") is a tuple origin.
+	Origin.from("https://sub.site.example") is a tuple origin.
+	Origin.from("https://sub.site.example:123") is a tuple origin.
+	Origin.from("https://trailing.slash/") is a tuple origin.
+	Origin.from("https://user:pass@site.example") is a tuple origin.
+	Origin.from("https://xn--mlauted-m2a.example") is a tuple origin.
+	Origin.from("https://ümlauted.example") is a tuple origin.
+	Origin.from("not-valid") throws a TypeError.
+	Origin.from("weird-hierarchical-protocol://host/path?etc") is an opaque origin.
+	Origin.from("weird-protocol:whatever") is an opaque origin.
+	Origin.from("ws://ws.example") is a tuple origin.
+	Origin.from("wss://wss.example") is a tuple origin.
+html/browsers/origin/api/origin-from-window.window.html
+	Origin.from(Window) returns a tuple origin for same-origin frames.
+	Origin.from(Window) returns an opaque origin for a data URL source.
+	Origin.from(Window) throws for cross-origin frames.
+	Origin.from(Window) throws for sandboxed frames.
+	Origin.from(window) returns a tuple origin.
+html/browsers/origin/api/origin-from-worker.window.html
+	Comparison of `Origin.from(Worker)` for opaque data URL origin.
+	Comparison of `Origin.from(Worker)` tuple origins.
+html/browsers/origin/api/origin-from.any.html
+	Origin.from(1) throws a TypeError.
+	Origin.from(1.1) throws a TypeError.
+	Origin.from([object Object]) throws a TypeError.
+	Origin.from(function Object() { [native code] }) throws a TypeError.
+	Origin.from(function Origin() { [native code] }) throws a TypeError.
+	Origin.from(function from() { [native code] }) throws a TypeError.
+	Origin.from(null) throws a TypeError.
+	Origin.from(true) throws a TypeError.
+	Origin.from(undefined) throws a TypeError.
+html/browsers/origin/cross-origin-objects/cross-origin-due-to-document-domain-only.html
+	Cross-origin due to document.domain
+html/browsers/origin/cross-origin-objects/cross-origin-objects-function-caching.html
+	Cross-origin Location `href` setter is cached
+	Cross-origin Location `replace` method is cached
+	Cross-origin Window accessors are cached
+	Cross-origin Window methods are cached
+html/browsers/origin/cross-origin-objects/cross-origin-objects-function-length.html
+	Cross-origin Location `href` setter has correct 'length'
+	Cross-origin Location `replace` method has correct 'length'
+	Cross-origin Window accessors have correct 'length'
+	Cross-origin Window methods have correct 'length'
+html/browsers/origin/cross-origin-objects/cross-origin-objects-function-name.html
+	Cross-origin Location `href` setter has correct 'name'
+	Cross-origin Location `replace` method has correct 'name'
+	Cross-origin Window accessors have correct 'name'
+	Cross-origin Window methods have correct 'name'
+html/browsers/origin/cross-origin-objects/cross-origin-objects.html
+	Basic sanity-checking (cross-origin)
+	Basic sanity-checking (cross-site)
+	Basic sanity-checking (same-origin + document.domain)
+html/browsers/origin/cross-origin-objects/window-location-and-location-href-cross-realm-set.html
+	Cross-origin location.href getter throws SecurityError in lexical realm
+	Cross-origin location.href setter throws TypeError in lexical realm on invalid |this| value
+	Cross-origin location.href setter throws TypeError in lexical realm on non-coercible URL argument
+	Cross-origin window.location setter throws TypeError in lexical realm on invalid |this| value
+	Cross-origin window.location setter throws TypeError in lexical realm on non-coercible URL argument
+	Same-origin location.href getter throws TypeError in holder's realm on invalid |this| value
+	Same-origin location.href setter throws TypeError in holder's realm on invalid |this| value
+	Same-origin location.href setter throws TypeError in holder's realm on non-coercible URL argument
+	Same-origin window.location getter throws TypeError in holder's realm on invalid |this| value
+	Same-origin window.location setter throws TypeError in holder's realm on invalid |this| value
+	Same-origin window.location` setter throws TypeError in holder's realm on non-coercible URL argument
+html/browsers/origin/inheritance/about-blank-iframe.html
+	about:blank in child browsing context aliases security origin
+html/browsers/origin/inheritance/about-srcdoc.html
+	about:srcdoc aliases security origin
+html/browsers/origin/inheritance/javascript-url.html
+	javascript: aliases security origin
+html/browsers/origin/origin-keyed-agent-clusters/document-domain.sub.https.html
+	The registrable domain suffix check must happen before the bail-out
+html/browsers/origin/origin-of-data-document.html
+	The origin of a 'data:' document in a frame is opaque.
+html/browsers/origin/relaxing-the-same-origin-restriction/document_domain.html
+	basics
+	current document
+	new Document()
+html/browsers/origin/relaxing-the-same-origin-restriction/document_domain_access_details.sub.html
+	Access allowed if different-origin but both set document.domain to parent domain.
+	Access allowed if same-origin and both set document.domain to existing value.
+	Access allowed if same-origin with no 'document.domain' modification. (Sanity check)
+	Access disallowed again if same-origin, both set document-domain to existing value, then one sets to parent.
+	Access disallowed if same-origin but only one sets document.domain.
+	Access evolves correctly for cross-origin objects when we join up via document.domain and then diverge again.
+	Access evolves correctly for non-cross-origin objects when we join up via document.domain and then diverge again.
+	Access is not revoked to Document object when we stop being same effective script origin due to document.domain.
+	Access is not revoked to random object when we stop being same effective script origin due to document.domain.
+	Access is revoked to Location object when we stop being same effective script origin due to document.domain.
+	Access is revoked to Window object when we stop being same effective script origin due to document.domain.
+	Access not allowed if different-origin with no 'document.domain' modification. (Sanity check)
+html/browsers/origin/relaxing-the-same-origin-restriction/document_domain_setter.html
+	failed setting of document.domain
+	failed setting of document.domain for documents without browsing context
+html/browsers/origin/relaxing-the-same-origin-restriction/document_domain_setter_srcdoc.html
+	srcdoc can access when parent modifies 'document.domain'.
+	srcdoc can access with no 'document.domain' modification.
+	srcdoc can access with valid 'document.domain'.
+html/browsers/origin/relaxing-the-same-origin-restriction/sandboxed-document_domain.html
+	Sandboxed document.domain 1
+	Sandboxed document.domain 2
+	Sandboxed document.domain 3

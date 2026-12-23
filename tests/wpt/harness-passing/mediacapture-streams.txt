@@ -1,0 +1,87 @@
+# The testharness subtests under mediacapture-streams that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+mediacapture-streams/GUM-api.https.html
+	mediaDevices.getUserMedia() is present on navigator
+mediacapture-streams/GUM-empty-option-param.https.html
+	Tests that getUserMedia is rejected with a TypeError when used with an empty options parameter
+mediacapture-streams/GUM-unknownkey-option-param.https.html
+	Tests that getUserMedia is rejected with a TypeError when used with an unknown constraint
+mediacapture-streams/MediaDevices-enumerateDevices-not-allowed-camera.https.html
+	Camera is not exposed in mediaDevices.enumerateDevices() when blocked by Permissions-Policy header
+mediacapture-streams/MediaDevices-enumerateDevices-not-allowed-mic.https.html
+	Microphone is not exposed in mediaDevices.enumerateDevices() when blocked by Permissions-Policy
+mediacapture-streams/MediaDevices-enumerateDevices-returned-objects.https.html
+	enumerateDevices exposes mostly empty objects ahead of successful getUserMedia call
+mediacapture-streams/MediaDevices-enumerateDevices.https.html
+	InputDeviceInfo is supported
+	mediaDevices.enumerateDevices() is present and working - before capture
+mediacapture-streams/MediaDevices-getSupportedConstraints.https.html
+	navigator.mediaDevices.getSupportedConstraints exists
+mediacapture-streams/MediaDevices-getUserMedia.https.html
+	mediaDevices.getUserMedia() is present on navigator
+mediacapture-streams/MediaStream-default-permissions-policy.https.html
+	Default "camera" permissions policy ["self"] disallows cross-origin iframes.
+	Default "camera;microphone" permissions policy ["self"] disallows cross-origin iframes.
+	Default "microphone" permissions policy ["self"] disallows cross-origin iframes.
+	permissions policy "camera" can be disabled in same-origin iframes using "allow" attribute.
+	permissions policy "camera;microphone" can be disabled in same-origin iframes using "allow" attribute.
+	permissions policy "microphone" can be disabled in same-origin iframes using "allow" attribute.
+mediacapture-streams/MediaStreamTrack-getCapabilities.https.html
+	Setup audio InputDeviceInfo getCapabilities() test for autoGainControl
+	Setup audio InputDeviceInfo getCapabilities() test for channelCount
+	Setup audio InputDeviceInfo getCapabilities() test for deviceId
+	Setup audio InputDeviceInfo getCapabilities() test for echoCancellation
+	Setup audio InputDeviceInfo getCapabilities() test for groupId
+	Setup audio InputDeviceInfo getCapabilities() test for latency
+	Setup audio InputDeviceInfo getCapabilities() test for noiseSuppression
+	Setup audio InputDeviceInfo getCapabilities() test for sampleRate
+	Setup audio InputDeviceInfo getCapabilities() test for sampleSize
+	Setup audio InputDeviceInfo getCapabilities() test for voiceIsolation
+	Setup video InputDeviceInfo getCapabilities() test for aspectRatio
+	Setup video InputDeviceInfo getCapabilities() test for deviceId
+	Setup video InputDeviceInfo getCapabilities() test for facingMode
+	Setup video InputDeviceInfo getCapabilities() test for frameRate
+	Setup video InputDeviceInfo getCapabilities() test for groupId
+	Setup video InputDeviceInfo getCapabilities() test for height
+	Setup video InputDeviceInfo getCapabilities() test for resizeMode
+	Setup video InputDeviceInfo getCapabilities() test for width
+mediacapture-streams/historical.https.html
+	navigator.getUserMedia should not exist
+	navigator.mozGetUserMedia should not exist
+	navigator.webkitGetUserMedia should not exist
+	webkitMediaStream interface should not exist
+mediacapture-streams/idlharness.https.window.html
+	MediaDevices interface object length
+	MediaDevices interface object name
+	MediaDevices interface: attribute ondevicechange
+	MediaDevices interface: calling getUserMedia(optional MediaStreamConstraints) on navigator.mediaDevices with too few arguments must throw TypeError
+	MediaDevices interface: existence and properties of interface object
+	MediaDevices interface: existence and properties of interface prototype object
+	MediaDevices interface: existence and properties of interface prototype object's "constructor" property
+	MediaDevices interface: existence and properties of interface prototype object's @@unscopables property
+	MediaDevices interface: navigator.mediaDevices must inherit property "enumerateDevices()" with the proper type
+	MediaDevices interface: navigator.mediaDevices must inherit property "getSupportedConstraints()" with the proper type
+	MediaDevices interface: navigator.mediaDevices must inherit property "getUserMedia(optional MediaStreamConstraints)" with the proper type
+	MediaDevices interface: navigator.mediaDevices must inherit property "ondevicechange" with the proper type
+	MediaDevices interface: operation getSupportedConstraints()
+	MediaDevices interface: operation getUserMedia(optional MediaStreamConstraints)
+	MediaDevices must be primary interface of navigator.mediaDevices
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: attribute mediaDevices
+	Navigator interface: navigator must inherit property "mediaDevices" with the proper type
+	Partial interface MediaDevices: member names are unique
+	Partial interface MediaDevices: original interface defined
+	Partial interface Navigator: member names are unique
+	Partial interface Navigator: original interface defined
+	Partial interface Navigator[2]: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	Stringification of navigator.mediaDevices
+	idl_test setup
+	idl_test validation

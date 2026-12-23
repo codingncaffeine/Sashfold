@@ -1,0 +1,365 @@
+# The testharness subtests under html/webappapis/dynamic-markup-insertion that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/webappapis/dynamic-markup-insertion/closing-the-input-stream/document.close-01.xhtml
+	document.close in XHTML
+html/webappapis/dynamic-markup-insertion/closing-the-input-stream/load-event-after-location-set-during-write.window.html
+	Setting location from document.write() call should not trigger load event until that load completes
+html/webappapis/dynamic-markup-insertion/document-write/001.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/002.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/003.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/004.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/005.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/006.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/007.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/008.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/009.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/010.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/011.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/012.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/013.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/014.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/015.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/016.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/017.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/018.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/019.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/020.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/021.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/022.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/023.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/024.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/025.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/026.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/027.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/028.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/029.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/030.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/031.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/032.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/033.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/034.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/035.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/036.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/037.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/038.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/039.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/040.html
+	document.write entity
+html/webappapis/dynamic-markup-insertion/document-write/041.html
+	document.write entity
+html/webappapis/dynamic-markup-insertion/document-write/042.html
+	document.write entity
+html/webappapis/dynamic-markup-insertion/document-write/043.html
+	document.write entity
+html/webappapis/dynamic-markup-insertion/document-write/044.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/045.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/046.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-write/049.html
+	document.write plaintext
+html/webappapis/dynamic-markup-insertion/document-write/050.html
+	document.write plaintext
+html/webappapis/dynamic-markup-insertion/document-write/contentType.window.html
+	document.write(): HTML document
+	document.write(): image document
+	document.write(): text document
+html/webappapis/dynamic-markup-insertion/document-write/document.write-02.html
+	Calling document.write with null and undefined
+	document.write(null)
+	document.write(undefined)
+html/webappapis/dynamic-markup-insertion/document-write/during-readystatechange.window.html
+	document.write() during readystatechange to interactive
+html/webappapis/dynamic-markup-insertion/document-write/iframe_001.html
+	document.write into iframe
+html/webappapis/dynamic-markup-insertion/document-write/iframe_002.html
+	document.write into iframe
+html/webappapis/dynamic-markup-insertion/document-write/iframe_003.html
+	document.write script into iframe
+html/webappapis/dynamic-markup-insertion/document-write/iframe_004.html
+	document.write script into iframe write back into parent
+html/webappapis/dynamic-markup-insertion/document-write/iframe_006.html
+	document.write external script into iframe write back into parent
+html/webappapis/dynamic-markup-insertion/document-write/iframe_007.html
+	document.write comment into iframe
+html/webappapis/dynamic-markup-insertion/document-write/iframe_008.html
+	document.write plaintext into iframe
+html/webappapis/dynamic-markup-insertion/document-write/iframe_009.html
+	document.write plaintext into iframe
+html/webappapis/dynamic-markup-insertion/document-write/iframe_010.html
+	document.write plaintext
+html/webappapis/dynamic-markup-insertion/document-write/module-delayed.html
+	async document.write in a module
+html/webappapis/dynamic-markup-insertion/document-write/module-static-import-delayed.html
+	document.write in an imported module
+html/webappapis/dynamic-markup-insertion/document-write/module-static-import.html
+	document.write in an imported module
+html/webappapis/dynamic-markup-insertion/document-write/module-tla-delayed.html
+	document.write in an imported module
+html/webappapis/dynamic-markup-insertion/document-write/module-tla-immediate-promise.html
+	document.write in an imported module
+html/webappapis/dynamic-markup-insertion/document-write/module-tla-promise.html
+	document.write in an imported module
+html/webappapis/dynamic-markup-insertion/document-write/module.html
+	document.write in a module
+html/webappapis/dynamic-markup-insertion/document-write/script_001.html
+	document.write script
+html/webappapis/dynamic-markup-insertion/document-write/script_002.html
+	document.write script executed synchronously
+html/webappapis/dynamic-markup-insertion/document-write/script_003.html
+	document.write script writing a further script
+html/webappapis/dynamic-markup-insertion/document-write/script_004.html
+	document.write script writing script; order of execution
+html/webappapis/dynamic-markup-insertion/document-write/script_005.html
+	document.write external script
+html/webappapis/dynamic-markup-insertion/document-write/script_006.html
+	document.write external script followed by internal script
+html/webappapis/dynamic-markup-insertion/document-write/script_007.html
+	document.write external script that document.writes inline script
+html/webappapis/dynamic-markup-insertion/document-write/script_008.html
+	document.write external script that document.writes external script
+html/webappapis/dynamic-markup-insertion/document-write/script_009.html
+	document.write script that document.writes script
+html/webappapis/dynamic-markup-insertion/document-write/script_010.html
+	document.write external script tokenizer order
+html/webappapis/dynamic-markup-insertion/document-write/script_011.html
+	document.write external script that document.writes external script
+html/webappapis/dynamic-markup-insertion/document-write/script_012.html
+	document.write external script tokenizer order
+html/webappapis/dynamic-markup-insertion/document-write/script_013.html
+	document.write
+html/webappapis/dynamic-markup-insertion/document-writeln/document.writeln-02.html
+	Calling document.writeln with null and undefined
+	document.writeln(null)
+	document.writeln(undefined)
+html/webappapis/dynamic-markup-insertion/document-writeln/document.writeln-03.html
+	Calling document.writeln with multiple arguments
+html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-style-attribute.html
+	Parsing of initial style attribute
+	Parsing of invalid style attribute
+	Parsing of style attribute
+	Update style.backgroundColor
+html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-moretests.html
+	Child window
+	Child window after navigation
+	Child window crossing navigation
+	Document.parseHTMLUnsafe: Document's url
+	Parent window
+html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe.html
+	Document.parseHTMLUnsafe parses HTML tag soup with no problems
+	Document.parseHTMLUnsafe should handle the content of <noembed> as raw text
+	Location value
+	Parsing of id attribute
+	compatMode
+	compatMode for a proper DOCTYPE
+	contentType
+	must be parsed with scripting disabled, so noscript works
+	script is found synchronously even when there is a css import
+html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Element-setHTMLUnsafe-04.html
+	setHTMLUnsafe should leave the removed children alone.
+html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-CEReactions.html
+	Element.setHTMLUnsafe should trigger custom element reactions.
+	ShadowRoot.setHTMLUnsafe should trigger custom element reactions.
+html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-runScripts.html
+	Element: sanitizer can remove scripts, which would override runScripts=true.
+	Element: setHTMLUnsafe with runScripts=false & no shadowdom.
+	Element: setHTMLUnsafe without runScripts & no shadowdom.
+	ShadowRoot: sanitizer can remove scripts, which would override runScripts=true.
+	ShadowRoot: setHTMLUnsafe with runScripts=false & no shadowdom.
+	ShadowRoot: setHTMLUnsafe without runScripts & no shadowdom.
+html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe.html
+	Element: setHTMLUnsafe with no shadowdom.
+	Element: setHTMLUnsafe with shadowdom.
+	ShadowRoot: setHTMLUnsafe with no shadowdom.
+	ShadowRoot: setHTMLUnsafe with shadowdom.
+	template.setHTMLUnsafe() should modify template content fragment rather than actual children.
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/002.html
+	document.open during parsing
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/004.html
+	Reuse of document object after document.open
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/006.html
+	Cancelling error after document.open
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/011.html
+	Timeout after document.open
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/012.html
+	Timeout after document.open in load event
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/013.html
+	Timeout after document.open in DOMContentLoaded event
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/014.html
+	Timeout after document.open after document is completely loaded
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/015.html
+	global scope unchanged
+	this is the window object
+	window object unchanged
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/016.html
+	Timeout on new window, scope
+	Timeout on new window, this object
+	Timeout on original window, scope
+	Timeout on original window, this object
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/abort-while-navigating.window.html
+	document.open() aborts documents that are navigating through Location (image loading)
+	document.open() aborts documents that are queued for navigation through .click() (image loading)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/abort.sub.window.html
+	document.open() does not abort documents that are not navigating (XMLHttpRequest)
+	document.open() does not abort documents that are not navigating (fetch())
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/aborted-parser.window.html
+	async document.open() after parser is aborted
+	document.open() after parser is aborted
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/active.window.html
+	document.open() removes the document's children (active but not fully active document)
+	document.open() removes the document's children (fully active document)
+	document.open() removes the document's children (non-active document with an associated Window object; frame is removed)
+	document.open() removes the document's children (non-active document with an associated Window object; navigated away)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-exception-vs-return-origin.sub.window.html
+	document.open should throw an InvalidStateError with XML document even if it is cross-origin
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-exception-vs-return-xml.window.html
+	document.open should throw an InvalidStateError with XML document even when there is an active parser executing script
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-synchronous-script.window.html
+	document.open bailout should not have any side effects (active parser whose script nesting level is greater than 0)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-xml.window.html
+	document.open bailout should not have any side effects (XML document)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/beforeunload.window.html
+	document.open() should not fire a beforeunload event
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/custom-element.window.html
+	document.open() works in custom element constructor for createElement()
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document-open-cancels-javascript-url-navigation.html
+	document-open-cancels-javascript-url-navigation
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document.open-01.xhtml
+	document.open in XHTML
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document.open-03.html
+	document.open and no singleton replacement
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/event-listeners.window.html
+	Custom event listeners are NOT to be removed from Window for a Window-less document (DOMParser)
+	Custom event listeners are NOT to be removed from Window for a Window-less document (createHTMLDocument)
+	Custom event listeners are to be removed from Window
+	Custom event listeners are to be removed from Window for a non-active document that is the associated Document of a Window (frame is removed)
+	Custom event listeners are to be removed from Window for an active but not fully active document
+	Event listeners are to be removed with immediate effect
+	Standard event listeners are NOT to be removed from Window for a Window-less document (DOMParser)
+	Standard event listeners are NOT to be removed from Window for a Window-less document (createHTMLDocument)
+	Standard event listeners are to be removed from Window
+	Standard event listeners are to be removed from Window for a non-active document that is the associated Document of a Window (frame is removed)
+	Standard event listeners are to be removed from Window for an active but not fully active document
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/form-control-state.html
+	input state
+	textarea state
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/history-state.window.html
+	history.state is kept by document.open()
+	history.state is kept by document.open() (with historical replace parameter set)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/no-new-global.window.html
+	BarProp maintains its prototype and properties through open()
+	BarProp maintains object identity through open()
+	Document maintains its prototype and properties through open()
+	Document maintains object identity through open()
+	History maintains its prototype and properties through open()
+	History maintains object identity through open()
+	Location maintains its prototype and properties through open()
+	Location maintains object identity through open()
+	Navigator maintains its prototype and properties through open()
+	Navigator maintains object identity through open()
+	Obtaining a variable from a global whose document had open() invoked
+	WindowProxy maintains its prototype and properties through open()
+	WindowProxy maintains object identity through open()
+	localStorage maintains its prototype and properties through open()
+	localStorage maintains object identity through open()
+	sessionStorage maintains its prototype and properties through open()
+	sessionStorage maintains object identity through open()
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/origin-check-in-document-open-basic.html
+	It should be possible to implicitly open same origin documents.
+	It should be possible to open same origin documents.
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/quirks.window.html
+	document.open() sets document to no-quirks mode (write new doctype)
+	document.open() sets document to no-quirks mode (write no doctype)
+	document.open() sets document to no-quirks mode (write old doctype)
+	document.open() sets document to no-quirks mode, not limited-quirks mode
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/readiness.window.html
+	document.open() and readiness
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/remove-initial-about-blankness.window.html
+	Double-check: without document.open(), Window reuse indeed happens
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/tasks.window.html
+	document.open() and tasks (MessagePort)
+	document.open() and tasks (Promise rejection)
+	document.open() and tasks (canvas.toBlob())
+	document.open() and tasks (timeout)
+	tasks without document.open() (MessagePort)
+	tasks without document.open() (Promise rejection)
+	tasks without document.open() (canvas.toBlob())
+	tasks without document.open() (timeout)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/type-argument-plaintext.window.html
+	document.open() on plaintext document with type set to:   (type argument is supposed to be ignored)
+	document.open() on plaintext document with type set to: @ FD ; (type argument is supposed to be ignored)
+	document.open() on plaintext document with type set to: NOBODY (type argument is supposed to be ignored)
+	document.open() on plaintext document with type set to: application/octet-stream (type argument is supposed to be ignored)
+	document.open() on plaintext document with type set to: it does not matter, you see  (type argument is supposed to be ignored)
+	document.open() on plaintext document with type set to: replace (type argument is supposed to be ignored)
+	document.open() on plaintext document with type set to: text/plain (type argument is supposed to be ignored)
+	document.open() on plaintext document with type set to: text/xml (type argument is supposed to be ignored)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/type-argument.window.html
+	document.open() with type set to:   (type argument is supposed to be ignored)
+	document.open() with type set to: @ FD ; (type argument is supposed to be ignored)
+	document.open() with type set to: NOBODY (type argument is supposed to be ignored)
+	document.open() with type set to: application/octet-stream (type argument is supposed to be ignored)
+	document.open() with type set to: it does not matter, you see  (type argument is supposed to be ignored)
+	document.open() with type set to: replace (type argument is supposed to be ignored)
+	document.open() with type set to: text/plain (type argument is supposed to be ignored)
+	document.open() with type set to: text/xml (type argument is supposed to be ignored)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/unload.window.html
+	document.open(): Do not fire pagehide, visibilitychange, or unload events
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-fragment.window.html
+	document.open() and document's URL containing a fragment (entry is relevant)
+html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url.window.html
+	document.open() does not change document's URL (active but not fully active document)
+	document.open() does not change document's URL (non-active document with an associated Window object; frame is removed)
+	document.open() does not change document's URL (non-active document with an associated Window object; navigated away)
+	document.open() does not change document's URL (non-active document without an associated Window object)
+html/webappapis/dynamic-markup-insertion/the-innerhtml-property/annotation-xml-fragment-parsing.html
+	HTML parsing doesn't apply in <annotation-xml> without encoding attribute
+html/webappapis/dynamic-markup-insertion/the-innerhtml-property/innerhtml-and-xml-namespaces.svg
+	default namespace applies to children of default-namespaced element
+	default namespace applies to children of namespaced element with new default namespace
+	namespace prefix applies to children of namespaced element
+html/webappapis/dynamic-markup-insertion/the-outerhtml-property/outerhtml-documentfragment.html
+	outerHTML replaces element within DocumentFragment parent.
+html/webappapis/dynamic-markup-insertion/the-outerhtml-property/outerhtml-no-parent.html
+	Setting outerHTML on element with no parent should be a no-op.

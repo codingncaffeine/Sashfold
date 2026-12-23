@@ -1,0 +1,530 @@
+# The testharness subtests under css/css-pseudo that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-pseudo/before-in-display-none-thcrash.html
+	Invalidating style inside display:none with ::before should not crash.
+css/css-pseudo/chrome-486467574.html
+	computed ::selection color should follow the configured rule
+css/css-pseudo/first-letter-allowed-properties.html
+	backgroundAttachment should be applied to first-letter pseudo elements.
+	backgroundBlendMode should be applied to first-letter pseudo elements.
+	backgroundClip should be applied to first-letter pseudo elements.
+	backgroundColor should be applied to first-letter pseudo elements.
+	backgroundImage should be applied to first-letter pseudo elements.
+	backgroundOrigin should be applied to first-letter pseudo elements.
+	backgroundPosition should be applied to first-letter pseudo elements.
+	backgroundRepeat should be applied to first-letter pseudo elements.
+	backgroundSize should be applied to first-letter pseudo elements.
+	border should be applied to first-letter pseudo elements.
+	borderImage should be applied to first-letter pseudo elements.
+	borderRadius should be applied to first-letter pseudo elements.
+	boxShadow should be applied to first-letter pseudo elements.
+	color should be applied to first-letter pseudo elements.
+	float should be applied to first-letter pseudo elements.
+	font should be applied to first-letter pseudo elements.
+	fontFeatureSettings should be applied to first-letter pseudo elements.
+	fontKerning should be applied to first-letter pseudo elements.
+	letterSpacing should be applied to first-letter pseudo elements.
+	margin should be applied to first-letter pseudo elements.
+	opacity should be applied to first-letter pseudo elements.
+	padding should be applied to first-letter pseudo elements.
+	position should not be applied to first-letter pseudo elements.
+	pre test setup
+	textDecoration should be applied to first-letter pseudo elements.
+	textJustify should be applied to first-letter pseudo elements.
+	textShadow should be applied to first-letter pseudo elements.
+	textTransform should be applied to first-letter pseudo elements.
+	textUnderlinePosition should be applied to first-letter pseudo elements.
+	transform should not be applied to first-letter pseudo elements.
+	transition should not be applied to first-letter pseudo elements.
+	verticalAlign should be applied to first-letter pseudo elements.
+	wordBreak should not be applied to first-letter pseudo elements.
+	wordSpacing should be applied to first-letter pseudo elements.
+css/css-pseudo/first-letter-crash.html
+	first-letter-crash
+css/css-pseudo/first-letter-punctuation-and-space.html
+	Following punctuation ! (\\u+0021) of category Po should be included
+	Following punctuation " (\\u+0022) of category Po should be included
+	Following punctuation # (\\u+0023) of category Po should be included
+	Following punctuation ) (\\u+0029) of category Pe should be included
+	Following punctuation ] (\\u+005d) of category Pe should be included
+	Following punctuation } (\\u+007d) of category Pe should be included
+	Following punctuation « (\\u+00ab) of category Pi should be included
+	Following punctuation » (\\u+00bb) of category Pf should be included
+	Following punctuation ‘ (\\u+2018) of category Pi should be included
+	Following punctuation ’ (\\u+2019) of category Pf should be included
+	Following punctuation “ (\\u+201c) of category Pi should be included
+	Following punctuation ” (\\u+201d) of category Pf should be included
+	Preceding punctuation ! (\\u+0021) of category Po should be included
+	Preceding punctuation " (\\u+0022) of category Po should be included
+	Preceding punctuation # (\\u+0023) of category Po should be included
+	Preceding punctuation ( (\\u+0028) of category Ps should be included
+	Preceding punctuation ) (\\u+0029) of category Pe should be included
+	Preceding punctuation [ (\\u+005b) of category Ps should be included
+	Preceding punctuation ] (\\u+005d) of category Pe should be included
+	Preceding punctuation { (\\u+007b) of category Ps should be included
+	Preceding punctuation } (\\u+007d) of category Pe should be included
+	Preceding punctuation « (\\u+00ab) of category Pi should be included
+	Preceding punctuation » (\\u+00bb) of category Pf should be included
+	Preceding punctuation ‘ (\\u+2018) of category Pi should be included
+	Preceding punctuation ’ (\\u+2019) of category Pf should be included
+	Preceding punctuation “ (\\u+201c) of category Pi should be included
+	Preceding punctuation ” (\\u+201d) of category Pf should be included
+css/css-pseudo/first-line-allowed-properties.html
+	backgroundAttachment should be applied to first-line pseudo elements (display:block)
+	backgroundAttachment should be applied to first-line pseudo elements (display:flex)
+	backgroundAttachment should be applied to first-line pseudo elements (display:inline)
+	backgroundBlendMode should be applied to first-line pseudo elements (display:block)
+	backgroundBlendMode should be applied to first-line pseudo elements (display:flex)
+	backgroundBlendMode should be applied to first-line pseudo elements (display:inline)
+	backgroundClip should be applied to first-line pseudo elements (display:block)
+	backgroundClip should be applied to first-line pseudo elements (display:flex)
+	backgroundClip should be applied to first-line pseudo elements (display:inline)
+	backgroundColor should be applied to first-line pseudo elements (display:block)
+	backgroundColor should be applied to first-line pseudo elements (display:flex)
+	backgroundColor should be applied to first-line pseudo elements (display:inline)
+	backgroundImage should be applied to first-line pseudo elements (display:block)
+	backgroundImage should be applied to first-line pseudo elements (display:flex)
+	backgroundImage should be applied to first-line pseudo elements (display:inline)
+	backgroundOrigin should be applied to first-line pseudo elements (display:block)
+	backgroundOrigin should be applied to first-line pseudo elements (display:flex)
+	backgroundOrigin should be applied to first-line pseudo elements (display:inline)
+	backgroundPosition should be applied to first-line pseudo elements (display:block)
+	backgroundPosition should be applied to first-line pseudo elements (display:flex)
+	backgroundPosition should be applied to first-line pseudo elements (display:inline)
+	backgroundRepeat should be applied to first-line pseudo elements (display:block)
+	backgroundRepeat should be applied to first-line pseudo elements (display:flex)
+	backgroundRepeat should be applied to first-line pseudo elements (display:inline)
+	backgroundSize should be applied to first-line pseudo elements (display:block)
+	backgroundSize should be applied to first-line pseudo elements (display:flex)
+	backgroundSize should be applied to first-line pseudo elements (display:inline)
+	border should not be applied to first-line pseudo elements (display:block)
+	border should not be applied to first-line pseudo elements (display:flex)
+	border should not be applied to first-line pseudo elements (display:inline)
+	borderImage should not be applied to first-line pseudo elements (display:block)
+	borderImage should not be applied to first-line pseudo elements (display:flex)
+	borderImage should not be applied to first-line pseudo elements (display:inline)
+	borderRadius should not be applied to first-line pseudo elements (display:block)
+	borderRadius should not be applied to first-line pseudo elements (display:flex)
+	borderRadius should not be applied to first-line pseudo elements (display:inline)
+	color should be applied to first-line pseudo elements (display:block)
+	color should be applied to first-line pseudo elements (display:flex)
+	color should be applied to first-line pseudo elements (display:inline)
+	fontFamily should be applied to first-line pseudo elements (display:block)
+	fontFamily should be applied to first-line pseudo elements (display:flex)
+	fontFamily should be applied to first-line pseudo elements (display:inline)
+	fontFeatureSettings should be applied to first-line pseudo elements (display:block)
+	fontFeatureSettings should be applied to first-line pseudo elements (display:flex)
+	fontFeatureSettings should be applied to first-line pseudo elements (display:inline)
+	fontKerning should be applied to first-line pseudo elements (display:block)
+	fontKerning should be applied to first-line pseudo elements (display:flex)
+	fontKerning should be applied to first-line pseudo elements (display:inline)
+	fontSize should be applied to first-line pseudo elements (display:block)
+	fontSize should be applied to first-line pseudo elements (display:flex)
+	fontSize should be applied to first-line pseudo elements (display:inline)
+	fontStyle should be applied to first-line pseudo elements (display:block)
+	fontStyle should be applied to first-line pseudo elements (display:flex)
+	fontStyle should be applied to first-line pseudo elements (display:inline)
+	fontVariant should be applied to first-line pseudo elements (display:block)
+	fontVariant should be applied to first-line pseudo elements (display:flex)
+	fontVariant should be applied to first-line pseudo elements (display:inline)
+	fontWeight should be applied to first-line pseudo elements (display:block)
+	fontWeight should be applied to first-line pseudo elements (display:flex)
+	fontWeight should be applied to first-line pseudo elements (display:inline)
+	letterSpacing should be applied to first-line pseudo elements (display:block)
+	letterSpacing should be applied to first-line pseudo elements (display:flex)
+	letterSpacing should be applied to first-line pseudo elements (display:inline)
+	margin should not be applied to first-line pseudo elements (display:block)
+	margin should not be applied to first-line pseudo elements (display:flex)
+	margin should not be applied to first-line pseudo elements (display:inline)
+	opacity should be applied to first-line pseudo elements (display:block)
+	opacity should be applied to first-line pseudo elements (display:flex)
+	opacity should be applied to first-line pseudo elements (display:inline)
+	padding should not be applied to first-line pseudo elements (display:block)
+	padding should not be applied to first-line pseudo elements (display:flex)
+	padding should not be applied to first-line pseudo elements (display:inline)
+	position should not be applied to first-line pseudo elements (display:block)
+	position should not be applied to first-line pseudo elements (display:flex)
+	position should not be applied to first-line pseudo elements (display:inline)
+	retrieve style rule
+	textDecoration should be applied to first-line pseudo elements (display:block)
+	textDecoration should be applied to first-line pseudo elements (display:flex)
+	textDecoration should be applied to first-line pseudo elements (display:inline)
+	textJustify should be applied to first-line pseudo elements (display:block)
+	textJustify should be applied to first-line pseudo elements (display:flex)
+	textJustify should be applied to first-line pseudo elements (display:inline)
+	textShadow should be applied to first-line pseudo elements (display:block)
+	textShadow should be applied to first-line pseudo elements (display:flex)
+	textShadow should be applied to first-line pseudo elements (display:inline)
+	textTransform should be applied to first-line pseudo elements (display:block)
+	textTransform should be applied to first-line pseudo elements (display:flex)
+	textTransform should be applied to first-line pseudo elements (display:inline)
+	textUnderlinePosition should be applied to first-line pseudo elements (display:block)
+	textUnderlinePosition should be applied to first-line pseudo elements (display:flex)
+	textUnderlinePosition should be applied to first-line pseudo elements (display:inline)
+	transform should not be applied to first-line pseudo elements (display:block)
+	transform should not be applied to first-line pseudo elements (display:flex)
+	transform should not be applied to first-line pseudo elements (display:inline)
+	transition should not be applied to first-line pseudo elements (display:block)
+	transition should not be applied to first-line pseudo elements (display:flex)
+	transition should not be applied to first-line pseudo elements (display:inline)
+	verticalAlign should be applied to first-line pseudo elements (display:block)
+	verticalAlign should be applied to first-line pseudo elements (display:flex)
+	verticalAlign should be applied to first-line pseudo elements (display:inline)
+	wordBreak should not be applied to first-line pseudo elements (display:block)
+	wordBreak should not be applied to first-line pseudo elements (display:flex)
+	wordBreak should not be applied to first-line pseudo elements (display:inline)
+	wordSpacing should be applied to first-line pseudo elements (display:block)
+	wordSpacing should be applied to first-line pseudo elements (display:flex)
+	wordSpacing should be applied to first-line pseudo elements (display:inline)
+css/css-pseudo/first-line-first-letter-insert-crash.html
+	Should not crash when inserting an element inside a :first-line pseudo.
+css/css-pseudo/focus-visible-originating-element.html
+	CSS Test: ::before matches when originating element has :focus-visible selector
+css/css-pseudo/highlight-cascade/highlight-cascade-007.html
+	M span::selection’s font-size is the same as in M span
+	M::selection’s font-size is the same as in M
+	U span::selection’s font-size is the same as in U span
+	U::selection’s font-size is the same as in U
+	W span::selection’s line-height is the same as in W span
+	W::selection’s line-height is the same as in W
+css/css-pseudo/highlight-cascade/highlight-cascade-009.html
+	body ::selection uses the originating custom property
+	div::selection properties are not present on the originating element
+	div::selection uses the originating element custom property
+css/css-pseudo/highlight-cascade/highlight-cascade-010.html
+	the custom property receives its initial value from a deferred registration
+css/css-pseudo/highlight-cascade/highlight-cascade-011.html
+	--background-color has no computed value on div::selection
+css/css-pseudo/highlight-cascade/highlight-currentcolor-computed-visited.html
+	getComputedStyle() for ::grammar-error at #target1
+	getComputedStyle() for ::grammar-error at #target2
+	getComputedStyle() for ::highlight(foo) at #target1
+	getComputedStyle() for ::highlight(foo) at #target2
+	getComputedStyle() for ::selection at #target1
+	getComputedStyle() for ::selection at #target2
+	getComputedStyle() for ::spelling-error at #target1
+	getComputedStyle() for ::spelling-error at #target2
+	getComputedStyle() for ::target-text at #target1
+	getComputedStyle() for ::target-text at #target2
+css/css-pseudo/highlight-cascade/highlight-pseudos-computed-search-text.tentative.html
+	getComputedStyle() for :::search-text should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::search-text( should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::search-text() should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::search-text(foo) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::search-text) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::search-text. should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::search-text: should return an empty CSSStyleDeclaration
+css/css-pseudo/highlight-cascade/highlight-pseudos-computed.html
+	getComputedStyle() for :::grammar-error should return an empty CSSStyleDeclaration
+	getComputedStyle() for :::highlight(foo) should return an empty CSSStyleDeclaration
+	getComputedStyle() for :::selection should return an empty CSSStyleDeclaration
+	getComputedStyle() for :::spelling-error should return an empty CSSStyleDeclaration
+	getComputedStyle() for :::target-text should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::grammar-error( should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::grammar-error() should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::grammar-error(foo) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::grammar-error) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::grammar-error. should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::grammar-error: should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::highlight(foo)( should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::highlight(foo)() should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::highlight(foo)(foo) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::highlight(foo)) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::highlight(foo). should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::highlight(foo): should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::selection( should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::selection() should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::selection(foo) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::selection) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::selection. should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::selection: should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::spelling-error( should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::spelling-error() should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::spelling-error(foo) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::spelling-error) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::spelling-error. should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::spelling-error: should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::target-text( should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::target-text() should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::target-text(foo) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::target-text) should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::target-text. should return an empty CSSStyleDeclaration
+	getComputedStyle() for ::target-text: should return an empty CSSStyleDeclaration
+css/css-pseudo/idlharness.html
+	Element includes ChildNode: member names are unique
+	Element includes NonDocumentTypeChildNode: member names are unique
+	Element includes ParentNode: member names are unique
+	Element includes Slottable: member names are unique
+	Partial interface Element: member names are unique
+	Partial interface Element: original interface defined
+	Partial interface Element[2]: member names are unique
+	idl_test validation
+css/css-pseudo/marker-animate.html
+	'opacity' animation
+css/css-pseudo/marker-computed-content.html
+	Computed 'content' for list-item ::marker, variant default
+	Computed 'content' for list-item ::marker, variant none
+	Computed 'content' for list-item ::marker, variant normal
+	Computed 'content' for list-item ::marker, variant string
+	Computed 'content' for non-list-item ::marker, variant default
+	Computed 'content' for non-list-item ::marker, variant none
+	Computed 'content' for non-list-item ::marker, variant normal
+	Computed 'content' for non-list-item ::marker, variant string
+css/css-pseudo/marker-computed-size.html
+	::marker with no box due to 'content'
+	::marker with no box due to 'list-style'
+css/css-pseudo/marker-display-computed.html
+	Computed 'display' for inside ::marker, variant color
+	Computed 'display' for inside ::marker, variant content
+	Computed 'display' for inside ::marker, variant default
+	Computed 'display' for inside ::marker, variant string
+css/css-pseudo/marker-hit-testing.html
+	inside image ::marker
+	inside image ::marker's content
+	inside marker ::marker
+	inside marker ::marker's content
+	inside string ::marker
+	inside string ::marker's content
+css/css-pseudo/marker-intrinsic-contribution-001.html
+	Intrinsic contribution of outside content marker
+	Intrinsic contribution of outside decimal marker
+	Intrinsic contribution of outside string marker
+	Intrinsic contribution of outside symbol marker
+css/css-pseudo/marker-reverted-styles.html
+	Reverted computed values for inside decimal
+	Reverted computed values for inside marker
+	Reverted computed values for inside string
+	Reverted computed values for inside symbol
+	Reverted computed values for outside decimal
+	Reverted computed values for outside marker
+	Reverted computed values for outside string
+	Reverted computed values for outside symbol
+css/css-pseudo/marker-variable-computed-style.html
+	getComputedStyle() for color defined by variable in ::marker
+	getComputedStyle() for opacity defined by variable in ::marker
+css/css-pseudo/parsing/highlight-pseudos-search-text.tentative.html
+	".a::search-text" should be a valid selector
+	"::before::search-text" should be an invalid selector
+	"::before::search-text:current" should be an invalid selector
+	"::before::search-text:not(:current)" should be an invalid selector
+	"::search-text div" should be an invalid selector
+	"::search-text" should be a valid selector
+	"::search-text::after" should be an invalid selector
+	"::search-text:current div" should be an invalid selector
+	"::search-text:current(*)" should be an invalid selector
+	"::search-text:current.a" should be an invalid selector
+	"::search-text:current::after" should be an invalid selector
+	"::search-text:current:current(*)" should be an invalid selector
+	"::search-text:current:future" should be an invalid selector
+	"::search-text:current:hover" should be an invalid selector
+	"::search-text:current:past" should be an invalid selector
+	"::search-text:future" should be an invalid selector
+	"::search-text:not(:current) div" should be an invalid selector
+	"::search-text:not(:current).a" should be an invalid selector
+	"::search-text:not(:current)::after" should be an invalid selector
+	"::search-text:not(:current):current(*)" should be an invalid selector
+	"::search-text:not(:current):future" should be an invalid selector
+	"::search-text:not(:current):hover" should be an invalid selector
+	"::search-text:not(:current):past" should be an invalid selector
+	"::search-text:past" should be an invalid selector
+	":not(::search-text)" should be an invalid selector
+	":not(::search-text:current)" should be an invalid selector
+	":not(::search-text:not(:current))" should be an invalid selector
+	"div ::search-text" should be a valid selector
+css/css-pseudo/parsing/highlight-pseudos.html
+	".a::grammar-error" should be a valid selector
+	".a::selection" should be a valid selector
+	".a::spelling-error" should be a valid selector
+	".a::target-text" should be a valid selector
+	"::before::grammar-error" should be an invalid selector
+	"::before::selection" should be an invalid selector
+	"::before::spelling-error" should be an invalid selector
+	"::before::target-text" should be an invalid selector
+	"::grammar-error div" should be an invalid selector
+	"::grammar-error" should be a valid selector
+	"::grammar-error::after" should be an invalid selector
+	"::selection div" should be an invalid selector
+	"::selection" should be a valid selector
+	"::selection::after" should be an invalid selector
+	"::spelling-error div" should be an invalid selector
+	"::spelling-error" should be a valid selector
+	"::spelling-error::after" should be an invalid selector
+	"::target-text div" should be an invalid selector
+	"::target-text" should be a valid selector
+	"::target-text::after" should be an invalid selector
+	":not(::grammar-error)" should be an invalid selector
+	":not(::selection)" should be an invalid selector
+	":not(::spelling-error)" should be an invalid selector
+	":not(::target-text)" should be an invalid selector
+	"div ::grammar-error" should be a valid selector
+	"div ::selection" should be a valid selector
+	"div ::spelling-error" should be a valid selector
+	"div ::target-text" should be a valid selector
+css/css-pseudo/parsing/marker-supported-properties-in-animation.html
+	Animation of direction in ::marker
+	Animation of display in ::marker
+	Animation of float in ::marker
+	Animation of list-style-image in ::marker
+	Animation of list-style-position in ::marker
+	Animation of list-style-type in ::marker
+	Animation of position in ::marker
+	Animation of unicode-bidi in ::marker
+	Transition of content in ::marker
+	Transition of cursor in ::marker
+	Transition of direction in ::marker
+	Transition of display in ::marker
+	Transition of float in ::marker
+	Transition of font-family in ::marker
+	Transition of font-feature-settings in ::marker
+	Transition of font-kerning in ::marker
+	Transition of font-style in ::marker
+	Transition of font-synthesis in ::marker
+	Transition of font-synthesis-small-caps in ::marker
+	Transition of font-synthesis-style in ::marker
+	Transition of font-synthesis-weight in ::marker
+	Transition of font-variant in ::marker
+	Transition of font-variant-caps in ::marker
+	Transition of font-variant-east-asian in ::marker
+	Transition of font-variant-ligatures in ::marker
+	Transition of font-variant-numeric in ::marker
+	Transition of font-variant-position in ::marker
+	Transition of hyphens in ::marker
+	Transition of line-break in ::marker
+	Transition of list-style-image in ::marker
+	Transition of list-style-position in ::marker
+	Transition of list-style-type in ::marker
+	Transition of overflow-wrap in ::marker
+	Transition of position in ::marker
+	Transition of text-decoration-skip-ink in ::marker
+	Transition of text-transform in ::marker
+	Transition of unicode-bidi in ::marker
+	Transition of white-space in ::marker
+	Transition of word-break in ::marker
+css/css-pseudo/parsing/marker-supported-properties.html
+	Property animation value '1s linear 2s infinite alternate forwards paused anim' in ::marker
+	Property animation-composition value 'add' in ::marker
+	Property animation-delay value '1s' in ::marker
+	Property animation-direction value 'alternate' in ::marker
+	Property animation-duration value '2s' in ::marker
+	Property animation-fill-mode value 'forwards' in ::marker
+	Property animation-iteration-count value 'infinite' in ::marker
+	Property animation-name value 'anim' in ::marker
+	Property animation-play-state value 'paused' in ::marker
+	Property animation-range value 'contain 10px cover 20px' in ::marker
+	Property animation-range-end value 'cover 20px' in ::marker
+	Property animation-range-start value 'contain 10px' in ::marker
+	Property animation-timeline value 'scroll()' in ::marker
+	Property animation-timing-function value 'linear' in ::marker
+	Property color value 'rgb(0, 100, 200)' in ::marker
+	Property content value '"foo"' in ::marker
+	Property cursor value 'move' in ::marker
+	Property direction value 'rtl' in ::marker
+	Property display value 'none' in ::marker
+	Property float value 'right' in ::marker
+	Property font value 'italic small-caps 900 expanded 25px / 50px Ahem' in ::marker
+	Property font-family value 'Ahem' in ::marker
+	Property font-feature-settings value '"smcp"' in ::marker
+	Property font-kerning value 'none' in ::marker
+	Property font-size value '25px' in ::marker
+	Property font-stretch value 'expanded' in ::marker
+	Property font-style value 'italic' in ::marker
+	Property font-synthesis value 'none' in ::marker
+	Property font-synthesis-small-caps value 'none' in ::marker
+	Property font-synthesis-style value 'none' in ::marker
+	Property font-synthesis-weight value 'none' in ::marker
+	Property font-variant value 'small-caps' in ::marker
+	Property font-variant-caps value 'small-caps' in ::marker
+	Property font-variant-east-asian value 'full-width' in ::marker
+	Property font-variant-ligatures value 'historical-ligatures' in ::marker
+	Property font-variant-numeric value 'slashed-zero' in ::marker
+	Property font-variant-position value 'sub' in ::marker
+	Property font-weight value '900' in ::marker
+	Property hyphens value 'none' in ::marker
+	Property letter-spacing value '10px' in ::marker
+	Property line-break value 'anywhere' in ::marker
+	Property line-height value '50px' in ::marker
+	Property list-style-image value 'url('foo')' in ::marker
+	Property list-style-position value 'inside' in ::marker
+	Property list-style-type value 'decimal' in ::marker
+	Property overflow-wrap value 'anywhere' in ::marker
+	Property position value 'absolute' in ::marker
+	Property text-decoration-skip-ink value 'none' in ::marker
+	Property text-shadow value 'rgb(0, 255, 0) 1px 2px 3px' in ::marker
+	Property text-transform value 'uppercase' in ::marker
+	Property transition value 'display 1s linear 2s' in ::marker
+	Property transition-delay value '1s' in ::marker
+	Property transition-duration value '2s' in ::marker
+	Property transition-property value 'display' in ::marker
+	Property transition-timing-function value 'linear' in ::marker
+	Property unicode-bidi value 'plaintext' in ::marker
+	Property white-space value 'nowrap' in ::marker
+	Property word-break value 'break-word' in ::marker
+	Property word-spacing value '10px' in ::marker
+css/css-pseudo/parsing/tree-abiding-pseudo-elements.html
+	"::after *" should be an invalid selector
+	"::after" should be a valid selector
+	"::after::after" should be an invalid selector
+	"::after::before" should be an invalid selector
+	"::after::placeholder" should be an invalid selector
+	"::before *" should be an invalid selector
+	"::before" should be a valid selector
+	"::before::after" should be an invalid selector
+	"::before::before" should be an invalid selector
+	"::before::placeholder" should be an invalid selector
+	"::file-selector-button" should be a valid selector
+	"::file-selector-button::before" should be an invalid selector
+	"::file-selector-button:active" should be a valid selector
+	"::file-selector-button:focus" should be a valid selector
+	"::file-selector-button:hover" should be a valid selector
+	"::file-selector-button:is(:hover)" should be a valid selector
+	"::marker *" should be an invalid selector
+	"::marker" should be a valid selector
+	"::marker::after" should be an invalid selector
+	"::marker::before" should be an invalid selector
+	"::marker::marker" should be an invalid selector
+	"::marker::placeholder" should be an invalid selector
+	"::placeholder *" should be an invalid selector
+	"::placeholder" should be a valid selector
+	"::placeholder::after" should be an invalid selector
+	"::placeholder::before" should be an invalid selector
+	"::placeholder::marker" should be an invalid selector
+	"::placeholder::placeholder" should be an invalid selector
+	"foo.bar[baz]::after" should be a valid selector
+	"foo.bar[baz]::before" should be a valid selector
+	"foo.bar[baz]::marker" should be a valid selector
+	"foo.bar[baz]::placeholder" should be a valid selector
+css/css-pseudo/placeholder-inherit.html
+	::placeholder should inherit from its originating element
+css/css-pseudo/pseudo-element-removal.html
+	Removing pseudo element under mouse should not crash
+css/css-pseudo/pseudo-replaced-elements.html
+	INPUT  checkbox
+	INPUT  color
+	INPUT  date
+	INPUT  datetime-local
+	INPUT  file
+	INPUT  hidden
+	INPUT  radio
+	INPUT  range
+	INPUT  search
+	INPUT  text
+	INPUT  time
+	INPUT appearance: none; color
+	INPUT appearance: none; date
+	INPUT appearance: none; datetime-local
+	INPUT appearance: none; file
+	INPUT appearance: none; hidden
+	INPUT appearance: none; range
+	INPUT appearance: none; search
+	INPUT appearance: none; text
+	INPUT appearance: none; time
+	VIDEO  
+	VIDEO  true
+css/css-pseudo/text-selection.html
+	Selection contained in ::before
+	Selection contained in ::before-marker
+	Selection contained in ::marker
+	Selection ending in ::before
+	Selection ending in ::before-marker
+	Selection ending in ::marker

@@ -1,0 +1,56 @@
+# The testharness subtests under gamepad that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+gamepad/gamepad-permissions-policy-event-listener.html
+	Adding gamepad event listeners in an iframe with gamepad denied should not crash.
+gamepad/idlharness-extensions.https.window.html
+	Partial interface Gamepad: member names are unique
+	Partial interface Gamepad: original interface defined
+	Partial interface GamepadHapticActuator: member names are unique
+	Partial interface GamepadHapticActuator: original interface defined
+	Partial interface GamepadHapticActuator: valid exposure set
+	idl_test setup
+	idl_test validation
+gamepad/idlharness.window.html
+	Element includes ChildNode: member names are unique
+	Element includes NonDocumentTypeChildNode: member names are unique
+	Element includes ParentNode: member names are unique
+	Element includes Slottable: member names are unique
+	HTMLBodyElement includes WindowEventHandlers: member names are unique
+	HTMLBodyElement interface: attribute ongamepadconnected
+	HTMLBodyElement interface: attribute ongamepaddisconnected
+	HTMLElement includes ElementContentEditable: member names are unique
+	HTMLElement includes GlobalEventHandlers: member names are unique
+	HTMLElement includes HTMLOrSVGOrMathMLElement: member names are unique
+	HTMLFrameSetElement includes WindowEventHandlers: member names are unique
+	HTMLFrameSetElement interface: attribute ongamepadconnected
+	HTMLFrameSetElement interface: attribute ongamepaddisconnected
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: navigator must inherit property "getGamepads()" with the proper type
+	Navigator interface: operation getGamepads()
+	Partial interface Element: member names are unique
+	Partial interface HTMLBodyElement: member names are unique
+	Partial interface Navigator: member names are unique
+	Partial interface Navigator: original interface defined
+	Partial interface Navigator: valid exposure set
+	Partial interface Navigator[2]: member names are unique
+	Partial interface Window: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	Partial interface mixin WindowEventHandlers: member names are unique
+	Partial interface mixin WindowEventHandlers: original interface mixin defined
+	Window includes AnimationFrameProvider: member names are unique
+	Window includes GlobalEventHandlers: member names are unique
+	Window includes WindowEventHandlers: member names are unique
+	Window includes WindowLocalStorage: member names are unique
+	Window includes WindowOrWorkerGlobalScope: member names are unique
+	Window includes WindowSessionStorage: member names are unique
+	idl_test setup
+	idl_test validation
+gamepad/not-fully-active.html
+	calling getGamepads() in a non-fully-active document

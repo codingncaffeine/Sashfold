@@ -1,0 +1,1352 @@
+# The testharness subtests under css/css-ui that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-ui/accent-color-parsing.html
+	e.style['accent-color'] = "auto auto" should not set the property value
+css/css-ui/animation/appearance-no-interpolation.html
+	CSS Animations: property <appearance> from [initial] to [none] at (-0.3) should be [initial]
+	CSS Animations: property <appearance> from [initial] to [none] at (0) should be [initial]
+	CSS Animations: property <appearance> from [initial] to [none] at (0.3) should be [initial]
+	CSS Animations: property <appearance> from [initial] to [none] at (0.5) should be [none]
+	CSS Animations: property <appearance> from [initial] to [none] at (0.6) should be [none]
+	CSS Animations: property <appearance> from [initial] to [none] at (1) should be [none]
+	CSS Animations: property <appearance> from [initial] to [none] at (1.5) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <appearance> from [initial] to [none] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <appearance> from [initial] to [none] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <appearance> from [initial] to [none] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <appearance> from [initial] to [none] at (0.5) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <appearance> from [initial] to [none] at (0.6) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <appearance> from [initial] to [none] at (1) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <appearance> from [initial] to [none] at (1.5) should be [none]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <appearance> from [initial] to [none] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <appearance> from [initial] to [none] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <appearance> from [initial] to [none] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <appearance> from [initial] to [none] at (0.5) should be [none]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <appearance> from [initial] to [none] at (0.6) should be [none]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <appearance> from [initial] to [none] at (1) should be [none]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <appearance> from [initial] to [none] at (1.5) should be [none]
+	CSS Transitions with transition: all: property <appearance> from [initial] to [none] at (-0.3) should be [none]
+	CSS Transitions with transition: all: property <appearance> from [initial] to [none] at (0) should be [none]
+	CSS Transitions with transition: all: property <appearance> from [initial] to [none] at (0.3) should be [none]
+	CSS Transitions with transition: all: property <appearance> from [initial] to [none] at (0.5) should be [none]
+	CSS Transitions with transition: all: property <appearance> from [initial] to [none] at (0.6) should be [none]
+	CSS Transitions with transition: all: property <appearance> from [initial] to [none] at (1) should be [none]
+	CSS Transitions with transition: all: property <appearance> from [initial] to [none] at (1.5) should be [none]
+	CSS Transitions: property <appearance> from [initial] to [none] at (-0.3) should be [none]
+	CSS Transitions: property <appearance> from [initial] to [none] at (0) should be [none]
+	CSS Transitions: property <appearance> from [initial] to [none] at (0.3) should be [none]
+	CSS Transitions: property <appearance> from [initial] to [none] at (0.5) should be [none]
+	CSS Transitions: property <appearance> from [initial] to [none] at (0.6) should be [none]
+	CSS Transitions: property <appearance> from [initial] to [none] at (1) should be [none]
+	CSS Transitions: property <appearance> from [initial] to [none] at (1.5) should be [none]
+	Web Animations: property <appearance> from [initial] to [none] at (-0.3) should be [initial]
+	Web Animations: property <appearance> from [initial] to [none] at (0) should be [initial]
+	Web Animations: property <appearance> from [initial] to [none] at (0.3) should be [initial]
+	Web Animations: property <appearance> from [initial] to [none] at (0.5) should be [none]
+	Web Animations: property <appearance> from [initial] to [none] at (0.6) should be [none]
+	Web Animations: property <appearance> from [initial] to [none] at (1) should be [none]
+	Web Animations: property <appearance> from [initial] to [none] at (1.5) should be [none]
+css/css-ui/animation/caret-animation-parsing.html
+	e.style['caret-animation'] = "blink" should not set the property value
+	e.style['caret-animation'] = "fade" should not set the property value
+	e.style['caret-animation'] = "manua" should not set the property value
+	e.style['caret-animation'] = "none" should not set the property value
+css/css-ui/animation/cursor-no-interpolation.html
+	CSS Animations: property <cursor> from [initial] to [none] at (-0.3) should be [initial]
+	CSS Animations: property <cursor> from [initial] to [none] at (0) should be [initial]
+	CSS Animations: property <cursor> from [initial] to [none] at (0.3) should be [initial]
+	CSS Animations: property <cursor> from [initial] to [none] at (0.5) should be [none]
+	CSS Animations: property <cursor> from [initial] to [none] at (0.6) should be [none]
+	CSS Animations: property <cursor> from [initial] to [none] at (1) should be [none]
+	CSS Animations: property <cursor> from [initial] to [none] at (1.5) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <cursor> from [initial] to [none] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <cursor> from [initial] to [none] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <cursor> from [initial] to [none] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <cursor> from [initial] to [none] at (0.5) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <cursor> from [initial] to [none] at (0.6) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <cursor> from [initial] to [none] at (1) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <cursor> from [initial] to [none] at (1.5) should be [none]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <cursor> from [initial] to [none] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <cursor> from [initial] to [none] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <cursor> from [initial] to [none] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <cursor> from [initial] to [none] at (0.5) should be [none]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <cursor> from [initial] to [none] at (0.6) should be [none]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <cursor> from [initial] to [none] at (1) should be [none]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <cursor> from [initial] to [none] at (1.5) should be [none]
+	CSS Transitions with transition: all: property <cursor> from [initial] to [none] at (-0.3) should be [none]
+	CSS Transitions with transition: all: property <cursor> from [initial] to [none] at (0) should be [none]
+	CSS Transitions with transition: all: property <cursor> from [initial] to [none] at (0.3) should be [none]
+	CSS Transitions with transition: all: property <cursor> from [initial] to [none] at (0.5) should be [none]
+	CSS Transitions with transition: all: property <cursor> from [initial] to [none] at (0.6) should be [none]
+	CSS Transitions with transition: all: property <cursor> from [initial] to [none] at (1) should be [none]
+	CSS Transitions with transition: all: property <cursor> from [initial] to [none] at (1.5) should be [none]
+	CSS Transitions: property <cursor> from [initial] to [none] at (-0.3) should be [none]
+	CSS Transitions: property <cursor> from [initial] to [none] at (0) should be [none]
+	CSS Transitions: property <cursor> from [initial] to [none] at (0.3) should be [none]
+	CSS Transitions: property <cursor> from [initial] to [none] at (0.5) should be [none]
+	CSS Transitions: property <cursor> from [initial] to [none] at (0.6) should be [none]
+	CSS Transitions: property <cursor> from [initial] to [none] at (1) should be [none]
+	CSS Transitions: property <cursor> from [initial] to [none] at (1.5) should be [none]
+	Web Animations: property <cursor> from [initial] to [none] at (-0.3) should be [initial]
+	Web Animations: property <cursor> from [initial] to [none] at (0) should be [initial]
+	Web Animations: property <cursor> from [initial] to [none] at (0.3) should be [initial]
+	Web Animations: property <cursor> from [initial] to [none] at (0.5) should be [none]
+	Web Animations: property <cursor> from [initial] to [none] at (0.6) should be [none]
+	Web Animations: property <cursor> from [initial] to [none] at (1) should be [none]
+	Web Animations: property <cursor> from [initial] to [none] at (1.5) should be [none]
+css/css-ui/animation/outline-color-interpolation.html
+	CSS Animations: property <outline-color> from [inherit] to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Animations: property <outline-color> from [inherit] to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Animations: property <outline-color> from [inherit] to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Animations: property <outline-color> from [inherit] to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Animations: property <outline-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <outline-color> from [inherit] to [green] at (1.5) should be [rgb(0, 65, 0)]
+	CSS Animations: property <outline-color> from [initial] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Animations: property <outline-color> from [initial] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Animations: property <outline-color> from [initial] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Animations: property <outline-color> from [initial] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Animations: property <outline-color> from [initial] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <outline-color> from [initial] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Animations: property <outline-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Animations: property <outline-color> from [unset] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Animations: property <outline-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Animations: property <outline-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Animations: property <outline-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <outline-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Animations: property <outline-color> from [white] to [orange] at (-0.3) should be [white]
+	CSS Animations: property <outline-color> from [white] to [orange] at (0) should be [white]
+	CSS Animations: property <outline-color> from [white] to [orange] at (0.3) should be [rgb(255, 228, 179)]
+	CSS Animations: property <outline-color> from [white] to [orange] at (0.6) should be [rgb(255, 201, 102)]
+	CSS Animations: property <outline-color> from [white] to [orange] at (1) should be [orange]
+	CSS Animations: property <outline-color> from [white] to [orange] at (1.5) should be [rgb(255, 120, 0)]
+	CSS Animations: property <outline-color> from neutral to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Animations: property <outline-color> from neutral to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Animations: property <outline-color> from neutral to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Animations: property <outline-color> from neutral to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Animations: property <outline-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Animations: property <outline-color> from neutral to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [inherit] to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [inherit] to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [inherit] to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [inherit] to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [inherit] to [green] at (1.5) should be [rgb(0, 65, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [initial] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [initial] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [initial] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [initial] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [initial] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [initial] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [unset] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions with transition: all: property <outline-color> from [white] to [orange] at (-0.3) should be [white]
+	CSS Transitions with transition: all: property <outline-color> from [white] to [orange] at (0) should be [white]
+	CSS Transitions with transition: all: property <outline-color> from [white] to [orange] at (0.3) should be [rgb(255, 228, 179)]
+	CSS Transitions with transition: all: property <outline-color> from [white] to [orange] at (0.6) should be [rgb(255, 201, 102)]
+	CSS Transitions with transition: all: property <outline-color> from [white] to [orange] at (1) should be [orange]
+	CSS Transitions with transition: all: property <outline-color> from [white] to [orange] at (1.5) should be [rgb(255, 120, 0)]
+	CSS Transitions with transition: all: property <outline-color> from neutral to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <outline-color> from neutral to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions with transition: all: property <outline-color> from neutral to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions with transition: all: property <outline-color> from neutral to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions with transition: all: property <outline-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions with transition: all: property <outline-color> from neutral to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <outline-color> from [inherit] to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	CSS Transitions: property <outline-color> from [inherit] to [green] at (0) should be [rgb(255, 255, 0)]
+	CSS Transitions: property <outline-color> from [inherit] to [green] at (0.3) should be [rgb(179, 217, 0)]
+	CSS Transitions: property <outline-color> from [inherit] to [green] at (0.6) should be [rgb(102, 179, 0)]
+	CSS Transitions: property <outline-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <outline-color> from [inherit] to [green] at (1.5) should be [rgb(0, 65, 0)]
+	CSS Transitions: property <outline-color> from [initial] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <outline-color> from [initial] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <outline-color> from [initial] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Transitions: property <outline-color> from [initial] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Transitions: property <outline-color> from [initial] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <outline-color> from [initial] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <outline-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <outline-color> from [unset] to [green] at (0) should be [rgb(0, 0, 0)]
+	CSS Transitions: property <outline-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	CSS Transitions: property <outline-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	CSS Transitions: property <outline-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <outline-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	CSS Transitions: property <outline-color> from [white] to [orange] at (-0.3) should be [white]
+	CSS Transitions: property <outline-color> from [white] to [orange] at (0) should be [white]
+	CSS Transitions: property <outline-color> from [white] to [orange] at (0.3) should be [rgb(255, 228, 179)]
+	CSS Transitions: property <outline-color> from [white] to [orange] at (0.6) should be [rgb(255, 201, 102)]
+	CSS Transitions: property <outline-color> from [white] to [orange] at (1) should be [orange]
+	CSS Transitions: property <outline-color> from [white] to [orange] at (1.5) should be [rgb(255, 120, 0)]
+	CSS Transitions: property <outline-color> from neutral to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <outline-color> from neutral to [green] at (0) should be [rgb(0, 0, 255)]
+	CSS Transitions: property <outline-color> from neutral to [green] at (0.3) should be [rgb(0, 38, 179)]
+	CSS Transitions: property <outline-color> from neutral to [green] at (0.6) should be [rgb(0, 77, 102)]
+	CSS Transitions: property <outline-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	CSS Transitions: property <outline-color> from neutral to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <outline-color> from [inherit] to [green] at (-0.3) should be [rgb(255, 255, 0)]
+	Web Animations: property <outline-color> from [inherit] to [green] at (0) should be [rgb(255, 255, 0)]
+	Web Animations: property <outline-color> from [inherit] to [green] at (0.3) should be [rgb(179, 217, 0)]
+	Web Animations: property <outline-color> from [inherit] to [green] at (0.6) should be [rgb(102, 179, 0)]
+	Web Animations: property <outline-color> from [inherit] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <outline-color> from [inherit] to [green] at (1.5) should be [rgb(0, 65, 0)]
+	Web Animations: property <outline-color> from [initial] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	Web Animations: property <outline-color> from [initial] to [green] at (0) should be [rgb(0, 0, 0)]
+	Web Animations: property <outline-color> from [initial] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	Web Animations: property <outline-color> from [initial] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	Web Animations: property <outline-color> from [initial] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <outline-color> from [initial] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <outline-color> from [unset] to [green] at (-0.3) should be [rgb(0, 0, 0)]
+	Web Animations: property <outline-color> from [unset] to [green] at (0) should be [rgb(0, 0, 0)]
+	Web Animations: property <outline-color> from [unset] to [green] at (0.3) should be [rgb(0, 38, 0)]
+	Web Animations: property <outline-color> from [unset] to [green] at (0.6) should be [rgb(0, 77, 0)]
+	Web Animations: property <outline-color> from [unset] to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <outline-color> from [unset] to [green] at (1.5) should be [rgb(0, 192, 0)]
+	Web Animations: property <outline-color> from [white] to [orange] at (-0.3) should be [white]
+	Web Animations: property <outline-color> from [white] to [orange] at (0) should be [white]
+	Web Animations: property <outline-color> from [white] to [orange] at (0.3) should be [rgb(255, 228, 179)]
+	Web Animations: property <outline-color> from [white] to [orange] at (0.6) should be [rgb(255, 201, 102)]
+	Web Animations: property <outline-color> from [white] to [orange] at (1) should be [orange]
+	Web Animations: property <outline-color> from [white] to [orange] at (1.5) should be [rgb(255, 120, 0)]
+	Web Animations: property <outline-color> from neutral to [green] at (-0.3) should be [rgb(0, 0, 255)]
+	Web Animations: property <outline-color> from neutral to [green] at (0) should be [rgb(0, 0, 255)]
+	Web Animations: property <outline-color> from neutral to [green] at (0.3) should be [rgb(0, 38, 179)]
+	Web Animations: property <outline-color> from neutral to [green] at (0.6) should be [rgb(0, 77, 102)]
+	Web Animations: property <outline-color> from neutral to [green] at (1) should be [rgb(0, 128, 0)]
+	Web Animations: property <outline-color> from neutral to [green] at (1.5) should be [rgb(0, 192, 0)]
+css/css-ui/animation/outline-offset-composition.html
+	Compositing CSS Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (-0.5) should be [114px]
+	Compositing CSS Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (0) should be [110px]
+	Compositing CSS Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (0.5) should be [106px]
+	Compositing CSS Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (1) should be [102px]
+	Compositing CSS Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (1.5) should be [98px]
+	Compositing CSS Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (-0.3) should be [calc(130px + 4em)]
+	Compositing CSS Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (0) should be [calc(100px + 10em)]
+	Compositing CSS Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (0.5) should be [calc(50px + 20em)]
+	Compositing CSS Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (1) should be [30em]
+	Compositing CSS Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (1.5) should be [calc(-50px + 40em)]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (-0.3) should be [120px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (0) should be [150px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (0.5) should be [200px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (1) should be [250px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (1.5) should be [300px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (-0.3) should be [135px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (0) should be [150px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (0.5) should be [175px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (1) should be [200px]
+	Compositing CSS Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (1.5) should be [225px]
+	Compositing Web Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (-0.5) should be [114px]
+	Compositing Web Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (0) should be [110px]
+	Compositing Web Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (0.5) should be [106px]
+	Compositing Web Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (1) should be [102px]
+	Compositing Web Animations: property <outline-offset> underlying [100px] from add [10px] to add [2px] at (1.5) should be [98px]
+	Compositing Web Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (-0.3) should be [calc(130px + 4em)]
+	Compositing Web Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (0) should be [calc(100px + 10em)]
+	Compositing Web Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (0.5) should be [calc(50px + 20em)]
+	Compositing Web Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (1) should be [30em]
+	Compositing Web Animations: property <outline-offset> underlying [10em] from add [100px] to add [20em] at (1.5) should be [calc(-50px + 40em)]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (-0.3) should be [120px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (0) should be [150px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (0.5) should be [200px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (1) should be [250px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to add [200px] at (1.5) should be [300px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (-0.3) should be [135px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (0) should be [150px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (0.5) should be [175px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (1) should be [200px]
+	Compositing Web Animations: property <outline-offset> underlying [50px] from add [100px] to replace [200px] at (1.5) should be [225px]
+css/css-ui/animation/outline-offset-interpolation-rounding.tentative.html
+	outline-offset from 0px to 10px at 0 is snapped as a line width
+css/css-ui/animation/outline-offset-interpolation.html
+	CSS Animations: property <outline-offset> from [-5px] to [5px] at (-0.3) should be [-8px]
+	CSS Animations: property <outline-offset> from [-5px] to [5px] at (0) should be [-5px]
+	CSS Animations: property <outline-offset> from [-5px] to [5px] at (0.3) should be [-2px]
+	CSS Animations: property <outline-offset> from [-5px] to [5px] at (0.6) should be [1px]
+	CSS Animations: property <outline-offset> from [-5px] to [5px] at (1) should be [5px]
+	CSS Animations: property <outline-offset> from [-5px] to [5px] at (1.5) should be [10px]
+	CSS Animations: property <outline-offset> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Animations: property <outline-offset> from [inherit] to [20px] at (0) should be [30px]
+	CSS Animations: property <outline-offset> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Animations: property <outline-offset> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Animations: property <outline-offset> from [inherit] to [20px] at (1) should be [20px]
+	CSS Animations: property <outline-offset> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Animations: property <outline-offset> from [initial] to [20px] at (-0.3) should be [-6px]
+	CSS Animations: property <outline-offset> from [initial] to [20px] at (0) should be [0px]
+	CSS Animations: property <outline-offset> from [initial] to [20px] at (0.3) should be [6px]
+	CSS Animations: property <outline-offset> from [initial] to [20px] at (0.6) should be [12px]
+	CSS Animations: property <outline-offset> from [initial] to [20px] at (1) should be [20px]
+	CSS Animations: property <outline-offset> from [initial] to [20px] at (1.5) should be [30px]
+	CSS Animations: property <outline-offset> from [unset] to [20px] at (-0.3) should be [-6px]
+	CSS Animations: property <outline-offset> from [unset] to [20px] at (0) should be [0px]
+	CSS Animations: property <outline-offset> from [unset] to [20px] at (0.3) should be [6px]
+	CSS Animations: property <outline-offset> from [unset] to [20px] at (0.6) should be [12px]
+	CSS Animations: property <outline-offset> from [unset] to [20px] at (1) should be [20px]
+	CSS Animations: property <outline-offset> from [unset] to [20px] at (1.5) should be [30px]
+	CSS Animations: property <outline-offset> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Animations: property <outline-offset> from neutral to [20px] at (0) should be [10px]
+	CSS Animations: property <outline-offset> from neutral to [20px] at (0.3) should be [13px]
+	CSS Animations: property <outline-offset> from neutral to [20px] at (0.6) should be [16px]
+	CSS Animations: property <outline-offset> from neutral to [20px] at (1) should be [20px]
+	CSS Animations: property <outline-offset> from neutral to [20px] at (1.5) should be [25px]
+	CSS Transitions with transition: all: property <outline-offset> from [-5px] to [5px] at (-0.3) should be [-8px]
+	CSS Transitions with transition: all: property <outline-offset> from [-5px] to [5px] at (0) should be [-5px]
+	CSS Transitions with transition: all: property <outline-offset> from [-5px] to [5px] at (0.3) should be [-2px]
+	CSS Transitions with transition: all: property <outline-offset> from [-5px] to [5px] at (0.6) should be [1px]
+	CSS Transitions with transition: all: property <outline-offset> from [-5px] to [5px] at (1) should be [5px]
+	CSS Transitions with transition: all: property <outline-offset> from [-5px] to [5px] at (1.5) should be [10px]
+	CSS Transitions with transition: all: property <outline-offset> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Transitions with transition: all: property <outline-offset> from [inherit] to [20px] at (0) should be [30px]
+	CSS Transitions with transition: all: property <outline-offset> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Transitions with transition: all: property <outline-offset> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Transitions with transition: all: property <outline-offset> from [inherit] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <outline-offset> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Transitions with transition: all: property <outline-offset> from [initial] to [20px] at (-0.3) should be [-6px]
+	CSS Transitions with transition: all: property <outline-offset> from [initial] to [20px] at (0) should be [0px]
+	CSS Transitions with transition: all: property <outline-offset> from [initial] to [20px] at (0.3) should be [6px]
+	CSS Transitions with transition: all: property <outline-offset> from [initial] to [20px] at (0.6) should be [12px]
+	CSS Transitions with transition: all: property <outline-offset> from [initial] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <outline-offset> from [initial] to [20px] at (1.5) should be [30px]
+	CSS Transitions with transition: all: property <outline-offset> from [unset] to [20px] at (-0.3) should be [-6px]
+	CSS Transitions with transition: all: property <outline-offset> from [unset] to [20px] at (0) should be [0px]
+	CSS Transitions with transition: all: property <outline-offset> from [unset] to [20px] at (0.3) should be [6px]
+	CSS Transitions with transition: all: property <outline-offset> from [unset] to [20px] at (0.6) should be [12px]
+	CSS Transitions with transition: all: property <outline-offset> from [unset] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <outline-offset> from [unset] to [20px] at (1.5) should be [30px]
+	CSS Transitions with transition: all: property <outline-offset> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Transitions with transition: all: property <outline-offset> from neutral to [20px] at (0) should be [10px]
+	CSS Transitions with transition: all: property <outline-offset> from neutral to [20px] at (0.3) should be [13px]
+	CSS Transitions with transition: all: property <outline-offset> from neutral to [20px] at (0.6) should be [16px]
+	CSS Transitions with transition: all: property <outline-offset> from neutral to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <outline-offset> from neutral to [20px] at (1.5) should be [25px]
+	CSS Transitions: property <outline-offset> from [-5px] to [5px] at (-0.3) should be [-8px]
+	CSS Transitions: property <outline-offset> from [-5px] to [5px] at (0) should be [-5px]
+	CSS Transitions: property <outline-offset> from [-5px] to [5px] at (0.3) should be [-2px]
+	CSS Transitions: property <outline-offset> from [-5px] to [5px] at (0.6) should be [1px]
+	CSS Transitions: property <outline-offset> from [-5px] to [5px] at (1) should be [5px]
+	CSS Transitions: property <outline-offset> from [-5px] to [5px] at (1.5) should be [10px]
+	CSS Transitions: property <outline-offset> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Transitions: property <outline-offset> from [inherit] to [20px] at (0) should be [30px]
+	CSS Transitions: property <outline-offset> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Transitions: property <outline-offset> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Transitions: property <outline-offset> from [inherit] to [20px] at (1) should be [20px]
+	CSS Transitions: property <outline-offset> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Transitions: property <outline-offset> from [initial] to [20px] at (-0.3) should be [-6px]
+	CSS Transitions: property <outline-offset> from [initial] to [20px] at (0) should be [0px]
+	CSS Transitions: property <outline-offset> from [initial] to [20px] at (0.3) should be [6px]
+	CSS Transitions: property <outline-offset> from [initial] to [20px] at (0.6) should be [12px]
+	CSS Transitions: property <outline-offset> from [initial] to [20px] at (1) should be [20px]
+	CSS Transitions: property <outline-offset> from [initial] to [20px] at (1.5) should be [30px]
+	CSS Transitions: property <outline-offset> from [unset] to [20px] at (-0.3) should be [-6px]
+	CSS Transitions: property <outline-offset> from [unset] to [20px] at (0) should be [0px]
+	CSS Transitions: property <outline-offset> from [unset] to [20px] at (0.3) should be [6px]
+	CSS Transitions: property <outline-offset> from [unset] to [20px] at (0.6) should be [12px]
+	CSS Transitions: property <outline-offset> from [unset] to [20px] at (1) should be [20px]
+	CSS Transitions: property <outline-offset> from [unset] to [20px] at (1.5) should be [30px]
+	CSS Transitions: property <outline-offset> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Transitions: property <outline-offset> from neutral to [20px] at (0) should be [10px]
+	CSS Transitions: property <outline-offset> from neutral to [20px] at (0.3) should be [13px]
+	CSS Transitions: property <outline-offset> from neutral to [20px] at (0.6) should be [16px]
+	CSS Transitions: property <outline-offset> from neutral to [20px] at (1) should be [20px]
+	CSS Transitions: property <outline-offset> from neutral to [20px] at (1.5) should be [25px]
+	Web Animations: property <outline-offset> from [-5px] to [5px] at (-0.3) should be [-8px]
+	Web Animations: property <outline-offset> from [-5px] to [5px] at (0) should be [-5px]
+	Web Animations: property <outline-offset> from [-5px] to [5px] at (0.3) should be [-2px]
+	Web Animations: property <outline-offset> from [-5px] to [5px] at (0.6) should be [1px]
+	Web Animations: property <outline-offset> from [-5px] to [5px] at (1) should be [5px]
+	Web Animations: property <outline-offset> from [-5px] to [5px] at (1.5) should be [10px]
+	Web Animations: property <outline-offset> from [inherit] to [20px] at (-0.3) should be [33px]
+	Web Animations: property <outline-offset> from [inherit] to [20px] at (0) should be [30px]
+	Web Animations: property <outline-offset> from [inherit] to [20px] at (0.3) should be [27px]
+	Web Animations: property <outline-offset> from [inherit] to [20px] at (0.6) should be [24px]
+	Web Animations: property <outline-offset> from [inherit] to [20px] at (1) should be [20px]
+	Web Animations: property <outline-offset> from [inherit] to [20px] at (1.5) should be [15px]
+	Web Animations: property <outline-offset> from [initial] to [20px] at (-0.3) should be [-6px]
+	Web Animations: property <outline-offset> from [initial] to [20px] at (0) should be [0px]
+	Web Animations: property <outline-offset> from [initial] to [20px] at (0.3) should be [6px]
+	Web Animations: property <outline-offset> from [initial] to [20px] at (0.6) should be [12px]
+	Web Animations: property <outline-offset> from [initial] to [20px] at (1) should be [20px]
+	Web Animations: property <outline-offset> from [initial] to [20px] at (1.5) should be [30px]
+	Web Animations: property <outline-offset> from [unset] to [20px] at (-0.3) should be [-6px]
+	Web Animations: property <outline-offset> from [unset] to [20px] at (0) should be [0px]
+	Web Animations: property <outline-offset> from [unset] to [20px] at (0.3) should be [6px]
+	Web Animations: property <outline-offset> from [unset] to [20px] at (0.6) should be [12px]
+	Web Animations: property <outline-offset> from [unset] to [20px] at (1) should be [20px]
+	Web Animations: property <outline-offset> from [unset] to [20px] at (1.5) should be [30px]
+	Web Animations: property <outline-offset> from neutral to [20px] at (-0.3) should be [7px]
+	Web Animations: property <outline-offset> from neutral to [20px] at (0) should be [10px]
+	Web Animations: property <outline-offset> from neutral to [20px] at (0.3) should be [13px]
+	Web Animations: property <outline-offset> from neutral to [20px] at (0.6) should be [16px]
+	Web Animations: property <outline-offset> from neutral to [20px] at (1) should be [20px]
+	Web Animations: property <outline-offset> from neutral to [20px] at (1.5) should be [25px]
+css/css-ui/animation/outline-width-composition.html
+	Compositing CSS Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (-0.5) should be [114px]
+	Compositing CSS Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (0) should be [110px]
+	Compositing CSS Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (0.5) should be [106px]
+	Compositing CSS Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (1) should be [102px]
+	Compositing CSS Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (1.5) should be [98px]
+	Compositing CSS Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (-0.3) should be [calc(130px + 4em)]
+	Compositing CSS Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (0) should be [calc(100px + 10em)]
+	Compositing CSS Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (0.5) should be [calc(50px + 20em)]
+	Compositing CSS Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (1) should be [30em]
+	Compositing CSS Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (1.5) should be [calc(-50px + 40em)]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (-0.3) should be [120px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (0) should be [150px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (0.5) should be [200px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (1) should be [250px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (1.5) should be [300px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (-0.3) should be [135px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (0) should be [150px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (0.5) should be [175px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (1) should be [200px]
+	Compositing CSS Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (1.5) should be [225px]
+	Compositing CSS Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (-0.3) should be [19px]
+	Compositing CSS Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (0) should be [16px]
+	Compositing CSS Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (0.5) should be [11px]
+	Compositing CSS Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (1) should be [6px]
+	Compositing CSS Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (1.5) should be [1px]
+	Compositing CSS Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (2) should be [0px]
+	Compositing Web Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (-0.5) should be [114px]
+	Compositing Web Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (0) should be [110px]
+	Compositing Web Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (0.5) should be [106px]
+	Compositing Web Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (1) should be [102px]
+	Compositing Web Animations: property <outline-width> underlying [100px] from add [10px] to add [2px] at (1.5) should be [98px]
+	Compositing Web Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (-0.3) should be [calc(130px + 4em)]
+	Compositing Web Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (0) should be [calc(100px + 10em)]
+	Compositing Web Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (0.5) should be [calc(50px + 20em)]
+	Compositing Web Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (1) should be [30em]
+	Compositing Web Animations: property <outline-width> underlying [10em] from add [100px] to add [20em] at (1.5) should be [calc(-50px + 40em)]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (-0.3) should be [120px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (0) should be [150px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (0.5) should be [200px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (1) should be [250px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to add [200px] at (1.5) should be [300px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (-0.3) should be [135px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (0) should be [150px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (0.5) should be [175px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (1) should be [200px]
+	Compositing Web Animations: property <outline-width> underlying [50px] from add [100px] to replace [200px] at (1.5) should be [225px]
+	Compositing Web Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (-0.3) should be [19px]
+	Compositing Web Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (0) should be [16px]
+	Compositing Web Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (0.5) should be [11px]
+	Compositing Web Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (1) should be [6px]
+	Compositing Web Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (1.5) should be [1px]
+	Compositing Web Animations: property <outline-width> underlying [thick] from add [11px] to add [thin] at (2) should be [0px]
+css/css-ui/animation/outline-width-interpolation.html
+	CSS Animations: property <outline-width> from [0px] to [10px] at (-0.3) should be [0px]
+	CSS Animations: property <outline-width> from [0px] to [10px] at (0) should be [0px]
+	CSS Animations: property <outline-width> from [0px] to [10px] at (0.3) should be [3px]
+	CSS Animations: property <outline-width> from [0px] to [10px] at (0.6) should be [6px]
+	CSS Animations: property <outline-width> from [0px] to [10px] at (1) should be [10px]
+	CSS Animations: property <outline-width> from [0px] to [10px] at (1.5) should be [15px]
+	CSS Animations: property <outline-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Animations: property <outline-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Animations: property <outline-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Animations: property <outline-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Animations: property <outline-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Animations: property <outline-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Animations: property <outline-width> from [initial] to [23px] at (-0.3) should be [0px]
+	CSS Animations: property <outline-width> from [initial] to [23px] at (0) should be [3px]
+	CSS Animations: property <outline-width> from [initial] to [23px] at (0.3) should be [9px]
+	CSS Animations: property <outline-width> from [initial] to [23px] at (0.6) should be [15px]
+	CSS Animations: property <outline-width> from [initial] to [23px] at (1) should be [23px]
+	CSS Animations: property <outline-width> from [initial] to [23px] at (1.5) should be [33px]
+	CSS Animations: property <outline-width> from [thick] to [15px] at (-0.3) should be [2px]
+	CSS Animations: property <outline-width> from [thick] to [15px] at (-2) should be [0px]
+	CSS Animations: property <outline-width> from [thick] to [15px] at (0) should be [5px]
+	CSS Animations: property <outline-width> from [thick] to [15px] at (0.3) should be [8px]
+	CSS Animations: property <outline-width> from [thick] to [15px] at (0.6) should be [11px]
+	CSS Animations: property <outline-width> from [thick] to [15px] at (1) should be [15px]
+	CSS Animations: property <outline-width> from [thick] to [15px] at (1.5) should be [20px]
+	CSS Animations: property <outline-width> from [unset] to [23px] at (-0.3) should be [0px]
+	CSS Animations: property <outline-width> from [unset] to [23px] at (0) should be [3px]
+	CSS Animations: property <outline-width> from [unset] to [23px] at (0.3) should be [9px]
+	CSS Animations: property <outline-width> from [unset] to [23px] at (0.6) should be [15px]
+	CSS Animations: property <outline-width> from [unset] to [23px] at (1) should be [23px]
+	CSS Animations: property <outline-width> from [unset] to [23px] at (1.5) should be [33px]
+	CSS Animations: property <outline-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Animations: property <outline-width> from neutral to [20px] at (0) should be [10px]
+	CSS Animations: property <outline-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Animations: property <outline-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Animations: property <outline-width> from neutral to [20px] at (1) should be [20px]
+	CSS Animations: property <outline-width> from neutral to [20px] at (1.5) should be [25px]
+	CSS Transitions with transition: all: property <outline-width> from [0px] to [10px] at (-0.3) should be [0px]
+	CSS Transitions with transition: all: property <outline-width> from [0px] to [10px] at (0) should be [0px]
+	CSS Transitions with transition: all: property <outline-width> from [0px] to [10px] at (0.3) should be [3px]
+	CSS Transitions with transition: all: property <outline-width> from [0px] to [10px] at (0.6) should be [6px]
+	CSS Transitions with transition: all: property <outline-width> from [0px] to [10px] at (1) should be [10px]
+	CSS Transitions with transition: all: property <outline-width> from [0px] to [10px] at (1.5) should be [15px]
+	CSS Transitions with transition: all: property <outline-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Transitions with transition: all: property <outline-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Transitions with transition: all: property <outline-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Transitions with transition: all: property <outline-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Transitions with transition: all: property <outline-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <outline-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Transitions with transition: all: property <outline-width> from [initial] to [23px] at (-0.3) should be [0px]
+	CSS Transitions with transition: all: property <outline-width> from [initial] to [23px] at (0) should be [3px]
+	CSS Transitions with transition: all: property <outline-width> from [initial] to [23px] at (0.3) should be [9px]
+	CSS Transitions with transition: all: property <outline-width> from [initial] to [23px] at (0.6) should be [15px]
+	CSS Transitions with transition: all: property <outline-width> from [initial] to [23px] at (1) should be [23px]
+	CSS Transitions with transition: all: property <outline-width> from [initial] to [23px] at (1.5) should be [33px]
+	CSS Transitions with transition: all: property <outline-width> from [thick] to [15px] at (-0.3) should be [2px]
+	CSS Transitions with transition: all: property <outline-width> from [thick] to [15px] at (-2) should be [0px]
+	CSS Transitions with transition: all: property <outline-width> from [thick] to [15px] at (0) should be [5px]
+	CSS Transitions with transition: all: property <outline-width> from [thick] to [15px] at (0.3) should be [8px]
+	CSS Transitions with transition: all: property <outline-width> from [thick] to [15px] at (0.6) should be [11px]
+	CSS Transitions with transition: all: property <outline-width> from [thick] to [15px] at (1) should be [15px]
+	CSS Transitions with transition: all: property <outline-width> from [thick] to [15px] at (1.5) should be [20px]
+	CSS Transitions with transition: all: property <outline-width> from [unset] to [23px] at (-0.3) should be [0px]
+	CSS Transitions with transition: all: property <outline-width> from [unset] to [23px] at (0) should be [3px]
+	CSS Transitions with transition: all: property <outline-width> from [unset] to [23px] at (0.3) should be [9px]
+	CSS Transitions with transition: all: property <outline-width> from [unset] to [23px] at (0.6) should be [15px]
+	CSS Transitions with transition: all: property <outline-width> from [unset] to [23px] at (1) should be [23px]
+	CSS Transitions with transition: all: property <outline-width> from [unset] to [23px] at (1.5) should be [33px]
+	CSS Transitions with transition: all: property <outline-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Transitions with transition: all: property <outline-width> from neutral to [20px] at (0) should be [10px]
+	CSS Transitions with transition: all: property <outline-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Transitions with transition: all: property <outline-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Transitions with transition: all: property <outline-width> from neutral to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <outline-width> from neutral to [20px] at (1.5) should be [25px]
+	CSS Transitions: property <outline-width> from [0px] to [10px] at (-0.3) should be [0px]
+	CSS Transitions: property <outline-width> from [0px] to [10px] at (0) should be [0px]
+	CSS Transitions: property <outline-width> from [0px] to [10px] at (0.3) should be [3px]
+	CSS Transitions: property <outline-width> from [0px] to [10px] at (0.6) should be [6px]
+	CSS Transitions: property <outline-width> from [0px] to [10px] at (1) should be [10px]
+	CSS Transitions: property <outline-width> from [0px] to [10px] at (1.5) should be [15px]
+	CSS Transitions: property <outline-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Transitions: property <outline-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Transitions: property <outline-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Transitions: property <outline-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Transitions: property <outline-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Transitions: property <outline-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Transitions: property <outline-width> from [initial] to [23px] at (-0.3) should be [0px]
+	CSS Transitions: property <outline-width> from [initial] to [23px] at (0) should be [3px]
+	CSS Transitions: property <outline-width> from [initial] to [23px] at (0.3) should be [9px]
+	CSS Transitions: property <outline-width> from [initial] to [23px] at (0.6) should be [15px]
+	CSS Transitions: property <outline-width> from [initial] to [23px] at (1) should be [23px]
+	CSS Transitions: property <outline-width> from [initial] to [23px] at (1.5) should be [33px]
+	CSS Transitions: property <outline-width> from [thick] to [15px] at (-0.3) should be [2px]
+	CSS Transitions: property <outline-width> from [thick] to [15px] at (-2) should be [0px]
+	CSS Transitions: property <outline-width> from [thick] to [15px] at (0) should be [5px]
+	CSS Transitions: property <outline-width> from [thick] to [15px] at (0.3) should be [8px]
+	CSS Transitions: property <outline-width> from [thick] to [15px] at (0.6) should be [11px]
+	CSS Transitions: property <outline-width> from [thick] to [15px] at (1) should be [15px]
+	CSS Transitions: property <outline-width> from [thick] to [15px] at (1.5) should be [20px]
+	CSS Transitions: property <outline-width> from [unset] to [23px] at (-0.3) should be [0px]
+	CSS Transitions: property <outline-width> from [unset] to [23px] at (0) should be [3px]
+	CSS Transitions: property <outline-width> from [unset] to [23px] at (0.3) should be [9px]
+	CSS Transitions: property <outline-width> from [unset] to [23px] at (0.6) should be [15px]
+	CSS Transitions: property <outline-width> from [unset] to [23px] at (1) should be [23px]
+	CSS Transitions: property <outline-width> from [unset] to [23px] at (1.5) should be [33px]
+	CSS Transitions: property <outline-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Transitions: property <outline-width> from neutral to [20px] at (0) should be [10px]
+	CSS Transitions: property <outline-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Transitions: property <outline-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Transitions: property <outline-width> from neutral to [20px] at (1) should be [20px]
+	CSS Transitions: property <outline-width> from neutral to [20px] at (1.5) should be [25px]
+	Web Animations: property <outline-width> from [0px] to [10px] at (-0.3) should be [0px]
+	Web Animations: property <outline-width> from [0px] to [10px] at (0) should be [0px]
+	Web Animations: property <outline-width> from [0px] to [10px] at (0.3) should be [3px]
+	Web Animations: property <outline-width> from [0px] to [10px] at (0.6) should be [6px]
+	Web Animations: property <outline-width> from [0px] to [10px] at (1) should be [10px]
+	Web Animations: property <outline-width> from [0px] to [10px] at (1.5) should be [15px]
+	Web Animations: property <outline-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	Web Animations: property <outline-width> from [inherit] to [20px] at (0) should be [30px]
+	Web Animations: property <outline-width> from [inherit] to [20px] at (0.3) should be [27px]
+	Web Animations: property <outline-width> from [inherit] to [20px] at (0.6) should be [24px]
+	Web Animations: property <outline-width> from [inherit] to [20px] at (1) should be [20px]
+	Web Animations: property <outline-width> from [inherit] to [20px] at (1.5) should be [15px]
+	Web Animations: property <outline-width> from [initial] to [23px] at (-0.3) should be [0px]
+	Web Animations: property <outline-width> from [initial] to [23px] at (0) should be [3px]
+	Web Animations: property <outline-width> from [initial] to [23px] at (0.3) should be [9px]
+	Web Animations: property <outline-width> from [initial] to [23px] at (0.6) should be [15px]
+	Web Animations: property <outline-width> from [initial] to [23px] at (1) should be [23px]
+	Web Animations: property <outline-width> from [initial] to [23px] at (1.5) should be [33px]
+	Web Animations: property <outline-width> from [thick] to [15px] at (-0.3) should be [2px]
+	Web Animations: property <outline-width> from [thick] to [15px] at (-2) should be [0px]
+	Web Animations: property <outline-width> from [thick] to [15px] at (0) should be [5px]
+	Web Animations: property <outline-width> from [thick] to [15px] at (0.3) should be [8px]
+	Web Animations: property <outline-width> from [thick] to [15px] at (0.6) should be [11px]
+	Web Animations: property <outline-width> from [thick] to [15px] at (1) should be [15px]
+	Web Animations: property <outline-width> from [thick] to [15px] at (1.5) should be [20px]
+	Web Animations: property <outline-width> from [unset] to [23px] at (-0.3) should be [0px]
+	Web Animations: property <outline-width> from [unset] to [23px] at (0) should be [3px]
+	Web Animations: property <outline-width> from [unset] to [23px] at (0.3) should be [9px]
+	Web Animations: property <outline-width> from [unset] to [23px] at (0.6) should be [15px]
+	Web Animations: property <outline-width> from [unset] to [23px] at (1) should be [23px]
+	Web Animations: property <outline-width> from [unset] to [23px] at (1.5) should be [33px]
+	Web Animations: property <outline-width> from neutral to [20px] at (-0.3) should be [7px]
+	Web Animations: property <outline-width> from neutral to [20px] at (0) should be [10px]
+	Web Animations: property <outline-width> from neutral to [20px] at (0.3) should be [13px]
+	Web Animations: property <outline-width> from neutral to [20px] at (0.6) should be [16px]
+	Web Animations: property <outline-width> from neutral to [20px] at (1) should be [20px]
+	Web Animations: property <outline-width> from neutral to [20px] at (1.5) should be [25px]
+css/css-ui/appearance-cssom-001.html?exclude=Invalid
+	-ah-appearance (should not be supported)
+	-apple-appearance (should not be supported)
+	-atsc-appearance (should not be supported)
+	-hp-appearance (should not be supported)
+	-khtml-appearance (should not be supported)
+	-konq-appearance (should not be supported)
+	-ms-appearance (should not be supported)
+	-o-appearance (should not be supported)
+	-rim-appearance (should not be supported)
+	-ro-appearance (should not be supported)
+	-tc-appearance (should not be supported)
+	-wap-appearance (should not be supported)
+	-webkit-appearance: auto
+	-webkit-appearance: button (compat)
+	-webkit-appearance: checkbox (compat)
+	-webkit-appearance: listbox (compat)
+	-webkit-appearance: menulist (compat)
+	-webkit-appearance: menulist-button
+	-webkit-appearance: meter (compat)
+	-webkit-appearance: none
+	-webkit-appearance: progress-bar (compat)
+	-webkit-appearance: radio (compat)
+	-webkit-appearance: searchfield (compat)
+	-webkit-appearance: textarea (compat)
+	-webkit-appearance: textfield
+	-xv-appearance (should not be supported)
+	appearance: auto
+	appearance: button (compat)
+	appearance: checkbox (compat)
+	appearance: listbox (compat)
+	appearance: menulist (compat)
+	appearance: menulist-button
+	appearance: meter (compat)
+	appearance: none
+	appearance: progress-bar (compat)
+	appearance: radio (compat)
+	appearance: searchfield (compat)
+	appearance: textarea (compat)
+	appearance: textfield
+	mso-appearance (should not be supported)
+	prince-appearance (should not be supported)
+css/css-ui/appearance-cssom-001.html?include=Invalid
+	-webkit-appearance: -apple-pay-button (invalid)
+	-webkit-appearance: -moz-win-borderless-glass (invalid)
+	-webkit-appearance: -moz-win-browsertabbar-toolbox (invalid)
+	-webkit-appearance: -moz-win-communications-toolbox (invalid)
+	-webkit-appearance: -moz-win-communicationstext (invalid)
+	-webkit-appearance: -moz-win-exclude-glass (invalid)
+	-webkit-appearance: -moz-win-glass (invalid)
+	-webkit-appearance: -moz-win-media-toolbox (invalid)
+	-webkit-appearance: -moz-window-button-box (invalid)
+	-webkit-appearance: -moz-window-button-box-maximized (invalid)
+	-webkit-appearance: -moz-window-button-close (invalid)
+	-webkit-appearance: -moz-window-button-maximize (invalid)
+	-webkit-appearance: -moz-window-button-minimize (invalid)
+	-webkit-appearance: -moz-window-button-restore (invalid)
+	-webkit-appearance: -moz-window-frame-bottom (invalid)
+	-webkit-appearance: -moz-window-frame-left (invalid)
+	-webkit-appearance: -moz-window-frame-right (invalid)
+	-webkit-appearance: -moz-window-titlebar (invalid)
+	-webkit-appearance: -moz-window-titlebar-maximized (invalid)
+	-webkit-appearance: attachment (invalid)
+	-webkit-appearance: bogus-button (invalid)
+	-webkit-appearance: borderless-attachment (invalid)
+	-webkit-appearance: button-arrow-down (invalid)
+	-webkit-appearance: button-arrow-next (invalid)
+	-webkit-appearance: button-arrow-previous (invalid)
+	-webkit-appearance: button-arrow-up (invalid)
+	-webkit-appearance: button-bevel (invalid)
+	-webkit-appearance: button-focus (invalid)
+	-webkit-appearance: caps-lock-indicator (invalid)
+	-webkit-appearance: caret (invalid)
+	-webkit-appearance: checkbox-container (invalid)
+	-webkit-appearance: checkbox-label (invalid)
+	-webkit-appearance: checkmenuitem (invalid)
+	-webkit-appearance: color-well (invalid)
+	-webkit-appearance: continuous-capacity-level-indicator (invalid)
+	-webkit-appearance: default-button (invalid)
+	-webkit-appearance: discrete-capacity-level-indicator (invalid)
+	-webkit-appearance: dualbutton (invalid)
+	-webkit-appearance: groupbox (invalid)
+	-webkit-appearance: image-controls-button (invalid)
+	-webkit-appearance: inner-spin-button (invalid)
+	-webkit-appearance: list-button (invalid)
+	-webkit-appearance: listitem (invalid)
+	-webkit-appearance: media-controls-background (invalid)
+	-webkit-appearance: media-controls-dark-bar-background (invalid)
+	-webkit-appearance: media-controls-fullscreen-background (invalid)
+	-webkit-appearance: media-controls-light-bar-background (invalid)
+	-webkit-appearance: media-current-time-display (invalid)
+	-webkit-appearance: media-enter-fullscreen-button (invalid)
+	-webkit-appearance: media-exit-fullscreen-button (invalid)
+	-webkit-appearance: media-fullscreen-volume-slider (invalid)
+	-webkit-appearance: media-fullscreen-volume-slider-thumb (invalid)
+	-webkit-appearance: media-mute-button (invalid)
+	-webkit-appearance: media-overlay-play-button (invalid)
+	-webkit-appearance: media-play-button (invalid)
+	-webkit-appearance: media-return-to-realtime-button (invalid)
+	-webkit-appearance: media-rewind-button (invalid)
+	-webkit-appearance: media-seek-back-button (invalid)
+	-webkit-appearance: media-seek-forward-button (invalid)
+	-webkit-appearance: media-slider (invalid)
+	-webkit-appearance: media-sliderthumb (invalid)
+	-webkit-appearance: media-time-remaining-display (invalid)
+	-webkit-appearance: media-toggle-closed-captions-button (invalid)
+	-webkit-appearance: media-volume-slider (invalid)
+	-webkit-appearance: media-volume-slider-container (invalid)
+	-webkit-appearance: media-volume-slider-mute-button (invalid)
+	-webkit-appearance: media-volume-sliderthumb (invalid)
+	-webkit-appearance: menuarrow (invalid)
+	-webkit-appearance: menubar (invalid)
+	-webkit-appearance: menucheckbox (invalid)
+	-webkit-appearance: menuimage (invalid)
+	-webkit-appearance: menuitem (invalid)
+	-webkit-appearance: menuitemtext (invalid)
+	-webkit-appearance: menulist-text (invalid)
+	-webkit-appearance: menulist-textfield (invalid)
+	-webkit-appearance: menupopup (invalid)
+	-webkit-appearance: menuradio (invalid)
+	-webkit-appearance: menuseparator (invalid)
+	-webkit-appearance: meterbar (invalid)
+	-webkit-appearance: meterchunk (invalid)
+	-webkit-appearance: number-input (invalid)
+	-webkit-appearance: progress-bar-value (invalid)
+	-webkit-appearance: progressbar (invalid)
+	-webkit-appearance: progressbar-vertical (invalid)
+	-webkit-appearance: progresschunk (invalid)
+	-webkit-appearance: progresschunk-vertical (invalid)
+	-webkit-appearance: push-button (invalid)
+	-webkit-appearance: radio-container (invalid)
+	-webkit-appearance: radio-label (invalid)
+	-webkit-appearance: radiomenuitem (invalid)
+	-webkit-appearance: range (invalid)
+	-webkit-appearance: range-thumb (invalid)
+	-webkit-appearance: rating-level-indicator (invalid)
+	-webkit-appearance: relevancy-level-indicator (invalid)
+	-webkit-appearance: resizer (invalid)
+	-webkit-appearance: resizerpanel (invalid)
+	-webkit-appearance: scale-horizontal (invalid)
+	-webkit-appearance: scale-vertical (invalid)
+	-webkit-appearance: scalethumb-horizontal (invalid)
+	-webkit-appearance: scalethumb-vertical (invalid)
+	-webkit-appearance: scalethumbend (invalid)
+	-webkit-appearance: scalethumbstart (invalid)
+	-webkit-appearance: scalethumbtick (invalid)
+	-webkit-appearance: scrollbarbutton-down (invalid)
+	-webkit-appearance: scrollbarbutton-left (invalid)
+	-webkit-appearance: scrollbarbutton-right (invalid)
+	-webkit-appearance: scrollbarbutton-up (invalid)
+	-webkit-appearance: scrollbarthumb-horizontal (invalid)
+	-webkit-appearance: scrollbarthumb-vertical (invalid)
+	-webkit-appearance: scrollbartrack-horizontal (invalid)
+	-webkit-appearance: scrollbartrack-vertical (invalid)
+	-webkit-appearance: searchfield-cancel-button (invalid)
+	-webkit-appearance: searchfield-decoration (invalid)
+	-webkit-appearance: searchfield-results-button (invalid)
+	-webkit-appearance: searchfield-results-decoration (invalid)
+	-webkit-appearance: separator (invalid)
+	-webkit-appearance: sheet (invalid)
+	-webkit-appearance: slider-horizontal (invalid)
+	-webkit-appearance: slider-vertical (invalid)
+	-webkit-appearance: sliderthumb-horizontal (invalid)
+	-webkit-appearance: sliderthumb-vertical (invalid)
+	-webkit-appearance: snapshotted-plugin-overlay (invalid)
+	-webkit-appearance: spinner (invalid)
+	-webkit-appearance: spinner-downbutton (invalid)
+	-webkit-appearance: spinner-textfield (invalid)
+	-webkit-appearance: spinner-upbutton (invalid)
+	-webkit-appearance: splitter (invalid)
+	-webkit-appearance: square-button (invalid)
+	-webkit-appearance: statusbar (invalid)
+	-webkit-appearance: statusbarpanel (invalid)
+	-webkit-appearance: tab (invalid)
+	-webkit-appearance: tab-scroll-arrow-back (invalid)
+	-webkit-appearance: tab-scroll-arrow-forward (invalid)
+	-webkit-appearance: tabpanel (invalid)
+	-webkit-appearance: tabpanels (invalid)
+	-webkit-appearance: textfield-multiline (invalid)
+	-webkit-appearance: toolbar (invalid)
+	-webkit-appearance: toolbarbutton (invalid)
+	-webkit-appearance: toolbarbutton-dropdown (invalid)
+	-webkit-appearance: toolbargripper (invalid)
+	-webkit-appearance: toolbox (invalid)
+	-webkit-appearance: tooltip (invalid)
+	-webkit-appearance: treeheader (invalid)
+	-webkit-appearance: treeheadercell (invalid)
+	-webkit-appearance: treeheadersortarrow (invalid)
+	-webkit-appearance: treeitem (invalid)
+	-webkit-appearance: treeline (invalid)
+	-webkit-appearance: treetwisty (invalid)
+	-webkit-appearance: treetwistyopen (invalid)
+	-webkit-appearance: treeview (invalid)
+	appearance: -apple-pay-button (invalid)
+	appearance: -moz-win-borderless-glass (invalid)
+	appearance: -moz-win-browsertabbar-toolbox (invalid)
+	appearance: -moz-win-communications-toolbox (invalid)
+	appearance: -moz-win-communicationstext (invalid)
+	appearance: -moz-win-exclude-glass (invalid)
+	appearance: -moz-win-glass (invalid)
+	appearance: -moz-win-media-toolbox (invalid)
+	appearance: -moz-window-button-box (invalid)
+	appearance: -moz-window-button-box-maximized (invalid)
+	appearance: -moz-window-button-close (invalid)
+	appearance: -moz-window-button-maximize (invalid)
+	appearance: -moz-window-button-minimize (invalid)
+	appearance: -moz-window-button-restore (invalid)
+	appearance: -moz-window-frame-bottom (invalid)
+	appearance: -moz-window-frame-left (invalid)
+	appearance: -moz-window-frame-right (invalid)
+	appearance: -moz-window-titlebar (invalid)
+	appearance: -moz-window-titlebar-maximized (invalid)
+	appearance: attachment (invalid)
+	appearance: bogus-button (invalid)
+	appearance: borderless-attachment (invalid)
+	appearance: button-arrow-down (invalid)
+	appearance: button-arrow-next (invalid)
+	appearance: button-arrow-previous (invalid)
+	appearance: button-arrow-up (invalid)
+	appearance: button-bevel (invalid)
+	appearance: button-focus (invalid)
+	appearance: caps-lock-indicator (invalid)
+	appearance: caret (invalid)
+	appearance: checkbox-container (invalid)
+	appearance: checkbox-label (invalid)
+	appearance: checkmenuitem (invalid)
+	appearance: color-well (invalid)
+	appearance: continuous-capacity-level-indicator (invalid)
+	appearance: default-button (invalid)
+	appearance: discrete-capacity-level-indicator (invalid)
+	appearance: dualbutton (invalid)
+	appearance: groupbox (invalid)
+	appearance: image-controls-button (invalid)
+	appearance: inner-spin-button (invalid)
+	appearance: list-button (invalid)
+	appearance: listitem (invalid)
+	appearance: media-controls-background (invalid)
+	appearance: media-controls-dark-bar-background (invalid)
+	appearance: media-controls-fullscreen-background (invalid)
+	appearance: media-controls-light-bar-background (invalid)
+	appearance: media-current-time-display (invalid)
+	appearance: media-enter-fullscreen-button (invalid)
+	appearance: media-exit-fullscreen-button (invalid)
+	appearance: media-fullscreen-volume-slider (invalid)
+	appearance: media-fullscreen-volume-slider-thumb (invalid)
+	appearance: media-mute-button (invalid)
+	appearance: media-overlay-play-button (invalid)
+	appearance: media-play-button (invalid)
+	appearance: media-return-to-realtime-button (invalid)
+	appearance: media-rewind-button (invalid)
+	appearance: media-seek-back-button (invalid)
+	appearance: media-seek-forward-button (invalid)
+	appearance: media-slider (invalid)
+	appearance: media-sliderthumb (invalid)
+	appearance: media-time-remaining-display (invalid)
+	appearance: media-toggle-closed-captions-button (invalid)
+	appearance: media-volume-slider (invalid)
+	appearance: media-volume-slider-container (invalid)
+	appearance: media-volume-slider-mute-button (invalid)
+	appearance: media-volume-sliderthumb (invalid)
+	appearance: menuarrow (invalid)
+	appearance: menubar (invalid)
+	appearance: menucheckbox (invalid)
+	appearance: menuimage (invalid)
+	appearance: menuitem (invalid)
+	appearance: menuitemtext (invalid)
+	appearance: menulist-text (invalid)
+	appearance: menulist-textfield (invalid)
+	appearance: menupopup (invalid)
+	appearance: menuradio (invalid)
+	appearance: menuseparator (invalid)
+	appearance: meterbar (invalid)
+	appearance: meterchunk (invalid)
+	appearance: number-input (invalid)
+	appearance: progress-bar-value (invalid)
+	appearance: progressbar (invalid)
+	appearance: progressbar-vertical (invalid)
+	appearance: progresschunk (invalid)
+	appearance: progresschunk-vertical (invalid)
+	appearance: push-button (invalid)
+	appearance: radio-container (invalid)
+	appearance: radio-label (invalid)
+	appearance: radiomenuitem (invalid)
+	appearance: range (invalid)
+	appearance: range-thumb (invalid)
+	appearance: rating-level-indicator (invalid)
+	appearance: relevancy-level-indicator (invalid)
+	appearance: resizer (invalid)
+	appearance: resizerpanel (invalid)
+	appearance: scale-horizontal (invalid)
+	appearance: scale-vertical (invalid)
+	appearance: scalethumb-horizontal (invalid)
+	appearance: scalethumb-vertical (invalid)
+	appearance: scalethumbend (invalid)
+	appearance: scalethumbstart (invalid)
+	appearance: scalethumbtick (invalid)
+	appearance: scrollbarbutton-down (invalid)
+	appearance: scrollbarbutton-left (invalid)
+	appearance: scrollbarbutton-right (invalid)
+	appearance: scrollbarbutton-up (invalid)
+	appearance: scrollbarthumb-horizontal (invalid)
+	appearance: scrollbarthumb-vertical (invalid)
+	appearance: scrollbartrack-horizontal (invalid)
+	appearance: scrollbartrack-vertical (invalid)
+	appearance: searchfield-cancel-button (invalid)
+	appearance: searchfield-decoration (invalid)
+	appearance: searchfield-results-button (invalid)
+	appearance: searchfield-results-decoration (invalid)
+	appearance: separator (invalid)
+	appearance: sheet (invalid)
+	appearance: slider-horizontal (invalid)
+	appearance: slider-vertical (invalid)
+	appearance: sliderthumb-horizontal (invalid)
+	appearance: sliderthumb-vertical (invalid)
+	appearance: snapshotted-plugin-overlay (invalid)
+	appearance: spinner (invalid)
+	appearance: spinner-downbutton (invalid)
+	appearance: spinner-textfield (invalid)
+	appearance: spinner-upbutton (invalid)
+	appearance: splitter (invalid)
+	appearance: square-button (invalid)
+	appearance: statusbar (invalid)
+	appearance: statusbarpanel (invalid)
+	appearance: tab (invalid)
+	appearance: tab-scroll-arrow-back (invalid)
+	appearance: tab-scroll-arrow-forward (invalid)
+	appearance: tabpanel (invalid)
+	appearance: tabpanels (invalid)
+	appearance: textfield-multiline (invalid)
+	appearance: toolbar (invalid)
+	appearance: toolbarbutton (invalid)
+	appearance: toolbarbutton-dropdown (invalid)
+	appearance: toolbargripper (invalid)
+	appearance: toolbox (invalid)
+	appearance: tooltip (invalid)
+	appearance: treeheader (invalid)
+	appearance: treeheadercell (invalid)
+	appearance: treeheadersortarrow (invalid)
+	appearance: treeitem (invalid)
+	appearance: treeline (invalid)
+	appearance: treetwisty (invalid)
+	appearance: treetwistyopen (invalid)
+	appearance: treeview (invalid)
+css/css-ui/appearance-initial-value-001.html
+	initial value for -webkit-appearance
+	initial value for appearance
+	support for -webkit-appearance
+	support for appearance
+css/css-ui/appearance-parsing.html
+	parsing via attribute change steps of CSS declaration block's owner node
+	parsing via creation of CSS declaration block
+	parsing via modification of cssText
+css/css-ui/appearance-property.html
+	getPropertyValue
+	property access
+	property assignment
+	removeProperty
+	setProperty
+css/css-ui/appearance-serialization.html
+	serialization via CSSMediaRule
+	serialization via CSSStyleDeclaration
+	serialization via CSSStyleRule
+css/css-ui/box-sizing-027.html
+	Check the resolved value of 'height' when box-sizing is  border-box.
+	Check the resolved value of 'width' when box-sizing is  border-box.
+css/css-ui/button-author-level-padding-applies.html
+	Author-level CSS padding should apply to buttons with native appearance
+css/css-ui/caret-shape-parsing.html
+	e.style['caret-shape'] = "ba" should not set the property value
+	e.style['caret-shape'] = "none" should not set the property value
+	e.style['caret-shape'] = "rect" should not set the property value
+	e.style['caret-shape'] = "underline" should not set the property value
+	e.style['caret-shape'] = "vertical" should not set the property value
+css/css-ui/inert-attribute-overriding.html
+	Expect <button inert="">just inert</button> to be inert
+	Expect <button>normal button</button> to be non-inert
+css/css-ui/inheritance.html
+	Property appearance does not inherit
+	Property appearance has initial value none
+	Property cursor has initial value auto
+	Property cursor inherits
+	Property outline-color does not inherit
+	Property outline-color has initial value rgb(0, 255, 0)
+	Property outline-offset does not inherit
+	Property outline-offset has initial value 0px
+	Property outline-style does not inherit
+	Property outline-style has initial value none
+	Property outline-width does not inherit
+	Property outline-width has initial value 3px
+	Property user-select does not inherit
+	Property user-select has initial value auto
+css/css-ui/input-security-parsing.html
+	e.style['input-security'] = "auto auto" should not set the property value
+	e.style['input-security'] = "circle" should not set the property value
+	e.style['input-security'] = "disc" should not set the property value
+	e.style['input-security'] = "square" should not set the property value
+css/css-ui/interactivity-inert-all.html
+	The 'all' shorthand should set 'interactivity'
+css/css-ui/interactivity-inert-animated.html
+	Click event should work for interactivity:auto animation
+css/css-ui/interactivity-inert-click.html
+	Click event should work after interactivity change
+	No click event for interactivity:inert element
+css/css-ui/interactivity-inert-focus.html
+	Focus non-inert input inside inert ancestry
+	Focus outer input
+	Try focus inert input
+css/css-ui/interactivity-inert-html-attribute-ua.html
+	Author interactivity:auto on a descendant can override inherited UA [inert] { interactivity: inert }
+	[inert] { interactivity: inert }
+	[inert] { interactivity: inert } inherited
+css/css-ui/interactivity-inert-modal-dialog-ua.html
+	Author 'interactivity:inert' overrides UA dialog:modal 'interactivity:auto' rule
+	UA [inert] rule overriding inherited dialog:modal 'interactivity:auto' rule
+	UA [inert] rule wins over UA dialog:modal inert rule
+	UA dialog:modal interactivity rule
+css/css-ui/outline-017.html
+	outline-color is animated as a color
+	outline-offset is animated as a length
+	outline-width is animated as a length
+css/css-ui/outline-018.html
+	outline-style is animated as a discrete type
+css/css-ui/outline-width-rounding.tentative.html
+	0px
+	1px
+	2px
+	3px
+css/css-ui/parsing/box-sizing-computed.html
+	Property box-sizing value 'border-box'
+	Property box-sizing value 'content-box'
+css/css-ui/parsing/box-sizing-invalid.html
+	e.style['box-sizing'] = "auto" should not set the property value
+	e.style['box-sizing'] = "content-box border-box" should not set the property value
+	e.style['box-sizing'] = "fill-box" should not set the property value
+	e.style['box-sizing'] = "margin-box" should not set the property value
+	e.style['box-sizing'] = "padding-box" should not set the property value
+	e.style['box-sizing'] = "view-box" should not set the property value
+css/css-ui/parsing/box-sizing-valid.html
+	e.style['box-sizing'] = "border-box" should set the property value
+	e.style['box-sizing'] = "content-box" should set the property value
+css/css-ui/parsing/caret-color-invalid.html
+	e.style['caret-color'] = "50%" should not set the property value
+	e.style['caret-color'] = "auto !" should not set the property value
+	e.style['caret-color'] = "auto auto auto" should not set the property value
+	e.style['caret-color'] = "invert" should not set the property value
+	e.style['caret-color'] = "none" should not set the property value
+	e.style['caret-color'] = "red  50%" should not set the property value
+	e.style['caret-color'] = "red  invert" should not set the property value
+	e.style['caret-color'] = "red  none" should not set the property value
+	e.style['caret-color'] = "red /" should not set the property value
+	e.style['caret-color'] = "red green blue yellow" should not set the property value
+	e.style['caret-color'] = "red green blue" should not set the property value
+	e.style['caret-color'] = "red, green" should not set the property value
+css/css-ui/parsing/cursor-computed.html
+	Property cursor value 'alias'
+	Property cursor value 'all-scroll'
+	Property cursor value 'auto'
+	Property cursor value 'cell'
+	Property cursor value 'col-resize'
+	Property cursor value 'context-menu'
+	Property cursor value 'copy'
+	Property cursor value 'crosshair'
+	Property cursor value 'default'
+	Property cursor value 'e-resize'
+	Property cursor value 'ew-resize'
+	Property cursor value 'grab'
+	Property cursor value 'grabbing'
+	Property cursor value 'help'
+	Property cursor value 'move'
+	Property cursor value 'n-resize'
+	Property cursor value 'ne-resize'
+	Property cursor value 'nesw-resize'
+	Property cursor value 'no-drop'
+	Property cursor value 'none'
+	Property cursor value 'not-allowed'
+	Property cursor value 'ns-resize'
+	Property cursor value 'nw-resize'
+	Property cursor value 'nwse-resize'
+	Property cursor value 'pointer'
+	Property cursor value 'progress'
+	Property cursor value 'row-resize'
+	Property cursor value 's-resize'
+	Property cursor value 'se-resize'
+	Property cursor value 'sw-resize'
+	Property cursor value 'text'
+	Property cursor value 'vertical-text'
+	Property cursor value 'w-resize'
+	Property cursor value 'wait'
+	Property cursor value 'zoom-in'
+	Property cursor value 'zoom-out'
+css/css-ui/parsing/cursor-invalid.html
+	e.style['cursor'] = "1 2 url(\\"https://example.com/\\"), copy" should not set the property value
+	e.style['cursor'] = "en-resize" should not set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\") 1px 2px, copy" should not set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\") alias" should not set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\"), url(\\"https://example.com/\\") 3% 4%, move" should not set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\"), url(\\"https://example.com/\\") 3, move" should not set the property value
+css/css-ui/parsing/cursor-valid.html
+	e.style['cursor'] = "alias" should set the property value
+	e.style['cursor'] = "all-scroll" should set the property value
+	e.style['cursor'] = "auto" should set the property value
+	e.style['cursor'] = "cell" should set the property value
+	e.style['cursor'] = "col-resize" should set the property value
+	e.style['cursor'] = "context-menu" should set the property value
+	e.style['cursor'] = "copy" should set the property value
+	e.style['cursor'] = "crosshair" should set the property value
+	e.style['cursor'] = "default" should set the property value
+	e.style['cursor'] = "e-resize" should set the property value
+	e.style['cursor'] = "ew-resize" should set the property value
+	e.style['cursor'] = "grab" should set the property value
+	e.style['cursor'] = "grabbing" should set the property value
+	e.style['cursor'] = "help" should set the property value
+	e.style['cursor'] = "light-dark(url(\\"https://example.com/light\\"), url(\\"https://example.com/dark\\")) 5 6, grab" should set the property value
+	e.style['cursor'] = "light-dark(url(\\"https://example.com/light\\"), url(\\"https://example.com/dark\\")), pointer" should set the property value
+	e.style['cursor'] = "move" should set the property value
+	e.style['cursor'] = "n-resize" should set the property value
+	e.style['cursor'] = "ne-resize" should set the property value
+	e.style['cursor'] = "nesw-resize" should set the property value
+	e.style['cursor'] = "no-drop" should set the property value
+	e.style['cursor'] = "none" should set the property value
+	e.style['cursor'] = "not-allowed" should set the property value
+	e.style['cursor'] = "ns-resize" should set the property value
+	e.style['cursor'] = "nw-resize" should set the property value
+	e.style['cursor'] = "nwse-resize" should set the property value
+	e.style['cursor'] = "pointer" should set the property value
+	e.style['cursor'] = "progress" should set the property value
+	e.style['cursor'] = "row-resize" should set the property value
+	e.style['cursor'] = "s-resize" should set the property value
+	e.style['cursor'] = "se-resize" should set the property value
+	e.style['cursor'] = "sw-resize" should set the property value
+	e.style['cursor'] = "text" should set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\") 1 calc(2 + 0), copy" should set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\") 5 6, grab" should set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\"), alias" should set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\"), light-dark(url(\\"https://example.com/light\\"), url(\\"https://example.com/dark\\")) 3 4, move" should set the property value
+	e.style['cursor'] = "url(\\"https://example.com/\\"), url(\\"https://example.com/\\") 3 -4, move" should set the property value
+	e.style['cursor'] = "vertical-text" should set the property value
+	e.style['cursor'] = "w-resize" should set the property value
+	e.style['cursor'] = "wait" should set the property value
+	e.style['cursor'] = "zoom-in" should set the property value
+	e.style['cursor'] = "zoom-out" should set the property value
+css/css-ui/parsing/field-sizing-invalid.html
+	e.style['field-sizing'] = "100%" should not set the property value
+	e.style['field-sizing'] = "10px" should not set the property value
+	e.style['field-sizing'] = "auto" should not set the property value
+	e.style['field-sizing'] = "legacy" should not set the property value
+	e.style['field-sizing'] = "none" should not set the property value
+	e.style['field-sizing'] = "normal auto" should not set the property value
+	e.style['field-sizing'] = "normal" should not set the property value
+css/css-ui/parsing/interactivity-computed.html
+	CSS Animations: property <interactivity> from [auto] to [inert] at (-0.3) should be [auto]
+	CSS Animations: property <interactivity> from [auto] to [inert] at (0) should be [auto]
+	CSS Animations: property <interactivity> from [auto] to [inert] at (0.3) should be [auto]
+	CSS Animations: property <interactivity> from [auto] to [inert] at (0.5) should be [inert]
+	CSS Animations: property <interactivity> from [auto] to [inert] at (0.6) should be [inert]
+	CSS Animations: property <interactivity> from [auto] to [inert] at (1) should be [inert]
+	CSS Animations: property <interactivity> from [auto] to [inert] at (1.5) should be [inert]
+	CSS Transitions with transition-behavior:allow-discrete: property <interactivity> from [auto] to [inert] at (-0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <interactivity> from [auto] to [inert] at (0) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <interactivity> from [auto] to [inert] at (0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <interactivity> from [auto] to [inert] at (0.5) should be [inert]
+	CSS Transitions with transition-behavior:allow-discrete: property <interactivity> from [auto] to [inert] at (0.6) should be [inert]
+	CSS Transitions with transition-behavior:allow-discrete: property <interactivity> from [auto] to [inert] at (1) should be [inert]
+	CSS Transitions with transition-behavior:allow-discrete: property <interactivity> from [auto] to [inert] at (1.5) should be [inert]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <interactivity> from [auto] to [inert] at (-0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <interactivity> from [auto] to [inert] at (0) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <interactivity> from [auto] to [inert] at (0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <interactivity> from [auto] to [inert] at (0.5) should be [inert]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <interactivity> from [auto] to [inert] at (0.6) should be [inert]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <interactivity> from [auto] to [inert] at (1) should be [inert]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <interactivity> from [auto] to [inert] at (1.5) should be [inert]
+	CSS Transitions with transition: all: property <interactivity> from [auto] to [inert] at (-0.3) should be [inert]
+	CSS Transitions with transition: all: property <interactivity> from [auto] to [inert] at (0) should be [inert]
+	CSS Transitions with transition: all: property <interactivity> from [auto] to [inert] at (0.3) should be [inert]
+	CSS Transitions with transition: all: property <interactivity> from [auto] to [inert] at (0.5) should be [inert]
+	CSS Transitions with transition: all: property <interactivity> from [auto] to [inert] at (0.6) should be [inert]
+	CSS Transitions with transition: all: property <interactivity> from [auto] to [inert] at (1) should be [inert]
+	CSS Transitions with transition: all: property <interactivity> from [auto] to [inert] at (1.5) should be [inert]
+	CSS Transitions: property <interactivity> from [auto] to [inert] at (-0.3) should be [inert]
+	CSS Transitions: property <interactivity> from [auto] to [inert] at (0) should be [inert]
+	CSS Transitions: property <interactivity> from [auto] to [inert] at (0.3) should be [inert]
+	CSS Transitions: property <interactivity> from [auto] to [inert] at (0.5) should be [inert]
+	CSS Transitions: property <interactivity> from [auto] to [inert] at (0.6) should be [inert]
+	CSS Transitions: property <interactivity> from [auto] to [inert] at (1) should be [inert]
+	CSS Transitions: property <interactivity> from [auto] to [inert] at (1.5) should be [inert]
+	Property interactivity has initial value auto
+	Property interactivity inherits
+	Property interactivity value 'auto'
+	Property interactivity value 'inert'
+	Web Animations: property <interactivity> from [auto] to [inert] at (-0.3) should be [auto]
+	Web Animations: property <interactivity> from [auto] to [inert] at (0) should be [auto]
+	Web Animations: property <interactivity> from [auto] to [inert] at (0.3) should be [auto]
+	Web Animations: property <interactivity> from [auto] to [inert] at (0.5) should be [inert]
+	Web Animations: property <interactivity> from [auto] to [inert] at (0.6) should be [inert]
+	Web Animations: property <interactivity> from [auto] to [inert] at (1) should be [inert]
+	Web Animations: property <interactivity> from [auto] to [inert] at (1.5) should be [inert]
+css/css-ui/parsing/interactivity.html
+	e.style['interactivity'] = "auto inert" should not set the property value
+	e.style['interactivity'] = "auto" should set the property value
+	e.style['interactivity'] = "inert" should set the property value
+	e.style['interactivity'] = "inherit" should set the property value
+	e.style['interactivity'] = "initial" should set the property value
+	e.style['interactivity'] = "none" should not set the property value
+	e.style['interactivity'] = "normal" should not set the property value
+	e.style['interactivity'] = "revert" should set the property value
+	e.style['interactivity'] = "unset" should set the property value
+css/css-ui/parsing/outline-color-computed.html
+	Property outline-color value 'currentColor'
+	Property outline-color value 'red'
+css/css-ui/parsing/outline-color-invalid.html
+	e.style['outline-color'] = "50%" should not set the property value
+	e.style['outline-color'] = "none" should not set the property value
+css/css-ui/parsing/outline-color-valid.html
+	e.style['outline-color'] = "rgba(10, 20, 30, 0.4)" should set the property value
+css/css-ui/parsing/outline-offset-computed.html
+	Property outline-offset value '0.5em'
+	Property outline-offset value '10px'
+	Property outline-offset value '2.5px'
+	Property outline-offset value 'calc(10px + 0.5em)'
+	Property outline-offset value 'calc(10px - 0.5em)'
+	outline-offset is independent of the value of outline-style
+css/css-ui/parsing/outline-offset-invalid.html
+	e.style['outline-offset'] = "1%" should not set the property value
+	e.style['outline-offset'] = "2px 3px" should not set the property value
+	e.style['outline-offset'] = "3px inset" should not set the property value
+	e.style['outline-offset'] = "auto" should not set the property value
+	e.style['outline-offset'] = "inset 3px" should not set the property value
+css/css-ui/parsing/outline-offset-valid.html
+	e.style['outline-offset'] = "1px" should set the property value
+	e.style['outline-offset'] = "2em" should set the property value
+	e.style['outline-offset'] = "calc(3rem + 4vw)" should set the property value
+css/css-ui/parsing/outline-style-computed.html
+	Property outline-style value 'auto'
+	Property outline-style value 'dashed'
+	Property outline-style value 'dotted'
+	Property outline-style value 'double'
+	Property outline-style value 'groove'
+	Property outline-style value 'inset'
+	Property outline-style value 'none'
+	Property outline-style value 'outset'
+	Property outline-style value 'ridge'
+	Property outline-style value 'solid'
+css/css-ui/parsing/outline-style-invalid.html
+	e.style['outline-style'] = "dotted dashed" should not set the property value
+	e.style['outline-style'] = "hidden" should not set the property value
+	e.style['outline-style'] = "solid double groove ridge" should not set the property value
+css/css-ui/parsing/outline-style-valid.html
+	e.style['outline-style'] = "auto" should set the property value
+	e.style['outline-style'] = "dashed" should set the property value
+	e.style['outline-style'] = "dotted" should set the property value
+	e.style['outline-style'] = "double" should set the property value
+	e.style['outline-style'] = "groove" should set the property value
+	e.style['outline-style'] = "inset" should set the property value
+	e.style['outline-style'] = "none" should set the property value
+	e.style['outline-style'] = "outset" should set the property value
+	e.style['outline-style'] = "ridge" should set the property value
+	e.style['outline-style'] = "solid" should set the property value
+css/css-ui/parsing/outline-valid.html
+	e.style['outline'] = "1px" should set the property value
+	e.style['outline'] = "auto" should set the property value
+	e.style['outline'] = "calc(2em + 3ex)" should set the property value
+	e.style['outline'] = "dashed thin" should set the property value
+	e.style['outline'] = "dashed" should set the property value
+	e.style['outline'] = "dotted" should set the property value
+	e.style['outline'] = "double" should set the property value
+	e.style['outline'] = "groove" should set the property value
+	e.style['outline'] = "inset" should set the property value
+	e.style['outline'] = "medium" should set the property value
+	e.style['outline'] = "none" should set the property value
+	e.style['outline'] = "outset" should set the property value
+	e.style['outline'] = "rgba(10, 20, 30, 0.4)" should set the property value
+	e.style['outline'] = "ridge" should set the property value
+	e.style['outline'] = "solid" should set the property value
+	e.style['outline'] = "thick" should set the property value
+	e.style['outline'] = "thin" should set the property value
+css/css-ui/parsing/outline-width-computed.html
+	Property outline-width value '0.5em'
+	Property outline-width value '10px'
+	Property outline-width value 'calc(10px + 0.5em)'
+	Property outline-width value 'medium'
+	Property outline-width value 'thick'
+	Property outline-width value 'thin'
+css/css-ui/parsing/outline-width-invalid.html
+	e.style['outline-width'] = "1%" should not set the property value
+	e.style['outline-width'] = "auto" should not set the property value
+	e.style['outline-width'] = "thin medium thick medium thin" should not set the property value
+css/css-ui/parsing/outline-width-valid.html
+	e.style['outline-width'] = "1px" should set the property value
+	e.style['outline-width'] = "2em" should set the property value
+	e.style['outline-width'] = "calc(2em + 3ex)" should set the property value
+	e.style['outline-width'] = "medium" should set the property value
+	e.style['outline-width'] = "thick" should set the property value
+	e.style['outline-width'] = "thin" should set the property value
+css/css-ui/parsing/resize-invalid.html
+	e.style['resize'] = "-internal-textarea-auto" should not set the property value
+	e.style['resize'] = "auto" should not set the property value
+	e.style['resize'] = "both 0" should not set the property value
+	e.style['resize'] = "horizontal vertical" should not set the property value
+css/css-ui/parsing/user-select-computed-contain.html
+	Property user-select value 'contain'
+css/css-ui/parsing/user-select-computed.html
+	Property user-select value 'all'
+	Property user-select value 'auto'
+	Property user-select value 'none'
+	Property user-select value 'text'
+css/css-ui/parsing/user-select-invalid.html
+	e.style['user-select'] = "text contain" should not set the property value
+	e.style['user-select'] = "visible" should not set the property value
+css/css-ui/parsing/user-select-valid-contain.html
+	e.style['user-select'] = "contain" should set the property value
+css/css-ui/parsing/user-select-valid.html
+	e.style['user-select'] = "all" should set the property value
+	e.style['user-select'] = "auto" should set the property value
+	e.style['user-select'] = "none" should set the property value
+	e.style['user-select'] = "text" should set the property value
+css/css-ui/resize-interactive.html
+	test resize-block wm-horizontal
+	test resize-block wm-vertical
+	test resize-both wm-horizontal
+	test resize-both wm-vertical
+	test resize-horizontal wm-horizontal
+	test resize-horizontal wm-vertical
+	test resize-inline wm-horizontal
+	test resize-inline wm-vertical
+	test resize-vertical wm-horizontal
+	test resize-vertical wm-vertical
+css/css-ui/select-author-level-padding-applies.html
+	Author-level CSS padding should apply to select controls with native appearance
+css/css-ui/tentative/button-user-select.html
+	CSS user-select default value for button element
+css/css-ui/tentative/moz-user-modify-02.html
+	contenteditable="plaintext-only" doesn't use unsupported -moz-user-modify property
+	contenteditable="true" doesn't use unsupported -moz-user-modify property
+css/css-ui/tentative/moz-user-modify-03.html
+	@supports doesn't use unsupported -moz-user-modify property
+	CSS.supports doesn't use unsupported -moz-user-modify property
+css/css-ui/tentative/user-modify-02.html
+	contenteditable="plaintext-only" doesn't use unsupported user-modify property
+	contenteditable="true" doesn't use unsupported user-modify property
+css/css-ui/tentative/user-modify-03.html
+	@supports doesn't use unsupported user-modify property
+	CSS.supports doesn't use unsupported user-modify property
+css/css-ui/tentative/webkit-user-modify-02.html
+	contenteditable="plaintext-only" doesn't use unsupported -webkit-user-modify property
+	contenteditable="true" doesn't use unsupported -webkit-user-modify property
+css/css-ui/tentative/webkit-user-modify-03.html
+	@supports doesn't use unsupported -webkit-user-modify property
+	CSS.supports doesn't use unsupported -webkit-user-modify property
+css/css-ui/user-select-button.html
+	the button text should be selectable from outside when the parent is user-select: text.
+	the button text should be selectable from outside.
+css/css-ui/user-select-inheritance.html
+	user-select:all should not be inherited.
+	user-select:auto should not be inherited.
+	user-select:contain should not be inherited.
+	user-select:none should not be inherited.
+	user-select:text should not be inherited.
+css/css-ui/user-select-none-in-editable.html
+	Test user-select: none in editable contexts
+css/css-ui/user-select-none-on-input.html
+	Test <input> with user-select: none
+	Test <textarea> with user-select: none
+css/css-ui/webkit-appearance-property.html
+	getPropertyValue - camel-cased property name (ignored)
+	getPropertyValue - webkit-cased property name (ignored)
+	removeProperty - camel-cased property name (ignored)
+	removeProperty - webkit-cased property name (ignored)
+	setProperty - camel-cased property name (ignored)
+	setProperty - webkit-cased property name (ignored)

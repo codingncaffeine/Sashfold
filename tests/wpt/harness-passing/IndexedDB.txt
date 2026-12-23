@@ -1,0 +1,1811 @@
+# The testharness subtests under IndexedDB that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+IndexedDB/abort-in-initial-upgradeneeded.any.html
+	An abort() in the initial onupgradeneeded sets version back to 0
+IndexedDB/bindings-inject-keys-bypass.any.html
+	Returning keys to script should bypass prototype setters
+IndexedDB/bindings-inject-values-bypass.any.html
+	Returning values to script should bypass prototype chain
+	Returning values to script should bypass prototype setters
+IndexedDB/blob-composite-blob-reads.any.html
+	Composite Blob Handling: Many blobs: direct
+	Composite Blob Handling: Many blobs: fetch-blob-url
+IndexedDB/blob-delete-objectstore-db.any.html
+	Deleting an object store and a database containing blobs doesn't crash.
+IndexedDB/blob-valid-after-abort.any.html
+	A blob can be read back after the transaction that added it was aborted.
+IndexedDB/blob-valid-after-deletion.any.html
+	Blobs stay alive after their records are deleted.
+IndexedDB/blob-valid-before-commit.any.html
+	Blobs can be read back before their records are committed.
+IndexedDB/clone-before-keypath-eval.any.html
+	Blob expando properties are stripped in the clone used for index key path evaluation
+	Cursor update checks and keypath evaluations operate on a clone
+	Failing key path validity check operates on a clone
+	Index key path evaluations operate on a clone
+	Key generator and key path validity check operates on a clone
+	Store and index key path evaluations operate on the same clone
+IndexedDB/close-in-upgradeneeded.any.html
+	When db.close() is called in onupgradeneeded, the db is cleaned up on refresh
+IndexedDB/cursor-overloads.any.html
+	Validate the overloads of IDBObjectStore.openCursor(), IDBIndex.openCursor() and IDBIndex.openKeyCursor()
+IndexedDB/database-names-by-origin.html
+	open database names don't leak to cross-origin iframe
+IndexedDB/delete-range.any.html
+	Delete range
+	Delete range 1
+	Delete range 2
+	Delete range 3
+IndexedDB/delete-request-queue.any.html
+	Deletes are processed as a FIFO queue
+IndexedDB/error-attributes.any.html
+	IDBRequest and IDBTransaction error properties should be DOMExceptions
+IndexedDB/event-dispatch-active-flag.any.html
+	Active during error handlers
+	Active during error listeners
+	Active during success handlers
+	Active during success listeners
+IndexedDB/fire-error-event-exception.any.html
+	Exception in error event handler on connection
+	Exception in error event handler on connection, with preventDefault
+	Exception in error event handler on request
+	Exception in error event handler on request, with preventDefault
+	Exception in error event handler on transaction
+	Exception in error event handler on transaction, with preventDefault
+	Exception in error event listener ("handleEvent" lookup) on request
+	Exception in error event listener (non-callable "handleEvent") on request
+	Exception in error event listener on connection
+	Exception in error event listener on request
+	Exception in error event listener on transaction
+	Exception in first error event listener on connection, transaction active in second
+	Exception in first error event listener on request, transaction active in second
+	Exception in first error event listener on transaction, transaction active in second
+	Exception in second error event listener on connection
+	Exception in second error event listener on request
+	Exception in second error event listener on transaction
+IndexedDB/fire-success-event-exception.any.html
+	Exception in first success event listener, tx active in second
+	Exception in second success event listener on request
+	Exception in success event handler on request
+	Exception in success event listener ("handleEvent" lookup) on request
+	Exception in success event listener (non-callable "handleEvent") on request
+	Exception in success event listener on request
+IndexedDB/fire-upgradeneeded-event-exception.any.html
+	Exception in first upgradeneeded listener, tx active in second
+	Exception in second upgradeneeded listener
+	Exception in upgradeneeded "handleEvent" lookup
+	Exception in upgradeneeded due to non-callable "handleEvent"
+	Exception in upgradeneeded handler
+	Exception in upgradeneeded listener
+IndexedDB/get-databases.any.html
+	Ensure that databases() returns a promise.
+	Enumerate multiple databases.
+	Enumerate one database.
+	Make sure an empty list is returned for the case of no databases.
+IndexedDB/globalscope-indexedDB-SameObject.any.html
+	indexedDB is [SameObject]
+IndexedDB/historical.any.html
+	"DONE" should not be supported on IDBRequest.
+	"IDBFileHandle" should not be supported
+	"IDBFileRequest" should not be supported
+	"IDBMutableFile" should not be supported
+	"LOADING" should not be supported on IDBRequest.
+	"NEXT" should not be supported on IDBCursor.
+	"NEXT_NO_DUPLICATE" should not be supported on IDBCursor.
+	"PREV" should not be supported on IDBCursor.
+	"PREV_NO_DUPLICATE" should not be supported on IDBCursor.
+	"READ_ONLY" should not be supported on IDBTransaction.
+	"READ_WRITE" should not be supported on IDBTransaction.
+	"VERSION_CHANGE" should not be supported on IDBTransaction.
+	"errorCode" should not be supported on IDBRequest.
+	"setVersion" should not be supported on IDBDatabase.
+	"version" should not be supported on IDBVersionChangeEvent.
+IndexedDB/idb-binary-key-detached.any.html
+	Detached ArrayBuffers must throw DataError when used as a key
+	Detached TypedArrays must throw DataError when used as a key
+IndexedDB/idb-binary-key-roundtrip.any.html
+	ArrayBuffer can be used to supply a binary key
+	Binary keys can be supplied using the view type Float16Array
+	Binary keys can be supplied using the view type Float32Array
+	Binary keys can be supplied using the view type Float64Array
+	Binary keys can be supplied using the view type Int16Array
+	Binary keys can be supplied using the view type Int32Array
+	Binary keys can be supplied using the view type Int8Array
+	Binary keys can be supplied using the view type Uint16Array
+	Binary keys can be supplied using the view type Uint32Array
+	Binary keys can be supplied using the view type Uint8Array
+	Binary keys can be supplied using the view type Uint8ClampedArray
+	DataView can be used to supply a binary key
+	DataView with explicit offset and length can be used to supply a binary key
+	DataView with explicit offset can be used to supply a binary key
+	Uint8Array with explicit offset and length can be used to supply a binary key
+	Uint8Array with explicit offset can be used to supply a binary key
+IndexedDB/idb-explicit-commit-throw.any.html
+	Any errors in callbacks that run after an explicit commit will not stop the commit from being processed.
+IndexedDB/idb-explicit-commit.any.html
+	A committed transaction becomes inactive immediately.
+	A committed transaction is inactive in future request callbacks.
+	Calling abort on a committed transaction throws and does not prevent persisting the data.
+	Calling commit on a committed transaction throws.
+	Calling commit on an aborted transaction throws.
+	Calling txn.commit() when txn is inactive should throw.
+	Explicitly committed data can be read back out.
+	Puts issued after commit are not fulfilled.
+	Transactions that explicitly commit and have errors should abort.
+	Transactions that handle all errors properly should behave as expected when an explicit commit is called in an onerror handler.
+	Transactions with same scope should stay in program order, even if one calls commit.
+	commit() on a version change transaction does not cause errors.
+IndexedDB/idb-partitioned-coverage.sub.html
+	 - advance
+	 - continue
+	 - fresh advance still async
+	 - fresh continue still async
+	 - request gotten by the handler
+	 - request returned by open()
+	Deletes are processed in order
+	Empty object store
+	Get all
+	Get all values with invalid query keys
+	Get all with generated keys
+	Get all with large values
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	IDBObjectStore.openKeyCursor() - forward iteration
+	IDBObjectStore.openKeyCursor() - forward iteration with range
+	IDBObjectStore.openKeyCursor() - invalid inputs
+	IDBObjectStore.openKeyCursor() - reverse iteration
+	IDBObjectStore.openKeyCursor() - reverse iteration with range
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Retrieve multiEntry key
+	Retrieve one key multiple values
+	Single item get
+	maxCount=0
+	maxCount=10
+IndexedDB/idb-partitioned-persistence.sub.html
+	Persistence test for partitioned IndexedDB
+IndexedDB/idb_binary_key_conversion.any.html
+	Array of TypedArray(Int8Array)
+	ArrayBuffer
+	DataView
+	Empty ArrayBuffer
+	TypedArray(Int8Array)
+IndexedDB/idb_webworkers.htm
+	IndexedDB inside of a WebWorker 
+IndexedDB/idbcursor-advance-continue-async.any.html
+	IDBCursor asyncness - advance
+	IDBCursor asyncness - continue
+	IDBCursor asyncness - fresh advance still async
+	IDBCursor asyncness - fresh continue still async
+IndexedDB/idbcursor-advance-exception-order.any.html
+	IDBCursor.advance exception order: TransactionInactiveError vs. InvalidStateError #1
+	IDBCursor.advance exception order: TransactionInactiveError vs. InvalidStateError #2
+	IDBCursor.advance exception order: TypeError vs. TransactionInactiveError
+IndexedDB/idbcursor-advance-invalid.any.html
+	IDBCursor.advance() - invalid - attempt to call advance twice
+	IDBCursor.advance() - invalid - got value not set on exception
+	IDBCursor.advance() - invalid - missing argument
+	IDBCursor.advance() - invalid - pass negative numbers
+	IDBCursor.advance() - invalid - pass null/undefined
+	IDBCursor.advance() - invalid - pass something other than number
+IndexedDB/idbcursor-advance.any.html
+	IDBCursor.advance() - advances
+	IDBCursor.advance() - advances backwards
+	IDBCursor.advance() - skip far forward
+	IDBCursor.advance() - within range
+	IDBCursor.advance() - within single key range
+	IDBCursor.advance() - within single key range, with several results
+IndexedDB/idbcursor-continue-exception-order.any.html
+	IDBCursor.continue exception order: InvalidStateError vs. DataError
+	IDBCursor.continue exception order: TransactionInactiveError vs. DataError
+	IDBCursor.continue exception order: TransactionInactiveError vs. InvalidStateError
+IndexedDB/idbcursor-continue.any.html
+	IDBCursor.continue() - continues
+	IDBCursor.continue() - continues in prev direction
+	IDBCursor.continue() - skip far forward
+	IDBCursor.continue() - with given key
+	IDBCursor.continue() - with given key in prev direction
+	IDBCursor.continue() - within range
+	IDBCursor.continue() - within single key range
+	IDBCursor.continue() - within single key range, with several results
+IndexedDB/idbcursor-continuePrimaryKey-exception-order.any.html
+	DataError(keys are larger then current one) in 'prev' direction
+	DataError(keys are lower then current one) in 'next' direction
+	DataError(unset key)
+	DataError(unset primary key)
+	InvalidAccessError(incorrect direction) v.s. InvalidStateError(iteration complete)
+	InvalidAccessError(incorrect direction) v.s. InvalidStateError(iteration ongoing)
+	InvalidAccessError(incorrect source) v.s. InvalidStateError(iteration complete)
+	InvalidAccessError(incorrect source) v.s. InvalidStateError(iteration ongoing)
+	InvalidStateError(deleted source) v.s. InvalidAccessError(incorrect direction)
+	InvalidStateError(deleted source) v.s. InvalidAccessError(incorrect source)
+	InvalidStateError(iteration complete) v.s. DataError(unset key)
+	InvalidStateError(iteration ongoing) v.s. DataError(unset key)
+	TransactionInactiveError v.s. InvalidStateError(deleted index)
+IndexedDB/idbcursor-continuePrimaryKey-exceptions.any.html
+	IDBCursor continuePrimaryKey() on "nextunique" cursor
+	IDBCursor continuePrimaryKey() on "prevunique" cursor
+	IDBCursor continuePrimaryKey() on object store cursor
+IndexedDB/idbcursor-continuePrimaryKey.any.html
+	IDBCursor.continuePrimaryKey() with "prev" direction
+	IndexedDB: IDBCursor method continuePrimaryKey()
+IndexedDB/idbcursor-delete-exception-order.any.html
+	IDBCursor.delete exception order: ReadOnlyError vs. InvalidStateError #1
+	IDBCursor.delete exception order: ReadOnlyError vs. InvalidStateError #2
+	IDBCursor.delete exception order: TransactionInactiveError vs. ReadOnlyError
+IndexedDB/idbcursor-direction-index-keyrange.any.html
+	IDBCursor direction - index with keyrange - next
+	IDBCursor direction - index with keyrange - nextunique
+	IDBCursor direction - index with keyrange - prev
+	IDBCursor direction - index with keyrange - prevunique
+IndexedDB/idbcursor-direction-index.any.html
+	IDBCursor direction - index - next
+	IDBCursor direction - index - nextunique
+	IDBCursor direction - index - prev
+	IDBCursor direction - index - prevunique
+IndexedDB/idbcursor-direction-objectstore-keyrange.any.html
+	IDBCursor direction - object store with keyrange - next
+	IDBCursor direction - object store with keyrange - nextunique
+	IDBCursor direction - object store with keyrange - prev
+	IDBCursor direction - object store with keyrange - prevunique
+IndexedDB/idbcursor-direction-objectstore.any.html
+	IDBCursor direction - object store - next
+	IDBCursor direction - object store - nextunique
+	IDBCursor direction - object store - prev
+	IDBCursor direction - object store - prevunique
+IndexedDB/idbcursor-direction.any.html
+	IDBCursor.direction - next
+	IDBCursor.direction - nextunique
+	IDBCursor.direction - prev
+	IDBCursor.direction - prevunique
+	IDBCursor.direction - undefined
+IndexedDB/idbcursor-iterating-update.any.html
+	Calling (cursor) => cursor.delete() doesn't affect index iteration
+	Calling (cursor) => cursor.update({}) doesn't affect index iteration
+IndexedDB/idbcursor-key.any.html
+	IDBCursor.key
+	IDBCursor.key 1
+	IDBCursor.key 2
+IndexedDB/idbcursor-primarykey.any.html
+	IDBCursor.primaryKey
+	IDBCursor.primaryKey 1
+	IDBCursor.primaryKey 2
+IndexedDB/idbcursor-request-source.any.html
+	IDBIndex::openCursor's request source must be the IDBIndex instance that opened the cursor
+	IDBIndex::openKeyCursor's request source must be the IDBIndex instance that opened the cursor
+	IDBObjectStore::openCursor's request source must be the IDBObjectStore instance that opened the cursor
+	IDBObjectStore::openKeyCursor's request source must be the IDBObjectStore instance that opened the cursor
+	The source of the request from IDBIndex::delete() is the cursor itself
+	The source of the request from IDBIndex::update() is the cursor itself
+	The source of the request from IDBObjectStore::delete() is the cursor itself
+	The source of the request from IDBObjectStore::update() is the cursor itself
+IndexedDB/idbcursor-request.any.html
+	cursor.request from IDBIndex.openCursor
+	cursor.request from IDBIndex.openKeyCursor
+	cursor.request from IDBObjectStore.openCursor
+	cursor.request from IDBObjectStore.openKeyCursor
+IndexedDB/idbcursor-reused.any.html
+	IDBCursor is reused
+IndexedDB/idbcursor-source.any.html
+	IDBCursor.source - IDBIndex
+	IDBCursor.source - IDBObjectStore
+IndexedDB/idbcursor-update-exception-order.any.html
+	IDBCursor.update exception order: InvalidStateError vs. DataError
+	IDBCursor.update exception order: ReadOnlyError vs. InvalidStateError #1
+	IDBCursor.update exception order: ReadOnlyError vs. InvalidStateError #2
+	IDBCursor.update exception order: TransactionInactiveError vs. ReadOnlyError
+IndexedDB/idbcursor_advance_index.any.html
+	Calling advance() should throw DOMException when the cursor is currently being iterated.
+	Calling advance() should throws an exception TransactionInactiveError when the transaction is not active.
+	Calling advance() with count argument 0 should throw TypeError.
+	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
+	attempt to pass a count parameter that is not a number
+	index - attempt to advance backwards
+	index - iterate cursor number of times specified by count
+	index - iterate to the next record
+IndexedDB/idbcursor_advance_objectstore.any.html
+	Calling advance() should throw DOMException when the cursor is currently being iterated.
+	Calling advance() should throws an exception TransactionInactiveError when the transaction is not active
+	Calling advance() with count argument 0 should throw TypeError.
+	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
+	object store - iterate cursor number of times specified by count
+IndexedDB/idbcursor_continue_delete_objectstore.any.html
+	Object store - remove a record from the object store while iterating cursor
+IndexedDB/idbcursor_continue_index.any.html
+	Add next element, and iterate to it
+	Attempt to iterate to the next record when the direction is set for the previous record
+	Attempt to iterate to the previous record when the direction is set for the next record
+	Attempt to pass a key parameter that is not a valid key
+	Calling continue() should throw an exception TransactionInactiveError when the transaction is not active.
+	Delete next element, and iterate to it
+	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
+	Iterate to the next record
+	Iterate using 'prevunique'
+	Iterate using nextunique
+IndexedDB/idbcursor_continue_invalid.any.html
+	Attempt to call continue two times
+IndexedDB/idbcursor_continue_objectstore.any.html
+	Add next element, and iterate to it
+	Attempt to iterate to the next record when the direction is set for the next record
+	Attempt to iterate to the previous record when the direction is set for the next record
+	Attempt to pass a key parameter is not a valid key
+	Calling continue() should throws an exception TransactionInactiveError when the transaction is not active.
+	Delete next element, and iterate to it
+	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
+	Iterate to the next record
+IndexedDB/idbcursor_delete_index.any.html
+	Attempt to remove a record in a read-only transaction
+	Attempt to remove a record in an inactive transaction
+	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
+	Remove a record from the object store
+	Throw InvalidStateError when the cursor is being iterated
+IndexedDB/idbcursor_delete_objectstore.any.html
+	Attempt to remove a record in a read-only transaction
+	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
+	Index - attempt to remove a record in an inactive transaction
+	Remove a record from the object store 
+	Throw InvalidStateError when the cursor is being iterated
+IndexedDB/idbcursor_iterating.any.html
+	Iterate and Delete elements
+IndexedDB/idbcursor_update_index.any.html
+	Attempt to modify a record after the cursor's source or effective object store has been deleted. The implementation MUST throw a DOMException of type InvalidStateError
+	Attempt to modify a record in a read-only transaction
+	Attempt to modify a record in an inactive transaction
+	Modify a record in the object store 
+	Modify records during cursor iteration and verify updated records
+	No argument
+	Throw DataCloneError
+	Throw DataError
+	Throw InvalidStateError when the cursor is being iterated
+IndexedDB/idbcursor_update_objectstore.any.html
+	Attempt to modify a record after the cursor's source or effective object store has been deleted. The implementation MUST throw a DOMException of type InvalidStateError
+	Attempt to modify a record in a read-only transaction
+	Index - modify a record in the object store 
+	Modify a record in the object store 
+	No argument
+	Object store - attempt to modify a record in an inactive transaction
+	Throw DataCloneError
+	Throw DataError
+	Throw InvalidStateError when the cursor is being iterated
+IndexedDB/idbdatabase-createObjectStore-exception-order.any.html
+	IDBDatabase.createObjectStore exception order: ConstraintError vs. InvalidAccessError
+	IDBDatabase.createObjectStore exception order: InvalidStateError vs. TransactionInactiveError
+	IDBDatabase.createObjectStore exception order: SyntaxError vs. ConstraintError
+	IDBDatabase.createObjectStore exception order: TransactionInactiveError vs. SyntaxError
+IndexedDB/idbdatabase-deleteObjectStore-exception-order.any.html
+	IDBDatabase.deleteObjectStore exception order: InvalidStateError vs. TransactionInactiveError
+	IDBDatabase.deleteObjectStore exception order: TransactionInactiveError vs. NotFoundError
+IndexedDB/idbdatabase-transaction-exception-order.any.html
+	IDBDatabase.transaction exception order: InvalidStateError vs. InvalidAccessError
+	IDBDatabase.transaction exception order: InvalidStateError vs. NotFoundError
+	IDBDatabase.transaction exception order: NotFoundError vs. TypeError
+	IDBDatabase.transaction throws exception on invalid mode
+IndexedDB/idbdatabase_close.any.html
+	Unblock the delete database request.
+	Unblock the version change transaction created by an open database request
+IndexedDB/idbdatabase_createObjectStore.any.html
+	Attempt to create an object store outside of a version change transaction 
+	Attempt to create an object store that already exists 
+	Attempt to create an object store with an invalid key path 
+	Attempting to create an existing object store with a different keyPath throw ConstraintError 
+	Both with empty name
+	Create 1000 object stores, add one item and delete
+	Create an object store with an unknown optional parameter 
+	Empty name
+	Object store 'name' and 'keyPath' properties are correctly set 
+	Object store's name appears in database's list 
+	Returns an instance of IDBObjectStore
+	autoInc and empty keyPath
+	autoInc and keyPath array
+	autoInc and keyPath array 2
+	autoInc and keyPath object
+	autoInc false, keyPath array
+	autoInc false, keyPath empty
+	autoInc false, keyPath string
+	autoInc true
+	autoInc true, keyPath null
+	autoInc true, keyPath string
+	autoInc true, keyPath undefined
+	keyPath array
+	keyPath empty
+	keyPath null
+	keyPath string
+	keyPath undefined
+IndexedDB/idbdatabase_deleteObjectStore.any.html
+	Attempting to access an index that was deleted as part of object store deletion and then recreated using the same object store name should throw a NotFoundError
+	Attempting to remove an object store that does not exist should throw a NotFoundError
+	Deleted object store's name should be removed from database's list. Attempting to use a deleted IDBObjectStore should throw an InvalidStateError
+IndexedDB/idbdatabase_transaction.any.html
+	Attempt to open a transaction from closed database connection
+	Attempt to open a transaction with invalid mode
+	Attempt to open a transaction with invalid scope
+	If storeNames is an empty list, the implementation must throw a DOMException of type InvalidAccessError
+	Opening a transaction defaults to a read-only mode
+IndexedDB/idbfactory-databases-opaque-origin.html
+	IDBFactory.databases() in data URL dedicated worker should throw SecurityError
+	IDBFactory.databases() in data URL shared worker should throw SecurityError
+	IDBFactory.databases() in non-sandboxed iframe should not reject
+	IDBFactory.databases() in sandboxed iframe should reject
+IndexedDB/idbfactory-deleteDatabase-opaque-origin.html
+	IDBFactory.deleteDatabase() in data URL dedicated worker should throw SecurityError
+	IDBFactory.deleteDatabase() in data URL shared worker should throw SecurityError
+	IDBFactory.deleteDatabase() in non-sandboxed iframe should not throw
+	IDBFactory.deleteDatabase() in sandboxed iframe should throw SecurityError
+IndexedDB/idbfactory-deleteDatabase-request-success.any.html
+	IDBFactory deleteDatabase() request properties on success
+IndexedDB/idbfactory-open-error-properties.any.html
+	Properties of error event from failed open()
+IndexedDB/idbfactory-open-opaque-origin.html
+	IDBFactory.open() in data URL dedicated workers should throw SecurityError
+	IDBFactory.open() in data URL shared workers should throw SecurityError
+	IDBFactory.open() in non-sandboxed iframe should not throw
+	IDBFactory.open() in sandboxed iframe should throw SecurityError
+IndexedDB/idbfactory-open-request-error.any.html
+	Properties of IDBOpenDBRequest during failed IDBFactory open()
+IndexedDB/idbfactory-open-request-success.any.html
+	Properties of IDBOpenDBRequest during successful IDBFactory open()
+IndexedDB/idbfactory_cmp.any.html
+	Array vs. Binary
+	Binary vs. String
+	Compare in unsigned octet values (in the range [0, 255])
+	Compare values of different lengths
+	Compare values of the same length
+	Compare when values in the range of their minimal length are the same
+	Date vs. Number
+	IDBFactory.cmp() - NaN
+	IDBFactory.cmp() - compared keys return correct value
+	IDBFactory.cmp() - no argument
+	IDBFactory.cmp() - null
+	String vs. Date
+IndexedDB/idbfactory_deleteDatabase.any.html
+	Delete an existing database - Test events opening a second database when one connection is open already
+	Result of the deleteDatabase() request is set to undefined.
+	The deleteDatabase() request's success event is an IDBVersionChangeEvent.
+	deleteDatabase() request should have no source, and deleting a non-existent database should succeed with oldVersion of 0.
+IndexedDB/idbfactory_open.any.html
+	Calling open() with version argument "foo" should throw TypeError.
+	Calling open() with version argument -0.5 should throw TypeError.
+	Calling open() with version argument -1 should throw TypeError.
+	Calling open() with version argument -Infinity should throw TypeError.
+	Calling open() with version argument 0 should throw TypeError.
+	Calling open() with version argument 0.5 should throw TypeError.
+	Calling open() with version argument 0.8 should throw TypeError.
+	Calling open() with version argument 1.5 should not throw.
+	Calling open() with version argument 9007199254740991 should not throw.
+	Calling open() with version argument 9007199254740992 should throw TypeError.
+	Calling open() with version argument Infinity should throw TypeError.
+	Calling open() with version argument NaN should throw TypeError.
+	Calling open() with version argument false should throw TypeError.
+	Calling open() with version argument null should throw TypeError.
+	Calling open() with version argument object (second) should throw TypeError.
+	Calling open() with version argument object (third) should throw TypeError.
+	Calling open() with version argument object should throw TypeError.
+	Calling open() with version argument undefined should not throw.
+	IDBFactory.open() - database 'name' and 'version' are correctly set
+	IDBFactory.open() - error in upgradeneeded resets db
+	IDBFactory.open() - error in version change transaction aborts open
+	IDBFactory.open() - new database has default version
+	IDBFactory.open() - new database is empty
+	IDBFactory.open() - no version opens current database
+	IDBFactory.open() - open database with a higher version than current
+	IDBFactory.open() - open database with a lower version than current
+	IDBFactory.open() - request has no source
+	IDBFactory.open() - second open's transaction is available to get objectStores
+	IDBFactory.open() - upgradeneeded gets VersionChangeEvent
+IndexedDB/idbindex-cross-realm-methods.html
+	Cross-realm IDBIndex::count() method from detached <iframe> works as expected
+	Cross-realm IDBIndex::get() method from detached <iframe> works as expected
+	Cross-realm IDBIndex::getAll() method from detached <iframe> works as expected
+	Cross-realm IDBIndex::getAllKeys() method from detached <iframe> works as expected
+	Cross-realm IDBIndex::getKey() method from detached <iframe> works as expected
+IndexedDB/idbindex-getAll-enforcerange.any.html
+	IDBIndex.getAll() should enforce valid range constraints.
+IndexedDB/idbindex-getAllKeys-enforcerange.any.html
+	IDBIndex.getAllKeys() should enforce valid range constraints.
+IndexedDB/idbindex-multientry.any.html
+	A 1000 entry multiEntry array
+	Adding keys
+	Array keyPath with multiEntry
+IndexedDB/idbindex-objectStore-SameObject.any.html
+	IDBIndex.objectStore should return same object each time.
+IndexedDB/idbindex-query-exception-order.any.html
+	IDBIndex.count exception order: InvalidStateError vs. TransactionInactiveError
+	IDBIndex.count exception order: TransactionInactiveError vs. DataError
+	IDBIndex.get exception order: InvalidStateError vs. TransactionInactiveError
+	IDBIndex.get exception order: TransactionInactiveError vs. DataError
+	IDBIndex.getAll exception order: InvalidStateError vs. TransactionInactiveError
+	IDBIndex.getAll exception order: TransactionInactiveError vs. DataError
+	IDBIndex.getAllKeys exception order: InvalidStateError vs. TransactionInactiveError
+	IDBIndex.getAllKeys exception order: TransactionInactiveError vs. DataError
+	IDBIndex.openCursor exception order: InvalidStateError vs. TransactionInactiveError
+	IDBIndex.openCursor exception order: TransactionInactiveError vs. DataError
+	IDBIndex.openKeyCursor exception order: InvalidStateError vs. TransactionInactiveError
+	IDBIndex.openKeyCursor exception order: TransactionInactiveError vs. DataError
+IndexedDB/idbindex-rename-abort.any.html
+	IndexedDB index creation and rename in an aborted transaction
+	IndexedDB index rename in aborted transaction
+IndexedDB/idbindex-rename-errors.any.html
+	IndexedDB deleted index rename throws
+	IndexedDB index rename handles exceptions when stringifying names
+	IndexedDB index rename throws in a readonly transaction
+	IndexedDB index rename throws in a readwrite transaction
+	IndexedDB index rename throws in an inactive transaction
+	IndexedDB index rename to the name of another index throws
+IndexedDB/idbindex-rename.any.html
+	IndexedDB index can be renamed to ""
+	IndexedDB index can be renamed to "\\u0000"
+	IndexedDB index can be renamed to "\\uDC00\\uD800"
+	IndexedDB index rename in new transaction
+	IndexedDB index rename in the transaction where it is created
+	IndexedDB index rename stringifies non-string names
+	IndexedDB index rename to the name of a deleted index succeeds
+	IndexedDB index rename to the same name succeeds
+	IndexedDB index swapping via renames succeeds
+IndexedDB/idbindex-request-source.any.html
+	The source of the request from index => index.count() is the index itself
+	The source of the request from index => index.get(0) is the index itself
+	The source of the request from index => index.getAll() is the index itself
+	The source of the request from index => index.getAllKeys() is the index itself
+	The source of the request from index => index.getKey(0) is the index itself
+	The source of the request from index => index.openCursor() is the index itself
+	The source of the request from index => index.openKeyCursor() is the index itself
+IndexedDB/idbindex_count.any.html
+	count() returns the number of records in the index
+	count() returns the number of records that have keys with the key
+	count() returns the number of records that have keys within the range
+	count() throws DataError when using invalid key
+IndexedDB/idbindex_get.any.html
+	get() attempts to retrieve a record that does not exist
+	get() returns the record
+	get() returns the record where the index contains duplicate values
+	get() returns the record with the first key in the range
+	get() throws DataError when using invalid key
+	get() throws InvalidStateError on index deleted by aborted upgrade
+	get() throws InvalidStateError when the index is deleted
+	get() throws TransactionInactiveError on aborted transaction
+IndexedDB/idbindex_getAll-options.any.html
+	Direction and query
+	Direction, query and count
+	Direction: next
+	Direction: nextunique
+	Direction: nextunique with duplicate index keys
+	Direction: nextunique with multi-entry index
+	Direction: prev
+	Direction: prevunique
+	Direction: prevunique with duplicate index keys
+	Direction: prevunique with multi-entry index
+	Empty object store
+	Get all
+	Get all values with both options and count
+	Get all values with invalid query keys
+	Get all with generated keys
+	Get all with large values
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Retrieve multiEntry key
+	Retrieve one key multiple values
+	Single item get
+	maxCount=0
+	maxCount=10
+IndexedDB/idbindex_getAll.any.html
+	Empty object store
+	Get all
+	Get all values with invalid query keys
+	Get all with generated keys
+	Get all with large values
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Retrieve multiEntry key
+	Retrieve one key multiple values
+	Single item get
+	maxCount=0
+	maxCount=10
+IndexedDB/idbindex_getAllKeys-options.any.html
+	Direction and query
+	Direction, query and count
+	Direction: next
+	Direction: nextunique
+	Direction: nextunique with duplicate index keys
+	Direction: nextunique with multi-entry index
+	Direction: prev
+	Direction: prevunique
+	Direction: prevunique with duplicate index keys
+	Direction: prevunique with multi-entry index
+	Empty object store
+	Get all generated keys
+	Get all keys
+	Get all keys with both options and count
+	Get all keys with invalid query keys
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Retrieve multiEntry key
+	Retrieve one key multiple values
+	Single item get
+	maxCount=0
+	maxCount=10
+IndexedDB/idbindex_getAllKeys.any.html
+	Empty object store
+	Get all generated keys
+	Get all keys
+	Get all keys with invalid query keys
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Retrieve multiEntry key
+	Retrieve one key multiple values
+	Single item get
+	maxCount=0
+	maxCount=10
+IndexedDB/idbindex_getAllRecords.any.html
+	Count
+	Direction and query
+	Direction, query and count
+	Direction: next
+	Direction: nextunique
+	Direction: nextunique with duplicate index keys
+	Direction: nextunique with multi-entry index
+	Direction: prev
+	Direction: prevunique
+	Direction: prevunique with duplicate index keys
+	Direction: prevunique with multi-entry index
+	Empty index
+	Get all records
+	Get all records with empty options
+	Get all records with invalid query keys
+	Get all records with large value
+	Max value count
+	Query index key that matches multiple records
+	Query with Nonexistent key
+	Query with bound range
+	Query with bound range and count
+	Query with bound range and count for generated keys
+	Query with empty range where first key < upperBound
+	Query with empty range where lowerBound < last key
+	Query with lower excluded bound range
+	Query with multiEntry index
+	Query with upper excluded bound range
+	Single item
+	Zero count
+IndexedDB/idbindex_getKey.any.html
+	getKey() attempt to retrieve the primary key of a record that doesn't exist
+	getKey() returns the key of the first record within the range
+	getKey() returns the record's primary key
+	getKey() returns the record's primary key where the index contains duplicate values
+	getKey() throws DataError when using invalid key
+	getKey() throws InvalidStateError on index deleted by aborted upgrade
+	getKey() throws InvalidStateError when the index is deleted
+	getKey() throws TransactionInactiveError on aborted transaction
+IndexedDB/idbindex_indexNames.any.html
+	Verify IDBObjectStore.indexNames property
+IndexedDB/idbindex_keyPath.any.html
+	IDBIndex's keyPath array with a single value
+	IDBIndex's keyPath array with multiple values
+	IDBIndex's keyPath attribute returns the same object.
+IndexedDB/idbindex_openCursor.any.html
+	If the index is deleted by an aborted upgrade, throw InvalidStateError
+	If the index is deleted, throw InvalidStateError
+	If the transaction has been aborted, throw TransactionInactiveError
+IndexedDB/idbindex_openKeyCursor.any.html
+	Throw DataError when using a invalid key
+	Throw InvalidStateError on index deleted by aborted upgrade
+	Throw InvalidStateError when the index is deleted
+	Throw TransactionInactiveError on aborted transaction
+IndexedDB/idbindex_reverse_cursor.any.html
+	Reverse cursor sees in-transaction update.
+	Reverse cursor sees update from separate transactions.
+IndexedDB/idbindex_tombstones.any.html
+	Backward iteration over an index in a readonly transaction
+	Backward iteration over an index in a readwrite transaction
+	Forward iteration over an index in a readonly transaction
+	Forward iteration over an index in a readwrite transaction
+IndexedDB/idbkeyrange-includes.any.html
+	IDBKeyRange.includes() with a closed range
+	IDBKeyRange.includes() with a lower-closed upper-open range
+	IDBKeyRange.includes() with a lower-open upper-closed range
+	IDBKeyRange.includes() with an closed lower-bounded range
+	IDBKeyRange.includes() with an closed upper-bounded range
+	IDBKeyRange.includes() with an only range
+	IDBKeyRange.includes() with an open lower-bounded range
+	IDBKeyRange.includes() with an open range
+	IDBKeyRange.includes() with an open upper-bounded range
+	IDBKeyRange.includes() with invalid input
+	IDBKeyRange.includes() with non-numeric keys
+IndexedDB/idbkeyrange.any.html
+	IDBKeyRange.bound() - 'lowerOpen' and 'upperOpen' parameters have correct defaults set
+	IDBKeyRange.bound() - returns an IDBKeyRange and the properties are set correctly
+	IDBKeyRange.lowerBound() - 'open' parameter has correct default set
+	IDBKeyRange.lowerBound() - returns an IDBKeyRange and the properties are set correctly
+	IDBKeyRange.lowerBound() - throws on invalid keys
+	IDBKeyRange.only() - returns an IDBKeyRange and the properties are set correctly
+	IDBKeyRange.only() - throws on invalid keys
+	IDBKeyRange.upperBound() - 'open' parameter has correct default set
+	IDBKeyRange.upperBound() - returns an IDBKeyRange and the properties are set correctly
+	IDBKeyRange.upperBound() - throws on invalid keys
+IndexedDB/idbkeyrange_incorrect.any.html
+	IDBKeyRange.bound() - bound requires more than 0 arguments.
+	IDBKeyRange.bound(1, null / null, 1) - null parameter is incorrect.
+	IDBKeyRange.bound(DOMString/Date/Array, 1) - A DOMString, Date and Array are greater than a float.
+	IDBKeyRange.bound(lower, upper / lower > upper) - lower' is greater than 'upper'.
+	IDBKeyRange.bound(noExistingVariable, 1 / goodVariable, noExistingVariable) -    noExistingVariable is not defined.
+	IDBKeyRange.bound(null, null) - null parameters are incorrect.
+	IDBKeyRange.bound(true, 1) - boolean is not a valid key type.
+IndexedDB/idbobjectstore-add-put-exception-order.any.html
+	IDBObjectStore.add exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.add exception order: ReadOnlyError vs. DataError
+	IDBObjectStore.add exception order: TransactionInactiveError vs. ReadOnlyError
+	IDBObjectStore.put exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.put exception order: ReadOnlyError vs. DataError
+	IDBObjectStore.put exception order: TransactionInactiveError vs. ReadOnlyError
+IndexedDB/idbobjectstore-clear-exception-order.any.html
+	IDBObjectStore.clear exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.clear exception order: TransactionInactiveError vs. ReadOnlyError
+IndexedDB/idbobjectstore-cross-realm-methods.html
+	Cross-realm IDBObjectStore::add() method from detached <iframe> works as expected
+	Cross-realm IDBObjectStore::clear() method from detached <iframe> works as expected
+	Cross-realm IDBObjectStore::count() method from detached <iframe> works as expected
+	Cross-realm IDBObjectStore::delete() method from detached <iframe> works as expected
+	Cross-realm IDBObjectStore::get() method from detached <iframe> works as expected
+	Cross-realm IDBObjectStore::getAll() method from detached <iframe> works as expected
+	Cross-realm IDBObjectStore::getAllKeys() method from detached <iframe> works as expected
+	Cross-realm IDBObjectStore::getKey() method from detached <iframe> works as expected
+	Cross-realm IDBObjectStore::put() method from detached <iframe> works as expected
+IndexedDB/idbobjectstore-delete-exception-order.any.html
+	IDBObjectStore.delete exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.delete exception order: ReadOnlyError vs. DataError
+	IDBObjectStore.delete exception order: TransactionInactiveError vs. ReadOnlyError
+IndexedDB/idbobjectstore-deleteIndex-exception-order.any.html
+	IDBObjectStore.deleteIndex exception order: InvalidStateError #1 vs. TransactionInactiveError
+	IDBObjectStore.deleteIndex exception order: InvalidStateError #2 vs. TransactionInactiveError
+	IDBObjectStore.deleteIndex exception order: TransactionInactiveError vs. NotFoundError
+IndexedDB/idbobjectstore-getAll-enforcerange.any.html
+	IDBObjectStore.getAll() uses [EnforceRange]
+IndexedDB/idbobjectstore-getAllKeys-enforcerange.any.html
+	IDBObjectStore.getAllKeys() uses [EnforceRange]
+IndexedDB/idbobjectstore-index-finished.any.html
+	IDBObjectStore index() behavior when transaction is finished
+IndexedDB/idbobjectstore-put-unique-index-constraint-is-atomic.any.html
+	A put() that fails a unique index constraint must not delete the record it would have overwritten
+IndexedDB/idbobjectstore-query-exception-order.any.html
+	IDBObjectStore.count exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.count exception order: TransactionInactiveError vs. DataError
+	IDBObjectStore.get exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.get exception order: TransactionInactiveError vs. DataError
+	IDBObjectStore.getAll exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.getAll exception order: TransactionInactiveError vs. DataError
+	IDBObjectStore.getAllKeys exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.getAllKeys exception order: TransactionInactiveError vs. DataError
+	IDBObjectStore.openCursor exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.openCursor exception order: TransactionInactiveError vs. DataError
+	IDBObjectStore.openKeyCursor exception order: InvalidStateError vs. TransactionInactiveError
+	IDBObjectStore.openKeyCursor exception order: TransactionInactiveError vs. DataError
+IndexedDB/idbobjectstore-rename-abort.any.html
+	IndexedDB object store creation and rename in an aborted transaction
+	IndexedDB object store rename in aborted transaction
+IndexedDB/idbobjectstore-rename-errors.any.html
+	IndexedDB deleted object store rename throws
+	IndexedDB object store rename handles exceptions when stringifying names
+	IndexedDB object store rename throws in a readonly transaction
+	IndexedDB object store rename throws in a readwrite transaction
+	IndexedDB object store rename throws in an inactive transaction
+	IndexedDB object store rename to the name of another store throws
+IndexedDB/idbobjectstore-rename-store.any.html
+	IndexedDB object store can be renamed to ""
+	IndexedDB object store can be renamed to "\\u0000"
+	IndexedDB object store can be renamed to "\\uDC00\\uD800"
+	IndexedDB object store rename covers index
+	IndexedDB object store rename covers key generator
+	IndexedDB object store rename in new transaction
+	IndexedDB object store rename in the transaction where it is created
+	IndexedDB object store rename stringifies non-string names
+	IndexedDB object store rename to the name of a deleted store succeeds
+	IndexedDB object store rename to the same name succeeds
+	IndexedDB object store swapping via renames succeeds
+IndexedDB/idbobjectstore-request-source.any.html
+	The source of the request from store => store.add(0) is the object store itself
+	The source of the request from store => store.clear() is the object store itself
+	The source of the request from store => store.count() is the object store itself
+	The source of the request from store => store.delete(0) is the object store itself
+	The source of the request from store => store.get(0) is the object store itself
+	The source of the request from store => store.getAll() is the object store itself
+	The source of the request from store => store.getAllKeys() is the object store itself
+	The source of the request from store => store.getKey(0) is the object store itself
+	The source of the request from store => store.openCursor() is the object store itself
+	The source of the request from store => store.openKeyCursor() is the object store itself
+	The source of the request from store => store.put(0) is the object store itself
+IndexedDB/idbobjectstore-transaction-SameObject.any.html
+	IDBObjectStore.transaction [SameObject]
+IndexedDB/idbobjectstore_add.any.html
+	Attempt to 'add()' a record that does not meet the constraints of an   object store's inline key requirements
+	Attempt to 'add()' a record where the out of line key provided does not meet the constraints of a valid key
+	Attempt to 'add()' a record where the record's in-line key is not  defined
+	Attempt to 'add()' a record where the record's key does not meet the constraints of a valid key
+	Attempt to call 'add()' without a key parameter when the object store uses out-of-line keys
+	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError
+	If the transaction this IDBObjectStore belongs to has its mode set to readonly, throw ReadOnlyError
+	Object store has autoIncrement:true and the key path is an object attribute
+	add() a record where a value being indexed does not meet the constraints of a valid key
+	add() autoIncrement and inline keys
+	add() autoIncrement and out-of-line keys
+	add() object store's key path is an object attribute
+	add() record with same key already exists
+	add() where an index has unique:true specified
+	add() with an inline key
+	add() with an out-of-line key
+IndexedDB/idbobjectstore_clear.any.html
+	Clear removes all records from an index 
+	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError 
+	If the transaction this IDBObjectStore belongs to has its mode set to readonly, throw ReadOnlyError 
+	Verify clear removes all records 
+IndexedDB/idbobjectstore_count.any.html
+	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError 
+	Returns the number of records in the object store 
+	Returns the number of records that have keys with the key
+	Returns the number of records that have keys within the range 
+IndexedDB/idbobjectstore_createIndex.any.html
+	Attempt to create an index that requires unique values on an object store already contains duplicates
+	Auto-Increment Primary Key
+	Auto-Increment Primary Key - invalid key values elsewhere
+	ConstraintError vs. SyntaxError. Index name check should precede syntax check of the key path
+	Empty keyPath
+	Event order when unique constraint is triggered
+	Event ordering for ConstraintError on request
+	Event ordering for a later deleted index
+	Explicit Primary Key
+	IDBObjectStore.createIndex() - empty name
+	If an index with the name name already exists in this object store, the implementation must throw a DOMException of type ConstraintError
+	If keyPath is not a valid key path, the implementation must throw a DOMException of type SyntaxError
+	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError
+	Index can be valid keys
+	InvalidStateError(Deleted ObjectStore) vs. TransactionInactiveError. Deletion check should precede transaction-state check.
+	InvalidStateError(Incorrect mode) vs. TransactionInactiveError. Mode check should precede state check of the transaction.
+	Operate out versionchange throw InvalidStateError
+	Returns an IDBIndex and the properties are set correctly
+	SyntaxError vs. InvalidAccessError. Syntax check should precede multiEntry check of the key path.
+	The index is usable right after being made
+	TransactionInactiveError vs. ConstraintError. Transaction-state check should precede index name check.
+IndexedDB/idbobjectstore_delete.any.html
+	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError
+	If the transaction this IDBObjectStore belongs to has its mode set to readonly, throw ReadOnlyError
+	Object store's key path is an object attribute
+	delete() key doesn't match any records
+	delete() removes all of the records in the range
+	delete() removes record (inline keys)
+	delete() removes record (out-of-line keys)
+IndexedDB/idbobjectstore_deleteIndex.any.html
+	IDBObjectStore.deleteIndex() removes the index
+IndexedDB/idbobjectstore_get.any.html
+	Attempts to retrieve a record that doesn't exist
+	Key is a date
+	Key is a number
+	Key is a string
+	Returns the record with the first key in the range
+	When a transaction is aborted, throw TransactionInactiveError
+	When an invalid key is used, throw DataError
+IndexedDB/idbobjectstore_getAll-options.any.html
+	Direction and query
+	Direction, query and count
+	Direction: next
+	Direction: nextunique
+	Direction: prev
+	Direction: prevunique
+	Get all values
+	Get all values with both options and count
+	Get all values with invalid query keys
+	Get all with large values
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Single item get
+	Single item get (generated key)
+	Test maxCount
+	getAll on empty object store
+	zero maxCount
+IndexedDB/idbobjectstore_getAll.any.html
+	Get all values
+	Get all values with invalid query keys
+	Get all values with transaction.commit()
+	Get all with large values
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Single item get
+	Single item get (generated key)
+	Test maxCount
+	getAll on empty object store
+	zero maxCount
+IndexedDB/idbobjectstore_getAllKeys-options.any.html
+	Direction and query
+	Direction, query and count
+	Direction: next
+	Direction: nextunique
+	Direction: prev
+	Direction: prevunique
+	Get all keys
+	Get all keys with both options and count
+	Get all keys with invalid query keys
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Single item get
+	Single item get (generated key)
+	Test maxCount
+	getAllKeys on empty object store
+	zero maxCount
+IndexedDB/idbobjectstore_getAllKeys.any.html
+	Get all keys
+	Get all keys with invalid query keys
+	Get bound range
+	Get bound range (generated) with maxCount
+	Get bound range with maxCount
+	Get lower excluded
+	Get upper excluded
+	Max value count
+	Non existent key
+	Query with empty range where  first key < upperBound
+	Query with empty range where lowerBound < last key
+	Single item get
+	Single item get (generated key)
+	Test maxCount
+	getAllKeys on empty object store
+	zero maxCount
+IndexedDB/idbobjectstore_getAllRecords.any.html
+	Count
+	Direction and query
+	Direction, query and count
+	Direction: next
+	Direction: nextunique
+	Direction: prev
+	Direction: prevunique
+	Empty object store
+	Get all records
+	Get all records with empty options
+	Get all records with invalid query keys
+	Get all records with large values
+	Get all records with transaction.commit()
+	Max value count
+	Query with bound range
+	Query with bound range and count
+	Query with bound range and count for generated keys
+	Query with empty range where first key < upperBound
+	Query with empty range where lowerBound < last key
+	Query with lower excluded bound range
+	Query with nonexistent key
+	Query with upper excluded bound range
+	Single item
+	Single item with generated key
+	Zero count
+IndexedDB/idbobjectstore_getKey.any.html
+	IDBObjectStore.getKey() - basic - key
+	IDBObjectStore.getKey() - basic - key - no match
+	IDBObjectStore.getKey() - basic - range
+	IDBObjectStore.getKey() - basic - range - no match
+	IDBObjectStore.getKey() - invalid parameters
+	IDBObjectStore.getKey() - key generator - key
+	IDBObjectStore.getKey() - key generator - key - no match
+	IDBObjectStore.getKey() - key generator - range
+	IDBObjectStore.getKey() - key generator - range - no match
+	IDBObjectStore.getKey() - key generator and key path - key
+	IDBObjectStore.getKey() - key generator and key path - key - no match
+	IDBObjectStore.getKey() - key generator and key path - range
+	IDBObjectStore.getKey() - key generator and key path - range - no match
+	IDBObjectStore.getKey() - key path - key
+	IDBObjectStore.getKey() - key path - key - no match
+	IDBObjectStore.getKey() - key path - range
+	IDBObjectStore.getKey() - key path - range - no match
+IndexedDB/idbobjectstore_index.any.html
+	IDBObjectStore.index() - returns an index
+IndexedDB/idbobjectstore_keyPath.any.html
+	IDBObjectStore's keyPath attribute returns the same object.
+IndexedDB/idbobjectstore_openCursor.any.html
+	IDBObjectStore.openCursor() - iterate through 100 objects
+IndexedDB/idbobjectstore_openCursor_invalid.any.html
+	IDBObjectStore.openCursor() - invalid - pass something other than number
+IndexedDB/idbobjectstore_openKeyCursor.any.html
+	IDBObjectStore.openKeyCursor() - forward iteration
+	IDBObjectStore.openKeyCursor() - forward iteration with range
+	IDBObjectStore.openKeyCursor() - invalid inputs
+	IDBObjectStore.openKeyCursor() - reverse iteration
+	IDBObjectStore.openKeyCursor() - reverse iteration with range
+IndexedDB/idbobjectstore_put.any.html
+	Attempt to call put() without an key parameter when the object store uses out-of-line keys
+	Attempt to put() a record that does not meet the constraints of an object store's inline key requirements
+	Attempt to put() a record where the out of line key provided does not meet the constraints of a valid key
+	Attempt to put() a record where the record's in-line key is not defined
+	Attempt to put() a record where the record's key does not meet the constraints of a valid key
+	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError
+	If the transaction this IDBObjectStore belongs to has its mode set to readonly, throw ReadOnlyError
+	Object store has autoIncrement:true and the key path is an object attribute
+	Object store's key path is an object attribute
+	autoIncrement and inline keys
+	autoIncrement and out-of-line keys
+	put() a record where a value being indexed does not meet the constraints of a valid key
+	put() record with key already exists
+	put() where an index has unique:true specified
+	put() with an inline key
+	put() with an out-of-line key
+IndexedDB/idbrequest-onupgradeneeded.any.html
+	Abort transaction after deleting database in upgradeneeded event handler
+	Abort transaction before deleting database in upgradeneeded handler
+	indexedDB.delete called from upgradeneeded handler
+	transaction oncomplete ordering relative to open request onsuccess
+IndexedDB/idbrequest_error.any.html
+	IDBRequest.error throws if ready state is pending
+IndexedDB/idbrequest_result.any.html
+	IDBRequest.result throws if ready state is pending
+IndexedDB/idbtransaction-db-SameObject.any.html
+	IDBTransaction.db [SameObject]
+IndexedDB/idbtransaction-objectStore-exception-order.any.html
+	IDBTransaction.objectStore exception order: InvalidStateError vs. NotFoundError
+IndexedDB/idbtransaction-objectStore-finished.any.html
+	IDBTransaction objectStore() behavior when transaction is finished
+IndexedDB/idbtransaction-oncomplete.any.html
+	IDBTransaction - complete event
+IndexedDB/idbtransaction.any.html
+	IDBTransaction - request gotten by the handler
+	IDBTransaction - request returned by open()
+IndexedDB/idbtransaction_abort.any.html
+	Abort during auto-committing should throw InvalidStateError.
+	Abort event should fire during transaction
+	Abort on completed transaction should throw InvalidStateError.
+IndexedDB/idbtransaction_objectStoreNames.any.html
+	IDBTransaction.objectStoreNames - during upgrade transaction
+	IDBTransaction.objectStoreNames - no duplicates
+	IDBTransaction.objectStoreNames - sorting
+	IDBTransaction.objectStoreNames - transaction scope
+	IDBTransaction.objectStoreNames - unusual names
+	IDBTransaction.objectStoreNames - value after abort
+	IDBTransaction.objectStoreNames - value after commit
+IndexedDB/idbversionchangeevent.any.html
+	IDBVersionChangeEvent fired in upgradeneeded, versionchange and deleteDatabase
+IndexedDB/idlharness.any.html
+	IDBCursor interface object length
+	IDBCursor interface object name
+	IDBCursor interface: attribute direction
+	IDBCursor interface: attribute key
+	IDBCursor interface: attribute primaryKey
+	IDBCursor interface: attribute request
+	IDBCursor interface: attribute source
+	IDBCursor interface: existence and properties of interface object
+	IDBCursor interface: existence and properties of interface prototype object
+	IDBCursor interface: existence and properties of interface prototype object's "constructor" property
+	IDBCursor interface: existence and properties of interface prototype object's @@unscopables property
+	IDBCursor interface: operation advance(unsigned long)
+	IDBCursor interface: operation continue(optional any)
+	IDBCursor interface: operation continuePrimaryKey(any, any)
+	IDBCursor interface: operation delete()
+	IDBCursor interface: operation update(any)
+	IDBCursorWithValue interface object length
+	IDBCursorWithValue interface object name
+	IDBCursorWithValue interface: attribute value
+	IDBCursorWithValue interface: existence and properties of interface object
+	IDBCursorWithValue interface: existence and properties of interface prototype object
+	IDBCursorWithValue interface: existence and properties of interface prototype object's "constructor" property
+	IDBCursorWithValue interface: existence and properties of interface prototype object's @@unscopables property
+	IDBDatabase interface object length
+	IDBDatabase interface object name
+	IDBDatabase interface: attribute name
+	IDBDatabase interface: attribute objectStoreNames
+	IDBDatabase interface: attribute onabort
+	IDBDatabase interface: attribute onclose
+	IDBDatabase interface: attribute onerror
+	IDBDatabase interface: attribute onversionchange
+	IDBDatabase interface: attribute version
+	IDBDatabase interface: existence and properties of interface object
+	IDBDatabase interface: existence and properties of interface prototype object
+	IDBDatabase interface: existence and properties of interface prototype object's "constructor" property
+	IDBDatabase interface: existence and properties of interface prototype object's @@unscopables property
+	IDBDatabase interface: operation close()
+	IDBDatabase interface: operation createObjectStore(DOMString, optional IDBObjectStoreParameters)
+	IDBDatabase interface: operation deleteObjectStore(DOMString)
+	IDBDatabase interface: operation transaction((DOMString or sequence<DOMString>), optional IDBTransactionMode, optional IDBTransactionOptions)
+	IDBFactory interface object length
+	IDBFactory interface object name
+	IDBFactory interface: [object IDBFactory] must inherit property "cmp(any, any)" with the proper type
+	IDBFactory interface: [object IDBFactory] must inherit property "databases()" with the proper type
+	IDBFactory interface: [object IDBFactory] must inherit property "deleteDatabase(DOMString)" with the proper type
+	IDBFactory interface: [object IDBFactory] must inherit property "open(DOMString, optional unsigned long long)" with the proper type
+	IDBFactory interface: calling cmp(any, any) on [object IDBFactory] with too few arguments must throw TypeError
+	IDBFactory interface: calling deleteDatabase(DOMString) on [object IDBFactory] with too few arguments must throw TypeError
+	IDBFactory interface: calling open(DOMString, optional unsigned long long) on [object IDBFactory] with too few arguments must throw TypeError
+	IDBFactory interface: existence and properties of interface object
+	IDBFactory interface: existence and properties of interface prototype object
+	IDBFactory interface: existence and properties of interface prototype object's "constructor" property
+	IDBFactory interface: existence and properties of interface prototype object's @@unscopables property
+	IDBFactory interface: operation cmp(any, any)
+	IDBFactory interface: operation databases()
+	IDBFactory interface: operation deleteDatabase(DOMString)
+	IDBFactory interface: operation open(DOMString, optional unsigned long long)
+	IDBFactory must be primary interface of [object IDBFactory]
+	IDBIndex interface object length
+	IDBIndex interface object name
+	IDBIndex interface: attribute keyPath
+	IDBIndex interface: attribute multiEntry
+	IDBIndex interface: attribute name
+	IDBIndex interface: attribute objectStore
+	IDBIndex interface: attribute unique
+	IDBIndex interface: existence and properties of interface object
+	IDBIndex interface: existence and properties of interface prototype object
+	IDBIndex interface: existence and properties of interface prototype object's "constructor" property
+	IDBIndex interface: existence and properties of interface prototype object's @@unscopables property
+	IDBIndex interface: operation count(optional any)
+	IDBIndex interface: operation get(any)
+	IDBIndex interface: operation getAll(optional any, optional unsigned long)
+	IDBIndex interface: operation getAllKeys(optional any, optional unsigned long)
+	IDBIndex interface: operation getAllRecords(optional IDBGetAllOptions)
+	IDBIndex interface: operation getKey(any)
+	IDBIndex interface: operation openCursor(optional any, optional IDBCursorDirection)
+	IDBIndex interface: operation openKeyCursor(optional any, optional IDBCursorDirection)
+	IDBKeyRange interface object length
+	IDBKeyRange interface object name
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "bound(any, any, optional boolean, optional boolean)" with the proper type
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "includes(any)" with the proper type
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "lower" with the proper type
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "lowerBound(any, optional boolean)" with the proper type
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "lowerOpen" with the proper type
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "only(any)" with the proper type
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "upper" with the proper type
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "upperBound(any, optional boolean)" with the proper type
+	IDBKeyRange interface: [object IDBKeyRange] must inherit property "upperOpen" with the proper type
+	IDBKeyRange interface: attribute lower
+	IDBKeyRange interface: attribute lowerOpen
+	IDBKeyRange interface: attribute upper
+	IDBKeyRange interface: attribute upperOpen
+	IDBKeyRange interface: calling bound(any, any, optional boolean, optional boolean) on [object IDBKeyRange] with too few arguments must throw TypeError
+	IDBKeyRange interface: calling includes(any) on [object IDBKeyRange] with too few arguments must throw TypeError
+	IDBKeyRange interface: calling lowerBound(any, optional boolean) on [object IDBKeyRange] with too few arguments must throw TypeError
+	IDBKeyRange interface: calling only(any) on [object IDBKeyRange] with too few arguments must throw TypeError
+	IDBKeyRange interface: calling upperBound(any, optional boolean) on [object IDBKeyRange] with too few arguments must throw TypeError
+	IDBKeyRange interface: existence and properties of interface object
+	IDBKeyRange interface: existence and properties of interface prototype object
+	IDBKeyRange interface: existence and properties of interface prototype object's "constructor" property
+	IDBKeyRange interface: existence and properties of interface prototype object's @@unscopables property
+	IDBKeyRange interface: operation bound(any, any, optional boolean, optional boolean)
+	IDBKeyRange interface: operation includes(any)
+	IDBKeyRange interface: operation lowerBound(any, optional boolean)
+	IDBKeyRange interface: operation only(any)
+	IDBKeyRange interface: operation upperBound(any, optional boolean)
+	IDBKeyRange must be primary interface of [object IDBKeyRange]
+	IDBObjectStore interface object length
+	IDBObjectStore interface object name
+	IDBObjectStore interface: attribute autoIncrement
+	IDBObjectStore interface: attribute indexNames
+	IDBObjectStore interface: attribute keyPath
+	IDBObjectStore interface: attribute name
+	IDBObjectStore interface: attribute transaction
+	IDBObjectStore interface: existence and properties of interface object
+	IDBObjectStore interface: existence and properties of interface prototype object
+	IDBObjectStore interface: existence and properties of interface prototype object's "constructor" property
+	IDBObjectStore interface: existence and properties of interface prototype object's @@unscopables property
+	IDBObjectStore interface: operation add(any, optional any)
+	IDBObjectStore interface: operation clear()
+	IDBObjectStore interface: operation count(optional any)
+	IDBObjectStore interface: operation createIndex(DOMString, (DOMString or sequence<DOMString>), optional IDBIndexParameters)
+	IDBObjectStore interface: operation delete(any)
+	IDBObjectStore interface: operation deleteIndex(DOMString)
+	IDBObjectStore interface: operation get(any)
+	IDBObjectStore interface: operation getAll(optional any, optional unsigned long)
+	IDBObjectStore interface: operation getAllKeys(optional any, optional unsigned long)
+	IDBObjectStore interface: operation getAllRecords(optional IDBGetAllOptions)
+	IDBObjectStore interface: operation getKey(any)
+	IDBObjectStore interface: operation index(DOMString)
+	IDBObjectStore interface: operation openCursor(optional any, optional IDBCursorDirection)
+	IDBObjectStore interface: operation openKeyCursor(optional any, optional IDBCursorDirection)
+	IDBObjectStore interface: operation put(any, optional any)
+	IDBOpenDBRequest interface object length
+	IDBOpenDBRequest interface object name
+	IDBOpenDBRequest interface: attribute onblocked
+	IDBOpenDBRequest interface: attribute onupgradeneeded
+	IDBOpenDBRequest interface: existence and properties of interface object
+	IDBOpenDBRequest interface: existence and properties of interface prototype object
+	IDBOpenDBRequest interface: existence and properties of interface prototype object's "constructor" property
+	IDBOpenDBRequest interface: existence and properties of interface prototype object's @@unscopables property
+	IDBRecord interface object length
+	IDBRecord interface object name
+	IDBRecord interface: attribute key
+	IDBRecord interface: attribute primaryKey
+	IDBRecord interface: attribute value
+	IDBRecord interface: existence and properties of interface object
+	IDBRecord interface: existence and properties of interface prototype object
+	IDBRecord interface: existence and properties of interface prototype object's "constructor" property
+	IDBRecord interface: existence and properties of interface prototype object's @@unscopables property
+	IDBRequest interface object length
+	IDBRequest interface object name
+	IDBRequest interface: attribute error
+	IDBRequest interface: attribute onerror
+	IDBRequest interface: attribute onsuccess
+	IDBRequest interface: attribute readyState
+	IDBRequest interface: attribute result
+	IDBRequest interface: attribute source
+	IDBRequest interface: attribute transaction
+	IDBRequest interface: existence and properties of interface object
+	IDBRequest interface: existence and properties of interface prototype object
+	IDBRequest interface: existence and properties of interface prototype object's "constructor" property
+	IDBRequest interface: existence and properties of interface prototype object's @@unscopables property
+	IDBTransaction interface object length
+	IDBTransaction interface object name
+	IDBTransaction interface: attribute db
+	IDBTransaction interface: attribute durability
+	IDBTransaction interface: attribute error
+	IDBTransaction interface: attribute mode
+	IDBTransaction interface: attribute objectStoreNames
+	IDBTransaction interface: attribute onabort
+	IDBTransaction interface: attribute oncomplete
+	IDBTransaction interface: attribute onerror
+	IDBTransaction interface: existence and properties of interface object
+	IDBTransaction interface: existence and properties of interface prototype object
+	IDBTransaction interface: existence and properties of interface prototype object's "constructor" property
+	IDBTransaction interface: existence and properties of interface prototype object's @@unscopables property
+	IDBTransaction interface: operation abort()
+	IDBTransaction interface: operation commit()
+	IDBTransaction interface: operation objectStore(DOMString)
+	IDBVersionChangeEvent interface object length
+	IDBVersionChangeEvent interface object name
+	IDBVersionChangeEvent interface: attribute newVersion
+	IDBVersionChangeEvent interface: attribute oldVersion
+	IDBVersionChangeEvent interface: existence and properties of interface object
+	IDBVersionChangeEvent interface: existence and properties of interface prototype object
+	IDBVersionChangeEvent interface: existence and properties of interface prototype object's "constructor" property
+	IDBVersionChangeEvent interface: existence and properties of interface prototype object's @@unscopables property
+	IDBVersionChangeEvent interface: new IDBVersionChangeEvent("type") must inherit property "newVersion" with the proper type
+	IDBVersionChangeEvent interface: new IDBVersionChangeEvent("type") must inherit property "oldVersion" with the proper type
+	IDBVersionChangeEvent must be primary interface of new IDBVersionChangeEvent("type")
+	Partial interface Window: member names are unique
+	Partial interface mixin WindowOrWorkerGlobalScope: member names are unique
+	Partial interface mixin WindowOrWorkerGlobalScope: original interface mixin defined
+	Stringification of [object IDBFactory]
+	Stringification of [object IDBKeyRange]
+	Stringification of new IDBVersionChangeEvent("type")
+	Window includes AnimationFrameProvider: member names are unique
+	Window includes GlobalEventHandlers: member names are unique
+	Window includes WindowEventHandlers: member names are unique
+	Window includes WindowLocalStorage: member names are unique
+	Window includes WindowOrWorkerGlobalScope: member names are unique
+	Window includes WindowSessionStorage: member names are unique
+	Window interface: attribute indexedDB
+	WorkerGlobalScope includes WindowOrWorkerGlobalScope: member names are unique
+	idl_test setup
+	idl_test validation
+IndexedDB/index_sort_order.any.html
+	Verify IDBIndex key sort order is 'number < Date < DOMString'
+IndexedDB/interleaved-cursors-large.any.html
+	250 cursors
+IndexedDB/interleaved-cursors-small.any.html
+	1 cursors
+	10 cursors
+	100 cursors
+IndexedDB/key-conversion-exceptions.any.html
+	IDBCursor continue() method with throwing/invalid keys
+	IDBCursor update() method with throwing/invalid keys
+	IDBFactory cmp() static with throwing/invalid keys
+	IDBIndex count() method with throwing/invalid keys
+	IDBIndex get() method with throwing/invalid keys
+	IDBIndex getAll() method with throwing/invalid keys
+	IDBIndex getAllKeys() method with throwing/invalid keys
+	IDBIndex getAllRecords() method with throwing/invalid keys
+	IDBIndex getKey() method with throwing/invalid keys
+	IDBIndex openCursor() method with throwing/invalid keys
+	IDBIndex openKeyCursor() method with throwing/invalid keys
+	IDBKeyRange bound() static with throwing/invalid keys
+	IDBKeyRange lowerBound() static with throwing/invalid keys
+	IDBKeyRange only() static with throwing/invalid keys
+	IDBKeyRange upperBound() static with throwing/invalid keys
+	IDBObjectStore add() method with throwing/invalid keys
+	IDBObjectStore count() method with throwing/invalid keys
+	IDBObjectStore delete() method with throwing/invalid keys
+	IDBObjectStore get() method with throwing/invalid keys
+	IDBObjectStore getAll() method with throwing/invalid keys
+	IDBObjectStore getAllKeys() method with throwing/invalid keys
+	IDBObjectStore getAllRecords() method with throwing/invalid keys
+	IDBObjectStore getKey() method with throwing/invalid keys
+	IDBObjectStore openCursor() method with throwing/invalid keys
+	IDBObjectStore openKeyCursor() method with throwing/invalid keys
+	IDBObjectStore put() method with throwing/invalid keys
+	IndexedDB: Exceptions thrown during key conversion
+IndexedDB/key_invalid.any.html
+	Invalid key - /foo/
+	Invalid key - Array (object)
+	Invalid key - Array clone’s instance
+	Invalid key - Math
+	Invalid key - NaN
+	Invalid key - String (object)
+	Invalid key - [,1]
+	Invalid key - [1,2,3,,]
+	Invalid key - [[1], [3], [7], [[ sparse array ]]]
+	Invalid key - [[], [], [], [[ Date ]]]
+	Invalid key - [undefined]
+	Invalid key - [{}]
+	Invalid key - array directly contains self
+	Invalid key - array indirectly contains self
+	Invalid key - array member contains self
+	Invalid key - document.getElementsByTagName("script")
+	Invalid key - false
+	Invalid key - function() {}
+	Invalid key - new Boolean()
+	Invalid key - new Date(Infinity)
+	Invalid key - new Date(NaN)
+	Invalid key - new Number()
+	Invalid key - new RegExp()
+	Invalid key - new String()
+	Invalid key - null
+	Invalid key - proxy of an array
+	Invalid key - self
+	Invalid key - sparse array
+	Invalid key - sparse array 2
+	Invalid key - true
+	Invalid key - undefined
+	Invalid key - undefined2
+	Invalid key - { obj: 1 }
+	Invalid key - {length:0,constructor:Array}
+	Invalid key - {}
+IndexedDB/key_valid.any.html
+	Valid key - ""
+	Valid key - "NaN"
+	Valid key - "\\""
+	Valid key - "\\n"
+	Valid key - "\\u0000"
+	Valid key - "\\u1234"
+	Valid key - "foo"
+	Valid key - -Infinity
+	Valid key - 0
+	Valid key - 1.5
+	Valid key - 3e-38
+	Valid key - 3e38
+	Valid key - Infinity
+	Valid key - ["undefined"]
+	Valid key - []
+	Valid key - new Array()
+	Valid key - new Date()
+	Valid key - new Date(0)
+IndexedDB/keygenerator.any.html
+	Key generator vs. explicit key 53 bits
+	Key generator vs. explicit key 63 bits
+	Key generator vs. explicit key 63 bits (negative)
+	Key generator vs. explicit key 64 bits
+	Key generator vs. explicit key 64 bits (negative)
+	Key generator vs. explicit key equal to -Infinity
+	Key generator vs. explicit key equal to Infinity
+	Key generator vs. explicit key greater than 53 bits, less than 64 bits
+	Key generator vs. explicit key greater than 53 bits, less than 64 bits (negative)
+	Key generator vs. explicit key greater than 64 bits, but still finite
+	Key generator vs. explicit key greater than 64 bits, but still finite (negative)
+	Key is injected into value - multi-segment path
+	Key is injected into value - multi-segment path, partially populated
+	Key is injected into value - single segment path
+	Keygenerator - don't increment when new key is not bigger than current
+	Keygenerator - increments by one from last set key
+	Keygenerator - starts at one, and increments by one
+	Keygenerator ConstraintError when using same id as already generated
+	Keygenerator overflow
+	put() throws if key cannot be injected - multi-segment path
+	put() throws if key cannot be injected - single segment path
+IndexedDB/keyorder.any.html
+	Database readback sort - "" < "a" < "ab" < "b" < "ba"
+	Database readback sort - -1.1 < 1 < 1.01337 < 1.013373 < 2
+	Database readback sort - -Infinity < -0.01 < 0 < Infinity
+	Database readback sort - Array.length: 10,000 < Array.length: 10,001
+	Database readback sort - Arrays
+	Database readback sort - Date(1 sec ago) < Date(now) < Date(1 minute in future)
+	Database readback sort - Infinity inside arrays
+	Database readback sort - String < Array
+	Database readback sort - Test different stuff at once
+	Database readback sort - float < Date
+	Database readback sort - float < Date < String < Array
+	Database readback sort - float < String
+	IDBKey.cmp sort - "" < "a" < "ab" < "b" < "ba"
+	IDBKey.cmp sort - -1.1 < 1 < 1.01337 < 1.013373 < 2
+	IDBKey.cmp sort - -Infinity < -0.01 < 0 < Infinity
+	IDBKey.cmp sort - Array.length: 10,000 < Array.length: 10,001
+	IDBKey.cmp sort - Arrays
+	IDBKey.cmp sort - Date(1 sec ago) < Date(now) < Date(1 minute in future)
+	IDBKey.cmp sort - Infinity inside arrays
+	IDBKey.cmp sort - String < Array
+	IDBKey.cmp sort - Test different stuff at once
+	IDBKey.cmp sort - float < Date
+	IDBKey.cmp sort - float < Date < String < Array
+	IDBKey.cmp sort - float < String
+IndexedDB/keypath-exceptions.any.html
+	Array key conversion should not invoke prototype getters
+	Key path evaluation: Exceptions from enumerable getters
+	Key path evaluation: Exceptions from enumerable getters on prototype
+	Key path evaluation: Exceptions from non-enumerable getters
+	Key path evaluation: Exceptions from non-enumerable getters on prototype
+	The last element of keypath is validated
+IndexedDB/keypath-special-identifiers.any.html
+	Type: Array, identifier: length
+	Type: Blob, identifier: size
+	Type: Blob, identifier: type
+	Type: File, identifier: lastModified
+	Type: File, identifier: name
+	Type: String, identifier: length
+IndexedDB/keypath.any.html
+	undefined - '' uses value as key
+	undefined - [''] uses value as [key]
+	undefined - ['x', 'y']
+	undefined - ['x', {toString->'y'}] (stringifies)
+	undefined - [['x'], 'y'] (stringifies)
+	undefined - arr.length
+	undefined - delete.a7
+	undefined - length
+	undefined - list with 1 field
+	undefined - my._
+	undefined - my.key
+	undefined - my.key_ya
+	undefined - my.køi
+	undefined - name,type
+	undefined - name,type.name
+	undefined - p.p.p.p.p.p.p.p.p.p.p.p.p.p
+	undefined - public.key$ya
+	undefined - str.length
+	undefined - true.$
+IndexedDB/keypath_invalid.any.html
+	Invalid keyPath - "*"
+	Invalid keyPath - "*.*"
+	Invalid keyPath - "..yo"
+	Invalid keyPath - ".yo"
+	Invalid keyPath - "/m/"
+	Invalid keyPath - "3m"
+	Invalid keyPath - "\\"m\\""
+	Invalid keyPath - "^m"
+	Invalid keyPath - "j a"
+	Invalid keyPath - "m!"
+	Invalid keyPath - "m%"
+	Invalid keyPath - "m&"
+	Invalid keyPath - "m.*"
+	Invalid keyPath - "m/"
+	Invalid keyPath - "m/a"
+	Invalid keyPath - "my.1337"
+	Invalid keyPath - "y..o"
+	Invalid keyPath - "y.o."
+	Invalid keyPath - "y.o.."
+	Invalid keyPath - "yo,lo"
+	Invalid keyPath - ["array with space"]
+	Invalid keyPath - []
+	Invalid keyPath - multidimensional array (invalid toString)
+	Invalid keyPath - {toString->3m}
+IndexedDB/keypath_maxsize.any.html
+	undefined - ~1050 chars
+	undefined - ~260 chars
+	undefined - ~530 chars
+IndexedDB/large-requests-abort.any.html
+	large value followed by small values
+	large values
+	large values mixed with small values
+	small values
+IndexedDB/list_ordering.any.html
+	Validate ObjectStoreNames and indexNames list order - lexigraphical string sort
+	Validate ObjectStoreNames and indexNames list order - numbers
+	Validate ObjectStoreNames and indexNames list order - numbers 'overflow'
+IndexedDB/name-scopes.any.html
+	Non-unique index keys
+	Unique index keys
+IndexedDB/nested-cloning-basic.any.html
+	blob
+	small typed array
+IndexedDB/nested-cloning-large-multiple.any.html
+	multiple requests of objects with blobs and large typed arrays
+	multiple requests of objects with blobs and large typed arrays with key generator
+IndexedDB/nested-cloning-large.any.html
+	array of blobs and large typed arrays
+	array of blobs and large typed arrays with key generator
+	blob with large typed array
+	blob with large typed array with key generator
+	large typed array
+	object with blobs and large typed arrays
+	object with blobs and large typed arrays with key generator
+IndexedDB/nested-cloning-small.any.html
+	array of blobs and small typed arrays
+	array of blobs and small typed arrays with key generator
+	blob array
+	blob array with key generator
+	blob with small typed array
+	blob with small typed array with key generator
+IndexedDB/objectstore_keyorder.any.html
+	Verify key sort order in an object store is 'number < Date < DOMString' 
+IndexedDB/open-request-queue.any.html
+	IndexedDB: open and delete requests are processed as a FIFO queue
+IndexedDB/parallel-cursors-upgrade.any.html
+	2 cursors
+	20 cursors
+	200 cursors
+	2000 cursors
+IndexedDB/reading-autoincrement-indexes-cursors.any.html
+	IDBIndex.openCursor() iterates over an index not covering the autoincrement key
+	IDBIndex.openCursor() iterates over an index on the autoincrement key
+	IDBIndex.openKeyCursor() iterates over an index not covering the autoincrement key
+	IDBIndex.openKeyCursor() iterates over an index on the autoincrement key
+IndexedDB/reading-autoincrement-indexes.any.html
+	IDBIndex.get() for an index not covering the autoincrement key
+	IDBIndex.get() for an index on the autoincrement key
+	IDBIndex.getAll() for an index not covering the autoincrement key
+	IDBIndex.getAll() for an index on the autoincrement key
+	IDBIndex.getAllKeys() for an index on the autoincrement key
+	IDBIndex.getAllKeys() returns correct result for an index not covering the autoincrement key
+IndexedDB/reading-autoincrement-store-cursors.any.html
+	IDBObjectStore.openCursor() iterates over an autoincrement store
+	IDBObjectStore.openKeyCursor() iterates over an autoincrement store
+IndexedDB/reading-autoincrement-store.any.html
+	IDBObjectStore.get() for an autoincrement store
+	IDBObjectStore.getAll() for an autoincrement store
+	IDBObjectStore.getAllKeys() for an autoincrement store
+IndexedDB/ready-state-destroyed-execution-context.html
+	readyState accessor is valid after execution context is destroyed
+IndexedDB/request-abort-ordering.any.html
+	IndexedDB: request abort events are delivered in order
+IndexedDB/request-event-ordering-large-mixed-with-small-values.any.html
+	large values mixed with small values
+IndexedDB/request-event-ordering-large-then-small-values.any.html
+	large value followed by small values
+IndexedDB/request-event-ordering-large-values.any.html
+	large values
+IndexedDB/request-event-ordering-small-values.any.html
+	small values
+IndexedDB/request_bubble-and-capture.any.html
+	IndexedDB Request Event Propagation: Bubbling and Capturing
+IndexedDB/string-list-ordering.any.html
+	Test string list ordering in IndexedDB
+IndexedDB/structured-clone-transaction-state.any.html
+	Transaction inactive during structured clone in IDBCursor.update()
+	Transaction inactive during structured clone in IDBObjectStore.add()
+	Transaction inactive during structured clone in IDBObjectStore.put()
+IndexedDB/structured-clone.any.html
+	Array: 
+	Array: 1,2,3
+	Array: foo,bar
+	Array: foo,bar,,,,,,,,,true,false,,,,,,,,,123,456,,,,,,,,,
+	ArrayBuffer: [object ArrayBuffer]
+	BigInt: -1
+	BigInt: -12345678901234567890
+	BigInt: 0
+	BigInt: 1
+	BigInt: 12345678901234567890
+	Blob: [object Blob]
+	Boolean: false
+	Boolean: true
+	Date: Mon Jan 12 1970 06:46:40 GMT-0700
+	Date: Sat Dec 20 1969 03:13:20 GMT-0700
+	Date: Sat Nov 20 2286 10:46:40 GMT-0700
+	Date: Sat Sep 08 2001 18:46:40 GMT-0700
+	Date: Sun Apr 24 1938 15:13:20 GMT-0700
+	Date: Sun Feb 09 1653 23:13:20 GMT-0700
+	Date: Wed Dec 31 1969 16:43:20 GMT-0700
+	Date: Wed Dec 31 1969 16:59:59 GMT-0700
+	Date: Wed Dec 31 1969 17:00:00 GMT-0700
+	Date: Wed Dec 31 1969 17:00:01 GMT-0700
+	Date: Wed Dec 31 1969 17:16:40 GMT-0700
+	Error: Error
+	Error: Error: abc
+	EvalError: EvalError
+	EvalError: EvalError: ghi
+	File: [object File]
+	Float16Array: -Infinity,-1.5,-1,-0.5,0,0.5,1,1.5,Infinity,NaN
+	Float32Array: -Infinity,-1.5,-1,-0.5,0,0.5,1,1.5,Infinity,NaN
+	Float64Array: -Infinity,-1.7976931348623157e+308,-5e-324,0,5e-324,1.7976931348623157e+308,Infinity,NaN
+	ImageData: [object ImageData]
+	Int16Array: 0,1,-2,-1
+	Int32Array: 0,1,-2,-1
+	Int8Array: 0,1,-2,-1
+	Map: [object Map]
+	Not serializable: Event: [object Event]
+	Not serializable: MessageChannel: [object MessageChannel]
+	Not serializable: Window: [object Window]
+	Not serializable: function: function() {}
+	Not serializable: symbol: Symbol(desc)
+	Number: -0
+	Number: -1
+	Number: -1.7976931348623157e+308
+	Number: -2147483647
+	Number: -2147483648
+	Number: -4294967295
+	Number: -5e-324
+	Number: -Infinity
+	Number: 0
+	Number: 1
+	Number: 1.7976931348623157e+308
+	Number: 2147483647
+	Number: 2147483648
+	Number: 4294967295
+	Number: 5e-324
+	Number: Infinity
+	Number: NaN
+	Object: [object Object]
+	RangeError: RangeError
+	RangeError: RangeError: ghi
+	ReferenceError: ReferenceError
+	ReferenceError: ReferenceError: ghi
+	RegExp: /(?:)/
+	RegExp: /abc/
+	RegExp: /abc/g
+	RegExp: /abc/gi
+	RegExp: /abc/gim
+	RegExp: /abc/gimsuy
+	RegExp: /abc/gm
+	RegExp: /abc/i
+	RegExp: /abc/im
+	RegExp: /abc/m
+	Set: [object Set]
+	String: 
+	String: null( )
+	String: this is a sample string
+	SyntaxError: SyntaxError
+	SyntaxError: SyntaxError: ghi
+	TypeError: TypeError
+	TypeError: TypeError: ghi
+	URIError: URIError
+	URIError: URIError: ghi
+	Uint16Array: 0,1,65534,65535
+	Uint32Array: 0,1,4294967294,4294967295
+	Uint8Array: 
+	Uint8Array: 0,1,254,255
+	Uint8ClampedArray: 0,1,254,255
+	bigint: -1
+	bigint: -12345678901234567890
+	bigint: 0
+	bigint: 1
+	bigint: 12345678901234567890
+	boolean: false
+	boolean: true
+	number: -0
+	number: -1
+	number: -1.7976931348623157e+308
+	number: -2147483647
+	number: -2147483648
+	number: -4294967295
+	number: -5e-324
+	number: -Infinity
+	number: 0
+	number: 1
+	number: 1.7976931348623157e+308
+	number: 2147483647
+	number: 2147483648
+	number: 4294967295
+	number: 5e-324
+	number: Infinity
+	number: NaN
+	object: null
+	string: 
+	string: null( )
+	string: this is a sample string
+	undefined: undefined
+IndexedDB/transaction-abort-generator-revert.any.html
+	The current number of a key generator is reverted when a readwrite transaction aborts
+	The current number of a key generator is reverted when a versionchange transaction aborts
+IndexedDB/transaction-abort-index-metadata-revert.any.html
+	Created indexes get marked as deleted after their transaction aborts
+	Created stores get their indexes marked as deleted after the transaction that created them aborts
+	Created+deleted indexes are still marked as deleted after their transaction aborts
+	Created+deleted stores still have their indexes marked as deleted after the transaction aborts
+	Deleted indexes get marked as not-deleted after the transaction aborts
+	Deleted stores get their indexes marked as not-deleted after the transaction that deleted them aborts
+IndexedDB/transaction-abort-multiple-metadata-revert.any.html
+	Deleted indexes in created+deleted stores are still marked as deleted after their transaction aborts
+	Deleted indexes in deleted stores are still marked as not-deleted after the transaction aborts
+	Deleted indexes in newly created stores are still marked as deleted after the transaction aborts
+IndexedDB/transaction-abort-object-store-metadata-revert.any.html
+	Created stores get marked as deleted after their transaction aborts
+	Created+deleted stores are still marked as deleted after their transaction aborts
+	Deleted stores get marked as not-deleted after the transaction aborts
+	Un-instantiated deleted stores get marked as not-deleted after the transaction aborts
+IndexedDB/transaction-abort-request-error.any.html
+	Properties of error events fired at requests when aborting a transaction
+IndexedDB/transaction-create_in_versionchange.any.html
+	Attempt to create new transactions inside a versionchange transaction
+IndexedDB/transaction-deactivation-timing.any.html
+	Deactivation of new transactions happens at end of invocation
+	New transactions are deactivated before next task
+	New transactions are not deactivated until after the microtask checkpoint
+	New transactions from microtask are deactivated before next task
+	New transactions from microtask are still active through the microtask checkpoint
+IndexedDB/transaction-lifetime-empty.any.html
+	Multiple transactions without requests complete in the expected order
+	Transactions without requests complete in the expected order
+IndexedDB/transaction-lifetime.any.html
+	Blocked event
+	No Blocked event
+IndexedDB/transaction-relaxed-durability.any.html
+	Committed data can be read back out: case 0
+	Committed data can be read back out: case 1
+	Committed data can be read back out: case 2
+	Committed data can be read back out: case 3
+	Committed data can be read back out: case 4
+	Invalid durability option throws a TypeError
+IndexedDB/transaction-requestqueue.any.html
+	Transactions have a request queue
+IndexedDB/transaction-scheduling-across-connections.any.html
+	Check that readwrite transactions with overlapping scopes do not run in parallel.
+IndexedDB/transaction-scheduling-across-databases.any.html
+	Check that transactions in different databases can run in parallel.
+IndexedDB/transaction-scheduling-mixed-scopes.any.html
+	Check that scope restrictions on mixed transactions are enforced.
+IndexedDB/transaction-scheduling-ordering.any.html
+	Verify Indexed DB transactions are ordered per spec
+IndexedDB/transaction-scheduling-ro-waits-for-rw.any.html
+	readonly transaction should see the result of a previous readwrite transaction
+IndexedDB/transaction-scheduling-rw-scopes.any.html
+	Check that scope restrictions on read-write transactions are enforced.
+IndexedDB/transaction-scheduling-within-database.any.html
+	Check that read-only transactions within a database can run in parallel.
+IndexedDB/transaction_bubble-and-capture.any.html
+	Capture and bubble
+IndexedDB/upgrade-transaction-deactivation-timing.any.html
+	Upgrade transactions are active in upgradeneeded callback
+	Upgrade transactions are active in upgradeneeded callback and microtasks
+	Upgrade transactions are deactivated before next task
+IndexedDB/upgrade-transaction-lifecycle-backend-aborted.any.html
+	in a setTimeout(0) callback after the abort event is fired for a transaction aborted due to an unhandled request failure
+	in the abort event handler for a transaction aborted due to an unhandled request error
+IndexedDB/upgrade-transaction-lifecycle-committed.any.html
+	in a setTimeout(0) callback after the complete event is fired for a committed transaction
+	in the complete event handler for a committed transaction
+IndexedDB/upgrade-transaction-lifecycle-user-aborted.any.html
+	in a promise microtask after abort() is called, before the transaction abort event is fired
+	in a setTimeout(0) callback after the abort event is fired for a transaction aborted due to an abort() call
+	in the abort event handler for a transaction aborted due to an abort() call
+	synchronously after abort() is called
+IndexedDB/value.any.html
+	BigInts as keys in IndexedDB - BigInt object
+	BigInts as keys in IndexedDB - primitive BigInt
+	BigInts as values in IndexedDB - BigInt object
+	BigInts as values in IndexedDB - BigInt object inside object
+	BigInts as values in IndexedDB - primitive BigInt
+	BigInts as values in IndexedDB - primitive BigInt inside object
+	Values - Array
+	Values - Date
+IndexedDB/value_recursive.any.html
+	Recursive value - array directly contains self
+	Recursive value - array indirectly contains self
+	Recursive value - array member contains self
+IndexedDB/worker-termination-aborts-upgrade.window.html
+	Worker Termination Aborts a Pending Upgrade
+IndexedDB/writer-starvation.any.html
+	IDB read requests should not starve write requests

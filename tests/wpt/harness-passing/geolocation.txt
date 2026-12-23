@@ -1,0 +1,92 @@
+# The testharness subtests under geolocation that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+geolocation/clearWatch_TypeError.https.html
+	Test that calling clearWatch with invalid watch ID (-1) does not cause an exception
+	Test that calling clearWatch with invalid watch ID (-Infinity) does not cause an exception
+	Test that calling clearWatch with invalid watch ID (0) does not cause an exception
+	Test that calling clearWatch with invalid watch ID (1) does not cause an exception
+	Test that calling clearWatch with invalid watch ID (2147483648) does not cause an exception
+	Test that calling clearWatch with invalid watch ID (Infinity) does not cause an exception
+	Test that calling clearWatch with invalid watch ID (NaN) does not cause an exception
+geolocation/getCurrentPosition_TypeError.https.html
+	Call getCurrentPosition with null success and error callbacks, check that exception is thrown
+	Call getCurrentPosition with null success callback, check that exception is thrown
+	Call getCurrentPosition without arguments, check that exception is thrown
+	Call getCurrentPosition() with wrong type for first argument. Exception expected.
+	Call getCurrentPosition() with wrong type for second argument. Exception expected.
+	Call getCurrentPosition() with wrong type for third argument. Exception expected.
+	Calling getCurrentPosition() with a legacy event handler objects.
+geolocation/idlharness.https.window.html
+	Geolocation interface object length
+	Geolocation interface object name
+	Geolocation interface: calling clearWatch(long) on navigator.geolocation with too few arguments must throw TypeError
+	Geolocation interface: calling getCurrentPosition(PositionCallback, optional PositionErrorCallback?, optional PositionOptions) on navigator.geolocation with too few arguments must throw TypeError
+	Geolocation interface: calling watchPosition(PositionCallback, optional PositionErrorCallback?, optional PositionOptions) on navigator.geolocation with too few arguments must throw TypeError
+	Geolocation interface: existence and properties of interface object
+	Geolocation interface: existence and properties of interface prototype object
+	Geolocation interface: existence and properties of interface prototype object's "constructor" property
+	Geolocation interface: existence and properties of interface prototype object's @@unscopables property
+	Geolocation interface: navigator.geolocation must inherit property "clearWatch(long)" with the proper type
+	Geolocation interface: navigator.geolocation must inherit property "getCurrentPosition(PositionCallback, optional PositionErrorCallback?, optional PositionOptions)" with the proper type
+	Geolocation interface: navigator.geolocation must inherit property "watchPosition(PositionCallback, optional PositionErrorCallback?, optional PositionOptions)" with the proper type
+	Geolocation interface: operation clearWatch(long)
+	Geolocation interface: operation getCurrentPosition(PositionCallback, optional PositionErrorCallback?, optional PositionOptions)
+	Geolocation interface: operation watchPosition(PositionCallback, optional PositionErrorCallback?, optional PositionOptions)
+	Geolocation must be primary interface of navigator.geolocation
+	GeolocationCoordinates interface object length
+	GeolocationCoordinates interface object name
+	GeolocationCoordinates interface: existence and properties of interface object
+	GeolocationCoordinates interface: existence and properties of interface prototype object
+	GeolocationCoordinates interface: existence and properties of interface prototype object's "constructor" property
+	GeolocationCoordinates interface: existence and properties of interface prototype object's @@unscopables property
+	GeolocationPosition interface object length
+	GeolocationPosition interface object name
+	GeolocationPosition interface: existence and properties of interface object
+	GeolocationPosition interface: existence and properties of interface prototype object
+	GeolocationPosition interface: existence and properties of interface prototype object's "constructor" property
+	GeolocationPosition interface: existence and properties of interface prototype object's @@unscopables property
+	GeolocationPositionError interface object length
+	GeolocationPositionError interface object name
+	GeolocationPositionError interface: attribute code
+	GeolocationPositionError interface: attribute message
+	GeolocationPositionError interface: constant PERMISSION_DENIED on interface object
+	GeolocationPositionError interface: constant PERMISSION_DENIED on interface prototype object
+	GeolocationPositionError interface: constant POSITION_UNAVAILABLE on interface object
+	GeolocationPositionError interface: constant POSITION_UNAVAILABLE on interface prototype object
+	GeolocationPositionError interface: constant TIMEOUT on interface object
+	GeolocationPositionError interface: constant TIMEOUT on interface prototype object
+	GeolocationPositionError interface: existence and properties of interface object
+	GeolocationPositionError interface: existence and properties of interface prototype object
+	GeolocationPositionError interface: existence and properties of interface prototype object's "constructor" property
+	GeolocationPositionError interface: existence and properties of interface prototype object's @@unscopables property
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: attribute geolocation
+	Partial interface Navigator: member names are unique
+	Partial interface Navigator: original interface defined
+	Partial interface Navigator[2]: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	Stringification of navigator.geolocation
+	idl_test setup
+	idl_test validation
+geolocation/non-secure-contexts.http.html
+	When in a non-secure context, getCurrentPosition()'s errorCallback is asynchronously called.
+	When in a non-secure context, the getCurrentPosition() errorCallBack gets a GeolocationPositionError with the correct error code.
+	When in a non-secure context, the watchPosition() errorCallBack gets a GeolocationPositionError with the correct error code.
+	When in a non-secure context, watchPosition()'s errorCallback is asynchronously called.
+geolocation/permission.https.html
+	Query "geolocation" powerful feature
+geolocation/watchPosition_TypeError.https.html
+	Call watchPosition with null success and error callbacks, check that exception is thrown
+	Call watchPosition with null success callback, check that exception is thrown
+	Call watchPosition without arguments, check that exception is thrown
+	Call watchPosition() with wrong type for first argument. Exception expected.
+	Call watchPosition() with wrong type for second argument. Exception expected.
+	Call watchPosition() with wrong type for third argument. Exception expected.
+	Calling watchPosition() with a legacy event handler object.

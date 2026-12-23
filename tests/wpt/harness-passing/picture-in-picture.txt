@@ -1,0 +1,55 @@
+# The testharness subtests under picture-in-picture that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+picture-in-picture/disable-picture-in-picture.html
+	Test disablePictureInPicture IDL attribute
+picture-in-picture/exit-picture-in-picture.html
+	Exit Picture-in-Picture rejects when there is no Picture-in-Picture video
+picture-in-picture/idlharness.window.html
+	Document includes DocumentOrShadowRoot: member names are unique
+	Document includes GlobalEventHandlers: member names are unique
+	Document includes NonElementParentNode: member names are unique
+	Document includes ParentNode: member names are unique
+	Document includes XPathEvaluatorBase: member names are unique
+	Document interface: attribute pictureInPictureElement
+	Document interface: attribute pictureInPictureEnabled
+	Document interface: document must inherit property "exitPictureInPicture()" with the proper type
+	Document interface: document must inherit property "pictureInPictureElement" with the proper type
+	Document interface: document must inherit property "pictureInPictureEnabled" with the proper type
+	Document interface: operation exitPictureInPicture()
+	DocumentFragment includes NonElementParentNode: member names are unique
+	DocumentFragment includes ParentNode: member names are unique
+	DocumentOrShadowRoot interface: document must inherit property "pictureInPictureElement" with the proper type
+	Element includes ChildNode: member names are unique
+	Element includes NonDocumentTypeChildNode: member names are unique
+	Element includes ParentNode: member names are unique
+	Element includes Slottable: member names are unique
+	HTMLElement includes ElementContentEditable: member names are unique
+	HTMLElement includes GlobalEventHandlers: member names are unique
+	HTMLElement includes HTMLOrSVGOrMathMLElement: member names are unique
+	HTMLVideoElement interface: attribute disablePictureInPicture
+	HTMLVideoElement interface: attribute onenterpictureinpicture
+	HTMLVideoElement interface: attribute onleavepictureinpicture
+	HTMLVideoElement interface: operation requestPictureInPicture()
+	HTMLVideoElement interface: video must inherit property "disablePictureInPicture" with the proper type
+	HTMLVideoElement interface: video must inherit property "onenterpictureinpicture" with the proper type
+	HTMLVideoElement interface: video must inherit property "onleavepictureinpicture" with the proper type
+	HTMLVideoElement interface: video must inherit property "requestPictureInPicture()" with the proper type
+	Partial interface Document: member names are unique
+	Partial interface Document: original interface defined
+	Partial interface Document[2]: member names are unique
+	Partial interface Document[3]: member names are unique
+	Partial interface Element: member names are unique
+	Partial interface HTMLVideoElement: member names are unique
+	Partial interface HTMLVideoElement: original interface defined
+	Partial interface mixin DocumentOrShadowRoot: member names are unique
+	Partial interface mixin DocumentOrShadowRoot: original interface mixin defined
+	Partial interface mixin DocumentOrShadowRoot[2]: member names are unique
+	ShadowRoot includes DocumentOrShadowRoot: member names are unique
+	ShadowRoot interface: attribute pictureInPictureElement
+	idl_test validation
+picture-in-picture/permissions-policy.https.sub.html
+	cross origin picture-in-picture denial propagates to nested iframes with no allow attribute
+	cross-origin iframe with allow="picture-in-picture 'none'"
+	picture-in-picture blocked in iframe with allow="picture-in-picture 'none'"
+	picture-in-picture denial propagates to nested iframes with no allow attribute

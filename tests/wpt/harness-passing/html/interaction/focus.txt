@@ -1,0 +1,502 @@
+# The testharness subtests under html/interaction/focus that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/interaction/focus/composed.window.html
+	Focus events are composed
+html/interaction/focus/document-level-focus-apis/document-level-apis.html
+	The body element must be the active element if no element is focused
+	The element must be the active element if it is focused
+	The hasFocus() method must return false if the Document has no browsing context
+	When a child browsing context is focused, its browsing context container is also focused
+html/interaction/focus/focus-01.html
+	The keydown event must be targeted at the input element
+	The keypress event must be targeted at the input element
+	The keyup event must be targeted at the input element
+html/interaction/focus/focus-02.html
+	The keydown event must be targeted at the body element
+	The keypress event must be targeted at the body element
+	The keyup event must be targeted at the body element
+html/interaction/focus/focus-file-input.html
+	HTML Test: file input can be programatically focused before layout
+html/interaction/focus/focus-input-type-switch.html
+	Can change an input's type during focus handler without breaking focus
+html/interaction/focus/focus-keyboard-js.html
+	focus-keyboard-js
+html/interaction/focus/focus-management/focus-event-targets-simple.html
+	Focus events fire at correct targets in correct order in simple case
+html/interaction/focus/focus-management/focus-events.html
+	focusing on a focusable element fires a blur event at the previous focussed element
+	focusing on a focusable element fires a focus event at the element
+html/interaction/focus/focusgroup/tentative/ax-role-inference-children.html
+	Button child with explicit role preserved over implied mapping
+	Explicit child role preserved over implied mapping
+	Native input semantics preserved over implied mapping
+	Native link semantics preserved over implied mapping
+	Popup button child with explicit role preserved over implied mapping
+html/interaction/focus/focusgroup/tentative/ax-role-inference-item-elementinternals-nested.html
+	accessibilityController not available (noop)
+html/interaction/focus/focusgroup/tentative/ax-role-inference-item-elementinternals-owner-implied.html
+	accessibilityController not available (noop)
+html/interaction/focus/focusgroup/tentative/ax-role-inference-item-elementinternals.html
+	accessibilityController not available (noop)
+html/interaction/focus/focusgroup/tentative/ax-role-inference-owner-elementinternals.html
+	accessibilityController not available (noop)
+html/interaction/focus/focusgroup/tentative/ax-role-inference-owner.html
+	accessibilityController not available (noop)
+html/interaction/focus/focusgroup/tentative/ax-role-inference-top-layer.html
+	Item inside a shown popover is excluded from ancestor focusgroup role inference
+html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-on-focusgroup-root.html
+	When the focus is set on the root of a focusgroup element, directional input shouldn't move the focus at all.
+html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-on-non-focusgroup-item.html
+	When the focus is set on a focusable element that isn't a focusgroup item, directional input shouldn't move the focus at all.
+html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-only-one-item-and-wraps.html
+	When the focus is set on the only focusgroup item and the focusgroup wraps in the axis of the directional input, the focus shouldn't move and we shouldn't get stuck in an infinite loop.
+html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-only-one-item.html
+	When the focus is set on the only focusgroup item, the focus shouldn't move and we shouldn't get stuck in an infinite loop.
+html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-outside-focusgroup.html
+	When the focus is set on an element outside of the focusgroup, directional input shouldn't move the focus at all.
+html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-wrap-when-not-supported.html
+	When the focus is set on the first item of a focusgroup, backward directional input shouldn't move the focus since there aren't any previous item.
+html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-ascend-out-of-focusgroup.html
+	When the focus is set on an element in a nested focusgroup that doesn't support the navigation direction, focus should remain on that element and not ascend to the parent focusgroup.
+html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-move-when-axis-not-supported.html
+	When the focus is set on the last element of a focusgroup that only supports the orthogonal axis of the directional input, the focus shouldn't move.
+html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-wrap-in-orthogonal-axis.html
+	When the focus is set on the first item of a focusgroup that wraps and supports only the orthogonal axis of the directional input, backward directional input shouldn't move the focus.
+html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-ascend-out-of-focusgroup.html
+	When the focus is set on an element in a nested focusgroup that doesn't support the navigation direction, focus should remain on that element and not ascend to the parent focusgroup.
+html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-move-when-axis-not-supported.html
+	When the focus is set on the last element of a focusgroup that only supports the orthogonal axis of the directional input, the focus shouldn't move.
+html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-wrap-in-orthogonal-axis.html
+	When the focus is set on the first item of a focusgroup that wraps and supports only the orthogonal axis of the directional input, backward directional input shouldn't move the focus.
+html/interaction/focus/focusgroup/tentative/behavior-first-requirement.html
+	Empty focusgroup attribute is rejected and does not enable navigation
+	Invalid first token 'inline' is rejected and does not enable navigation
+	Invalid first token 'wrap' is rejected and does not enable navigation
+html/interaction/focus/focusgroup/tentative/behavior-token-anywhere.html
+	Modifier-only focusgroup attribute without behavior token has no effect
+html/interaction/focus/focusgroup/tentative/behavior-tokens/grid.html
+	grid: Down does not wrap at column end
+	grid: Left does not wrap at row start
+	grid: Right does not wrap at row end
+	grid: Up does not wrap at column start
+html/interaction/focus/focusgroup/tentative/behavior-tokens/listbox.html
+	listbox wrap: Right still blocked
+	listbox: Down does not wrap at end
+	listbox: Left blocked
+	listbox: Right blocked
+	listbox: Up does not wrap at start
+html/interaction/focus/focusgroup/tentative/behavior-tokens/menu.html
+	menu inline: Down blocked
+	menu inline: Up blocked
+	menu nowrap: Down does not wrap at end
+	menu nowrap: Up does not wrap at start
+	menu: Left blocked
+	menu: Right blocked
+html/interaction/focus/focusgroup/tentative/behavior-tokens/menubar.html
+	menubar: Down blocked
+	menubar: Up blocked
+html/interaction/focus/focusgroup/tentative/behavior-tokens/none.html
+	none: Down blocked
+	none: Left blocked
+	none: Right blocked
+	none: Up blocked
+html/interaction/focus/focusgroup/tentative/behavior-tokens/radiogroup.html
+	radiogroup inline: Down blocked
+	radiogroup nowrap: Down does not wrap at end
+	radiogroup nowrap: Right does not wrap at end
+html/interaction/focus/focusgroup/tentative/behavior-tokens/tablist.html
+	tablist block: Left blocked
+	tablist block: Right blocked
+	tablist nowrap: Left does not wrap at start
+	tablist nowrap: Right does not wrap at end
+	tablist: Down blocked
+	tablist: Up blocked
+html/interaction/focus/focusgroup/tentative/behavior-tokens/toolbar.html
+	toolbar wrap: Down still blocked
+	toolbar: Down blocked
+	toolbar: Left does not wrap at start
+	toolbar: Right does not wrap at end
+	toolbar: Up blocked
+html/interaction/focus/focusgroup/tentative/descendant-navigation/various-element-types.html
+	All items in different container types should be focusable within focusgroup
+html/interaction/focus/focusgroup/tentative/feed-role-inference-item.html
+	Explicit item role is preserved over implied article role
+	Item role is not inferred when the resolved owner has a mismatched role
+	Native item semantics are preserved over implied article role
+html/interaction/focus/focusgroup/tentative/feed-role-inference-owner.html
+	Explicit owner role is preserved over implied feed role
+	Native owner semantics are preserved over implied feed role
+html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-on-focusgroup-root.html
+	When the focus is set on the root of a focusgroup element, directional input shouldn't move the focus at all.
+html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-on-non-item.html
+	When the focus is set on a focusable element that isn't a focusgroup item, directional input shouldn't move the focus at all.
+html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-only-one-item-and-wraps.html
+	When the focus is set on the only focusgroup item and the focusgroup wraps in the axis of the directional input, the focus shouldn't move and we shouldn't get stuck in an infinite loop.
+html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-only-one-item.html
+	When the focus is set on the only focusgroup item, the focus shouldn't move and we shouldn't get stuck in an infinite loop.
+html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-outside-focusgroup.html
+	When the focus is set on an element outside of the focusgroup, directional input shouldn't move the focus at all.
+html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-wrap-when-not-supported.html
+	When the focus is set on the last item of a focusgroup that doesn't support wrapping in the axis of the directional input, the focus shouldn't move.
+html/interaction/focus/focusgroup/tentative/forward-navigation/horizontal/does-not-move-when-axis-not-supported.html
+	When the focus is set on an item of a focusgroup that only supports the orthogonal axis to the directional input, the directional input shouldn't move the focus.
+html/interaction/focus/focusgroup/tentative/forward-navigation/horizontal/rtl-inline-only.html
+	Down and Up do not move focus in RTL inline-only focusgroup.
+html/interaction/focus/focusgroup/tentative/forward-navigation/vertical-writing-mode.html
+	Left/Right do not move focus in vertical-rl inline-only focusgroup.
+html/interaction/focus/focusgroup/tentative/forward-navigation/vertical/does-not-move-when-axis-not-supported.html
+	When the focus is set on an item of a focusgroup that only supports the orthogonal axis to the directional input, the directional input shouldn't move the focus.
+html/interaction/focus/focusgroup/tentative/grid-navigation/col-flow-only.html
+	Navigating left should not flow the focus horziontally when not supported by the focusgroup.
+	Navigating right should not flow the focus horziontally when not supported by the focusgroup.
+html/interaction/focus/focusgroup/tentative/grid-navigation/col-wrap-only.html
+	Navigating left should not wrap the focus to the last column when only vertical wrap is supported by the focusgroup.
+	Navigating right should not wrap the focus to the first column when only vertical wrap is supported by the focusgroup.
+html/interaction/focus/focusgroup/tentative/grid-navigation/css-table-not-focusgroup.html
+	Validates that a CSS table that doesn't have the focusgroup=grid attribute set doesn't allow directional navigation
+html/interaction/focus/focusgroup/tentative/grid-navigation/does-not-wrap-or-flow.html
+	Navigating down should not move the focus when it is at the last row and the focusgroup doesn't wrap or flow.
+	Navigating left should not move the focus when it is at the first column and the focusgroup doesn't wrap or flow.
+	Navigating right should not move the focus when it is at the last column and the focusgroup doesn't wrap or flow.
+	Navigating up should not move the focus when it is at the first row and the focusgroup doesn't wrap or flow.
+html/interaction/focus/focusgroup/tentative/grid-navigation/non-table.html
+	Validates that focusgroup=grid set on a non table layout doesn't become a grid focusgroup nor a linear one.
+html/interaction/focus/focusgroup/tentative/grid-navigation/row-flow-only.html
+	Navigating down should not flow the focus vertically when not supported by the focusgroup.
+	Navigating up should not flow the focus vertically when not supported by the focusgroup.
+html/interaction/focus/focusgroup/tentative/grid-navigation/row-wrap-only.html
+	Navigating down should not wrap the focus to the first row when only horizontal wrap is supported by the focusgroup.
+	Navigating up should not wrap the focus to the last row when only horizontal wrap is supported by the focusgroup.
+html/interaction/focus/focusgroup/tentative/home-end-keys.optional.html
+	End inside select does not navigate focusgroup
+	End inside text input does not navigate focusgroup
+	End inside textarea does not navigate focusgroup
+	End on last item stays on last item
+	Home inside select does not navigate focusgroup
+	Home inside text input does not navigate focusgroup
+	Home inside textarea does not navigate focusgroup
+	Home on first item stays on first item
+html/interaction/focus/focusgroup/tentative/idl-reflection.html
+	focusGroup satisfies [SameObject]
+html/interaction/focus/focusgroup/tentative/none-anywhere-opts-out.html
+	'none' after a behavior token opts out of focusgroup navigation
+	'none' alone opts out of focusgroup navigation (baseline)
+	'none' between other tokens opts out of focusgroup navigation
+html/interaction/focus/focusgroup/tentative/opt-out-barriers/complex-nested-opt-out.html
+	Opt-out subtree blocks navigation for its own items
+	Outer focusgroup membership excludes opted-out and nested scope items
+html/interaction/focus/focusgroup/tentative/opt-out-barriers/none-creates-barriers.html
+	Directional input should not work within opted-out focusgroup sections
+html/interaction/focus/focusgroup/tentative/opt-out-barriers/none-opt-out-direct-child.html
+	Directional input does not work from opted-out element
+	Tab navigation includes opted-out element in normal tab order
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-contenteditable.html
+	contenteditable: directional navigation FROM element is blocked
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-multi-tab-stop.html
+	Tab through video controls outside focusgroup follows normal tab order
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-number.html
+	number input: directional navigation FROM element is blocked
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-only-item.html
+	Directional input does not work from native directional input handler even when it's the only item
+	Segment with only native directional input handler navigates correctly based on focus state
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-radio.html
+	Shift+Tab from radio moves to previous segment entry
+	Tab from radio moves to next segment entry
+	Tab from second radio also escapes to next segment entry
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-range.html
+	range input: directional navigation FROM element is blocked
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-select.html
+	select: directional navigation FROM element is blocked
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-tab-escape-adjacency.html
+	Shift+Tab from directional input handler at end goes to immediately previous item
+	Shift+Tab from directional input handler does not skip focusable content in opted-out subtree
+	Shift+Tab from directional input handler in middle goes to immediately previous item
+	Tab from directional input handler does not skip focusable content in opted-out subtree
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-tab-escape.html
+	Directional input cannot navigate FROM native directional input handler (exit blocked)
+	Shift+Tab from native directional input handler goes to previous adjacent item
+	Tab from native directional input handler moves to next adjacent item
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-text.html
+	text input: directional navigation FROM element is blocked
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-textarea.html
+	textarea: directional navigation FROM element is blocked
+html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-with-explicit-optout.html
+	Directional input does not work from explicitly opted-out native directional input handler
+	Explicit focusgroup=none includes element in Tab order even when not focused
+html/interaction/focus/focusgroup/tentative/sequential-navigation/dynamic-changes.html
+	Enabling disabled elements makes them available for tab stop
+html/interaction/focus/focusgroup/tentative/sequential-navigation/empty-and-non-focusable.html
+	Empty focusgroup is skipped during Tab navigation
+	Focusable empty focusgroup container receives focus
+	Focusgroup with only disabled elements is skipped
+	Focusgroup with only non-focusable elements is skipped
+html/interaction/focus/focusgroup/tentative/sequential-navigation/focusgroup-segments.html
+	Directional input does not work within opted-out focusgroup sections
+html/interaction/focus/focusgroup/tentative/sequential-navigation/focusgroupstart-shadow-tabindex.html
+	Without focusgroup, tabindex=-1 shadow host remains a Tab barrier
+html/interaction/focus/focusgroup/tentative/sequential-navigation/guaranteed-tab-stop-priority.html
+	When multiple items have focusgroupstart, earliest in tree order wins
+	When no elements have focusgroupstart, first in tree order is selected
+html/interaction/focus/focusgroup/tentative/sequential-navigation/segment-barrier-tabindex-minus1.html
+	Deeply nested opt-out tabindex=-1: Shift+Tab enters previous segment
+	Deeply nested opt-out tabindex=-1: Tab enters next segment
+	Direct opt-out tabindex=-1: Shift+Tab enters previous segment
+	Direct opt-out tabindex=-1: Tab enters next segment
+	Nested opt-out tabindex=-1: Shift+Tab enters previous segment
+	Nested opt-out tabindex=-1: Tab enters next segment
+html/interaction/focus/focusgroup/tentative/sequential-navigation/tabindex-minus-one-tab-escape.html
+	Tab from opted-out barrier reaches second segment entry
+	Tab from tabindex=-1 exits to sibling focusgroup
+html/interaction/focus/focusgroup/tentative/top-layer-dynamic-exclusion.html
+	Focusgroup memory falls through when the remembered item enters the top layer
+html/interaction/focus/focusgroup/tentative/top-layer-popover-excluded.html
+	Arrow keys do not navigate from inside a top-layer popover without own focusgroup
+html/interaction/focus/processing-model/focus-fixup-rule-one-no-dialogs.html
+	#button3
+html/interaction/focus/processing-model/focusVisible.html
+	FocusOptions.focusVisible: #not_focusable
+	FocusOptions.focusVisible: #tabindex
+	FocusOptions.focusVisible: button
+html/interaction/focus/processing-model/legend-focusable.html
+	legend focusable
+html/interaction/focus/processing-model/legend.html
+	legend
+html/interaction/focus/processing-model/preventScroll-nested-scroll-elements.html
+	focus(options) - preventScroll on nested scroll elements
+html/interaction/focus/processing-model/preventScroll-textarea.html
+	preventScroll: true on a textarea element
+html/interaction/focus/processing-model/preventScroll.html
+	elm.focus({preventScroll: true})
+html/interaction/focus/sequential-focus-navigation-after-disabled.html
+	Tab after disabling a focused button moves focus to the next focusable element
+html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-default-value.html
+	The default value of tabIndex attribute must be -1 for elements that are not focusable
+	The default value of tabIndex attribute must be 0 for elements that are focusable
+html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-negative.html
+	The element with a negative tabindex must not be focused by press 'Tab' key
+html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-order.html
+	Elements with different tabindex must be focused sequentially when pressing 'Tab' keys
+html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-positive.html
+	The element with a positive tabindex must be focused by press 'Tab' key
+html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-zero.html
+	The element with a zero tabindex must be focused by press 'Tab' key
+html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/tabindex-getter-frame.html
+	connected frame element inside frameset .tabIndex should return -1 when set to -1
+	connected frame element inside frameset .tabIndex should return 0 by default
+	connected frame element inside frameset .tabIndex should return 0 when set to 0
+	connected frame element inside frameset .tabIndex should return 1 when set to 1
+	disconnected frame element .tabIndex should return -1 when set to -1
+	disconnected frame element .tabIndex should return 0 by default
+	disconnected frame element .tabIndex should return 0 when set to 0
+	disconnected frame element .tabIndex should return 1 when set to 1
+html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/tabindex-getter.html
+	#hostDelegatesFocus.tabIndex should return -1 by default
+	#hostDelegatesFocus.tabIndex should return -1 when set to -1
+	#hostDelegatesFocus.tabIndex should return 0 when set to 0
+	#hostDelegatesFocus.tabIndex should return 1 when set to 1
+	#hostNonDelegatesFocus.tabIndex should return -1 by default
+	#hostNonDelegatesFocus.tabIndex should return -1 when set to -1
+	#hostNonDelegatesFocus.tabIndex should return 0 when set to 0
+	#hostNonDelegatesFocus.tabIndex should return 1 when set to 1
+	#scrollable.tabIndex should return -1 by default
+	#scrollable.tabIndex should return -1 when set to -1
+	#scrollable.tabIndex should return 0 when set to 0
+	#scrollable.tabIndex should return 1 when set to 1
+	a.tabIndex should return -1 when set to -1
+	a.tabIndex should return 0 by default
+	a.tabIndex should return 0 when set to 0
+	a.tabIndex should return 1 when set to 1
+	a[href].tabIndex should return -1 when set to -1
+	a[href].tabIndex should return 0 by default
+	a[href].tabIndex should return 0 when set to 0
+	a[href].tabIndex should return 1 when set to 1
+	button.tabIndex should return -1 when set to -1
+	button.tabIndex should return 0 by default
+	button.tabIndex should return 0 when set to 0
+	button.tabIndex should return 1 when set to 1
+	button[disabled].tabIndex should return -1 when set to -1
+	button[disabled].tabIndex should return 0 by default
+	button[disabled].tabIndex should return 0 when set to 0
+	button[disabled].tabIndex should return 1 when set to 1
+	button[hidden].tabIndex should return -1 when set to -1
+	button[hidden].tabIndex should return 0 by default
+	button[hidden].tabIndex should return 0 when set to 0
+	button[hidden].tabIndex should return 1 when set to 1
+	details.tabIndex should return -1 by default
+	details.tabIndex should return -1 when set to -1
+	details.tabIndex should return 0 when set to 0
+	details.tabIndex should return 1 when set to 1
+	div.tabIndex should return -1 by default
+	div.tabIndex should return -1 when set to -1
+	div.tabIndex should return 0 when set to 0
+	div.tabIndex should return 1 when set to 1
+	div[contenteditable].tabIndex should return -1 by default
+	div[contenteditable].tabIndex should return -1 when set to -1
+	div[contenteditable].tabIndex should return 0 when set to 0
+	div[contenteditable].tabIndex should return 1 when set to 1
+	embed.tabIndex should return -1 by default
+	embed.tabIndex should return -1 when set to -1
+	embed.tabIndex should return 0 when set to 0
+	embed.tabIndex should return 1 when set to 1
+	fieldset.tabIndex should return -1 by default
+	fieldset.tabIndex should return -1 when set to -1
+	fieldset.tabIndex should return 0 when set to 0
+	fieldset.tabIndex should return 1 when set to 1
+	iframe.tabIndex should return -1 when set to -1
+	iframe.tabIndex should return 0 by default
+	iframe.tabIndex should return 0 when set to 0
+	iframe.tabIndex should return 1 when set to 1
+	input.tabIndex should return -1 when set to -1
+	input.tabIndex should return 0 by default
+	input.tabIndex should return 0 when set to 0
+	input.tabIndex should return 1 when set to 1
+	input[type='hidden'].tabIndex should return -1 when set to -1
+	input[type='hidden'].tabIndex should return 0 by default
+	input[type='hidden'].tabIndex should return 0 when set to 0
+	input[type='hidden'].tabIndex should return 1 when set to 1
+	link#nohref.tabIndex should return -1 by default
+	link#nohref.tabIndex should return -1 when set to -1
+	link#nohref.tabIndex should return 0 when set to 0
+	link#nohref.tabIndex should return 1 when set to 1
+	link[href].tabIndex should return -1 by default
+	link[href].tabIndex should return -1 when set to -1
+	link[href].tabIndex should return 0 when set to 0
+	link[href].tabIndex should return 1 when set to 1
+	object.tabIndex should return -1 when set to -1
+	object.tabIndex should return 0 by default
+	object.tabIndex should return 0 when set to 0
+	object.tabIndex should return 1 when set to 1
+	optgroup.tabIndex should return -1 by default
+	optgroup.tabIndex should return -1 when set to -1
+	optgroup.tabIndex should return 0 when set to 0
+	optgroup.tabIndex should return 1 when set to 1
+	option.tabIndex should return -1 by default
+	option.tabIndex should return -1 when set to -1
+	option.tabIndex should return 0 when set to 0
+	option.tabIndex should return 1 when set to 1
+	output.tabIndex should return -1 by default
+	output.tabIndex should return -1 when set to -1
+	output.tabIndex should return 0 when set to 0
+	output.tabIndex should return 1 when set to 1
+	select.tabIndex should return -1 when set to -1
+	select.tabIndex should return 0 by default
+	select.tabIndex should return 0 when set to 0
+	select.tabIndex should return 1 when set to 1
+	select[multiple].tabIndex should return -1 when set to -1
+	select[multiple].tabIndex should return 0 by default
+	select[multiple].tabIndex should return 0 when set to 0
+	select[multiple].tabIndex should return 1 when set to 1
+	slot.tabIndex should return -1 by default
+	slot.tabIndex should return -1 when set to -1
+	slot.tabIndex should return 0 when set to 0
+	slot.tabIndex should return 1 when set to 1
+	span.tabIndex should return -1 by default
+	span.tabIndex should return -1 when set to -1
+	span.tabIndex should return 0 when set to 0
+	span.tabIndex should return 1 when set to 1
+	summary#secondsummary.tabIndex should return -1 by default
+	summary#secondsummary.tabIndex should return -1 when set to -1
+	summary#secondsummary.tabIndex should return 0 when set to 0
+	summary#secondsummary.tabIndex should return 1 when set to 1
+	summary.tabIndex should return -1 when set to -1
+	summary.tabIndex should return 0 by default
+	summary.tabIndex should return 0 when set to 0
+	summary.tabIndex should return 1 when set to 1
+	svg a.tabIndex should return -1 when set to -1
+	svg a.tabIndex should return 0 by default
+	svg a.tabIndex should return 0 when set to 0
+	svg a.tabIndex should return 1 when set to 1
+	textarea.tabIndex should return -1 when set to -1
+	textarea.tabIndex should return 0 by default
+	textarea.tabIndex should return 0 when set to 0
+	textarea.tabIndex should return 1 when set to 1
+html/interaction/focus/sequential-focus-navigation-starting-point.tentative.html
+	Backwards focus navigation should not be stuck when starting point is inside focused element but before any other focusable areas.
+	Focus navigation starting point should be maintained when focused button is disabled.
+	Focus navigation starting point should stay on element when it is disabled and re-enabled.
+	Should start from focused element if it was focused after the selection was set.
+	tabindex should be respected focus navigation starting point is inside focused element and after all other focusable content
+html/interaction/focus/tab-table-caption.html?caption-side=bottom
+	Shift+Tab on <span tabindex="0">Last tabbable span</span> should move focus to <span tabindex="0">Tabbable in caption</span>
+	Shift+Tab on <span tabindex="0">Tabbable in caption</span> should move focus to <span tabindex="0">Tabbable in cell<span></span></span>
+	Shift+Tab on <span tabindex="0">Tabbable in cell<span></span></span> should move focus to <span tabindex="0">First tabbable span</span>
+	Tab on <span tabindex="0">First tabbable span</span> should move focus to <span tabindex="0">Tabbable in cell<span></span></span>
+	Tab on <span tabindex="0">Tabbable in caption</span> should move focus to <span tabindex="0">Last tabbable span</span>
+	Tab on <span tabindex="0">Tabbable in cell<span></span></span> should move focus to <span tabindex="0">Tabbable in caption</span>
+html/interaction/focus/tab-table-caption.html?caption-side=top
+	Shift+Tab on <span tabindex="0">Last tabbable span</span> should move focus to <span tabindex="0">Tabbable in caption</span>
+	Shift+Tab on <span tabindex="0">Tabbable in caption</span> should move focus to <span tabindex="0">Tabbable in cell<span></span></span>
+	Shift+Tab on <span tabindex="0">Tabbable in cell<span></span></span> should move focus to <span tabindex="0">First tabbable span</span>
+	Tab on <span tabindex="0">First tabbable span</span> should move focus to <span tabindex="0">Tabbable in cell<span></span></span>
+	Tab on <span tabindex="0">Tabbable in caption</span> should move focus to <span tabindex="0">Last tabbable span</span>
+	Tab on <span tabindex="0">Tabbable in cell<span></span></span> should move focus to <span tabindex="0">Tabbable in caption</span>
+html/interaction/focus/tabindex-focus-flag.html
+	#summary-first should be focusable by default.
+	#summary-out should not be focusable by default.
+	#summary-second should not be focusable by default.
+	#svg-a should not be focusable by default.
+	#svg-text should not be focusable by default.
+	A with tabindex=-1 should be focusable.
+	A with tabindex=0 should be focusable.
+	A with tabindex=invalid should not be focusable.
+	A#with-href with tabindex=invalid should be focusable.
+	DIV with tabindex=invalid should not be focusable.
+	IMG with tabindex=-1 should be focusable.
+	IMG with tabindex=0 should be focusable.
+	IMG with tabindex=invalid should not be focusable.
+	SUMMARY#summary-out-tabindex-invalid with tabindex=invalid should not be focusable.
+	SUMMARY#summary-out-tabindex-negative with tabindex=-1 should be focusable.
+	SUMMARY#summary-out-tabindex0 with tabindex=0 should be focusable.
+	SUMMARY#summary-second-tabindex-negative with tabindex=-1 should be focusable.
+	SUMMARY#summary-second-tabindex0 with tabindex=0 should be focusable.
+	[contenteditable] should be focusable by default.
+	a should not be focusable by default.
+	a with tabindex=-1 should be focusable.
+	a with tabindex=0 should be focusable.
+	a with tabindex=invalid should not be focusable.
+	a#with-href with tabindex=invalid should be focusable.
+	a[href] should be focusable by default.
+	button should be focusable by default.
+	iframe should be focusable by default.
+	img should not be focusable by default.
+	input[type="button"] should be focusable by default.
+	input[type="hidden"] should not be focusable by default.
+	select should be focusable by default.
+	text with tabindex=-1 should be focusable.
+	text with tabindex=0 should be focusable.
+	text with tabindex=invalid should not be focusable.
+	textarea should be focusable by default.
+html/interaction/focus/the-autofocus-attribute/autofocus-in-not-fully-active-document.html
+	Autofocus element in not-fully-active document should not be queued.
+html/interaction/focus/the-autofocus-attribute/autofocus-not-processed-when-top-document-has-focused-element.html
+	If topDocument's focused area is topDocument but has a focused element, autofocus is not processed.
+html/interaction/focus/the-autofocus-attribute/autofocus-on-stable-document.html
+	Autofocus should work if an element with autofocus is inserted into a document which was loaded some time ago.
+html/interaction/focus/the-autofocus-attribute/document-with-fragment-valid.html
+	Autofocus elements in iframed documents with URL fragments should be skipped. (id matches)
+	Autofocus elements in iframed documents with URL fragments should be skipped.(a element)
+html/interaction/focus/the-autofocus-attribute/first-when-later.html
+	The first autofocus in the document wins, even if elements are inserted later.
+html/interaction/focus/the-autofocus-attribute/first.html
+	The first autofocus element in the document should win.
+html/interaction/focus/the-autofocus-attribute/focusable-area-in-top-document.html
+	If topDocument's focused area is not topDocument, autofocus is not processed.
+html/interaction/focus/the-autofocus-attribute/no-autofocus-on-changing-input-type.html
+	Changing input type should not refocus on the element.
+html/interaction/focus/the-autofocus-attribute/no-cross-origin-autofocus.html
+	Autofocus shouldn't work in cross-origin iframe
+html/interaction/focus/the-autofocus-attribute/no-sandboxed-automatic-features.html
+	If the sandboxed automatic features browsing context flag is set, autofocus in the browsing context should not be handled.
+html/interaction/focus/the-autofocus-attribute/not-on-first-task.html
+	The element is not focused during the initial parsing task
+html/interaction/focus/the-autofocus-attribute/queue-non-focusable.html
+	If the first autofocus element is not focusable, but becomes focusable before a frame, it should be focused.
+html/interaction/focus/the-autofocus-attribute/same-origin-autofocus.html
+	Autofocus should not work in the same origin grand child iframe
+html/interaction/focus/the-autofocus-attribute/skip-non-focusable.html
+	Non-focusable autofocus element is skipped.
+html/interaction/focus/the-autofocus-attribute/skip-not-fully-active.html
+	Autofocus element in not-fully-active document should be skipped while flusing.
+html/interaction/focus/the-autofocus-attribute/spin-by-blocking-style-sheet.html
+	Script-blocking style sheet should pause flushing autofocus candidates.

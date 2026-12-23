@@ -1,0 +1,104 @@
+# The testharness subtests under media-capabilities that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+media-capabilities/decodingInfo-webrtc.any.html
+	Test that decodingInfo rejects if the audio configuration contenType doesn't parse
+	Test that decodingInfo rejects if the audio configuration contentType doesn't parse
+	Test that decodingInfo rejects if the configuration doesn't have an audio or video field
+	Test that decodingInfo rejects if the video configuration contentType doesn't parse
+	Test that decodingInfo rejects if the video configuration contentType has more than one parameter
+	Test that decodingInfo rejects if the video configuration contentType has one parameter that isn't codecs
+	Test that decodingInfo rejects if the video configuration has a framerate set to 0
+	Test that decodingInfo rejects if the video configuration has a framerate set to Infinity
+	Test that decodingInfo rejects if the video configuration has a negative framerate
+	Test that decodingInfo returns supported, smooth, and powerEfficient set to false for non-webrtc video content type.
+media-capabilities/decodingInfo.any.html
+	Test that decodingInfo rejects if it doesn't get a configuration
+	Test that decodingInfo rejects if the MediaConfiguration does not have a type
+	Test that decodingInfo rejects if the MediaConfiguration does not have a valid type
+	Test that decodingInfo rejects if the MediaConfiguration isn't valid
+	Test that decodingInfo rejects if the audio configuration contentType doesn't parse
+	Test that decodingInfo rejects if the audio configuration contentType has more than one parameter
+	Test that decodingInfo rejects if the audio configuration contentType has one parameter that isn't codecs
+	Test that decodingInfo rejects if the configuration doesn't have an audio or video field
+	Test that decodingInfo rejects if the video configuration contentType doesn't parse
+	Test that decodingInfo rejects if the video configuration contentType has more than one parameter
+	Test that decodingInfo rejects if the video configuration contentType has one parameter that isn't codecs
+	Test that decodingInfo rejects if the video configuration has a framerate set to 0
+	Test that decodingInfo rejects if the video configuration has a framerate set to Infinity
+	Test that decodingInfo rejects if the video configuration has a negative framerate
+	Test that decodingInfo with type media-source accepts colorGamut and transferFunction
+media-capabilities/decodingInfoEncryptedMedia.https.html
+	Test that decodingInfo accepts a key system configuration with audio info.
+	Test that decodingInfo accepts a key system configuration with video info.
+	Test that decodingInfo accepts a stub key system configuration (w/audio).
+	Test that decodingInfo accepts a stub key system configuration (w/video).
+	Test that decodingInfo does not reject when properties are set to unexpected values.
+	Test that keySystemAccess is only null when not supported if keySystemConfiguration was used.
+media-capabilities/encodingInfo-webrtc.any.html
+	Test that encodingInfo rejects if the audio configuration contentType doesn't parse
+	Test that encodingInfo rejects if the audio configuration contentType has more than one parameters
+	Test that encodingInfo rejects if the audio configuration contentType has one parameter that isn't codecs
+	Test that encodingInfo rejects if the configuration doesn't have an audio or video field
+	Test that encodingInfo rejects if the video configuration contentType doesn't parse
+	Test that encodingInfo rejects if the video configuration contentType has more than one parameter
+	Test that encodingInfo rejects if the video configuration contentType has one parameter that isn't codecs
+	Test that encodingInfo rejects if the video configuration has a framerate set to 0
+	Test that encodingInfo rejects if the video configuration has a framerate set to Infinity
+	Test that encodingInfo rejects if the video configuration has a negative framerate
+	Test that encodingInfo returns supported, smooth, and powerEfficient set to false for non-webrtc video content type.
+media-capabilities/encodingInfo.any.html
+	Test that encodingInfo rejects if it doesn't get a configuration
+	Test that encodingInfo rejects if the MediaConfiguration does not have a type
+	Test that encodingInfo rejects if the MediaConfiguration does not have a valid type
+	Test that encodingInfo rejects if the MediaConfiguration isn't valid
+	Test that encodingInfo rejects if the audio configuration contenType doesn't parse
+	Test that encodingInfo rejects if the audio configuration contentType has more than one parameters
+	Test that encodingInfo rejects if the audio configuration contentType has one parameter that isn't codecs
+	Test that encodingInfo rejects if the configuration doesn't have an audio or video field
+	Test that encodingInfo rejects if the video configuration contentType doesn't parse
+	Test that encodingInfo rejects if the video configuration contentType has more than one parameter
+	Test that encodingInfo rejects if the video configuration contentType has one parameter that isn't codecs
+	Test that encodingInfo rejects if the video configuration has a framerate set to 0
+	Test that encodingInfo rejects if the video configuration has a framerate set to Infinity
+	Test that encodingInfo rejects if the video configuration has a negative framerate
+	Test that encodingInfo returns a valid MediaCapabilitiesInfo object for record type
+media-capabilities/idlharness.any.html
+	MediaCapabilities interface object length
+	MediaCapabilities interface object name
+	MediaCapabilities interface: calling decodingInfo(MediaDecodingConfiguration) on navigator.mediaCapabilities with too few arguments must throw TypeError
+	MediaCapabilities interface: calling encodingInfo(MediaEncodingConfiguration) on navigator.mediaCapabilities with too few arguments must throw TypeError
+	MediaCapabilities interface: existence and properties of interface object
+	MediaCapabilities interface: existence and properties of interface prototype object
+	MediaCapabilities interface: existence and properties of interface prototype object's "constructor" property
+	MediaCapabilities interface: existence and properties of interface prototype object's @@unscopables property
+	MediaCapabilities interface: navigator.mediaCapabilities must inherit property "decodingInfo(MediaDecodingConfiguration)" with the proper type
+	MediaCapabilities interface: navigator.mediaCapabilities must inherit property "encodingInfo(MediaEncodingConfiguration)" with the proper type
+	MediaCapabilities interface: operation decodingInfo(MediaDecodingConfiguration)
+	MediaCapabilities interface: operation encodingInfo(MediaEncodingConfiguration)
+	MediaCapabilities must be primary interface of navigator.mediaCapabilities
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: attribute mediaCapabilities
+	Navigator interface: navigator must inherit property "mediaCapabilities" with the proper type
+	Partial interface Navigator: member names are unique
+	Partial interface Navigator: original interface defined
+	Partial interface Navigator: valid exposure set
+	Partial interface Navigator[2]: member names are unique
+	Partial interface WorkerNavigator: member names are unique
+	Partial interface WorkerNavigator: original interface defined
+	Partial interface WorkerNavigator: valid exposure set
+	Partial interface mixin NavigatorID: member names are unique
+	Stringification of navigator.mediaCapabilities
+	WorkerNavigator includes NavigatorConcurrentHardware: member names are unique
+	WorkerNavigator includes NavigatorID: member names are unique
+	WorkerNavigator includes NavigatorLanguage: member names are unique
+	WorkerNavigator includes NavigatorOnLine: member names are unique
+	idl_test setup
+	idl_test validation
+	idlharness

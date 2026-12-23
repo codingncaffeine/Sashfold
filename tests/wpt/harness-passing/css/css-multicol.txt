@@ -1,0 +1,1331 @@
+# The testharness subtests under css/css-multicol that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-multicol/abspos-in-multicol-with-spanner-crash.html
+	No crash
+css/css-multicol/animation/column-count-interpolation.html
+	CSS Animations: property <column-count> from [10] to [1] at (-0.5) should be [15]
+	CSS Animations: property <column-count> from [10] to [1] at (0) should be [10]
+	CSS Animations: property <column-count> from [10] to [1] at (0.3) should be [7]
+	CSS Animations: property <column-count> from [10] to [1] at (0.7) should be [4]
+	CSS Animations: property <column-count> from [10] to [1] at (1) should be [1]
+	CSS Animations: property <column-count> from [10] to [1] at (1.5) should be [1]
+	CSS Animations: property <column-count> from [auto] to [20] at (-0.3) should be [auto]
+	CSS Animations: property <column-count> from [auto] to [20] at (0) should be [auto]
+	CSS Animations: property <column-count> from [auto] to [20] at (0.3) should be [auto]
+	CSS Animations: property <column-count> from [auto] to [20] at (0.5) should be [20]
+	CSS Animations: property <column-count> from [auto] to [20] at (0.6) should be [20]
+	CSS Animations: property <column-count> from [auto] to [20] at (1) should be [20]
+	CSS Animations: property <column-count> from [auto] to [20] at (1.5) should be [20]
+	CSS Animations: property <column-count> from [inherit] to [20] at (-0.5) should be [35]
+	CSS Animations: property <column-count> from [inherit] to [20] at (0) should be [30]
+	CSS Animations: property <column-count> from [inherit] to [20] at (0.3) should be [27]
+	CSS Animations: property <column-count> from [inherit] to [20] at (0.7) should be [23]
+	CSS Animations: property <column-count> from [inherit] to [20] at (1) should be [20]
+	CSS Animations: property <column-count> from [inherit] to [20] at (1.5) should be [15]
+	CSS Animations: property <column-count> from [initial] to [5] at (-0.3) should be [initial]
+	CSS Animations: property <column-count> from [initial] to [5] at (0) should be [initial]
+	CSS Animations: property <column-count> from [initial] to [5] at (0.3) should be [initial]
+	CSS Animations: property <column-count> from [initial] to [5] at (0.5) should be [5]
+	CSS Animations: property <column-count> from [initial] to [5] at (0.6) should be [5]
+	CSS Animations: property <column-count> from [initial] to [5] at (1) should be [5]
+	CSS Animations: property <column-count> from [initial] to [5] at (1.5) should be [5]
+	CSS Animations: property <column-count> from [unset] to [5] at (-0.3) should be [unset]
+	CSS Animations: property <column-count> from [unset] to [5] at (0) should be [unset]
+	CSS Animations: property <column-count> from [unset] to [5] at (0.3) should be [unset]
+	CSS Animations: property <column-count> from [unset] to [5] at (0.5) should be [5]
+	CSS Animations: property <column-count> from [unset] to [5] at (0.6) should be [5]
+	CSS Animations: property <column-count> from [unset] to [5] at (1) should be [5]
+	CSS Animations: property <column-count> from [unset] to [5] at (1.5) should be [5]
+	CSS Animations: property <column-count> from neutral to [20] at (-0.5) should be [5]
+	CSS Animations: property <column-count> from neutral to [20] at (0) should be [10]
+	CSS Animations: property <column-count> from neutral to [20] at (0.3) should be [13]
+	CSS Animations: property <column-count> from neutral to [20] at (0.7) should be [17]
+	CSS Animations: property <column-count> from neutral to [20] at (1) should be [20]
+	CSS Animations: property <column-count> from neutral to [20] at (1.5) should be [25]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [auto] to [20] at (-0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [auto] to [20] at (0) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [auto] to [20] at (0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [auto] to [20] at (0.5) should be [20]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [auto] to [20] at (0.6) should be [20]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [auto] to [20] at (1) should be [20]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [auto] to [20] at (1.5) should be [20]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [initial] to [5] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [initial] to [5] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [initial] to [5] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [initial] to [5] at (0.5) should be [5]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [initial] to [5] at (0.6) should be [5]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [initial] to [5] at (1) should be [5]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [initial] to [5] at (1.5) should be [5]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [unset] to [5] at (-0.3) should be [unset]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [unset] to [5] at (0) should be [unset]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [unset] to [5] at (0.3) should be [unset]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [unset] to [5] at (0.5) should be [5]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [unset] to [5] at (0.6) should be [5]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [unset] to [5] at (1) should be [5]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-count> from [unset] to [5] at (1.5) should be [5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [auto] to [20] at (-0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [auto] to [20] at (0) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [auto] to [20] at (0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [auto] to [20] at (0.5) should be [20]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [auto] to [20] at (0.6) should be [20]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [auto] to [20] at (1) should be [20]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [auto] to [20] at (1.5) should be [20]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [initial] to [5] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [initial] to [5] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [initial] to [5] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [initial] to [5] at (0.5) should be [5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [initial] to [5] at (0.6) should be [5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [initial] to [5] at (1) should be [5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [initial] to [5] at (1.5) should be [5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [unset] to [5] at (-0.3) should be [unset]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [unset] to [5] at (0) should be [unset]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [unset] to [5] at (0.3) should be [unset]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [unset] to [5] at (0.5) should be [5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [unset] to [5] at (0.6) should be [5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [unset] to [5] at (1) should be [5]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-count> from [unset] to [5] at (1.5) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [10] to [1] at (-0.5) should be [15]
+	CSS Transitions with transition: all: property <column-count> from [10] to [1] at (0) should be [10]
+	CSS Transitions with transition: all: property <column-count> from [10] to [1] at (0.3) should be [7]
+	CSS Transitions with transition: all: property <column-count> from [10] to [1] at (0.7) should be [4]
+	CSS Transitions with transition: all: property <column-count> from [10] to [1] at (1) should be [1]
+	CSS Transitions with transition: all: property <column-count> from [10] to [1] at (1.5) should be [1]
+	CSS Transitions with transition: all: property <column-count> from [auto] to [20] at (-0.3) should be [20]
+	CSS Transitions with transition: all: property <column-count> from [auto] to [20] at (0) should be [20]
+	CSS Transitions with transition: all: property <column-count> from [auto] to [20] at (0.3) should be [20]
+	CSS Transitions with transition: all: property <column-count> from [auto] to [20] at (0.5) should be [20]
+	CSS Transitions with transition: all: property <column-count> from [auto] to [20] at (0.6) should be [20]
+	CSS Transitions with transition: all: property <column-count> from [auto] to [20] at (1) should be [20]
+	CSS Transitions with transition: all: property <column-count> from [auto] to [20] at (1.5) should be [20]
+	CSS Transitions with transition: all: property <column-count> from [inherit] to [20] at (-0.5) should be [35]
+	CSS Transitions with transition: all: property <column-count> from [inherit] to [20] at (0) should be [30]
+	CSS Transitions with transition: all: property <column-count> from [inherit] to [20] at (0.3) should be [27]
+	CSS Transitions with transition: all: property <column-count> from [inherit] to [20] at (0.7) should be [23]
+	CSS Transitions with transition: all: property <column-count> from [inherit] to [20] at (1) should be [20]
+	CSS Transitions with transition: all: property <column-count> from [inherit] to [20] at (1.5) should be [15]
+	CSS Transitions with transition: all: property <column-count> from [initial] to [5] at (-0.3) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [initial] to [5] at (0) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [initial] to [5] at (0.3) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [initial] to [5] at (0.5) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [initial] to [5] at (0.6) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [initial] to [5] at (1) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [initial] to [5] at (1.5) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [unset] to [5] at (-0.3) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [unset] to [5] at (0) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [unset] to [5] at (0.3) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [unset] to [5] at (0.5) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [unset] to [5] at (0.6) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [unset] to [5] at (1) should be [5]
+	CSS Transitions with transition: all: property <column-count> from [unset] to [5] at (1.5) should be [5]
+	CSS Transitions with transition: all: property <column-count> from neutral to [20] at (-0.5) should be [5]
+	CSS Transitions with transition: all: property <column-count> from neutral to [20] at (0) should be [10]
+	CSS Transitions with transition: all: property <column-count> from neutral to [20] at (0.3) should be [13]
+	CSS Transitions with transition: all: property <column-count> from neutral to [20] at (0.7) should be [17]
+	CSS Transitions with transition: all: property <column-count> from neutral to [20] at (1) should be [20]
+	CSS Transitions with transition: all: property <column-count> from neutral to [20] at (1.5) should be [25]
+	CSS Transitions: property <column-count> from [10] to [1] at (-0.5) should be [15]
+	CSS Transitions: property <column-count> from [10] to [1] at (0) should be [10]
+	CSS Transitions: property <column-count> from [10] to [1] at (0.3) should be [7]
+	CSS Transitions: property <column-count> from [10] to [1] at (0.7) should be [4]
+	CSS Transitions: property <column-count> from [10] to [1] at (1) should be [1]
+	CSS Transitions: property <column-count> from [10] to [1] at (1.5) should be [1]
+	CSS Transitions: property <column-count> from [auto] to [20] at (-0.3) should be [20]
+	CSS Transitions: property <column-count> from [auto] to [20] at (0) should be [20]
+	CSS Transitions: property <column-count> from [auto] to [20] at (0.3) should be [20]
+	CSS Transitions: property <column-count> from [auto] to [20] at (0.5) should be [20]
+	CSS Transitions: property <column-count> from [auto] to [20] at (0.6) should be [20]
+	CSS Transitions: property <column-count> from [auto] to [20] at (1) should be [20]
+	CSS Transitions: property <column-count> from [auto] to [20] at (1.5) should be [20]
+	CSS Transitions: property <column-count> from [inherit] to [20] at (-0.5) should be [35]
+	CSS Transitions: property <column-count> from [inherit] to [20] at (0) should be [30]
+	CSS Transitions: property <column-count> from [inherit] to [20] at (0.3) should be [27]
+	CSS Transitions: property <column-count> from [inherit] to [20] at (0.7) should be [23]
+	CSS Transitions: property <column-count> from [inherit] to [20] at (1) should be [20]
+	CSS Transitions: property <column-count> from [inherit] to [20] at (1.5) should be [15]
+	CSS Transitions: property <column-count> from [initial] to [5] at (-0.3) should be [5]
+	CSS Transitions: property <column-count> from [initial] to [5] at (0) should be [5]
+	CSS Transitions: property <column-count> from [initial] to [5] at (0.3) should be [5]
+	CSS Transitions: property <column-count> from [initial] to [5] at (0.5) should be [5]
+	CSS Transitions: property <column-count> from [initial] to [5] at (0.6) should be [5]
+	CSS Transitions: property <column-count> from [initial] to [5] at (1) should be [5]
+	CSS Transitions: property <column-count> from [initial] to [5] at (1.5) should be [5]
+	CSS Transitions: property <column-count> from [unset] to [5] at (-0.3) should be [5]
+	CSS Transitions: property <column-count> from [unset] to [5] at (0) should be [5]
+	CSS Transitions: property <column-count> from [unset] to [5] at (0.3) should be [5]
+	CSS Transitions: property <column-count> from [unset] to [5] at (0.5) should be [5]
+	CSS Transitions: property <column-count> from [unset] to [5] at (0.6) should be [5]
+	CSS Transitions: property <column-count> from [unset] to [5] at (1) should be [5]
+	CSS Transitions: property <column-count> from [unset] to [5] at (1.5) should be [5]
+	CSS Transitions: property <column-count> from neutral to [20] at (-0.5) should be [5]
+	CSS Transitions: property <column-count> from neutral to [20] at (0) should be [10]
+	CSS Transitions: property <column-count> from neutral to [20] at (0.3) should be [13]
+	CSS Transitions: property <column-count> from neutral to [20] at (0.7) should be [17]
+	CSS Transitions: property <column-count> from neutral to [20] at (1) should be [20]
+	CSS Transitions: property <column-count> from neutral to [20] at (1.5) should be [25]
+	Web Animations: property <column-count> from [10] to [1] at (-0.5) should be [15]
+	Web Animations: property <column-count> from [10] to [1] at (0) should be [10]
+	Web Animations: property <column-count> from [10] to [1] at (0.3) should be [7]
+	Web Animations: property <column-count> from [10] to [1] at (0.7) should be [4]
+	Web Animations: property <column-count> from [10] to [1] at (1) should be [1]
+	Web Animations: property <column-count> from [10] to [1] at (1.5) should be [1]
+	Web Animations: property <column-count> from [auto] to [20] at (-0.3) should be [auto]
+	Web Animations: property <column-count> from [auto] to [20] at (0) should be [auto]
+	Web Animations: property <column-count> from [auto] to [20] at (0.3) should be [auto]
+	Web Animations: property <column-count> from [auto] to [20] at (0.5) should be [20]
+	Web Animations: property <column-count> from [auto] to [20] at (0.6) should be [20]
+	Web Animations: property <column-count> from [auto] to [20] at (1) should be [20]
+	Web Animations: property <column-count> from [auto] to [20] at (1.5) should be [20]
+	Web Animations: property <column-count> from [inherit] to [20] at (-0.5) should be [35]
+	Web Animations: property <column-count> from [inherit] to [20] at (0) should be [30]
+	Web Animations: property <column-count> from [inherit] to [20] at (0.3) should be [27]
+	Web Animations: property <column-count> from [inherit] to [20] at (0.7) should be [23]
+	Web Animations: property <column-count> from [inherit] to [20] at (1) should be [20]
+	Web Animations: property <column-count> from [inherit] to [20] at (1.5) should be [15]
+	Web Animations: property <column-count> from [initial] to [5] at (-0.3) should be [initial]
+	Web Animations: property <column-count> from [initial] to [5] at (0) should be [initial]
+	Web Animations: property <column-count> from [initial] to [5] at (0.3) should be [initial]
+	Web Animations: property <column-count> from [initial] to [5] at (0.5) should be [5]
+	Web Animations: property <column-count> from [initial] to [5] at (0.6) should be [5]
+	Web Animations: property <column-count> from [initial] to [5] at (1) should be [5]
+	Web Animations: property <column-count> from [initial] to [5] at (1.5) should be [5]
+	Web Animations: property <column-count> from [unset] to [5] at (-0.3) should be [unset]
+	Web Animations: property <column-count> from [unset] to [5] at (0) should be [unset]
+	Web Animations: property <column-count> from [unset] to [5] at (0.3) should be [unset]
+	Web Animations: property <column-count> from [unset] to [5] at (0.5) should be [5]
+	Web Animations: property <column-count> from [unset] to [5] at (0.6) should be [5]
+	Web Animations: property <column-count> from [unset] to [5] at (1) should be [5]
+	Web Animations: property <column-count> from [unset] to [5] at (1.5) should be [5]
+	Web Animations: property <column-count> from neutral to [20] at (-0.5) should be [5]
+	Web Animations: property <column-count> from neutral to [20] at (0) should be [10]
+	Web Animations: property <column-count> from neutral to [20] at (0.3) should be [13]
+	Web Animations: property <column-count> from neutral to [20] at (0.7) should be [17]
+	Web Animations: property <column-count> from neutral to [20] at (1) should be [20]
+	Web Animations: property <column-count> from neutral to [20] at (1.5) should be [25]
+css/css-multicol/animation/column-rule-color-interpolation.html
+	CSS Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (-0.5) should be [rgb(20, 220, 70)]
+	CSS Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0) should be [rgb(70, 170, 70)]
+	CSS Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0.3) should be [rgb(100, 140, 70)]
+	CSS Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0.6) should be [rgb(130, 110, 70)]
+	CSS Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (1) should be [rgb(170, 70, 70)]
+	CSS Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (1.5) should be [rgb(220, 20, 70)]
+	CSS Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (-0.5) should be [rgb(70, 20, 220)]
+	CSS Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0) should be [rgb(70, 70, 170)]
+	CSS Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0.3) should be [rgb(70, 100, 140)]
+	CSS Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0.6) should be [rgb(70, 130, 110)]
+	CSS Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (1) should be [rgb(70, 170, 70)]
+	CSS Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (1.5) should be [rgb(70, 220, 20)]
+	CSS Animations: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (1) should be [rgb(70, 70, 170)]
+	CSS Animations: property <column-rule-color> from [orange] to [blue] at (-0.4) should be [#ffe700]
+	CSS Animations: property <column-rule-color> from [orange] to [blue] at (-5) should be [#ffff00]
+	CSS Animations: property <column-rule-color> from [orange] to [blue] at (0) should be [orange]
+	CSS Animations: property <column-rule-color> from [orange] to [blue] at (0.2) should be [#cc8433]
+	CSS Animations: property <column-rule-color> from [orange] to [blue] at (0.6) should be [#664299]
+	CSS Animations: property <column-rule-color> from [orange] to [blue] at (1) should be [blue]
+	CSS Animations: property <column-rule-color> from [orange] to [blue] at (1.5) should be [blue]
+	CSS Animations: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (1) should be [rgb(0, 255, 0)]
+	CSS Animations: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (1.5) should be [rgb(0, 255, 0)]
+	CSS Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (-0.5) should be [rgb(220, 20, 70)]
+	CSS Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0) should be [rgb(170, 70, 70)]
+	CSS Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0.3) should be [rgb(140, 100, 70)]
+	CSS Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0.6) should be [rgb(110, 130, 70)]
+	CSS Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (1) should be [rgb(70, 170, 70)]
+	CSS Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (1.5) should be [rgb(20, 220, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (-0.5) should be [rgb(20, 220, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0) should be [rgb(70, 170, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0.3) should be [rgb(100, 140, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0.6) should be [rgb(130, 110, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (1) should be [rgb(170, 70, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (1.5) should be [rgb(220, 20, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (-0.5) should be [rgb(70, 20, 220)]
+	CSS Transitions with transition: all: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0) should be [rgb(70, 70, 170)]
+	CSS Transitions with transition: all: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0.3) should be [rgb(70, 100, 140)]
+	CSS Transitions with transition: all: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0.6) should be [rgb(70, 130, 110)]
+	CSS Transitions with transition: all: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (1) should be [rgb(70, 170, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (1.5) should be [rgb(70, 220, 20)]
+	CSS Transitions with transition: all: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (-0.5) should be [rgb(70, 220, 20)]
+	CSS Transitions with transition: all: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (0) should be [rgb(70, 170, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (0.3) should be [rgb(70, 140, 100)]
+	CSS Transitions with transition: all: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (0.6) should be [rgb(70, 110, 130)]
+	CSS Transitions with transition: all: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (1) should be [rgb(70, 70, 170)]
+	CSS Transitions with transition: all: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (1.5) should be [rgb(70, 20, 220)]
+	CSS Transitions with transition: all: property <column-rule-color> from [orange] to [blue] at (-0.4) should be [#ffe700]
+	CSS Transitions with transition: all: property <column-rule-color> from [orange] to [blue] at (-5) should be [#ffff00]
+	CSS Transitions with transition: all: property <column-rule-color> from [orange] to [blue] at (0) should be [orange]
+	CSS Transitions with transition: all: property <column-rule-color> from [orange] to [blue] at (0.2) should be [#cc8433]
+	CSS Transitions with transition: all: property <column-rule-color> from [orange] to [blue] at (0.6) should be [#664299]
+	CSS Transitions with transition: all: property <column-rule-color> from [orange] to [blue] at (1) should be [blue]
+	CSS Transitions with transition: all: property <column-rule-color> from [orange] to [blue] at (1.5) should be [blue]
+	CSS Transitions with transition: all: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (-0.4) should be [rgb(98, 136, 98)]
+	CSS Transitions with transition: all: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (-5) should be [rgb(255, 0, 255)]
+	CSS Transitions with transition: all: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (0) should be [rgb(70, 170, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (0.2) should be [rgb(56, 187, 56)]
+	CSS Transitions with transition: all: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (0.6) should be [rgb(28, 221, 28)]
+	CSS Transitions with transition: all: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (1) should be [rgb(0, 255, 0)]
+	CSS Transitions with transition: all: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (1.5) should be [rgb(0, 255, 0)]
+	CSS Transitions with transition: all: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (-0.5) should be [rgb(220, 20, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0) should be [rgb(170, 70, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0.3) should be [rgb(140, 100, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0.6) should be [rgb(110, 130, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (1) should be [rgb(70, 170, 70)]
+	CSS Transitions with transition: all: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (1.5) should be [rgb(20, 220, 70)]
+	CSS Transitions: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (-0.5) should be [rgb(20, 220, 70)]
+	CSS Transitions: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0) should be [rgb(70, 170, 70)]
+	CSS Transitions: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0.3) should be [rgb(100, 140, 70)]
+	CSS Transitions: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0.6) should be [rgb(130, 110, 70)]
+	CSS Transitions: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (1) should be [rgb(170, 70, 70)]
+	CSS Transitions: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (1.5) should be [rgb(220, 20, 70)]
+	CSS Transitions: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (-0.5) should be [rgb(70, 20, 220)]
+	CSS Transitions: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0) should be [rgb(70, 70, 170)]
+	CSS Transitions: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0.3) should be [rgb(70, 100, 140)]
+	CSS Transitions: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0.6) should be [rgb(70, 130, 110)]
+	CSS Transitions: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (1) should be [rgb(70, 170, 70)]
+	CSS Transitions: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (1.5) should be [rgb(70, 220, 20)]
+	CSS Transitions: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (-0.5) should be [rgb(70, 220, 20)]
+	CSS Transitions: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (0) should be [rgb(70, 170, 70)]
+	CSS Transitions: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (0.3) should be [rgb(70, 140, 100)]
+	CSS Transitions: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (0.6) should be [rgb(70, 110, 130)]
+	CSS Transitions: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (1) should be [rgb(70, 70, 170)]
+	CSS Transitions: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (1.5) should be [rgb(70, 20, 220)]
+	CSS Transitions: property <column-rule-color> from [orange] to [blue] at (-0.4) should be [#ffe700]
+	CSS Transitions: property <column-rule-color> from [orange] to [blue] at (-5) should be [#ffff00]
+	CSS Transitions: property <column-rule-color> from [orange] to [blue] at (0) should be [orange]
+	CSS Transitions: property <column-rule-color> from [orange] to [blue] at (0.2) should be [#cc8433]
+	CSS Transitions: property <column-rule-color> from [orange] to [blue] at (0.6) should be [#664299]
+	CSS Transitions: property <column-rule-color> from [orange] to [blue] at (1) should be [blue]
+	CSS Transitions: property <column-rule-color> from [orange] to [blue] at (1.5) should be [blue]
+	CSS Transitions: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (-0.4) should be [rgb(98, 136, 98)]
+	CSS Transitions: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (-5) should be [rgb(255, 0, 255)]
+	CSS Transitions: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (0) should be [rgb(70, 170, 70)]
+	CSS Transitions: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (0.2) should be [rgb(56, 187, 56)]
+	CSS Transitions: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (0.6) should be [rgb(28, 221, 28)]
+	CSS Transitions: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (1) should be [rgb(0, 255, 0)]
+	CSS Transitions: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (1.5) should be [rgb(0, 255, 0)]
+	CSS Transitions: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (-0.5) should be [rgb(220, 20, 70)]
+	CSS Transitions: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0) should be [rgb(170, 70, 70)]
+	CSS Transitions: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0.3) should be [rgb(140, 100, 70)]
+	CSS Transitions: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0.6) should be [rgb(110, 130, 70)]
+	CSS Transitions: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (1) should be [rgb(70, 170, 70)]
+	CSS Transitions: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (1.5) should be [rgb(20, 220, 70)]
+	Web Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (-0.5) should be [rgb(20, 220, 70)]
+	Web Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0) should be [rgb(70, 170, 70)]
+	Web Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0.3) should be [rgb(100, 140, 70)]
+	Web Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (0.6) should be [rgb(130, 110, 70)]
+	Web Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (1) should be [rgb(170, 70, 70)]
+	Web Animations: property <column-rule-color> from [currentcolor] to [rgb(170, 70, 70)] at (1.5) should be [rgb(220, 20, 70)]
+	Web Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (-0.5) should be [rgb(70, 20, 220)]
+	Web Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0) should be [rgb(70, 70, 170)]
+	Web Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0.3) should be [rgb(70, 100, 140)]
+	Web Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (0.6) should be [rgb(70, 130, 110)]
+	Web Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (1) should be [rgb(70, 170, 70)]
+	Web Animations: property <column-rule-color> from [inherit] to [rgb(70, 170, 70)] at (1.5) should be [rgb(70, 220, 20)]
+	Web Animations: property <column-rule-color> from [initial] to [rgb(70, 70, 170)] at (1) should be [rgb(70, 70, 170)]
+	Web Animations: property <column-rule-color> from [orange] to [blue] at (-0.4) should be [#ffe700]
+	Web Animations: property <column-rule-color> from [orange] to [blue] at (-5) should be [#ffff00]
+	Web Animations: property <column-rule-color> from [orange] to [blue] at (0) should be [orange]
+	Web Animations: property <column-rule-color> from [orange] to [blue] at (0.2) should be [#cc8433]
+	Web Animations: property <column-rule-color> from [orange] to [blue] at (0.6) should be [#664299]
+	Web Animations: property <column-rule-color> from [orange] to [blue] at (1) should be [blue]
+	Web Animations: property <column-rule-color> from [orange] to [blue] at (1.5) should be [blue]
+	Web Animations: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (1) should be [rgb(0, 255, 0)]
+	Web Animations: property <column-rule-color> from [unset] to [rgb(0, 255, 0)] at (1.5) should be [rgb(0, 255, 0)]
+	Web Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (-0.5) should be [rgb(220, 20, 70)]
+	Web Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0) should be [rgb(170, 70, 70)]
+	Web Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0.3) should be [rgb(140, 100, 70)]
+	Web Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (0.6) should be [rgb(110, 130, 70)]
+	Web Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (1) should be [rgb(70, 170, 70)]
+	Web Animations: property <column-rule-color> from neutral to [rgb(70, 170, 70)] at (1.5) should be [rgb(20, 220, 70)]
+css/css-multicol/animation/column-rule-width-interpolation.html
+	CSS Animations: property <column-rule-width> from [0px] to [10px] at (-0.3) should be [0px]
+	CSS Animations: property <column-rule-width> from [0px] to [10px] at (0) should be [0px]
+	CSS Animations: property <column-rule-width> from [0px] to [10px] at (0.3) should be [3px]
+	CSS Animations: property <column-rule-width> from [0px] to [10px] at (0.6) should be [6px]
+	CSS Animations: property <column-rule-width> from [0px] to [10px] at (1) should be [10px]
+	CSS Animations: property <column-rule-width> from [0px] to [10px] at (1.5) should be [15px]
+	CSS Animations: property <column-rule-width> from [15px] to [thick] at (-0.3) should be [18px]
+	CSS Animations: property <column-rule-width> from [15px] to [thick] at (-2) should be [35px]
+	CSS Animations: property <column-rule-width> from [15px] to [thick] at (0) should be [15px]
+	CSS Animations: property <column-rule-width> from [15px] to [thick] at (0.3) should be [12px]
+	CSS Animations: property <column-rule-width> from [15px] to [thick] at (0.6) should be [9px]
+	CSS Animations: property <column-rule-width> from [15px] to [thick] at (1) should be [5px]
+	CSS Animations: property <column-rule-width> from [15px] to [thick] at (1.5) should be [0px]
+	CSS Animations: property <column-rule-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Animations: property <column-rule-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Animations: property <column-rule-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Animations: property <column-rule-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Animations: property <column-rule-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Animations: property <column-rule-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Animations: property <column-rule-width> from [initial] to [20px] at (-0.3) should be [0px]
+	CSS Animations: property <column-rule-width> from [initial] to [20px] at (0) should be [3px]
+	CSS Animations: property <column-rule-width> from [initial] to [20px] at (0.3) should be [8.1px]
+	CSS Animations: property <column-rule-width> from [initial] to [20px] at (0.6) should be [13.2px]
+	CSS Animations: property <column-rule-width> from [initial] to [20px] at (1) should be [20px]
+	CSS Animations: property <column-rule-width> from [initial] to [20px] at (1.5) should be [28.5px]
+	CSS Animations: property <column-rule-width> from [unset] to [20px] at (-0.3) should be [0px]
+	CSS Animations: property <column-rule-width> from [unset] to [20px] at (0) should be [3px]
+	CSS Animations: property <column-rule-width> from [unset] to [20px] at (0.3) should be [8.1px]
+	CSS Animations: property <column-rule-width> from [unset] to [20px] at (0.6) should be [13.2px]
+	CSS Animations: property <column-rule-width> from [unset] to [20px] at (1) should be [20px]
+	CSS Animations: property <column-rule-width> from [unset] to [20px] at (1.5) should be [28.5px]
+	CSS Animations: property <column-rule-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Animations: property <column-rule-width> from neutral to [20px] at (0) should be [10px]
+	CSS Animations: property <column-rule-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Animations: property <column-rule-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Animations: property <column-rule-width> from neutral to [20px] at (1) should be [20px]
+	CSS Animations: property <column-rule-width> from neutral to [20px] at (1.5) should be [25px]
+	CSS Transitions with transition: all: property <column-rule-width> from [0px] to [10px] at (-0.3) should be [0px]
+	CSS Transitions with transition: all: property <column-rule-width> from [0px] to [10px] at (0) should be [0px]
+	CSS Transitions with transition: all: property <column-rule-width> from [0px] to [10px] at (0.3) should be [3px]
+	CSS Transitions with transition: all: property <column-rule-width> from [0px] to [10px] at (0.6) should be [6px]
+	CSS Transitions with transition: all: property <column-rule-width> from [0px] to [10px] at (1) should be [10px]
+	CSS Transitions with transition: all: property <column-rule-width> from [0px] to [10px] at (1.5) should be [15px]
+	CSS Transitions with transition: all: property <column-rule-width> from [15px] to [thick] at (-0.3) should be [18px]
+	CSS Transitions with transition: all: property <column-rule-width> from [15px] to [thick] at (-2) should be [35px]
+	CSS Transitions with transition: all: property <column-rule-width> from [15px] to [thick] at (0) should be [15px]
+	CSS Transitions with transition: all: property <column-rule-width> from [15px] to [thick] at (0.3) should be [12px]
+	CSS Transitions with transition: all: property <column-rule-width> from [15px] to [thick] at (0.6) should be [9px]
+	CSS Transitions with transition: all: property <column-rule-width> from [15px] to [thick] at (1) should be [5px]
+	CSS Transitions with transition: all: property <column-rule-width> from [15px] to [thick] at (1.5) should be [0px]
+	CSS Transitions with transition: all: property <column-rule-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Transitions with transition: all: property <column-rule-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Transitions with transition: all: property <column-rule-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Transitions with transition: all: property <column-rule-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Transitions with transition: all: property <column-rule-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <column-rule-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Transitions with transition: all: property <column-rule-width> from [initial] to [20px] at (-0.3) should be [0px]
+	CSS Transitions with transition: all: property <column-rule-width> from [initial] to [20px] at (0) should be [3px]
+	CSS Transitions with transition: all: property <column-rule-width> from [initial] to [20px] at (0.3) should be [8.1px]
+	CSS Transitions with transition: all: property <column-rule-width> from [initial] to [20px] at (0.6) should be [13.2px]
+	CSS Transitions with transition: all: property <column-rule-width> from [initial] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <column-rule-width> from [initial] to [20px] at (1.5) should be [28.5px]
+	CSS Transitions with transition: all: property <column-rule-width> from [unset] to [20px] at (-0.3) should be [0px]
+	CSS Transitions with transition: all: property <column-rule-width> from [unset] to [20px] at (0) should be [3px]
+	CSS Transitions with transition: all: property <column-rule-width> from [unset] to [20px] at (0.3) should be [8.1px]
+	CSS Transitions with transition: all: property <column-rule-width> from [unset] to [20px] at (0.6) should be [13.2px]
+	CSS Transitions with transition: all: property <column-rule-width> from [unset] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <column-rule-width> from [unset] to [20px] at (1.5) should be [28.5px]
+	CSS Transitions with transition: all: property <column-rule-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Transitions with transition: all: property <column-rule-width> from neutral to [20px] at (0) should be [10px]
+	CSS Transitions with transition: all: property <column-rule-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Transitions with transition: all: property <column-rule-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Transitions with transition: all: property <column-rule-width> from neutral to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <column-rule-width> from neutral to [20px] at (1.5) should be [25px]
+	CSS Transitions: property <column-rule-width> from [0px] to [10px] at (-0.3) should be [0px]
+	CSS Transitions: property <column-rule-width> from [0px] to [10px] at (0) should be [0px]
+	CSS Transitions: property <column-rule-width> from [0px] to [10px] at (0.3) should be [3px]
+	CSS Transitions: property <column-rule-width> from [0px] to [10px] at (0.6) should be [6px]
+	CSS Transitions: property <column-rule-width> from [0px] to [10px] at (1) should be [10px]
+	CSS Transitions: property <column-rule-width> from [0px] to [10px] at (1.5) should be [15px]
+	CSS Transitions: property <column-rule-width> from [15px] to [thick] at (-0.3) should be [18px]
+	CSS Transitions: property <column-rule-width> from [15px] to [thick] at (-2) should be [35px]
+	CSS Transitions: property <column-rule-width> from [15px] to [thick] at (0) should be [15px]
+	CSS Transitions: property <column-rule-width> from [15px] to [thick] at (0.3) should be [12px]
+	CSS Transitions: property <column-rule-width> from [15px] to [thick] at (0.6) should be [9px]
+	CSS Transitions: property <column-rule-width> from [15px] to [thick] at (1) should be [5px]
+	CSS Transitions: property <column-rule-width> from [15px] to [thick] at (1.5) should be [0px]
+	CSS Transitions: property <column-rule-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Transitions: property <column-rule-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Transitions: property <column-rule-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Transitions: property <column-rule-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Transitions: property <column-rule-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Transitions: property <column-rule-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Transitions: property <column-rule-width> from [initial] to [20px] at (-0.3) should be [0px]
+	CSS Transitions: property <column-rule-width> from [initial] to [20px] at (0) should be [3px]
+	CSS Transitions: property <column-rule-width> from [initial] to [20px] at (0.3) should be [8.1px]
+	CSS Transitions: property <column-rule-width> from [initial] to [20px] at (0.6) should be [13.2px]
+	CSS Transitions: property <column-rule-width> from [initial] to [20px] at (1) should be [20px]
+	CSS Transitions: property <column-rule-width> from [initial] to [20px] at (1.5) should be [28.5px]
+	CSS Transitions: property <column-rule-width> from [unset] to [20px] at (-0.3) should be [0px]
+	CSS Transitions: property <column-rule-width> from [unset] to [20px] at (0) should be [3px]
+	CSS Transitions: property <column-rule-width> from [unset] to [20px] at (0.3) should be [8.1px]
+	CSS Transitions: property <column-rule-width> from [unset] to [20px] at (0.6) should be [13.2px]
+	CSS Transitions: property <column-rule-width> from [unset] to [20px] at (1) should be [20px]
+	CSS Transitions: property <column-rule-width> from [unset] to [20px] at (1.5) should be [28.5px]
+	CSS Transitions: property <column-rule-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Transitions: property <column-rule-width> from neutral to [20px] at (0) should be [10px]
+	CSS Transitions: property <column-rule-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Transitions: property <column-rule-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Transitions: property <column-rule-width> from neutral to [20px] at (1) should be [20px]
+	CSS Transitions: property <column-rule-width> from neutral to [20px] at (1.5) should be [25px]
+	Web Animations: property <column-rule-width> from [0px] to [10px] at (-0.3) should be [0px]
+	Web Animations: property <column-rule-width> from [0px] to [10px] at (0) should be [0px]
+	Web Animations: property <column-rule-width> from [0px] to [10px] at (0.3) should be [3px]
+	Web Animations: property <column-rule-width> from [0px] to [10px] at (0.6) should be [6px]
+	Web Animations: property <column-rule-width> from [0px] to [10px] at (1) should be [10px]
+	Web Animations: property <column-rule-width> from [0px] to [10px] at (1.5) should be [15px]
+	Web Animations: property <column-rule-width> from [15px] to [thick] at (-0.3) should be [18px]
+	Web Animations: property <column-rule-width> from [15px] to [thick] at (-2) should be [35px]
+	Web Animations: property <column-rule-width> from [15px] to [thick] at (0) should be [15px]
+	Web Animations: property <column-rule-width> from [15px] to [thick] at (0.3) should be [12px]
+	Web Animations: property <column-rule-width> from [15px] to [thick] at (0.6) should be [9px]
+	Web Animations: property <column-rule-width> from [15px] to [thick] at (1) should be [5px]
+	Web Animations: property <column-rule-width> from [15px] to [thick] at (1.5) should be [0px]
+	Web Animations: property <column-rule-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	Web Animations: property <column-rule-width> from [inherit] to [20px] at (0) should be [30px]
+	Web Animations: property <column-rule-width> from [inherit] to [20px] at (0.3) should be [27px]
+	Web Animations: property <column-rule-width> from [inherit] to [20px] at (0.6) should be [24px]
+	Web Animations: property <column-rule-width> from [inherit] to [20px] at (1) should be [20px]
+	Web Animations: property <column-rule-width> from [inherit] to [20px] at (1.5) should be [15px]
+	Web Animations: property <column-rule-width> from [initial] to [20px] at (-0.3) should be [0px]
+	Web Animations: property <column-rule-width> from [initial] to [20px] at (0) should be [3px]
+	Web Animations: property <column-rule-width> from [initial] to [20px] at (0.3) should be [8.1px]
+	Web Animations: property <column-rule-width> from [initial] to [20px] at (0.6) should be [13.2px]
+	Web Animations: property <column-rule-width> from [initial] to [20px] at (1) should be [20px]
+	Web Animations: property <column-rule-width> from [initial] to [20px] at (1.5) should be [28.5px]
+	Web Animations: property <column-rule-width> from [unset] to [20px] at (-0.3) should be [0px]
+	Web Animations: property <column-rule-width> from [unset] to [20px] at (0) should be [3px]
+	Web Animations: property <column-rule-width> from [unset] to [20px] at (0.3) should be [8.1px]
+	Web Animations: property <column-rule-width> from [unset] to [20px] at (0.6) should be [13.2px]
+	Web Animations: property <column-rule-width> from [unset] to [20px] at (1) should be [20px]
+	Web Animations: property <column-rule-width> from [unset] to [20px] at (1.5) should be [28.5px]
+	Web Animations: property <column-rule-width> from neutral to [20px] at (-0.3) should be [7px]
+	Web Animations: property <column-rule-width> from neutral to [20px] at (0) should be [10px]
+	Web Animations: property <column-rule-width> from neutral to [20px] at (0.3) should be [13px]
+	Web Animations: property <column-rule-width> from neutral to [20px] at (0.6) should be [16px]
+	Web Animations: property <column-rule-width> from neutral to [20px] at (1) should be [20px]
+	Web Animations: property <column-rule-width> from neutral to [20px] at (1.5) should be [25px]
+css/css-multicol/animation/column-width-interpolation.html
+	CSS Animations: property <column-width> from [50px] to [100px] at (-0.3) should be [35px]
+	CSS Animations: property <column-width> from [50px] to [100px] at (-1) should be [1em]
+	CSS Animations: property <column-width> from [50px] to [100px] at (-20) should be [1em]
+	CSS Animations: property <column-width> from [50px] to [100px] at (0) should be [50px]
+	CSS Animations: property <column-width> from [50px] to [100px] at (0.3) should be [65px]
+	CSS Animations: property <column-width> from [50px] to [100px] at (0.6) should be [80px]
+	CSS Animations: property <column-width> from [50px] to [100px] at (1) should be [100px]
+	CSS Animations: property <column-width> from [50px] to [100px] at (1.5) should be [125px]
+	CSS Animations: property <column-width> from [50px] to [auto] at (-0.3) should be [50px]
+	CSS Animations: property <column-width> from [50px] to [auto] at (0) should be [50px]
+	CSS Animations: property <column-width> from [50px] to [auto] at (0.3) should be [50px]
+	CSS Animations: property <column-width> from [50px] to [auto] at (0.5) should be [auto]
+	CSS Animations: property <column-width> from [50px] to [auto] at (0.6) should be [auto]
+	CSS Animations: property <column-width> from [50px] to [auto] at (1) should be [auto]
+	CSS Animations: property <column-width> from [50px] to [auto] at (1.5) should be [auto]
+	CSS Animations: property <column-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Animations: property <column-width> from [inherit] to [20px] at (-1) should be [40px]
+	CSS Animations: property <column-width> from [inherit] to [20px] at (-20) should be [230px]
+	CSS Animations: property <column-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Animations: property <column-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Animations: property <column-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Animations: property <column-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Animations: property <column-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Animations: property <column-width> from [initial] to [20px] at (-0.3) should be [initial]
+	CSS Animations: property <column-width> from [initial] to [20px] at (0) should be [initial]
+	CSS Animations: property <column-width> from [initial] to [20px] at (0.3) should be [initial]
+	CSS Animations: property <column-width> from [initial] to [20px] at (0.5) should be [20px]
+	CSS Animations: property <column-width> from [initial] to [20px] at (0.6) should be [20px]
+	CSS Animations: property <column-width> from [initial] to [20px] at (1) should be [20px]
+	CSS Animations: property <column-width> from [initial] to [20px] at (1.5) should be [20px]
+	CSS Animations: property <column-width> from [unset] to [20px] at (-0.3) should be [unset]
+	CSS Animations: property <column-width> from [unset] to [20px] at (0) should be [unset]
+	CSS Animations: property <column-width> from [unset] to [20px] at (0.3) should be [unset]
+	CSS Animations: property <column-width> from [unset] to [20px] at (0.5) should be [20px]
+	CSS Animations: property <column-width> from [unset] to [20px] at (0.6) should be [20px]
+	CSS Animations: property <column-width> from [unset] to [20px] at (1) should be [20px]
+	CSS Animations: property <column-width> from [unset] to [20px] at (1.5) should be [20px]
+	CSS Animations: property <column-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Animations: property <column-width> from neutral to [20px] at (-1) should be [1em]
+	CSS Animations: property <column-width> from neutral to [20px] at (-20) should be [1em]
+	CSS Animations: property <column-width> from neutral to [20px] at (0) should be [10px]
+	CSS Animations: property <column-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Animations: property <column-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Animations: property <column-width> from neutral to [20px] at (1) should be [20px]
+	CSS Animations: property <column-width> from neutral to [20px] at (1.5) should be [25px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [50px] to [auto] at (-0.3) should be [50px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [50px] to [auto] at (0) should be [50px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [50px] to [auto] at (0.3) should be [50px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [50px] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [50px] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [50px] to [auto] at (1) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [50px] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [initial] to [20px] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [initial] to [20px] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [initial] to [20px] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [initial] to [20px] at (0.5) should be [20px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [initial] to [20px] at (0.6) should be [20px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [initial] to [20px] at (1) should be [20px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [initial] to [20px] at (1.5) should be [20px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [unset] to [20px] at (-0.3) should be [unset]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [unset] to [20px] at (0) should be [unset]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [unset] to [20px] at (0.3) should be [unset]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [unset] to [20px] at (0.5) should be [20px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [unset] to [20px] at (0.6) should be [20px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [unset] to [20px] at (1) should be [20px]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-width> from [unset] to [20px] at (1.5) should be [20px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [50px] to [auto] at (-0.3) should be [50px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [50px] to [auto] at (0) should be [50px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [50px] to [auto] at (0.3) should be [50px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [50px] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [50px] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [50px] to [auto] at (1) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [50px] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [initial] to [20px] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [initial] to [20px] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [initial] to [20px] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [initial] to [20px] at (0.5) should be [20px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [initial] to [20px] at (0.6) should be [20px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [initial] to [20px] at (1) should be [20px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [initial] to [20px] at (1.5) should be [20px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [unset] to [20px] at (-0.3) should be [unset]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [unset] to [20px] at (0) should be [unset]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [unset] to [20px] at (0.3) should be [unset]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [unset] to [20px] at (0.5) should be [20px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [unset] to [20px] at (0.6) should be [20px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [unset] to [20px] at (1) should be [20px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-width> from [unset] to [20px] at (1.5) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [100px] at (-0.3) should be [35px]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [100px] at (-1) should be [1em]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [100px] at (-20) should be [1em]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [100px] at (0) should be [50px]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [100px] at (0.3) should be [65px]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [100px] at (0.6) should be [80px]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [100px] at (1) should be [100px]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [100px] at (1.5) should be [125px]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [auto] at (-0.3) should be [auto]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [auto] at (0) should be [auto]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [auto] at (0.3) should be [auto]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [auto] at (1) should be [auto]
+	CSS Transitions with transition: all: property <column-width> from [50px] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition: all: property <column-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Transitions with transition: all: property <column-width> from [inherit] to [20px] at (-1) should be [40px]
+	CSS Transitions with transition: all: property <column-width> from [inherit] to [20px] at (-20) should be [230px]
+	CSS Transitions with transition: all: property <column-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Transitions with transition: all: property <column-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Transitions with transition: all: property <column-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Transitions with transition: all: property <column-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Transitions with transition: all: property <column-width> from [initial] to [20px] at (-0.3) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [initial] to [20px] at (0) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [initial] to [20px] at (0.3) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [initial] to [20px] at (0.5) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [initial] to [20px] at (0.6) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [initial] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [initial] to [20px] at (1.5) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [unset] to [20px] at (-0.3) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [unset] to [20px] at (0) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [unset] to [20px] at (0.3) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [unset] to [20px] at (0.5) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [unset] to [20px] at (0.6) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [unset] to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from [unset] to [20px] at (1.5) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Transitions with transition: all: property <column-width> from neutral to [20px] at (-1) should be [1em]
+	CSS Transitions with transition: all: property <column-width> from neutral to [20px] at (-20) should be [1em]
+	CSS Transitions with transition: all: property <column-width> from neutral to [20px] at (0) should be [10px]
+	CSS Transitions with transition: all: property <column-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Transitions with transition: all: property <column-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Transitions with transition: all: property <column-width> from neutral to [20px] at (1) should be [20px]
+	CSS Transitions with transition: all: property <column-width> from neutral to [20px] at (1.5) should be [25px]
+	CSS Transitions: property <column-width> from [50px] to [100px] at (-0.3) should be [35px]
+	CSS Transitions: property <column-width> from [50px] to [100px] at (-1) should be [1em]
+	CSS Transitions: property <column-width> from [50px] to [100px] at (-20) should be [1em]
+	CSS Transitions: property <column-width> from [50px] to [100px] at (0) should be [50px]
+	CSS Transitions: property <column-width> from [50px] to [100px] at (0.3) should be [65px]
+	CSS Transitions: property <column-width> from [50px] to [100px] at (0.6) should be [80px]
+	CSS Transitions: property <column-width> from [50px] to [100px] at (1) should be [100px]
+	CSS Transitions: property <column-width> from [50px] to [100px] at (1.5) should be [125px]
+	CSS Transitions: property <column-width> from [50px] to [auto] at (-0.3) should be [auto]
+	CSS Transitions: property <column-width> from [50px] to [auto] at (0) should be [auto]
+	CSS Transitions: property <column-width> from [50px] to [auto] at (0.3) should be [auto]
+	CSS Transitions: property <column-width> from [50px] to [auto] at (0.5) should be [auto]
+	CSS Transitions: property <column-width> from [50px] to [auto] at (0.6) should be [auto]
+	CSS Transitions: property <column-width> from [50px] to [auto] at (1) should be [auto]
+	CSS Transitions: property <column-width> from [50px] to [auto] at (1.5) should be [auto]
+	CSS Transitions: property <column-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	CSS Transitions: property <column-width> from [inherit] to [20px] at (-1) should be [40px]
+	CSS Transitions: property <column-width> from [inherit] to [20px] at (-20) should be [230px]
+	CSS Transitions: property <column-width> from [inherit] to [20px] at (0) should be [30px]
+	CSS Transitions: property <column-width> from [inherit] to [20px] at (0.3) should be [27px]
+	CSS Transitions: property <column-width> from [inherit] to [20px] at (0.6) should be [24px]
+	CSS Transitions: property <column-width> from [inherit] to [20px] at (1) should be [20px]
+	CSS Transitions: property <column-width> from [inherit] to [20px] at (1.5) should be [15px]
+	CSS Transitions: property <column-width> from [initial] to [20px] at (-0.3) should be [20px]
+	CSS Transitions: property <column-width> from [initial] to [20px] at (0) should be [20px]
+	CSS Transitions: property <column-width> from [initial] to [20px] at (0.3) should be [20px]
+	CSS Transitions: property <column-width> from [initial] to [20px] at (0.5) should be [20px]
+	CSS Transitions: property <column-width> from [initial] to [20px] at (0.6) should be [20px]
+	CSS Transitions: property <column-width> from [initial] to [20px] at (1) should be [20px]
+	CSS Transitions: property <column-width> from [initial] to [20px] at (1.5) should be [20px]
+	CSS Transitions: property <column-width> from [unset] to [20px] at (-0.3) should be [20px]
+	CSS Transitions: property <column-width> from [unset] to [20px] at (0) should be [20px]
+	CSS Transitions: property <column-width> from [unset] to [20px] at (0.3) should be [20px]
+	CSS Transitions: property <column-width> from [unset] to [20px] at (0.5) should be [20px]
+	CSS Transitions: property <column-width> from [unset] to [20px] at (0.6) should be [20px]
+	CSS Transitions: property <column-width> from [unset] to [20px] at (1) should be [20px]
+	CSS Transitions: property <column-width> from [unset] to [20px] at (1.5) should be [20px]
+	CSS Transitions: property <column-width> from neutral to [20px] at (-0.3) should be [7px]
+	CSS Transitions: property <column-width> from neutral to [20px] at (-1) should be [1em]
+	CSS Transitions: property <column-width> from neutral to [20px] at (-20) should be [1em]
+	CSS Transitions: property <column-width> from neutral to [20px] at (0) should be [10px]
+	CSS Transitions: property <column-width> from neutral to [20px] at (0.3) should be [13px]
+	CSS Transitions: property <column-width> from neutral to [20px] at (0.6) should be [16px]
+	CSS Transitions: property <column-width> from neutral to [20px] at (1) should be [20px]
+	CSS Transitions: property <column-width> from neutral to [20px] at (1.5) should be [25px]
+	Web Animations: property <column-width> from [50px] to [100px] at (-0.3) should be [35px]
+	Web Animations: property <column-width> from [50px] to [100px] at (-1) should be [1em]
+	Web Animations: property <column-width> from [50px] to [100px] at (-20) should be [1em]
+	Web Animations: property <column-width> from [50px] to [100px] at (0) should be [50px]
+	Web Animations: property <column-width> from [50px] to [100px] at (0.3) should be [65px]
+	Web Animations: property <column-width> from [50px] to [100px] at (0.6) should be [80px]
+	Web Animations: property <column-width> from [50px] to [100px] at (1) should be [100px]
+	Web Animations: property <column-width> from [50px] to [100px] at (1.5) should be [125px]
+	Web Animations: property <column-width> from [50px] to [auto] at (-0.3) should be [50px]
+	Web Animations: property <column-width> from [50px] to [auto] at (0) should be [50px]
+	Web Animations: property <column-width> from [50px] to [auto] at (0.3) should be [50px]
+	Web Animations: property <column-width> from [50px] to [auto] at (0.5) should be [auto]
+	Web Animations: property <column-width> from [50px] to [auto] at (0.6) should be [auto]
+	Web Animations: property <column-width> from [50px] to [auto] at (1) should be [auto]
+	Web Animations: property <column-width> from [50px] to [auto] at (1.5) should be [auto]
+	Web Animations: property <column-width> from [inherit] to [20px] at (-0.3) should be [33px]
+	Web Animations: property <column-width> from [inherit] to [20px] at (-1) should be [40px]
+	Web Animations: property <column-width> from [inherit] to [20px] at (-20) should be [230px]
+	Web Animations: property <column-width> from [inherit] to [20px] at (0) should be [30px]
+	Web Animations: property <column-width> from [inherit] to [20px] at (0.3) should be [27px]
+	Web Animations: property <column-width> from [inherit] to [20px] at (0.6) should be [24px]
+	Web Animations: property <column-width> from [inherit] to [20px] at (1) should be [20px]
+	Web Animations: property <column-width> from [inherit] to [20px] at (1.5) should be [15px]
+	Web Animations: property <column-width> from [initial] to [20px] at (-0.3) should be [initial]
+	Web Animations: property <column-width> from [initial] to [20px] at (0) should be [initial]
+	Web Animations: property <column-width> from [initial] to [20px] at (0.3) should be [initial]
+	Web Animations: property <column-width> from [initial] to [20px] at (0.5) should be [20px]
+	Web Animations: property <column-width> from [initial] to [20px] at (0.6) should be [20px]
+	Web Animations: property <column-width> from [initial] to [20px] at (1) should be [20px]
+	Web Animations: property <column-width> from [initial] to [20px] at (1.5) should be [20px]
+	Web Animations: property <column-width> from [unset] to [20px] at (-0.3) should be [unset]
+	Web Animations: property <column-width> from [unset] to [20px] at (0) should be [unset]
+	Web Animations: property <column-width> from [unset] to [20px] at (0.3) should be [unset]
+	Web Animations: property <column-width> from [unset] to [20px] at (0.5) should be [20px]
+	Web Animations: property <column-width> from [unset] to [20px] at (0.6) should be [20px]
+	Web Animations: property <column-width> from [unset] to [20px] at (1) should be [20px]
+	Web Animations: property <column-width> from [unset] to [20px] at (1.5) should be [20px]
+	Web Animations: property <column-width> from neutral to [20px] at (-0.3) should be [7px]
+	Web Animations: property <column-width> from neutral to [20px] at (-1) should be [1em]
+	Web Animations: property <column-width> from neutral to [20px] at (-20) should be [1em]
+	Web Animations: property <column-width> from neutral to [20px] at (0) should be [10px]
+	Web Animations: property <column-width> from neutral to [20px] at (0.3) should be [13px]
+	Web Animations: property <column-width> from neutral to [20px] at (0.6) should be [16px]
+	Web Animations: property <column-width> from neutral to [20px] at (1) should be [20px]
+	Web Animations: property <column-width> from neutral to [20px] at (1.5) should be [25px]
+css/css-multicol/animation/columns-interpolation.html
+	CSS Animations: property <columns> from [10 100px] to [20 200px] at (-0.5) should be [5 50px]
+	CSS Animations: property <columns> from [10 100px] to [20 200px] at (0) should be [10 100px]
+	CSS Animations: property <columns> from [10 100px] to [20 200px] at (0.5) should be [15 150px]
+	CSS Animations: property <columns> from [10 100px] to [20 200px] at (1) should be [20 200px]
+	CSS Animations: property <columns> from [200px 10] to [100px 20] at (-0.5) should be [250px 5]
+	CSS Animations: property <columns> from [200px 10] to [100px 20] at (-1) should be [300px 1]
+	CSS Animations: property <columns> from [200px 10] to [100px 20] at (0) should be [200px 10]
+	CSS Animations: property <columns> from [200px 10] to [100px 20] at (0.5) should be [150px 15]
+	CSS Animations: property <columns> from [200px 10] to [100px 20] at (1) should be [100px 20]
+	CSS Animations: property <columns> from [inherit] to [auto] at (-0.3) should be [inherit]
+	CSS Animations: property <columns> from [inherit] to [auto] at (0) should be [inherit]
+	CSS Animations: property <columns> from [inherit] to [auto] at (0.3) should be [inherit]
+	CSS Animations: property <columns> from [inherit] to [auto] at (0.5) should be [auto]
+	CSS Animations: property <columns> from [inherit] to [auto] at (0.6) should be [auto]
+	CSS Animations: property <columns> from [inherit] to [auto] at (1) should be [auto]
+	CSS Animations: property <columns> from [inherit] to [auto] at (1.5) should be [auto]
+	CSS Animations: property <columns> from [initial] to [100px] at (-0.3) should be [initial]
+	CSS Animations: property <columns> from [initial] to [100px] at (0) should be [initial]
+	CSS Animations: property <columns> from [initial] to [100px] at (0.3) should be [initial]
+	CSS Animations: property <columns> from [initial] to [100px] at (0.5) should be [100px]
+	CSS Animations: property <columns> from [initial] to [100px] at (0.6) should be [100px]
+	CSS Animations: property <columns> from [initial] to [100px] at (1) should be [100px]
+	CSS Animations: property <columns> from [initial] to [100px] at (1.5) should be [100px]
+	CSS Animations: property <columns> from [initial] to [10] at (-0.3) should be [initial]
+	CSS Animations: property <columns> from [initial] to [10] at (0) should be [initial]
+	CSS Animations: property <columns> from [initial] to [10] at (0.3) should be [initial]
+	CSS Animations: property <columns> from [initial] to [10] at (0.5) should be [10]
+	CSS Animations: property <columns> from [initial] to [10] at (0.6) should be [10]
+	CSS Animations: property <columns> from [initial] to [10] at (1) should be [10]
+	CSS Animations: property <columns> from [initial] to [10] at (1.5) should be [10]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [inherit] to [auto] at (-0.3) should be [inherit]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [inherit] to [auto] at (0) should be [inherit]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [inherit] to [auto] at (0.3) should be [inherit]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [inherit] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [inherit] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [inherit] to [auto] at (1) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [inherit] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [100px] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [100px] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [100px] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [100px] at (0.5) should be [100px]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [100px] at (0.6) should be [100px]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [100px] at (1) should be [100px]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [100px] at (1.5) should be [100px]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [10] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [10] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [10] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [10] at (0.5) should be [10]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [10] at (0.6) should be [10]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [10] at (1) should be [10]
+	CSS Transitions with transition-behavior:allow-discrete: property <columns> from [initial] to [10] at (1.5) should be [10]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [inherit] to [auto] at (-0.3) should be [inherit]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [inherit] to [auto] at (0) should be [inherit]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [inherit] to [auto] at (0.3) should be [inherit]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [inherit] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [inherit] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [inherit] to [auto] at (1) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [inherit] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [100px] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [100px] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [100px] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [100px] at (0.5) should be [100px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [100px] at (0.6) should be [100px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [100px] at (1) should be [100px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [100px] at (1.5) should be [100px]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [10] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [10] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [10] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [10] at (0.5) should be [10]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [10] at (0.6) should be [10]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [10] at (1) should be [10]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <columns> from [initial] to [10] at (1.5) should be [10]
+	CSS Transitions with transition: all: property <columns> from [10 100px] to [20 200px] at (-0.5) should be [5 50px]
+	CSS Transitions with transition: all: property <columns> from [10 100px] to [20 200px] at (0) should be [10 100px]
+	CSS Transitions with transition: all: property <columns> from [10 100px] to [20 200px] at (0.5) should be [15 150px]
+	CSS Transitions with transition: all: property <columns> from [10 100px] to [20 200px] at (1) should be [20 200px]
+	CSS Transitions with transition: all: property <columns> from [200px 10] to [100px 20] at (-0.5) should be [250px 5]
+	CSS Transitions with transition: all: property <columns> from [200px 10] to [100px 20] at (-1) should be [300px 1]
+	CSS Transitions with transition: all: property <columns> from [200px 10] to [100px 20] at (0) should be [200px 10]
+	CSS Transitions with transition: all: property <columns> from [200px 10] to [100px 20] at (0.5) should be [150px 15]
+	CSS Transitions with transition: all: property <columns> from [200px 10] to [100px 20] at (1) should be [100px 20]
+	CSS Transitions with transition: all: property <columns> from [inherit] to [auto] at (-0.3) should be [auto]
+	CSS Transitions with transition: all: property <columns> from [inherit] to [auto] at (0) should be [auto]
+	CSS Transitions with transition: all: property <columns> from [inherit] to [auto] at (0.3) should be [auto]
+	CSS Transitions with transition: all: property <columns> from [inherit] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition: all: property <columns> from [inherit] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition: all: property <columns> from [inherit] to [auto] at (1) should be [auto]
+	CSS Transitions with transition: all: property <columns> from [inherit] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition: all: property <columns> from [initial] to [100px] at (-0.3) should be [100px]
+	CSS Transitions with transition: all: property <columns> from [initial] to [100px] at (0) should be [100px]
+	CSS Transitions with transition: all: property <columns> from [initial] to [100px] at (0.3) should be [100px]
+	CSS Transitions with transition: all: property <columns> from [initial] to [100px] at (0.5) should be [100px]
+	CSS Transitions with transition: all: property <columns> from [initial] to [100px] at (0.6) should be [100px]
+	CSS Transitions with transition: all: property <columns> from [initial] to [100px] at (1) should be [100px]
+	CSS Transitions with transition: all: property <columns> from [initial] to [100px] at (1.5) should be [100px]
+	CSS Transitions with transition: all: property <columns> from [initial] to [10] at (-0.3) should be [10]
+	CSS Transitions with transition: all: property <columns> from [initial] to [10] at (0) should be [10]
+	CSS Transitions with transition: all: property <columns> from [initial] to [10] at (0.3) should be [10]
+	CSS Transitions with transition: all: property <columns> from [initial] to [10] at (0.5) should be [10]
+	CSS Transitions with transition: all: property <columns> from [initial] to [10] at (0.6) should be [10]
+	CSS Transitions with transition: all: property <columns> from [initial] to [10] at (1) should be [10]
+	CSS Transitions with transition: all: property <columns> from [initial] to [10] at (1.5) should be [10]
+	CSS Transitions: property <columns> from [10 100px] to [20 200px] at (-0.5) should be [5 50px]
+	CSS Transitions: property <columns> from [10 100px] to [20 200px] at (0) should be [10 100px]
+	CSS Transitions: property <columns> from [10 100px] to [20 200px] at (0.5) should be [15 150px]
+	CSS Transitions: property <columns> from [10 100px] to [20 200px] at (1) should be [20 200px]
+	CSS Transitions: property <columns> from [200px 10] to [100px 20] at (-0.5) should be [250px 5]
+	CSS Transitions: property <columns> from [200px 10] to [100px 20] at (-1) should be [300px 1]
+	CSS Transitions: property <columns> from [200px 10] to [100px 20] at (0) should be [200px 10]
+	CSS Transitions: property <columns> from [200px 10] to [100px 20] at (0.5) should be [150px 15]
+	CSS Transitions: property <columns> from [200px 10] to [100px 20] at (1) should be [100px 20]
+	CSS Transitions: property <columns> from [inherit] to [auto] at (-0.3) should be [auto]
+	CSS Transitions: property <columns> from [inherit] to [auto] at (0) should be [auto]
+	CSS Transitions: property <columns> from [inherit] to [auto] at (0.3) should be [auto]
+	CSS Transitions: property <columns> from [inherit] to [auto] at (0.5) should be [auto]
+	CSS Transitions: property <columns> from [inherit] to [auto] at (0.6) should be [auto]
+	CSS Transitions: property <columns> from [inherit] to [auto] at (1) should be [auto]
+	CSS Transitions: property <columns> from [inherit] to [auto] at (1.5) should be [auto]
+	CSS Transitions: property <columns> from [initial] to [100px] at (-0.3) should be [100px]
+	CSS Transitions: property <columns> from [initial] to [100px] at (0) should be [100px]
+	CSS Transitions: property <columns> from [initial] to [100px] at (0.3) should be [100px]
+	CSS Transitions: property <columns> from [initial] to [100px] at (0.5) should be [100px]
+	CSS Transitions: property <columns> from [initial] to [100px] at (0.6) should be [100px]
+	CSS Transitions: property <columns> from [initial] to [100px] at (1) should be [100px]
+	CSS Transitions: property <columns> from [initial] to [100px] at (1.5) should be [100px]
+	CSS Transitions: property <columns> from [initial] to [10] at (-0.3) should be [10]
+	CSS Transitions: property <columns> from [initial] to [10] at (0) should be [10]
+	CSS Transitions: property <columns> from [initial] to [10] at (0.3) should be [10]
+	CSS Transitions: property <columns> from [initial] to [10] at (0.5) should be [10]
+	CSS Transitions: property <columns> from [initial] to [10] at (0.6) should be [10]
+	CSS Transitions: property <columns> from [initial] to [10] at (1) should be [10]
+	CSS Transitions: property <columns> from [initial] to [10] at (1.5) should be [10]
+	Web Animations: property <columns> from [10 100px] to [20 200px] at (-0.5) should be [5 50px]
+	Web Animations: property <columns> from [10 100px] to [20 200px] at (0) should be [10 100px]
+	Web Animations: property <columns> from [10 100px] to [20 200px] at (0.5) should be [15 150px]
+	Web Animations: property <columns> from [10 100px] to [20 200px] at (1) should be [20 200px]
+	Web Animations: property <columns> from [200px 10] to [100px 20] at (-0.5) should be [250px 5]
+	Web Animations: property <columns> from [200px 10] to [100px 20] at (-1) should be [300px 1]
+	Web Animations: property <columns> from [200px 10] to [100px 20] at (0) should be [200px 10]
+	Web Animations: property <columns> from [200px 10] to [100px 20] at (0.5) should be [150px 15]
+	Web Animations: property <columns> from [200px 10] to [100px 20] at (1) should be [100px 20]
+	Web Animations: property <columns> from [inherit] to [auto] at (-0.3) should be [inherit]
+	Web Animations: property <columns> from [inherit] to [auto] at (0) should be [inherit]
+	Web Animations: property <columns> from [inherit] to [auto] at (0.3) should be [inherit]
+	Web Animations: property <columns> from [inherit] to [auto] at (0.5) should be [auto]
+	Web Animations: property <columns> from [inherit] to [auto] at (0.6) should be [auto]
+	Web Animations: property <columns> from [inherit] to [auto] at (1) should be [auto]
+	Web Animations: property <columns> from [inherit] to [auto] at (1.5) should be [auto]
+	Web Animations: property <columns> from [initial] to [100px] at (-0.3) should be [initial]
+	Web Animations: property <columns> from [initial] to [100px] at (0) should be [initial]
+	Web Animations: property <columns> from [initial] to [100px] at (0.3) should be [initial]
+	Web Animations: property <columns> from [initial] to [100px] at (0.5) should be [100px]
+	Web Animations: property <columns> from [initial] to [100px] at (0.6) should be [100px]
+	Web Animations: property <columns> from [initial] to [100px] at (1) should be [100px]
+	Web Animations: property <columns> from [initial] to [100px] at (1.5) should be [100px]
+	Web Animations: property <columns> from [initial] to [10] at (-0.3) should be [initial]
+	Web Animations: property <columns> from [initial] to [10] at (0) should be [initial]
+	Web Animations: property <columns> from [initial] to [10] at (0.3) should be [initial]
+	Web Animations: property <columns> from [initial] to [10] at (0.5) should be [10]
+	Web Animations: property <columns> from [initial] to [10] at (0.6) should be [10]
+	Web Animations: property <columns> from [initial] to [10] at (1) should be [10]
+	Web Animations: property <columns> from [initial] to [10] at (1.5) should be [10]
+css/css-multicol/animation/discrete-no-interpolation.html
+	CSS Animations: property <column-fill> from [initial] to [auto] at (-0.3) should be [initial]
+	CSS Animations: property <column-fill> from [initial] to [auto] at (0) should be [initial]
+	CSS Animations: property <column-fill> from [initial] to [auto] at (0.3) should be [initial]
+	CSS Animations: property <column-fill> from [initial] to [auto] at (0.5) should be [auto]
+	CSS Animations: property <column-fill> from [initial] to [auto] at (0.6) should be [auto]
+	CSS Animations: property <column-fill> from [initial] to [auto] at (1) should be [auto]
+	CSS Animations: property <column-fill> from [initial] to [auto] at (1.5) should be [auto]
+	CSS Animations: property <column-rule-style> from [initial] to [dashed] at (-0.3) should be [initial]
+	CSS Animations: property <column-rule-style> from [initial] to [dashed] at (0) should be [initial]
+	CSS Animations: property <column-rule-style> from [initial] to [dashed] at (0.3) should be [initial]
+	CSS Animations: property <column-rule-style> from [initial] to [dashed] at (0.5) should be [dashed]
+	CSS Animations: property <column-rule-style> from [initial] to [dashed] at (0.6) should be [dashed]
+	CSS Animations: property <column-rule-style> from [initial] to [dashed] at (1) should be [dashed]
+	CSS Animations: property <column-rule-style> from [initial] to [dashed] at (1.5) should be [dashed]
+	CSS Animations: property <column-span> from [initial] to [all] at (-0.3) should be [initial]
+	CSS Animations: property <column-span> from [initial] to [all] at (0) should be [initial]
+	CSS Animations: property <column-span> from [initial] to [all] at (0.3) should be [initial]
+	CSS Animations: property <column-span> from [initial] to [all] at (0.5) should be [all]
+	CSS Animations: property <column-span> from [initial] to [all] at (0.6) should be [all]
+	CSS Animations: property <column-span> from [initial] to [all] at (1) should be [all]
+	CSS Animations: property <column-span> from [initial] to [all] at (1.5) should be [all]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-fill> from [initial] to [auto] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-fill> from [initial] to [auto] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-fill> from [initial] to [auto] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-fill> from [initial] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-fill> from [initial] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-fill> from [initial] to [auto] at (1) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-fill> from [initial] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (0.5) should be [dashed]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (0.6) should be [dashed]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (1) should be [dashed]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (1.5) should be [dashed]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-span> from [initial] to [all] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-span> from [initial] to [all] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-span> from [initial] to [all] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-span> from [initial] to [all] at (0.5) should be [all]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-span> from [initial] to [all] at (0.6) should be [all]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-span> from [initial] to [all] at (1) should be [all]
+	CSS Transitions with transition-behavior:allow-discrete: property <column-span> from [initial] to [all] at (1.5) should be [all]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-fill> from [initial] to [auto] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-fill> from [initial] to [auto] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-fill> from [initial] to [auto] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-fill> from [initial] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-fill> from [initial] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-fill> from [initial] to [auto] at (1) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-fill> from [initial] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (0.5) should be [dashed]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (0.6) should be [dashed]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (1) should be [dashed]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-rule-style> from [initial] to [dashed] at (1.5) should be [dashed]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-span> from [initial] to [all] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-span> from [initial] to [all] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-span> from [initial] to [all] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-span> from [initial] to [all] at (0.5) should be [all]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-span> from [initial] to [all] at (0.6) should be [all]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-span> from [initial] to [all] at (1) should be [all]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <column-span> from [initial] to [all] at (1.5) should be [all]
+	CSS Transitions with transition: all: property <column-fill> from [initial] to [auto] at (-0.3) should be [auto]
+	CSS Transitions with transition: all: property <column-fill> from [initial] to [auto] at (0) should be [auto]
+	CSS Transitions with transition: all: property <column-fill> from [initial] to [auto] at (0.3) should be [auto]
+	CSS Transitions with transition: all: property <column-fill> from [initial] to [auto] at (0.5) should be [auto]
+	CSS Transitions with transition: all: property <column-fill> from [initial] to [auto] at (0.6) should be [auto]
+	CSS Transitions with transition: all: property <column-fill> from [initial] to [auto] at (1) should be [auto]
+	CSS Transitions with transition: all: property <column-fill> from [initial] to [auto] at (1.5) should be [auto]
+	CSS Transitions with transition: all: property <column-rule-style> from [initial] to [dashed] at (-0.3) should be [dashed]
+	CSS Transitions with transition: all: property <column-rule-style> from [initial] to [dashed] at (0) should be [dashed]
+	CSS Transitions with transition: all: property <column-rule-style> from [initial] to [dashed] at (0.3) should be [dashed]
+	CSS Transitions with transition: all: property <column-rule-style> from [initial] to [dashed] at (0.5) should be [dashed]
+	CSS Transitions with transition: all: property <column-rule-style> from [initial] to [dashed] at (0.6) should be [dashed]
+	CSS Transitions with transition: all: property <column-rule-style> from [initial] to [dashed] at (1) should be [dashed]
+	CSS Transitions with transition: all: property <column-rule-style> from [initial] to [dashed] at (1.5) should be [dashed]
+	CSS Transitions with transition: all: property <column-span> from [initial] to [all] at (-0.3) should be [all]
+	CSS Transitions with transition: all: property <column-span> from [initial] to [all] at (0) should be [all]
+	CSS Transitions with transition: all: property <column-span> from [initial] to [all] at (0.3) should be [all]
+	CSS Transitions with transition: all: property <column-span> from [initial] to [all] at (0.5) should be [all]
+	CSS Transitions with transition: all: property <column-span> from [initial] to [all] at (0.6) should be [all]
+	CSS Transitions with transition: all: property <column-span> from [initial] to [all] at (1) should be [all]
+	CSS Transitions with transition: all: property <column-span> from [initial] to [all] at (1.5) should be [all]
+	CSS Transitions: property <column-fill> from [initial] to [auto] at (-0.3) should be [auto]
+	CSS Transitions: property <column-fill> from [initial] to [auto] at (0) should be [auto]
+	CSS Transitions: property <column-fill> from [initial] to [auto] at (0.3) should be [auto]
+	CSS Transitions: property <column-fill> from [initial] to [auto] at (0.5) should be [auto]
+	CSS Transitions: property <column-fill> from [initial] to [auto] at (0.6) should be [auto]
+	CSS Transitions: property <column-fill> from [initial] to [auto] at (1) should be [auto]
+	CSS Transitions: property <column-fill> from [initial] to [auto] at (1.5) should be [auto]
+	CSS Transitions: property <column-rule-style> from [initial] to [dashed] at (-0.3) should be [dashed]
+	CSS Transitions: property <column-rule-style> from [initial] to [dashed] at (0) should be [dashed]
+	CSS Transitions: property <column-rule-style> from [initial] to [dashed] at (0.3) should be [dashed]
+	CSS Transitions: property <column-rule-style> from [initial] to [dashed] at (0.5) should be [dashed]
+	CSS Transitions: property <column-rule-style> from [initial] to [dashed] at (0.6) should be [dashed]
+	CSS Transitions: property <column-rule-style> from [initial] to [dashed] at (1) should be [dashed]
+	CSS Transitions: property <column-rule-style> from [initial] to [dashed] at (1.5) should be [dashed]
+	CSS Transitions: property <column-span> from [initial] to [all] at (-0.3) should be [all]
+	CSS Transitions: property <column-span> from [initial] to [all] at (0) should be [all]
+	CSS Transitions: property <column-span> from [initial] to [all] at (0.3) should be [all]
+	CSS Transitions: property <column-span> from [initial] to [all] at (0.5) should be [all]
+	CSS Transitions: property <column-span> from [initial] to [all] at (0.6) should be [all]
+	CSS Transitions: property <column-span> from [initial] to [all] at (1) should be [all]
+	CSS Transitions: property <column-span> from [initial] to [all] at (1.5) should be [all]
+	Web Animations: property <column-fill> from [initial] to [auto] at (-0.3) should be [initial]
+	Web Animations: property <column-fill> from [initial] to [auto] at (0) should be [initial]
+	Web Animations: property <column-fill> from [initial] to [auto] at (0.3) should be [initial]
+	Web Animations: property <column-fill> from [initial] to [auto] at (0.5) should be [auto]
+	Web Animations: property <column-fill> from [initial] to [auto] at (0.6) should be [auto]
+	Web Animations: property <column-fill> from [initial] to [auto] at (1) should be [auto]
+	Web Animations: property <column-fill> from [initial] to [auto] at (1.5) should be [auto]
+	Web Animations: property <column-rule-style> from [initial] to [dashed] at (-0.3) should be [initial]
+	Web Animations: property <column-rule-style> from [initial] to [dashed] at (0) should be [initial]
+	Web Animations: property <column-rule-style> from [initial] to [dashed] at (0.3) should be [initial]
+	Web Animations: property <column-rule-style> from [initial] to [dashed] at (0.5) should be [dashed]
+	Web Animations: property <column-rule-style> from [initial] to [dashed] at (0.6) should be [dashed]
+	Web Animations: property <column-rule-style> from [initial] to [dashed] at (1) should be [dashed]
+	Web Animations: property <column-rule-style> from [initial] to [dashed] at (1.5) should be [dashed]
+	Web Animations: property <column-span> from [initial] to [all] at (-0.3) should be [initial]
+	Web Animations: property <column-span> from [initial] to [all] at (0) should be [initial]
+	Web Animations: property <column-span> from [initial] to [all] at (0.3) should be [initial]
+	Web Animations: property <column-span> from [initial] to [all] at (0.5) should be [all]
+	Web Animations: property <column-span> from [initial] to [all] at (0.6) should be [all]
+	Web Animations: property <column-span> from [initial] to [all] at (1) should be [all]
+	Web Animations: property <column-span> from [initial] to [all] at (1.5) should be [all]
+css/css-multicol/balance-grid-001.html
+	#container 1
+css/css-multicol/extremely-tall-multicol-with-extremely-tall-child-crash.html
+	No crash or assertion failure.
+css/css-multicol/filter-with-abspos.html
+	Making a container filtered, and then removing an abspos child
+css/css-multicol/getclientrects-002.html
+	#0 height
+	#0 left
+	#0 top
+	#0 width
+	#1 height
+	#1 left
+	#1 top
+	#1 width
+	Rectangle count
+css/css-multicol/getclientrects-003.html
+	#0 height
+	#0 left
+	#0 top
+	#0 width
+	#1 height
+	#1 left
+	#1 top
+	#1 width
+	#2 height
+	#2 left
+	#2 top
+	#2 width
+	Rectangle count
+css/css-multicol/getclientrects-004.html
+	#0 height
+	#0 left
+	#0 top
+	#0 width
+	#1 height
+	#1 left
+	#1 top
+	#1 width
+	#2 height
+	#2 left
+	#2 top
+	#2 width
+	Rectangle count
+css/css-multicol/getclientrects-005.html
+	#col1
+	#col2
+	#col3
+	#col4
+	#group
+css/css-multicol/getclientrects-006.html
+	#col1
+	#col2
+	#col3
+	#col4
+	#group
+css/css-multicol/getclientrects-007.html
+	#col1
+	#col2
+	#col3
+	#col4
+	#group
+css/css-multicol/getclientrects-008.html
+	#container
+	#monolith1
+	#monolith2
+	#monolith3
+css/css-multicol/hit-test-child-under-perspective.html
+	test
+css/css-multicol/hit-test-in-vertical-rl.html
+	Hit-testing in vertical-rl writing-mode
+css/css-multicol/hit-test-transformed-child.html
+	inside
+	outside
+css/css-multicol/inheritance.html
+	Property column-count does not inherit
+	Property column-count has initial value auto
+	Property column-fill does not inherit
+	Property column-fill has initial value balance
+	Property column-rule-color does not inherit
+	Property column-rule-color has initial value rgba(42, 53, 64, 0.75)
+	Property column-rule-style does not inherit
+	Property column-rule-style has initial value none
+	Property column-rule-width does not inherit
+	Property column-rule-width has initial value 3px
+	Property column-span does not inherit
+	Property column-span has initial value none
+	Property column-width does not inherit
+	Property column-width has initial value auto
+css/css-multicol/multicol-fill-balance-007.html
+	#container 1
+css/css-multicol/multicol-fill-balance-008.html
+	#container 1
+css/css-multicol/multicol-fill-balance-009.html
+	#container 1
+css/css-multicol/multicol-fill-balance-010.html
+	#container 1
+css/css-multicol/multicol-fill-balance-011.html
+	#container 1
+css/css-multicol/multicol-fill-balance-012.html
+	#container 1
+css/css-multicol/multicol-fill-balance-013.html
+	#container 1
+css/css-multicol/multicol-fill-balance-014.html
+	multicol-fill-balance-014
+css/css-multicol/multicol-fill-balance-015.html
+	multicol-fill-balance-015
+css/css-multicol/multicol-fill-balance-016.html
+	multicol-fill-balance-016
+css/css-multicol/multicol-fill-balance-019.html
+	Breakable block inside inline
+css/css-multicol/multicol-fill-balance-022.html
+	Nested balancing inner height
+	Nested balancing outer height
+css/css-multicol/multicol-fill-balance-025.html
+	Clearance after float with forced break inside
+css/css-multicol/multicol-fill-balance-027.html
+	Make room for the float in the first column
+css/css-multicol/multicol-fill-balance-028.html
+	Make room for the float in the first column
+css/css-multicol/multicol-gap-animation-001.html
+	column-gap property is animatable
+css/css-multicol/multicol-gap-animation-002.html
+	column-gap: normal is not interpolable
+css/css-multicol/multicol-gap-animation-003.html
+	Default column-gap is not interpolable
+css/css-multicol/multicol-gap-percentage-001.html
+	.multicol 1
+	.multicol 10
+	.multicol 11
+	.multicol 12
+	.multicol 2
+	.multicol 3
+	.multicol 4
+	.multicol 5
+	.multicol 6
+	.multicol 7
+	.multicol 8
+	.multicol 9
+css/css-multicol/multicol-nested-006.html
+	Check that orphans and widows don't make a multicol container taller than necessary
+css/css-multicol/multicol-nested-012.html
+	.outer 1
+css/css-multicol/multicol-overflow-positioned-transform-001.html
+	Check scrollHeight before and after transform chage
+	Check scrollWidth and scrollHeight before and after transform chage
+	Check scrollWidth before and after transform chage
+css/css-multicol/multicol-overflow-transform-001.html
+	Check scrollHeight before and after transform chage
+	Check scrollWidth and scrollHeight before and after transform chage
+	Check scrollWidth before and after transform chage
+css/css-multicol/multicol-span-all-016.html
+	#container 1
+css/css-multicol/nested-non-auto-inline-size-offset-top.html
+	offsetTop on element in second outer column
+css/css-multicol/offsetProps-002.html
+	offsetTop
+css/css-multicol/parsing/column-count-computed.html
+	Property column-count value '1'
+	Property column-count value '234'
+	Property column-count value 'auto'
+	Property column-count value 'calc(1 + 234)'
+css/css-multicol/parsing/column-count-invalid.html
+	e.style['column-count'] = "-1" should not set the property value
+	e.style['column-count'] = "0" should not set the property value
+	e.style['column-count'] = "1 234" should not set the property value
+	e.style['column-count'] = "2.5" should not set the property value
+	e.style['column-count'] = "auto 1" should not set the property value
+	e.style['column-count'] = "none" should not set the property value
+css/css-multicol/parsing/column-count-valid.html
+	e.style['column-count'] = "1" should set the property value
+	e.style['column-count'] = "234" should set the property value
+	e.style['column-count'] = "auto" should set the property value
+css/css-multicol/parsing/column-fill-computed.html
+	Property column-fill value 'auto'
+	Property column-fill value 'balance'
+	Property column-fill value 'balance-all'
+css/css-multicol/parsing/column-fill-invalid.html
+	e.style['column-fill'] = "auto balance" should not set the property value
+	e.style['column-fill'] = "none" should not set the property value
+css/css-multicol/parsing/column-fill-valid.html
+	e.style['column-fill'] = "auto" should set the property value
+	e.style['column-fill'] = "balance" should set the property value
+	e.style['column-fill'] = "balance-all" should set the property value
+css/css-multicol/parsing/column-pseudo-invalid.html
+	"::column::before" should be an invalid selector
+	"::column::first-letter" should be an invalid selector
+	"::column::first-line" should be an invalid selector
+	"::column::slotted(*)" should be an invalid selector
+	"::first-letter::column" should be an invalid selector
+css/css-multicol/parsing/column-pseudo-valid.html
+	"::column" should be a valid selector
+css/css-multicol/parsing/column-rule-color-computed.html
+	Property column-rule-color value 'currentcolor'
+	Property column-rule-color value 'red'
+css/css-multicol/parsing/column-rule-color-invalid.html
+	e.style['column-rule-color'] = "auto" should not set the property value
+	e.style['column-rule-color'] = "green blue" should not set the property value
+css/css-multicol/parsing/column-rule-color-valid.html
+	e.style['column-rule-color'] = "currentcolor" should set the property value
+	e.style['column-rule-color'] = "red" should set the property value
+css/css-multicol/parsing/column-rule-computed.html
+	Property column-rule value '0px none rgb(255, 0, 255)'
+	Property column-rule value '10px dotted rgb(255, 0, 255)'
+	Property column-rule value '10px'
+	Property column-rule value 'dotted'
+	Property column-rule value 'medium hidden currentcolor'
+	Property column-rule value 'medium solid currentcolor'
+css/css-multicol/parsing/column-rule-invalid.html
+	e.style['column-rule'] = "10" should not set the property value
+	e.style['column-rule'] = "red medium green" should not set the property value
+	e.style['column-rule'] = "reverse" should not set the property value
+css/css-multicol/parsing/column-rule-style-computed.html
+	Property column-rule-style value 'dashed'
+	Property column-rule-style value 'dotted'
+	Property column-rule-style value 'double'
+	Property column-rule-style value 'groove'
+	Property column-rule-style value 'hidden'
+	Property column-rule-style value 'inset'
+	Property column-rule-style value 'none'
+	Property column-rule-style value 'ridge'
+	Property column-rule-style value 'solid'
+css/css-multicol/parsing/column-rule-style-invalid.html
+	e.style['column-rule-style'] = "auto" should not set the property value
+css/css-multicol/parsing/column-rule-style-valid.html
+	e.style['column-rule-style'] = "dashed" should set the property value
+	e.style['column-rule-style'] = "dotted" should set the property value
+	e.style['column-rule-style'] = "double" should set the property value
+	e.style['column-rule-style'] = "groove" should set the property value
+	e.style['column-rule-style'] = "hidden" should set the property value
+	e.style['column-rule-style'] = "inset" should set the property value
+	e.style['column-rule-style'] = "none" should set the property value
+	e.style['column-rule-style'] = "ridge" should set the property value
+	e.style['column-rule-style'] = "solid" should set the property value
+css/css-multicol/parsing/column-rule-valid.html
+	e.style['column-rule'] = "10px" should set the property value
+	e.style['column-rule'] = "dotted" should set the property value
+	e.style['column-rule'] = "red" should set the property value
+css/css-multicol/parsing/column-rule-width-computed.html
+	Property column-rule-width value 'calc(10px + 0.5em)'
+	Property column-rule-width value 'calc(10px - 0.5em)'
+	column-rule-width is as specified when column-rule-style is none or hidden
+css/css-multicol/parsing/column-rule-width-invalid.html
+	e.style['column-rule-width'] = "-20px" should not set the property value
+	e.style['column-rule-width'] = "10" should not set the property value
+	e.style['column-rule-width'] = "30%" should not set the property value
+	e.style['column-rule-width'] = "auto" should not set the property value
+css/css-multicol/parsing/column-rule-width-valid.html
+	e.style['column-rule-width'] = "10px" should set the property value
+	e.style['column-rule-width'] = "medium" should set the property value
+	e.style['column-rule-width'] = "thick" should set the property value
+	e.style['column-rule-width'] = "thin" should set the property value
+css/css-multicol/parsing/column-span-computed.html
+	Property column-span value 'all'
+	Property column-span value 'none'
+css/css-multicol/parsing/column-span-invalid.html
+	e.style['column-span'] = "auto" should not set the property value
+	e.style['column-span'] = "none all" should not set the property value
+css/css-multicol/parsing/column-span-valid.html
+	e.style['column-span'] = "all" should set the property value
+	e.style['column-span'] = "none" should set the property value
+css/css-multicol/parsing/column-width-computed.html
+	Property column-width value 'auto'
+	Property column-width value 'calc(10px + 0.5em)'
+	Property column-width value 'calc(10px - 0.5em)'
+css/css-multicol/parsing/column-width-invalid.html
+	e.style['column-width'] = "-20px" should not set the property value
+	e.style['column-width'] = "10" should not set the property value
+	e.style['column-width'] = "30%" should not set the property value
+	e.style['column-width'] = "auto 40px" should not set the property value
+	e.style['column-width'] = "none" should not set the property value
+css/css-multicol/parsing/column-width-valid.html
+	e.style['column-width'] = "10px" should set the property value
+	e.style['column-width'] = "auto" should set the property value
+css/css-multicol/parsing/columns-computed.html
+	Property columns value '0.25em 2'
+	Property columns value '0.25em auto'
+	Property columns value '0.25em'
+	Property columns value '2 0.25em'
+	Property columns value '2 auto'
+	Property columns value '2'
+	Property columns value 'auto 0.25em'
+	Property columns value 'auto 2'
+	Property columns value 'auto'
+css/css-multicol/parsing/columns-invalid.html
+	e.style['columns'] = "/ 100px" should not set the property value
+	e.style['columns'] = "/ auto" should not set the property value
+	e.style['columns'] = "/" should not set the property value
+	e.style['columns'] = "0 0" should not set the property value
+	e.style['columns'] = "0 7px" should not set the property value
+	e.style['columns'] = "10 20" should not set the property value
+	e.style['columns'] = "100px /" should not set the property value
+	e.style['columns'] = "100px 2 /" should not set the property value
+	e.style['columns'] = "10em auto auto" should not set the property value
+	e.style['columns'] = "10px 20px" should not set the property value
+	e.style['columns'] = "2 /" should not set the property value
+	e.style['columns'] = "2 100px /" should not set the property value
+	e.style['columns'] = "auto /" should not set the property value
+	e.style['columns'] = "auto auto auto" should not set the property value
+	e.style['columns'] = "inherit inherit" should not set the property value
+	e.style['columns'] = "initial initial" should not set the property value
+	e.style['columns'] = "none" should not set the property value
+css/css-multicol/parsing/columns-valid.html
+	e.style['columns'] = "0px 1" should set the property value
+	e.style['columns'] = "10px 2" should set the property value
+	e.style['columns'] = "7" should set the property value
+	e.style['columns'] = "7em" should set the property value
+	e.style['columns'] = "auto" should set the property value
+	e.style['columns'] = "inherit" should set the property value
+	e.style['columns'] = "initial" should set the property value
+css/css-multicol/resize-multicol-with-fixed-size-children-003.html
+	Resize multicol with fixed-width child
+css/css-multicol/scroll-width-height.tentative.html
+	.child, .grandchild 1
+	.child, .grandchild 2
+	.child, .grandchild 3
+	.child, .grandchild 4
+	.child, .grandchild 5
+	.child, .grandchild 6
+css/css-multicol/subpixel-column-progression.html
+	Fractional column gaps and widths
+	No space for columns, only gaps
+	Should be exactly to the right of the multicol container
+	Should equal to two multicol container widths
+css/css-multicol/table/balance-table-with-border-spacing.html
+	Balanced multicol with table with border spacing
+css/css-multicol/table/balance-table-with-fractional-height-row.html
+	If we have room for the line, we have room for all we need
+css/css-multicol/with-custom-layout-on-same-element-crash.https.html
+	No crash
+css/css-multicol/zero-column-width-computed-style.html
+	column-width:0 is a valid CSS declaration

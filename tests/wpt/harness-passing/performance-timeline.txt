@@ -1,0 +1,116 @@
+# The testharness subtests under performance-timeline that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+performance-timeline/buffered-does-not-sync-invoke.html
+	Buffered PerformanceObservers should not invoke callbacks synchronously.
+performance-timeline/buffered-flag-after-timeout.any.html
+	PerformanceObserver with buffered flag sees entry after timeout
+performance-timeline/buffered-flag-observer.any.html
+	PerformanceObserver with buffered flag should see past and future entries.
+performance-timeline/buffered-flag-with-entryTypes-observer.tentative.any.html
+	PerformanceObserver without buffered flag set to false cannot see past entries.
+performance-timeline/case-sensitivity.any.html
+	observe() and case sensitivity for types/entryTypes and buffered.
+performance-timeline/get-invalid-entries.html
+	Get invalid entries from worker and window.
+performance-timeline/idlharness.any.html
+	Partial interface Performance: member names are unique
+	Partial interface Performance: original interface defined
+	Performance interface: calling getEntriesByName(DOMString, optional DOMString) on performance with too few arguments must throw TypeError
+	Performance interface: calling getEntriesByType(DOMString) on performance with too few arguments must throw TypeError
+	Performance interface: operation getEntries()
+	Performance interface: operation getEntriesByName(DOMString, optional DOMString)
+	Performance interface: operation getEntriesByType(DOMString)
+	Performance interface: performance must inherit property "getEntries()" with the proper type
+	Performance interface: performance must inherit property "getEntriesByName(DOMString, optional DOMString)" with the proper type
+	Performance interface: performance must inherit property "getEntriesByType(DOMString)" with the proper type
+	PerformanceEntry interface object length
+	PerformanceEntry interface object name
+	PerformanceEntry interface: attribute duration
+	PerformanceEntry interface: attribute entryType
+	PerformanceEntry interface: attribute name
+	PerformanceEntry interface: attribute startTime
+	PerformanceEntry interface: existence and properties of interface object
+	PerformanceEntry interface: existence and properties of interface prototype object
+	PerformanceEntry interface: existence and properties of interface prototype object's "constructor" property
+	PerformanceEntry interface: existence and properties of interface prototype object's @@unscopables property
+	PerformanceEntry interface: operation toJSON()
+	PerformanceObserver interface object length
+	PerformanceObserver interface object name
+	PerformanceObserver interface: attribute supportedEntryTypes
+	PerformanceObserver interface: calling observe(optional PerformanceObserverInit) on observer with too few arguments must throw TypeError
+	PerformanceObserver interface: existence and properties of interface object
+	PerformanceObserver interface: existence and properties of interface prototype object
+	PerformanceObserver interface: existence and properties of interface prototype object's "constructor" property
+	PerformanceObserver interface: existence and properties of interface prototype object's @@unscopables property
+	PerformanceObserver interface: observer must inherit property "disconnect()" with the proper type
+	PerformanceObserver interface: observer must inherit property "observe(optional PerformanceObserverInit)" with the proper type
+	PerformanceObserver interface: observer must inherit property "supportedEntryTypes" with the proper type
+	PerformanceObserver interface: observer must inherit property "takeRecords()" with the proper type
+	PerformanceObserver interface: operation disconnect()
+	PerformanceObserver interface: operation observe(optional PerformanceObserverInit)
+	PerformanceObserver interface: operation takeRecords()
+	PerformanceObserver must be primary interface of observer
+	PerformanceObserverEntryList interface object length
+	PerformanceObserverEntryList interface object name
+	PerformanceObserverEntryList interface: calling getEntriesByName(DOMString, optional DOMString) on entryList with too few arguments must throw TypeError
+	PerformanceObserverEntryList interface: calling getEntriesByType(DOMString) on entryList with too few arguments must throw TypeError
+	PerformanceObserverEntryList interface: entryList must inherit property "getEntries()" with the proper type
+	PerformanceObserverEntryList interface: entryList must inherit property "getEntriesByName(DOMString, optional DOMString)" with the proper type
+	PerformanceObserverEntryList interface: entryList must inherit property "getEntriesByType(DOMString)" with the proper type
+	PerformanceObserverEntryList interface: existence and properties of interface object
+	PerformanceObserverEntryList interface: existence and properties of interface prototype object
+	PerformanceObserverEntryList interface: existence and properties of interface prototype object's "constructor" property
+	PerformanceObserverEntryList interface: existence and properties of interface prototype object's @@unscopables property
+	PerformanceObserverEntryList interface: operation getEntries()
+	PerformanceObserverEntryList interface: operation getEntriesByName(DOMString, optional DOMString)
+	PerformanceObserverEntryList interface: operation getEntriesByType(DOMString)
+	PerformanceObserverEntryList must be primary interface of entryList
+	Stringification of entryList
+	Stringification of observer
+	idl_test setup
+	idl_test validation
+performance-timeline/multiple-buffered-flag-observers.any.html
+	Multiple PerformanceObservers with buffered flag see all entries
+performance-timeline/navigation-id-detached-frame.tentative.html
+	The navigation_id getter does not crash a window of detached frame
+performance-timeline/not-clonable.html
+	Test that a postMessage of a performance entry fails
+performance-timeline/observer-buffered-false.any.html
+	PerformanceObserver without buffered flag set to false cannot see past entries.
+performance-timeline/performanceentry-tojson.any.html
+	Test toJSON() in PerformanceEntry
+performance-timeline/po-disconnect-removes-observed-types.any.html
+	Types observed are forgotten when disconnect() is called.
+performance-timeline/po-disconnect.any.html
+	An observer disconnected after a mark must not have its callback invoked
+	disconnected callbacks must not be invoked
+	disconnecting an unconnected observer is a no-op
+performance-timeline/po-getentries.any.html
+	getEntries, getEntriesByType and getEntriesByName work
+performance-timeline/po-mark-measure.any.html
+	entries are observable
+	mark entries are observable
+	measure entries are observable
+performance-timeline/po-observe-repeated-type.any.html
+	Two calls of observe() with the same 'type' cause override.
+performance-timeline/po-observe-type.any.html
+	Calling observe() with type and entryTypes should throw a TypeError
+	Calling observe() without 'type' or 'entryTypes' throws a TypeError
+	Passing in unknown values to type does throw an exception.
+	observe() with different type values stacks.
+performance-timeline/po-observe.any.html
+	Check observer callback parameter and this values
+	Empty sequence entryTypes does not throw an exception.
+	Filter unsupported entryType entryType names within the entryTypes sequence
+	Unknown entryTypes do not throw an exception.
+performance-timeline/po-takeRecords.any.html
+	Test PerformanceObserver's takeRecords()
+performance-timeline/supportedEntryTypes-cross-realm-access.html
+	Cross-realm access of supportedEntryTypes returns Array of another realm
+performance-timeline/supportedEntryTypes.any.html
+	supportedEntryTypes exists and returns entries in alphabetical order
+performance-timeline/timing-removed-iframe.html
+	Test that a removed iframe which timing is accessed does not crash the renderer.
+performance-timeline/worker-with-performance-observer.html
+	Worker: Test Performance Observer inside a worker.

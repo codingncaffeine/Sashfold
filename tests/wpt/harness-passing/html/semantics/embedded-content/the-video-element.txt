@@ -1,0 +1,22 @@
+# The testharness subtests under html/semantics/embedded-content/the-video-element that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/embedded-content/the-video-element/intrinsic_sizes.htm
+	default height is still 150
+	default object size is 300x150
+	default width is still 300
+html/semantics/embedded-content/the-video-element/video-loading-eager.html
+	Videos with loading='eager' load immediately regardless of viewport position
+html/semantics/embedded-content/the-video-element/video-loading-lazy-in-scroller.html
+	Video with loading=lazy inside scroll container loads when scrolled into view within container
+html/semantics/embedded-content/the-video-element/video-loading-lazy-in-viewport.html
+	In-viewport video with loading='lazy' does not block window load
+html/semantics/embedded-content/the-video-element/video-loading-lazy-window-onload.html
+	Video with loading=lazy does not delay window onload event
+html/semantics/embedded-content/the-video-element/video-loading-poster-deferred.html
+	Video with loading=lazy that is not visible in viewport does not load poster image
+html/semantics/embedded-content/the-video-element/video-tabindex.html
+	Attributes shouldn't magically appear
+html/semantics/embedded-content/the-video-element/video_crash_empty_src.html
+	src="" does not crash.
+	src="about:blank" does not crash.

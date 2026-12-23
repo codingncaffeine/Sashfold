@@ -1,0 +1,170 @@
+# The testharness subtests under css/compositing that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/compositing/canvas-composite-modes.html
+	globalCompositeOperation copy
+	globalCompositeOperation destination-atop
+	globalCompositeOperation destination-in
+	globalCompositeOperation destination-out
+	globalCompositeOperation destination-over
+	globalCompositeOperation source-atop
+	globalCompositeOperation source-in
+	globalCompositeOperation source-out
+	globalCompositeOperation source-over
+	globalCompositeOperation xor
+css/compositing/inheritance.html
+	Property background-blend-mode does not inherit
+	Property background-blend-mode has initial value normal
+	Property isolation does not inherit
+	Property isolation has initial value auto
+	Property mix-blend-mode does not inherit
+	Property mix-blend-mode has initial value normal
+css/compositing/isolation/animation/isolation-no-interpolation.html
+	CSS Animations: property <isolation> from [initial] to [isolate] at (-0.3) should be [initial]
+	CSS Animations: property <isolation> from [initial] to [isolate] at (0) should be [initial]
+	CSS Animations: property <isolation> from [initial] to [isolate] at (0.3) should be [initial]
+	CSS Animations: property <isolation> from [initial] to [isolate] at (0.5) should be [isolate]
+	CSS Animations: property <isolation> from [initial] to [isolate] at (0.6) should be [isolate]
+	CSS Animations: property <isolation> from [initial] to [isolate] at (1) should be [isolate]
+	CSS Animations: property <isolation> from [initial] to [isolate] at (1.5) should be [isolate]
+	CSS Transitions with transition-behavior:allow-discrete: property <isolation> from [initial] to [isolate] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <isolation> from [initial] to [isolate] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <isolation> from [initial] to [isolate] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <isolation> from [initial] to [isolate] at (0.5) should be [isolate]
+	CSS Transitions with transition-behavior:allow-discrete: property <isolation> from [initial] to [isolate] at (0.6) should be [isolate]
+	CSS Transitions with transition-behavior:allow-discrete: property <isolation> from [initial] to [isolate] at (1) should be [isolate]
+	CSS Transitions with transition-behavior:allow-discrete: property <isolation> from [initial] to [isolate] at (1.5) should be [isolate]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <isolation> from [initial] to [isolate] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <isolation> from [initial] to [isolate] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <isolation> from [initial] to [isolate] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <isolation> from [initial] to [isolate] at (0.5) should be [isolate]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <isolation> from [initial] to [isolate] at (0.6) should be [isolate]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <isolation> from [initial] to [isolate] at (1) should be [isolate]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <isolation> from [initial] to [isolate] at (1.5) should be [isolate]
+	CSS Transitions with transition: all: property <isolation> from [initial] to [isolate] at (-0.3) should be [isolate]
+	CSS Transitions with transition: all: property <isolation> from [initial] to [isolate] at (0) should be [isolate]
+	CSS Transitions with transition: all: property <isolation> from [initial] to [isolate] at (0.3) should be [isolate]
+	CSS Transitions with transition: all: property <isolation> from [initial] to [isolate] at (0.5) should be [isolate]
+	CSS Transitions with transition: all: property <isolation> from [initial] to [isolate] at (0.6) should be [isolate]
+	CSS Transitions with transition: all: property <isolation> from [initial] to [isolate] at (1) should be [isolate]
+	CSS Transitions with transition: all: property <isolation> from [initial] to [isolate] at (1.5) should be [isolate]
+	CSS Transitions: property <isolation> from [initial] to [isolate] at (-0.3) should be [isolate]
+	CSS Transitions: property <isolation> from [initial] to [isolate] at (0) should be [isolate]
+	CSS Transitions: property <isolation> from [initial] to [isolate] at (0.3) should be [isolate]
+	CSS Transitions: property <isolation> from [initial] to [isolate] at (0.5) should be [isolate]
+	CSS Transitions: property <isolation> from [initial] to [isolate] at (0.6) should be [isolate]
+	CSS Transitions: property <isolation> from [initial] to [isolate] at (1) should be [isolate]
+	CSS Transitions: property <isolation> from [initial] to [isolate] at (1.5) should be [isolate]
+	Web Animations: property <isolation> from [initial] to [isolate] at (-0.3) should be [initial]
+	Web Animations: property <isolation> from [initial] to [isolate] at (0) should be [initial]
+	Web Animations: property <isolation> from [initial] to [isolate] at (0.3) should be [initial]
+	Web Animations: property <isolation> from [initial] to [isolate] at (0.5) should be [isolate]
+	Web Animations: property <isolation> from [initial] to [isolate] at (0.6) should be [isolate]
+	Web Animations: property <isolation> from [initial] to [isolate] at (1) should be [isolate]
+	Web Animations: property <isolation> from [initial] to [isolate] at (1.5) should be [isolate]
+css/compositing/mix-blend-mode/mix-blend-mode-parsing.html
+	Mix-blend-mode color
+	Mix-blend-mode color-burn
+	Mix-blend-mode color-dodge
+	Mix-blend-mode darken
+	Mix-blend-mode difference
+	Mix-blend-mode exclusion
+	Mix-blend-mode hard-light
+	Mix-blend-mode hue
+	Mix-blend-mode lighten
+	Mix-blend-mode luminosity
+	Mix-blend-mode multiply
+	Mix-blend-mode normal
+	Mix-blend-mode overlay
+	Mix-blend-mode plus-lighter
+	Mix-blend-mode saturation
+	Mix-blend-mode screen
+	Mix-blend-mode soft-light
+css/compositing/parsing/background-blend-mode-computed-multiple.html
+	Property background-blend-mode value 'normal, luminosity, color'
+	Property background-blend-mode value 'screen, overlay, screen'
+css/compositing/parsing/background-blend-mode-computed.html
+	Property background-blend-mode value 'color'
+	Property background-blend-mode value 'color-burn'
+	Property background-blend-mode value 'color-dodge'
+	Property background-blend-mode value 'darken'
+	Property background-blend-mode value 'difference'
+	Property background-blend-mode value 'exclusion'
+	Property background-blend-mode value 'hard-light'
+	Property background-blend-mode value 'hue'
+	Property background-blend-mode value 'lighten'
+	Property background-blend-mode value 'luminosity'
+	Property background-blend-mode value 'multiply'
+	Property background-blend-mode value 'normal'
+	Property background-blend-mode value 'overlay'
+	Property background-blend-mode value 'saturation'
+	Property background-blend-mode value 'screen'
+	Property background-blend-mode value 'soft-light'
+css/compositing/parsing/background-blend-mode-invalid.html
+	e.style['background-blend-mode'] = "auto" should not set the property value
+	e.style['background-blend-mode'] = "normal luminosity" should not set the property value
+css/compositing/parsing/background-blend-mode-valid.html
+	e.style['background-blend-mode'] = "color" should set the property value
+	e.style['background-blend-mode'] = "color-burn" should set the property value
+	e.style['background-blend-mode'] = "color-dodge" should set the property value
+	e.style['background-blend-mode'] = "darken" should set the property value
+	e.style['background-blend-mode'] = "difference" should set the property value
+	e.style['background-blend-mode'] = "exclusion" should set the property value
+	e.style['background-blend-mode'] = "hard-light" should set the property value
+	e.style['background-blend-mode'] = "hue" should set the property value
+	e.style['background-blend-mode'] = "lighten" should set the property value
+	e.style['background-blend-mode'] = "luminosity" should set the property value
+	e.style['background-blend-mode'] = "multiply" should set the property value
+	e.style['background-blend-mode'] = "normal" should set the property value
+	e.style['background-blend-mode'] = "normal, luminosity" should set the property value
+	e.style['background-blend-mode'] = "overlay" should set the property value
+	e.style['background-blend-mode'] = "saturation" should set the property value
+	e.style['background-blend-mode'] = "screen" should set the property value
+	e.style['background-blend-mode'] = "soft-light" should set the property value
+css/compositing/parsing/isolation-computed.html
+	Property isolation value 'auto'
+	Property isolation value 'isolate'
+css/compositing/parsing/isolation-invalid.html
+	e.style['isolation'] = "auto isolate" should not set the property value
+	e.style['isolation'] = "none" should not set the property value
+css/compositing/parsing/isolation-valid.html
+	e.style['isolation'] = "auto" should set the property value
+	e.style['isolation'] = "isolate" should set the property value
+css/compositing/parsing/mix-blend-mode-computed.html
+	Property mix-blend-mode value 'color'
+	Property mix-blend-mode value 'color-burn'
+	Property mix-blend-mode value 'color-dodge'
+	Property mix-blend-mode value 'darken'
+	Property mix-blend-mode value 'difference'
+	Property mix-blend-mode value 'exclusion'
+	Property mix-blend-mode value 'hard-light'
+	Property mix-blend-mode value 'hue'
+	Property mix-blend-mode value 'lighten'
+	Property mix-blend-mode value 'luminosity'
+	Property mix-blend-mode value 'multiply'
+	Property mix-blend-mode value 'normal'
+	Property mix-blend-mode value 'overlay'
+	Property mix-blend-mode value 'saturation'
+	Property mix-blend-mode value 'screen'
+	Property mix-blend-mode value 'soft-light'
+css/compositing/parsing/mix-blend-mode-invalid.html
+	e.style['mix-blend-mode'] = "auto" should not set the property value
+	e.style['mix-blend-mode'] = "normal luminosity" should not set the property value
+	e.style['mix-blend-mode'] = "normal, luminosity" should not set the property value
+css/compositing/parsing/mix-blend-mode-valid.html
+	e.style['mix-blend-mode'] = "color" should set the property value
+	e.style['mix-blend-mode'] = "color-burn" should set the property value
+	e.style['mix-blend-mode'] = "color-dodge" should set the property value
+	e.style['mix-blend-mode'] = "darken" should set the property value
+	e.style['mix-blend-mode'] = "difference" should set the property value
+	e.style['mix-blend-mode'] = "exclusion" should set the property value
+	e.style['mix-blend-mode'] = "hard-light" should set the property value
+	e.style['mix-blend-mode'] = "hue" should set the property value
+	e.style['mix-blend-mode'] = "lighten" should set the property value
+	e.style['mix-blend-mode'] = "luminosity" should set the property value
+	e.style['mix-blend-mode'] = "multiply" should set the property value
+	e.style['mix-blend-mode'] = "normal" should set the property value
+	e.style['mix-blend-mode'] = "overlay" should set the property value
+	e.style['mix-blend-mode'] = "saturation" should set the property value
+	e.style['mix-blend-mode'] = "screen" should set the property value
+	e.style['mix-blend-mode'] = "soft-light" should set the property value

@@ -1,0 +1,128 @@
+# The testharness subtests under encoding/streams that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+encoding/streams/backpressure.any.html
+	additional writes should wait for backpressure to be relieved for class TextDecoderStream
+	additional writes should wait for backpressure to be relieved for class TextEncoderStream
+	write() should not complete until read relieves backpressure for TextDecoderStream
+	write() should not complete until read relieves backpressure for TextEncoderStream
+encoding/streams/decode-attributes.any.html
+	a throwing fatal member should cause the constructor to throw
+	a throwing ignoreBOM member should cause the constructor to throw
+	constructing with a non-stringifiable encoding should throw
+	constructing with an invalid encoding should throw
+	encoding attribute should have correct value for 'ascii'
+	encoding attribute should have correct value for 'unicode-1-1-utf-8'
+	encoding attribute should have correct value for 'utf-16'
+	setting fatal to '' should set the attribute to false
+	setting fatal to '' should set the attribute to true
+	setting fatal to '0' should set the attribute to false
+	setting fatal to '1' should set the attribute to true
+	setting fatal to '[object Object]' should set the attribute to true
+	setting fatal to 'false' should set the attribute to false
+	setting fatal to 'null' should set the attribute to false
+	setting fatal to 'true' should set the attribute to true
+	setting fatal to 'undefined' should set the attribute to false
+	setting fatal to 'yes' should set the attribute to true
+	setting ignoreBOM to '' should set the attribute to false
+	setting ignoreBOM to '' should set the attribute to true
+	setting ignoreBOM to '0' should set the attribute to false
+	setting ignoreBOM to '1' should set the attribute to true
+	setting ignoreBOM to '[object Object]' should set the attribute to true
+	setting ignoreBOM to 'false' should set the attribute to false
+	setting ignoreBOM to 'null' should set the attribute to false
+	setting ignoreBOM to 'true' should set the attribute to true
+	setting ignoreBOM to 'undefined' should set the attribute to false
+	setting ignoreBOM to 'yes' should set the attribute to true
+encoding/streams/decode-bad-chunks.any.html
+	chunk of type array should error the stream
+	chunk of type null should error the stream
+	chunk of type numeric should error the stream
+	chunk of type object, not BufferSource should error the stream
+	chunk of type undefined should error the stream
+encoding/streams/decode-ignore-bom.any.html
+	ignoreBOM should work for encoding utf-16be, split at character 0
+	ignoreBOM should work for encoding utf-16be, split at character 1
+	ignoreBOM should work for encoding utf-16be, split at character 2
+	ignoreBOM should work for encoding utf-16be, split at character 3
+	ignoreBOM should work for encoding utf-16le, split at character 0
+	ignoreBOM should work for encoding utf-16le, split at character 1
+	ignoreBOM should work for encoding utf-16le, split at character 2
+	ignoreBOM should work for encoding utf-16le, split at character 3
+	ignoreBOM should work for encoding utf-8, split at character 0
+	ignoreBOM should work for encoding utf-8, split at character 1
+	ignoreBOM should work for encoding utf-8, split at character 2
+	ignoreBOM should work for encoding utf-8, split at character 3
+encoding/streams/decode-incomplete-input.any.html
+	incomplete input with error mode "fatal" should error the stream
+	incomplete input with error mode "replacement" should end with a replacement character
+encoding/streams/decode-non-utf8.any.html
+	TextDecoderStream should be able to decode UTF-16BE
+	TextDecoderStream should be able to decode UTF-16LE
+	TextDecoderStream should be able to decode invalid sequences in UTF-16BE
+	TextDecoderStream should be able to decode invalid sequences in UTF-16LE
+	TextDecoderStream should be able to reject invalid sequences in UTF-16BE
+	TextDecoderStream should be able to reject invalid sequences in UTF-16LE
+encoding/streams/decode-split-character.any.html
+	a code point should be emitted as soon as all bytes are available
+	a code point split between chunks should not be emitted until all bytes are available; split point = 2
+	a code point split between chunks should not be emitted until all bytes are available; split point = 3
+	a code point split between chunks should not be emitted until all bytes are available; split point = 4
+	a code point split between chunks should not be emitted until all bytes are available; split point = 5
+	an empty chunk inside a code point split between chunks should not change the output; split point = 1
+	an empty chunk inside a code point split between chunks should not change the output; split point = 2
+	an empty chunk inside a code point split between chunks should not change the output; split point = 3
+	an empty chunk inside a code point split between chunks should not change the output; split point = 4
+	an empty chunk inside a code point split between chunks should not change the output; split point = 5
+	an empty chunk inside a code point split between chunks should not change the output; split point = 6
+encoding/streams/decode-utf8.any.html
+	UTF-8 EOF handling - ArrayBuffer
+	UTF-8 EOF handling - SharedArrayBuffer
+	a trailing empty chunk should be ignored - ArrayBuffer
+	a trailing empty chunk should be ignored - SharedArrayBuffer
+	an initial empty chunk should be ignored - ArrayBuffer
+	an initial empty chunk should be ignored - SharedArrayBuffer
+	decoding a transferred ArrayBuffer chunk should give no output
+	decoding a transferred Uint8Array chunk should give no output
+	decoding an empty chunk should give no output chunks - ArrayBuffer
+	decoding an empty chunk should give no output chunks - SharedArrayBuffer
+	decoding one UTF-8 chunk should give one output string - ArrayBuffer
+	decoding one UTF-8 chunk should give one output string - SharedArrayBuffer
+encoding/streams/encode-bad-chunks.any.html
+	a chunk that cannot be converted to a string should error the streams
+	input of type array should be converted correctly to string
+	input of type null should be converted correctly to string
+	input of type numeric should be converted correctly to string
+	input of type object should be converted correctly to string
+	input of type undefined should be converted correctly to string
+encoding/streams/encode-utf8.any.html
+	a character following one split between chunks should be correctly encoded
+	a character split between chunks should be correctly encoded
+	a leading empty chunk should be ignored
+	a leading surrogate chunk should be carried past empty chunks
+	a leading surrogate chunk should error when it is clear it didn't form a pair
+	a non-terminal unpaired leading surrogate should immediately be replaced
+	a plain ASCII chunk should be converted
+	a stream ending in a leading surrogate should emit a replacement character as a final chunk
+	a terminal unpaired trailing surrogate should immediately be replaced
+	a trailing empty chunk should be ignored
+	an empty string should result in no output chunk
+	an unmatched surrogate at the end of a chunk followed by a plane 1 character split into two chunks should result in the encoded plane 1 character appearing in the last output chunk
+	an unmatched surrogate at the end of a chunk followed by an ascii character in the next chunk should be replaced with the replacement character at the start of the next output chunk
+	an unmatched surrogate at the end of a chunk followed by an astral character in the next chunk should be replaced with the replacement character at the start of the next output chunk
+	characters in the ISO-8859-1 range should be encoded correctly
+	encoding one string of UTF-8 should give one complete chunk
+	two consecutive astral characters each split down the middle should be correctly reassembled
+	two consecutive astral characters each split down the middle with an invalid surrogate in the middle should be correctly encoded
+	two leading chunks should result in two replacement characters
+encoding/streams/invalid-realm.window.html
+	TextDecoderStream: close in detached realm should succeed
+	TextDecoderStream: write in detached realm should succeed
+	TextEncoderStream: close in detached realm should succeed
+	TextEncoderStream: write in detached realm should succeed
+encoding/streams/readable-writable-properties.any.html
+	TextDecoderStream readable and writable properties must pass brand checks
+	TextEncoderStream readable and writable properties must pass brand checks
+encoding/streams/realms.window.html
+	a TextDecoderStream object should be associated with the realm the constructor came from
+	a TextEncoderStream object should be associated with the realm the constructor came from

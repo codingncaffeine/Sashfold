@@ -1,0 +1,376 @@
+# The testharness subtests under navigation-timing that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+navigation-timing/buffered-flag.window.html
+	PerformanceObserver with buffered flag sees previous navigation entry.
+navigation-timing/idlharness.window.html
+	Partial interface Performance: member names are unique
+	Partial interface Performance: original interface defined
+	Partial interface Performance: valid exposure set
+	Partial interface Window: member names are unique
+	Partial interface mixin WindowOrWorkerGlobalScope: member names are unique
+	Partial interface mixin WindowOrWorkerGlobalScope: original interface mixin defined
+	Performance interface object length
+	Performance interface object name
+	Performance interface: attribute navigation
+	Performance interface: attribute timeOrigin
+	Performance interface: attribute timing
+	Performance interface: existence and properties of interface object
+	Performance interface: existence and properties of interface prototype object
+	Performance interface: existence and properties of interface prototype object's "constructor" property
+	Performance interface: existence and properties of interface prototype object's @@unscopables property
+	Performance interface: operation now()
+	Performance interface: operation toJSON()
+	Performance interface: performance must inherit property "navigation" with the proper type
+	Performance interface: performance must inherit property "now()" with the proper type
+	Performance interface: performance must inherit property "timeOrigin" with the proper type
+	Performance interface: performance must inherit property "timing" with the proper type
+	Performance interface: performance must inherit property "toJSON()" with the proper type
+	Performance must be primary interface of performance
+	PerformanceNavigation interface object length
+	PerformanceNavigation interface object name
+	PerformanceNavigation interface: attribute redirectCount
+	PerformanceNavigation interface: attribute type
+	PerformanceNavigation interface: constant TYPE_BACK_FORWARD on interface object
+	PerformanceNavigation interface: constant TYPE_BACK_FORWARD on interface prototype object
+	PerformanceNavigation interface: constant TYPE_NAVIGATE on interface object
+	PerformanceNavigation interface: constant TYPE_NAVIGATE on interface prototype object
+	PerformanceNavigation interface: constant TYPE_RELOAD on interface object
+	PerformanceNavigation interface: constant TYPE_RELOAD on interface prototype object
+	PerformanceNavigation interface: constant TYPE_RESERVED on interface object
+	PerformanceNavigation interface: constant TYPE_RESERVED on interface prototype object
+	PerformanceNavigation interface: existence and properties of interface object
+	PerformanceNavigation interface: existence and properties of interface prototype object
+	PerformanceNavigation interface: existence and properties of interface prototype object's "constructor" property
+	PerformanceNavigation interface: existence and properties of interface prototype object's @@unscopables property
+	PerformanceNavigation interface: operation toJSON()
+	PerformanceNavigation interface: performance.navigation must inherit property "TYPE_BACK_FORWARD" with the proper type
+	PerformanceNavigation interface: performance.navigation must inherit property "TYPE_NAVIGATE" with the proper type
+	PerformanceNavigation interface: performance.navigation must inherit property "TYPE_RELOAD" with the proper type
+	PerformanceNavigation interface: performance.navigation must inherit property "TYPE_RESERVED" with the proper type
+	PerformanceNavigation interface: performance.navigation must inherit property "redirectCount" with the proper type
+	PerformanceNavigation interface: performance.navigation must inherit property "toJSON()" with the proper type
+	PerformanceNavigation interface: performance.navigation must inherit property "type" with the proper type
+	PerformanceNavigation must be primary interface of performance.navigation
+	PerformanceNavigationTiming interface object length
+	PerformanceNavigationTiming interface object name
+	PerformanceNavigationTiming interface: attribute domComplete
+	PerformanceNavigationTiming interface: attribute domContentLoadedEventEnd
+	PerformanceNavigationTiming interface: attribute domContentLoadedEventStart
+	PerformanceNavigationTiming interface: attribute domInteractive
+	PerformanceNavigationTiming interface: attribute loadEventEnd
+	PerformanceNavigationTiming interface: attribute loadEventStart
+	PerformanceNavigationTiming interface: attribute redirectCount
+	PerformanceNavigationTiming interface: attribute type
+	PerformanceNavigationTiming interface: attribute unloadEventEnd
+	PerformanceNavigationTiming interface: attribute unloadEventStart
+	PerformanceNavigationTiming interface: existence and properties of interface object
+	PerformanceNavigationTiming interface: existence and properties of interface prototype object
+	PerformanceNavigationTiming interface: existence and properties of interface prototype object's "constructor" property
+	PerformanceNavigationTiming interface: existence and properties of interface prototype object's @@unscopables property
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "domComplete" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "domContentLoadedEventEnd" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "domContentLoadedEventStart" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "domInteractive" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "loadEventEnd" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "loadEventStart" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "redirectCount" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "toJSON()" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "type" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "unloadEventEnd" with the proper type
+	PerformanceNavigationTiming interface: performance.getEntriesByType("navigation")[0] must inherit property "unloadEventStart" with the proper type
+	PerformanceNavigationTiming must be primary interface of performance.getEntriesByType("navigation")[0]
+	PerformanceTiming interface object length
+	PerformanceTiming interface object name
+	PerformanceTiming interface: attribute connectEnd
+	PerformanceTiming interface: attribute connectStart
+	PerformanceTiming interface: attribute domComplete
+	PerformanceTiming interface: attribute domContentLoadedEventEnd
+	PerformanceTiming interface: attribute domContentLoadedEventStart
+	PerformanceTiming interface: attribute domInteractive
+	PerformanceTiming interface: attribute domLoading
+	PerformanceTiming interface: attribute domainLookupEnd
+	PerformanceTiming interface: attribute domainLookupStart
+	PerformanceTiming interface: attribute fetchStart
+	PerformanceTiming interface: attribute loadEventEnd
+	PerformanceTiming interface: attribute loadEventStart
+	PerformanceTiming interface: attribute navigationStart
+	PerformanceTiming interface: attribute redirectEnd
+	PerformanceTiming interface: attribute redirectStart
+	PerformanceTiming interface: attribute requestStart
+	PerformanceTiming interface: attribute responseEnd
+	PerformanceTiming interface: attribute responseStart
+	PerformanceTiming interface: attribute secureConnectionStart
+	PerformanceTiming interface: attribute unloadEventEnd
+	PerformanceTiming interface: attribute unloadEventStart
+	PerformanceTiming interface: existence and properties of interface object
+	PerformanceTiming interface: existence and properties of interface prototype object
+	PerformanceTiming interface: existence and properties of interface prototype object's "constructor" property
+	PerformanceTiming interface: existence and properties of interface prototype object's @@unscopables property
+	PerformanceTiming interface: operation toJSON()
+	PerformanceTiming interface: performance.timing must inherit property "connectEnd" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "connectStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "domComplete" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "domContentLoadedEventEnd" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "domContentLoadedEventStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "domInteractive" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "domLoading" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "domainLookupEnd" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "domainLookupStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "fetchStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "loadEventEnd" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "loadEventStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "navigationStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "redirectEnd" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "redirectStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "requestStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "responseEnd" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "responseStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "secureConnectionStart" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "toJSON()" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "unloadEventEnd" with the proper type
+	PerformanceTiming interface: performance.timing must inherit property "unloadEventStart" with the proper type
+	PerformanceTiming must be primary interface of performance.timing
+	Stringification of performance
+	Stringification of performance.getEntriesByType("navigation")[0]
+	Stringification of performance.navigation
+	Stringification of performance.timing
+	Window includes AnimationFrameProvider: member names are unique
+	Window includes GlobalEventHandlers: member names are unique
+	Window includes WindowEventHandlers: member names are unique
+	Window includes WindowLocalStorage: member names are unique
+	Window includes WindowOrWorkerGlobalScope: member names are unique
+	Window includes WindowSessionStorage: member names are unique
+	Window interface: attribute performance
+	WorkerGlobalScope includes WindowOrWorkerGlobalScope: member names are unique
+	idl_test setup
+	idl_test validation
+navigation-timing/nav2-test-attributes-exist.html
+	Performance navigation timing entries are observable.
+navigation-timing/nav2-test-document-open.html
+	Navigation Timing 2 WPT
+navigation-timing/nav2-test-frame-removed.html
+	Navigation Timing 2 WPT
+navigation-timing/nav2-test-instance-accessible-from-the-start.html
+	PerformanceNavigationTiming instance exists with reasonable values.
+navigation-timing/nav2-test-instance-accessors.html
+	Performance navigation timing entries are accessible through three different accessors.
+navigation-timing/nav2-test-navigate-iframe.html
+	navigation.name updated when iframe URL changes
+navigation-timing/nav2-test-navigate-within-document.html
+	Navigation Timing 2 WPT
+navigation-timing/nav2-test-navigation-type-navigate.html
+	Navigation type to be navigate.
+navigation-timing/nav2-test-redirect-none.html
+	Naivation without redirects.
+navigation-timing/nav2-test-unique-nav-instances.html
+	Each window has a unique nav timing 2 instance.
+navigation-timing/po-navigation.html
+	navigation entry is observable
+navigation-timing/secure-connection-start-reuse.https.html
+	Test that secureConnectionStart value is as expected when reused
+navigation-timing/supported-navigation-type.window.html
+	'navigation' entries should be observable.
+	supportedEntryTypes contains 'navigation'.
+navigation-timing/test-document-open.html
+	connectEnd is the same after document open.
+	connectStart is the same after document open.
+	domComplete is the same after document open.
+	domContentLoadedEventEnd is the same after document open.
+	domContentLoadedEventStart is the same after document open.
+	domInteractive is the same after document open.
+	domLoading is the same after document open.
+	domainLookupEnd is the same after document open.
+	domainLookupStart is the same after document open.
+	fetchStart is the same after document open.
+	loadEventEnd is the same after document open.
+	loadEventStart is the same after document open.
+	navigationStart is the same after document open.
+	redirectEnd is the same after document open.
+	redirectStart is the same after document open.
+	requestStart is the same after document open.
+	responseEnd is the same after document open.
+	responseStart is the same after document open.
+	unloadEventEnd is the same after document open.
+	unloadEventStart is the same after document open.
+	window.performance is defined
+navigation-timing/test-document-readiness-exist.html
+	Document readiness has complete state.
+	Document readiness has interactive state.
+	Document readiness has loading state.
+navigation-timing/test-navigate-within-document.html
+	connectEnd is the same after in document navigation.
+	connectStart is the same after in document navigation.
+	domComplete is the same after in document navigation.
+	domContentLoadedEventEnd is the same after in document navigation.
+	domContentLoadedEventStart is the same after in document navigation.
+	domInteractive is the same after in document navigation.
+	domLoading is the same after in document navigation.
+	domainLookupEnd is the same after in document navigation.
+	domainLookupStart is the same after in document navigation.
+	fetchStart is the same after in document navigation.
+	loadEventEnd is the same after in document navigation.
+	loadEventStart is the same after in document navigation.
+	navigationStart is the same after in document navigation.
+	redirectEnd is the same after in document navigation.
+	redirectStart is the same after in document navigation.
+	requestStart is the same after in document navigation.
+	responseEnd is the same after in document navigation.
+	responseStart is the same after in document navigation.
+	unloadEventEnd is the same after in document navigation.
+	unloadEventStart is the same after in document navigation.
+	window.performance is defined
+	window.performance.timing is defined
+navigation-timing/test-navigation-attributes-exist.html
+	window.performance is defined
+	window.performance.navigation is defined
+	window.performance.navigation.redirectCount is defined.
+	window.performance.navigation.type is defined.
+navigation-timing/test-navigation-redirectCount-none.html
+	navigation.redirectCount on an non-redirected navigation
+	timing.redirectEnd on an non-redirected navigation
+	timing.redirectStart on an non-redirected navigation
+	window.performance is defined
+	window.performance.navigation is defined
+navigation-timing/test-navigation-type-backforward.html
+	window.performance is defined
+	window.performance.navigation is defined
+	window.performance.navigation.type == TYPE_NAVIGATE
+navigation-timing/test-navigation-type-enums.html
+	window.performance is defined
+	window.performance.navigation is defined
+	window.performance.navigation.TYPE_BACK_FORWARD = 2
+	window.performance.navigation.TYPE_BACK_FORWARD is defined.
+	window.performance.navigation.TYPE_NAVIGATE = 0
+	window.performance.navigation.TYPE_NAVIGATE is defined.
+	window.performance.navigation.TYPE_RELOAD = 1
+	window.performance.navigation.TYPE_RELOAD is defined.
+	window.performance.navigation.TYPE_RESERVED = 255
+	window.performance.navigation.TYPE_RESERVED is defined.
+navigation-timing/test-navigation-type-reload.html
+	Reload connectEnd > Original connectEnd
+	Reload connectStart > Original connectStart
+	Reload domComplete(0) == Original domComplete(0)
+	Reload domContentLoadedEventEnd(0) == Original domContentLoadedEventEnd(0)
+	Reload domContentLoadedEventStart(0) == Original domContentLoadedEventStart(0)
+	Reload domInteractive(0) == Original domInteractive(0)
+	Reload domLoading > Original domLoading
+	Reload domainLookupEnd > Original domainLookupEnd
+	Reload domainLookupStart > Original domainLookupStart
+	Reload fetchStart > Original fetchStart
+	Reload loadEventEnd(0) == Original loadEventEnd(0)
+	Reload loadEventStart(0) == Original loadEventStart(0)
+	Reload navigationStart > Original navigationStart
+	Reload redirectEnd(0) == Original redirectEnd(0)
+	Reload redirectStart(0) == Original redirectStart(0)
+	Reload requestStart > Original requestStart
+	Reload responseEnd > Original responseEnd
+	Reload responseStart > Original responseStart
+	Reload unloadEventEnd(0) == Original unloadEventEnd(0)
+	Reload unloadEventStart(0) == Original unloadEventStart(0)
+	window.performance is defined
+	window.performance.navigation is defined
+navigation-timing/test-no-previous-document.html
+	timing.navigation.type is TYPE_NAVIGATE
+	timing.unloadEventEnd == 0 navigation with no previous document
+	timing.unloadEventStart == 0 on navigation with no previous document
+	window.performance is defined
+	window.performance.navigation is defined
+navigation-timing/test-performance-attributes-exist-in-object.html
+	window.performance is defined
+	window.performance.navigation is defined
+	window.performance.timing is defined
+navigation-timing/test-performance-attributes-exist.html
+	window.performance is defined
+	window.performance.navigation is defined
+	window.performance.timing is defined
+navigation-timing/test-performance-attributes.sub.html
+	Check that performance.timing has reasonable values for secureConnectionStart and other attributes
+navigation-timing/test-readwrite.html
+	var performance is read/write
+	window.performance is defined
+	window.performance is read/write
+navigation-timing/test-timing-attributes-exist.html
+	window.performance is defined
+	window.performance.timing is defined
+	window.performance.timing.connectEnd is defined.
+	window.performance.timing.connectStart is defined.
+	window.performance.timing.domComplete is defined.
+	window.performance.timing.domContentLoadedEventEnd is defined.
+	window.performance.timing.domContentLoadedEventStart is defined.
+	window.performance.timing.domInteractive is defined.
+	window.performance.timing.domLoading is defined.
+	window.performance.timing.domainLookupEnd is defined.
+	window.performance.timing.domainLookupStart is defined.
+	window.performance.timing.fetchStart is defined.
+	window.performance.timing.loadEventEnd is defined.
+	window.performance.timing.loadEventStart is defined.
+	window.performance.timing.navigationStart is defined.
+	window.performance.timing.redirectEnd is defined.
+	window.performance.timing.redirectStart is defined.
+	window.performance.timing.requestStart is defined.
+	window.performance.timing.responseEnd is defined.
+	window.performance.timing.responseStart is defined.
+	window.performance.timing.unloadEventEnd is defined.
+	window.performance.timing.unloadEventStart is defined.
+navigation-timing/test-timing-attributes-order.html
+	window.performance is defined
+	window.performance.navigation is defined
+	window.performance.navigation.type == TYPE_NAVIGATE
+	window.performance.timing is defined
+	window.performance.timing.connectEnd >= window.performance.timing.connectStart
+	window.performance.timing.connectEnd difference with window.performance.timing.connectStart is 0 or at least 5 microseconds
+	window.performance.timing.connectStart >= window.performance.timing.domainLookupEnd
+	window.performance.timing.connectStart difference with window.performance.timing.domainLookupEnd is 0 or at least 5 microseconds
+	window.performance.timing.domComplete >= window.performance.timing.domContentLoadedEventEnd
+	window.performance.timing.domComplete difference with window.performance.timing.domContentLoadedEventEnd is 0 or at least 5 microseconds
+	window.performance.timing.domContentLoadedEventEnd >= window.performance.timing.domContentLoadedEventStart
+	window.performance.timing.domContentLoadedEventEnd difference with window.performance.timing.domContentLoadedEventStart is 0 or at least 5 microseconds
+	window.performance.timing.domContentLoadedEventStart >= window.performance.timing.domInteractive
+	window.performance.timing.domContentLoadedEventStart difference with window.performance.timing.domInteractive is 0 or at least 5 microseconds
+	window.performance.timing.domInteractive >= window.performance.timing.responseEnd
+	window.performance.timing.domInteractive difference with window.performance.timing.responseEnd is 0 or at least 5 microseconds
+	window.performance.timing.domLoading >= window.performance.timing.fetchStart
+	window.performance.timing.domLoading difference with window.performance.timing.fetchStart is 0 or at least 5 microseconds
+	window.performance.timing.domainLookupEnd >= window.performance.timing.domainLookupStart
+	window.performance.timing.domainLookupEnd difference with window.performance.timing.domainLookupStart is 0 or at least 5 microseconds
+	window.performance.timing.domainLookupStart >= window.performance.timing.fetchStart
+	window.performance.timing.domainLookupStart difference with window.performance.timing.fetchStart is 0 or at least 5 microseconds
+	window.performance.timing.fetchStart >= window.performance.timing.navigationStart
+	window.performance.timing.fetchStart difference with window.performance.timing.navigationStart is 0 or at least 5 microseconds
+	window.performance.timing.loadEventEnd >= window.performance.timing.loadEventStart
+	window.performance.timing.loadEventEnd difference with window.performance.timing.loadEventStart is 0 or at least 5 microseconds
+	window.performance.timing.loadEventStart >= window.performance.timing.domContentLoadedEventEnd
+	window.performance.timing.loadEventStart difference with window.performance.timing.domContentLoadedEventEnd is 0 or at least 5 microseconds
+	window.performance.timing.redirectEnd == 0
+	window.performance.timing.redirectStart == 0
+	window.performance.timing.requestStart >= window.performance.timing.connectEnd
+	window.performance.timing.requestStart difference with window.performance.timing.connectEnd is 0 or at least 5 microseconds
+	window.performance.timing.responseEnd >= window.performance.timing.responseStart
+	window.performance.timing.responseEnd difference with window.performance.timing.responseStart is 0 or at least 5 microseconds
+	window.performance.timing.responseStart >= window.performance.timing.requestStart
+	window.performance.timing.responseStart difference with window.performance.timing.requestStart is 0 or at least 5 microseconds
+	window.performance.timing.unloadEventEnd >= window.performance.timing.unloadEventStart
+	window.performance.timing.unloadEventEnd difference with window.performance.timing.unloadEventStart is 0 or at least 5 microseconds
+	window.performance.timing.unloadEventStart >= window.performance.timing.navigationStart
+	window.performance.timing.unloadEventStart difference with window.performance.timing.navigationStart is 0 or at least 5 microseconds
+navigation-timing/test-timing-client-redirect.html
+	window.performance is defined
+	window.performance.navigation is defined
+	window.performance.timing is defined
+navigation-timing/test-timing-reload.html
+	window.performance is defined
+	window.performance.navigation is defined
+navigation-timing/test-timing-server-redirect.html
+	window.performance is defined
+	window.performance.navigation is defined
+navigation-timing/test-timing-xserver-redirect.html
+	window.performance is defined
+	window.performance.navigation is defined
+navigation-timing/test-unique-performance-objects.html
+	Different window objects have unique performance objects
+	window.performance is defined
+	window.performance.timing is defined
+navigation-timing/unload-event-same-origin-check.html
+	No previous document
+	Previous document cross origin

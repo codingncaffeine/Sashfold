@@ -1,0 +1,206 @@
+# The testharness subtests under html/semantics/embedded-content/the-iframe-element that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/embedded-content/the-iframe-element/change_parentage.html
+	Change the frame heriarchy
+html/semantics/embedded-content/the-iframe-element/content_document_changes_only_after_load_matures.html
+	contentDocument should only change after a load matures.
+html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-cross-site.sub.html
+	Below-viewport iframes load lazily
+	In-viewport iframes load eagerly
+html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-in-scroller-cross-site.sub.html
+	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-nested-cross-site.sub.html
+	Below-viewport iframe nested in a cross-site frame loads lazily
+	In-viewport iframe nested in a cross-site frame loads eagerly
+	In-viewport iframes load eagerly
+html/semantics/embedded-content/the-iframe-element/cross-site/iframe-loading-lazy-siblings-cross-site.sub.html
+	Below-viewport left iframe loads lazily
+	Below-viewport right iframe loads lazily
+	In-viewport left iframe loads eagerly
+	In-viewport right iframe loads eagerly
+html/semantics/embedded-content/the-iframe-element/document-getters-return-null-for-cross-origin.html
+	HTMLIFrameElement.contentDocument for cross-origin document
+	HTMLIFrameElement.getSVGDocument() for cross-origin document
+html/semantics/embedded-content/the-iframe-element/historical.html
+	iframe.allowPaymentRequest should not be supported
+	iframe.seamless should not be supported
+html/semantics/embedded-content/the-iframe-element/iframe-append-to-child-document.html
+	Append iframe element to its own child document
+html/semantics/embedded-content/the-iframe-element/iframe-display-none-with-object.html
+	Load event triggered on window
+html/semantics/embedded-content/the-iframe-element/iframe-first-load-canceled-second-load-blank.html
+	about:blank navigation is asynchronous, even if the initial one is canceled.
+html/semantics/embedded-content/the-iframe-element/iframe-load-event.html
+	load event of blob URL
+	load event of initial about:blank
+html/semantics/embedded-content/the-iframe-element/iframe-loading-eager.html
+	Test that iframes with loading='eager' load immediately regardless of their position with respect to the viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-history-pushState.html
+	History state change for iframe loading='lazy' before it is loaded: history.pushState
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-history-replaceState.html
+	History state change for iframe loading='lazy' before it is loaded: history.replaceState
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-script-disabled-iframe.html
+	Iframes with loading='lazy' in script disabled iframe are not handled\n       as 'lazy'
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal-far.html
+	Test that lazy-loaded iframes do not load when far from viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-horizontal.html
+	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-2.html
+	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-3.html
+	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-4.html
+	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested-5.html
+	Test that lazy-loaded images load when near viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller-nested.html
+	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-in-scroller.html
+	Test that lazy-loaded iframes load when near viewport.
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-location-replace-set-src.html
+	Navigating iframe loading='lazy' and then setting src: location.replace
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-reload-location-reload.html
+	Reloading iframe loading='lazy' before it is loaded: location.reload
+html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy.html
+	In-viewport iframes load eagerly
+html/semantics/embedded-content/the-iframe-element/iframe-network-error.sub.html
+	navigating an existing iframe: X-Frame-Options prevents embedding
+	navigating an existing iframe: nonexistent host
+	new iframe: X-Frame-Options prevents embedding
+	new iframe: nonexistent host
+html/semantics/embedded-content/the-iframe-element/iframe-nosrc.html
+	iframe.contentDocument should not be changed
+	load event of iframe should not be fired after processing the element
+html/semantics/embedded-content/the-iframe-element/iframe-synchronously-discard.html
+	IFrame discards are processed synchronously
+html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_01.htm
+	javascript: URL creating a document in an about:blank iframe
+html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_in_src.htm
+	ArrayBuffer: javascript:new ArrayBuffer(8)
+	String object: javascript:new String("foo")
+	TypeError: javascript:new TypeError("foo")
+	array: javascript:["foo"]
+	boolean: javascript:true
+	empty string: javascript:""
+	function: javascript:(() => { return function() {}; })()
+	global: javascript:window
+	host object: javascript:document
+	null: javascript:null
+	number: javascript:1
+	object: javascript:{"foo": "bar"}
+	regexp: javascript:/foo/
+	string: javascript:"foo"
+	undefined: javascript:void(0)
+html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_initial_insertion.html
+	javascript: URL in iframe src, initial insertion check
+html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_loading_lazy.htm
+	javascript: URL in iframe src and loading="lazy"
+html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_not_about_blank.html
+	javascript: URL in iframe src, initial src is not about:blank
+html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_remove_srcdoc.html
+	javascript: URL in iframe src, removing srcdoc
+html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_xhr.html
+	Image load should not trigger load event for non-initial javascript URL load
+	Load event for initial javascript URL load should be fired after script execution
+html/semantics/embedded-content/the-iframe-element/iframe_navigate_ancestor-1.sub.html
+	A => B => B: B should be able to navigate B.
+html/semantics/embedded-content/the-iframe-element/iframe_navigate_javascript_url.htm
+	location.href = 'javascript:"foo"' should fire a load event
+	location.href = 'javascript:1' should not fire a load event
+html/semantics/embedded-content/the-iframe-element/iframe_remove_src.html
+	Test that removing the src attribute of an iframe loads about:blank\n  instead of whatever was loaded previously.
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_script.html
+	iframe_sandbox_allow_scripts
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_block_modals-2.html
+	Frames without `allow-modals` should not be able to open modal dialogs
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_block_modals-3.html
+	Frames without `allow-modals` should not be able to open modal dialogs
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_ancestor-1.html
+	Check that sandboxed iframe can not navigate their ancestors
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_ancestor-2.html
+	Check that unsandboxed iframe can navigate their ancestors
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_descendants.html
+	Check that sandboxed iframe can navigate their descendants
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_history_go_back.html
+	Check that sandboxed iframe can not navigate their ancestors
+html/semantics/embedded-content/the-iframe-element/iframe_sandbox_navigate_itself.html
+	Check that sandboxed iframe can navigate itself
+html/semantics/embedded-content/the-iframe-element/move-node-local-root-events-still-fire.html
+	Event handler-bearing node moved across local roots and its event listeners still work
+html/semantics/embedded-content/the-iframe-element/move-node-local-root.html
+	Event handler-bearing node moved across local roots in the same tab/page
+html/semantics/embedded-content/the-iframe-element/move_iframe_in_dom_01.html
+	moving modified IFRAME in document (original page about:blank, DOM modification)
+html/semantics/embedded-content/the-iframe-element/move_iframe_in_dom_02.html
+	moving modified IFRAME in document (original page about:blank, document.write modification)
+html/semantics/embedded-content/the-iframe-element/move_iframe_in_dom_03.html
+	moving modified IFRAME in document (original page from server, DOM modification)
+html/semantics/embedded-content/the-iframe-element/move_iframe_in_dom_04.html
+	moving modified IFRAME in document (original page from server, document.write modification)
+html/semantics/embedded-content/the-iframe-element/sandbox-ascii-case-insensitive.html
+	iframe 'sandbox' ASCII case insensitive, allow-same-orİgin
+	iframe 'sandbox' ASCII case insensitive, allow-ſcripts
+html/semantics/embedded-content/the-iframe-element/sandbox_001.htm
+	Allow script execution inside iframe with sandbox attribute when sandbox='allow-scripts'.
+html/semantics/embedded-content/the-iframe-element/sandbox_002.htm
+	Allow autoplay for HTML5 Video inside iframe with sandbox attribute if sandbox='allow-scripts'.
+html/semantics/embedded-content/the-iframe-element/sandbox_004.htm
+	Fallback content is always displayed for sandboxed PDFs
+html/semantics/embedded-content/the-iframe-element/sandbox_005.htm
+	Block script execution inside iframe with sandbox attribute.
+html/semantics/embedded-content/the-iframe-element/sandbox_011.htm
+	DOMTokenList add(DomString)
+	DOMTokenList case sensitivity
+	DOMTokenList contains(DomString)
+	DOMTokenList item(index)
+	DOMTokenList length
+	DOMTokenList remove(DomString)
+	DOMTokenList sandbox.toString()
+	DOMTokenList toggle(DomString) - Returns true if token is now present (it was added); returns false if it is not (it was removed).
+html/semantics/embedded-content/the-iframe-element/sandbox_012.htm
+	value of sandbox attribute must be an unordered set of unique space-separated tokens.
+html/semantics/embedded-content/the-iframe-element/sandbox_013.htm
+	value of sandbox attribute must be an unordered set of unique space-separated tokens.
+html/semantics/embedded-content/the-iframe-element/sandbox_014.htm
+	value of sandbox attribute must be an unordered set of unique space-separated tokens.
+html/semantics/embedded-content/the-iframe-element/sandbox_015.htm
+	value of sandbox attribute must be an unordered set of unique space-separated tokens.
+html/semantics/embedded-content/the-iframe-element/sandbox_016.htm
+	value of sandbox attribute must be an unordered set of unique space-separated tokens.
+html/semantics/embedded-content/the-iframe-element/sandbox_017.htm
+	value of sandbox attribute must be an unordered set of unique space-separated tokens.
+html/semantics/embedded-content/the-iframe-element/sandbox_018.htm
+	value of sandbox attribute must be an unordered set of unique space-separated tokens.
+html/semantics/embedded-content/the-iframe-element/sandbox_019.htm
+	value of sandbox attribute must be an unordered set of unique space-separated tokens.
+html/semantics/embedded-content/the-iframe-element/sandbox_023.htm
+	Allow sandbox iframe to access other content from the same origin if sandbox='allow-same-origin'
+html/semantics/embedded-content/the-iframe-element/sandbox_024.htm
+	document.cookie access is allowed inside iframe with sandbox='allow-same-origin'.
+html/semantics/embedded-content/the-iframe-element/sandbox_025.htm
+	Allow parent content to access sandbox child iframe content when sandbox='allow-same-origin'
+html/semantics/embedded-content/the-iframe-element/sandbox_026.htm
+	Allow localStorage and sessionStorage access inside iframe with sandbox='allow-same-origin allow-scripts'
+html/semantics/embedded-content/the-iframe-element/sandbox_027.htm
+	Allow XMLHttpRequest in an iframe with the sandbox attribute if sandbox='allow-same-origin'.
+html/semantics/embedded-content/the-iframe-element/sandbox_028.htm
+	Block sandbox iframe from accessing other content from the same origin.
+html/semantics/embedded-content/the-iframe-element/sandbox_029.htm
+	Block document.cookie inside iframe with the sandbox attribute.
+html/semantics/embedded-content/the-iframe-element/sandbox_030.htm
+	Block parent content to access sandbox child iframe content when sandbox attribute exists
+html/semantics/embedded-content/the-iframe-element/sandbox_031.htm
+	Block localStorage and sessionStorage inside iframe with the sandbox attribute.
+html/semantics/embedded-content/the-iframe-element/sandbox_032.htm
+	Block XMLHttpRequest in an iframe with the sandbox attribute.
+html/semantics/embedded-content/the-iframe-element/srcdoc-anchor.html
+	Verify srcdoc content loads when src is about:srcdoc#foo.
+html/semantics/embedded-content/the-iframe-element/srcdoc-attribute-reset.html
+	Verify that the frame reloads with empty body after we remove srcdoc.
+html/semantics/embedded-content/the-iframe-element/srcdoc-lifecycle-crash-crbug-1472607.https.html
+	requestStorageAccess() from about:blank Document before it gets replaced with a srcdoc resource does not crash the host process
+html/semantics/embedded-content/the-iframe-element/srcdoc_process_attributes.html
+	Adding `srcdoc` attribute triggers attributes processing
+	Removing `srcdoc` attribute triggers attributes processing
+	Setting `srcdoc` (via property) triggers attributes processing

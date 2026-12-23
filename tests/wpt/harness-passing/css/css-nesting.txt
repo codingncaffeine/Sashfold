@@ -1,0 +1,118 @@
+# The testharness subtests under css/css-nesting that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-nesting/block-skipping.html
+	CSS Nesting bug: Block ignored after lack of whitespace
+css/css-nesting/cssom.html
+	CSSStyleRule is a CSSGroupingRule
+	Mutating the selectorText of outer rule invalidates inner rules
+	Simple CSSOM manipulation of subrules
+	Simple CSSOM manipulation of subrules 1
+	Simple CSSOM manipulation of subrules 10
+	Simple CSSOM manipulation of subrules 2
+	Simple CSSOM manipulation of subrules 3
+	Simple CSSOM manipulation of subrules 4
+	Simple CSSOM manipulation of subrules 5
+	Simple CSSOM manipulation of subrules 6
+css/css-nesting/implicit-nesting-ident-recovery.html
+	Unknown declaration does not consume subsequent declaration
+	Unknown declaration with blocks does not consume subsequent declaration
+css/css-nesting/implicit-nesting-ident.html
+	Nested rule starting with tag
+css/css-nesting/invalidation-001.html
+	CSS Selectors nested invalidation on changed parent
+css/css-nesting/invalidation-002.html
+	CSS Selectors nested invalidation on changed child
+css/css-nesting/invalidation-003.html
+	CSS Selectors nested invalidation with :has()
+css/css-nesting/invalidation-004.html
+	CSS Selectors nested invalidation through @media by selectorText
+css/css-nesting/mixed-declarations-rules.html
+	Nested declarations and rules should be handled correctly
+css/css-nesting/nested-declarations-cssom.html
+	Attempting to insert a CSSNestedDeclaration rule into a stylesheet
+	Attempting to insert a CSSNestedDeclaration rule into top-level @media rule
+	Attempting to insert a CSSNestedDeclaration rule, empty block
+	CSSNestedDeclarations.style
+	Inner rule starting with an ident
+	Inserting a CSSNestedDeclaration rule into nested group rule
+	Inserting a CSSNestedDeclaration rule into style rule
+	Mixed declarations
+	Nested @scope rule
+	Nested group rule
+	Trailing declarations
+css/css-nesting/nested-declarations-matching.html
+	Bare declartaion in nested grouping rule can match pseudo-element
+	Nested @scope rules behave like :where(:scope)
+	Nested @scope rules behave like :where(:scope) (trailing)
+	Nested declarations rule has same specificity as outer selector
+	Nested declarations rule has top-level specificity behavior
+	Nested declarations rule has top-level specificity behavior (max matching)
+	Nested declarations rule responds to parent selector text change
+	Nested group rules have top-level specificity behavior
+	Trailing declarations apply after any preceding rules
+	Trailing declarations apply after any preceding rules (multiple)
+	Trailing declarations apply after any preceding rules (no leading)
+css/css-nesting/nested-error-recovery.html
+	CSS Nesting: Error recovery
+	CSS Nesting: Error recovery 1
+	CSS Nesting: Error recovery 2
+	CSS Nesting: Error recovery 3
+css/css-nesting/nested-rule-cssom-invalidation.html
+	Nested rule responds to parent selector text change
+css/css-nesting/nesting-revert-rule.html
+	The revert-rule keyword can revert from a CSSNestedDeclarationsRule
+	The revert-rule keyword can revert to a CSSNestedDeclarationsRule
+	The revert-rule keyword can revert to a nested rule
+	The revert-rule keyword can revert to scoped declarations
+css/css-nesting/parsing.html
+	.foo { #id& { color: green; }}
+	.foo { & .bar & .baz & .qux { color: green; }}
+	.foo { & .bar { color: green; }}
+	.foo { & > .bar { color: green; }}
+	.foo { & > section, & > article { color: green; }}
+	.foo { & { color: green; }}
+	.foo { &#id { color: green; }}
+	.foo { && { color: green; }}
+	.foo { &.bar { color: green; }}
+	.foo { &.class { color: green; }}
+	.foo { &:hover { color: green; }}
+	.foo { &:is(.bar, &.baz) { color: green; }}
+	.foo { &:is(.bar, .baz) { color: green; }}
+	.foo { &:is(div) { color: green; }}
+	.foo { &[attr] { color: green; }}
+	.foo { + .bar & { color: green; }}
+	.foo { + .bar, .foo, > .baz { color: green; }}
+	.foo { .class& { color: green; }}
+	.foo { .foo { color: green; }}
+	.foo { .foo, .bar { color: green; }}
+	.foo { .foo, .foo & { color: green; }}
+	.foo { .test > & .bar { color: green; }}
+	.foo { :hover& { color: green; }}
+	.foo { :is(.bar, &.baz) { color: green; }}
+	.foo { :is(.bar, .baz) { color: green; }}
+	.foo { :is(div)& { color: green; }}
+	.foo { > & .bar { color: green; }}
+	.foo { > .bar { color: green; }}
+	.foo { [attr]& { color: green; }}
+	.foo { div& { color: green; }}
+	.foo, .bar { & + .baz, &.qux { color: green; }}
+css/css-nesting/serialize-group-rules-with-decls.html
+	Declarations are serialized on one line, rules on two.
+	Empty conditional rule
+	Empty style inside conditional
+	Empty style rule
+	Implicit-like rule in style rule
+css/css-nesting/set-selector-text.html
+	Outer selectorText text mutation with inner @container rule
+	Outer selectorText text mutation with inner @layer rule
+	Outer selectorText text mutation with inner @media rule
+	Outer selectorText text mutation with inner @scope rule
+	Outer selectorText text mutation with inner @supports rule
+	Outer selectorText text mutation with inner nested decl. rule
+	Outer selectorText text mutation with inner style rule
+css/css-nesting/top-level-is-scope.html
+	& as direct ancestor
+	& matches scoped element only, not everything
+css/css-nesting/top-level-parent-pseudo-specificity.html
+	CSS Nesting: Specificity of top-level '&'

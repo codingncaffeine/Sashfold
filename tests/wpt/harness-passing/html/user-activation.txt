@@ -1,0 +1,24 @@
+# The testharness subtests under html/user-activation that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/user-activation/activation-trigger-keyboard-escape.html
+	Activation through ESCAPE keyboard event
+html/user-activation/chained-setTimeout.html
+	Call-depth=1: initial activation states are false
+	Call-depth=2: initial activation states are false
+	Call-depth=3: initial activation states are false
+	Chained setTimeout test
+html/user-activation/no-activation-thru-escape-key.html
+	'Escape' key doesn't activate a page.
+html/user-activation/propagation-crossorigin.sub.html
+	Child1 frame initial state
+	Child2 frame initial state
+	Grandchild frame initial state
+	Parent frame initial state
+html/user-activation/propagation-same-and-cross-origin.sub.html
+	Check Initial states of user activation are all false
+html/user-activation/propagation-sameorigin.html
+	Child1 frame initial state
+	Child2 frame initial state
+	Grandchild frame initial state
+	Parent frame initial state

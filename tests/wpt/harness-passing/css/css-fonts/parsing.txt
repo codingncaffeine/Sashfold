@@ -1,0 +1,933 @@
+# The testharness subtests under css/css-fonts/parsing that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-fonts/parsing/font-computed.html
+	Property font value '100 extra-condensed small-caps 20%/1.2 cursive'
+	Property font value '100 italic semi-condensed small-caps xx-large/1.2 fantasy'
+	Property font value '100 italic small-caps 10px/normal Menu'
+	Property font value '100 italic xx-small serif'
+	Property font value '100 normal italic small-caps 20%/1.2 monospace'
+	Property font value '100 semi-expanded normal italic medium/normal monospace'
+	Property font value '900 10px/normal cursive'
+	Property font value '900 expanded normal small-caps xx-large/1.2 Menu'
+	Property font value '900 italic normal medium/normal sans-serif'
+	Property font value '900 normal normal small-caps xx-large/1.2 serif'
+	Property font value '900 normal semi-condensed smaller fantasy'
+	Property font value '900 small-caps italic xx-small cursive'
+	Property font value '900 small-caps ultra-condensed italic 10px/normal serif'
+	Property font value 'bold extra-condensed 20%/1.2 sans-serif'
+	Property font value 'bold italic normal normal xx-large/1.2 cursive'
+	Property font value 'bold normal 20%/1.2 fantasy'
+	Property font value 'bold normal semi-expanded normal 10px/normal monospace'
+	Property font value 'bold semi-condensed small-caps italic xx-small monospace'
+	Property font value 'bold small-caps italic normal medium/normal fantasy'
+	Property font value 'bold small-caps normal smaller Menu'
+	Property font value 'bolder italic extra-condensed xx-small sans-serif'
+	Property font value 'bolder normal expanded italic 20%/1.2 Menu'
+	Property font value 'bolder normal italic smaller cursive'
+	Property font value 'bolder normal small-caps normal medium/normal serif'
+	Property font value 'bolder small-caps italic expanded xx-large/1.2 monospace'
+	Property font value 'bolder ultra-expanded italic normal smaller serif'
+	Property font value 'expanded 100 xx-large/1.2 monospace'
+	Property font value 'expanded bolder small-caps xx-large/1.2 Menu'
+	Property font value 'expanded italic small-caps normal xx-large/1.2 cursive'
+	Property font value 'expanded normal bolder italic xx-large/1.2 sans-serif'
+	Property font value 'expanded normal italic small-caps xx-large/1.2 serif'
+	Property font value 'expanded small-caps normal italic xx-large/1.2 fantasy'
+	Property font value 'extra-condensed italic normal normal 20%/1.2 Menu'
+	Property font value 'extra-condensed lighter normal small-caps 20%/1.2 sans-serif'
+	Property font value 'extra-condensed normal normal small-caps 20%/1.2 fantasy'
+	Property font value 'extra-condensed normal small-caps italic 20%/1.2 monospace'
+	Property font value 'extra-condensed small-caps italic 900 20%/1.2 serif'
+	Property font value 'italic 100 normal small-caps 20%/1.2 sans-serif'
+	Property font value 'italic 10px/normal fantasy'
+	Property font value 'italic 900 ultra-expanded normal smaller serif'
+	Property font value 'italic bold small-caps xx-small fantasy'
+	Property font value 'italic bold ultra-condensed small-caps 10px/normal sans-serif'
+	Property font value 'italic bolder small-caps normal medium/normal monospace'
+	Property font value 'italic extra-condensed 100 20%/1.2 fantasy'
+	Property font value 'italic extra-condensed 20%/1.2 cursive'
+	Property font value 'italic lighter normal normal 10px/normal serif'
+	Property font value 'italic lighter small-caps expanded xx-large/1.2 Menu'
+	Property font value 'italic normal 20%/1.2 monospace'
+	Property font value 'italic normal bold xx-small serif'
+	Property font value 'italic normal bolder normal medium/normal sans-serif'
+	Property font value 'italic normal lighter small-caps xx-large/1.2 cursive'
+	Property font value 'italic normal normal 100 xx-large/1.2 sans-serif'
+	Property font value 'italic normal normal small-caps medium/normal serif'
+	Property font value 'italic normal semi-condensed smaller monospace'
+	Property font value 'italic normal semi-expanded normal 10px/normal Menu'
+	Property font value 'italic normal small-caps 900 20%/1.2 Menu'
+	Property font value 'italic normal small-caps normal 10px/normal monospace'
+	Property font value 'italic normal small-caps smaller fantasy'
+	Property font value 'italic semi-condensed bold small-caps xx-small Menu'
+	Property font value 'italic semi-condensed normal normal xx-small monospace'
+	Property font value 'italic semi-expanded normal small-caps medium/normal Menu'
+	Property font value 'italic small-caps condensed normal medium/normal fantasy'
+	Property font value 'italic small-caps extra-condensed xx-small cursive'
+	Property font value 'italic small-caps lighter normal 20%/1.2 serif'
+	Property font value 'italic small-caps normal medium/normal cursive'
+	Property font value 'italic small-caps normal normal xx-large/1.2 fantasy'
+	Property font value 'italic small-caps normal ultra-expanded smaller Menu'
+	Property font value 'italic small-caps semi-condensed 900 xx-large/1.2 monospace'
+	Property font value 'italic small-caps xx-small sans-serif'
+	Property font value 'italic ultra-condensed small-caps lighter 10px/normal cursive'
+	Property font value 'italic ultra-expanded small-caps normal smaller sans-serif'
+	Property font value 'lighter italic condensed normal medium/normal cursive'
+	Property font value 'lighter italic normal ultra-expanded smaller monospace'
+	Property font value 'lighter normal italic normal 10px/normal fantasy'
+	Property font value 'lighter normal normal normal xx-small Menu'
+	Property font value 'lighter normal small-caps italic xx-large/1.2 sans-serif'
+	Property font value 'lighter semi-condensed normal normal xx-small fantasy'
+	Property font value 'lighter small-caps normal italic 20%/1.2 serif'
+	Property font value 'lighter ultra-condensed italic small-caps 10px/normal sans-serif'
+	Property font value 'normal 100 medium/normal cursive'
+	Property font value 'normal 100 normal ultra-expanded 20%/1.2 serif'
+	Property font value 'normal 100 semi-condensed normal xx-small fantasy'
+	Property font value 'normal 900 normal xx-large/1.2 fantasy'
+	Property font value 'normal 900 semi-expanded italic medium/normal monospace'
+	Property font value 'normal bold expanded small-caps xx-large/1.2 Menu'
+	Property font value 'normal bold italic normal xx-small cursive'
+	Property font value 'normal bold small-caps italic 10px/normal serif'
+	Property font value 'normal bolder italic small-caps medium/normal fantasy'
+	Property font value 'normal bolder normal italic smaller Menu'
+	Property font value 'normal bolder small-caps extra-condensed 20%/1.2 sans-serif'
+	Property font value 'normal expanded bold normal xx-large/1.2 serif'
+	Property font value 'normal extra-condensed normal italic 20%/1.2 cursive'
+	Property font value 'normal extra-condensed small-caps normal 20%/1.2 fantasy'
+	Property font value 'normal italic 10px/normal sans-serif'
+	Property font value 'normal italic 900 semi-condensed xx-large/1.2 serif'
+	Property font value 'normal italic expanded normal smaller cursive'
+	Property font value 'normal italic extra-expanded small-caps 10px/normal fantasy'
+	Property font value 'normal italic lighter normal xx-small Menu'
+	Property font value 'normal italic normal 20%/1.2 cursive'
+	Property font value 'normal italic normal 900 medium/normal Menu'
+	Property font value 'normal italic normal small-caps xx-small monospace'
+	Property font value 'normal italic small-caps bold 10px/normal cursive'
+	Property font value 'normal italic small-caps condensed 20%/1.2 fantasy'
+	Property font value 'normal italic small-caps normal smaller sans-serif'
+	Property font value 'normal italic ultra-expanded bold 20%/1.2 monospace'
+	Property font value 'normal lighter italic ultra-condensed xx-large/1.2 monospace'
+	Property font value 'normal medium/normal sans-serif'
+	Property font value 'normal normal bold italic 10px/normal serif'
+	Property font value 'normal normal bolder small-caps 20%/1.2 sans-serif'
+	Property font value 'normal normal expanded normal medium/normal monospace'
+	Property font value 'normal normal extra-expanded italic xx-large/1.2 Menu'
+	Property font value 'normal normal italic bolder smaller Menu'
+	Property font value 'normal normal italic medium/normal cursive'
+	Property font value 'normal normal italic normal xx-large/1.2 fantasy'
+	Property font value 'normal normal normal italic 10px/normal Menu'
+	Property font value 'normal normal normal normal smaller monospace'
+	Property font value 'normal normal normal ultra-condensed xx-small sans-serif'
+	Property font value 'normal normal semi-expanded xx-small fantasy'
+	Property font value 'normal normal small-caps 20%/1.2 serif'
+	Property font value 'normal normal small-caps condensed xx-large/1.2 monospace'
+	Property font value 'normal normal small-caps italic xx-small cursive'
+	Property font value 'normal normal small-caps lighter medium/normal fantasy'
+	Property font value 'normal normal ultra-condensed 100 smaller serif'
+	Property font value 'normal normal xx-large/1.2 cursive'
+	Property font value 'normal semi-condensed normal bolder xx-small monospace'
+	Property font value 'normal semi-condensed small-caps 100 xx-small Menu'
+	Property font value 'normal semi-expanded italic medium/normal Menu'
+	Property font value 'normal small-caps 100 medium/normal sans-serif'
+	Property font value 'normal small-caps 900 normal xx-large/1.2 cursive'
+	Property font value 'normal small-caps bolder condensed smaller monospace'
+	Property font value 'normal small-caps extra-expanded lighter xx-small sans-serif'
+	Property font value 'normal small-caps italic 10px/normal monospace'
+	Property font value 'normal small-caps italic extra-condensed xx-small serif'
+	Property font value 'normal small-caps italic normal 20%/1.2 Menu'
+	Property font value 'normal small-caps normal italic xx-large/1.2 sans-serif'
+	Property font value 'normal small-caps normal normal medium/normal serif'
+	Property font value 'normal small-caps normal ultra-condensed smaller fantasy'
+	Property font value 'normal small-caps semi-condensed 10px/normal Menu'
+	Property font value 'normal ultra-condensed normal normal 10px/normal sans-serif'
+	Property font value 'normal ultra-condensed small-caps 10px/normal cursive'
+	Property font value 'normal ultra-expanded italic lighter smaller sans-serif'
+	Property font value 'normal ultra-expanded lighter small-caps smaller cursive'
+	Property font value 'normal ultra-expanded normal smaller serif'
+	Property font value 'semi-condensed 900 italic normal xx-small fantasy'
+	Property font value 'semi-condensed italic normal 100 xx-small serif'
+	Property font value 'semi-condensed normal italic xx-small Menu'
+	Property font value 'semi-condensed small-caps bolder normal xx-small cursive'
+	Property font value 'semi-condensed small-caps normal xx-small sans-serif'
+	Property font value 'semi-expanded bold italic small-caps medium/normal monospace'
+	Property font value 'semi-expanded italic small-caps medium/normal sans-serif'
+	Property font value 'semi-expanded medium/normal Menu'
+	Property font value 'semi-expanded normal bold normal medium/normal serif'
+	Property font value 'semi-expanded small-caps lighter italic medium/normal fantasy'
+	Property font value 'semi-expanded small-caps normal normal medium/normal cursive'
+	Property font value 'small-caps 100 semi-expanded italic medium/normal monospace'
+	Property font value 'small-caps 900 italic normal 10px/normal serif'
+	Property font value 'small-caps 900 normal xx-small cursive'
+	Property font value 'small-caps bold italic extra-condensed 20%/1.2 sans-serif'
+	Property font value 'small-caps bold normal normal medium/normal fantasy'
+	Property font value 'small-caps bolder normal italic xx-large/1.2 monospace'
+	Property font value 'small-caps expanded xx-large/1.2 Menu'
+	Property font value 'small-caps extra-condensed normal 900 20%/1.2 cursive'
+	Property font value 'small-caps italic 900 medium/normal cursive'
+	Property font value 'small-caps italic bold normal xx-large/1.2 fantasy'
+	Property font value 'small-caps italic expanded smaller Menu'
+	Property font value 'small-caps italic normal 10px/normal Menu'
+	Property font value 'small-caps italic normal semi-condensed xx-small sans-serif'
+	Property font value 'small-caps italic smaller monospace'
+	Property font value 'small-caps italic ultra-expanded lighter 20%/1.2 serif'
+	Property font value 'small-caps lighter semi-condensed normal xx-small fantasy'
+	Property font value 'small-caps normal 100 smaller fantasy'
+	Property font value 'small-caps normal 900 normal 10px/normal monospace'
+	Property font value 'small-caps normal bold italic 20%/1.2 Menu'
+	Property font value 'small-caps normal extra-condensed italic xx-large/1.2 cursive'
+	Property font value 'small-caps normal italic lighter xx-large/1.2 sans-serif'
+	Property font value 'small-caps normal italic normal medium/normal serif'
+	Property font value 'small-caps normal normal bolder 20%/1.2 monospace'
+	Property font value 'small-caps normal normal italic 10px/normal fantasy'
+	Property font value 'small-caps normal normal normal smaller cursive'
+	Property font value 'small-caps normal ultra-condensed normal medium/normal sans-serif'
+	Property font value 'small-caps normal ultra-expanded xx-small serif'
+	Property font value 'small-caps normal xx-large/1.2 serif'
+	Property font value 'small-caps semi-condensed italic normal xx-small monospace'
+	Property font value 'small-caps semi-expanded italic bold medium/normal Menu'
+	Property font value 'small-caps ultra-condensed normal italic 10px/normal sans-serif'
+	Property font value 'small-caps ultra-expanded 100 italic smaller sans-serif'
+	Property font value 'small-caps ultra-expanded normal normal smaller serif'
+	Property font value 'ultra-condensed bolder normal italic 10px/normal serif'
+	Property font value 'ultra-condensed italic bolder normal 10px/normal Menu'
+	Property font value 'ultra-condensed italic normal 10px/normal monospace'
+	Property font value 'ultra-condensed normal normal italic 10px/normal cursive'
+	Property font value 'ultra-condensed normal small-caps normal 10px/normal fantasy'
+	Property font value 'ultra-expanded 100 small-caps italic smaller serif'
+	Property font value 'ultra-expanded italic bold smaller monospace'
+	Property font value 'ultra-expanded italic smaller fantasy'
+	Property font value 'ultra-expanded normal normal normal smaller sans-serif'
+	Property font value 'ultra-expanded normal small-caps smaller cursive'
+	Property font value 'ultra-expanded small-caps italic smaller Menu'
+	Property font value 'xx-small serif'
+	caption should be a supported system font.
+	icon should be a supported system font.
+	menu should be a supported system font.
+	message-box should be a supported system font.
+	small-caption should be a supported system font.
+	status-bar should be a supported system font.
+css/css-fonts/parsing/font-face-metric-overrides.html
+	Check that ascent-override: 0% is valid
+	Check that ascent-override: 100000000000% is valid
+	Check that ascent-override: 110% is valid
+	Check that ascent-override: 50% is valid
+	Check that ascent-override: normal is valid
+	Check that descent-override: 0% is valid
+	Check that descent-override: 100000000000% is valid
+	Check that descent-override: 110% is valid
+	Check that descent-override: 50% is valid
+	Check that descent-override: normal is valid
+	Check that line-gap-override: 0% is valid
+	Check that line-gap-override: 100000000000% is valid
+	Check that line-gap-override: 110% is valid
+	Check that line-gap-override: 50% is valid
+	Check that line-gap-override: normal is valid
+css/css-fonts/parsing/font-face-size-adjust.html
+	Check that size-adjust: 0% is valid
+	Check that size-adjust: 100% is valid
+	Check that size-adjust: 100000000000% is valid
+	Check that size-adjust: 110% is valid
+css/css-fonts/parsing/font-face-src-format.html
+	Check that src: url("foo.ttf") dummy(xyzzy), url("bar.html") is valid
+	Check that src: url("foo.ttf") format("collection") is valid
+	Check that src: url("foo.ttf") format("embedded-opentype"), url("bar.html") is valid
+	Check that src: url("foo.ttf") format("opentype") is valid
+	Check that src: url("foo.ttf") format("svg"), url("bar.html") is valid
+	Check that src: url("foo.ttf") format("truetype") is valid
+	Check that src: url("foo.ttf") format("woff") is valid
+	Check that src: url("foo.ttf") format("woff2") is valid
+	Check that src: url("foo.ttf") format(), url("bar.html") is valid
+	Check that src: url("foo.ttf") format(collection) is valid
+	Check that src: url("foo.ttf") format(embedded-opentype), url("bar.html") is valid
+	Check that src: url("foo.ttf") format(none), url("bar.html") is valid
+	Check that src: url("foo.ttf") format(opentype) is valid
+	Check that src: url("foo.ttf") format(svg), url("bar.html") is valid
+	Check that src: url("foo.ttf") format(truetype) is valid
+	Check that src: url("foo.ttf") format(woff) is valid
+	Check that src: url("foo.ttf") format(woff2) is valid
+	Check that src: url("foo.ttf") format(xyzz 200px), url("bar.html") is valid
+	Check that src: url("foo.ttf") format(xyzz), url("bar.html") is valid
+	Check that src: url("foo.ttf") is valid
+	Check that src: url("foo.ttf"), url("bar.ttf") is valid
+css/css-fonts/parsing/font-face-src-list.html
+	Check that src: /* an empty component */, url(foo.ttf) is valid
+	Check that src: local(""), url(foo.ttf), unparseable-garbage, local("another font name") is valid
+	Check that src: local("myfont") format(opentype), url(foo.ttf) is valid
+	Check that src: local("myfont"), local(unset) is valid
+	Check that src: local(), url(foo.ttf) is valid
+	Check that src: local(12px monospace), url(foo.ttf) is valid
+	Check that src: local(inherit), url(foo.ttf) is valid
+	Check that src: url(foo.ttf) format(bad), url(foo.ttf) is valid
+	Check that src: url(foo.ttf) tech(color-COLRv0) otherfunc(othervalue), url(foo.ttf) is valid
+	Check that src: url(foo.ttf) tech(unknown), url(foo.ttf) is valid
+	Check that src: url(foo.ttf), url(something.ttf) format(broken) is valid
+	Check that src: url(not a valid url/bar.ttf), url(foo.ttf) is valid
+css/css-fonts/parsing/font-face-src-tech.html
+	Check that src: url("foo.ttf") format(dummy), url("foo.ttf") tech(variations) is valid
+	Check that src: url("foo.ttf") format(opentype) tech(features-opentype) is valid
+	Check that src: url("foo.ttf") is valid
+	Check that src: url("foo.ttf") tech(color), url("bar.html") is valid
+	Check that src: url("foo.ttf") tech(color-SVG), url("bar.html") is valid
+	Check that src: url("foo.ttf") tech(color-SVG, features-graphite), url("bar.html") is valid
+	Check that src: url("foo.ttf") tech(color-sbix) is valid
+	Check that src: url("foo.ttf") tech(features-aat) is valid
+	Check that src: url("foo.ttf") tech(features-graphite), url("bar.html") is valid
+	Check that src: url("foo.ttf") tech(features-opentype) is valid
+	Check that src: url("foo.ttf") tech(incremental), url("bar.html") is valid
+	Check that src: url("foo.ttf") tech(incremental, color-SVG, features-graphite, features-aat), url("bar.html") is valid
+	Check that src: url("foo.ttf") tech(palettes) is valid
+	Check that src: url("foo.ttf") tech(variations) is valid
+css/css-fonts/parsing/font-face-width.html
+	font-stretch: 125% is valid
+	font-stretch: 75% 125% is valid
+	font-stretch: auto is valid
+	font-stretch: condensed is valid
+	font-stretch: normal is valid
+	font-width: -1% is invalid
+	font-width: 125 is invalid
+	font-width: condensed expanded normal is invalid
+	font-width: normal, expanded is invalid
+css/css-fonts/parsing/font-family-computed.html
+	Property font-family value '"21st Century", fantasy'
+	Property font-family value 'Helvetica, Verdana, sans-serif'
+	Property font-family value 'cursive'
+	Property font-family value 'fantasy'
+	Property font-family value 'monospace'
+	Property font-family value 'sans-serif'
+	Property font-family value 'serif'
+	Property font-family value 'serif, sans-serif, cursive, fantasy, monospace'
+css/css-fonts/parsing/font-family-invalid.html
+	e.style['font-family'] = "#POUND, sans-serif" should not set the property value
+	e.style['font-family'] = "Ahem!, sans-serif" should not set the property value
+	e.style['font-family'] = "Hawaii 5-0, sans-serif" should not set the property value
+	e.style['font-family'] = "Red/Black, sans-serif" should not set the property value
+	e.style['font-family'] = "\\"Lucida\\" Grande, sans-serif" should not set the property value
+	e.style['font-family'] = "test@foo, sans-serif" should not set the property value
+css/css-fonts/parsing/font-family-valid.html
+	e.style['font-family'] = "'21st Century', fantasy" should set the property value
+	e.style['font-family'] = "Helvetica, Verdana, sans-serif" should set the property value
+	e.style['font-family'] = "\\"Serif\\"" should set the property value
+	e.style['font-family'] = "\\"inherit\\", \\"serif\\"" should set the property value
+	e.style['font-family'] = "serif, sans-serif, cursive, fantasy, monospace, system-ui" should set the property value
+css/css-fonts/parsing/font-feature-settings-computed.html
+	Property font-feature-settings value '"PKRN"'
+	Property font-feature-settings value '"c2sc"'
+	Property font-feature-settings value '"dlig"'
+	Property font-feature-settings value '"dlig", "smcp", "dlig" 0'
+	Property font-feature-settings value '"liga" 0'
+	Property font-feature-settings value '"liga" calc(10 + (sign(2cqw - 10px) * 5))'
+	Property font-feature-settings value '"liga" calc(10 + (sign(2cqw - 10px) * 5)), "dlig" calc(20 + (sign(2cqw - 10px) * 5))'
+	Property font-feature-settings value '"smcp"'
+	Property font-feature-settings value '"tnum", "hist"'
+	Property font-feature-settings value 'normal'
+css/css-fonts/parsing/font-feature-settings-invalid.html
+	e.style['font-feature-settings'] = "\\"c2sc\\", normal" should not set the property value
+	e.style['font-feature-settings'] = "\\"silly\\" off" should not set the property value
+	e.style['font-feature-settings'] = "\\"tnum\\" \\"hist\\"" should not set the property value
+	e.style['font-feature-settings'] = "dlig" should not set the property value
+	e.style['font-feature-settings'] = "normal \\"dlig\\"" should not set the property value
+css/css-fonts/parsing/font-feature-settings-valid.html
+	e.style['font-feature-settings'] = "'c2sc'" should set the property value
+	e.style['font-feature-settings'] = "\\"PKRN\\"" should set the property value
+	e.style['font-feature-settings'] = "\\"\\\\22\\\\22\\\\22\\\\22\\"" should set the property value
+	e.style['font-feature-settings'] = "\\"\\\\22\\\\7d\\\\2f\\\\2a\\"" should set the property value
+	e.style['font-feature-settings'] = "\\"tnum\\", 'hist'" should set the property value
+	e.style['font-feature-settings'] = "normal" should set the property value
+css/css-fonts/parsing/font-invalid.html
+	e.style['font'] = "100% larger / 2 fantasy" should not set the property value
+	e.style['font'] = "common-ligatures medium serif" should not set the property value
+	e.style['font'] = "italic small-caps lighter condensed normal smaller monospace" should not set the property value
+	e.style['font'] = "italic small-caps lighter condensed smaller" should not set the property value
+	e.style['font'] = "italic titling-caps medium serif" should not set the property value
+	e.style['font'] = "menu icon" should not set the property value
+	e.style['font'] = "normal 100 semi-condensed oblique small-caps 10px/normal Menu" should not set the property value
+	e.style['font'] = "normal 100 semi-condensed oblique small-caps Menu" should not set the property value
+	e.style['font'] = "normal full-width medium serif" should not set the property value
+	e.style['font'] = "normal normal normal normal normal 20%/1.2 \\"FB Armada\\"" should not set the property value
+	e.style['font'] = "oldstyle-nums medium serif" should not set the property value
+	e.style['font'] = "petite-caps medium serif" should not set the property value
+css/css-fonts/parsing/font-kerning-computed.html
+	Property font-kerning value 'auto'
+	Property font-kerning value 'none'
+	Property font-kerning value 'normal'
+css/css-fonts/parsing/font-kerning-invalid.html
+	e.style['font-kerning'] = "none, auto" should not set the property value
+	e.style['font-kerning'] = "normal auto" should not set the property value
+css/css-fonts/parsing/font-kerning-valid.html
+	e.style['font-kerning'] = "auto" should set the property value
+	e.style['font-kerning'] = "none" should set the property value
+	e.style['font-kerning'] = "normal" should set the property value
+css/css-fonts/parsing/font-language-override-computed.html
+	Property font-language-override value '" en "'
+	Property font-language-override value '"ENG "'
+	Property font-language-override value '"KSW"'
+	Property font-language-override value '"en  "'
+	Property font-language-override value 'normal'
+css/css-fonts/parsing/font-language-override-invalid.html
+	e.style['font-language-override'] = "\\"ENG  \\"" should not set the property value
+	e.style['font-language-override'] = "\\"\\"" should not set the property value
+	e.style['font-language-override'] = "\\"turkish\\"" should not set the property value
+	e.style['font-language-override'] = "\\"xøx\\"" should not set the property value
+	e.style['font-language-override'] = "auto" should not set the property value
+	e.style['font-language-override'] = "normal \\"ksw\\"" should not set the property value
+css/css-fonts/parsing/font-language-override-valid.html
+	e.style['font-language-override'] = "\\"1 %\\"" should set the property value
+	e.style['font-language-override'] = "\\"APPH\\"" should set the property value
+	e.style['font-language-override'] = "\\"KSW\\"" should set the property value
+	e.style['font-language-override'] = "\\"ksw\\"" should set the property value
+	e.style['font-language-override'] = "\\"tr\\"" should set the property value
+	e.style['font-language-override'] = "normal" should set the property value
+css/css-fonts/parsing/font-optical-sizing-invalid.html
+	e.style['font-optical-sizing'] = "auto none" should not set the property value
+	e.style['font-optical-sizing'] = "normal" should not set the property value
+css/css-fonts/parsing/font-palette-invalid.html
+	e.style['font-palette'] = "A" should not set the property value
+	e.style['font-palette'] = "none" should not set the property value
+	e.style['font-palette'] = "none, light" should not set the property value
+	e.style['font-palette'] = "normal none" should not set the property value
+css/css-fonts/parsing/font-palette-values-invalid.html
+	CSS Fonts Module Level 4: parsing @font-palette-values 18
+css/css-fonts/parsing/font-palette-values-valid.html
+	CSS Fonts Module Level 4: parsing @font-palette-values
+	CSS Fonts Module Level 4: parsing @font-palette-values 10
+	CSS Fonts Module Level 4: parsing @font-palette-values 12
+	CSS Fonts Module Level 4: parsing @font-palette-values 14
+	CSS Fonts Module Level 4: parsing @font-palette-values 18
+	CSS Fonts Module Level 4: parsing @font-palette-values 20
+	CSS Fonts Module Level 4: parsing @font-palette-values 22
+	CSS Fonts Module Level 4: parsing @font-palette-values 24
+	CSS Fonts Module Level 4: parsing @font-palette-values 26
+	CSS Fonts Module Level 4: parsing @font-palette-values 28
+	CSS Fonts Module Level 4: parsing @font-palette-values 30
+css/css-fonts/parsing/font-size-adjust-computed.html
+	CSS Fonts Module Level 5: getComputedStyle().fontSizeAdjust
+css/css-fonts/parsing/font-size-adjust-invalid.html
+	e.style['font-size-adjust'] = "-10" should not set the property value
+	e.style['font-size-adjust'] = "0.5 ex-height" should not set the property value
+	e.style['font-size-adjust'] = "auto" should not set the property value
+	e.style['font-size-adjust'] = "cap-height 0.5 from-font" should not set the property value
+	e.style['font-size-adjust'] = "cap-height cap-height" should not set the property value
+	e.style['font-size-adjust'] = "cap-height from-font 0.5" should not set the property value
+	e.style['font-size-adjust'] = "cap-height from-font from-font" should not set the property value
+	e.style['font-size-adjust'] = "cap-height from-font none" should not set the property value
+	e.style['font-size-adjust'] = "cap-height none from-font" should not set the property value
+	e.style['font-size-adjust'] = "cap-height none" should not set the property value
+	e.style['font-size-adjust'] = "cap-height" should not set the property value
+	e.style['font-size-adjust'] = "ch 0.5" should not set the property value
+	e.style['font-size-adjust'] = "ch-width 0.5 from-font" should not set the property value
+	e.style['font-size-adjust'] = "ch-width ch-width" should not set the property value
+	e.style['font-size-adjust'] = "ch-width from-font 0.5" should not set the property value
+	e.style['font-size-adjust'] = "ch-width from-font from-font" should not set the property value
+	e.style['font-size-adjust'] = "ch-width from-font none" should not set the property value
+	e.style['font-size-adjust'] = "ch-width none from-font" should not set the property value
+	e.style['font-size-adjust'] = "ch-width none" should not set the property value
+	e.style['font-size-adjust'] = "ch-width" should not set the property value
+	e.style['font-size-adjust'] = "em 1.0" should not set the property value
+	e.style['font-size-adjust'] = "ex-height 0.5 from-font" should not set the property value
+	e.style['font-size-adjust'] = "ex-height ex-height" should not set the property value
+	e.style['font-size-adjust'] = "ex-height from-font 0.5" should not set the property value
+	e.style['font-size-adjust'] = "ex-height from-font from-font" should not set the property value
+	e.style['font-size-adjust'] = "ex-height from-font none" should not set the property value
+	e.style['font-size-adjust'] = "ex-height none from-font" should not set the property value
+	e.style['font-size-adjust'] = "ex-height none" should not set the property value
+	e.style['font-size-adjust'] = "ex-height" should not set the property value
+	e.style['font-size-adjust'] = "from-font 0.5" should not set the property value
+	e.style['font-size-adjust'] = "from-font cap-height" should not set the property value
+	e.style['font-size-adjust'] = "from-font ch-width" should not set the property value
+	e.style['font-size-adjust'] = "from-font ex-height" should not set the property value
+	e.style['font-size-adjust'] = "from-font from-font" should not set the property value
+	e.style['font-size-adjust'] = "from-font ic-height" should not set the property value
+	e.style['font-size-adjust'] = "from-font ic-width" should not set the property value
+	e.style['font-size-adjust'] = "from-font none" should not set the property value
+	e.style['font-size-adjust'] = "ic 1.0" should not set the property value
+	e.style['font-size-adjust'] = "ic-height 0.5 from-font" should not set the property value
+	e.style['font-size-adjust'] = "ic-height from-font 0.5" should not set the property value
+	e.style['font-size-adjust'] = "ic-height from-font from-font" should not set the property value
+	e.style['font-size-adjust'] = "ic-height from-font none" should not set the property value
+	e.style['font-size-adjust'] = "ic-height ic-height" should not set the property value
+	e.style['font-size-adjust'] = "ic-height none from-font" should not set the property value
+	e.style['font-size-adjust'] = "ic-height none" should not set the property value
+	e.style['font-size-adjust'] = "ic-height" should not set the property value
+	e.style['font-size-adjust'] = "ic-width 0.5 from-font" should not set the property value
+	e.style['font-size-adjust'] = "ic-width from-font 0.5" should not set the property value
+	e.style['font-size-adjust'] = "ic-width from-font from-font" should not set the property value
+	e.style['font-size-adjust'] = "ic-width from-font none" should not set the property value
+	e.style['font-size-adjust'] = "ic-width ic-width" should not set the property value
+	e.style['font-size-adjust'] = "ic-width none from-font" should not set the property value
+	e.style['font-size-adjust'] = "ic-width none" should not set the property value
+	e.style['font-size-adjust'] = "ic-width" should not set the property value
+	e.style['font-size-adjust'] = "none 0.5" should not set the property value
+	e.style['font-size-adjust'] = "none from-font" should not set the property value
+	e.style['font-size-adjust'] = "none none" should not set the property value
+css/css-fonts/parsing/font-size-computed.html
+	<font size="2"> is font-size: small
+	<font size="3"> is font-size: medium
+	<font size="4"> is font-size: large
+	<font size="5"> is font-size: x-large
+	<font size="6"> is font-size: xx-large
+	Property font-size value '10px'
+	Property font-size value '20%'
+	Property font-size value 'calc(10px + 0.5em)'
+	Property font-size value 'calc(30% + 40px)'
+	Property font-size value 'calc(30% - 40px)'
+	inherit <= larger
+	large <= x-large
+	medium <= large
+	small <= medium
+	smaller <= inherit
+	x-large <= xx-large
+	x-small <= small
+	xx-large <= xxx-large
+	xx-small <= x-small
+css/css-fonts/parsing/font-size-invalid.html
+	e.style['font-size'] = "-10px" should not set the property value
+	e.style['font-size'] = "-20%" should not set the property value
+	e.style['font-size'] = "auto" should not set the property value
+	e.style['font-size'] = "medium small" should not set the property value
+css/css-fonts/parsing/font-size-valid.html
+	e.style['font-size'] = "10px" should set the property value
+	e.style['font-size'] = "20%" should set the property value
+	e.style['font-size'] = "calc(30% - 40px)" should set the property value
+	e.style['font-size'] = "large" should set the property value
+	e.style['font-size'] = "larger" should set the property value
+	e.style['font-size'] = "medium" should set the property value
+	e.style['font-size'] = "small" should set the property value
+	e.style['font-size'] = "smaller" should set the property value
+	e.style['font-size'] = "x-large" should set the property value
+	e.style['font-size'] = "x-small" should set the property value
+	e.style['font-size'] = "xx-large" should set the property value
+	e.style['font-size'] = "xx-small" should set the property value
+css/css-fonts/parsing/font-style-computed.html
+	Property font-style value 'italic'
+	Property font-style value 'normal'
+	Property font-style value 'oblique'
+css/css-fonts/parsing/font-style-invalid.html
+	e.style['font-style'] = "auto" should not set the property value
+	e.style['font-style'] = "italic oblique" should not set the property value
+css/css-fonts/parsing/font-style-valid.html
+	e.style['font-style'] = "italic" should set the property value
+	e.style['font-style'] = "normal" should set the property value
+	e.style['font-style'] = "oblique" should set the property value
+css/css-fonts/parsing/font-synthesis-computed.html
+	Property font-synthesis value 'none'
+	Property font-synthesis value 'oblique-only position'
+	Property font-synthesis value 'oblique-only small-caps position'
+	Property font-synthesis value 'oblique-only small-caps'
+	Property font-synthesis value 'oblique-only'
+	Property font-synthesis value 'position'
+	Property font-synthesis value 'small-caps position'
+	Property font-synthesis value 'small-caps'
+	Property font-synthesis value 'style position'
+	Property font-synthesis value 'style small-caps position'
+	Property font-synthesis value 'style small-caps'
+	Property font-synthesis value 'style'
+	Property font-synthesis value 'weight oblique-only small-caps position'
+	Property font-synthesis value 'weight oblique-only small-caps'
+	Property font-synthesis value 'weight oblique-only'
+	Property font-synthesis value 'weight position'
+	Property font-synthesis value 'weight small-caps'
+	Property font-synthesis value 'weight style small-caps position'
+	Property font-synthesis value 'weight style small-caps'
+	Property font-synthesis value 'weight style'
+	Property font-synthesis value 'weight'
+css/css-fonts/parsing/font-synthesis-invalid.html
+	e.style['font-synthesis'] = "auto" should not set the property value
+	e.style['font-synthesis'] = "none oblique-only" should not set the property value
+	e.style['font-synthesis'] = "none position" should not set the property value
+	e.style['font-synthesis'] = "none small-caps" should not set the property value
+	e.style['font-synthesis'] = "none style" should not set the property value
+	e.style['font-synthesis'] = "none weight" should not set the property value
+	e.style['font-synthesis'] = "oblique-only none" should not set the property value
+	e.style['font-synthesis'] = "oblique-only style" should not set the property value
+	e.style['font-synthesis'] = "position none" should not set the property value
+	e.style['font-synthesis'] = "small-caps none" should not set the property value
+	e.style['font-synthesis'] = "style none" should not set the property value
+	e.style['font-synthesis'] = "style oblique-only" should not set the property value
+css/css-fonts/parsing/font-synthesis-position-invalid.html
+	e.style['font-synthesis-position'] = "auto none" should not set the property value
+	e.style['font-synthesis-position'] = "normal" should not set the property value
+css/css-fonts/parsing/font-synthesis-position-valid.html
+	e.style['font-synthesis-position'] = "auto" should set the property value
+	e.style['font-synthesis-position'] = "none" should set the property value
+css/css-fonts/parsing/font-synthesis-small-caps-invalid.html
+	e.style['font-synthesis-small-caps'] = "auto none" should not set the property value
+	e.style['font-synthesis-small-caps'] = "normal" should not set the property value
+css/css-fonts/parsing/font-synthesis-small-caps-valid.html
+	e.style['font-synthesis-small-caps'] = "auto" should set the property value
+	e.style['font-synthesis-small-caps'] = "none" should set the property value
+css/css-fonts/parsing/font-synthesis-style-invalid.html
+	e.style['font-synthesis-style'] = "auto none" should not set the property value
+	e.style['font-synthesis-style'] = "none oblique-only" should not set the property value
+	e.style['font-synthesis-style'] = "normal" should not set the property value
+	e.style['font-synthesis-style'] = "oblique-only auto" should not set the property value
+css/css-fonts/parsing/font-synthesis-style-valid.html
+	e.style['font-synthesis-style'] = "auto" should set the property value
+	e.style['font-synthesis-style'] = "none" should set the property value
+	e.style['font-synthesis-style'] = "oblique-only" should set the property value
+css/css-fonts/parsing/font-synthesis-valid.html
+	e.style['font-synthesis'] = "none" should set the property value
+	e.style['font-synthesis'] = "oblique-only" should set the property value
+	e.style['font-synthesis'] = "position" should set the property value
+	e.style['font-synthesis'] = "small-caps" should set the property value
+	e.style['font-synthesis'] = "style" should set the property value
+	e.style['font-synthesis'] = "weight" should set the property value
+css/css-fonts/parsing/font-synthesis-weight-invalid.html
+	e.style['font-synthesis-weight'] = "auto none" should not set the property value
+	e.style['font-synthesis-weight'] = "normal" should not set the property value
+css/css-fonts/parsing/font-synthesis-weight-valid.html
+	e.style['font-synthesis-weight'] = "auto" should set the property value
+	e.style['font-synthesis-weight'] = "none" should set the property value
+css/css-fonts/parsing/font-valid.html
+	e.style['font'] = "oblique small-caps extra-condensed xx-small cursive" should set the property value
+	e.style['font'] = "oblique small-caps xx-small sans-serif" should set the property value
+	e.style['font'] = "xx-small serif" should set the property value
+css/css-fonts/parsing/font-variant-alternates-invalid.html
+	e.style['font-variant-alternates'] = "annotation" should not set the property value
+	e.style['font-variant-alternates'] = "annotation()" should not set the property value
+	e.style['font-variant-alternates'] = "annotation(more,than,one)" should not set the property value
+	e.style['font-variant-alternates'] = "historical-forms(argument)" should not set the property value
+	e.style['font-variant-alternates'] = "ornaments stylistic" should not set the property value
+	e.style['font-variant-alternates'] = "ornaments(more,than,one)" should not set the property value
+	e.style['font-variant-alternates'] = "ornaments(one historical-forms" should not set the property value
+	e.style['font-variant-alternates'] = "styleset(thisone) styleset(something,else)" should not set the property value
+	e.style['font-variant-alternates'] = "stylistic(more,than,one)" should not set the property value
+	e.style['font-variant-alternates'] = "swash" should not set the property value
+	e.style['font-variant-alternates'] = "swash(foo) swash(bar)" should not set the property value
+	e.style['font-variant-alternates'] = "swash(more,than,one)" should not set the property value
+	e.style['font-variant-alternates'] = "swash(one) swash(two)" should not set the property value
+	e.style['font-variant-alternates'] = "swash(several,different,aliases)" should not set the property value
+	e.style['font-variant-alternates'] = "unkown(one) myfunction(two)" should not set the property value
+css/css-fonts/parsing/font-variant-alternates-valid.html
+	e.style['font-variant-alternates'] = "character-variant(more, than, one)" should set the property value
+	e.style['font-variant-alternates'] = "styleset(more, than, one) character-variant(more, than, one)" should set the property value
+	e.style['font-variant-alternates'] = "styleset(more, than, one)" should set the property value
+css/css-fonts/parsing/font-variant-caps-computed.html
+	Property font-variant-caps value 'all-petite-caps'
+	Property font-variant-caps value 'all-small-caps'
+	Property font-variant-caps value 'normal'
+	Property font-variant-caps value 'petite-caps'
+	Property font-variant-caps value 'small-caps'
+	Property font-variant-caps value 'titling-caps'
+	Property font-variant-caps value 'unicase'
+css/css-fonts/parsing/font-variant-caps-invalid.html
+	e.style['font-variant-caps'] = "auto" should not set the property value
+	e.style['font-variant-caps'] = "normal unicase" should not set the property value
+css/css-fonts/parsing/font-variant-caps-valid.html
+	e.style['font-variant-caps'] = "all-petite-caps" should set the property value
+	e.style['font-variant-caps'] = "all-small-caps" should set the property value
+	e.style['font-variant-caps'] = "normal" should set the property value
+	e.style['font-variant-caps'] = "petite-caps" should set the property value
+	e.style['font-variant-caps'] = "small-caps" should set the property value
+	e.style['font-variant-caps'] = "titling-caps" should set the property value
+	e.style['font-variant-caps'] = "unicase" should set the property value
+css/css-fonts/parsing/font-variant-east-asian-computed.html
+	Property font-variant-east-asian value 'full-width'
+	Property font-variant-east-asian value 'jis04'
+	Property font-variant-east-asian value 'jis78 proportional-width'
+	Property font-variant-east-asian value 'jis78'
+	Property font-variant-east-asian value 'jis83'
+	Property font-variant-east-asian value 'jis90'
+	Property font-variant-east-asian value 'normal'
+	Property font-variant-east-asian value 'proportional-width'
+	Property font-variant-east-asian value 'ruby'
+	Property font-variant-east-asian value 'simplified full-width ruby'
+	Property font-variant-east-asian value 'simplified'
+	Property font-variant-east-asian value 'traditional'
+css/css-fonts/parsing/font-variant-east-asian-invalid.html
+	e.style['font-variant-east-asian'] = "full-width 30px" should not set the property value
+	e.style['font-variant-east-asian'] = "full-width garbage" should not set the property value
+	e.style['font-variant-east-asian'] = "full-width none" should not set the property value
+	e.style['font-variant-east-asian'] = "full-width proportional-width" should not set the property value
+	e.style['font-variant-east-asian'] = "jis78 jis83" should not set the property value
+	e.style['font-variant-east-asian'] = "normal 30px" should not set the property value
+	e.style['font-variant-east-asian'] = "normal garbage" should not set the property value
+	e.style['font-variant-east-asian'] = "normal none" should not set the property value
+	e.style['font-variant-east-asian'] = "normal ruby" should not set the property value
+css/css-fonts/parsing/font-variant-east-asian-valid.html
+	e.style['font-variant-east-asian'] = "full-width" should set the property value
+	e.style['font-variant-east-asian'] = "jis04" should set the property value
+	e.style['font-variant-east-asian'] = "jis78 proportional-width" should set the property value
+	e.style['font-variant-east-asian'] = "jis78" should set the property value
+	e.style['font-variant-east-asian'] = "jis83" should set the property value
+	e.style['font-variant-east-asian'] = "jis90" should set the property value
+	e.style['font-variant-east-asian'] = "normal" should set the property value
+	e.style['font-variant-east-asian'] = "proportional-width" should set the property value
+	e.style['font-variant-east-asian'] = "ruby" should set the property value
+	e.style['font-variant-east-asian'] = "simplified" should set the property value
+	e.style['font-variant-east-asian'] = "traditional" should set the property value
+css/css-fonts/parsing/font-variant-emoji-invalid.html
+	e.style['font-variant-emoji'] = "auto" should not set the property value
+	e.style['font-variant-emoji'] = "color" should not set the property value
+	e.style['font-variant-emoji'] = "none" should not set the property value
+	e.style['font-variant-emoji'] = "normal text" should not set the property value
+	e.style['font-variant-emoji'] = "normal, unicode" should not set the property value
+	e.style['font-variant-emoji'] = "text emoji" should not set the property value
+	e.style['font-variant-emoji'] = "unicode, emoji" should not set the property value
+css/css-fonts/parsing/font-variant-invalid.html
+	e.style['font-variant'] = "common-ligatures no-common-ligatures" should not set the property value
+	e.style['font-variant'] = "contextual no-contextual" should not set the property value
+	e.style['font-variant'] = "diagonal-fractions stacked-fractions" should not set the property value
+	e.style['font-variant'] = "discretionary-ligatures no-discretionary-ligatures" should not set the property value
+	e.style['font-variant'] = "full-width proportional-width" should not set the property value
+	e.style['font-variant'] = "historical-ligatures no-historical-ligatures" should not set the property value
+	e.style['font-variant'] = "jis78 jis83" should not set the property value
+	e.style['font-variant'] = "lining-nums oldstyle-nums" should not set the property value
+	e.style['font-variant'] = "none normal" should not set the property value
+	e.style['font-variant'] = "none small-caps" should not set the property value
+	e.style['font-variant'] = "normal none" should not set the property value
+	e.style['font-variant'] = "normal small-caps" should not set the property value
+	e.style['font-variant'] = "ordinal slashed-zero ordinal" should not set the property value
+	e.style['font-variant'] = "proportional-nums tabular-nums" should not set the property value
+	e.style['font-variant'] = "ruby sub ruby" should not set the property value
+	e.style['font-variant'] = "slashed-zero jis78 slashed-zero" should not set the property value
+	e.style['font-variant'] = "small-caps all-small-caps" should not set the property value
+	e.style['font-variant'] = "small-caps none" should not set the property value
+	e.style['font-variant'] = "small-caps normal" should not set the property value
+	e.style['font-variant'] = "stylistic(flowing) stylistic(flowing)" should not set the property value
+	e.style['font-variant'] = "sub super" should not set the property value
+css/css-fonts/parsing/font-variant-ligatures-computed.html
+	Property font-variant-ligatures value 'common-ligatures'
+	Property font-variant-ligatures value 'contextual'
+	Property font-variant-ligatures value 'discretionary-ligatures'
+	Property font-variant-ligatures value 'historical-ligatures'
+	Property font-variant-ligatures value 'no-common-ligatures'
+	Property font-variant-ligatures value 'no-contextual'
+	Property font-variant-ligatures value 'no-discretionary-ligatures'
+	Property font-variant-ligatures value 'no-historical-ligatures'
+	Property font-variant-ligatures value 'none'
+	Property font-variant-ligatures value 'normal'
+css/css-fonts/parsing/font-variant-ligatures-invalid.html
+	e.style['font-variant-ligatures'] = "common-ligatures no-common-ligatures" should not set the property value
+	e.style['font-variant-ligatures'] = "contextual no-contextual" should not set the property value
+	e.style['font-variant-ligatures'] = "discretionary-ligatures no-discretionary-ligatures" should not set the property value
+	e.style['font-variant-ligatures'] = "historical-ligatures no-historical-ligatures" should not set the property value
+	e.style['font-variant-ligatures'] = "none normal" should not set the property value
+	e.style['font-variant-ligatures'] = "normal common-ligatures" should not set the property value
+css/css-fonts/parsing/font-variant-ligatures-valid.html
+	e.style['font-variant-ligatures'] = "common-ligatures" should set the property value
+	e.style['font-variant-ligatures'] = "contextual" should set the property value
+	e.style['font-variant-ligatures'] = "discretionary-ligatures" should set the property value
+	e.style['font-variant-ligatures'] = "historical-ligatures" should set the property value
+	e.style['font-variant-ligatures'] = "no-common-ligatures" should set the property value
+	e.style['font-variant-ligatures'] = "no-contextual" should set the property value
+	e.style['font-variant-ligatures'] = "no-discretionary-ligatures" should set the property value
+	e.style['font-variant-ligatures'] = "no-historical-ligatures" should set the property value
+	e.style['font-variant-ligatures'] = "none" should set the property value
+	e.style['font-variant-ligatures'] = "normal" should set the property value
+css/css-fonts/parsing/font-variant-numeric-computed.html
+	Property font-variant-numeric value 'diagonal-fractions'
+	Property font-variant-numeric value 'lining-nums proportional-nums stacked-fractions ordinal slashed-zero'
+	Property font-variant-numeric value 'lining-nums'
+	Property font-variant-numeric value 'normal'
+	Property font-variant-numeric value 'oldstyle-nums tabular-nums diagonal-fractions'
+	Property font-variant-numeric value 'oldstyle-nums'
+	Property font-variant-numeric value 'ordinal'
+	Property font-variant-numeric value 'proportional-nums'
+	Property font-variant-numeric value 'slashed-zero'
+	Property font-variant-numeric value 'stacked-fractions'
+	Property font-variant-numeric value 'tabular-nums'
+css/css-fonts/parsing/font-variant-numeric-invalid.html
+	e.style['font-variant-numeric'] = "auto" should not set the property value
+	e.style['font-variant-numeric'] = "diagonal-fractions stacked-fractions" should not set the property value
+	e.style['font-variant-numeric'] = "lining-nums oldstyle-nums" should not set the property value
+	e.style['font-variant-numeric'] = "normal diagonal-fractions" should not set the property value
+	e.style['font-variant-numeric'] = "normal lining-nums" should not set the property value
+	e.style['font-variant-numeric'] = "normal slashed-zero" should not set the property value
+	e.style['font-variant-numeric'] = "ordinal normal" should not set the property value
+	e.style['font-variant-numeric'] = "proportional-nums normal" should not set the property value
+	e.style['font-variant-numeric'] = "tabular-nums proportional-nums" should not set the property value
+css/css-fonts/parsing/font-variant-numeric-valid.html
+	e.style['font-variant-numeric'] = "diagonal-fractions" should set the property value
+	e.style['font-variant-numeric'] = "lining-nums" should set the property value
+	e.style['font-variant-numeric'] = "normal" should set the property value
+	e.style['font-variant-numeric'] = "oldstyle-nums tabular-nums diagonal-fractions" should set the property value
+	e.style['font-variant-numeric'] = "oldstyle-nums" should set the property value
+	e.style['font-variant-numeric'] = "ordinal" should set the property value
+	e.style['font-variant-numeric'] = "proportional-nums" should set the property value
+	e.style['font-variant-numeric'] = "slashed-zero ordinal stacked-fractions proportional-nums lining-nums" should set the property value
+	e.style['font-variant-numeric'] = "slashed-zero" should set the property value
+	e.style['font-variant-numeric'] = "stacked-fractions" should set the property value
+	e.style['font-variant-numeric'] = "tabular-nums" should set the property value
+css/css-fonts/parsing/font-variant-position-computed.html
+	Property font-variant-position value 'normal'
+	Property font-variant-position value 'sub'
+	Property font-variant-position value 'super'
+css/css-fonts/parsing/font-variant-position-invalid.html
+	e.style['font-variant-position'] = "auto" should not set the property value
+	e.style['font-variant-position'] = "super sub" should not set the property value
+css/css-fonts/parsing/font-variant-position-valid.html
+	e.style['font-variant-position'] = "normal" should set the property value
+	e.style['font-variant-position'] = "sub" should set the property value
+	e.style['font-variant-position'] = "super" should set the property value
+css/css-fonts/parsing/font-variant-valid.html
+	e.style['font-variant'] = "all-petite-caps" should set the property value
+	e.style['font-variant'] = "all-small-caps" should set the property value
+	e.style['font-variant'] = "annotation(flowing)" should set the property value
+	e.style['font-variant'] = "character-variant(flowing)" should set the property value
+	e.style['font-variant'] = "common-ligatures discretionary-ligatures historical-ligatures contextual small-caps stylistic(flowing) lining-nums proportional-nums diagonal-fractions ordinal slashed-zero jis78 full-width ruby sub" should set the property value
+	e.style['font-variant'] = "common-ligatures" should set the property value
+	e.style['font-variant'] = "contextual" should set the property value
+	e.style['font-variant'] = "diagonal-fractions" should set the property value
+	e.style['font-variant'] = "discretionary-ligatures" should set the property value
+	e.style['font-variant'] = "full-width" should set the property value
+	e.style['font-variant'] = "historical-forms" should set the property value
+	e.style['font-variant'] = "historical-ligatures" should set the property value
+	e.style['font-variant'] = "jis04" should set the property value
+	e.style['font-variant'] = "jis78" should set the property value
+	e.style['font-variant'] = "jis83" should set the property value
+	e.style['font-variant'] = "jis90" should set the property value
+	e.style['font-variant'] = "lining-nums" should set the property value
+	e.style['font-variant'] = "no-common-ligatures" should set the property value
+	e.style['font-variant'] = "no-contextual" should set the property value
+	e.style['font-variant'] = "no-discretionary-ligatures" should set the property value
+	e.style['font-variant'] = "no-historical-ligatures" should set the property value
+	e.style['font-variant'] = "none" should set the property value
+	e.style['font-variant'] = "normal" should set the property value
+	e.style['font-variant'] = "oldstyle-nums" should set the property value
+	e.style['font-variant'] = "ordinal" should set the property value
+	e.style['font-variant'] = "ornaments(flowing)" should set the property value
+	e.style['font-variant'] = "petite-caps" should set the property value
+	e.style['font-variant'] = "proportional-nums" should set the property value
+	e.style['font-variant'] = "proportional-width" should set the property value
+	e.style['font-variant'] = "ruby" should set the property value
+	e.style['font-variant'] = "simplified" should set the property value
+	e.style['font-variant'] = "slashed-zero" should set the property value
+	e.style['font-variant'] = "small-caps" should set the property value
+	e.style['font-variant'] = "stacked-fractions" should set the property value
+	e.style['font-variant'] = "styleset(flowing)" should set the property value
+	e.style['font-variant'] = "stylistic(flowing) historical-forms styleset(flowing) character-variant(flowing) swash(flowing) ornaments(flowing) annotation(flowing)" should set the property value
+	e.style['font-variant'] = "stylistic(flowing)" should set the property value
+	e.style['font-variant'] = "sub" should set the property value
+	e.style['font-variant'] = "super" should set the property value
+	e.style['font-variant'] = "swash(flowing)" should set the property value
+	e.style['font-variant'] = "tabular-nums" should set the property value
+	e.style['font-variant'] = "titling-caps" should set the property value
+	e.style['font-variant'] = "traditional" should set the property value
+	e.style['font-variant'] = "unicase" should set the property value
+css/css-fonts/parsing/font-variation-settings-invalid.html
+	e.style['font-variation-settings'] = "'a' 1234" should not set the property value
+	e.style['font-variation-settings'] = "'abcd\\" 123" should not set the property value
+	e.style['font-variation-settings'] = "'abcde' 1234" should not set the property value
+	e.style['font-variation-settings'] = "'wght' 100px" should not set the property value
+	e.style['font-variation-settings'] = "'wght' 200 'abcd' 400" should not set the property value
+	e.style['font-variation-settings'] = "'wght' 200, " should not set the property value
+	e.style['font-variation-settings'] = "'wght' 42%" should not set the property value
+	e.style['font-variation-settings'] = "'wght' calc(100%)" should not set the property value
+	e.style['font-variation-settings'] = "'wght' calc(100px + 200px)" should not set the property value
+	e.style['font-variation-settings'] = "700" should not set the property value
+	e.style['font-variation-settings'] = "\\"XHGTX\\" 0.7" should not set the property value
+	e.style['font-variation-settings'] = "\\"XHGT\\"" should not set the property value
+	e.style['font-variation-settings'] = "\\"abcA9\\" 0.5" should not set the property value
+	e.style['font-variation-settings'] = "\\"abc\\u0001F\\" 0.5" should not set the property value
+	e.style['font-variation-settings'] = "\\"abc\\u0007F\\" 0.5" should not set the property value
+	e.style['font-variation-settings'] = "\\"wgt\\" 700" should not set the property value
+	e.style['font-variation-settings'] = "normal, \\"wght\\" 700" should not set the property value
+	e.style['font-variation-settings'] = "wght 700" should not set the property value
+css/css-fonts/parsing/font-weight-computed.html
+	1 made bolder computes to 400
+	1 made lighter computes to 1
+	100 made bolder computes to 400
+	100 made lighter computes to 100
+	1000 made bolder computes to 1000
+	1000 made lighter computes to 700
+	200 made bolder computes to 400
+	200 made lighter computes to 100
+	300 made bolder computes to 400
+	300 made lighter computes to 100
+	349 made bolder computes to 400
+	349 made lighter computes to 100
+	350 made bolder computes to 700
+	350 made lighter computes to 100
+	400 made bolder computes to 700
+	400 made lighter computes to 100
+	50 made bolder computes to 400
+	50 made lighter computes to 50
+	500 made bolder computes to 700
+	500 made lighter computes to 100
+	549 made bolder computes to 700
+	549 made lighter computes to 100
+	550 made bolder computes to 900
+	550 made lighter computes to 400
+	600 made bolder computes to 900
+	600 made lighter computes to 400
+	700 made bolder computes to 900
+	700 made lighter computes to 400
+	749 made bolder computes to 900
+	749 made lighter computes to 400
+	750 made bolder computes to 900
+	750 made lighter computes to 700
+	800 made bolder computes to 900
+	800 made lighter computes to 700
+	900 made bolder computes to 900
+	900 made lighter computes to 700
+	950 made bolder computes to 950
+	950 made lighter computes to 700
+	Property font-weight value '1'
+	Property font-weight value '100'
+	Property font-weight value '1000'
+	Property font-weight value '101'
+	Property font-weight value '200'
+	Property font-weight value '300'
+	Property font-weight value '400'
+	Property font-weight value '500'
+	Property font-weight value '600'
+	Property font-weight value '700'
+	Property font-weight value '800'
+	Property font-weight value '900'
+	Property font-weight value 'bold'
+	Property font-weight value 'calc(100 + (sign(20cqw - 10px) * 5))'
+	Property font-weight value 'calc(100 + 100)'
+	Property font-weight value 'calc(100)'
+	Property font-weight value 'normal'
+css/css-fonts/parsing/font-weight-invalid.html
+	e.style['font-weight'] = "auto" should not set the property value
+	e.style['font-weight'] = "bold 900" should not set the property value
+css/css-fonts/parsing/font-weight-valid.html
+	e.style['font-weight'] = "1" should set the property value
+	e.style['font-weight'] = "100" should set the property value
+	e.style['font-weight'] = "1000" should set the property value
+	e.style['font-weight'] = "101" should set the property value
+	e.style['font-weight'] = "150.25" should set the property value
+	e.style['font-weight'] = "200" should set the property value
+	e.style['font-weight'] = "300" should set the property value
+	e.style['font-weight'] = "400" should set the property value
+	e.style['font-weight'] = "500" should set the property value
+	e.style['font-weight'] = "600" should set the property value
+	e.style['font-weight'] = "700" should set the property value
+	e.style['font-weight'] = "800" should set the property value
+	e.style['font-weight'] = "900" should set the property value
+	e.style['font-weight'] = "bold" should set the property value
+	e.style['font-weight'] = "bolder" should set the property value
+	e.style['font-weight'] = "calc(100 + (sign(20cqw - 10px) * 5))" should set the property value
+	e.style['font-weight'] = "calc(100 + 100)" should set the property value
+	e.style['font-weight'] = "calc(100)" should set the property value
+	e.style['font-weight'] = "lighter" should set the property value
+	e.style['font-weight'] = "normal" should set the property value
+css/css-fonts/parsing/font-width-computed.html
+	Property font-stretch value 'condensed'
+	Property font-stretch value 'expanded'
+	Property font-stretch value 'extra-expanded'
+	Property font-stretch value 'normal'
+	Property font-stretch value 'ultra-condensed'
+	Property font-stretch value 'ultra-expanded'
+css/css-fonts/parsing/font-width-invalid.html
+	e.style['font-stretch'] = "-50%" should not set the property value
+	e.style['font-stretch'] = "auto" should not set the property value
+	e.style['font-stretch'] = "condensed expanded" should not set the property value
+	e.style['font-stretch'] = "normal, ultra-condensed" should not set the property value
+	e.style['font-width'] = "-50%" should not set the property value
+	e.style['font-width'] = "auto" should not set the property value
+	e.style['font-width'] = "condensed expanded" should not set the property value
+	e.style['font-width'] = "normal, ultra-condensed" should not set the property value
+css/css-fonts/parsing/font-width-valid.html
+	e.style['font-stretch'] = "234.5%" should set the property value
+	e.style['font-stretch'] = "condensed" should set the property value
+	e.style['font-stretch'] = "expanded" should set the property value
+	e.style['font-stretch'] = "extra-condensed" should set the property value
+	e.style['font-stretch'] = "extra-expanded" should set the property value
+	e.style['font-stretch'] = "normal" should set the property value
+	e.style['font-stretch'] = "semi-condensed" should set the property value
+	e.style['font-stretch'] = "semi-expanded" should set the property value
+	e.style['font-stretch'] = "ultra-condensed" should set the property value
+	e.style['font-stretch'] = "ultra-expanded" should set the property value

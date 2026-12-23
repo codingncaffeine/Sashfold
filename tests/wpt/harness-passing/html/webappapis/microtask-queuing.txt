@@ -1,0 +1,14 @@
+# The testharness subtests under html/webappapis/microtask-queuing that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/webappapis/microtask-queuing/queue-microtask-exceptions.any.html
+	It rethrows exceptions
+html/webappapis/microtask-queuing/queue-microtask.any.html
+	It calls the callback asynchronously
+	It does not pass any arguments
+	It exists and is a function
+	It interleaves with promises as expected
+	It throws when given non-functions
+html/webappapis/microtask-queuing/queue-microtask.window.html
+	It interleaves with MutationObservers and promises together as expected
+	It interleaves with MutationObservers as expected

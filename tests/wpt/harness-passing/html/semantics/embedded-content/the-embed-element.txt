@@ -1,0 +1,42 @@
+# The testharness subtests under html/semantics/embedded-content/the-embed-element that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/embedded-content/the-embed-element/document-getters-return-null-for-cross-origin.html
+	HTMLEmbedElement.getSVGDocument() for cross-origin document
+html/semantics/embedded-content/the-embed-element/embed-allowed-schemas.sub.window.html
+	about: allowed in embed
+	blob: allowed in embed
+	data: allowed in embed
+	http: allowed in embed
+	https: allowed in embed
+html/semantics/embedded-content/the-embed-element/embed-change-src.html
+	Verifies that embed elements reload with new content when the src attribute is changed.
+html/semantics/embedded-content/the-embed-element/embed-dimension.html
+	Check the actual length of the embed element's height
+	Check the actual length of the embed element's width
+html/semantics/embedded-content/the-embed-element/embed-document-under-content-visibility-focus.html
+	ensure onload happens
+html/semantics/embedded-content/the-embed-element/embed-document-under-content-visibility-gbcr.html
+	ensure onload happens
+html/semantics/embedded-content/the-embed-element/embed-document.html
+	Test document type embedding
+html/semantics/embedded-content/the-embed-element/embed-ignored-in-media-element.html
+	Test embed being ignored inside media element
+html/semantics/embedded-content/the-embed-element/embed-in-object-fallback-2.html
+	Test <embed> nesting inside <object>
+html/semantics/embedded-content/the-embed-element/embed-in-object-fallback.html
+	Check that the right things loaded
+	We have the right embed element
+html/semantics/embedded-content/the-embed-element/embed-javascript-url.html
+	javascript: in src attribute should do nothing
+	location.href = 'javascript:"test"' should fire a load event
+	location.href = 'javascript:1' should not fire a load event
+html/semantics/embedded-content/the-embed-element/embed-network-error.sub.html
+	navigating an existing embed: X-Frame-Options prevents embedding
+	navigating an existing embed: nonexistent host
+	new embed: X-Frame-Options prevents embedding
+	new embed: nonexistent host
+html/semantics/embedded-content/the-embed-element/embed-represent-nothing-04.html
+	ensure the element represents nothing
+html/semantics/embedded-content/the-embed-element/historical.html
+	embed legacycaller should not be supported

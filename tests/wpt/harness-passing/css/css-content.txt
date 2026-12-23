@@ -1,0 +1,238 @@
+# The testharness subtests under css/css-content that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-content/computed-value.html
+	initial computed value of content for elements is not none
+css/css-content/content-animation.html
+	The content property can be animated with a discrete animation type.
+css/css-content/content-no-interpolation.html
+	CSS Animations: property <content> from [initial] to ["b"] at (-0.3) should be [initial]
+	CSS Animations: property <content> from [initial] to ["b"] at (0) should be [initial]
+	CSS Animations: property <content> from [initial] to ["b"] at (0.3) should be [initial]
+	CSS Animations: property <content> from [initial] to ["b"] at (0.5) should be ["b"]
+	CSS Animations: property <content> from [initial] to ["b"] at (0.6) should be ["b"]
+	CSS Animations: property <content> from [initial] to ["b"] at (1) should be ["b"]
+	CSS Animations: property <content> from [initial] to ["b"] at (1.5) should be ["b"]
+	CSS Transitions with transition-behavior:allow-discrete: property <content> from [initial] to ["b"] at (-0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <content> from [initial] to ["b"] at (0) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <content> from [initial] to ["b"] at (0.3) should be [initial]
+	CSS Transitions with transition-behavior:allow-discrete: property <content> from [initial] to ["b"] at (0.5) should be ["b"]
+	CSS Transitions with transition-behavior:allow-discrete: property <content> from [initial] to ["b"] at (0.6) should be ["b"]
+	CSS Transitions with transition-behavior:allow-discrete: property <content> from [initial] to ["b"] at (1) should be ["b"]
+	CSS Transitions with transition-behavior:allow-discrete: property <content> from [initial] to ["b"] at (1.5) should be ["b"]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content> from [initial] to ["b"] at (-0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content> from [initial] to ["b"] at (0) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content> from [initial] to ["b"] at (0.3) should be [initial]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content> from [initial] to ["b"] at (0.5) should be ["b"]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content> from [initial] to ["b"] at (0.6) should be ["b"]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content> from [initial] to ["b"] at (1) should be ["b"]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content> from [initial] to ["b"] at (1.5) should be ["b"]
+	CSS Transitions with transition: all: property <content> from [initial] to ["b"] at (-0.3) should be ["b"]
+	CSS Transitions with transition: all: property <content> from [initial] to ["b"] at (0) should be ["b"]
+	CSS Transitions with transition: all: property <content> from [initial] to ["b"] at (0.3) should be ["b"]
+	CSS Transitions with transition: all: property <content> from [initial] to ["b"] at (0.5) should be ["b"]
+	CSS Transitions with transition: all: property <content> from [initial] to ["b"] at (0.6) should be ["b"]
+	CSS Transitions with transition: all: property <content> from [initial] to ["b"] at (1) should be ["b"]
+	CSS Transitions with transition: all: property <content> from [initial] to ["b"] at (1.5) should be ["b"]
+	CSS Transitions: property <content> from [initial] to ["b"] at (-0.3) should be ["b"]
+	CSS Transitions: property <content> from [initial] to ["b"] at (0) should be ["b"]
+	CSS Transitions: property <content> from [initial] to ["b"] at (0.3) should be ["b"]
+	CSS Transitions: property <content> from [initial] to ["b"] at (0.5) should be ["b"]
+	CSS Transitions: property <content> from [initial] to ["b"] at (0.6) should be ["b"]
+	CSS Transitions: property <content> from [initial] to ["b"] at (1) should be ["b"]
+	CSS Transitions: property <content> from [initial] to ["b"] at (1.5) should be ["b"]
+	Web Animations: property <content> from [initial] to ["b"] at (-0.3) should be [initial]
+	Web Animations: property <content> from [initial] to ["b"] at (0) should be [initial]
+	Web Animations: property <content> from [initial] to ["b"] at (0.3) should be [initial]
+	Web Animations: property <content> from [initial] to ["b"] at (0.5) should be ["b"]
+	Web Animations: property <content> from [initial] to ["b"] at (0.6) should be ["b"]
+	Web Animations: property <content> from [initial] to ["b"] at (1) should be ["b"]
+	Web Animations: property <content> from [initial] to ["b"] at (1.5) should be ["b"]
+css/css-content/inheritance.html
+	Property quotes has initial value auto
+	Property quotes inherits
+css/css-content/parsing/content-computed.html
+	Property content value '"(" counters(counter-name, ".", counter-style) ")" / "alt text"'
+	Property content value '"(" counters(counter-name, ".", counter-style) ")"'
+	Property content value '"hello" / "alt text"'
+	Property content value '"hello"'
+	Property content value 'close-quote / "alt text"'
+	Property content value 'close-quote'
+	Property content value 'counter(counter-name) "potato" / "alt text"'
+	Property content value 'counter(counter-name) "potato"'
+	Property content value 'counter(counter-name) / "alt text"'
+	Property content value 'counter(counter-name)'
+	Property content value 'counter(counter-name, DECIMAL) / "alt text"'
+	Property content value 'counter(counter-name, DECIMAL)'
+	Property content value 'counter(counter-name, counter-style) / "alt text"'
+	Property content value 'counter(counter-name, counter-style)'
+	Property content value 'counter(counter-name, dECiMaL) / "alt text"'
+	Property content value 'counter(counter-name, dECiMaL)'
+	Property content value 'counter(counter-name, symbols("a")) / "alt text"'
+	Property content value 'counter(counter-name, symbols("a"))'
+	Property content value 'counter(counter-name, symbols(cyclic "a")) / "alt text"'
+	Property content value 'counter(counter-name, symbols(cyclic "a"))'
+	Property content value 'counter(counter-name, symbols(numeric "a" "b")) / "alt text"'
+	Property content value 'counter(counter-name, symbols(numeric "a" "b"))'
+	Property content value 'counter(counter-name, symbols(symbolic "a")) / "alt text"'
+	Property content value 'counter(counter-name, symbols(symbolic "a"))'
+	Property content value 'counters(counter-name, ".") "potato" / "alt text"'
+	Property content value 'counters(counter-name, ".") "potato"'
+	Property content value 'counters(counter-name, ".") / "alt text"'
+	Property content value 'counters(counter-name, ".")'
+	Property content value 'counters(counter-name, ".", DECIMAL) / "alt text"'
+	Property content value 'counters(counter-name, ".", DECIMAL)'
+	Property content value 'counters(counter-name, ".", counter-style) / "alt text"'
+	Property content value 'counters(counter-name, ".", counter-style)'
+	Property content value 'counters(counter-name, ".", dECiMaL) / "alt text"'
+	Property content value 'counters(counter-name, ".", dECiMaL)'
+	Property content value 'counters(counter-name, ".", symbols(fixed "a")) / "alt text"'
+	Property content value 'counters(counter-name, ".", symbols(fixed "a"))'
+	Property content value 'no-close-quote / "alt text"'
+	Property content value 'no-close-quote'
+	Property content value 'no-open-quote / "alt text"'
+	Property content value 'no-open-quote'
+	Property content value 'open-quote "hello" "world" close-quote / "alt text"'
+	Property content value 'open-quote "hello" "world" close-quote'
+	Property content value 'open-quote / "alt text"'
+	Property content value 'open-quote'
+css/css-content/parsing/content-counter-valid.html
+	e.style['content'] = "\\"\\" / counter(cnt)" should set the property value
+	e.style['content'] = "\\"regular text\\" / \\"alt text 1\\" counter(cnt) \\"alt text 2\\"" should set the property value
+	e.style['content'] = "\\"regular text\\" / counter(cnt) \\"alt text\\"" should set the property value
+css/css-content/parsing/content-invalid.html
+	e.style['content'] = "\\"(\\" counters(counter-name, \\".\\", counter-style) \\")\\" / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "\\"(\\" counters(counter-name, \\".\\", counter-style) \\")\\" / no-close-quote" should not set the property value
+	e.style['content'] = "\\"(\\" counters(counter-name, \\".\\", counter-style) \\")\\" / no-open-quote" should not set the property value
+	e.style['content'] = "\\"(\\" counters(counter-name, \\".\\", counter-style) \\")\\" / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "\\"hello\\" / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "\\"hello\\" / no-close-quote" should not set the property value
+	e.style['content'] = "\\"hello\\" / no-open-quote" should not set the property value
+	e.style['content'] = "\\"hello\\" / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "\\"hello\\" \\"world\\" / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "\\"hello\\" \\"world\\" / no-close-quote" should not set the property value
+	e.style['content'] = "\\"hello\\" \\"world\\" / no-open-quote" should not set the property value
+	e.style['content'] = "\\"hello\\" \\"world\\" / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "attr() / \\"alt text\\"" should not set the property value
+	e.style['content'] = "attr()" should not set the property value
+	e.style['content'] = "close-quote / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "close-quote / no-close-quote" should not set the property value
+	e.style['content'] = "close-quote / no-open-quote" should not set the property value
+	e.style['content'] = "close-quote / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "counter() / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counter()" should not set the property value
+	e.style['content'] = "counter(counter-name) / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "counter(counter-name) / no-close-quote" should not set the property value
+	e.style['content'] = "counter(counter-name) / no-open-quote" should not set the property value
+	e.style['content'] = "counter(counter-name) / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "counter(counter-name) \\"potato\\" / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "counter(counter-name) \\"potato\\" / no-close-quote" should not set the property value
+	e.style['content'] = "counter(counter-name) \\"potato\\" / no-open-quote" should not set the property value
+	e.style['content'] = "counter(counter-name) \\"potato\\" / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "counter(counter-name, counter-style) / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "counter(counter-name, counter-style) / no-close-quote" should not set the property value
+	e.style['content'] = "counter(counter-name, counter-style) / no-open-quote" should not set the property value
+	e.style['content'] = "counter(counter-name, counter-style) / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols()) / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols())" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(a b)) / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(a b))" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(additive \\"a\\" \\"b\\")) / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(additive \\"a\\" \\"b\\"))" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(alphabetic \\"a\\")) / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(alphabetic \\"a\\"))" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(fixed)) / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(fixed))" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(numeric \\"a\\")) / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counter(counter-name, symbols(numeric \\"a\\"))" should not set the property value
+	e.style['content'] = "counters(counter-name) / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counters(counter-name)" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") / no-close-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") / no-open-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") \\"potato\\" / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") \\"potato\\" / no-close-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") \\"potato\\" / no-open-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") \\"potato\\" / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", counter-style) / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", counter-style) / no-close-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", counter-style) / no-open-quote" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", counter-style) / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", symbols(fixed)) / \\"alt text\\"" should not set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", symbols(fixed))" should not set the property value
+	e.style['content'] = "no-close-quote / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "no-close-quote / no-close-quote" should not set the property value
+	e.style['content'] = "no-close-quote / no-open-quote" should not set the property value
+	e.style['content'] = "no-close-quote / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "no-open-quote / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "no-open-quote / no-close-quote" should not set the property value
+	e.style['content'] = "no-open-quote / no-open-quote" should not set the property value
+	e.style['content'] = "no-open-quote / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "open-quote / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "open-quote / no-close-quote" should not set the property value
+	e.style['content'] = "open-quote / no-open-quote" should not set the property value
+	e.style['content'] = "open-quote / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "open-quote \\"hello\\" \\"world\\" close-quote / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "open-quote \\"hello\\" \\"world\\" close-quote / no-close-quote" should not set the property value
+	e.style['content'] = "open-quote \\"hello\\" \\"world\\" close-quote / no-open-quote" should not set the property value
+	e.style['content'] = "open-quote \\"hello\\" \\"world\\" close-quote / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") / no-close-quote" should not set the property value
+	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") / no-open-quote" should not set the property value
+	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") \\"hello\\" / \\"hi\\" no-close-quote" should not set the property value
+	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") \\"hello\\" / no-close-quote" should not set the property value
+	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") \\"hello\\" / no-open-quote" should not set the property value
+	e.style['content'] = "url(\\"https://www.example.com/picture.svg\\") \\"hello\\" / url(\\"https://www.example.com/picture.svg\\")" should not set the property value
+css/css-content/parsing/content-valid.html
+	e.style['content'] = "\\"(\\" counters(counter-name, \\".\\", counter-style) \\")\\" / \\"alt text\\"" should set the property value
+	e.style['content'] = "\\"(\\" counters(counter-name, \\".\\", counter-style) \\")\\"" should set the property value
+	e.style['content'] = "\\"hello\\" / \\"alt text\\"" should set the property value
+	e.style['content'] = "\\"hello\\" \\"world\\" / \\"alt text\\"" should set the property value
+	e.style['content'] = "\\"hello\\" \\"world\\"" should set the property value
+	e.style['content'] = "\\"hello\\"" should set the property value
+	e.style['content'] = "close-quote / \\"alt text\\"" should set the property value
+	e.style['content'] = "close-quote" should set the property value
+	e.style['content'] = "counter(\\\\}) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(\\\\})" should set the property value
+	e.style['content'] = "counter(counter-name) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(counter-name) \\"potato\\" / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(counter-name) \\"potato\\"" should set the property value
+	e.style['content'] = "counter(counter-name)" should set the property value
+	e.style['content'] = "counter(counter-name, counter-style) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(counter-name, counter-style)" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(\\"a\\")) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(\\"a\\"))" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(alphabetic \\"a\\" \\"b\\")) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(alphabetic \\"a\\" \\"b\\"))" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(cyclic \\"a\\")) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(cyclic \\"a\\"))" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(fixed \\"a\\")) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(fixed \\"a\\"))" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(numeric \\"a\\" \\"b\\")) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counter(counter-name, symbols(numeric \\"a\\" \\"b\\"))" should set the property value
+	e.style['content'] = "counters(\\\\}, \\".\\") / \\"alt text\\"" should set the property value
+	e.style['content'] = "counters(\\\\}, \\".\\")" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") / \\"alt text\\"" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") \\"potato\\" / \\"alt text\\"" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\") \\"potato\\"" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\")" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", counter-style) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", counter-style)" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", symbols(\\"a\\")) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", symbols(\\"a\\"))" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", symbols(cyclic \\"a\\" \\"b\\")) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", symbols(cyclic \\"a\\" \\"b\\"))" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", symbols(numeric \\"a\\" \\"b\\")) / \\"alt text\\"" should set the property value
+	e.style['content'] = "counters(counter-name, \\".\\", symbols(numeric \\"a\\" \\"b\\"))" should set the property value
+	e.style['content'] = "no-close-quote / \\"alt text\\"" should set the property value
+	e.style['content'] = "no-close-quote" should set the property value
+	e.style['content'] = "no-open-quote / \\"alt text\\"" should set the property value
+	e.style['content'] = "no-open-quote" should set the property value
+	e.style['content'] = "none" should set the property value
+	e.style['content'] = "normal" should set the property value
+	e.style['content'] = "open-quote / \\"alt text\\"" should set the property value
+	e.style['content'] = "open-quote \\"hello\\" \\"world\\" close-quote / \\"alt text\\"" should set the property value
+	e.style['content'] = "open-quote \\"hello\\" \\"world\\" close-quote" should set the property value
+	e.style['content'] = "open-quote" should set the property value

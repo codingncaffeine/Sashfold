@@ -34,7 +34,7 @@ grep -n "$passed / $total" README.md docs/index.html
 # The scripted suite, scored by subtest: its own table, row and tile.
 harness="./$build/tests/wpt_testharness"
 [ -f "$harness.exe" ] && harness="$harness.exe"
-"$harness" wpt tests/wpt/harness-directories.txt tests/wpt/harness-passing.txt \
+"$harness" wpt tests/wpt/harness-directories.txt tests/wpt/harness-passing \
     --revision tests/wpt/REVISION --json docs/wpt-harness.json --html docs/wpt-harness.html > /dev/null 2>&1 || true
 hpassed=$(grep -o '"passed": [0-9]*' docs/wpt-harness.json | head -1 | grep -o '[0-9]*')
 htotal=$(grep -o '"total": [0-9]*' docs/wpt-harness.json | head -1 | grep -o '[0-9]*')

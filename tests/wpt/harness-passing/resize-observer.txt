@@ -1,0 +1,153 @@
+# The testharness subtests under resize-observer that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+resize-observer/calculate-depth-for-node.html
+	"Calculate depth for node" algorithm with Shadow DOM
+resize-observer/eventloop.html
+	ResizeObserver implemented
+	guard
+	test0: multiple notifications inside same event loop
+	test1: depths of shadow roots
+	test2: move target in dom while inside event loop
+resize-observer/fragments.html
+	Removing 2nd fragment
+	Single fragment
+resize-observer/idlharness.window.html
+	Element includes ChildNode: member names are unique
+	Element includes NonDocumentTypeChildNode: member names are unique
+	Element includes ParentNode: member names are unique
+	Element includes Slottable: member names are unique
+	ResizeObserver interface object length
+	ResizeObserver interface object name
+	ResizeObserver interface: calling observe(Element, optional ResizeObserverOptions) on observer with too few arguments must throw TypeError
+	ResizeObserver interface: calling unobserve(Element) on observer with too few arguments must throw TypeError
+	ResizeObserver interface: existence and properties of interface object
+	ResizeObserver interface: existence and properties of interface prototype object
+	ResizeObserver interface: existence and properties of interface prototype object's "constructor" property
+	ResizeObserver interface: existence and properties of interface prototype object's @@unscopables property
+	ResizeObserver interface: observer must inherit property "disconnect()" with the proper type
+	ResizeObserver interface: observer must inherit property "observe(Element, optional ResizeObserverOptions)" with the proper type
+	ResizeObserver interface: observer must inherit property "unobserve(Element)" with the proper type
+	ResizeObserver interface: operation disconnect()
+	ResizeObserver interface: operation observe(Element, optional ResizeObserverOptions)
+	ResizeObserver interface: operation unobserve(Element)
+	ResizeObserver must be primary interface of observer
+	ResizeObserverEntry creator
+	ResizeObserverEntry interface object length
+	ResizeObserverEntry interface object name
+	ResizeObserverEntry interface: attribute borderBoxSize
+	ResizeObserverEntry interface: attribute contentBoxSize
+	ResizeObserverEntry interface: attribute contentRect
+	ResizeObserverEntry interface: attribute devicePixelContentBoxSize
+	ResizeObserverEntry interface: attribute target
+	ResizeObserverEntry interface: entry must inherit property "borderBoxSize" with the proper type
+	ResizeObserverEntry interface: entry must inherit property "contentBoxSize" with the proper type
+	ResizeObserverEntry interface: entry must inherit property "contentRect" with the proper type
+	ResizeObserverEntry interface: entry must inherit property "devicePixelContentBoxSize" with the proper type
+	ResizeObserverEntry interface: entry must inherit property "target" with the proper type
+	ResizeObserverEntry interface: existence and properties of interface object
+	ResizeObserverEntry interface: existence and properties of interface prototype object
+	ResizeObserverEntry interface: existence and properties of interface prototype object's "constructor" property
+	ResizeObserverEntry interface: existence and properties of interface prototype object's @@unscopables property
+	ResizeObserverEntry must be primary interface of entry
+	ResizeObserverSize interface object length
+	ResizeObserverSize interface object name
+	ResizeObserverSize interface: attribute blockSize
+	ResizeObserverSize interface: attribute inlineSize
+	ResizeObserverSize interface: existence and properties of interface object
+	ResizeObserverSize interface: existence and properties of interface prototype object
+	ResizeObserverSize interface: existence and properties of interface prototype object's "constructor" property
+	ResizeObserverSize interface: existence and properties of interface prototype object's @@unscopables property
+	Stringification of entry
+	Stringification of observer
+	idl_test setup
+	idl_test validation
+resize-observer/notify.html
+	ResizeObserver implemented
+	guard
+	test0: notification ordering
+	test10: element notifies when parent removed
+	test11: display:none element should be notified
+	test12: element sized 0x0 should be notified
+	test1: display:none triggers notification
+	test2: remove/appendChild trigger notification
+	test3: dimensions match
+	test4: transform do not cause notifications
+	test5: moving an element does not trigger notifications
+	test6: inline element notifies once with 0x0.
+	test7: unobserve inside notify callback
+	test8: observe inside notify callback
+	test9: disconnect inside notify callback
+resize-observer/observe-001.html
+	simple observation
+resize-observer/observe-002.html
+	multiple observation on same element trigger only one
+resize-observer/observe-003.html
+	throw exception when observing non-element
+resize-observer/observe-004.html
+	disconnect stops all notifications
+resize-observer/observe-005.html
+	unobserve target stops notifications, unobserve non-observed does nothing
+resize-observer/observe-006.html
+	observe img
+resize-observer/observe-007.html
+	iframe notifications
+resize-observer/observe-008.html
+	callback.this
+resize-observer/observe-009.html
+	simple content-box observation
+resize-observer/observe-010.html
+	simple content-box observation but keep border-box size unchanged
+resize-observer/observe-011.html
+	simple border-box observation
+resize-observer/observe-012.html
+	simple observation with vertical writing mode
+resize-observer/observe-013.html
+	no observation is fired after the change of writing mode when box's specified size comes from logical size properties.
+resize-observer/observe-014.html
+	an observation is fired after the change of writing mode when box's specified size comes from physical size properties.
+resize-observer/observe-015.html
+	observe the same target but using a different box should override the previous one
+resize-observer/observe-016.html
+	an observation is fired with box dimensions 0 when element's display property is set to inline
+resize-observer/observe-017.html
+	observations fire once with 0x0 size for non-replaced inline elements
+resize-observer/observe-018.html
+	Box sizing and Resize Observer notifications
+resize-observer/observe-019.html
+	an observation is fired when device-pixel-content-box is being observed
+resize-observer/observer-in-cross-origin-frame.sub.html
+	Cross-origin observer responds to explicitly set physical size
+	When size is viewport-dependant, cross-origin observer responds to viewport size changes
+resize-observer/ordering.html
+	ResizeObserver and IntersectionObserver ordering
+resize-observer/scrollbars-2.html
+	ResizeObserver content-box size and scrollbars
+resize-observer/svg-with-css-box-001.html
+	ResizeObserver implemented
+	guard
+	test1: observe inline SVG in HTML
+resize-observer/svg-with-css-box-002.svg
+	ResizeObserver implemented
+	guard
+	test0: Root SVG resize observed
+resize-observer/svg.html
+	ResizeObserver implemented
+	guard
+	test0: observe svg:circle
+	test10: observe svg:svg, top/left is 0 even with padding
+	test11: observe svg non-displayable element
+	test12: observe svg:rect content box
+	test13: observe svg:rect border box
+	test14: observe g:rect content and border box
+	test15: observe svg:text content and border box
+	test16: observe g:rect content, border and device-pixel-content boxes
+	test1: observe svg:ellipse
+	test2: observe svg:foreignObject
+	test3: observe svg:image
+	test4: observe svg:line
+	test5: observe svg:path
+	test6: observe svg:polygon
+	test7: observe svg:polyline
+	test8: observe svg:rect
+	test9: observe svg:text

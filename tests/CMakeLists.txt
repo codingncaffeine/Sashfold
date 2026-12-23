@@ -788,7 +788,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/wpt/dom)
   add_test(NAME wpt_testharness
     COMMAND wpt_testharness ${CMAKE_SOURCE_DIR}/wpt
       ${CMAKE_CURRENT_SOURCE_DIR}/wpt/harness-directories.txt
-      ${CMAKE_CURRENT_SOURCE_DIR}/wpt/harness-passing.txt
+      ${CMAKE_CURRENT_SOURCE_DIR}/wpt/harness-passing
       --revision ${CMAKE_CURRENT_SOURCE_DIR}/wpt/REVISION)
   # Its media tests load the GPU video drivers too (lsan-suppressions.txt).
   # It runs many tests at once on threads of its own, and some of them have

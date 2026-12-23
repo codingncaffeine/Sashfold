@@ -1,0 +1,1472 @@
+# The testharness subtests under streams that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+streams/idlharness.any.html
+	ByteLengthQueuingStrategy interface object length
+	ByteLengthQueuingStrategy interface object name
+	ByteLengthQueuingStrategy interface: attribute highWaterMark
+	ByteLengthQueuingStrategy interface: attribute size
+	ByteLengthQueuingStrategy interface: existence and properties of interface object
+	ByteLengthQueuingStrategy interface: existence and properties of interface prototype object
+	ByteLengthQueuingStrategy interface: existence and properties of interface prototype object's "constructor" property
+	ByteLengthQueuingStrategy interface: existence and properties of interface prototype object's @@unscopables property
+	ByteLengthQueuingStrategy interface: new ByteLengthQueuingStrategy({ highWaterMark: 5 }) must inherit property "highWaterMark" with the proper type
+	ByteLengthQueuingStrategy interface: new ByteLengthQueuingStrategy({ highWaterMark: 5 }) must inherit property "size" with the proper type
+	ByteLengthQueuingStrategy must be primary interface of new ByteLengthQueuingStrategy({ highWaterMark: 5 })
+	CountQueuingStrategy interface object length
+	CountQueuingStrategy interface object name
+	CountQueuingStrategy interface: attribute highWaterMark
+	CountQueuingStrategy interface: attribute size
+	CountQueuingStrategy interface: existence and properties of interface object
+	CountQueuingStrategy interface: existence and properties of interface prototype object
+	CountQueuingStrategy interface: existence and properties of interface prototype object's "constructor" property
+	CountQueuingStrategy interface: existence and properties of interface prototype object's @@unscopables property
+	CountQueuingStrategy interface: new CountQueuingStrategy({ highWaterMark: 5 }) must inherit property "highWaterMark" with the proper type
+	CountQueuingStrategy interface: new CountQueuingStrategy({ highWaterMark: 5 }) must inherit property "size" with the proper type
+	CountQueuingStrategy must be primary interface of new CountQueuingStrategy({ highWaterMark: 5 })
+	ReadableByteStreamController interface object length
+	ReadableByteStreamController interface object name
+	ReadableByteStreamController interface: attribute byobRequest
+	ReadableByteStreamController interface: attribute desiredSize
+	ReadableByteStreamController interface: calling enqueue(ArrayBufferView) on self.readableByteStreamController with too few arguments must throw TypeError
+	ReadableByteStreamController interface: calling error(optional any) on self.readableByteStreamController with too few arguments must throw TypeError
+	ReadableByteStreamController interface: existence and properties of interface object
+	ReadableByteStreamController interface: existence and properties of interface prototype object
+	ReadableByteStreamController interface: existence and properties of interface prototype object's "constructor" property
+	ReadableByteStreamController interface: existence and properties of interface prototype object's @@unscopables property
+	ReadableByteStreamController interface: operation close()
+	ReadableByteStreamController interface: operation enqueue(ArrayBufferView)
+	ReadableByteStreamController interface: operation error(optional any)
+	ReadableByteStreamController interface: self.readableByteStreamController must inherit property "byobRequest" with the proper type
+	ReadableByteStreamController interface: self.readableByteStreamController must inherit property "close()" with the proper type
+	ReadableByteStreamController interface: self.readableByteStreamController must inherit property "desiredSize" with the proper type
+	ReadableByteStreamController interface: self.readableByteStreamController must inherit property "enqueue(ArrayBufferView)" with the proper type
+	ReadableByteStreamController interface: self.readableByteStreamController must inherit property "error(optional any)" with the proper type
+	ReadableByteStreamController must be primary interface of self.readableByteStreamController
+	ReadableStream interface object length
+	ReadableStream interface object name
+	ReadableStream interface: attribute locked
+	ReadableStream interface: calling cancel(optional any) on new ReadableStream() with too few arguments must throw TypeError
+	ReadableStream interface: calling from(async_sequence<any>) on new ReadableStream() with too few arguments must throw TypeError
+	ReadableStream interface: calling getReader(optional ReadableStreamGetReaderOptions) on new ReadableStream() with too few arguments must throw TypeError
+	ReadableStream interface: calling pipeThrough(ReadableWritablePair, optional StreamPipeOptions) on new ReadableStream() with too few arguments must throw TypeError
+	ReadableStream interface: calling pipeTo(WritableStream, optional StreamPipeOptions) on new ReadableStream() with too few arguments must throw TypeError
+	ReadableStream interface: existence and properties of interface object
+	ReadableStream interface: existence and properties of interface prototype object
+	ReadableStream interface: existence and properties of interface prototype object's "constructor" property
+	ReadableStream interface: existence and properties of interface prototype object's @@unscopables property
+	ReadableStream interface: new ReadableStream() must inherit property "cancel(optional any)" with the proper type
+	ReadableStream interface: new ReadableStream() must inherit property "from(async_sequence<any>)" with the proper type
+	ReadableStream interface: new ReadableStream() must inherit property "getReader(optional ReadableStreamGetReaderOptions)" with the proper type
+	ReadableStream interface: new ReadableStream() must inherit property "locked" with the proper type
+	ReadableStream interface: new ReadableStream() must inherit property "pipeThrough(ReadableWritablePair, optional StreamPipeOptions)" with the proper type
+	ReadableStream interface: new ReadableStream() must inherit property "pipeTo(WritableStream, optional StreamPipeOptions)" with the proper type
+	ReadableStream interface: new ReadableStream() must inherit property "tee()" with the proper type
+	ReadableStream interface: operation cancel(optional any)
+	ReadableStream interface: operation getReader(optional ReadableStreamGetReaderOptions)
+	ReadableStream interface: operation pipeThrough(ReadableWritablePair, optional StreamPipeOptions)
+	ReadableStream interface: operation pipeTo(WritableStream, optional StreamPipeOptions)
+	ReadableStream interface: operation tee()
+	ReadableStream must be primary interface of new ReadableStream()
+	ReadableStreamBYOBReader includes ReadableStreamGenericReader: member names are unique
+	ReadableStreamBYOBReader interface object length
+	ReadableStreamBYOBReader interface object name
+	ReadableStreamBYOBReader interface: (new ReadableStream({ type: 'bytes' })).getReader({ mode: 'byob' }) must inherit property "cancel(optional any)" with the proper type
+	ReadableStreamBYOBReader interface: (new ReadableStream({ type: 'bytes' })).getReader({ mode: 'byob' }) must inherit property "closed" with the proper type
+	ReadableStreamBYOBReader interface: (new ReadableStream({ type: 'bytes' })).getReader({ mode: 'byob' }) must inherit property "read(ArrayBufferView, optional ReadableStreamBYOBReaderReadOptions)" with the proper type
+	ReadableStreamBYOBReader interface: (new ReadableStream({ type: 'bytes' })).getReader({ mode: 'byob' }) must inherit property "releaseLock()" with the proper type
+	ReadableStreamBYOBReader interface: attribute closed
+	ReadableStreamBYOBReader interface: calling cancel(optional any) on (new ReadableStream({ type: 'bytes' })).getReader({ mode: 'byob' }) with too few arguments must throw TypeError
+	ReadableStreamBYOBReader interface: calling read(ArrayBufferView, optional ReadableStreamBYOBReaderReadOptions) on (new ReadableStream({ type: 'bytes' })).getReader({ mode: 'byob' }) with too few arguments must throw TypeError
+	ReadableStreamBYOBReader interface: existence and properties of interface object
+	ReadableStreamBYOBReader interface: existence and properties of interface prototype object
+	ReadableStreamBYOBReader interface: existence and properties of interface prototype object's "constructor" property
+	ReadableStreamBYOBReader interface: existence and properties of interface prototype object's @@unscopables property
+	ReadableStreamBYOBReader interface: operation cancel(optional any)
+	ReadableStreamBYOBReader interface: operation read(ArrayBufferView, optional ReadableStreamBYOBReaderReadOptions)
+	ReadableStreamBYOBReader interface: operation releaseLock()
+	ReadableStreamBYOBReader must be primary interface of (new ReadableStream({ type: 'bytes' })).getReader({ mode: 'byob' })
+	ReadableStreamBYOBRequest interface object length
+	ReadableStreamBYOBRequest interface object name
+	ReadableStreamBYOBRequest interface: attribute view
+	ReadableStreamBYOBRequest interface: calling respond(unsigned long long) on self.readableStreamByobRequest with too few arguments must throw TypeError
+	ReadableStreamBYOBRequest interface: calling respondWithNewView(ArrayBufferView) on self.readableStreamByobRequest with too few arguments must throw TypeError
+	ReadableStreamBYOBRequest interface: existence and properties of interface object
+	ReadableStreamBYOBRequest interface: existence and properties of interface prototype object
+	ReadableStreamBYOBRequest interface: existence and properties of interface prototype object's "constructor" property
+	ReadableStreamBYOBRequest interface: existence and properties of interface prototype object's @@unscopables property
+	ReadableStreamBYOBRequest interface: operation respond(unsigned long long)
+	ReadableStreamBYOBRequest interface: operation respondWithNewView(ArrayBufferView)
+	ReadableStreamBYOBRequest interface: self.readableStreamByobRequest must inherit property "respond(unsigned long long)" with the proper type
+	ReadableStreamBYOBRequest interface: self.readableStreamByobRequest must inherit property "respondWithNewView(ArrayBufferView)" with the proper type
+	ReadableStreamBYOBRequest interface: self.readableStreamByobRequest must inherit property "view" with the proper type
+	ReadableStreamBYOBRequest must be primary interface of self.readableStreamByobRequest
+	ReadableStreamDefaultController interface object length
+	ReadableStreamDefaultController interface object name
+	ReadableStreamDefaultController interface: attribute desiredSize
+	ReadableStreamDefaultController interface: calling enqueue(optional any) on self.readableStreamDefaultController with too few arguments must throw TypeError
+	ReadableStreamDefaultController interface: calling error(optional any) on self.readableStreamDefaultController with too few arguments must throw TypeError
+	ReadableStreamDefaultController interface: existence and properties of interface object
+	ReadableStreamDefaultController interface: existence and properties of interface prototype object
+	ReadableStreamDefaultController interface: existence and properties of interface prototype object's "constructor" property
+	ReadableStreamDefaultController interface: existence and properties of interface prototype object's @@unscopables property
+	ReadableStreamDefaultController interface: operation close()
+	ReadableStreamDefaultController interface: operation enqueue(optional any)
+	ReadableStreamDefaultController interface: operation error(optional any)
+	ReadableStreamDefaultController interface: self.readableStreamDefaultController must inherit property "close()" with the proper type
+	ReadableStreamDefaultController interface: self.readableStreamDefaultController must inherit property "desiredSize" with the proper type
+	ReadableStreamDefaultController interface: self.readableStreamDefaultController must inherit property "enqueue(optional any)" with the proper type
+	ReadableStreamDefaultController interface: self.readableStreamDefaultController must inherit property "error(optional any)" with the proper type
+	ReadableStreamDefaultController must be primary interface of self.readableStreamDefaultController
+	ReadableStreamDefaultReader includes ReadableStreamGenericReader: member names are unique
+	ReadableStreamDefaultReader interface object length
+	ReadableStreamDefaultReader interface object name
+	ReadableStreamDefaultReader interface: (new ReadableStream()).getReader() must inherit property "cancel(optional any)" with the proper type
+	ReadableStreamDefaultReader interface: (new ReadableStream()).getReader() must inherit property "closed" with the proper type
+	ReadableStreamDefaultReader interface: (new ReadableStream()).getReader() must inherit property "read()" with the proper type
+	ReadableStreamDefaultReader interface: (new ReadableStream()).getReader() must inherit property "releaseLock()" with the proper type
+	ReadableStreamDefaultReader interface: attribute closed
+	ReadableStreamDefaultReader interface: calling cancel(optional any) on (new ReadableStream()).getReader() with too few arguments must throw TypeError
+	ReadableStreamDefaultReader interface: existence and properties of interface object
+	ReadableStreamDefaultReader interface: existence and properties of interface prototype object
+	ReadableStreamDefaultReader interface: existence and properties of interface prototype object's "constructor" property
+	ReadableStreamDefaultReader interface: existence and properties of interface prototype object's @@unscopables property
+	ReadableStreamDefaultReader interface: operation cancel(optional any)
+	ReadableStreamDefaultReader interface: operation read()
+	ReadableStreamDefaultReader interface: operation releaseLock()
+	ReadableStreamDefaultReader must be primary interface of (new ReadableStream()).getReader()
+	Stringification of (new ReadableStream()).getReader()
+	Stringification of (new ReadableStream({ type: 'bytes' })).getReader({ mode: 'byob' })
+	Stringification of (new WritableStream()).getWriter()
+	Stringification of new ByteLengthQueuingStrategy({ highWaterMark: 5 })
+	Stringification of new CountQueuingStrategy({ highWaterMark: 5 })
+	Stringification of new ReadableStream()
+	Stringification of new TransformStream()
+	Stringification of new WritableStream()
+	Stringification of self.readableByteStreamController
+	Stringification of self.readableStreamByobRequest
+	Stringification of self.readableStreamDefaultController
+	Stringification of self.transformStreamDefaultController
+	Stringification of self.writableStreamDefaultController
+	TransformStream interface object length
+	TransformStream interface object name
+	TransformStream interface: attribute readable
+	TransformStream interface: attribute writable
+	TransformStream interface: existence and properties of interface object
+	TransformStream interface: existence and properties of interface prototype object
+	TransformStream interface: existence and properties of interface prototype object's "constructor" property
+	TransformStream interface: existence and properties of interface prototype object's @@unscopables property
+	TransformStream interface: new TransformStream() must inherit property "readable" with the proper type
+	TransformStream interface: new TransformStream() must inherit property "writable" with the proper type
+	TransformStream must be primary interface of new TransformStream()
+	TransformStreamDefaultController interface object length
+	TransformStreamDefaultController interface object name
+	TransformStreamDefaultController interface: attribute desiredSize
+	TransformStreamDefaultController interface: calling enqueue(optional any) on self.transformStreamDefaultController with too few arguments must throw TypeError
+	TransformStreamDefaultController interface: calling error(optional any) on self.transformStreamDefaultController with too few arguments must throw TypeError
+	TransformStreamDefaultController interface: existence and properties of interface object
+	TransformStreamDefaultController interface: existence and properties of interface prototype object
+	TransformStreamDefaultController interface: existence and properties of interface prototype object's "constructor" property
+	TransformStreamDefaultController interface: existence and properties of interface prototype object's @@unscopables property
+	TransformStreamDefaultController interface: operation enqueue(optional any)
+	TransformStreamDefaultController interface: operation error(optional any)
+	TransformStreamDefaultController interface: operation terminate()
+	TransformStreamDefaultController interface: self.transformStreamDefaultController must inherit property "desiredSize" with the proper type
+	TransformStreamDefaultController interface: self.transformStreamDefaultController must inherit property "enqueue(optional any)" with the proper type
+	TransformStreamDefaultController interface: self.transformStreamDefaultController must inherit property "error(optional any)" with the proper type
+	TransformStreamDefaultController interface: self.transformStreamDefaultController must inherit property "terminate()" with the proper type
+	TransformStreamDefaultController must be primary interface of self.transformStreamDefaultController
+	WritableStream interface object length
+	WritableStream interface object name
+	WritableStream interface: attribute locked
+	WritableStream interface: calling abort(optional any) on new WritableStream() with too few arguments must throw TypeError
+	WritableStream interface: existence and properties of interface object
+	WritableStream interface: existence and properties of interface prototype object
+	WritableStream interface: existence and properties of interface prototype object's "constructor" property
+	WritableStream interface: existence and properties of interface prototype object's @@unscopables property
+	WritableStream interface: new WritableStream() must inherit property "abort(optional any)" with the proper type
+	WritableStream interface: new WritableStream() must inherit property "close()" with the proper type
+	WritableStream interface: new WritableStream() must inherit property "getWriter()" with the proper type
+	WritableStream interface: new WritableStream() must inherit property "locked" with the proper type
+	WritableStream interface: operation abort(optional any)
+	WritableStream interface: operation close()
+	WritableStream interface: operation getWriter()
+	WritableStream must be primary interface of new WritableStream()
+	WritableStreamDefaultController interface object length
+	WritableStreamDefaultController interface object name
+	WritableStreamDefaultController interface: attribute signal
+	WritableStreamDefaultController interface: calling error(optional any) on self.writableStreamDefaultController with too few arguments must throw TypeError
+	WritableStreamDefaultController interface: existence and properties of interface object
+	WritableStreamDefaultController interface: existence and properties of interface prototype object
+	WritableStreamDefaultController interface: existence and properties of interface prototype object's "constructor" property
+	WritableStreamDefaultController interface: existence and properties of interface prototype object's @@unscopables property
+	WritableStreamDefaultController interface: operation error(optional any)
+	WritableStreamDefaultController interface: self.writableStreamDefaultController must inherit property "error(optional any)" with the proper type
+	WritableStreamDefaultController interface: self.writableStreamDefaultController must inherit property "signal" with the proper type
+	WritableStreamDefaultController must be primary interface of self.writableStreamDefaultController
+	WritableStreamDefaultWriter interface object length
+	WritableStreamDefaultWriter interface object name
+	WritableStreamDefaultWriter interface: (new WritableStream()).getWriter() must inherit property "abort(optional any)" with the proper type
+	WritableStreamDefaultWriter interface: (new WritableStream()).getWriter() must inherit property "close()" with the proper type
+	WritableStreamDefaultWriter interface: (new WritableStream()).getWriter() must inherit property "closed" with the proper type
+	WritableStreamDefaultWriter interface: (new WritableStream()).getWriter() must inherit property "desiredSize" with the proper type
+	WritableStreamDefaultWriter interface: (new WritableStream()).getWriter() must inherit property "ready" with the proper type
+	WritableStreamDefaultWriter interface: (new WritableStream()).getWriter() must inherit property "releaseLock()" with the proper type
+	WritableStreamDefaultWriter interface: (new WritableStream()).getWriter() must inherit property "write(optional any)" with the proper type
+	WritableStreamDefaultWriter interface: attribute closed
+	WritableStreamDefaultWriter interface: attribute desiredSize
+	WritableStreamDefaultWriter interface: attribute ready
+	WritableStreamDefaultWriter interface: calling abort(optional any) on (new WritableStream()).getWriter() with too few arguments must throw TypeError
+	WritableStreamDefaultWriter interface: calling write(optional any) on (new WritableStream()).getWriter() with too few arguments must throw TypeError
+	WritableStreamDefaultWriter interface: existence and properties of interface object
+	WritableStreamDefaultWriter interface: existence and properties of interface prototype object
+	WritableStreamDefaultWriter interface: existence and properties of interface prototype object's "constructor" property
+	WritableStreamDefaultWriter interface: existence and properties of interface prototype object's @@unscopables property
+	WritableStreamDefaultWriter interface: operation abort(optional any)
+	WritableStreamDefaultWriter interface: operation close()
+	WritableStreamDefaultWriter interface: operation releaseLock()
+	WritableStreamDefaultWriter interface: operation write(optional any)
+	WritableStreamDefaultWriter must be primary interface of (new WritableStream()).getWriter()
+	idl_test setup
+	idl_test validation
+streams/piping/abort.any.html
+	(reason: 'error1: error1') abort should prevent further reads
+	(reason: 'error1: error1') all pending writes should complete on abort
+	(reason: 'error1: error1') all the error objects should be the same object
+	(reason: 'error1: error1') underlyingSource.cancel() should called when abort, even with pending pull
+	(reason: 'null') abort should prevent further reads
+	(reason: 'null') all pending writes should complete on abort
+	(reason: 'null') all the error objects should be the same object
+	(reason: 'null') underlyingSource.cancel() should called when abort, even with pending pull
+	(reason: 'undefined') abort should prevent further reads
+	(reason: 'undefined') all pending writes should complete on abort
+	(reason: 'undefined') all the error objects should be the same object
+	(reason: 'undefined') underlyingSource.cancel() should called when abort, even with pending pull
+	a rejection from underlyingSink.abort() should be preferred to one from underlyingSource.cancel()
+	a rejection from underlyingSink.abort() should be returned by pipeTo()
+	a rejection from underlyingSource.cancel() should be returned by pipeTo()
+	a signal argument '-1' should cause pipeTo() to reject
+	a signal argument 'AbortSignal' should cause pipeTo() to reject
+	a signal argument '[object AbortSignal]' should cause pipeTo() to reject
+	a signal argument 'null' should cause pipeTo() to reject
+	a signal argument 'true' should cause pipeTo() to reject
+	abort should do nothing after the readable is closed
+	abort should do nothing after the readable is errored
+	abort should do nothing after the readable is errored, even with pending writes
+	abort should do nothing after the writable is errored
+	abort signal takes priority over closed readable
+	abort signal takes priority over closed writable
+	abort signal takes priority over errored readable
+	abort signal takes priority over errored writable
+	an aborted signal should cause the writable stream to reject with an AbortError
+	pipeTo on a teed readable byte stream should only be aborted when both branches are aborted
+	preventAbort should prevent aborting the readable
+	preventCancel and preventAbort should prevent canceling the readable and aborting the readable
+	preventCancel should prevent canceling the readable
+streams/piping/close-propagation-backward.any.html
+	Closing must be propagated backward: starts closed; preventCancel =  (falsy); fulfilled cancel promise
+	Closing must be propagated backward: starts closed; preventCancel = -0 (falsy); fulfilled cancel promise
+	Closing must be propagated backward: starts closed; preventCancel = 0 (falsy); fulfilled cancel promise
+	Closing must be propagated backward: starts closed; preventCancel = 1 (truthy)
+	Closing must be propagated backward: starts closed; preventCancel = NaN (falsy); fulfilled cancel promise
+	Closing must be propagated backward: starts closed; preventCancel = Symbol() (truthy)
+	Closing must be propagated backward: starts closed; preventCancel = [object Object] (truthy)
+	Closing must be propagated backward: starts closed; preventCancel = a (truthy)
+	Closing must be propagated backward: starts closed; preventCancel = false (falsy); fulfilled cancel promise
+	Closing must be propagated backward: starts closed; preventCancel = null (falsy); fulfilled cancel promise
+	Closing must be propagated backward: starts closed; preventCancel = true (truthy)
+	Closing must be propagated backward: starts closed; preventCancel = true, preventAbort = true
+	Closing must be propagated backward: starts closed; preventCancel = true, preventAbort = true, preventClose = true
+	Closing must be propagated backward: starts closed; preventCancel = undefined (falsy); fulfilled cancel promise
+	Closing must be propagated backward: starts closed; preventCancel omitted; fulfilled cancel promise
+	Closing must be propagated backward: starts closed; preventCancel omitted; rejected cancel promise
+streams/piping/close-propagation-forward.any.html
+	Closing must be propagated forward: becomes closed after one chunk; preventClose = true
+	Closing must be propagated forward: becomes closed after one chunk; preventClose omitted; fulfilled close promise
+	Closing must be propagated forward: becomes closed after one chunk; preventClose omitted; rejected close promise
+	Closing must be propagated forward: becomes closed asynchronously; dest never desires chunks; preventClose = true
+	Closing must be propagated forward: becomes closed asynchronously; dest never desires chunks; preventClose omitted; fulfilled close promise
+	Closing must be propagated forward: becomes closed asynchronously; dest never desires chunks; preventClose omitted; rejected close promise
+	Closing must be propagated forward: becomes closed asynchronously; preventClose = true
+	Closing must be propagated forward: becomes closed asynchronously; preventClose omitted; fulfilled close promise
+	Closing must be propagated forward: becomes closed asynchronously; preventClose omitted; rejected close promise
+	Closing must be propagated forward: erroring the writable while flushing pending writes should error pipeTo
+	Closing must be propagated forward: shutdown must not occur until the final write completes
+	Closing must be propagated forward: shutdown must not occur until the final write completes; becomes closed after first write
+	Closing must be propagated forward: shutdown must not occur until the final write completes; becomes closed after first write; preventClose = true
+	Closing must be propagated forward: shutdown must not occur until the final write completes; preventClose = true
+	Closing must be propagated forward: starts closed; preventClose =  (falsy); fulfilled close promise
+	Closing must be propagated forward: starts closed; preventClose = -0 (falsy); fulfilled close promise
+	Closing must be propagated forward: starts closed; preventClose = 0 (falsy); fulfilled close promise
+	Closing must be propagated forward: starts closed; preventClose = 1 (truthy)
+	Closing must be propagated forward: starts closed; preventClose = NaN (falsy); fulfilled close promise
+	Closing must be propagated forward: starts closed; preventClose = Symbol() (truthy)
+	Closing must be propagated forward: starts closed; preventClose = [object Object] (truthy)
+	Closing must be propagated forward: starts closed; preventClose = a (truthy)
+	Closing must be propagated forward: starts closed; preventClose = false (falsy); fulfilled close promise
+	Closing must be propagated forward: starts closed; preventClose = null (falsy); fulfilled close promise
+	Closing must be propagated forward: starts closed; preventClose = true (truthy)
+	Closing must be propagated forward: starts closed; preventClose = true, preventAbort = true
+	Closing must be propagated forward: starts closed; preventClose = true, preventAbort = true, preventCancel = true
+	Closing must be propagated forward: starts closed; preventClose = undefined (falsy); fulfilled close promise
+	Closing must be propagated forward: starts closed; preventClose omitted; fulfilled close promise
+	Closing must be propagated forward: starts closed; preventClose omitted; rejected close promise
+streams/piping/error-propagation-backward.any.html
+	Errors must be propagated backward: becomes errored after piping due to last write; source is closed; preventCancel = true
+	Errors must be propagated backward: becomes errored after piping due to last write; source is closed; preventCancel omitted (but cancel is never called)
+	Errors must be propagated backward: becomes errored after piping; dest never desires chunks; preventCancel = false; fulfilled cancel promise
+	Errors must be propagated backward: becomes errored after piping; dest never desires chunks; preventCancel = false; rejected cancel promise
+	Errors must be propagated backward: becomes errored after piping; dest never desires chunks; preventCancel = true
+	Errors must be propagated backward: becomes errored after piping; preventCancel = true
+	Errors must be propagated backward: becomes errored after piping; preventCancel omitted; fulfilled cancel promise
+	Errors must be propagated backward: becomes errored after piping; preventCancel omitted; rejected cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write, preventCancel = true; preventAbort = true
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel =  (falsy); fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = -0 (falsy); fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = 0 (falsy); fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = 1 (truthy)
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = NaN (falsy); fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = Symbol() (truthy)
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = [object Object] (truthy)
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = a (truthy)
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = false (falsy); fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = null (falsy); fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = true (truthy)
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = true, preventAbort = true, preventClose = true
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel = undefined (falsy); fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel omitted; fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping due to write; preventCancel omitted; rejected cancel promise
+	Errors must be propagated backward: becomes errored before piping via abort; preventCancel = true
+	Errors must be propagated backward: becomes errored before piping via abort; preventCancel omitted; fulfilled cancel promise
+	Errors must be propagated backward: becomes errored before piping via abort; preventCancel omitted; rejected cancel promise
+	Errors must be propagated backward: becomes errored during piping due to write, but async; preventCancel = false; fulfilled cancel promise
+	Errors must be propagated backward: becomes errored during piping due to write, but async; preventCancel = false; rejected cancel promise
+	Errors must be propagated backward: becomes errored during piping due to write, but async; preventCancel = true
+	Errors must be propagated backward: becomes errored during piping due to write; preventCancel = true
+	Errors must be propagated backward: becomes errored during piping due to write; preventCancel omitted; fulfilled cancel promise
+	Errors must be propagated backward: becomes errored during piping due to write; preventCancel omitted; rejected cancel promise
+	Errors must be propagated backward: erroring via the controller errors once pending write completes
+	Errors must be propagated backward: starts errored; preventCancel omitted; fulfilled cancel promise
+streams/piping/error-propagation-forward.any.html
+	Errors must be propagated forward: becomes errored after one chunk; dest never desires chunks; preventAbort = false; fulfilled abort promise
+	Errors must be propagated forward: becomes errored after one chunk; dest never desires chunks; preventAbort = false; rejected abort promise
+	Errors must be propagated forward: becomes errored after one chunk; dest never desires chunks; preventAbort = true
+	Errors must be propagated forward: becomes errored after one chunk; preventAbort = false; fulfilled abort promise
+	Errors must be propagated forward: becomes errored after one chunk; preventAbort = false; rejected abort promise
+	Errors must be propagated forward: becomes errored after one chunk; preventAbort = true
+	Errors must be propagated forward: becomes errored while empty; dest never desires chunks; preventAbort = false; fulfilled abort promise
+	Errors must be propagated forward: becomes errored while empty; dest never desires chunks; preventAbort = false; rejected abort promise
+	Errors must be propagated forward: becomes errored while empty; dest never desires chunks; preventAbort = true
+	Errors must be propagated forward: becomes errored while empty; preventAbort = false; fulfilled abort promise
+	Errors must be propagated forward: becomes errored while empty; preventAbort = false; rejected abort promise
+	Errors must be propagated forward: becomes errored while empty; preventAbort = true
+	Errors must be propagated forward: shutdown must not occur until the final write completes
+	Errors must be propagated forward: shutdown must not occur until the final write completes; becomes errored after first write
+	Errors must be propagated forward: shutdown must not occur until the final write completes; becomes errored after first write; preventAbort = true
+	Errors must be propagated forward: shutdown must not occur until the final write completes; preventAbort = true
+	Errors must be propagated forward: starts errored; preventAbort =  (falsy); fulfilled abort promise
+	Errors must be propagated forward: starts errored; preventAbort = -0 (falsy); fulfilled abort promise
+	Errors must be propagated forward: starts errored; preventAbort = 0 (falsy); fulfilled abort promise
+	Errors must be propagated forward: starts errored; preventAbort = 1 (truthy)
+	Errors must be propagated forward: starts errored; preventAbort = NaN (falsy); fulfilled abort promise
+	Errors must be propagated forward: starts errored; preventAbort = Symbol() (truthy)
+	Errors must be propagated forward: starts errored; preventAbort = [object Object] (truthy)
+	Errors must be propagated forward: starts errored; preventAbort = a (truthy)
+	Errors must be propagated forward: starts errored; preventAbort = false (falsy); fulfilled abort promise
+	Errors must be propagated forward: starts errored; preventAbort = false; fulfilled abort promise
+	Errors must be propagated forward: starts errored; preventAbort = false; rejected abort promise
+	Errors must be propagated forward: starts errored; preventAbort = null (falsy); fulfilled abort promise
+	Errors must be propagated forward: starts errored; preventAbort = true (truthy)
+	Errors must be propagated forward: starts errored; preventAbort = true, preventCancel = true
+	Errors must be propagated forward: starts errored; preventAbort = true, preventCancel = true, preventClose = true
+	Errors must be propagated forward: starts errored; preventAbort = undefined (falsy); fulfilled abort promise
+streams/piping/flow-control.any.html
+	Piping from a ReadableStream to a WritableStream that desires more chunks before finishing with previous ones
+	Piping from a non-empty ReadableStream into a WritableStream that does not desire chunks
+	Piping from a non-empty ReadableStream into a WritableStream that does not desire chunks, but then does
+	Piping from an empty ReadableStream into a WritableStream that does not desire chunks, but then the readable stream becomes non-empty and the writable stream starts desiring chunks
+	Piping to a WritableStream that does not consume the writes fast enough exerts backpressure on the ReadableStream
+streams/piping/general.any.html
+	Piping finishing must unlock both the ReadableStream and WritableStream
+	Piping from a ReadableStream for which a chunk becomes asynchronously readable after the pipeTo
+	Piping from a ReadableStream from which lots of chunks are synchronously readable
+	Piping must lock both the ReadableStream and WritableStream
+	an undefined rejection from pull should cause pipeTo() to reject when preventAbort is false
+	an undefined rejection from pull should cause pipeTo() to reject when preventAbort is true
+	an undefined rejection from write should cause pipeTo() to reject when preventCancel is false
+	an undefined rejection from write should cause pipeTo() to reject when preventCancel is true
+	pipeTo must check the brand of its ReadableStream this value
+	pipeTo must check the brand of its WritableStream argument
+	pipeTo must fail if the ReadableStream is locked, and not lock the WritableStream
+	pipeTo must fail if the WritableStream is locked, and not lock the ReadableStream
+	pipeTo() promise should resolve if null is passed
+	pipeTo() should reject if an option getter grabs a writer
+streams/piping/multiple-propagation.any.html
+	Piping from a closed readable stream to a closed writable stream
+	Piping from a closed readable stream to an errored writable stream
+	Piping from a closed readable stream to an erroring writable stream
+	Piping from an errored readable stream to a closed writable stream
+	Piping from an errored readable stream to a closing writable stream
+	Piping from an errored readable stream to an errored writable stream
+	Piping from an errored readable stream to an errored writable stream; preventAbort = true
+	Piping from an errored readable stream to an erroring writable stream
+	Piping from an errored readable stream to an erroring writable stream; preventAbort = true
+streams/piping/pipe-through.any.html
+	Piping through a duck-typed pass-through transform stream should work
+	Piping through a transform errored on the writable end does not cause an unhandled promise rejection
+	invalid values of signal should throw; specifically '0'
+	invalid values of signal should throw; specifically 'AbortSignal'
+	invalid values of signal should throw; specifically 'NaN'
+	invalid values of signal should throw; specifically '[object AbortSignal]'
+	invalid values of signal should throw; specifically 'null'
+	invalid values of signal should throw; specifically 'true'
+	pipeThrough should accept a real AbortSignal
+	pipeThrough should brand-check readable and not allow '0'
+	pipeThrough should brand-check readable and not allow 'NaN'
+	pipeThrough should brand-check readable and not allow 'ReadableStream'
+	pipeThrough should brand-check readable and not allow '[object ReadableStream]'
+	pipeThrough should brand-check readable and not allow 'null'
+	pipeThrough should brand-check readable and not allow 'true'
+	pipeThrough should brand-check readable and not allow 'undefined'
+	pipeThrough should brand-check this and not allow '0'
+	pipeThrough should brand-check this and not allow 'NaN'
+	pipeThrough should brand-check this and not allow 'ReadableStream'
+	pipeThrough should brand-check this and not allow '[object ReadableStream]'
+	pipeThrough should brand-check this and not allow 'null'
+	pipeThrough should brand-check this and not allow 'true'
+	pipeThrough should brand-check this and not allow 'undefined'
+	pipeThrough should brand-check writable and not allow '0'
+	pipeThrough should brand-check writable and not allow 'NaN'
+	pipeThrough should brand-check writable and not allow 'WritableStream'
+	pipeThrough should brand-check writable and not allow '[object WritableStream]'
+	pipeThrough should brand-check writable and not allow 'null'
+	pipeThrough should brand-check writable and not allow 'true'
+	pipeThrough should brand-check writable and not allow 'undefined'
+	pipeThrough should not call pipeTo on the ReadableStream prototype
+	pipeThrough should not call pipeTo on this
+	pipeThrough should not care if readable is locked
+	pipeThrough should rethrow errors from accessing readable or writable
+	pipeThrough should throw if this is locked
+	pipeThrough should throw if writable is locked
+	pipeThrough() should not throw if option is null
+	pipeThrough() should not throw if signal is undefined
+	pipeThrough() should throw if an option getter grabs a writer
+	pipeThrough() should throw if readable/writable getters throw
+	preventAbort should work
+	preventCancel should work
+	preventClose should work
+streams/piping/then-interception.any.html
+	piping should not be observable
+	tee should not be observable
+streams/piping/throwing-options.any.html
+	pipeThrough should stop after getting preventAbort throws
+	pipeThrough should stop after getting preventCancel throws
+	pipeThrough should stop after getting preventClose throws
+	pipeThrough should stop after getting signal throws
+	pipeTo should stop after getting preventAbort throws
+	pipeTo should stop after getting preventCancel throws
+	pipeTo should stop after getting preventClose throws
+	pipeTo should stop after getting signal throws
+streams/piping/transform-streams.any.html
+	Piping through an identity transform stream should close the destination when the source closes
+streams/queuing-strategies-size-function-per-global.window.html
+	ByteLengthQueuingStrategy size should be different for objects in different realms
+	CountQueuingStrategy size should be different for objects in different realms
+streams/queuing-strategies.any.html
+	ByteLengthQueuingStrategy: Can construct a with a valid high water mark
+	ByteLengthQueuingStrategy: Constructor behaves as expected with strange arguments
+	ByteLengthQueuingStrategy: highWaterMark constructor values are converted per the unrestricted double rules
+	ByteLengthQueuingStrategy: size behaves as expected with strange arguments
+	ByteLengthQueuingStrategy: size is the same function across all instances
+	ByteLengthQueuingStrategy: size should have the right length
+	ByteLengthQueuingStrategy: size should have the right name
+	ByteLengthQueuingStrategy: size should not be a constructor
+	ByteLengthQueuingStrategy: size should not have a prototype property
+	ByteLengthQueuingStrategy: subclassing should work correctly
+	CountQueuingStrategy: Can construct a with a valid high water mark
+	CountQueuingStrategy: Constructor behaves as expected with strange arguments
+	CountQueuingStrategy: highWaterMark constructor values are converted per the unrestricted double rules
+	CountQueuingStrategy: size behaves as expected with strange arguments
+	CountQueuingStrategy: size is the same function across all instances
+	CountQueuingStrategy: size should have the right length
+	CountQueuingStrategy: size should have the right name
+	CountQueuingStrategy: size should not be a constructor
+	CountQueuingStrategy: size should not have a prototype property
+	CountQueuingStrategy: subclassing should work correctly
+streams/readable-byte-streams/bad-buffers-and-views.any.html
+	ReadableStream with byte source: enqueue() throws if the BYOB request's buffer has been detached (in the closed state)
+	ReadableStream with byte source: enqueue() throws if the BYOB request's buffer has been detached (in the readable state)
+	ReadableStream with byte source: enqueuing a zero-length buffer throws
+	ReadableStream with byte source: enqueuing a zero-length view on a non-zero-length buffer throws
+	ReadableStream with byte source: enqueuing an already-detached buffer throws
+	ReadableStream with byte source: read()ing from a closed stream still transfers the buffer
+	ReadableStream with byte source: read()ing from a stream with queued chunks still transfers the buffer
+	ReadableStream with byte source: reading into a zero-length buffer rejects
+	ReadableStream with byte source: reading into a zero-length view on a non-zero-length buffer rejects
+	ReadableStream with byte source: reading into an already-detached buffer rejects
+	ReadableStream with byte source: respond() throws if the BYOB request's buffer has been detached (in the closed state)
+	ReadableStream with byte source: respond() throws if the BYOB request's buffer has been detached (in the readable state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view has a different offset (in the closed state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view has a different offset (in the readable state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view has a larger length (in the readable state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view is non-zero-length (in the closed state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view is zero-length on a non-zero-length buffer (in the readable state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view's buffer has a different length (autoAllocateChunkSize)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view's buffer has a different length (in the closed state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view's buffer has a different length (in the readable state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view's buffer has been detached (in the closed state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view's buffer has been detached (in the readable state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view's buffer is zero-length (in the closed state)
+	ReadableStream with byte source: respondWithNewView() throws if the supplied view's buffer is zero-length (in the readable state)
+streams/readable-byte-streams/construct-byob-request.any.html
+	ReadableStreamBYOBRequest constructor should throw when passed a fake ReadableByteStreamController and a fake view
+	ReadableStreamBYOBRequest constructor should throw when passed a fake ReadableByteStreamController and a null view
+	ReadableStreamBYOBRequest constructor should throw when passed a fake ReadableByteStreamController and a real view
+	ReadableStreamBYOBRequest constructor should throw when passed a fake ReadableByteStreamController and a undefined view
+	ReadableStreamBYOBRequest constructor should throw when passed a null ReadableByteStreamController and a fake view
+	ReadableStreamBYOBRequest constructor should throw when passed a null ReadableByteStreamController and a null view
+	ReadableStreamBYOBRequest constructor should throw when passed a null ReadableByteStreamController and a real view
+	ReadableStreamBYOBRequest constructor should throw when passed a null ReadableByteStreamController and a undefined view
+	ReadableStreamBYOBRequest constructor should throw when passed a real ReadableByteStreamController and a fake view
+	ReadableStreamBYOBRequest constructor should throw when passed a real ReadableByteStreamController and a null view
+	ReadableStreamBYOBRequest constructor should throw when passed a real ReadableByteStreamController and a real view
+	ReadableStreamBYOBRequest constructor should throw when passed a real ReadableByteStreamController and a undefined view
+	ReadableStreamBYOBRequest constructor should throw when passed a undefined ReadableByteStreamController and a fake view
+	ReadableStreamBYOBRequest constructor should throw when passed a undefined ReadableByteStreamController and a null view
+	ReadableStreamBYOBRequest constructor should throw when passed a undefined ReadableByteStreamController and a real view
+	ReadableStreamBYOBRequest constructor should throw when passed a undefined ReadableByteStreamController and a undefined view
+streams/readable-byte-streams/enqueue-with-detached-buffer.any.html
+	enqueue after detaching byobRequest.view.buffer should throw
+streams/readable-byte-streams/general.any.html
+	ReadableStream constructor should not accept a strategy with a size defined if type is "bytes"
+	ReadableStream with byte source can be constructed with no errors
+	ReadableStream with byte source: A stream must be errored if close()-d before fulfilling read(view) with Uint16Array
+	ReadableStream with byte source: Automatic pull() after start()
+	ReadableStream with byte source: Automatic pull() after start() and read()
+	ReadableStream with byte source: Automatic pull() after start() and read(view)
+	ReadableStream with byte source: Construct and expect start and pull being called
+	ReadableStream with byte source: Construct with highWaterMark of 0
+	ReadableStream with byte source: Even read(view) with passing ArrayBufferView like object as view must fail
+	ReadableStream with byte source: Mix of auto allocate and BYOB
+	ReadableStream with byte source: Multiple enqueue(), getReader(), then read(view)
+	ReadableStream with byte source: Multiple read(view) and multiple enqueue()
+	ReadableStream with byte source: Multiple read(view), big enqueue()
+	ReadableStream with byte source: Multiple read(view), close() and respond()
+	ReadableStream with byte source: No automatic pull call if start doesn't finish
+	ReadableStream with byte source: Push source that doesn't understand pull signal
+	ReadableStream with byte source: Respond to multiple pull() by separate enqueue()
+	ReadableStream with byte source: Respond to pull() by enqueue()
+	ReadableStream with byte source: Respond to pull() by enqueue() asynchronously
+	ReadableStream with byte source: Test that closing a stream does not release a BYOB reader automatically
+	ReadableStream with byte source: Test that closing a stream does not release a reader automatically
+	ReadableStream with byte source: Test that erroring a stream does not release a BYOB reader automatically
+	ReadableStream with byte source: Test that erroring a stream does not release a reader automatically
+	ReadableStream with byte source: Throw if close()-ed more than once
+	ReadableStream with byte source: Throw on enqueue() after close()
+	ReadableStream with byte source: Throwing in pull function must error the stream
+	ReadableStream with byte source: Throwing in pull in response to read() must be ignored if the stream is errored in it
+	ReadableStream with byte source: Throwing in pull in response to read(view) function must error the stream
+	ReadableStream with byte source: Throwing in pull in response to read(view) must be ignored if the stream is errored in it
+	ReadableStream with byte source: autoAllocateChunkSize
+	ReadableStream with byte source: autoAllocateChunkSize cannot be 0
+	ReadableStream with byte source: autoAllocateChunkSize, read(), respondWithNewView()
+	ReadableStream with byte source: autoAllocateChunkSize, releaseLock() with pending read(), read() on second reader, enqueue()
+	ReadableStream with byte source: autoAllocateChunkSize, releaseLock() with pending read(), read() on second reader, respond()
+	ReadableStream with byte source: autoAllocateChunkSize, releaseLock() with pending read(), read(view) on second reader, enqueue()
+	ReadableStream with byte source: autoAllocateChunkSize, releaseLock() with pending read(), read(view) on second reader, respond()
+	ReadableStream with byte source: cancel() with partially filled pending pull() request
+	ReadableStream with byte source: cannot use an already-released BYOB reader to unlock a stream again
+	ReadableStream with byte source: default reader + autoAllocateChunkSize + byobRequest interaction
+	ReadableStream with byte source: desiredSize when closed
+	ReadableStream with byte source: desiredSize when errored
+	ReadableStream with byte source: enqueue() 1 byte, getReader(), then read(view) with Uint16Array
+	ReadableStream with byte source: enqueue() 3 byte, getReader(), then read(view) with 2-element Uint16Array
+	ReadableStream with byte source: enqueue() discards auto-allocated BYOB request
+	ReadableStream with byte source: enqueue() with Uint16Array, getReader(), then read()
+	ReadableStream with byte source: enqueue(), close(), getReader(), then read()
+	ReadableStream with byte source: enqueue(), getReader(), then cancel() (mode = BYOB)
+	ReadableStream with byte source: enqueue(), getReader(), then cancel() (mode = not BYOB)
+	ReadableStream with byte source: enqueue(), getReader(), then read()
+	ReadableStream with byte source: enqueue(), getReader(), then read(view)
+	ReadableStream with byte source: enqueue(), getReader(), then read(view) where view.buffer is not fully covered by view
+	ReadableStream with byte source: enqueue(), getReader(), then read(view) with a bigger view
+	ReadableStream with byte source: enqueue(), getReader(), then read(view) with smaller views
+	ReadableStream with byte source: enqueue(), read(view) partially, then read()
+	ReadableStream with byte source: getReader() with mode set to byob, then releaseLock()
+	ReadableStream with byte source: getReader(), enqueue(), close(), then read()
+	ReadableStream with byte source: getReader(), read(view), then cancel()
+	ReadableStream with byte source: getReader(), then releaseLock()
+	ReadableStream with byte source: pull() function is not callable
+	ReadableStream with byte source: read() on an errored stream
+	ReadableStream with byte source: read() twice, then enqueue() twice
+	ReadableStream with byte source: read(), then error()
+	ReadableStream with byte source: read(view) on an errored stream
+	ReadableStream with byte source: read(view) with 1 element Uint16Array, respond(1), releaseLock(), read() on second reader, enqueue()
+	ReadableStream with byte source: read(view) with 1 element Uint16Array, respond(1), releaseLock(), read(view) on second reader with 1 element Uint16Array, respond(1)
+	ReadableStream with byte source: read(view) with Uint16Array on close()-d stream with 1 byte enqueue()-d must fail
+	ReadableStream with byte source: read(view) with Uint32Array, then fill it by multiple enqueue() calls
+	ReadableStream with byte source: read(view) with Uint32Array, then fill it by multiple respond() calls
+	ReadableStream with byte source: read(view) with passing an empty object as view must fail
+	ReadableStream with byte source: read(view) with passing undefined as view must fail
+	ReadableStream with byte source: read(view), then error()
+	ReadableStream with byte source: read(view), then respond()
+	ReadableStream with byte source: read(view), then respond() and close() in pull()
+	ReadableStream with byte source: read(view), then respond() with too big value
+	ReadableStream with byte source: read(view), then respondWithNewView() with a transferred ArrayBuffer
+	ReadableStream with byte source: releaseLock() on ReadableStreamBYOBReader must reject pending read()
+	ReadableStream with byte source: releaseLock() on ReadableStreamDefaultReader must reject pending read()
+	ReadableStream with byte source: releaseLock() with pending read(view), read(view) on second reader with 1 element Uint16Array, respond(1)
+	ReadableStream with byte source: releaseLock() with pending read(view), read(view) on second reader with 2 element Uint8Array, respond(3)
+	ReadableStream with byte source: releaseLock() with pending read(view), read(view) on second reader, close(), respond(0)
+	ReadableStream with byte source: releaseLock() with pending read(view), read(view) on second reader, enqueue()
+	ReadableStream with byte source: releaseLock() with pending read(view), read(view) on second reader, respond()
+	ReadableStream with byte source: releaseLock() with pending read(view), read(view) on second reader, respondWithNewView()
+	ReadableStream with byte source: respond(3) to read(view) with 2 element Uint16Array enqueues the 1 byte remainder
+	ReadableStream with byte source: respond(3) to read(view) with 2 element Uint16Array fulfills second read(view) with the 1 byte remainder
+	ReadableStream with byte source: respondWithNewView() with a smaller view
+	ReadableStream with byte source: respondWithNewView() with a transferred non-zero-length view (in the readable state)
+	ReadableStream with byte source: respondWithNewView() with a transferred zero-length view (in the closed state)
+	ReadableStream with byte source: respondWithNewView() with a zero-length view (in the closed state)
+	ReadableStream with byte source: start() throws an exception
+	ReadableStreamBYOBReader can be constructed directly
+	ReadableStreamBYOBReader constructor requires a ReadableStream argument
+	ReadableStreamBYOBReader constructor requires a ReadableStream with type "bytes"
+	ReadableStreamBYOBReader constructor requires an unlocked ReadableStream
+	calling respond() should throw when canceled
+	calling respond() twice on the same byobRequest should throw
+	calling respond(0) twice on the same byobRequest should throw even when closed
+	calling respondWithNewView() twice on the same byobRequest should throw
+	getReader({mode: "byob"}) throws on non-bytes streams
+	getReader({mode}) must perform ToString()
+	pull() resolving should not resolve read()
+streams/readable-byte-streams/non-transferable-buffers.any.html
+	ReadableStream with byte source: enqueue() with a non-transferable buffer
+	ReadableStream with byte source: fill() with a non-transferable buffer
+	ReadableStream with byte source: read() with a non-transferable buffer
+	ReadableStream with byte source: respondWithNewView() with a non-transferable buffer
+streams/readable-byte-streams/patched-global.any.html
+	Patched then() sees byobRequest after filling all pending pull-into descriptors
+streams/readable-byte-streams/read-min.any.html
+	ReadableStream with byte source: 3 byte enqueue(), then close(), then read({ min }) with 2-element Uint16Array must fail
+	ReadableStream with byte source: cancel() with partially filled pending read({ min }) request
+	ReadableStream with byte source: enqueue(), read({ min }) partially, then read()
+	ReadableStream with byte source: enqueue(), then read({ min })
+	ReadableStream with byte source: enqueue(), then read({ min }) with smaller views
+	ReadableStream with byte source: getReader(), read({ min }), then cancel()
+	ReadableStream with byte source: read({ min }) on a closed stream
+	ReadableStream with byte source: read({ min }) on an errored stream
+	ReadableStream with byte source: read({ min }) rejects if min is 0
+	ReadableStream with byte source: read({ min }) rejects if min is larger than view's length (DataView)
+	ReadableStream with byte source: read({ min }) rejects if min is larger than view's length (Uint16Array)
+	ReadableStream with byte source: read({ min }) rejects if min is larger than view's length (Uint8Array)
+	ReadableStream with byte source: read({ min }) rejects if min is negative
+	ReadableStream with byte source: read({ min }) when closed before view is filled
+	ReadableStream with byte source: read({ min }) when closed immediately after view is filled
+	ReadableStream with byte source: read({ min }) with 2-element Uint16Array, then 3 byte enqueue(), then close() must fail
+	ReadableStream with byte source: read({ min }) with a DataView
+	ReadableStream with byte source: read({ min }), then error()
+	ReadableStream with byte source: read({ min }), then read()
+	ReadableStream with byte source: read({ min }), then respondWithNewView() with a transferred ArrayBuffer
+	ReadableStream with byte source: read({ min: 3 }) on a 3-byte Uint8Array, then multiple enqueue() up to 3 bytes
+	ReadableStream with byte source: read({ min: 3 }) on a 5-byte Uint8Array, then multiple enqueue() up to 3 bytes
+	ReadableStream with byte source: read({ min: 3 }) on a 5-byte Uint8Array, then multiple enqueue() up to 4 bytes
+	ReadableStream with byte source: tee() with read({ min }) from branch1 and read() from branch2
+streams/readable-byte-streams/respond-after-enqueue.any.html
+	byobRequest.respond() after enqueue() should not crash
+	byobRequest.respond() after enqueue() with double read should not crash
+	byobRequest.respond() with cached byobRequest after enqueue() should not crash
+streams/readable-byte-streams/tee.any.html
+	ReadableStream teeing with byte source: canceling both branches in reverse order should aggregate the cancel reasons into an array
+	ReadableStream teeing with byte source: canceling both branches in sequence with delay
+	ReadableStream teeing with byte source: canceling both branches should aggregate the cancel reasons into an array
+	ReadableStream teeing with byte source: canceling branch1 should finish when branch2 reads until end of stream
+	ReadableStream teeing with byte source: canceling branch1 should finish when branch2 reads with a BYOB reader until end of stream
+	ReadableStream teeing with byte source: canceling branch1 should finish when original stream errors
+	ReadableStream teeing with byte source: canceling branch1 should not impact branch2
+	ReadableStream teeing with byte source: canceling branch2 should not impact branch1
+	ReadableStream teeing with byte source: chunks for BYOB requests from branch 1 should be cloned to branch 2
+	ReadableStream teeing with byte source: chunks should be cloned for each branch
+	ReadableStream teeing with byte source: close when both branches have pending BYOB reads
+	ReadableStream teeing with byte source: closing the original should close the branches
+	ReadableStream teeing with byte source: enqueue() and close() while both branches are pulling
+	ReadableStream teeing with byte source: erroring a teed stream should properly handle canceled branches
+	ReadableStream teeing with byte source: erroring the original should error pending reads from BYOB reader
+	ReadableStream teeing with byte source: erroring the original should error pending reads from default reader
+	ReadableStream teeing with byte source: erroring the original should immediately error the branches
+	ReadableStream teeing with byte source: errors in the source should propagate to both branches
+	ReadableStream teeing with byte source: failing to cancel the original stream should cause cancel() to reject on branches
+	ReadableStream teeing with byte source: failing to cancel when canceling both branches in sequence with delay
+	ReadableStream teeing with byte source: pull with BYOB reader, then pull with default reader
+	ReadableStream teeing with byte source: pull with default reader, then pull with BYOB reader
+	ReadableStream teeing with byte source: read from branch1 and branch2, cancel branch1, cancel branch2
+	ReadableStream teeing with byte source: read from branch1 and branch2, cancel branch1, respond to branch2
+	ReadableStream teeing with byte source: read from branch1 and branch2, cancel branch2, cancel branch1
+	ReadableStream teeing with byte source: read from branch1 and branch2, cancel branch2, enqueue to branch1
+	ReadableStream teeing with byte source: read from branch1 with default reader, then close while branch2 has pending BYOB read
+	ReadableStream teeing with byte source: read from branch2 with default reader, then close while branch1 has pending BYOB read
+	ReadableStream teeing with byte source: read from branch2, then read from branch1
+	ReadableStream teeing with byte source: reading an array with a byte offset should clone correctly
+	ReadableStream teeing with byte source: respond() and close() while both branches are pulling
+	ReadableStream teeing with byte source: rs.tee() returns an array of two ReadableStreams
+	ReadableStream teeing with byte source: should be able to read one branch to the end without affecting the other
+	ReadableStream teeing with byte source: should not pull any chunks if no branches are reading
+	ReadableStream teeing with byte source: should not pull when original is already errored
+	ReadableStream teeing with byte source: should only pull enough to fill the emptiest queue
+	ReadableStream teeing with byte source: stops pulling when original stream errors while both branches are reading
+	ReadableStream teeing with byte source: stops pulling when original stream errors while branch 1 is reading
+	ReadableStream teeing with byte source: stops pulling when original stream errors while branch 2 is reading
+	Running templatedRSTeeCancel with ReadableStream teeing with byte source
+streams/readable-byte-streams/templated.any.html
+	ReadableStream with byte source (empty) BYOB reader: canceling via the reader should cause the reader to act closed
+	ReadableStream with byte source (empty) BYOB reader: canceling via the stream should fail
+	ReadableStream with byte source (empty) BYOB reader: getReader() again on the stream should fail
+	ReadableStream with byte source (empty) BYOB reader: instances have the correct methods and properties
+	ReadableStream with byte source (empty) BYOB reader: locked should be true
+	ReadableStream with byte source (empty) BYOB reader: read() should never settle
+	ReadableStream with byte source (empty) BYOB reader: read() should return distinct promises each time
+	ReadableStream with byte source (empty) BYOB reader: releasing the lock should cause closed calls to reject with a TypeError
+	ReadableStream with byte source (empty) BYOB reader: releasing the lock should cause further read() calls to reject with a TypeError
+	ReadableStream with byte source (empty) BYOB reader: releasing the lock should cause locked to become false
+	ReadableStream with byte source (empty) BYOB reader: releasing the lock should reject all pending read requests
+	ReadableStream with byte source (empty) BYOB reader: two read()s should both never settle
+	ReadableStream with byte source (empty) default reader: canceling via the reader should cause the reader to act closed
+	ReadableStream with byte source (empty) default reader: canceling via the stream should fail
+	ReadableStream with byte source (empty) default reader: getReader() again on the stream should fail
+	ReadableStream with byte source (empty) default reader: instances have the correct methods and properties
+	ReadableStream with byte source (empty) default reader: locked should be true
+	ReadableStream with byte source (empty) default reader: read() should never settle
+	ReadableStream with byte source (empty) default reader: read() should return distinct promises each time
+	ReadableStream with byte source (empty) default reader: releasing the lock should cause closed calls to reject with a TypeError
+	ReadableStream with byte source (empty) default reader: releasing the lock should cause further read() calls to reject with a TypeError
+	ReadableStream with byte source (empty) default reader: releasing the lock should cause locked to become false
+	ReadableStream with byte source (empty) default reader: releasing the lock should reject all pending read requests
+	ReadableStream with byte source (empty) default reader: two read()s should both never settle
+	ReadableStream with byte source (empty): calling getReader with invalid arguments should throw appropriate errors
+	ReadableStream with byte source (empty): instances have the correct methods and properties
+	ReadableStream with byte source: close() throws after error()
+	ReadableStream with byte source: enqueue() throws after close()
+	ReadableStream with byte source: enqueue() throws after enqueue() and close()
+	ReadableStream with byte source: enqueue() throws after error()
+	Running templatedRSEmpty with ReadableStream with byte source (empty)
+	Running templatedRSEmptyReader with ReadableStream with byte source (empty) BYOB reader
+	Running templatedRSEmptyReader with ReadableStream with byte source (empty) default reader
+	Running templatedRSThrowAfterCloseOrError with ReadableStream with byte source
+streams/readable-streams/async-iterator.any.html
+	Acquiring a reader after exhaustively async-iterating a stream
+	Acquiring a reader after partially async-iterating a stream
+	Acquiring a reader after return()ing from a stream that errors
+	Acquiring a reader and reading the remaining chunks after partially async-iterating a stream with preventCancel = true
+	Async-iterating a closed stream never executes the loop body, but works fine
+	Async-iterating a partially consumed stream
+	Async-iterating a pull source
+	Async-iterating a pull source manually
+	Async-iterating a pull source with undefined values
+	Async-iterating a push source
+	Async-iterating a push source with undefined values
+	Async-iterating an empty but not closed/errored stream never executes the loop body and stalls the async function
+	Async-iterating an errored stream throws
+	Cancellation behavior when breaking inside loop body; preventCancel = false
+	Cancellation behavior when breaking inside loop body; preventCancel = true
+	Cancellation behavior when manually calling return(); preventCancel = false
+	Cancellation behavior when manually calling return(); preventCancel = true
+	Cancellation behavior when returning inside loop body; preventCancel = false
+	Cancellation behavior when returning inside loop body; preventCancel = true
+	Cancellation behavior when throwing inside loop body; preventCancel = false
+	Cancellation behavior when throwing inside loop body; preventCancel = true
+	close() while next() is pending
+	next() rejects if the stream errors
+	next() that succeeds; next() that reports an error(); next() [no awaiting]
+	next() that succeeds; next() that reports an error(); return()
+	next() that succeeds; next() that reports an error(); return() [no awaiting]
+	next() that succeeds; next() that reports an error; next()
+	next() that succeeds; return()
+	next() that succeeds; return() [no awaiting]
+	return() does not rejects if the stream has not errored yet
+	return() rejects if the stream has errored
+	return() should unlock the stream synchronously when preventCancel = false
+	return() should unlock the stream synchronously when preventCancel = true
+	return(); next()
+	return(); next() with delayed cancel()
+	return(); return()
+	values() throws if there's already a lock
+streams/readable-streams/bad-strategies.any.html
+	Readable stream: invalid strategy.highWaterMark
+	Readable stream: invalid strategy.size return value
+	Readable stream: invalid strategy.size return value when pulling
+	Readable stream: strategy.size errors the stream and then returns Infinity
+	Readable stream: strategy.size errors the stream and then throws
+	Readable stream: throwing strategy.highWaterMark getter
+	Readable stream: throwing strategy.size getter
+	Readable stream: throwing strategy.size method
+streams/readable-streams/bad-underlying-sources.any.html
+	Underlying source cancel: throwing getter
+	Underlying source cancel: throwing method
+	Underlying source pull: throwing getter (second pull does not result in a second get)
+	Underlying source pull: throwing method (second pull)
+	Underlying source start: throwing getter
+	Underlying source start: throwing method
+	Underlying source: calling close after error should throw
+	Underlying source: calling close on a non-empty canceled stream should throw
+	Underlying source: calling close on an empty canceled stream should throw
+	Underlying source: calling close twice on a non-empty stream should throw the second time
+	Underlying source: calling close twice on an empty stream should throw the second time
+	Underlying source: calling enqueue on a closed stream should throw
+	Underlying source: calling enqueue on a non-empty canceled stream should throw
+	Underlying source: calling enqueue on an empty canceled stream should throw
+	Underlying source: calling enqueue on an errored stream should throw
+	Underlying source: calling error after close should not throw
+	Underlying source: calling error and returning a rejected promise from pull should cause the stream to error with the first error
+	Underlying source: calling error and returning a rejected promise from start should cause the stream to error with the first error
+	Underlying source: calling error twice should not throw
+	Underlying source: throwing pull getter (initial pull)
+	Underlying source: throwing pull method (initial pull)
+	read should not error if it dequeues and pull() throws
+streams/readable-streams/cancel.any.html
+	ReadableStream cancellation: cancel() on a locked stream should fail and not call the underlying source cancel
+	ReadableStream cancellation: cancel(reason) should pass through the given reason to the underlying source
+	ReadableStream cancellation: cancelling before start finishes should prevent pull() from being called
+	ReadableStream cancellation: if the underlying source's cancel method returns a promise, the promise returned by the stream's cancel should fulfill when that one does (1)
+	ReadableStream cancellation: if the underlying source's cancel method returns a promise, the promise returned by the stream's cancel should fulfill when that one does (2)
+	ReadableStream cancellation: if the underlying source's cancel method returns a promise, the promise returned by the stream's cancel should reject when that one does
+	ReadableStream cancellation: integration test on an infinite stream derived from a random push source
+	ReadableStream cancellation: returning a value from the underlying source's cancel should not affect the fulfillment value of the promise returned by the stream's cancel
+	ReadableStream cancellation: should fulfill promise when cancel callback went fine
+	ReadableStream cancellation: should reject promise when cancel callback raises an exception
+	ReadableStream cancellation: underlyingSource.cancel() should called, even with pending pull
+streams/readable-streams/count-queuing-strategy-integration.any.html
+	Can construct a readable stream with a valid CountQueuingStrategy
+	Correctly governs a ReadableStreamController's desiredSize property (HWM = 0)
+	Correctly governs a ReadableStreamController's desiredSize property (HWM = 1)
+	Correctly governs a ReadableStreamController's desiredSize property (HWM = 4)
+streams/readable-streams/default-reader.any.html
+	Cannot use an already-released reader to unlock a stream again
+	Constructing a ReadableStreamDefaultReader directly should be OK if the stream is closed
+	Constructing a ReadableStreamDefaultReader directly should be OK if the stream is errored
+	Constructing a ReadableStreamDefaultReader directly should fail if the stream is already locked (via direct construction)
+	Constructing a ReadableStreamDefaultReader directly should fail if the stream is already locked (via getReader)
+	Erroring a ReadableStream after checking closed should reject ReadableStreamDefaultReader closed promise
+	Erroring a ReadableStream before checking closed should reject ReadableStreamDefaultReader closed promise
+	Getting a ReadableStreamDefaultReader via getReader should fail if the stream is already locked (via direct construction)
+	Getting a ReadableStreamDefaultReader via getReader should fail if the stream is already locked (via getReader)
+	Getting a second reader after erroring the stream and releasing the reader should succeed
+	Multiple readers can access the stream in sequence
+	ReadableStreamDefaultReader closed promise should be rejected with undefined if that is the error
+	ReadableStreamDefaultReader closed should always return the same promise object
+	ReadableStreamDefaultReader constructor should get a ReadableStream object as argument
+	ReadableStreamDefaultReader: if start rejects with no parameter, it should error the stream with an undefined error
+	Reading from a reader for an empty stream will wait until a chunk is available
+	Reading twice on a closed stream
+	Reading twice on a stream that gets closed
+	Reading twice on a stream that gets errored
+	Reading twice on an errored stream
+	Second reader can read chunks after first reader was released with pending read requests
+	cancel() on a reader does not release the reader
+	cancel() on a released reader is a no-op and does not pass through
+	closed is replaced when stream closes and reader releases its lock
+	closed is replaced when stream errors and reader releases its lock
+	closed should be fulfilled after stream is closed (.closed access before acquiring)
+	closed should be rejected after reader releases its lock (multiple stream locks)
+	controller.close() should clear the list of pending read requests
+	getReader() should call ToString() on mode
+streams/readable-streams/floating-point-total-queue-size.any.html
+	Floating point arithmetic must manifest near 0 (total ends up positive, and not clamped)
+	Floating point arithmetic must manifest near 0 (total ends up positive, but clamped)
+	Floating point arithmetic must manifest near 0 (total ends up zero)
+	Floating point arithmetic must manifest near NUMBER.MAX_SAFE_INTEGER (total ends up positive)
+streams/readable-streams/from.any.html
+	ReadableStream.from accepts a ReadableStream
+	ReadableStream.from accepts a ReadableStream async iterator
+	ReadableStream.from accepts a Set
+	ReadableStream.from accepts a Set iterator
+	ReadableStream.from accepts a sync generator
+	ReadableStream.from accepts a sync iterable of promises
+	ReadableStream.from accepts a sync iterable of values
+	ReadableStream.from accepts a sync iterable with a function iterator
+	ReadableStream.from accepts an array iterator
+	ReadableStream.from accepts an array of promises
+	ReadableStream.from accepts an array of values
+	ReadableStream.from accepts an async generator
+	ReadableStream.from accepts an async iterable
+	ReadableStream.from accepts an async iterable with a function iterator
+	ReadableStream.from accepts an empty iterable
+	ReadableStream.from ignores @@iterator if @@asyncIterator exists
+	ReadableStream.from ignores a null @@asyncIterator
+	ReadableStream.from re-throws errors from calling the @@asyncIterator method
+	ReadableStream.from re-throws errors from calling the @@iterator method
+	ReadableStream.from throws on invalid iterables; specifically 0
+	ReadableStream.from throws on invalid iterables; specifically NaN
+	ReadableStream.from throws on invalid iterables; specifically Object.create(null)
+	ReadableStream.from throws on invalid iterables; specifically a function
+	ReadableStream.from throws on invalid iterables; specifically a symbol
+	ReadableStream.from throws on invalid iterables; specifically an object with a non-callable @@asyncIterator method
+	ReadableStream.from throws on invalid iterables; specifically an object with a non-callable @@iterator method
+	ReadableStream.from throws on invalid iterables; specifically an object with an @@asyncIterator method returning a non-object
+	ReadableStream.from throws on invalid iterables; specifically an object with an @@iterator method returning a non-object
+	ReadableStream.from throws on invalid iterables; specifically null
+	ReadableStream.from throws on invalid iterables; specifically true
+	ReadableStream.from throws on invalid iterables; specifically undefined
+	ReadableStream.from throws on invalid iterables; specifically {}
+	ReadableStream.from(array), push() to array while reading
+	ReadableStream.from: calls next() after first read()
+	ReadableStream.from: cancel() rejects when return() fulfills with a non-object
+	ReadableStream.from: cancel() rejects when return() is not a method
+	ReadableStream.from: cancel() rejects when return() rejects
+	ReadableStream.from: cancel() rejects when return() throws synchronously
+	ReadableStream.from: cancel() resolves when return() method is missing
+	ReadableStream.from: cancelling the returned stream calls and awaits return()
+	ReadableStream.from: reader.cancel() inside next()
+	ReadableStream.from: reader.cancel() inside return()
+	ReadableStream.from: reader.read() inside next()
+	ReadableStream.from: return() is not called when iterator completes normally
+	ReadableStream.from: stream errors when next() fulfills with a non-object
+	ReadableStream.from: stream errors when next() rejects
+	ReadableStream.from: stream errors when next() returns a non-object
+	ReadableStream.from: stream errors when next() throws synchronously
+	ReadableStream.from: stream stalls when next() never settles
+streams/readable-streams/garbage-collection.any.html
+	A ReadableStream and its reader should not be garbage collected while there is a read promise pending
+	Garbage-collecting a ReadableStreamDefaultReader should not unlock its stream
+	ReadableStream closed promise should fulfill even if the stream and reader JS references are lost
+	ReadableStream closed promise should reject even if stream and reader JS references are lost
+	ReadableStreamController methods should continue working properly when scripts lose their reference to the readable stream
+streams/readable-streams/general.any.html
+	ReadableStream can be constructed with no errors
+	ReadableStream can't be constructed with an invalid type
+	ReadableStream constructor should throw for non-function start arguments
+	ReadableStream constructor will not tolerate initial garbage as cancel argument
+	ReadableStream constructor will not tolerate initial garbage as pull argument
+	ReadableStream integration test: adapting a random push source
+	ReadableStream integration test: adapting a sync pull source
+	ReadableStream integration test: adapting an async pull source
+	ReadableStream pull should be able to close a stream.
+	ReadableStream pull should be able to error a stream and throw.
+	ReadableStream pull should be able to error a stream.
+	ReadableStream should be able to call start method within prototype chain of its source
+	ReadableStream should be able to enqueue different objects.
+	ReadableStream start controller parameter should be extensible
+	ReadableStream start should be able to return a promise
+	ReadableStream start should be able to return a promise and reject it
+	ReadableStream start should be called with the proper thisArg
+	ReadableStream strategies: the default strategy should continue giving desiredSize of 1 if the chunks are read immediately
+	ReadableStream strategies: the default strategy should give desiredSize of 1 to start, decreasing by 1 per enqueue
+	ReadableStream: desiredSize when closed
+	ReadableStream: desiredSize when errored
+	ReadableStream: enqueue should throw when the stream is closed
+	ReadableStream: enqueue should throw when the stream is readable but draining
+	ReadableStream: if pull rejects, it should error the stream
+	ReadableStream: should call pull after enqueueing from inside pull (with no read requests), if strategy allows
+	ReadableStream: should call pull in reaction to read()ing the last chunk, if not draining
+	ReadableStream: should call pull when trying to read from a started, empty stream
+	ReadableStream: should call underlying source methods as methods
+	ReadableStream: should not call pull after start if the stream is now closed
+	ReadableStream: should not call pull until the previous pull call's promise fulfills
+	ReadableStream: should not call pull() in reaction to read()ing the last chunk, if draining
+	ReadableStream: should only call pull once on a non-empty stream read from after start fulfills
+	ReadableStream: should only call pull once on a non-empty stream read from before start fulfills
+	ReadableStream: should only call pull once upon starting the stream
+	ReadableStream: should pull after start, and after every read
+	Subclassing ReadableStream should work
+	default ReadableStream getReader() should only accept mode:undefined
+streams/readable-streams/global.html
+	Closing errored stream throws object in appropriate global
+	Correct errors and globals for closed streams
+streams/readable-streams/patched-global.any.html
+	ReadableStream async iterator should use the original values of getReader() and ReadableStreamDefaultReader methods
+	ReadableStream tee() should not call the global ReadableStream
+	ReadableStream tee() should not touch Object.prototype properties
+	pipeTo() should not call Promise.prototype.then()
+	tee() should not call Promise.prototype.then()
+streams/readable-streams/read-task-handling.window.html
+	reading from a stream should occur in a microtask scope
+streams/readable-streams/reentrant-strategies.any.html
+	cancel() inside size() should work
+	close request inside size() should work
+	close() inside size() should not crash
+	desiredSize inside size() should work
+	enqueue() inside size() should work
+	error() inside size() should work
+	getReader() inside size() should work
+	pipeTo() inside size() should behave as expected
+	read() inside of size() should behave as expected
+	tee() inside size() should work
+streams/readable-streams/tee.any.html
+	ReadableStream teeing: canceling both branches in reverse order should aggregate the cancel reasons into an array
+	ReadableStream teeing: canceling both branches in sequence with delay
+	ReadableStream teeing: canceling both branches should aggregate the cancel reasons into an array
+	ReadableStream teeing: canceling branch1 should finish when branch2 reads until end of stream
+	ReadableStream teeing: canceling branch1 should finish when original stream errors
+	ReadableStream teeing: canceling branch1 should not impact branch2
+	ReadableStream teeing: canceling branch2 should not impact branch1
+	ReadableStream teeing: closing the original should immediately close the branches
+	ReadableStream teeing: enqueue() and close() while both branches are pulling
+	ReadableStream teeing: erroring a teed stream should error both branches
+	ReadableStream teeing: erroring a teed stream should properly handle canceled branches
+	ReadableStream teeing: erroring the original should immediately error the branches
+	ReadableStream teeing: errors in the source should propagate to both branches
+	ReadableStream teeing: failing to cancel the original stream should cause cancel() to reject on branches
+	ReadableStream teeing: failing to cancel when canceling both branches in sequence with delay
+	ReadableStream teeing: rs.tee() returns an array of two ReadableStreams
+	ReadableStream teeing: should be able to read one branch to the end without affecting the other
+	ReadableStream teeing: values should be equal across each branch
+	ReadableStreamTee should not pull more chunks than can fit in the branch queue
+	ReadableStreamTee should not pull when original is already errored
+	ReadableStreamTee should not use a modified ReadableStream constructor from the global object
+	ReadableStreamTee should only pull enough to fill the emptiest queue
+	ReadableStreamTee stops pulling when original stream errors while both branches are reading
+	ReadableStreamTee stops pulling when original stream errors while branch 1 is reading
+	ReadableStreamTee stops pulling when original stream errors while branch 2 is reading
+	Running templatedRSTeeCancel with ReadableStream teeing
+streams/readable-streams/templated.any.html
+	ReadableStream (closed via call in start): cancel() should return a distinct fulfilled promise each time
+	ReadableStream (closed via call in start): getReader() should be OK
+	ReadableStream (closed via call in start): locked should be false
+	ReadableStream (closed via call in start): should be able to acquire multiple readers if they are released in succession
+	ReadableStream (closed via call in start): should not be able to acquire a second reader if we don't release the first one
+	ReadableStream (closed via cancel): cancel() should return a distinct fulfilled promise each time
+	ReadableStream (closed via cancel): getReader() should be OK
+	ReadableStream (closed via cancel): locked should be false
+	ReadableStream (closed via cancel): should be able to acquire multiple readers if they are released in succession
+	ReadableStream (closed via cancel): should not be able to acquire a second reader if we don't release the first one
+	ReadableStream (empty) reader: canceling via the reader should cause the reader to act closed
+	ReadableStream (empty) reader: canceling via the stream should fail
+	ReadableStream (empty) reader: getReader() again on the stream should fail
+	ReadableStream (empty) reader: instances have the correct methods and properties
+	ReadableStream (empty) reader: locked should be true
+	ReadableStream (empty) reader: read() should never settle
+	ReadableStream (empty) reader: read() should return distinct promises each time
+	ReadableStream (empty) reader: releasing the lock should cause closed calls to reject with a TypeError
+	ReadableStream (empty) reader: releasing the lock should cause further read() calls to reject with a TypeError
+	ReadableStream (empty) reader: releasing the lock should cause locked to become false
+	ReadableStream (empty) reader: releasing the lock should reject all pending read requests
+	ReadableStream (empty) reader: two read()s should both never settle
+	ReadableStream (empty): calling getReader with invalid arguments should throw appropriate errors
+	ReadableStream (empty): instances have the correct methods and properties
+	ReadableStream (errored via call in start): cancel() should return a distinct rejected promise each time
+	ReadableStream (errored via call in start): getReader() should return a reader that acts errored
+	ReadableStream (errored via call in start): locked should be false
+	ReadableStream (errored via call in start): read() twice should give the error each time
+	ReadableStream (errored via call in start): reader cancel() should return a distinct rejected promise each time
+	ReadableStream (errored via call in start): should be able to obtain a second reader, with the correct closed promise
+	ReadableStream (errored via call in start): should not be able to obtain additional readers if we don't release the first lock
+	ReadableStream (errored via returning a rejected promise in start) reader: closed should reject with the error
+	ReadableStream (errored via returning a rejected promise in start) reader: read() should reject with the error
+	ReadableStream (errored via returning a rejected promise in start) reader: releasing the lock should cause closed to reject and change identity
+	ReadableStream (errored via returning a rejected promise in start): getReader() should return a reader that acts errored
+	ReadableStream (errored via returning a rejected promise in start): locked should be false
+	ReadableStream (errored via returning a rejected promise in start): read() twice should give the error each time
+	ReadableStream (two chunks enqueued, still open) reader: calling read() twice without waiting will eventually give both chunks (nested)
+	ReadableStream (two chunks enqueued, still open) reader: calling read() twice without waiting will eventually give both chunks (sequential)
+	ReadableStream (two chunks enqueued, still open) reader: cancel() after a read() should still give that single read result
+	ReadableStream (two chunks enqueued, still open) reader: read() should return distinct promises each time
+	ReadableStream (two chunks enqueued, then closed) reader: draining the stream via read() should cause the reader closed promise to fulfill, but locked stays true
+	ReadableStream (two chunks enqueued, then closed) reader: reader's closed property always returns the same promise
+	ReadableStream (two chunks enqueued, then closed) reader: releasing the lock after the stream is closed should cause locked to become false
+	ReadableStream (two chunks enqueued, then closed) reader: releasing the lock should cause further read() calls to reject with a TypeError
+	ReadableStream (two chunks enqueued, then closed) reader: third read(), without waiting, should give { value: undefined, done: true } (nested)
+	ReadableStream (two chunks enqueued, then closed) reader: third read(), without waiting, should give { value: undefined, done: true } (sequential)
+	ReadableStream reader (closed after getting reader): cancel() should return a distinct fulfilled promise each time
+	ReadableStream reader (closed after getting reader): closed should fulfill with undefined
+	ReadableStream reader (closed after getting reader): read() multiple times should fulfill with { value: undefined, done: true }
+	ReadableStream reader (closed after getting reader): read() should fulfill with { value: undefined, done: true }
+	ReadableStream reader (closed after getting reader): read() should work when used within another read() fulfill callback
+	ReadableStream reader (closed after getting reader): releasing the lock should cause closed to reject and change identity
+	ReadableStream reader (closed before getting reader): cancel() should return a distinct fulfilled promise each time
+	ReadableStream reader (closed before getting reader): closed should fulfill with undefined
+	ReadableStream reader (closed before getting reader): read() multiple times should fulfill with { value: undefined, done: true }
+	ReadableStream reader (closed before getting reader): read() should fulfill with { value: undefined, done: true }
+	ReadableStream reader (closed before getting reader): read() should work when used within another read() fulfill callback
+	ReadableStream reader (closed before getting reader): releasing the lock should cause closed to reject and change identity
+	ReadableStream reader (closed via cancel after getting reader): cancel() should return a distinct fulfilled promise each time
+	ReadableStream reader (closed via cancel after getting reader): closed should fulfill with undefined
+	ReadableStream reader (closed via cancel after getting reader): read() multiple times should fulfill with { value: undefined, done: true }
+	ReadableStream reader (closed via cancel after getting reader): read() should fulfill with { value: undefined, done: true }
+	ReadableStream reader (closed via cancel after getting reader): read() should work when used within another read() fulfill callback
+	ReadableStream reader (closed via cancel after getting reader): releasing the lock should cause closed to reject and change identity
+	ReadableStream reader (errored after getting reader): closed should reject with the error
+	ReadableStream reader (errored after getting reader): read() should reject with the error
+	ReadableStream reader (errored after getting reader): releasing the lock should cause closed to reject and change identity
+	ReadableStream reader (errored before getting reader): closed should reject with the error
+	ReadableStream reader (errored before getting reader): read() should reject with the error
+	ReadableStream reader (errored before getting reader): releasing the lock should cause closed to reject and change identity
+	ReadableStream: close() throws after error()
+	ReadableStream: enqueue() throws after close()
+	ReadableStream: enqueue() throws after enqueue() and close()
+	ReadableStream: enqueue() throws after error()
+	Running templatedRSClosed with ReadableStream (closed via call in start)
+	Running templatedRSClosed with ReadableStream (closed via cancel)
+	Running templatedRSClosedReader with ReadableStream reader (closed after getting reader)
+	Running templatedRSClosedReader with ReadableStream reader (closed before getting reader)
+	Running templatedRSClosedReader with ReadableStream reader (closed via cancel after getting reader)
+	Running templatedRSEmpty with ReadableStream (empty)
+	Running templatedRSEmptyReader with ReadableStream (empty) reader
+	Running templatedRSErrored with ReadableStream (errored via call in start)
+	Running templatedRSErrored with ReadableStream (errored via returning a rejected promise in start)
+	Running templatedRSErroredReader with ReadableStream (errored via returning a rejected promise in start) reader
+	Running templatedRSErroredReader with ReadableStream reader (errored after getting reader)
+	Running templatedRSErroredReader with ReadableStream reader (errored before getting reader)
+	Running templatedRSErroredSyncOnly with ReadableStream (errored via call in start)
+	Running templatedRSThrowAfterCloseOrError with ReadableStream
+	Running templatedRSTwoChunksClosedReader with ReadableStream (two chunks enqueued, then closed) reader
+	Running templatedRSTwoChunksOpenReader with ReadableStream (two chunks enqueued, still open) reader
+streams/transferable/reason.html
+	reason with a type of 'function' should be rejected and error the stream
+	reason with a type of 'symbol' should be rejected and error the stream
+streams/transferable/transform-stream-members.any.html
+	Transferring [object ReadableStream],[object TransformStream] should fail
+	Transferring [object TransformStream],[object ReadableStream] should fail
+	Transferring [object TransformStream],[object WritableStream] should fail
+	Transferring [object WritableStream],[object TransformStream] should fail
+streams/transferable/transform-stream.html
+	a TransformStream with a locked readable should not be transferable
+	a TransformStream with a locked writable should not be transferable
+	a TransformStream with both sides locked should not be transferable
+streams/transferable/writable-stream.html
+	a locked WritableStream should not be transferable
+streams/transform-streams/backpressure.any.html
+	backpressure allows no transforms with a default identity transform and no reader
+	backpressure only allows one transform() with a identity transform with a readable HWM of 1 and no reader
+	blocking transform() should cause backpressure
+	calling pull() before the first write() with backpressure should work
+	cancelling the readable should cause a pending write to resolve
+	cancelling the readable side of a TransformStream should abort a full pipe
+	cancelling the readable side of a TransformStream should abort an empty pipe
+	cancelling the readable side of a TransformStream should abort an empty pipe after startup
+	transform() should be able to read the chunk it just enqueued
+	transform() should keep being called as long as there is no backpressure
+	writer.closed should resolve after readable is canceled during start
+	writer.closed should resolve after readable is canceled with backpressure
+	writer.closed should resolve after readable is canceled with no backpressure
+	writes should resolve as soon as transform completes
+streams/transform-streams/cancel.any.html
+	aborting the writable side should call transformer.abort()
+	aborting the writable side should reject if transformer.cancel() throws
+	cancelling the readable side should call transformer.cancel()
+	cancelling the readable side should reject if transformer.cancel() throws
+	closing the writable side should reject if a parallel transformer.cancel() throws
+	readable.cancel() and a parallel writable.close() should reject if a transformer.cancel() calls controller.error()
+	readable.cancel() should not call cancel() again when already called from writable.abort()
+	readable.cancel() should not call cancel() when flush() is already called from writable.close()
+	writable.abort() and readable.cancel() should reject if a transformer.cancel() calls controller.error()
+	writable.abort() should not call cancel() again when already called from readable.cancel()
+	writable.close() should not call flush() when cancel() is already called from readable.cancel()
+streams/transform-streams/errors.any.html
+	TransformStream constructor should throw when start does
+	TransformStream errors thrown in flush put the writable and readable in an errored state
+	TransformStream errors thrown in transform put the writable and readable in an errored state
+	TransformStream transformer.start() rejected promise should error the stream
+	a write() that was waiting for backpressure should reject if the writable is aborted
+	abort should set the close reason for the writable when it happens before cancel during underlying sink write, but cancel should still succeed
+	an exception from transform() should error the stream if terminate has been requested but not completed
+	cancelling the readable side should error the writable
+	controller.error() should do nothing after a transformer method has thrown an exception
+	controller.error() should do nothing after readable.cancel() resolves
+	controller.error() should do nothing after writable.abort() has completed
+	controller.error() should do nothing the second time it is called
+	errored TransformStream should not enqueue new chunks
+	erroring during write with backpressure should result in the write failing
+	it should be possible to error the readable between close requested and complete
+	the readable should be errored with the reason passed to the writable abort() method
+	when controller.error is followed by a rejection, the error reason should come from controller.error
+	when strategy.size calls controller.error() then throws, the constructor should throw the first error
+	when strategy.size throws inside start(), the constructor should throw the same error
+streams/transform-streams/flush.any.html
+	TransformStream flush gets a chance to enqueue more into the readable
+	TransformStream flush gets a chance to enqueue more into the readable, and can then async close
+	TransformStream flush is called after all queued writes finish, once the writable is closed
+	TransformStream flush is called immediately when the writable is closed, if no writes are queued
+	closing the writable side should call transformer.flush() and a parallel readable.cancel() should not reject
+	error() during flush should cause writer.close() to reject
+streams/transform-streams/general.any.html
+	Identity TransformStream: can read from readable what is put into writable
+	Subclassing TransformStream should work
+	Transform stream should call transformer methods as methods
+	TransformStream can be constructed with a transform function
+	TransformStream can be constructed with no transform function
+	TransformStream start, transform, and flush should be strictly ordered
+	TransformStream writable starts in the writable state
+	TransformStream: by default, closing the writable closes the readable (when there are no queued writes)
+	TransformStream: by default, closing the writable closes the readable after async enqueues and async done
+	TransformStream: by default, closing the writable closes the readable after sync enqueues and async done
+	TransformStream: by default, closing the writable waits for transforms to finish before closing both
+	Uppercaser async TransformStream: can read from readable transformed version of what is put into writable
+	Uppercaser sync TransformStream: can read from readable transformed version of what is put into writable
+	Uppercaser-doubler async TransformStream: can read both chunks put into the readable
+	Uppercaser-doubler sync TransformStream: can read both chunks put into the readable
+	closing the writable should close the readable when there are no queued chunks, even with backpressure
+	controller.terminate() should do nothing the second time it is called
+	enqueue() should throw after controller.terminate()
+	enqueue() should throw after readable.cancel()
+	it should be possible to call transform() synchronously
+	methods should not not have .apply() or .call() called
+	specifying a defined readableType should throw
+	specifying a defined writableType should throw
+	start() should not be called twice
+	terminate() should do nothing after readable.cancel() resolves
+streams/transform-streams/invalid-realm.tentative.window.html
+	TransformStream: write in detached realm should succeed
+streams/transform-streams/lipfuzz.any.html
+	testing "" (length 0)
+	testing "" (length 1)
+	testing "z{{in1}}" (length 1)
+	testing "{" (length 1)
+	testing "{," (length 2)
+	testing "{,{,i,n,1,},}" (length 7)
+	testing "{,{in1}}" (length 2)
+	testing "{{,in1}" (length 2)
+	testing "{{,in1}}" (length 2)
+	testing "{{bogusPartial}}" (length 1)
+	testing "{{bogusPartial}}}" (length 1)
+	testing "{{in1,}}" (length 2)
+	testing "{{in1}}" (length 1)
+	testing "{{in1}}q" (length 1)
+	testing "{{in1}}{{in1}" (length 1)
+	testing "{{in1}}{{in1},}" (length 2)
+	testing "{{in1}}{{in2}}{{in1}}" (length 1)
+	testing "{{quine}}" (length 1)
+	testing "{{wron,g}}" (length 2)
+	testing "{{wrong}}" (length 1)
+streams/transform-streams/patched-global.any.html
+	TransformStream constructor should not call setters for highWaterMark or size
+	TransformStream should use the original value of ReadableStream and WritableStream
+streams/transform-streams/properties.any.html
+	transformer method flush should be called even when it's located on the prototype chain
+	transformer method flush should be called with the right number of arguments
+	transformer method start should be called even when it's located on the prototype chain
+	transformer method start should be called with the right number of arguments
+	transformer method transform should be called even when it's located on the prototype chain
+	transformer method transform should be called with the right number of arguments
+streams/transform-streams/reentrant-strategies.any.html
+	desiredSize inside size() should work
+	enqueue() inside size() should work
+	error() inside size() should work
+	pipeTo() inside size() should work
+	read() inside of size() should work
+	readable cancel() inside size() should work
+	synchronous writer.write() inside size() should work
+	terminate() inside size() should work
+	writer.abort() inside size() should work
+	writer.close() inside size() should work
+	writer.write() inside size() should work
+streams/transform-streams/strategies.any.html
+	a RangeError should be thrown for an invalid highWaterMark
+	a bad readableStrategy size function should cause writer.write() to reject on an identity transform
+	a bad readableStrategy size function should error the stream on enqueue even when transformer.transform() catches the exception
+	default readable strategy should be equivalent to { highWaterMark: 0 }
+	default writable strategy should be equivalent to { highWaterMark: 1 }
+	readableStrategy highWaterMark should be converted to a number
+	readableStrategy highWaterMark should work
+	writable should have the correct size() function
+	writableStrategy highWaterMark should be converted to a number
+	writableStrategy highWaterMark should work
+streams/transform-streams/terminate.any.html
+	controller.enqueue() should throw after controller.terminate()
+	controller.error() after controller.terminate() with queued chunk should error the readable
+	controller.error() after controller.terminate() without queued chunk should do nothing
+	controller.terminate() inside flush() should not prevent writer.close() from succeeding
+	controller.terminate() should error pipeTo()
+	controller.terminate() should prevent remaining chunks from being processed
+streams/writable-streams/aborting.any.html
+	.closed should not resolve before fulfilled write()
+	.closed should not resolve before rejected write(); write() error should not overwrite abort() error
+	Aborting a WritableStream after it is closed is a no-op
+	Aborting a WritableStream before it starts should cause the writer's unsettled ready promise to reject
+	Aborting a WritableStream causes any outstanding write() promises to be rejected with the reason supplied
+	Aborting a WritableStream immediately prevents future writes
+	Aborting a WritableStream passes through the given reason
+	Aborting a WritableStream prevents further writes after any that are in progress
+	Aborting a WritableStream puts it in an errored state with the error passed to abort()
+	Aborting a WritableStream should cause the writer's fulfilled ready promise to reset to a rejected one
+	Closing a WritableStream and aborting it while it closes causes the stream to ignore the abort attempt
+	Closing but then immediately aborting a WritableStream causes the stream to error
+	Fulfillment value of writer.abort() call must be undefined even if the underlying sink returns a non-undefined value
+	WritableStream if sink's abort throws, for an abort performed during a write, the promise returned by ws.abort() rejects
+	WritableStream if sink's abort throws, the promise returned by multiple writer.abort()s is the same and rejects
+	WritableStream if sink's abort throws, the promise returned by writer.abort() rejects
+	WritableStream if sink's abort throws, the promise returned by ws.abort() rejects
+	WritableStream should NOT call underlying sink's close if no abort is supplied (historical)
+	WritableStreamDefaultController.signal
+	a rejecting sink.write() should not prevent sink.abort() from being called
+	abort on a locked stream should reject
+	abort with a string argument should set the stored error to that argument
+	abort with an undefined argument should set the stored error to undefined
+	abort with no arguments should set the stored error to undefined
+	abort() on a released writer rejects
+	abort() should be rejected with the rejection returned from close()
+	abort() should succeed despite rejection from write
+	an abort() that happens during a write() should trigger the underlying abort() even with a close() queued
+	calling abort() on an errored stream should fulfill with undefined
+	close() should reject with abort reason why abort() is first error
+	controller.error(), writer.abort() while there is an in-flight close, and then finish the close
+	controller.error(), writer.abort() while there is an in-flight write, and then finish the write
+	if a writer is created for a stream with a pending abort, its ready should be rejected with the abort error
+	if start attempts to error the controller after abort() has been called, then it should lose
+	if underlying close() has started and then rejects, the abort() and close() promises should reject with the underlying close rejection reason
+	promises returned from other writer methods should be rejected when writer abort() happens during sink start()
+	recursive abort() call from abort() aborting signal
+	recursive abort() call from abort() aborting signal (not started)
+	recursive close() call from abort() aborting signal
+	recursive close() call from abort() aborting signal (not started)
+	releaseLock() during delayed async abort() should reject the writer.closed promise
+	releaseLock() while aborting should reject the original closed promise
+	returning a thenable from abort() should work
+	sink abort() should not be called if stream was erroring due to bad strategy before abort() was called
+	sink abort() should not be called if stream was erroring due to controller.error() before abort() was called
+	sink abort() should not be called until sink start() is done
+	stream abort() promise should still resolve if sink start() rejects
+	the abort signal is not signalled on close failure
+	the abort signal is not signalled on error
+	the abort signal is not signalled on write failure
+	the abort signal is signalled synchronously - close
+	the abort signal is signalled synchronously - write
+	underlying abort() should not be called if underlying close() has started
+	underlying abort() should not be called until underlying write() completes
+	when calling abort() twice on the same stream, both should give the same promise that fulfills with undefined
+	when calling abort() twice on the same stream, but sequentially so so there's no pending abort the second time, both should fulfill with undefined
+	when start errors after stream abort(), underlying sink abort() should be called anyway
+	writer abort() during sink start() should replace the writer.ready promise synchronously
+	writer close() promise should resolve before abort() promise
+	writer.abort() while there is an in-flight write, and then finish the write with rejection
+	writer.abort(), controller.error() while there is an in-flight close, and then finish the close
+	writer.abort(), controller.error() while there is an in-flight write, and then finish the write
+	writer.ready should reject on controller error without waiting for underlying write
+	writes should be satisfied in order after rejected write when aborting
+	writes should be satisfied in order when aborting
+streams/writable-streams/bad-strategies.any.html
+	Writable stream: invalid size beats invalid highWaterMark
+	Writable stream: invalid strategy.highWaterMark
+	Writable stream: invalid strategy.size return value
+	Writable stream: throwing strategy.highWaterMark getter
+	Writable stream: throwing strategy.size getter
+	Writable stream: throwing strategy.size method
+	reject any non-function value for strategy.size
+streams/writable-streams/bad-underlying-sinks.any.html
+	abort: non-function abort method with .apply
+	abort: throwing getter should cause abort() and closed to reject
+	abort: throwing method should cause abort() and closed to reject
+	close: non-function close method
+	close: returning a rejected promise should cause writer close() and ready to reject
+	close: throwing getter should cause constructor to throw
+	close: throwing method should cause writer close() and ready to reject
+	start: errors in start cause WritableStream constructor to throw
+	start: non-function start method
+	write: non-function write method
+	write: returning a promise that becomes rejected after the writer write() should cause writer write() and ready to reject
+	write: returning a rejected promise (second write) should cause writer write() and ready to reject
+	write: throwing getter should cause write() and closed to reject
+	write: throwing method should cause write() and closed to reject
+streams/writable-streams/byte-length-queuing-strategy.any.html
+	Closing a writable stream with in-flight writes below the high water mark delays the close call properly
+streams/writable-streams/close.any.html
+	close() on a locked stream should reject
+	close() on a stream with a pending close should reject
+	close() on a writable stream should work
+	close() on an closed stream should reject
+	close() on an errored stream should reject
+	close() on an erroring stream should reject
+	close() should not reject until no sink methods are in flight
+	close() should set state to CLOSED even if writer has detached
+	fulfillment value of writer.close() call must be undefined even if the underlying sink returns a non-undefined value
+	promises must fulfill/reject in the expected order on aborted and errored closure
+	promises must fulfill/reject in the expected order on aborted closure
+	promises must fulfill/reject in the expected order on closure
+	ready promise should be initialised as fulfilled for a writer on a closed stream
+	releaseLock on a stream with a pending close in which controller.error() was called
+	releaseLock on a stream with a pending write in which the stream has been errored
+	releaseLock() should not change the result of async close()
+	releaseLock() should not change the result of sync close()
+	returning a thenable from close() should work
+	the promise returned by async abort during close should resolve
+	when close is called on a WritableStream in waiting state, ready promise should be fulfilled
+	when close is called on a WritableStream in waiting state, ready should be fulfilled immediately even if close takes a long time
+	when close is called on a WritableStream in writable state, ready should return a fulfilled promise
+	when sink calls error asynchronously while sink close is in-flight, the stream should not become errored
+	when sink calls error synchronously while closing, the stream should not become errored
+	when the sink throws during close, and the close is requested while a write is still in-flight, the stream should become errored during the close
+	write() on a closed stream should reject
+streams/writable-streams/constructor.any.html
+	WritableStream can't be constructed with a defined type
+	WritableStream instances should have standard methods and properties
+	WritableStream should be constructible with no arguments
+	WritableStream should be writable and ready should fulfill immediately if the strategy does not apply backpressure
+	WritableStreamDefaultController constructor should throw
+	WritableStreamDefaultController constructor should throw when passed an initialised WritableStream
+	WritableStreamDefaultWriter constructor should throw when stream argument is locked
+	WritableStreamDefaultWriter should throw unless passed a WritableStream
+	controller argument should be passed to start method
+	controller argument should be passed to write method
+	controller argument should not be passed to close method
+	highWaterMark should be reflected to desiredSize
+streams/writable-streams/count-queuing-strategy.any.html
+	Can construct a writable stream with a valid CountQueuingStrategy
+	Correctly governs the value of a WritableStream's state property (HWM = 0)
+	Correctly governs the value of a WritableStream's state property (HWM = 4)
+streams/writable-streams/error.any.html
+	controller.error() on closed stream should not throw
+	controller.error() on errored stream should not throw
+	controller.error() on erroring stream should not throw
+	controller.error() should error the stream
+	surplus calls to controller.error() should be a no-op
+streams/writable-streams/floating-point-total-queue-size.any.html
+	Floating point arithmetic must manifest near 0 (total ends up positive, and not clamped)
+	Floating point arithmetic must manifest near 0 (total ends up positive, but clamped)
+	Floating point arithmetic must manifest near 0 (total ends up zero)
+	Floating point arithmetic must manifest near NUMBER.MAX_SAFE_INTEGER (total ends up positive)
+streams/writable-streams/garbage-collection.any.html
+	A WritableStream and its writer should not be garbage collected while there is a write promise pending
+streams/writable-streams/general.any.html
+	Subclassing WritableStream should work
+	WritableStream should call underlying sink methods as methods
+	WritableStream's strategy.size should not be called as a method
+	closed and ready on a released writer
+	desiredSize initial value
+	desiredSize on a released writer
+	desiredSize on a writer for a closed stream
+	desiredSize on a writer for an errored stream
+	methods should not not have .apply() or .call() called
+	ready promise should fire before closed on releaseLock
+	redundant releaseLock() is no-op
+	the locked getter should return true if the stream has a writer
+	ws.getWriter() on a closed WritableStream
+	ws.getWriter() on a closing WritableStream
+	ws.getWriter() on an aborted WritableStream
+	ws.getWriter() on an errored WritableStream
+streams/writable-streams/properties.any.html
+	sink method abort should be called even when it's located on the prototype chain
+	sink method abort should be called with the right number of arguments
+	sink method close should be called even when it's located on the prototype chain
+	sink method close should be called with the right number of arguments
+	sink method start should be called even when it's located on the prototype chain
+	sink method start should be called with the right number of arguments
+	sink method write should be called even when it's located on the prototype chain
+	sink method write should be called with the right number of arguments
+streams/writable-streams/reentrant-strategy.any.html
+	abort() should work when called from within strategy.size()
+	close() should work when called from within strategy.size()
+	controller.error() should work when called from within strategy.size()
+	original reader should error when new reader is created within strategy.size()
+	releaseLock() should abort the write() when called within strategy.size()
+	writer.write() promises should resolve in the standard order
+	writes should be written in the standard order
+streams/writable-streams/start.any.html
+	controller.error() during async start should cause existing writes to fail
+	controller.error() during start should cause writes to fail
+	returning a thenable from start() should work
+	underlying sink's close should not be called until start finishes
+	underlying sink's write or close should not be called if start throws
+	underlying sink's write or close should not be invoked if the promise returned by start is rejected
+	underlying sink's write should not be called until start finishes
+	when start() rejects, writer promises should reject in standard order
+streams/writable-streams/write.any.html
+	WritableStream should complete asynchronous writes before close resolves
+	WritableStream should complete synchronous writes before close resolves
+	WritableStream should transition to waiting until write is acknowledged
+	WritableStreamDefaultWriter should work when manually constructed
+	a large queue of writes should be processed completely
+	failing DefaultWriter constructor should not release an existing writer
+	fulfillment value of ws.write() call should be undefined even if the underlying sink returns a non-undefined value
+	returning a thenable from write() should work
+	when sink's write throws an error, the stream should become errored and the promise should reject
+	when write returns a rejected promise, queued writes and close should be cleared
+	write() on a stream with HWM 0 should not cause the ready Promise to resolve
+	writer.write(), ready and closed reject with the error passed to controller.error() made before sink.write rejection
+	writing to a released writer should reject the returned promise

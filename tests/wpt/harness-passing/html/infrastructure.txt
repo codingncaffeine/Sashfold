@@ -1,0 +1,756 @@
+# The testharness subtests under html/infrastructure that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/infrastructure/common-dom-interfaces/collections/domstringlist.html
+	DOMStringList: contains() method
+	DOMStringList: indexed getter
+	DOMStringList: item() method
+	DOMStringList: length attribute
+html/infrastructure/common-dom-interfaces/collections/historical.html
+	HTMLFormControlsCollection legacycaller should not be supported
+	HTMLOptionsCollection legacycaller should not be supported
+html/infrastructure/common-dom-interfaces/collections/htmlallcollection.html
+	indexed property getter
+	indexed property getter out of range
+	item method with "array index property name"
+	item method with "array index property name" as number
+	legacy caller is not a constructor
+	length attribute
+	named property getter
+	named property getter returning collection
+	named property getter with "array index property name"
+	named property getter with dot syntax
+	named property getter with invalid "array index property name"
+	named property getter with invalid name
+	named property getter with null
+	named property getter with undefined
+	namedItem method
+	namedItem method returning collection
+	namedItem method with "array index property name"
+	namedItem method with invalid "array index property name"
+	namedItem method with invalid name
+	namedItem method with no argument
+	namedItem method with null
+	namedItem method with undefined
+html/infrastructure/common-dom-interfaces/collections/htmlformcontrolscollection.html
+	Controls can be indexed by id or name attribute
+	HTMLFormControlsCollection is not callable
+	HTMLFormControlsCollection.item(index) must return the indexed item
+	HTMLFormControlsCollection.namedItem(name) must return the named item
+	HTMLFormControlsCollection[index] must return the indexed item
+	HTMLFormControlsCollection[name] must return the named item
+	Keygen controls do not show up at all
+	The HTMLFormControlsCollection interface is used for collections of listed elements in fieldset element
+	The HTMLFormControlsCollection interface is used for collections of listed elements in form element
+	The controls in the form element must be sorted in tree order
+	The length attribute must return the number of elements in the form
+	The namedItem(name) must return RadioNodeList
+	The namedItem(name) must return an Element
+	The namedItem(name) must return null if the name is empty
+	The namedItem(name) must return null if there is no matched element
+	The namedItem(name) must return the items with id or name attribute
+html/infrastructure/common-dom-interfaces/collections/htmloptionscollection.html
+	Add non-option to collection
+	HTMLOptionsCollection [index] method return the item with index
+	HTMLOptionsCollection.item(index) method return the item with index
+	HTMLOptionsCollection.item(name) method return the item with index 0
+	Original length
+	Setting length to original value has no effect
+	namedItem doesn't match anything
+	namedItem id attribute
+	namedItem id attribute multiple attributes one element
+	namedItem multiple IDs
+	namedItem multiple name and ID
+	namedItem multiple name and ID with multiple attributes
+	namedItem multiple names
+	namedItem name attribute
+	namedItem name attribute multiple attributes one element
+html/infrastructure/common-dom-interfaces/collections/radionodelist.html
+	The RadioNodeList.value must be the first checked radio button's value
+	The value attribute should be empty if no element is checked
+html/infrastructure/conformance-requirements/extensibility/foreign.html
+	foreign content
+html/infrastructure/fetching-resources/crossorigin-enumerated-ascii-case-insensitive.html
+	keyword anonymous
+	keyword use-credentials
+html/infrastructure/safe-passing-of-structured-data/cross-origin-transfer-resizable-arraybuffer.html
+	postMessaging resizable ArrayBuffer to OOPIF
+html/infrastructure/safe-passing-of-structured-data/messagechannel.any.html
+	A detached ArrayBuffer cannot be transferred
+	A detached platform object cannot be transferred
+	A subclass instance will deserialize as its closest serializable superclass
+	An object whose interface is deleted from the global must still deserialize
+	An object whose interface is deleted from the global object must still be received
+	Array Blob object, Blob NUL
+	Array Blob object, Blob basic
+	Array Blob object, Blob empty
+	Array Blob object, Blob paired surrogates (invalid utf-8)
+	Array Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Array Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Array Blob object, two Blobs
+	Array Boolean objects
+	Array Date objects
+	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Array ImageData object, ImageData 1x1 non-transparent non-black
+	Array ImageData object, ImageData 1x1 transparent black
+	Array Number objects
+	Array RegExp object, RegExp empty
+	Array RegExp object, RegExp flags and lastIndex
+	Array RegExp object, RegExp new line
+	Array RegExp object, RegExp slash
+	Array RegExp object, RegExp sticky flag
+	Array RegExp object, RegExp unicode flag
+	Array String objects
+	Array primitives
+	Array sparse
+	Array with circular reference
+	Array with identical property values
+	Array with non-index property
+	ArrayBuffer
+	BigInt -9007199254740994n
+	Blob NUL
+	Blob basic
+	Blob empty
+	Blob paired surrogates (invalid utf-8)
+	Blob unpaired high surrogate (invalid utf-8)
+	Blob unpaired low surrogate (invalid utf-8)
+	Boolean false
+	Boolean true
+	Date -0
+	Date -8.64e15
+	Date 0
+	Date 8.64e15
+	Empty Error object
+	Error object
+	EvalError object
+	File basic
+	Growable SharedArrayBuffer
+	ImageBitmap 1x1 non-transparent non-black
+	ImageBitmap 1x1 transparent black
+	ImageData 1x1 non-transparent non-black
+	ImageData 1x1 transparent black
+	Length-tracking DataView
+	Length-tracking DataView is transferable
+	Length-tracking TypedArray
+	Length-tracking TypedArray is transferable
+	MessagePort
+	Number -0
+	Number -9007199254740992
+	Number -9007199254740994
+	Number -Infinity
+	Number 0
+	Number 0.2
+	Number 9007199254740992
+	Number 9007199254740994
+	Number Infinity
+	Number NaN
+	Object Blob object, Blob NUL
+	Object Blob object, Blob basic
+	Object Blob object, Blob empty
+	Object Blob object, Blob paired surrogates (invalid utf-8)
+	Object Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Object Boolean objects
+	Object Date objects
+	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Object ImageData object, ImageData 1x1 non-transparent non-black
+	Object ImageData object, ImageData 1x1 transparent black
+	Object Number objects
+	Object RegExp object, RegExp empty
+	Object RegExp object, RegExp flags and lastIndex
+	Object RegExp object, RegExp new line
+	Object RegExp object, RegExp slash
+	Object RegExp object, RegExp sticky flag
+	Object RegExp object, RegExp unicode flag
+	Object String objects
+	Object primitives
+	Object with a getter that throws
+	Object with circular reference
+	Object with identical property values
+	Object with index property and length
+	Object with non-configurable property
+	Object with non-enumerable property
+	Object with non-writable property
+	Object with property on prototype
+	ObjectPrototype must lose its exotic-ness when cloned
+	RangeError object
+	ReferenceError object
+	RegExp empty
+	RegExp flags and lastIndex
+	RegExp new line
+	RegExp slash
+	RegExp sticky flag
+	RegExp unicode flag
+	Resizable ArrayBuffer
+	Resizable ArrayBuffer is transferable
+	Serializing OOB DataView throws
+	Serializing OOB TypedArray throws
+	Serializing a non-serializable platform object fails
+	String NUL
+	String astral character
+	String empty string
+	String lone high surrogate
+	String lone low surrogate
+	SyntaxError object
+	Transferring OOB DataView throws
+	Transferring OOB TypedArray throws
+	Transferring a non-transferable platform object fails
+	TypeError object
+	URIError object
+	primitive BigInt, -0n
+	primitive BigInt, -9007199254740994000900719925474099400090071992547409940009007199254740994000n
+	primitive BigInt, -9007199254740994000n
+	primitive BigInt, 0n
+	primitive false
+	primitive null
+	primitive number, -0
+	primitive number, -9007199254740992
+	primitive number, -9007199254740994
+	primitive number, -Infinity
+	primitive number, 0
+	primitive number, 0.2
+	primitive number, 9007199254740992
+	primitive number, 9007199254740994
+	primitive number, Infinity
+	primitive number, NaN
+	primitive string, NUL
+	primitive string, astral character
+	primitive string, empty string
+	primitive string, lone high surrogate
+	primitive string, lone low surrogate
+	primitive true
+	primitive undefined
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/blob-data.https.html
+	blob frame: postMessaging to a dedicated HTTP sub-worker allows them to see each others' modifications
+	blob frame: postMessaging to a dedicated blob sub-worker allows them to see each others' modifications
+	blob frame: self.crossOriginIsolated
+	blob frame: self.origin
+	blob worker: postMessaging to a dedicated HTTP sub-worker allows them to see each others' modifications
+	blob worker: postMessaging to a dedicated blob sub-worker allows them to see each others' modifications
+	blob worker: self.crossOriginIsolated
+	blob worker: self.isSecureContext
+	blob worker: self.origin
+	data frame: self.origin
+	data worker: self.crossOriginIsolated
+	data worker: self.origin
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/broadcastchannel-success.https.html
+	Structured cloning of SharedArrayBuffers: BroadcastChannel within the same agent cluster
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/identity-not-preserved.https.html
+	postMessaging to a worker and back does not give back the same SharedArrayBuffer
+	postMessaging to an iframe and back does not give back the same SharedArrayBuffer
+	postMessaging to this window does not give back the same SharedArrayBuffer (but does use the same backing block)
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/nested-sharedworker-success.https.html
+	Bonus: self.crossOriginIsolated
+	postMessaging to a dedicated sub-worker allows them to see each others' modifications
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/nested-worker-success.https.html
+	Bonus: self.crossOriginIsolated
+	postMessaging to a dedicated sub-worker allows them to see each others' modifications
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/no-coop-coep.https.any.html
+	Bonus: self.crossOriginIsolated
+	SharedArrayBuffer constructor does not exist without COOP+COEP
+	SharedArrayBuffer over BroadcastChannel without COOP+COEP
+	SharedArrayBuffer over MessageChannel without COOP+COEP
+	SharedArrayBuffer over postMessage() without COOP+COEP
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/no-transferring.https.html
+	Trying to transfer a SharedArrayBuffer through a MessagePort throws
+	Trying to transfer a SharedArrayBuffer to a worker throws
+	Trying to transfer a SharedArrayBuffer to this window throws
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/serialization-via-idb.any.html
+	SharedArrayBuffer cloning via IndexedDB: basic case
+	SharedArrayBuffer cloning via the IndexedDB: is interleaved correctly
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/window-iframe-messagechannel.https.html
+	postMessaging to a cross-site iframe via MessageChannel should fail
+	postMessaging to a same-origin iframe via MessageChannel allows them to see each others' modifications
+	postMessaging to a same-site iframe via MessageChannel should fail
+	postMessaging with a MessageChannel that's been cross-site should succeed
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/window-messagechannel-success.https.html
+	postMessaging to a dedicated worker via MessageChannel allows them to see each others' modifications
+html/infrastructure/safe-passing-of-structured-data/shared-array-buffers/window-simple-success.https.html
+	postMessaging to a dedicated worker allows them to see each others' modifications with BigInt64Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with BigUint64Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with DataView
+	postMessaging to a dedicated worker allows them to see each others' modifications with Float16Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Float32Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Float64Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Int16Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Int32Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Int8Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Uint16Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Uint32Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Uint8Array
+	postMessaging to a dedicated worker allows them to see each others' modifications with Uint8ClampedArray
+	postMessaging to a same-origin deeply-nested iframe allows them to see each others' modifications
+	postMessaging to a same-origin iframe allows them to see each others' modifications
+html/infrastructure/safe-passing-of-structured-data/structured-cloning-error-extra.html
+	Errors sent across realms should preserve their type
+	Throwing name getter fails serialization
+html/infrastructure/safe-passing-of-structured-data/structured-cloning-error-stack-optional.sub.window.html
+	JS-engine-created TypeError (cross-site iframe)
+	JS-engine-created TypeError (same-origin iframe)
+	JS-engine-created TypeError (structuredClone())
+	JS-engine-created TypeError (worker)
+	page-created DOMException (cross-site iframe)
+	page-created DOMException (same-origin iframe)
+	page-created DOMException (structuredClone())
+	page-created DOMException (worker)
+	page-created Error (cross-site iframe)
+	page-created Error (same-origin iframe)
+	page-created Error (structuredClone())
+	page-created Error (worker)
+	web API-created DOMException (cross-site iframe)
+	web API-created DOMException (same-origin iframe)
+	web API-created DOMException (structuredClone())
+	web API-created DOMException (worker)
+	web API-created TypeError (cross-site iframe)
+	web API-created TypeError (same-origin iframe)
+	web API-created TypeError (structuredClone())
+	web API-created TypeError (worker)
+html/infrastructure/safe-passing-of-structured-data/structured-cloning-error-stack.window.html
+	structuredClone() preserves .stack on DOMException
+	structuredClone() preserves .stack on Error
+	structuredClone() preserves .stack on EvalError
+	structuredClone() preserves .stack on RangeError
+	structuredClone() preserves .stack on ReferenceError
+	structuredClone() preserves .stack on SyntaxError
+	structuredClone() preserves .stack on TypeError
+	structuredClone() preserves .stack on URIError
+	structuredClone() preserves .stack on a thrown DOMException
+	structuredClone() preserves .stack via [[Stack]] internal slot, not as own property
+html/infrastructure/safe-passing-of-structured-data/structuredclone_0.html
+	Cloning a modified Error
+	Cycles are preserved in Arrays
+	Cycles are preserved in Objects
+	DOMException objects can be cloned
+	DOMException objects created by the UA can be cloned
+	Document objects cannot be cloned
+	Empty Error objects can be cloned
+	Enumerable properties of Arrays are cloned
+	Error objects can be cloned
+	Error.message: getter is ignored when cloning
+	Error.message: undefined property is stringified
+	EvalError objects can be cloned
+	Identity of duplicates is preserved
+	ImageData expandos are not cloned
+	ImageData object can be cloned
+	Instance of Boolean is cloned
+	Instance of Date is cloned
+	Instance of Number is cloned
+	Instance of RegExp is cloned
+	Instance of String is cloned
+	Object properties are cloned
+	Primitive boolean is cloned
+	Primitive floating point (negative) is cloned
+	Primitive floating point is cloned
+	Primitive integer is cloned
+	Primitive number (hex) is cloned
+	Primitive number (scientific) is cloned
+	Primitive string is cloned
+	Property descriptors of Arrays are not cloned
+	Property descriptors of Objects are not cloned
+	Property order is preserved
+	Prototype chains are not walked.
+	RangeError objects can be cloned
+	ReferenceError objects can be cloned
+	SyntaxError objects can be cloned
+	TypeError objects can be cloned
+	URIError objects can be cloned
+	URIError objects from other realms are treated as URIError
+	Value 'null' is cloned
+	Window objects cannot be cloned
+html/infrastructure/safe-passing-of-structured-data/transfer-errors.window.html
+	Cannot transfer ArrayBuffer detached while the message was serialized
+	Cannot transfer ImageBitmap detached while the message was serialized
+	Cannot transfer MessagePort detached while the message was serialized
+	Cannot transfer all objects
+	Cannot transfer the same ArrayBuffer twice
+	Cannot transfer the same ImageBitmap twice
+	Cannot transfer the same MessagePort twice
+	Serialize should make the ArrayBuffer detached, so it cannot be transferred again
+	Serialize should make the ImageBitmap detached, so it cannot be transferred again
+	Serialize should make the MessagePort detached, so it cannot be transferred again
+	Serialize should throw before a detached ArrayBuffer is found
+	Serialize should throw before a detached ImageBitmap is found
+	Serialize should throw before a detached MessagePort is found
+html/infrastructure/safe-passing-of-structured-data/window-postmessage.window.html
+	A detached ArrayBuffer cannot be transferred
+	A detached platform object cannot be transferred
+	A subclass instance will deserialize as its closest serializable superclass
+	An object whose interface is deleted from the global must still deserialize
+	An object whose interface is deleted from the global object must still be received
+	Array Blob object, Blob NUL
+	Array Blob object, Blob basic
+	Array Blob object, Blob empty
+	Array Blob object, Blob paired surrogates (invalid utf-8)
+	Array Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Array Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Array Blob object, two Blobs
+	Array Boolean objects
+	Array Date objects
+	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Array ImageData object, ImageData 1x1 non-transparent non-black
+	Array ImageData object, ImageData 1x1 transparent black
+	Array Number objects
+	Array RegExp object, RegExp empty
+	Array RegExp object, RegExp flags and lastIndex
+	Array RegExp object, RegExp new line
+	Array RegExp object, RegExp slash
+	Array RegExp object, RegExp sticky flag
+	Array RegExp object, RegExp unicode flag
+	Array String objects
+	Array primitives
+	Array sparse
+	Array with circular reference
+	Array with identical property values
+	Array with non-index property
+	ArrayBuffer
+	BigInt -9007199254740994n
+	Blob NUL
+	Blob basic
+	Blob empty
+	Blob paired surrogates (invalid utf-8)
+	Blob unpaired high surrogate (invalid utf-8)
+	Blob unpaired low surrogate (invalid utf-8)
+	Boolean false
+	Boolean true
+	Date -0
+	Date -8.64e15
+	Date 0
+	Date 8.64e15
+	Empty Error object
+	Error object
+	EvalError object
+	File basic
+	Growable SharedArrayBuffer
+	ImageBitmap 1x1 non-transparent non-black
+	ImageBitmap 1x1 transparent black
+	ImageData 1x1 non-transparent non-black
+	ImageData 1x1 transparent black
+	Length-tracking DataView
+	Length-tracking DataView is transferable
+	Length-tracking TypedArray
+	Length-tracking TypedArray is transferable
+	MessagePort
+	Number -0
+	Number -9007199254740992
+	Number -9007199254740994
+	Number -Infinity
+	Number 0
+	Number 0.2
+	Number 9007199254740992
+	Number 9007199254740994
+	Number Infinity
+	Number NaN
+	Object Blob object, Blob NUL
+	Object Blob object, Blob basic
+	Object Blob object, Blob empty
+	Object Blob object, Blob paired surrogates (invalid utf-8)
+	Object Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Object Boolean objects
+	Object Date objects
+	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Object ImageData object, ImageData 1x1 non-transparent non-black
+	Object ImageData object, ImageData 1x1 transparent black
+	Object Number objects
+	Object RegExp object, RegExp empty
+	Object RegExp object, RegExp flags and lastIndex
+	Object RegExp object, RegExp new line
+	Object RegExp object, RegExp slash
+	Object RegExp object, RegExp sticky flag
+	Object RegExp object, RegExp unicode flag
+	Object String objects
+	Object primitives
+	Object with a getter that throws
+	Object with circular reference
+	Object with identical property values
+	Object with index property and length
+	Object with non-configurable property
+	Object with non-enumerable property
+	Object with non-writable property
+	Object with property on prototype
+	ObjectPrototype must lose its exotic-ness when cloned
+	RangeError object
+	ReferenceError object
+	RegExp empty
+	RegExp flags and lastIndex
+	RegExp new line
+	RegExp slash
+	RegExp sticky flag
+	RegExp unicode flag
+	Resizable ArrayBuffer
+	Resizable ArrayBuffer is transferable
+	Serializing OOB DataView throws
+	Serializing OOB TypedArray throws
+	Serializing a non-serializable platform object fails
+	String NUL
+	String astral character
+	String empty string
+	String lone high surrogate
+	String lone low surrogate
+	SyntaxError object
+	Transferring OOB DataView throws
+	Transferring OOB TypedArray throws
+	Transferring a non-transferable platform object fails
+	TypeError object
+	URIError object
+	primitive BigInt, -0n
+	primitive BigInt, -9007199254740994000900719925474099400090071992547409940009007199254740994000n
+	primitive BigInt, -9007199254740994000n
+	primitive BigInt, 0n
+	primitive false
+	primitive null
+	primitive number, -0
+	primitive number, -9007199254740992
+	primitive number, -9007199254740994
+	primitive number, -Infinity
+	primitive number, 0
+	primitive number, 0.2
+	primitive number, 9007199254740992
+	primitive number, 9007199254740994
+	primitive number, Infinity
+	primitive number, NaN
+	primitive string, NUL
+	primitive string, astral character
+	primitive string, empty string
+	primitive string, lone high surrogate
+	primitive string, lone low surrogate
+	primitive true
+	primitive undefined
+html/infrastructure/urls/base-url/base-url-javascript-nav.https.window.html
+	javascript: url nav base url test
+html/infrastructure/urls/base-url/document-base-url-changes-about-srcdoc-2.https.html
+	wrapper promise test for timeout.
+html/infrastructure/urls/base-url/initial-about-blank-baseURI.window.html
+	Initial iframe about:blank gets base url from creator
+	Transient iframe about:blank gets base url from creator
+html/infrastructure/urls/dynamic-changes-to-base-urls/dynamic-urls.sub.html
+	The 'action' attribute of the 'form' element
+	The 'cite' attribute of the 'blockquote' element
+	The 'cite' attribute of the 'del' element
+	The 'cite' attribute of the 'ins' element
+	The 'cite' attribute of the 'q' element
+	The 'data' attribute of the 'object' element
+	The 'formAction' attribute of the 'button' element
+	The 'href' attribute of the 'a' element
+	The 'href' attribute of the 'area' element
+	The 'href' attribute of the 'link' element
+	The 'src' attribute of the 'audio' element
+	The 'src' attribute of the 'embed' element
+	The 'src' attribute of the 'iframe' element
+	The 'src' attribute of the 'img' element
+	The 'src' attribute of the 'input' element
+	The 'src' attribute of the 'script' element
+	The 'src' attribute of the 'source' element
+	The 'src' attribute of the 'track' element
+	The 'src' attribute of the 'video' element
+html/infrastructure/urls/dynamic-changes-to-base-urls/historical.sub.xhtml
+	Change the base URL must not effect the descendant elements
+	The 'action' attribute of the 'form' element
+	The 'cite' attribute of the 'blockquote' element
+	The 'cite' attribute of the 'del' element
+	The 'cite' attribute of the 'ins' element
+	The 'cite' attribute of the 'q' element
+	The 'data' attribute of the 'object' element
+	The 'formaction' attribute of the 'button' element
+	The 'href' attribute of the 'a' element
+	The 'href' attribute of the 'area' element
+	The 'href' attribute of the 'link' element
+	The 'src' attribute of the 'audio' element
+	The 'src' attribute of the 'embed' element
+	The 'src' attribute of the 'iframe' element
+	The 'src' attribute of the 'img' element
+	The 'src' attribute of the 'input' element
+	The 'src' attribute of the 'script' element
+	The 'src' attribute of the 'source' element
+	The 'src' attribute of the 'track' element
+	The 'src' attribute of the 'video' element
+html/infrastructure/urls/resolving-urls/query-encoding/attributes.sub.html?encoding=utf8
+	Getting <a>.href
+	Getting <a>.ping
+	Getting <area>.href
+	Getting <area>.ping
+	Getting <audio>.src
+	Getting <base>.href
+	Getting <button>.formAction
+	Getting <embed>.src
+	Getting <form>.action
+	Getting <iframe>.src
+	Getting <img>.src
+	Getting <input>.formAction
+	Getting <input>.src
+	Getting <link>.href
+	Getting <object>.data
+	Getting <script>.src
+	Getting <track>.src
+	Getting <video>.src
+html/infrastructure/urls/resolving-urls/query-encoding/attributes.sub.html?encoding=windows-1252
+	Getting <a>.href
+	Getting <a>.ping
+	Getting <area>.href
+	Getting <area>.ping
+	Getting <audio>.src
+	Getting <base>.href
+	Getting <button>.formAction
+	Getting <embed>.src
+	Getting <form>.action
+	Getting <iframe>.src
+	Getting <img>.src
+	Getting <input>.formAction
+	Getting <input>.src
+	Getting <link>.href
+	Getting <object>.data
+	Getting <script>.src
+	Getting <track>.src
+	Getting <video>.src
+html/infrastructure/urls/resolving-urls/query-encoding/attributes.sub.html?encoding=x-cp1251
+	Getting <a>.href
+	Getting <a>.ping
+	Getting <area>.href
+	Getting <area>.ping
+	Getting <audio>.src
+	Getting <base>.href
+	Getting <button>.formAction
+	Getting <embed>.src
+	Getting <form>.action
+	Getting <iframe>.src
+	Getting <img>.src
+	Getting <input>.formAction
+	Getting <input>.src
+	Getting <link>.href
+	Getting <object>.data
+	Getting <script>.src
+	Getting <track>.src
+	Getting <video>.src
+html/infrastructure/urls/resolving-urls/query-encoding/location.sub.html?encoding=utf8
+	location [PutForwards]
+	location.assign()
+	location.href
+	location.replace()
+html/infrastructure/urls/resolving-urls/query-encoding/location.sub.html?encoding=windows-1252
+	location [PutForwards]
+	location.assign()
+	location.href
+	location.replace()
+html/infrastructure/urls/resolving-urls/query-encoding/location.sub.html?encoding=x-cp1251
+	location [PutForwards]
+	location.assign()
+	location.href
+	location.replace()
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=hyperlink-search
+	<a>.search
+	<area>.search
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=scheme
+	Scheme bitcoin (getting <a>.href)
+	Scheme data (getting <a>.href)
+	Scheme ftps (getting <a>.href)
+	Scheme geo (getting <a>.href)
+	Scheme gopher (getting <a>.href)
+	Scheme httpbogus (getting <a>.href)
+	Scheme im (getting <a>.href)
+	Scheme irc (getting <a>.href)
+	Scheme ircs (getting <a>.href)
+	Scheme javascript (getting <a>.href)
+	Scheme magnet (getting <a>.href)
+	Scheme mailto (getting <a>.href)
+	Scheme mms (getting <a>.href)
+	Scheme news (getting <a>.href)
+	Scheme nntp (getting <a>.href)
+	Scheme sip (getting <a>.href)
+	Scheme sms (getting <a>.href)
+	Scheme smsto (getting <a>.href)
+	Scheme ssh (getting <a>.href)
+	Scheme tel (getting <a>.href)
+	Scheme urn (getting <a>.href)
+	Scheme web+http (getting <a>.href)
+	Scheme webcal (getting <a>.href)
+	Scheme ws (getting <a>.href)
+	Scheme wss (getting <a>.href)
+	Scheme wtai (getting <a>.href)
+	Scheme xmpp (getting <a>.href)
+html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=url
+	URL constructor, base
+	URL constructor, url
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=hyperlink-search
+	<a>.search
+	<area>.search
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=scheme
+	Scheme bitcoin (getting <a>.href)
+	Scheme data (getting <a>.href)
+	Scheme ftps (getting <a>.href)
+	Scheme geo (getting <a>.href)
+	Scheme gopher (getting <a>.href)
+	Scheme httpbogus (getting <a>.href)
+	Scheme im (getting <a>.href)
+	Scheme irc (getting <a>.href)
+	Scheme ircs (getting <a>.href)
+	Scheme javascript (getting <a>.href)
+	Scheme magnet (getting <a>.href)
+	Scheme mailto (getting <a>.href)
+	Scheme mms (getting <a>.href)
+	Scheme news (getting <a>.href)
+	Scheme nntp (getting <a>.href)
+	Scheme sip (getting <a>.href)
+	Scheme sms (getting <a>.href)
+	Scheme smsto (getting <a>.href)
+	Scheme ssh (getting <a>.href)
+	Scheme tel (getting <a>.href)
+	Scheme urn (getting <a>.href)
+	Scheme web+http (getting <a>.href)
+	Scheme webcal (getting <a>.href)
+	Scheme ws (getting <a>.href)
+	Scheme wss (getting <a>.href)
+	Scheme wtai (getting <a>.href)
+	Scheme xmpp (getting <a>.href)
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=url
+	URL constructor, base
+	URL constructor, url
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=hyperlink-search
+	<a>.search
+	<area>.search
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=scheme
+	Scheme bitcoin (getting <a>.href)
+	Scheme data (getting <a>.href)
+	Scheme ftps (getting <a>.href)
+	Scheme geo (getting <a>.href)
+	Scheme gopher (getting <a>.href)
+	Scheme httpbogus (getting <a>.href)
+	Scheme im (getting <a>.href)
+	Scheme irc (getting <a>.href)
+	Scheme ircs (getting <a>.href)
+	Scheme javascript (getting <a>.href)
+	Scheme magnet (getting <a>.href)
+	Scheme mailto (getting <a>.href)
+	Scheme mms (getting <a>.href)
+	Scheme news (getting <a>.href)
+	Scheme nntp (getting <a>.href)
+	Scheme sip (getting <a>.href)
+	Scheme sms (getting <a>.href)
+	Scheme smsto (getting <a>.href)
+	Scheme ssh (getting <a>.href)
+	Scheme tel (getting <a>.href)
+	Scheme urn (getting <a>.href)
+	Scheme web+http (getting <a>.href)
+	Scheme webcal (getting <a>.href)
+	Scheme ws (getting <a>.href)
+	Scheme wss (getting <a>.href)
+	Scheme wtai (getting <a>.href)
+	Scheme xmpp (getting <a>.href)
+html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=url
+	URL constructor, base
+	URL constructor, url
+html/infrastructure/urls/terminology-0/document-base-url-about-srcdoc.https.window.html
+	allow-same-origin
+	disallow-same-origin
+html/infrastructure/urls/terminology-0/document-base-url.html
+	The base URL of an iframe srcdoc document with a <base> tag should be set by that tag.
+	The document base URL of a document containing one or more base elements with href attributes is the frozen base URL of the first base element in the document that has an href attribute, in tree order.
+	The fallback base URL of a document containing no base element is the document's address.
+	The fallback base URL of a document whose address is about:blank is the document base URL of the creator document.
+	The fallback base URL of an iframe srcdoc document is the document base URL of the document's browsing context's browsing context container's document.
+	about:blank with a base element.
+html/infrastructure/urls/terminology-0/multiple-base.sub.html
+	If there are multiple <base> elements, the document base URL is the frozen base URL of the first one that has an href attribute

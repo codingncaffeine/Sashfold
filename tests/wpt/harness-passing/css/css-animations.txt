@@ -1,0 +1,1245 @@
+# The testharness subtests under css/css-animations that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-animations/AnimationEffect-getComputedTiming.tentative.html
+	Negative delay of a new animation
+	Positive delay of a new animation
+	Progress of a non-integral repeating zero-duration animation with reversing direction
+	activeDuration of a new animation
+	activeDuration of an animation with zero iterations
+	activeDuration of an infinitely repeating animation
+	activeDuration of an infinitely repeating zero-duration animation
+	currentIteration of a finitely repeating zero-duration animation
+	currentIteration of a new animation is zero
+	currentIteration of a new animation with no backwards fill is unresolved in before phase
+	currentIteration of an AnimationEffect without an Animation
+	currentIteration of an animation with a default iteration count
+	currentIteration of an animation with a non-integral iteration count
+	currentIteration of an animation with an integral iteration count
+	currentIteration of an infinitely repeating zero-duration animation
+	delay of a new animation
+	direction of a new animation
+	duration of a new animation
+	easing of a new animation
+	endDelay of a new animation
+	endTime of an animation that finishes before its startTime
+	endTime of an animation with a negative delay
+	endTime of an infinitely repeating animation
+	endTime of an infinitely repeating zero-duration animation
+	endTime of an new animation
+	fill of a new animation
+	iterationStart of a new animation
+	iterations of a finitely repeating animation
+	iterations of a new animation
+	iterations of an infinitely repeating animation
+	localTime of a new animation
+	localTime of an AnimationEffect without an Animation
+	localTime of an animation is always equal to currentTime
+	localTime reflects playbackRate immediately
+	progress of a finitely repeating zero-duration animation
+	progress of a non-integral repeating animation with alternate direction
+	progress of a non-integral repeating animation with alternate-reversing direction
+	progress of a non-integral repeating zero-duration animation
+	progress of a non-integral repeating zero-duration animation with alternate direction
+	progress of a non-integral repeating zero-duration animation with alternate-reverse direction
+	progress of an animation with different fill modes
+	progress of an infinitely repeating zero-duration animation
+	progress of an integral repeating animation with normal direction
+css/css-animations/AnimationEffect-updateTiming.tentative.html
+	AnimationEffect properties that do not map to animation-* properties should not be changed when animation-* style is updated
+css/css-animations/CSSAnimation-animationName.tentative.html
+	Animation name makes keyframe rule
+	Animation name with hex-escape
+	Escaped animation name
+css/css-animations/CSSAnimation-canceling.tentative.html
+	After canceling an animation, it can still be re-used
+	After canceling an animation, it can still be seeked
+	After canceling an animation, updating animation properties doesn't make it live again
+	After canceling an animation, updating animation-play-state doesn't make it live again
+	Animated style is cleared after canceling a filling CSS animation
+	Animated style is cleared after canceling a running CSS animation
+	Setting animation-name to 'none' cancels the animation
+css/css-animations/CSSAnimation-compositeOrder.tentative.html
+	Animations are composited by their order in the animation-name property.
+	Web-animation replaces CSS animation
+css/css-animations/CSSAnimation-effect.tentative.html
+	A play-pending animation's effect whose effect is replaced still exits the pending state
+	After replacing a finished animation's effect with a longer one it fires an animationstart event
+	CSS animation events are dispatched at the original element even after setting an effect with a different target element
+	Replacing an animation's effect with a shorter one that should have already finished, the animation finishes immediately
+	Replacing an animation's effect with an effect that targets a different property should update both properties
+	Setting a null effect on a running animation fires an animationend event
+	Setting animation-composition sets the composite property on the effect
+css/css-animations/CSSAnimation-finished.tentative.html
+	finished promise is not reset when animationPlayState is set to running
+	finished promise is rejected when an animation is canceled by changing the animation property
+	finished promise is rejected when an animation is canceled by resetting the animation property
+css/css-animations/CSSAnimation-getCurrentTime.tentative.html
+	Setting currentTime to null on a CSS animation throws
+	currentTime can be used to seek a CSS animation
+css/css-animations/CSSAnimation-id.tentative.html
+	Animation.id for CSS Animations
+css/css-animations/CSSAnimation-pausing.tentative.html
+	Setting the startTime to non-null overrides animation-play-state if the animation is paused
+	Setting the startTime to null overrides animation-play-state if the animation is already running
+	pause() overrides animation-play-state
+	play() overrides animation-play-state
+	reverse() overrides animation-play-state when it starts playing the animation
+css/css-animations/CSSAnimation-playState.tentative.html
+	A new CSS animation is initially play-pending
+	Animation returns correct playState when canceled
+	Animation returns correct playState when paused
+	Animation.playState updates when paused by script
+css/css-animations/CSSAnimation-ready.tentative.html
+	ready promise is rejected when an animation is canceled by resetting the animation property
+	ready promise is rejected when an animation is canceled by updating the animation property
+css/css-animations/CSSAnimation-startTime.tentative.html
+	Seeking a CSS animation using the start time dispatches animation events
+	The start time can be set to seek a CSS animation
+	The start time of a CSS animation can be set
+css/css-animations/Document-getAnimations.tentative.html
+	CSS Animations canceled and restarted via the API are returned
+	CSS Animations canceled via the API are not returned
+	CSS Animations targetting (pseudo-)elements should have correct order after sorting
+	Finished but filling CSS Animations are returned
+	Finished but not filling CSS Animations are not returned
+	Order of CSS Animations - across and within elements
+	Order of CSS Animations - across elements
+	Order of CSS Animations - free animation vs CSS Transitions
+	Order of CSS Animations - markup-bound vs free animations
+	Order of CSS Animations - within an element
+	Order of CSS Animations - within an element unaffected by start time
+	Order of CSS Animations and CSS Transitions
+	Yet-to-start CSS Animations are returned
+	getAnimations for CSS Animations
+	getAnimations for non-animated content
+	pseudo element with replaced target does not affect animation ordering
+css/css-animations/Element-getAnimations-dynamic-changes.tentative.html
+	Animations preserve their startTime when changed
+	Updated Animations maintain their order in the list
+css/css-animations/Element-getAnimations.tentative.html
+	getAnimations for CSS Animations
+	getAnimations for CSS Animations follows animation-name order
+	getAnimations for CSS Animations that are canceled
+	getAnimations for CSS Animations that have finished
+	getAnimations for CSS Animations that have finished but are forwards filling
+	getAnimations for CSS Animations where the @keyframes rule is added later
+	getAnimations for CSS Animations with animation-name: missing
+	getAnimations for CSS Animations with animation-name: none
+	getAnimations for CSS Animations with duplicated animation-name
+	getAnimations for CSS Animations with empty keyframes rule
+	getAnimations for CSS animations in delay phase
+	getAnimations for both CSS Animations and CSS Transitions at once
+	getAnimations for multi-property animations
+	getAnimations for non-animated content
+	getAnimations for zero-duration CSS Animations
+	getAnimations returns CSSAnimation objects for CSS Animations
+	getAnimations returns objects with the same identity
+	{ subtree: false } on a leaf element returns the element's animations and ignore pseudo-elements
+	{ subtree: false } on an element with a child returns only the element's animations
+	{ subtree: true } on a leaf element returns the element's animations and its pseudo-elements' animations
+	{ subtree: true } on an element with a child returns animations from the element, its pseudo-elements, its child and its child pseudo-elements
+	{ subtree: true } on an element with many descendants returns animations from all the descendants
+css/css-animations/KeyframeEffect-getKeyframes.tentative.html
+	KeyframeEffect.getKeyframes() returns animation-wide easing for var() keyframe easing
+	KeyframeEffect.getKeyframes() returns frames with expected composite values, when the composite is set on the effect using animation-composition on the element
+	KeyframeEffect.getKeyframes() returns frames with expected composite values, when the composite is specified on each keyframe
+	KeyframeEffect.getKeyframes() returns frames with expected composite values, when the composite is specified on some keyframes
+	KeyframeEffect.getKeyframes() returns frames with expected easing values, when the easing comes from animation-timing-function on the element
+	KeyframeEffect.getKeyframes() returns frames with expected easing values, when the easing is specified on each keyframe
+	KeyframeEffect.getKeyframes() returns frames with expected easing values, when the easing is specified on some keyframes
+css/css-animations/KeyframeEffect-setKeyframes.tentative.html
+	KeyframeEffect.setKeyframes() causes subsequent changes to @keyframes rules to be ignored
+	KeyframeEffect.setKeyframes() causes subsequent changes to animation-timing-function to be ignored
+css/css-animations/KeyframeEffect-target.tentative.html
+	Returned CSS animations have the correct effect target
+	effect.target from the script-generated animation should return the same CSSPseudoElement object as that from the CSS generated animation
+	effect.target should return the same CSSPseudoElement object each time
+css/css-animations/animation-base-response-001.html
+	em units respond to font-size animation
+	ex units respond to font-size animation
+	var() references respond to custom property animation
+css/css-animations/animation-base-response-002.html
+	Animated font-size on root affects rem units
+css/css-animations/animation-base-response-003.html
+	Identical elements are all responsive to font-size animation
+css/css-animations/animation-base-response-004.html
+	Base is responsive to font-affecting appearing via setKeyframes
+css/css-animations/animation-before-initial-box-construction-001.html
+	animations started before initial-containing-block creation properly function
+css/css-animations/animation-change-underlying-value-changed-in-flight.html
+	Changing the underlying value of an animated property with an implicit 0% keyframe
+	Changing the underlying value of an animated property with an implicit 100% keyframe
+css/css-animations/animation-composition-keyframes.html
+	animation-composition: accumulate of property width
+	animation-composition: add of property width
+	animation-composition: replace of property width
+css/css-animations/animation-composition.html
+	animation-composition: accumulate of property width
+	animation-composition: add of property width
+	animation-composition: replace of property width
+css/css-animations/animation-css-variable-dependent-property.html
+	Dependent property updates correctly
+css/css-animations/animation-css-variable-in-keyframe-adjusted.html
+	Animations reflect changes to variables on element
+	Animations reflect changes to variables on parent element
+css/css-animations/animation-important-001.html
+	Custom property animations appearing via setKeyframes do not override important declarations
+	Important rules do not override animations on :visited as seen from JS
+	Important rules override animations
+	Important rules override animations (::before)
+	Interpolated value is observable
+	Non-overriden interpolations are observable
+	Standard property animations appearing via setKeyframes do not override important declarations
+css/css-animations/animation-important-with-transition.html
+	!important does not override a running CSS transition
+	!important overrides animation but not transition on the same element
+	!important overrides animation even when a CSS transition is concurrently running
+	!important overrides animation when no transition is running
+	!important overrides multiple animated properties even with a concurrent transition
+css/css-animations/animation-iteration-count-009.html
+	Basic floating point iteration count
+	Floating point iteration count after multiple iterations
+	Floating point iteration count during first iteration
+	Floating point iteration count with alternating directions
+css/css-animations/animation-iteration-count-010.html
+	animation-iteration-count: 1;
+	animation-iteration-count: 2.1;
+	animation-iteration-count: 2;
+	animation-iteration-count: 3;
+	animation-iteration-count: 4;
+	animation-iteration-count: infinite;
+css/css-animations/animation-iteration-count-calc.html
+	calc() should be accepted in animation-iteration-count.
+css/css-animations/animation-iteration-event-001.html
+	Got the expected elapsedTime in the correct order
+css/css-animations/animation-iteration-event-002.html
+	By the time the finite animation ends, the infinite one had identical elapsedTime
+css/css-animations/animation-multiple-from-to-keyframes-with-only-timing-function.html
+	Animations should not use an implicit value when the first rule within a @keyframes rule specifies "from" and "to" but only specifies a timing function.
+css/css-animations/animation-name-inline-style.html
+	Animation starts when the name is mutated via inline style
+css/css-animations/animation-restarted-after-changing-iteration-count-after-completion.html
+	Setting 'animation-iteration-count: infinite' after a CSS Animation is completed restarts the animation.
+css/css-animations/animation-style-element-replaced-with-keyframes-rule-of-same-name.html
+	Replacing a <style> element with a new <style> element while both containing the different @keyframes rule with the same name dynamically updates running animations.
+css/css-animations/animationevent-interface.html
+	AnimationEvent.pseudoElement initialized from the dictionary
+	AnimationEventInit animation property sets value
+	AnimationEventInit properties set value
+	Missing type argument
+	animationEventInit argument is empty dictionary
+	animationEventInit argument is undefined
+	animationName has default value of empty string
+	animationName is readonly
+	animationName set to 'sample'
+	animationName set to [1, 2, 3]
+	animationName set to []
+	animationName set to a number
+	animationName set to an object
+	animationName set to an object with a valueOf function
+	animationName set to false
+	animationName set to null
+	animationName set to true
+	animationName set to undefined
+	elapsedTime has default value of 0.0
+	elapsedTime is readonly
+	elapsedTime set to ''
+	elapsedTime set to -0.5
+	elapsedTime set to 0.5
+	elapsedTime set to [0.5]
+	elapsedTime set to []
+	elapsedTime set to an object with a valueOf function
+	elapsedTime set to false
+	elapsedTime set to null
+	elapsedTime set to true
+	elapsedTime set to undefined
+	event type set to undefined
+	the event inherts from Event
+	the event is an instance of AnimationEvent
+	type argument is null
+	type argument is string
+css/css-animations/animationevent-pseudoelement.html
+	AnimationEvent should have the correct pseudoElement memeber
+css/css-animations/animationevent-types.html
+	animationend event is instanceof AnimationEvent
+	animationiteration event is instanceof AnimationEvent
+	animationstart event is instanceof AnimationEvent
+css/css-animations/cancel-events-on-remove.html
+	Ancestor removal: animationcancel and transitioncancel are fired asynchronously
+	CSS animation: animationcancel event is fired asynchronously on element remove
+	CSS transition: transitioncancel event is fired asynchronously on element remove
+	Re-parenting: animationcancel is fired asynchronously
+	Web Animations: cancel event on Animation object is fired asynchronously on element remove
+css/css-animations/computed-style-animation-parsing.html
+	Test a non-conflicting animation name.
+	Test an animation name that is the same as a possible animation iteration-count.
+	Test animation name being empty.
+css/css-animations/dialog-animation.html
+	CSS Animations tied to <dialog open> are canceled and restarted as the dialog is hidden and shown
+css/css-animations/display-contents-animates.html
+	Animations inside of display:contents should work properly.
+css/css-animations/display-interpolation.html
+	CSS Animations: property <display> from [block] to [block] at (-1) should be [block]
+	CSS Animations: property <display> from [block] to [block] at (0) should be [block]
+	CSS Animations: property <display> from [block] to [block] at (0.1) should be [block]
+	CSS Animations: property <display> from [block] to [block] at (0.9) should be [block]
+	CSS Animations: property <display> from [block] to [block] at (1) should be [block]
+	CSS Animations: property <display> from [block] to [block] at (1.5) should be [block]
+	CSS Animations: property <display> from [block] to [none] at (-1) should be [block]
+	CSS Animations: property <display> from [block] to [none] at (0) should be [block]
+	CSS Animations: property <display> from [block] to [none] at (0.1) should be [block]
+	CSS Animations: property <display> from [block] to [none] at (0.9) should be [block]
+	CSS Animations: property <display> from [block] to [none] at (1) should be [none]
+	CSS Animations: property <display> from [block] to [none] at (1.5) should be [none]
+	CSS Animations: property <display> from [inline] to [block] at (-0.3) should be [inline]
+	CSS Animations: property <display> from [inline] to [block] at (0) should be [inline]
+	CSS Animations: property <display> from [inline] to [block] at (0.3) should be [inline]
+	CSS Animations: property <display> from [inline] to [block] at (0.5) should be [block]
+	CSS Animations: property <display> from [inline] to [block] at (0.6) should be [block]
+	CSS Animations: property <display> from [inline] to [block] at (1) should be [block]
+	CSS Animations: property <display> from [inline] to [block] at (1.5) should be [block]
+	CSS Animations: property <display> from [none] to [block] at (-1) should be [none]
+	CSS Animations: property <display> from [none] to [block] at (0) should be [none]
+	CSS Animations: property <display> from [none] to [block] at (0.1) should be [block]
+	CSS Animations: property <display> from [none] to [block] at (0.9) should be [block]
+	CSS Animations: property <display> from [none] to [block] at (1) should be [block]
+	CSS Animations: property <display> from [none] to [block] at (1.5) should be [block]
+	CSS Animations: property <display> from [none] to [none] at (-1) should be [none]
+	CSS Animations: property <display> from [none] to [none] at (0) should be [none]
+	CSS Animations: property <display> from [none] to [none] at (0.1) should be [none]
+	CSS Animations: property <display> from [none] to [none] at (0.9) should be [none]
+	CSS Animations: property <display> from [none] to [none] at (1) should be [none]
+	CSS Animations: property <display> from [none] to [none] at (1.5) should be [none]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [inline] to [block] at (-0.3) should be [inline]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [inline] to [block] at (0) should be [inline]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [inline] to [block] at (0.3) should be [inline]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [inline] to [block] at (0.5) should be [block]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [inline] to [block] at (0.6) should be [block]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [inline] to [block] at (1) should be [block]
+	CSS Transitions with transition-behavior:allow-discrete: property <display> from [inline] to [block] at (1.5) should be [block]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [inline] to [block] at (-0.3) should be [inline]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [inline] to [block] at (0) should be [inline]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [inline] to [block] at (0.3) should be [inline]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [inline] to [block] at (0.5) should be [block]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [inline] to [block] at (0.6) should be [block]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [inline] to [block] at (1) should be [block]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <display> from [inline] to [block] at (1.5) should be [block]
+	CSS Transitions with transition: all: property <display> from [block] to [block] at (-1) should be [block]
+	CSS Transitions with transition: all: property <display> from [block] to [block] at (0) should be [block]
+	CSS Transitions with transition: all: property <display> from [block] to [block] at (0.1) should be [block]
+	CSS Transitions with transition: all: property <display> from [block] to [block] at (0.9) should be [block]
+	CSS Transitions with transition: all: property <display> from [block] to [block] at (1) should be [block]
+	CSS Transitions with transition: all: property <display> from [block] to [block] at (1.5) should be [block]
+	CSS Transitions with transition: all: property <display> from [block] to [none] at (1) should be [none]
+	CSS Transitions with transition: all: property <display> from [block] to [none] at (1.5) should be [none]
+	CSS Transitions with transition: all: property <display> from [inline] to [block] at (-0.3) should be [block]
+	CSS Transitions with transition: all: property <display> from [inline] to [block] at (0) should be [block]
+	CSS Transitions with transition: all: property <display> from [inline] to [block] at (0.3) should be [block]
+	CSS Transitions with transition: all: property <display> from [inline] to [block] at (0.5) should be [block]
+	CSS Transitions with transition: all: property <display> from [inline] to [block] at (0.6) should be [block]
+	CSS Transitions with transition: all: property <display> from [inline] to [block] at (1) should be [block]
+	CSS Transitions with transition: all: property <display> from [inline] to [block] at (1.5) should be [block]
+	CSS Transitions with transition: all: property <display> from [none] to [block] at (-1) should be [block]
+	CSS Transitions with transition: all: property <display> from [none] to [block] at (0) should be [block]
+	CSS Transitions with transition: all: property <display> from [none] to [block] at (0.1) should be [block]
+	CSS Transitions with transition: all: property <display> from [none] to [block] at (0.9) should be [block]
+	CSS Transitions with transition: all: property <display> from [none] to [block] at (1) should be [block]
+	CSS Transitions with transition: all: property <display> from [none] to [block] at (1.5) should be [block]
+	CSS Transitions with transition: all: property <display> from [none] to [none] at (-1) should be [none]
+	CSS Transitions with transition: all: property <display> from [none] to [none] at (0) should be [none]
+	CSS Transitions with transition: all: property <display> from [none] to [none] at (0.1) should be [none]
+	CSS Transitions with transition: all: property <display> from [none] to [none] at (0.9) should be [none]
+	CSS Transitions with transition: all: property <display> from [none] to [none] at (1) should be [none]
+	CSS Transitions with transition: all: property <display> from [none] to [none] at (1.5) should be [none]
+	CSS Transitions: property <display> from [block] to [block] at (-1) should be [block]
+	CSS Transitions: property <display> from [block] to [block] at (0) should be [block]
+	CSS Transitions: property <display> from [block] to [block] at (0.1) should be [block]
+	CSS Transitions: property <display> from [block] to [block] at (0.9) should be [block]
+	CSS Transitions: property <display> from [block] to [block] at (1) should be [block]
+	CSS Transitions: property <display> from [block] to [block] at (1.5) should be [block]
+	CSS Transitions: property <display> from [block] to [none] at (1) should be [none]
+	CSS Transitions: property <display> from [block] to [none] at (1.5) should be [none]
+	CSS Transitions: property <display> from [inline] to [block] at (-0.3) should be [block]
+	CSS Transitions: property <display> from [inline] to [block] at (0) should be [block]
+	CSS Transitions: property <display> from [inline] to [block] at (0.3) should be [block]
+	CSS Transitions: property <display> from [inline] to [block] at (0.5) should be [block]
+	CSS Transitions: property <display> from [inline] to [block] at (0.6) should be [block]
+	CSS Transitions: property <display> from [inline] to [block] at (1) should be [block]
+	CSS Transitions: property <display> from [inline] to [block] at (1.5) should be [block]
+	CSS Transitions: property <display> from [none] to [block] at (-1) should be [block]
+	CSS Transitions: property <display> from [none] to [block] at (0) should be [block]
+	CSS Transitions: property <display> from [none] to [block] at (0.1) should be [block]
+	CSS Transitions: property <display> from [none] to [block] at (0.9) should be [block]
+	CSS Transitions: property <display> from [none] to [block] at (1) should be [block]
+	CSS Transitions: property <display> from [none] to [block] at (1.5) should be [block]
+	CSS Transitions: property <display> from [none] to [none] at (-1) should be [none]
+	CSS Transitions: property <display> from [none] to [none] at (0) should be [none]
+	CSS Transitions: property <display> from [none] to [none] at (0.1) should be [none]
+	CSS Transitions: property <display> from [none] to [none] at (0.9) should be [none]
+	CSS Transitions: property <display> from [none] to [none] at (1) should be [none]
+	CSS Transitions: property <display> from [none] to [none] at (1.5) should be [none]
+	Web Animations: property <display> from [block] to [block] at (-1) should be [block]
+	Web Animations: property <display> from [block] to [block] at (0) should be [block]
+	Web Animations: property <display> from [block] to [block] at (0.1) should be [block]
+	Web Animations: property <display> from [block] to [block] at (0.9) should be [block]
+	Web Animations: property <display> from [block] to [block] at (1) should be [block]
+	Web Animations: property <display> from [block] to [block] at (1.5) should be [block]
+	Web Animations: property <display> from [block] to [none] at (-1) should be [block]
+	Web Animations: property <display> from [block] to [none] at (0) should be [block]
+	Web Animations: property <display> from [block] to [none] at (0.1) should be [block]
+	Web Animations: property <display> from [block] to [none] at (0.9) should be [block]
+	Web Animations: property <display> from [block] to [none] at (1) should be [none]
+	Web Animations: property <display> from [block] to [none] at (1.5) should be [none]
+	Web Animations: property <display> from [inline] to [block] at (-0.3) should be [inline]
+	Web Animations: property <display> from [inline] to [block] at (0) should be [inline]
+	Web Animations: property <display> from [inline] to [block] at (0.3) should be [inline]
+	Web Animations: property <display> from [inline] to [block] at (0.5) should be [block]
+	Web Animations: property <display> from [inline] to [block] at (0.6) should be [block]
+	Web Animations: property <display> from [inline] to [block] at (1) should be [block]
+	Web Animations: property <display> from [inline] to [block] at (1.5) should be [block]
+	Web Animations: property <display> from [none] to [block] at (-1) should be [none]
+	Web Animations: property <display> from [none] to [block] at (0) should be [none]
+	Web Animations: property <display> from [none] to [block] at (0.1) should be [block]
+	Web Animations: property <display> from [none] to [block] at (0.9) should be [block]
+	Web Animations: property <display> from [none] to [block] at (1) should be [block]
+	Web Animations: property <display> from [none] to [block] at (1.5) should be [block]
+	Web Animations: property <display> from [none] to [none] at (-1) should be [none]
+	Web Animations: property <display> from [none] to [none] at (0) should be [none]
+	Web Animations: property <display> from [none] to [none] at (0.1) should be [none]
+	Web Animations: property <display> from [none] to [none] at (0.9) should be [none]
+	Web Animations: property <display> from [none] to [none] at (1) should be [none]
+	Web Animations: property <display> from [none] to [none] at (1.5) should be [none]
+css/css-animations/display-none-dont-cancel.tentative.html
+	A CSS variable of display:none animating to display:inline should be inline for the whole animation.
+	Animating a variable of "none" which gets set to display elsewhere should not cancel the animation.
+	Animating from display:none to display:none should not cancel the animation.
+	Animating from display:none to display:none with an intermediate variable should not cancel the animation.
+	display:none animating to display:inline should be inline for the whole animation.
+css/css-animations/display-none-prevents-starting-in-subtree.html
+	Elements in a "display: none" tree cannot start CSS Animations.
+css/css-animations/display-none-to-display-block-dont-cancel.tentative.html
+	display:none animating to display:block should be block for the whole animation.
+css/css-animations/display-none-to-display-block-while-running.tentative.html
+	An animation returning display to block displays the element while it is still running
+css/css-animations/empty-pseudo-class-with-animation.html
+	Setting an "animation" style property on an element does not interfere with the :empty pseudo-class.
+css/css-animations/event-dispatch.tentative.html
+	Active -> Active (backwards)
+	Active -> Active (forwards)
+	Active -> After
+	Active -> Before
+	Active -> Idle -> Active: animationstart is fired by restarting animation
+	Active -> Idle, calling Animation.cancel()
+	Active -> Idle, display: none
+	After -> Active
+	After -> Before
+	Before -> Active
+	Before -> After
+	Call Animation.cancel after canceling animation.
+	Call Animation.cancel after restarting animation immediately.
+	Cancel the animation after clearing the target effect.
+	Idle -> Active
+	Idle -> After
+	Redundant change, active -> after, then back
+	Redundant change, active -> before, then back
+	Redundant change, after -> active, then back
+	Redundant change, after -> before, then back
+	Redundant change, before -> active, then back
+	Redundant change, before -> after, then back
+	Replacing a running animation should get animationcancel earlier than animationstart
+	Restart animation after canceling animation immediately.
+	Set null target effect after canceling the animation.
+	Set timeline and play transition after clearing the timeline.
+	The cancel event should be fired before the new start event if both have the same position in the animation list
+	The cancel event with an earlier position in animation list should be fired earlier
+	The order of the cancel events follows the relative positions in the animation list at the point when they were cancelled
+css/css-animations/historical.html
+	Historical CSS features must be removed: WebKitAnimationEvent
+css/css-animations/idlharness.html
+	AnimationEvent interface object length
+	AnimationEvent interface object name
+	AnimationEvent interface: attribute animationName
+	AnimationEvent interface: attribute elapsedTime
+	AnimationEvent interface: attribute pseudoElement
+	AnimationEvent interface: existence and properties of interface object
+	AnimationEvent interface: existence and properties of interface prototype object
+	AnimationEvent interface: existence and properties of interface prototype object's "constructor" property
+	AnimationEvent interface: existence and properties of interface prototype object's @@unscopables property
+	AnimationEvent interface: new AnimationEvent("animationstart") must inherit property "animationName" with the proper type
+	AnimationEvent interface: new AnimationEvent("animationstart") must inherit property "elapsedTime" with the proper type
+	AnimationEvent interface: new AnimationEvent("animationstart") must inherit property "pseudoElement" with the proper type
+	AnimationEvent must be primary interface of new AnimationEvent("animationstart")
+	CSSKeyframeRule interface object length
+	CSSKeyframeRule interface object name
+	CSSKeyframeRule interface: attribute keyText
+	CSSKeyframeRule interface: attribute style
+	CSSKeyframeRule interface: existence and properties of interface object
+	CSSKeyframeRule interface: existence and properties of interface prototype object
+	CSSKeyframeRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSKeyframeRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSKeyframeRule interface: keyframes.cssRules[0] must inherit property "keyText" with the proper type
+	CSSKeyframeRule interface: keyframes.cssRules[0] must inherit property "style" with the proper type
+	CSSKeyframeRule must be primary interface of keyframes.cssRules[0]
+	CSSKeyframesRule interface object length
+	CSSKeyframesRule interface object name
+	CSSKeyframesRule interface: attribute cssRules
+	CSSKeyframesRule interface: attribute length
+	CSSKeyframesRule interface: attribute name
+	CSSKeyframesRule interface: calling appendRule(CSSOMString) on keyframes with too few arguments must throw TypeError
+	CSSKeyframesRule interface: calling deleteRule(CSSOMString) on keyframes with too few arguments must throw TypeError
+	CSSKeyframesRule interface: calling findRule(CSSOMString) on keyframes with too few arguments must throw TypeError
+	CSSKeyframesRule interface: existence and properties of interface object
+	CSSKeyframesRule interface: existence and properties of interface prototype object
+	CSSKeyframesRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSKeyframesRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSKeyframesRule interface: keyframes must inherit property "appendRule(CSSOMString)" with the proper type
+	CSSKeyframesRule interface: keyframes must inherit property "cssRules" with the proper type
+	CSSKeyframesRule interface: keyframes must inherit property "deleteRule(CSSOMString)" with the proper type
+	CSSKeyframesRule interface: keyframes must inherit property "findRule(CSSOMString)" with the proper type
+	CSSKeyframesRule interface: keyframes must inherit property "length" with the proper type
+	CSSKeyframesRule interface: keyframes must inherit property "name" with the proper type
+	CSSKeyframesRule interface: operation appendRule(CSSOMString)
+	CSSKeyframesRule interface: operation deleteRule(CSSOMString)
+	CSSKeyframesRule interface: operation findRule(CSSOMString)
+	CSSKeyframesRule must be primary interface of keyframes
+	CSSRule interface: constant KEYFRAMES_RULE on interface object
+	CSSRule interface: constant KEYFRAMES_RULE on interface prototype object
+	CSSRule interface: constant KEYFRAME_RULE on interface object
+	CSSRule interface: constant KEYFRAME_RULE on interface prototype object
+	CSSRule interface: keyframes must inherit property "KEYFRAMES_RULE" with the proper type
+	CSSRule interface: keyframes must inherit property "KEYFRAME_RULE" with the proper type
+	CSSRule interface: keyframes.cssRules[0] must inherit property "KEYFRAMES_RULE" with the proper type
+	CSSRule interface: keyframes.cssRules[0] must inherit property "KEYFRAME_RULE" with the proper type
+	Document includes DocumentOrShadowRoot: member names are unique
+	Document includes GlobalEventHandlers: member names are unique
+	Document includes NonElementParentNode: member names are unique
+	Document includes ParentNode: member names are unique
+	Document includes XPathEvaluatorBase: member names are unique
+	Document interface: attribute onanimationcancel
+	Document interface: attribute onanimationend
+	Document interface: attribute onanimationiteration
+	Document interface: attribute onanimationstart
+	Element includes ChildNode: member names are unique
+	Element includes NonDocumentTypeChildNode: member names are unique
+	Element includes ParentNode: member names are unique
+	Element includes Slottable: member names are unique
+	HTMLElement includes ElementCSSInlineStyle: member names are unique
+	HTMLElement includes ElementContentEditable: member names are unique
+	HTMLElement includes GlobalEventHandlers: member names are unique
+	HTMLElement includes HTMLOrSVGOrMathMLElement: member names are unique
+	HTMLElement interface: attribute onanimationcancel
+	HTMLElement interface: attribute onanimationend
+	HTMLElement interface: attribute onanimationiteration
+	HTMLElement interface: attribute onanimationstart
+	Partial interface CSSRule: member names are unique
+	Partial interface CSSRule: original interface defined
+	Partial interface Document: member names are unique
+	Partial interface Document[2]: member names are unique
+	Partial interface Element: member names are unique
+	Partial interface Window: member names are unique
+	Partial interface mixin GlobalEventHandlers: member names are unique
+	Partial interface mixin GlobalEventHandlers: original interface mixin defined
+	Stringification of keyframes
+	Stringification of keyframes.cssRules[0]
+	Stringification of new AnimationEvent("animationstart")
+	Window includes AnimationFrameProvider: member names are unique
+	Window includes GlobalEventHandlers: member names are unique
+	Window includes WindowEventHandlers: member names are unique
+	Window includes WindowLocalStorage: member names are unique
+	Window includes WindowOrWorkerGlobalScope: member names are unique
+	Window includes WindowSessionStorage: member names are unique
+	idl_test setup
+	idl_test validation
+css/css-animations/inheritance.html
+	Property animation-delay does not inherit
+	Property animation-delay has initial value 0s
+	Property animation-direction does not inherit
+	Property animation-direction has initial value normal
+	Property animation-duration does not inherit
+	Property animation-duration has initial value 0s
+	Property animation-fill-mode does not inherit
+	Property animation-fill-mode has initial value none
+	Property animation-iteration-count does not inherit
+	Property animation-iteration-count has initial value 1
+	Property animation-name does not inherit
+	Property animation-name has initial value none
+	Property animation-play-state does not inherit
+	Property animation-play-state has initial value running
+	Property animation-timing-function does not inherit
+	Property animation-timing-function has initial value ease
+css/css-animations/keyframes-rule-caching.html
+	Modifying one sheet should not affect the other
+css/css-animations/keyframes-unrelated-custom-property.html
+	Unrelated custom properties do not conflict with each other
+css/css-animations/missing-values-first-keyframe.html
+	Missing property values in the first keyframe are correctly interpolated from a neutral keyframe value
+css/css-animations/missing-values-last-keyframe.html
+	Missing property values in the last keyframe are correctly interpolated from a neutral keyframe value
+css/css-animations/missing-values-middle-keyframe.html
+	Animation interpolates correctly when some keyframes don't declare all values
+css/css-animations/parsing/animation-composition-computed.tentative.html
+	Property animation-composition value 'replace, add, accumulate'
+css/css-animations/parsing/animation-composition-invalid.tentative.html
+	e.style['animation-composition'] = "add replace" should not set the property value
+	e.style['animation-composition'] = "add, initial" should not set the property value
+	e.style['animation-composition'] = "auto" should not set the property value
+	e.style['animation-composition'] = "initial, add" should not set the property value
+css/css-animations/parsing/animation-composition-valid.tentative.html
+	e.style['animation-composition'] = "accumulate" should set the property value
+	e.style['animation-composition'] = "add" should set the property value
+	e.style['animation-composition'] = "replace" should set the property value
+	e.style['animation-composition'] = "replace, add, accumulate" should set the property value
+css/css-animations/parsing/animation-computed.html
+	Animation with a delay but no duration
+	Default animation value
+	Property animation value '1s -3s'
+	Property animation value '1s'
+	Property animation value '4'
+	Property animation value 'anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)'
+	Property animation value 'anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)'
+	Property animation value 'anim'
+	Property animation value 'both'
+	Property animation value 'cubic-bezier(0, -2, 1, 3)'
+	Property animation value 'ease-in-out'
+	Property animation value 'none'
+	Property animation value 'none, none'
+	Property animation value 'paused'
+	Property animation value 'reverse'
+css/css-animations/parsing/animation-delay-computed.html
+	Property animation-delay value '-500ms'
+	Property animation-delay value '20s, 10s'
+	Property animation-delay value 'calc(2 * 3s)'
+css/css-animations/parsing/animation-delay-invalid.html
+	e.style['animation-delay'] = "-3s, initial" should not set the property value
+	e.style['animation-delay'] = "0" should not set the property value
+	e.style['animation-delay'] = "1s 2s 3s" should not set the property value
+	e.style['animation-delay'] = "infinite" should not set the property value
+	e.style['animation-delay'] = "initial, -3s" should not set the property value
+css/css-animations/parsing/animation-delay-valid.html
+	e.style['animation-delay'] = "-5ms" should set the property value
+	e.style['animation-delay'] = "0s" should set the property value
+	e.style['animation-delay'] = "10s" should set the property value
+	e.style['animation-delay'] = "20s, 10s" should set the property value
+css/css-animations/parsing/animation-direction-computed.html
+	Property animation-direction value 'normal, reverse, alternate, alternate-reverse'
+css/css-animations/parsing/animation-direction-invalid.html
+	e.style['animation-direction'] = "auto" should not set the property value
+	e.style['animation-direction'] = "initial, reverse" should not set the property value
+	e.style['animation-direction'] = "normal reverse" should not set the property value
+	e.style['animation-direction'] = "reverse, initial" should not set the property value
+css/css-animations/parsing/animation-direction-valid.html
+	e.style['animation-direction'] = "alternate" should set the property value
+	e.style['animation-direction'] = "alternate-reverse" should set the property value
+	e.style['animation-direction'] = "normal" should set the property value
+	e.style['animation-direction'] = "normal, reverse, alternate, alternate-reverse" should set the property value
+	e.style['animation-direction'] = "reverse" should set the property value
+css/css-animations/parsing/animation-duration-computed.html
+	Property animation-duration value '20s, 10s'
+	Property animation-duration value '500ms'
+	Property animation-duration value 'auto'
+	Property animation-duration value 'auto, auto'
+	Property animation-duration value 'calc(2 * 3s)'
+	Resolved value of animation-duration:0s with animation-timeline:auto
+	Resolved value of animation-duration:0s with animation-timeline:auto, auto
+	Resolved value of animation-duration:auto with animation-timeline:auto
+css/css-animations/parsing/animation-duration-invalid.html
+	e.style['animation-duration'] = "-3s" should not set the property value
+	e.style['animation-duration'] = "0" should not set the property value
+	e.style['animation-duration'] = "1s 2s" should not set the property value
+	e.style['animation-duration'] = "1s, initial" should not set the property value
+	e.style['animation-duration'] = "infinite" should not set the property value
+	e.style['animation-duration'] = "initial, 1s" should not set the property value
+css/css-animations/parsing/animation-duration-valid.html
+	e.style['animation-duration'] = "1s, 2s, 3s" should set the property value
+	e.style['animation-duration'] = "3s" should set the property value
+	e.style['animation-duration'] = "500ms" should set the property value
+css/css-animations/parsing/animation-fill-mode-computed.html
+	Property animation-fill-mode value 'none, forwards, backwards, both'
+css/css-animations/parsing/animation-fill-mode-invalid.html
+	e.style['animation-fill-mode'] = "auto" should not set the property value
+	e.style['animation-fill-mode'] = "both, initial" should not set the property value
+	e.style['animation-fill-mode'] = "forwards backwards" should not set the property value
+	e.style['animation-fill-mode'] = "initial, both" should not set the property value
+css/css-animations/parsing/animation-fill-mode-valid.html
+	e.style['animation-fill-mode'] = "backwards" should set the property value
+	e.style['animation-fill-mode'] = "both" should set the property value
+	e.style['animation-fill-mode'] = "forwards" should set the property value
+	e.style['animation-fill-mode'] = "none" should set the property value
+	e.style['animation-fill-mode'] = "none, forwards, backwards, both" should set the property value
+css/css-animations/parsing/animation-invalid.html
+	e.style['animation'] = "-1s -2s" should not set the property value
+	e.style['animation'] = "1 2" should not set the property value
+	e.style['animation'] = "1s 2s 3s" should not set the property value
+	e.style['animation'] = "anim1 timeline1 anim2" should not set the property value
+	e.style['animation'] = "both backwards forwards anim" should not set the property value
+	e.style['animation'] = "paused running paused anim" should not set the property value
+	e.style['animation'] = "reverse alternate alternate-reverse anim" should not set the property value
+	e.style['animation'] = "steps(1) steps(2)" should not set the property value
+css/css-animations/parsing/animation-iteration-count-computed.html
+	Property animation-iteration-count value '0, infinite, 3'
+css/css-animations/parsing/animation-iteration-count-invalid.html
+	e.style['animation-iteration-count'] = "-2" should not set the property value
+	e.style['animation-iteration-count'] = "3 4" should not set the property value
+	e.style['animation-iteration-count'] = "4, initial" should not set the property value
+	e.style['animation-iteration-count'] = "auto" should not set the property value
+	e.style['animation-iteration-count'] = "initial, 4" should not set the property value
+css/css-animations/parsing/animation-iteration-count-valid.html
+	e.style['animation-iteration-count'] = "0" should set the property value
+	e.style['animation-iteration-count'] = "0, infinite, 3" should set the property value
+	e.style['animation-iteration-count'] = "3" should set the property value
+	e.style['animation-iteration-count'] = "4.5" should set the property value
+	e.style['animation-iteration-count'] = "infinite" should set the property value
+css/css-animations/parsing/animation-name-computed.html
+	Property animation-name value '"---\\22---"'
+	Property animation-name value '"DEFAULT"'
+	Property animation-name value '"INHERIT"'
+	Property animation-name value '"INITIAL"'
+	Property animation-name value '"NoNe"'
+	Property animation-name value '"REVERT"'
+	Property animation-name value '"REVERT-LAYER"'
+	Property animation-name value '"UNSET"'
+	Property animation-name value '"default"'
+	Property animation-name value '"inherit"'
+	Property animation-name value '"initial"'
+	Property animation-name value '"multi word string"'
+	Property animation-name value '"none"'
+	Property animation-name value '"none", "INITIAL", "inherit"'
+	Property animation-name value '"none", both, ease-in'
+	Property animation-name value '"revert"'
+	Property animation-name value '"revert-layer"'
+	Property animation-name value '"something"'
+	Property animation-name value '"unset"'
+	Property animation-name value 'Both'
+	Property animation-name value 'NONE'
+	Property animation-name value 'ease-in'
+	Property animation-name value 'first, second, third'
+	Property animation-name value 'foo'
+	Property animation-name value 'infinite'
+	Property animation-name value 'none'
+	Property animation-name value 'paused'
+css/css-animations/parsing/animation-name-invalid.html
+	e.style['animation-name'] = "12" should not set the property value
+	e.style['animation-name'] = "default, two" should not set the property value
+	e.style['animation-name'] = "one two" should not set the property value
+	e.style['animation-name'] = "one, inherit" should not set the property value
+	e.style['animation-name'] = "one, initial" should not set the property value
+	e.style['animation-name'] = "one, unset" should not set the property value
+	e.style['animation-name'] = "revert, three" should not set the property value
+	e.style['animation-name'] = "revert-layer, four" should not set the property value
+css/css-animations/parsing/animation-name-valid.html
+	e.style['animation-name'] = "Both" should set the property value
+	e.style['animation-name'] = "\\"DEFAULT\\"" should set the property value
+	e.style['animation-name'] = "\\"INHERIT\\"" should set the property value
+	e.style['animation-name'] = "\\"INITIAL\\"" should set the property value
+	e.style['animation-name'] = "\\"NoNe\\"" should set the property value
+	e.style['animation-name'] = "\\"REVERT-LAYER\\"" should set the property value
+	e.style['animation-name'] = "\\"REVERT\\"" should set the property value
+	e.style['animation-name'] = "\\"UNSET\\"" should set the property value
+	e.style['animation-name'] = "\\"default\\"" should set the property value
+	e.style['animation-name'] = "\\"inherit\\"" should set the property value
+	e.style['animation-name'] = "\\"initial\\"" should set the property value
+	e.style['animation-name'] = "\\"none\\"" should set the property value
+	e.style['animation-name'] = "\\"none\\", \\"INITIAL\\", \\"inherit\\"" should set the property value
+	e.style['animation-name'] = "\\"none\\", both, ease-in" should set the property value
+	e.style['animation-name'] = "\\"revert-layer\\"" should set the property value
+	e.style['animation-name'] = "\\"revert\\"" should set the property value
+	e.style['animation-name'] = "\\"unset\\"" should set the property value
+	e.style['animation-name'] = "ease-in" should set the property value
+	e.style['animation-name'] = "first, second, third" should set the property value
+	e.style['animation-name'] = "foo" should set the property value
+	e.style['animation-name'] = "infinite" should set the property value
+	e.style['animation-name'] = "none" should set the property value
+	e.style['animation-name'] = "paused" should set the property value
+css/css-animations/parsing/animation-play-state-computed.html
+	Property animation-play-state value 'running, paused'
+css/css-animations/parsing/animation-play-state-invalid.html
+	e.style['animation-play-state'] = "auto" should not set the property value
+	e.style['animation-play-state'] = "initial, paused" should not set the property value
+	e.style['animation-play-state'] = "paused running" should not set the property value
+	e.style['animation-play-state'] = "paused, initial" should not set the property value
+css/css-animations/parsing/animation-play-state-valid.html
+	e.style['animation-play-state'] = "paused" should set the property value
+	e.style['animation-play-state'] = "running" should set the property value
+	e.style['animation-play-state'] = "running, paused" should set the property value
+css/css-animations/parsing/animation-range-end-computed.html
+	Property animation-range-end value '0%'
+	Property animation-range-end value '0'
+	Property animation-range-end value '120%'
+	Property animation-range-end value '120px'
+	Property animation-range-end value 'COVER 0%'
+	Property animation-range-end value 'COVER 100%'
+	Property animation-range-end value 'contain 42%'
+	Property animation-range-end value 'contain calc(10% + 10px)'
+	Property animation-range-end value 'contain'
+	Property animation-range-end value 'cover -42%'
+	Property animation-range-end value 'cover 0%'
+	Property animation-range-end value 'cover 100%'
+	Property animation-range-end value 'cover 120%'
+	Property animation-range-end value 'cover 42%'
+	Property animation-range-end value 'cover'
+	Property animation-range-end value 'entry 42px'
+	Property animation-range-end value 'entry'
+	Property animation-range-end value 'entry-crossing 42px'
+	Property animation-range-end value 'exit 42%'
+	Property animation-range-end value 'exit calc(41% + 1%)'
+	Property animation-range-end value 'exit'
+	Property animation-range-end value 'exit-crossing 42%'
+	Property animation-range-end value 'initial'
+	Property animation-range-end value 'normal'
+css/css-animations/parsing/animation-range-end-invalid.html
+	e.style['animation-range-end'] = "1s / 2s" should not set the property value
+	e.style['animation-range-end'] = "1s 2s" should not set the property value
+	e.style['animation-range-end'] = "50% contain" should not set the property value
+	e.style['animation-range-end'] = "50% cover" should not set the property value
+	e.style['animation-range-end'] = "50% enter" should not set the property value
+	e.style['animation-range-end'] = "50% entry" should not set the property value
+	e.style['animation-range-end'] = "50% exit" should not set the property value
+	e.style['animation-range-end'] = "contain contain" should not set the property value
+	e.style['animation-range-end'] = "cover 50% enter 50%" should not set the property value
+	e.style['animation-range-end'] = "infinite" should not set the property value
+	e.style['animation-range-end'] = "none" should not set the property value
+	e.style['animation-range-end'] = "normal 10px" should not set the property value
+	e.style['animation-range-end'] = "normal foo" should not set the property value
+	e.style['animation-range-end'] = "peek 50%" should not set the property value
+css/css-animations/parsing/animation-range-end-valid.html
+	e.style['animation-range-end'] = "120%" should set the property value
+	e.style['animation-range-end'] = "120px" should set the property value
+	e.style['animation-range-end'] = "contain 42%" should set the property value
+	e.style['animation-range-end'] = "contain calc(10px + 10%)" should set the property value
+	e.style['animation-range-end'] = "contain" should set the property value
+	e.style['animation-range-end'] = "cover -42%" should set the property value
+	e.style['animation-range-end'] = "cover 0%" should set the property value
+	e.style['animation-range-end'] = "cover 120%" should set the property value
+	e.style['animation-range-end'] = "cover 42%" should set the property value
+	e.style['animation-range-end'] = "cover" should set the property value
+	e.style['animation-range-end'] = "entry 1em" should set the property value
+	e.style['animation-range-end'] = "entry 42%" should set the property value
+	e.style['animation-range-end'] = "entry 42px" should set the property value
+	e.style['animation-range-end'] = "entry" should set the property value
+	e.style['animation-range-end'] = "entry-crossing 42px" should set the property value
+	e.style['animation-range-end'] = "exit 1%, cover 2%, contain 0%" should set the property value
+	e.style['animation-range-end'] = "exit 42%" should set the property value
+	e.style['animation-range-end'] = "exit calc(1em + 10px)" should set the property value
+	e.style['animation-range-end'] = "exit" should set the property value
+	e.style['animation-range-end'] = "exit-crossing 42%" should set the property value
+	e.style['animation-range-end'] = "normal" should set the property value
+css/css-animations/parsing/animation-range-shorthand-end-zero-offset.html
+	e.style['animation-range'] = "cover 50% exit 0%" should set the property value
+	e.style['animation-range'] = "normal cover 0%" should set the property value
+	e.style['animation-range'] = "normal exit 50%" should set the property value
+css/css-animations/parsing/animation-range-shorthand.html
+	Property animation-range value '10% calc(70% + 10% * sign(100em - 1px))'
+	Property animation-range value '10% normal'
+	Property animation-range value '100px normal'
+	Property animation-range value '100px'
+	Property animation-range value 'contain 0% contain 100%'
+	Property animation-range value 'contain 50%'
+	Property animation-range value 'contain'
+	Property animation-range value 'cover 0% cover 100%'
+	Property animation-range value 'cover 50%'
+	Property animation-range value 'cover'
+	Property animation-range value 'entry 0% entry 100%'
+	Property animation-range value 'entry 50% exit 50%'
+	Property animation-range value 'entry 50%'
+	Property animation-range value 'entry 50px exit 100px'
+	Property animation-range value 'entry'
+	Property animation-range value 'entry-crossing 0% entry-crossing 100%'
+	Property animation-range value 'entry-crossing 50%'
+	Property animation-range value 'entry-crossing'
+	Property animation-range value 'exit 0% exit 100%'
+	Property animation-range value 'exit 50%'
+	Property animation-range value 'exit calc(10% + 50px)'
+	Property animation-range value 'exit'
+	Property animation-range value 'exit-crossing 0% exit-crossing 100%'
+	Property animation-range value 'exit-crossing 50%'
+	Property animation-range value 'exit-crossing'
+	Property animation-range value 'normal 100px'
+	Property animation-range value 'normal normal'
+	Property animation-range value 'normal'
+	e.style['animation-range'] = "#ff0000" should not set the property value
+	e.style['animation-range'] = "-1s" should not set the property value
+	e.style['animation-range'] = "0s entry 50%" should not set the property value
+	e.style['animation-range'] = "0s, 1s 2s 3s" should not set the property value
+	e.style['animation-range'] = "10%" should set animation-range-end
+	e.style['animation-range'] = "10%" should set animation-range-start
+	e.style['animation-range'] = "100% thing" should not set the property value
+	e.style['animation-range'] = "100px" should set animation-range-end
+	e.style['animation-range'] = "100px" should set animation-range-start
+	e.style['animation-range'] = "100px" should set the property value
+	e.style['animation-range'] = "1s / 2s" should not set the property value
+	e.style['animation-range'] = "1s 2s 3s" should not set the property value
+	e.style['animation-range'] = "1s 2s" should not set the property value
+	e.style['animation-range'] = "1s 2s, 3s" should not set the property value
+	e.style['animation-range'] = "1s" should not set the property value
+	e.style['animation-range'] = "1s, 2px" should not set the property value
+	e.style['animation-range'] = "1s, 2s 3s" should not set the property value
+	e.style['animation-range'] = "1s, 2s" should not set the property value
+	e.style['animation-range'] = "1s, 2s, 3s" should not set the property value
+	e.style['animation-range'] = "50% exit 50%" should set the property value
+	e.style['animation-range'] = "contain 100% contain 0%" should set animation-range-end
+	e.style['animation-range'] = "contain 100% contain 0%" should set animation-range-start
+	e.style['animation-range'] = "contain 50%" should set the property value
+	e.style['animation-range'] = "contain" should set animation-range-end
+	e.style['animation-range'] = "contain" should set animation-range-start
+	e.style['animation-range'] = "contain" should set the property value
+	e.style['animation-range'] = "cover 50% entry 50%, contain 50% exit 50%" should set the property value
+	e.style['animation-range'] = "cover 50%" should set the property value
+	e.style['animation-range'] = "cover" should set animation-range-end
+	e.style['animation-range'] = "cover" should set animation-range-start
+	e.style['animation-range'] = "cover" should set the property value
+	e.style['animation-range'] = "entry 0%, exit" should not set unrelated longhands
+	e.style['animation-range'] = "entry 10% exit 20%" should set animation-range-end
+	e.style['animation-range'] = "entry 10% exit 20%" should set animation-range-start
+	e.style['animation-range'] = "entry 50% 0s" should not set the property value
+	e.style['animation-range'] = "entry 50% exit 50%" should set the property value
+	e.style['animation-range'] = "entry 50%" should set the property value
+	e.style['animation-range'] = "entry 50px exit 100px" should set the property value
+	e.style['animation-range'] = "entry calc(10% + 10px) exit 20px" should set animation-range-end
+	e.style['animation-range'] = "entry calc(10% + 10px) exit 20px" should set animation-range-start
+	e.style['animation-range'] = "entry calc(10% - 10%) entry calc(50% + 50%)" should set the property value
+	e.style['animation-range'] = "entry normal" should set the property value
+	e.style['animation-range'] = "entry" should set the property value
+	e.style['animation-range'] = "entry, exit" should set the property value
+	e.style['animation-range'] = "entry-crossing 50%" should set the property value
+	e.style['animation-range'] = "entry-crossing" should set the property value
+	e.style['animation-range'] = "exit 50%" should set the property value
+	e.style['animation-range'] = "exit calc(10% + 50px)" should not set unrelated longhands
+	e.style['animation-range'] = "exit calc(10% + 50px)" should set the property value
+	e.style['animation-range'] = "exit" should set the property value
+	e.style['animation-range'] = "exit-crossing 50%" should set the property value
+	e.style['animation-range'] = "exit-crossing" should set the property value
+	e.style['animation-range'] = "normal 100px" should set the property value
+	e.style['animation-range'] = "normal entry 10%" should set animation-range-end
+	e.style['animation-range'] = "normal entry 10%" should set animation-range-start
+	e.style['animation-range'] = "normal entry 100%" should set animation-range-end
+	e.style['animation-range'] = "normal entry 100%" should set animation-range-start
+	e.style['animation-range'] = "normal foo normal 100%" should not set the property value
+	e.style['animation-range'] = "normal normal 100%" should not set the property value
+	e.style['animation-range'] = "normal normal" should set animation-range-end
+	e.style['animation-range'] = "normal normal" should set animation-range-start
+	e.style['animation-range'] = "normal" should set animation-range-end
+	e.style['animation-range'] = "normal" should set animation-range-start
+	e.style['animation-range'] = "normal" should set the property value
+	e.style['animation-range'] = "red" should not set the property value
+	e.style['animation-range'] = "thing 0%" should not set the property value
+	e.style['animation-range'] = "thing 100%" should not set the property value
+	e.style['animation-range'] = "thing 100px" should not set the property value
+	e.style['animation-range'] = "thing 42%" should not set the property value
+	e.style['animation-range'] = "thing" should not set the property value
+css/css-animations/parsing/animation-range-start-computed.html
+	Property animation-range-start value '0'
+	Property animation-range-start value '100%'
+	Property animation-range-start value '120%'
+	Property animation-range-start value '120px'
+	Property animation-range-start value 'COVER 0%'
+	Property animation-range-start value 'COVER 100%'
+	Property animation-range-start value 'contain 42%'
+	Property animation-range-start value 'contain calc(10% + 10px)'
+	Property animation-range-start value 'contain'
+	Property animation-range-start value 'cover -42%'
+	Property animation-range-start value 'cover 0%'
+	Property animation-range-start value 'cover 0px'
+	Property animation-range-start value 'cover 100%'
+	Property animation-range-start value 'cover 120%'
+	Property animation-range-start value 'cover 42%'
+	Property animation-range-start value 'cover'
+	Property animation-range-start value 'entry 42px'
+	Property animation-range-start value 'entry'
+	Property animation-range-start value 'entry-crossing 42px'
+	Property animation-range-start value 'exit 42%'
+	Property animation-range-start value 'exit calc(41% + 1%)'
+	Property animation-range-start value 'exit'
+	Property animation-range-start value 'exit-crossing 42%'
+	Property animation-range-start value 'initial'
+	Property animation-range-start value 'normal'
+css/css-animations/parsing/animation-range-start-invalid.html
+	e.style['animation-range-start'] = "50% contain" should not set the property value
+	e.style['animation-range-start'] = "50% cover" should not set the property value
+	e.style['animation-range-start'] = "50% enter" should not set the property value
+	e.style['animation-range-start'] = "50% entry" should not set the property value
+	e.style['animation-range-start'] = "50% exit" should not set the property value
+	e.style['animation-range-start'] = "contain contain" should not set the property value
+	e.style['animation-range-start'] = "cover 50% enter 50%" should not set the property value
+	e.style['animation-range-start'] = "none" should not set the property value
+	e.style['animation-range-start'] = "normal 10px" should not set the property value
+	e.style['animation-range-start'] = "normal foo" should not set the property value
+	e.style['animation-range-start'] = "peek 50%" should not set the property value
+css/css-animations/parsing/animation-range-start-valid.html
+	e.style['animation-range-start'] = "120%" should set the property value
+	e.style['animation-range-start'] = "120px" should set the property value
+	e.style['animation-range-start'] = "contain 42%" should set the property value
+	e.style['animation-range-start'] = "contain calc(10px + 10%)" should set the property value
+	e.style['animation-range-start'] = "contain" should set the property value
+	e.style['animation-range-start'] = "cover -42%" should set the property value
+	e.style['animation-range-start'] = "cover 0px" should set the property value
+	e.style['animation-range-start'] = "cover 100%" should set the property value
+	e.style['animation-range-start'] = "cover 120%" should set the property value
+	e.style['animation-range-start'] = "cover 42%" should set the property value
+	e.style['animation-range-start'] = "cover" should set the property value
+	e.style['animation-range-start'] = "entry 1em" should set the property value
+	e.style['animation-range-start'] = "entry 42%" should set the property value
+	e.style['animation-range-start'] = "entry 42px" should set the property value
+	e.style['animation-range-start'] = "entry" should set the property value
+	e.style['animation-range-start'] = "entry-crossing 42px" should set the property value
+	e.style['animation-range-start'] = "exit 1%, cover 2%, contain 100%" should set the property value
+	e.style['animation-range-start'] = "exit 42%" should set the property value
+	e.style['animation-range-start'] = "exit calc(1em + 10px)" should set the property value
+	e.style['animation-range-start'] = "exit" should set the property value
+	e.style['animation-range-start'] = "exit-crossing 42%" should set the property value
+	e.style['animation-range-start'] = "normal" should set the property value
+css/css-animations/parsing/animation-shorthand.html
+	e.style['animation'] = "4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse" should not set unrelated longhands
+	e.style['animation'] = "4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse" should set animation-delay
+	e.style['animation'] = "4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse" should set animation-direction
+	e.style['animation'] = "4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse" should set animation-fill-mode
+	e.style['animation'] = "4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse" should set animation-iteration-count
+	e.style['animation'] = "4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse" should set animation-name
+	e.style['animation'] = "4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse" should set animation-play-state
+	e.style['animation'] = "4 1s -3s cubic-bezier(0, -2, 1, 3), anim paused both reverse" should set animation-timing-function
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should not set unrelated longhands
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-delay
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-direction
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-duration
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-fill-mode
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-iteration-count
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-name
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-play-state
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-timeline
+	e.style['animation'] = "anim paused both reverse 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-timing-function
+	e.style['animation'] = "anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)" should not set unrelated longhands
+	e.style['animation'] = "anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-delay
+	e.style['animation'] = "anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-direction
+	e.style['animation'] = "anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-fill-mode
+	e.style['animation'] = "anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-iteration-count
+	e.style['animation'] = "anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-name
+	e.style['animation'] = "anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-play-state
+	e.style['animation'] = "anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)" should set animation-timing-function
+css/css-animations/parsing/animation-timing-function-invalid.html
+	e.style['animation-timing-function'] = "steps(2 ())" should not set the property value
+	e.style['animation-timing-function'] = "steps(2())" should not set the property value
+	e.style['animation-timing-function'] = "steps(2, ())" should not set the property value
+	e.style['animation-timing-function'] = "steps(2, ()start)" should not set the property value
+	e.style['animation-timing-function'] = "steps(2,() start)" should not set the property value
+	e.style['animation-timing-function'] = "steps(2,())" should not set the property value
+	e.style['animation-timing-function'] = "steps(2,()start)" should not set the property value
+css/css-animations/parsing/animation-valid.html
+	e.style['animation'] = "1s -3s" should set the property value
+	e.style['animation'] = "1s" should set the property value
+	e.style['animation'] = "4" should set the property value
+	e.style['animation'] = "anim" should set the property value
+	e.style['animation'] = "both" should set the property value
+	e.style['animation'] = "cubic-bezier(0, -2, 1, 3)" should set the property value
+	e.style['animation'] = "none" should set the property value
+	e.style['animation'] = "paused" should set the property value
+	e.style['animation'] = "reverse" should set the property value
+css/css-animations/parsing/keyframe-selectors.html
+	'0%' should be a valid keyframe selector
+	'10%' should be a valid keyframe selector
+	'100%' should be a valid keyframe selector
+	'calc(10% * sibling-index())' should be a valid keyframe selector
+	'calc(10% * sign(1em - 1px))' should be a valid keyframe selector
+	'calc(10%)' should be a valid keyframe selector
+	'entry 10%' should be a valid keyframe selector
+	'entry calc(10%)' should be a valid keyframe selector
+	'exit 60%' should be a valid keyframe selector
+	'exit calc(60%)' should be a valid keyframe selector
+	'from' should be a valid keyframe selector
+	'to' should be a valid keyframe selector
+css/css-animations/parsing/keyframes-name-valid.html
+	valid: @keyframes   foo { }
+	valid: @keyframes  foo  { }
+	valid: @keyframes "  foo" { }
+	valid: @keyframes " foo " { }
+	valid: @keyframes "-foo" { }
+	valid: @keyframes "EXAMPLE" { }
+	valid: @keyframes "__bar" { }
+	valid: @keyframes "__bar__" { }
+	valid: @keyframes "_bar" { }
+	valid: @keyframes "all" { }
+	valid: @keyframes "and" { }
+	valid: @keyframes "auto" { }
+	valid: @keyframes "default" { }
+	valid: @keyframes "ease-out" { }
+	valid: @keyframes "example" { }
+	valid: @keyframes "inherit" { }
+	valid: @keyframes "initial" { }
+	valid: @keyframes "none" { }
+	valid: @keyframes "normal" { }
+	valid: @keyframes "not" { }
+	valid: @keyframes "one two" { }
+	valid: @keyframes "one, two" { }
+	valid: @keyframes "or" { }
+	valid: @keyframes "revert" { }
+	valid: @keyframes "revert-layer" { }
+	valid: @keyframes "unset" { }
+	valid: @keyframes -foo { }
+	valid: @keyframes EXAMPLE { }
+	valid: @keyframes __bar { }
+	valid: @keyframes __bar__ { }
+	valid: @keyframes _bar { }
+	valid: @keyframes all { }
+	valid: @keyframes and { }
+	valid: @keyframes auto { }
+	valid: @keyframes ease-out { }
+	valid: @keyframes example { }
+	valid: @keyframes normal { }
+	valid: @keyframes not { }
+	valid: @keyframes or { }
+css/css-animations/pending-style-changes-001.html
+	Animatable::getAnimations() should be able to see a style-created CSS animation immediately
+	Document::getAnimations() should be able to see a style-created CSS animation immediately
+css/css-animations/responsive/column-rule-color-001.html
+	column-rule-color responds to currentColor changes
+	column-rule-color responds to inherited changes
+css/css-animations/responsive/column-width-001.html
+	column-width clamps to 0px
+	column-width responds to font-size changes
+	column-width responds to inherited changes
+css/css-animations/responsive/line-height.html
+	line-height responds to inherited changes
+css/css-animations/revert-rule-keyframes-dynamic.html
+	revert-rule in keyframes, reverted-to value changing (standard property)
+css/css-animations/revert-rule-keyframes.html
+	revert-rule in keyframes (width)
+css/css-animations/sample-on-last-keyframe.html
+	Opacity at start of reverse running animation
+css/css-animations/stability/animation-event-destroy-renderer.html?animationiteration
+	Triggering the cancel of an animation during event handling does not crash.
+css/css-animations/stability/animation-event-destroy-renderer.html?animationstart
+	Triggering the cancel of an animation during event handling does not crash.
+css/css-animations/style-animation-parsing.html
+	Test a non-conflicting animation name.
+	Test an animation name that is the same as a possible animation direction.
+	Test an animation name that is the same as a possible animation fill-mode.
+	Test an animation name that is the same as a possible running state.
+	Test animation name being empty.
+css/css-animations/transition-properties-not-animatable.html
+	CSS Animations: property <transition-delay> from [1s] to [2s] at (-0.3) should be [0s]
+	CSS Animations: property <transition-delay> from [1s] to [2s] at (0) should be [0s]
+	CSS Animations: property <transition-delay> from [1s] to [2s] at (0.3) should be [0s]
+	CSS Animations: property <transition-delay> from [1s] to [2s] at (0.5) should be [0s]
+	CSS Animations: property <transition-delay> from [1s] to [2s] at (0.6) should be [0s]
+	CSS Animations: property <transition-delay> from [1s] to [2s] at (1) should be [0s]
+	CSS Animations: property <transition-delay> from [1s] to [2s] at (1.5) should be [0s]
+	CSS Animations: property <transition-duration> from [1s] to [2s] at (-0.3) should be [0s]
+	CSS Animations: property <transition-duration> from [1s] to [2s] at (0) should be [0s]
+	CSS Animations: property <transition-duration> from [1s] to [2s] at (0.3) should be [0s]
+	CSS Animations: property <transition-duration> from [1s] to [2s] at (0.5) should be [0s]
+	CSS Animations: property <transition-duration> from [1s] to [2s] at (0.6) should be [0s]
+	CSS Animations: property <transition-duration> from [1s] to [2s] at (1) should be [0s]
+	CSS Animations: property <transition-duration> from [1s] to [2s] at (1.5) should be [0s]
+	CSS Animations: property <transition-property> from [color] to [background-color] at (-0.3) should be [all]
+	CSS Animations: property <transition-property> from [color] to [background-color] at (0) should be [all]
+	CSS Animations: property <transition-property> from [color] to [background-color] at (0.3) should be [all]
+	CSS Animations: property <transition-property> from [color] to [background-color] at (0.5) should be [all]
+	CSS Animations: property <transition-property> from [color] to [background-color] at (0.6) should be [all]
+	CSS Animations: property <transition-property> from [color] to [background-color] at (1) should be [all]
+	CSS Animations: property <transition-property> from [color] to [background-color] at (1.5) should be [all]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-delay> from [1s] to [2s] at (-0.3) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-delay> from [1s] to [2s] at (0) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-delay> from [1s] to [2s] at (0.3) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-delay> from [1s] to [2s] at (0.5) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-delay> from [1s] to [2s] at (0.6) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-delay> from [1s] to [2s] at (1) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-delay> from [1s] to [2s] at (1.5) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-duration> from [1s] to [2s] at (-0.3) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-duration> from [1s] to [2s] at (0) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-duration> from [1s] to [2s] at (0.3) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-duration> from [1s] to [2s] at (0.5) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-duration> from [1s] to [2s] at (0.6) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-duration> from [1s] to [2s] at (1) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-duration> from [1s] to [2s] at (1.5) should be [2s]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-property> from [color] to [background-color] at (-0.3) should be [background-color]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-property> from [color] to [background-color] at (0) should be [background-color]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-property> from [color] to [background-color] at (0.3) should be [background-color]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-property> from [color] to [background-color] at (0.5) should be [background-color]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-property> from [color] to [background-color] at (0.6) should be [background-color]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-property> from [color] to [background-color] at (1) should be [background-color]
+	CSS Transitions with transition-behavior:allow-discrete: property <transition-property> from [color] to [background-color] at (1.5) should be [background-color]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-delay> from [1s] to [2s] at (-0.3) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-delay> from [1s] to [2s] at (0) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-delay> from [1s] to [2s] at (0.3) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-delay> from [1s] to [2s] at (0.5) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-delay> from [1s] to [2s] at (0.6) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-delay> from [1s] to [2s] at (1) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-delay> from [1s] to [2s] at (1.5) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-duration> from [1s] to [2s] at (-0.3) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-duration> from [1s] to [2s] at (0) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-duration> from [1s] to [2s] at (0.3) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-duration> from [1s] to [2s] at (0.5) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-duration> from [1s] to [2s] at (0.6) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-duration> from [1s] to [2s] at (1) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-duration> from [1s] to [2s] at (1.5) should be [2s]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-property> from [color] to [background-color] at (-0.3) should be [background-color]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-property> from [color] to [background-color] at (0) should be [background-color]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-property> from [color] to [background-color] at (0.3) should be [background-color]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-property> from [color] to [background-color] at (0.5) should be [background-color]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-property> from [color] to [background-color] at (0.6) should be [background-color]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-property> from [color] to [background-color] at (1) should be [background-color]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <transition-property> from [color] to [background-color] at (1.5) should be [background-color]
+	CSS Transitions with transition: all: property <transition-delay> from [1s] to [2s] at (-0.3) should be [2s]
+	CSS Transitions with transition: all: property <transition-delay> from [1s] to [2s] at (0) should be [2s]
+	CSS Transitions with transition: all: property <transition-delay> from [1s] to [2s] at (0.3) should be [2s]
+	CSS Transitions with transition: all: property <transition-delay> from [1s] to [2s] at (0.5) should be [2s]
+	CSS Transitions with transition: all: property <transition-delay> from [1s] to [2s] at (0.6) should be [2s]
+	CSS Transitions with transition: all: property <transition-delay> from [1s] to [2s] at (1) should be [2s]
+	CSS Transitions with transition: all: property <transition-delay> from [1s] to [2s] at (1.5) should be [2s]
+	CSS Transitions with transition: all: property <transition-duration> from [1s] to [2s] at (-0.3) should be [2s]
+	CSS Transitions with transition: all: property <transition-duration> from [1s] to [2s] at (0) should be [2s]
+	CSS Transitions with transition: all: property <transition-duration> from [1s] to [2s] at (0.3) should be [2s]
+	CSS Transitions with transition: all: property <transition-duration> from [1s] to [2s] at (0.5) should be [2s]
+	CSS Transitions with transition: all: property <transition-duration> from [1s] to [2s] at (0.6) should be [2s]
+	CSS Transitions with transition: all: property <transition-duration> from [1s] to [2s] at (1) should be [2s]
+	CSS Transitions with transition: all: property <transition-duration> from [1s] to [2s] at (1.5) should be [2s]
+	CSS Transitions with transition: all: property <transition-property> from [color] to [background-color] at (-0.3) should be [background-color]
+	CSS Transitions with transition: all: property <transition-property> from [color] to [background-color] at (0) should be [background-color]
+	CSS Transitions with transition: all: property <transition-property> from [color] to [background-color] at (0.3) should be [background-color]
+	CSS Transitions with transition: all: property <transition-property> from [color] to [background-color] at (0.5) should be [background-color]
+	CSS Transitions with transition: all: property <transition-property> from [color] to [background-color] at (0.6) should be [background-color]
+	CSS Transitions with transition: all: property <transition-property> from [color] to [background-color] at (1) should be [background-color]
+	CSS Transitions with transition: all: property <transition-property> from [color] to [background-color] at (1.5) should be [background-color]
+	CSS Transitions: property <transition-delay> from [1s] to [2s] at (-0.3) should be [2s]
+	CSS Transitions: property <transition-delay> from [1s] to [2s] at (0) should be [2s]
+	CSS Transitions: property <transition-delay> from [1s] to [2s] at (0.3) should be [2s]
+	CSS Transitions: property <transition-delay> from [1s] to [2s] at (0.5) should be [2s]
+	CSS Transitions: property <transition-delay> from [1s] to [2s] at (0.6) should be [2s]
+	CSS Transitions: property <transition-delay> from [1s] to [2s] at (1) should be [2s]
+	CSS Transitions: property <transition-delay> from [1s] to [2s] at (1.5) should be [2s]
+	CSS Transitions: property <transition-duration> from [1s] to [2s] at (-0.3) should be [2s]
+	CSS Transitions: property <transition-duration> from [1s] to [2s] at (0) should be [2s]
+	CSS Transitions: property <transition-duration> from [1s] to [2s] at (0.3) should be [2s]
+	CSS Transitions: property <transition-duration> from [1s] to [2s] at (0.5) should be [2s]
+	CSS Transitions: property <transition-duration> from [1s] to [2s] at (0.6) should be [2s]
+	CSS Transitions: property <transition-duration> from [1s] to [2s] at (1) should be [2s]
+	CSS Transitions: property <transition-duration> from [1s] to [2s] at (1.5) should be [2s]
+	CSS Transitions: property <transition-property> from [color] to [background-color] at (-0.3) should be [background-color]
+	CSS Transitions: property <transition-property> from [color] to [background-color] at (0) should be [background-color]
+	CSS Transitions: property <transition-property> from [color] to [background-color] at (0.3) should be [background-color]
+	CSS Transitions: property <transition-property> from [color] to [background-color] at (0.5) should be [background-color]
+	CSS Transitions: property <transition-property> from [color] to [background-color] at (0.6) should be [background-color]
+	CSS Transitions: property <transition-property> from [color] to [background-color] at (1) should be [background-color]
+	CSS Transitions: property <transition-property> from [color] to [background-color] at (1.5) should be [background-color]
+	Web Animations: property <transition-delay> from [1s] to [2s] at (-0.3) should be [0s]
+	Web Animations: property <transition-delay> from [1s] to [2s] at (0) should be [0s]
+	Web Animations: property <transition-delay> from [1s] to [2s] at (0.3) should be [0s]
+	Web Animations: property <transition-delay> from [1s] to [2s] at (0.5) should be [0s]
+	Web Animations: property <transition-delay> from [1s] to [2s] at (0.6) should be [0s]
+	Web Animations: property <transition-delay> from [1s] to [2s] at (1) should be [0s]
+	Web Animations: property <transition-delay> from [1s] to [2s] at (1.5) should be [0s]
+	Web Animations: property <transition-duration> from [1s] to [2s] at (-0.3) should be [0s]
+	Web Animations: property <transition-duration> from [1s] to [2s] at (0) should be [0s]
+	Web Animations: property <transition-duration> from [1s] to [2s] at (0.3) should be [0s]
+	Web Animations: property <transition-duration> from [1s] to [2s] at (0.5) should be [0s]
+	Web Animations: property <transition-duration> from [1s] to [2s] at (0.6) should be [0s]
+	Web Animations: property <transition-duration> from [1s] to [2s] at (1) should be [0s]
+	Web Animations: property <transition-duration> from [1s] to [2s] at (1.5) should be [0s]
+	Web Animations: property <transition-property> from [color] to [background-color] at (-0.3) should be [all]
+	Web Animations: property <transition-property> from [color] to [background-color] at (0) should be [all]
+	Web Animations: property <transition-property> from [color] to [background-color] at (0.3) should be [all]
+	Web Animations: property <transition-property> from [color] to [background-color] at (0.5) should be [all]
+	Web Animations: property <transition-property> from [color] to [background-color] at (0.6) should be [all]
+	Web Animations: property <transition-property> from [color] to [background-color] at (1) should be [all]
+	Web Animations: property <transition-property> from [color] to [background-color] at (1.5) should be [all]
+css/css-animations/transition-ready-time-offscreen.html
+	Transitions start at the same time regardless of on-screen status

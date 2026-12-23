@@ -1,0 +1,508 @@
+# The testharness subtests under html/browsers/the-window-object that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/browsers/the-window-object/Document-defaultView.html
+	Document created with HTML DOMParser
+	Document created with XML DOMParser
+	Document created with createDocument
+	Document created with createHTMLDocument
+	Document created with the Document constructor
+	Document in a browsing context
+html/browsers/the-window-object/Window-document.html
+	Document in a browsing context
+html/browsers/the-window-object/accessing-other-browsing-contexts/indexed-browsing-contexts-01.html
+	The window's length must return the number of child browsing contexts
+	The window's length must return zero if it has no child browsing context
+html/browsers/the-window-object/accessing-other-browsing-contexts/indexed-browsing-contexts-02.html
+	Accessing child browsing contexts 2
+html/browsers/the-window-object/accessing-other-browsing-contexts/iterator.html
+	window[@@iterator]
+html/browsers/the-window-object/accessing-other-browsing-contexts/window_length.html
+	Child browsing context has a child browsing context
+	No child browsing contexts
+	One iframe inserted into the document
+	iframe not inserted into the document
+	window.length in child frame
+html/browsers/the-window-object/closed-attribute.window.html
+	closed and cross-origin nested browsing context
+	closed and cross-site nested browsing context
+	closed and same-origin nested browsing context
+html/browsers/the-window-object/defaultstatus.html
+	The window.defaultStatus and window.defaultstatus attributes are not supported
+html/browsers/the-window-object/focus.window.html
+	focus
+html/browsers/the-window-object/historical.window.html
+	showModalDialog() has been removed from the platform
+html/browsers/the-window-object/length-attribute.window.html
+	Window object's length IDL attribute (and named access)
+html/browsers/the-window-object/name-attribute.window.html
+	Window object's name IDL attribute
+html/browsers/the-window-object/named-access-on-the-window-object/basics.html
+	A named property must not be enumerable
+	A named property must not be set if the element is not reachable from the Document
+	A named property must return an element as-is if its name attribute matches
+	A named property must return any element for which the id attribute matches
+	A non element node in the document should not cause errors
+	An element with identical name and id attributes should occur in the HTMLCollection once, not twice
+html/browsers/the-window-object/named-access-on-the-window-object/changing.html
+	Changing an attribute must not remove the named properties if a different attribute still matches (id)
+	Changing an attribute must not remove the named properties if a different attribute still matches (name)
+	Changing an attribute must update the named properties (id)
+	Changing an attribute must update the named properties (name)
+	Changing an attribute that is not id or name must not cause errors
+html/browsers/the-window-object/named-access-on-the-window-object/cross-global-npo.html
+	Named access across globals
+html/browsers/the-window-object/named-access-on-the-window-object/doc-no-window.html
+	A document without a Window must not cause errors
+html/browsers/the-window-object/named-access-on-the-window-object/existing-prop.html
+	A named property must not be set if a property already exists
+	A named property must not be set if a property already exists, even if undefined
+	A named property must not be set if the property already exists in the proxy
+	If a property is occupied by a named property but then the user sets it, the user's value shadows it
+html/browsers/the-window-object/named-access-on-the-window-object/id-non-html-elements.html
+	A prefixed id attribute is not exposed
+	A prefixed name attribute on an img element is not exposed
+	An element in a namespace other than HTML, SVG, and MathML whose local name is embed is not exposed by its name attribute
+	An element in a namespace other than HTML, SVG, and MathML whose local name is form is not exposed by its name attribute
+	An element in a namespace other than HTML, SVG, and MathML whose local name is img is not exposed by its name attribute
+	An element in a namespace other than HTML, SVG, and MathML whose local name is object is not exposed by its name attribute
+	An element in a namespace other than HTML, SVG, and MathML with an id is exposed
+	An element in the MathML namespace whose local name is embed is not exposed by its name attribute
+	An element in the MathML namespace whose local name is form is not exposed by its name attribute
+	An element in the MathML namespace whose local name is img is not exposed by its name attribute
+	An element in the MathML namespace whose local name is object is not exposed by its name attribute
+	An element in the MathML namespace with an id is exposed
+	An element in the SVG namespace whose local name is embed is not exposed by its name attribute
+	An element in the SVG namespace whose local name is form is not exposed by its name attribute
+	An element in the SVG namespace whose local name is img is exposed by its id
+	An element in the SVG namespace whose local name is img is not exposed by its name attribute
+	An element in the SVG namespace whose local name is img is not kept exposed by its name attribute
+	An element in the SVG namespace whose local name is object is not exposed by its name attribute
+	An element in the SVG namespace with an id is exposed
+	An element in the null namespace whose local name is embed is not exposed by its name attribute
+	An element in the null namespace whose local name is form is not exposed by its name attribute
+	An element in the null namespace whose local name is img is not exposed by its name attribute
+	An element in the null namespace whose local name is object is not exposed by its name attribute
+	An element in the null namespace with an id is exposed
+	An xml:id attribute is not exposed
+	Named access for a non-HTML element is updated as it is inserted, changed, and removed
+	Non-HTML elements are included in the HTMLCollection returned for multiple matches
+	Parsed svg and math elements with an id are exposed
+html/browsers/the-window-object/named-access-on-the-window-object/multi-match.html
+	A named property must return a HTMLCollection if there are multiple matches
+html/browsers/the-window-object/named-access-on-the-window-object/name-attribute-elements.html
+	Only elements with specific local names may be returned if their name attribute matches
+	Only elements with specific local names may be returned if their name attribute matches (negative test)
+	Removing an element for which the name attribute is not tracked, must not cause errors upon removing it
+html/browsers/the-window-object/named-access-on-the-window-object/named-objects.html
+	Check if the first nested browsing context is returned by window['c']
+	Check if window['a'] contains all embed, form, img, and object elements, and their order
+	Check if window['b'] returns the elements with the id='b'
+	Check if window['d'] returns the element with id='d'
+	Check that window['fs'] does not return the frameset element with name='fs' (historical)
+	Check widow[''] when there are some elements with empty id or name attribute
+html/browsers/the-window-object/named-access-on-the-window-object/navigated-named-objects.window.html
+	Window's associated Document object is used for finding named objects (<div> via srcdoc <iframe>)
+	Window's associated Document object is used for finding named objects (<iframe> via srcdoc <iframe>)
+	Window's associated Document object is used for finding named objects (<object> via srcdoc <iframe>)
+	Window's associated Document object is used for finding named objects (<object> with browsing ccontext via srcdoc <iframe)>
+html/browsers/the-window-object/named-access-on-the-window-object/nested-context.html
+	A named property that matches an element that contains a nested browsing context must return the element if using id
+	A named property that matches any element that contains a nested browsing context, must return the WindowProxy of that context
+html/browsers/the-window-object/named-access-on-the-window-object/prototype.html
+	Property on EventTarget.prototype.
+	Property on Object.prototype.
+	Property on Window.prototype.
+html/browsers/the-window-object/named-access-on-the-window-object/removing.html
+	Removing a non-element node must not cause errors
+	Removing an element must update the named properties
+html/browsers/the-window-object/named-access-on-the-window-object/strict-mode-redefine-readonly-property.html
+	Adding/removing form with a name referring to a non-configurable property
+html/browsers/the-window-object/named-access-on-the-window-object/window-named-properties.html
+	Dynamic name
+	Ghost name
+	Static id
+	Static name
+	Static name on the prototype
+	constructor
+	duplicate property names
+html/browsers/the-window-object/named-access-on-the-window-object/window-null-names.html
+	Named access with null characters
+html/browsers/the-window-object/noopener-noreferrer-BarProp.window.html
+	All bars visible
+html/browsers/the-window-object/open-close/open-features-tokenization-noopener.html
+	After "noopener", tokenization should skip window features separators that are not "=" or ","
+	Feature "noopener" should be converted to ASCII lowercase
+	Integer values other than 0 should activate the feature
+	Tokenization of "noopener" should skip window features separators before feature
+	Tokenizing "noopener" should ignore window feature separators except "," after initial "=" and before value
+	Tokenizing "noopener" should read characters until first window feature separator as `value`
+html/browsers/the-window-object/open-close/open-features-tokenization-noreferrer.html
+	After "noreferrer", tokenization should skip window features separators that are not "=" or ","
+	Feature "noreferrer" should be converted to ASCII lowercase
+	Integer values other than 0 should activate the feature
+	Tokenization of "noreferrer" should skip window features separators before feature
+	Tokenizing "noreferrer" should ignore window feature separators except "," after initial "=" and before value
+	Tokenizing "noreferrer" should read characters until first window feature separator as `value`
+html/browsers/the-window-object/proxy-getOwnPropertyDescriptor.html
+	Document proxy target, custom trap, non-existent value attribute
+	Location proxy target, forwarding trap, [LegacyUnforgeable] "reload" method
+	Window proxy target, custom trap, "onclick" event handler attribute
+	Window target, forwarding trap, [LegacyUnforgeable] "document" attribute
+	Window target, no trap, "name" attribute
+html/browsers/the-window-object/security-window/window-security.https.html
+	A SecurityError exception must be thrown when window.alert is accessed from a different origin.
+	A SecurityError exception must be thrown when window.clearInterval is accessed from a different origin.
+	A SecurityError exception must be thrown when window.clearTimeout is accessed from a different origin.
+	A SecurityError exception must be thrown when window.confirm is accessed from a different origin.
+	A SecurityError exception must be thrown when window.devicePixelRatio is accessed from a different origin.
+	A SecurityError exception must be thrown when window.document is accessed from a different origin.
+	A SecurityError exception must be thrown when window.external is accessed from a different origin.
+	A SecurityError exception must be thrown when window.frameElement is accessed from a different origin.
+	A SecurityError exception must be thrown when window.getComputedStyle is accessed from a different origin.
+	A SecurityError exception must be thrown when window.getSelection is accessed from a different origin.
+	A SecurityError exception must be thrown when window.history is accessed from a different origin.
+	A SecurityError exception must be thrown when window.innerHeight is accessed from a different origin.
+	A SecurityError exception must be thrown when window.innerWidth is accessed from a different origin.
+	A SecurityError exception must be thrown when window.localStorage is accessed from a different origin.
+	A SecurityError exception must be thrown when window.locationbar is accessed from a different origin.
+	A SecurityError exception must be thrown when window.matchMedia is accessed from a different origin.
+	A SecurityError exception must be thrown when window.menubar is accessed from a different origin.
+	A SecurityError exception must be thrown when window.moveBy is accessed from a different origin.
+	A SecurityError exception must be thrown when window.moveTo is accessed from a different origin.
+	A SecurityError exception must be thrown when window.name is accessed from a different origin.
+	A SecurityError exception must be thrown when window.navigator is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onabort is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onafterprint is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onbeforeprint is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onbeforeunload is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onblur is accessed from a different origin.
+	A SecurityError exception must be thrown when window.oncancel is accessed from a different origin.
+	A SecurityError exception must be thrown when window.oncanplay is accessed from a different origin.
+	A SecurityError exception must be thrown when window.oncanplaythrough is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onchange is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onclick is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onclose is accessed from a different origin.
+	A SecurityError exception must be thrown when window.oncontextmenu is accessed from a different origin.
+	A SecurityError exception must be thrown when window.oncuechange is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondblclick is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondrag is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondragend is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondragenter is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondragleave is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondragover is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondragstart is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondrop is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ondurationchange is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onemptied is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onended is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onerror is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onfocus is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onhashchange is accessed from a different origin.
+	A SecurityError exception must be thrown when window.oninput is accessed from a different origin.
+	A SecurityError exception must be thrown when window.oninvalid is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onkeydown is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onkeypress is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onkeyup is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onload is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onloadeddata is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onloadedmetadata is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onloadstart is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onmessage is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onmousedown is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onmousemove is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onmouseout is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onmouseover is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onmouseup is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onmousewheel is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onoffline is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ononline is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onpagehide is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onpageshow is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onpause is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onplay is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onplaying is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onpopstate is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onprogress is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onratechange is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onreset is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onresize is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onscroll is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onseeked is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onseeking is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onselect is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onstalled is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onstorage is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onsubmit is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onsuspend is accessed from a different origin.
+	A SecurityError exception must be thrown when window.ontimeupdate is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onunload is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onvolumechange is accessed from a different origin.
+	A SecurityError exception must be thrown when window.onwaiting is accessed from a different origin.
+	A SecurityError exception must be thrown when window.open is accessed from a different origin.
+	A SecurityError exception must be thrown when window.pageXOffset is accessed from a different origin.
+	A SecurityError exception must be thrown when window.pageYOffset is accessed from a different origin.
+	A SecurityError exception must be thrown when window.personalbar is accessed from a different origin.
+	A SecurityError exception must be thrown when window.print is accessed from a different origin.
+	A SecurityError exception must be thrown when window.prompt is accessed from a different origin.
+	A SecurityError exception must be thrown when window.resizeBy is accessed from a different origin.
+	A SecurityError exception must be thrown when window.resizeTo is accessed from a different origin.
+	A SecurityError exception must be thrown when window.screen is accessed from a different origin.
+	A SecurityError exception must be thrown when window.screenX is accessed from a different origin.
+	A SecurityError exception must be thrown when window.screenY is accessed from a different origin.
+	A SecurityError exception must be thrown when window.scroll is accessed from a different origin.
+	A SecurityError exception must be thrown when window.scrollBy is accessed from a different origin.
+	A SecurityError exception must be thrown when window.scrollTo is accessed from a different origin.
+	A SecurityError exception must be thrown when window.scrollbars is accessed from a different origin.
+	A SecurityError exception must be thrown when window.sessionStorage is accessed from a different origin.
+	A SecurityError exception must be thrown when window.setInterval is accessed from a different origin.
+	A SecurityError exception must be thrown when window.setTimeout is accessed from a different origin.
+	A SecurityError exception must be thrown when window.status is accessed from a different origin.
+	A SecurityError exception must be thrown when window.statusbar is accessed from a different origin.
+	A SecurityError exception must be thrown when window.stop is accessed from a different origin.
+	A SecurityError exception must be thrown when window.toolbar is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.blur is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.close is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.closed is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.focus is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.frames is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.length is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.location is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.opener is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.parent is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.postMessage is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.self is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.top is accessed from a different origin.
+	A SecurityError exception should not be thrown when window.window is accessed from a different origin.
+	Window Security testing
+html/browsers/the-window-object/self-et-al.window.html
+	iframeWindow.frames before and after removal
+	iframeWindow.globalThis before and after removal
+	iframeWindow.self before and after removal
+	iframeWindow.window before and after removal
+html/browsers/the-window-object/window-aliases.html
+	frames should be the global object
+	self should be the global object
+	window should be the global object
+html/browsers/the-window-object/window-indexed-access-vs-named-access.html
+	Window prototype: document-tree child navigable with target name 1 (named access)
+	Window prototype: document-tree child navigable with target name 2 (named access)
+	Window prototype: document-tree child navigable with target name 3 (named access)
+	Window prototype: element with id 0 (named access)
+	Window prototype: element with id 4 (named access)
+	WindowProxy: document-tree child navigable with index 0 (indexed access)
+	WindowProxy: document-tree child navigable with index 1 (indexed access)
+	WindowProxy: document-tree child navigable with index 2 (indexed access)
+	WindowProxy: document-tree child navigable with target name 3 (named access)
+	WindowProxy: element with id 4 (named access)
+html/browsers/the-window-object/window-indexed-properties-delete-no-cache.html
+	Absence of index '0' is not cached
+	Presence of index '0' is not cached
+html/browsers/the-window-object/window-indexed-properties-strict.html
+	Borderline numeric key: 2 ** 32 - 1 is not an index (strict mode)
+	Borderline numeric key: 2 ** 32 - 2 is an index (strict mode)
+	Indexed properties of the window object (strict mode)
+	Indexed properties of the window object (strict mode) 1
+	Indexed properties of the window object (strict mode) 2
+	Indexed properties of the window object (strict mode) 3
+html/browsers/the-window-object/window-indexed-properties.html
+	Borderline numeric key: 2 ** 32 - 1 is not an index
+	Borderline numeric key: 2 ** 32 - 2 is an index
+	Ensure indexed properties have the correct configuration
+	Indexed properties of the window object (non-strict mode)
+	Indexed properties of the window object (non-strict mode) 1
+	Indexed properties of the window object (non-strict mode) 2
+	Indexed properties of the window object (non-strict mode) 3
+html/browsers/the-window-object/window-open-invalid-url.html
+	Window.open should throw SyntaxError when an invalid url is passed as the first parameter
+html/browsers/the-window-object/window-open-noopener-existing-iframe.html
+	window.open() with noopener targeting an existing named iframe does not set its opener
+html/browsers/the-window-object/window-properties.https.html
+	Constructor Properties of the Global Object
+	Constructor Property: Array
+	Constructor Property: Boolean
+	Constructor Property: Date
+	Constructor Property: Error
+	Constructor Property: EvalError
+	Constructor Property: Function
+	Constructor Property: Number
+	Constructor Property: Object
+	Constructor Property: RangeError
+	Constructor Property: ReferenceError
+	Constructor Property: RegExp
+	Constructor Property: String
+	Constructor Property: SyntaxError
+	Constructor Property: TypeError
+	Constructor Property: URIError
+	EventTarget interface
+	EventTarget method: addEventListener
+	EventTarget method: dispatchEvent
+	EventTarget method: removeEventListener
+	Function Properties of the Global Object
+	Function Property: eval
+	Function Property: isFinite
+	Function Property: isNaN
+	Function Property: parseFloat
+	Function Property: parseInt
+	Other Properties of the Global Object
+	Other Property: JSON
+	Other Property: Math
+	URI Handling Function Properties
+	URI Handling Function Property: decodeURI
+	URI Handling Function Property: decodeURIComponent
+	URI Handling Function Property: encodeURI
+	URI Handling Function Property: encodeURIComponent
+	Value Properties of the Global Object
+	Value Property: Infinity
+	Value Property: NaN
+	Value Property: undefined
+	Window attribute: name
+	Window attribute: onabort
+	Window attribute: onafterprint
+	Window attribute: onbeforeprint
+	Window attribute: onbeforeunload
+	Window attribute: onblur
+	Window attribute: oncancel
+	Window attribute: oncanplay
+	Window attribute: oncanplaythrough
+	Window attribute: onchange
+	Window attribute: onclick
+	Window attribute: onclose
+	Window attribute: oncontextmenu
+	Window attribute: oncuechange
+	Window attribute: ondblclick
+	Window attribute: ondrag
+	Window attribute: ondragend
+	Window attribute: ondragenter
+	Window attribute: ondragleave
+	Window attribute: ondragover
+	Window attribute: ondragstart
+	Window attribute: ondrop
+	Window attribute: ondurationchange
+	Window attribute: onemptied
+	Window attribute: onended
+	Window attribute: onerror
+	Window attribute: onfocus
+	Window attribute: onhashchange
+	Window attribute: oninput
+	Window attribute: oninvalid
+	Window attribute: onkeydown
+	Window attribute: onkeypress
+	Window attribute: onkeyup
+	Window attribute: onload
+	Window attribute: onloadeddata
+	Window attribute: onloadedmetadata
+	Window attribute: onloadstart
+	Window attribute: onmessage
+	Window attribute: onmousedown
+	Window attribute: onmousemove
+	Window attribute: onmouseout
+	Window attribute: onmouseover
+	Window attribute: onmouseup
+	Window attribute: onoffline
+	Window attribute: ononline
+	Window attribute: onpagehide
+	Window attribute: onpageshow
+	Window attribute: onpause
+	Window attribute: onplay
+	Window attribute: onplaying
+	Window attribute: onpopstate
+	Window attribute: onprogress
+	Window attribute: onratechange
+	Window attribute: onreset
+	Window attribute: onresize
+	Window attribute: onscroll
+	Window attribute: onseeked
+	Window attribute: onseeking
+	Window attribute: onselect
+	Window attribute: onstalled
+	Window attribute: onstorage
+	Window attribute: onsubmit
+	Window attribute: onsuspend
+	Window attribute: ontimeupdate
+	Window attribute: onunload
+	Window attribute: onvolumechange
+	Window attribute: onwaiting
+	Window attribute: opener
+	Window attribute: status
+	Window interface
+	Window method: alert
+	Window method: atob
+	Window method: blur
+	Window method: btoa
+	Window method: clearInterval
+	Window method: clearTimeout
+	Window method: close
+	Window method: confirm
+	Window method: createImageBitmap
+	Window method: focus
+	Window method: getComputedStyle
+	Window method: getSelection
+	Window method: matchMedia
+	Window method: moveBy
+	Window method: moveTo
+	Window method: open
+	Window method: postMessage
+	Window method: print
+	Window method: prompt
+	Window method: queueMicrotask
+	Window method: resizeBy
+	Window method: resizeTo
+	Window method: scroll
+	Window method: scrollBy
+	Window method: scrollTo
+	Window method: setInterval
+	Window method: setTimeout
+	Window method: stop
+	Window readonly attribute: frameElement
+	Window readonly attribute: history
+	Window readonly attribute: localStorage
+	Window readonly attribute: navigator
+	Window readonly attribute: sessionStorage
+	Window readonly getter in detached iframe: frames
+	Window readonly getter in detached iframe: self
+	Window readonly getter in detached iframe: window
+	Window readonly getter in iframe: frames
+	Window readonly getter in iframe: self
+	Window readonly getter in iframe: window
+	Window readonly getter: frames
+	Window readonly getter: self
+	Window readonly getter: window
+	Window replaceable attribute: devicePixelRatio
+	Window replaceable attribute: external
+	Window replaceable attribute: frames
+	Window replaceable attribute: innerHeight
+	Window replaceable attribute: innerWidth
+	Window replaceable attribute: length
+	Window replaceable attribute: locationbar
+	Window replaceable attribute: menubar
+	Window replaceable attribute: origin
+	Window replaceable attribute: outerHeight
+	Window replaceable attribute: outerWidth
+	Window replaceable attribute: pageXOffset
+	Window replaceable attribute: pageYOffset
+	Window replaceable attribute: parent
+	Window replaceable attribute: personalbar
+	Window replaceable attribute: screen
+	Window replaceable attribute: screenLeft
+	Window replaceable attribute: screenTop
+	Window replaceable attribute: screenX
+	Window replaceable attribute: screenY
+	Window replaceable attribute: scrollX
+	Window replaceable attribute: scrollY
+	Window replaceable attribute: scrollbars
+	Window replaceable attribute: self
+	Window replaceable attribute: statusbar
+	Window replaceable attribute: toolbar
+	Window unforgeable attribute: document
+	Window unforgeable attribute: location
+	Window unforgeable attribute: top
+	Window unforgeable attribute: window
+	constructor
+html/browsers/the-window-object/window-prototype-chain.html
+	EventTarget.prototype
+	Object.prototype
+	Window.prototype
+	window object
+html/browsers/the-window-object/window-reuse-in-nested-browsing-contexts.tentative.html
+	iframe with initial src == same-origin resource.

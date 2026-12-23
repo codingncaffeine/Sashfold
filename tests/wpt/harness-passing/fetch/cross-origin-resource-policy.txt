@@ -1,0 +1,25 @@
+# The testharness subtests under fetch/cross-origin-resource-policy that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+fetch/cross-origin-resource-policy/fetch-in-iframe.html
+	Same-origin fetch in a cross origin iframe load succeeds if the server blocks cross-origin loads with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+fetch/cross-origin-resource-policy/fetch.any.html
+	Cross-origin no-cors fetch with a 'Cross-Origin-Resource-Policy: same-origin' response header after a cross-origin redirection.
+fetch/cross-origin-resource-policy/fetch.https.any.html
+	Cross-origin no-cors fetch with a 'Cross-Origin-Resource-Policy: same-origin' response header after a cross-origin redirection.
+fetch/cross-origin-resource-policy/image-loads.html
+	Cross-origin no-cors image load with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Cross-origin no-cors image load with a 'Cross-Origin-Resource-Policy: same-site' response header.
+fetch/cross-origin-resource-policy/script-loads.html
+	Cross-origin cors script load with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Cross-origin cors script load with a 'Cross-Origin-Resource-Policy: same-site' response header.
+	Same-origin script load with a 'Cross-Origin-Resource-Policy: same-origin' response header.
+	Same-origin script load with a 'Cross-Origin-Resource-Policy: same-site' response header.
+fetch/cross-origin-resource-policy/syntax.any.html
+	Parsing Cross-Origin-Resource-Policy: SAME-ORIGIN
+	Parsing Cross-Origin-Resource-Policy: Same-Origin
+	Parsing Cross-Origin-Resource-Policy: https://www.example.com
+	Parsing Cross-Origin-Resource-Policy: same
+	Parsing Cross-Origin-Resource-Policy: same, same-origin
+	Parsing Cross-Origin-Resource-Policy: same-origin, <>
+	Parsing Cross-Origin-Resource-Policy: same-origin, same-origin

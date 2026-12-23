@@ -1,0 +1,472 @@
+# The testharness subtests under css/css-contain that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-contain/contain-chrome-thcrash-001.html
+	chrome does not crash with contain
+css/css-contain/contain-flexbox-outline.html
+	Pass if no crash
+css/css-contain/contain-inline-size-replaced.html
+	.inline-contained 1
+	.inline-contained 14
+	.inline-contained 15
+	.inline-contained 16
+	.inline-contained 17
+	.inline-contained 2
+	.inline-contained 22
+	.inline-contained 23
+	.inline-contained 24
+	.inline-contained 29
+	.inline-contained 30
+	.inline-contained 7
+	.inline-contained 8
+	.inline-contained 9
+css/css-contain/contain-layout-dynamic-001.html
+	contain: layout
+	contain: none
+	switching contain from layout to none
+	switching contain from none to layout
+css/css-contain/contain-paint-049.html
+	Scrolling overflow works when paint is contained
+css/css-contain/contain-paint-dynamic-001.html
+	contain: none
+	contain: paint
+	switching contain from none to paint
+	switching contain from paint to none
+css/css-contain/contain-size-dynamic-001.html
+	contain: none
+	contain: size
+	switching contain from none to size
+	switching contain from size to none
+css/css-contain/contain-size-grid-003.html
+	.grid 1
+	.grid 10
+	.grid 11
+	.grid 12
+	.grid 13
+	.grid 14
+	.grid 15
+	.grid 16
+	.grid 17
+	.grid 18
+	.grid 19
+	.grid 2
+	.grid 20
+	.grid 21
+	.grid 22
+	.grid 23
+	.grid 24
+	.grid 25
+	.grid 26
+	.grid 27
+	.grid 28
+	.grid 29
+	.grid 3
+	.grid 30
+	.grid 31
+	.grid 32
+	.grid 33
+	.grid 34
+	.grid 35
+	.grid 36
+	.grid 37
+	.grid 39
+	.grid 5
+	.grid 7
+	.grid 8
+	.grid 9
+css/css-contain/contain-size-grid-004.html
+	.grid 1
+	.grid 10
+	.grid 11
+	.grid 12
+	.grid 13
+	.grid 14
+	.grid 15
+	.grid 16
+	.grid 17
+	.grid 18
+	.grid 19
+	.grid 2
+	.grid 20
+	.grid 21
+	.grid 22
+	.grid 23
+	.grid 24
+	.grid 25
+	.grid 26
+	.grid 27
+	.grid 28
+	.grid 29
+	.grid 3
+	.grid 30
+	.grid 31
+	.grid 32
+	.grid 33
+	.grid 34
+	.grid 35
+	.grid 36
+	.grid 37
+	.grid 38
+	.grid 39
+	.grid 4
+	.grid 40
+	.grid 41
+	.grid 42
+	.grid 43
+	.grid 44
+	.grid 45
+	.grid 46
+	.grid 47
+	.grid 48
+	.grid 5
+	.grid 6
+	.grid 7
+	.grid 8
+	.grid 9
+css/css-contain/contain-size-grid-006.html
+	.grid 1
+	.grid 10
+	.grid 11
+	.grid 12
+	.grid 13
+	.grid 14
+	.grid 15
+	.grid 16
+	.grid 2
+	.grid 3
+	.grid 4
+	.grid 5
+	.grid 6
+	.grid 7
+	.grid 8
+	.grid 9
+css/css-contain/contain-size-multicol-as-flex-item.html
+	#flex 1
+css/css-contain/contain-style-dynamic-001.html
+	contain: none
+	switching contain from style to none
+css/css-contain/container-type-important.html
+	CSS Containers: !important flag parsing
+css/css-contain/content-visibility/animation-display-lock.html
+	Animation events do not fire for a CSS animation running in a display locked subtree
+	Events and promises are handled normally for animations without an owning element
+	The finished promise does not resolve due to the normal passage of time  for a CSS animation in a display locked subtree
+	The finished promise does not resolve due to the normal passage of time  for a CSS transition in a display locked subtree
+css/css-contain/content-visibility/content-visibility-015.html
+	Content Visibility: hit testing
+css/css-contain/content-visibility/content-visibility-016.html
+	Content Visibility: hit testing (composited)
+css/css-contain/content-visibility/content-visibility-017.html
+	Content Visibility: hit testing (composited child)
+css/css-contain/content-visibility/content-visibility-018.html
+	Content Visibility: hit testing (composited with a composited child)
+css/css-contain/content-visibility/content-visibility-026.html
+	content-visibility:auto does not affect computed value of 'contain'
+	content-visibility:hidden does not affect computed value of 'contain'
+css/css-contain/content-visibility/content-visibility-036.html
+	getComputedStyle gets up-to-date style
+css/css-contain/content-visibility/content-visibility-038.html
+	Measure Forced Layout
+css/css-contain/content-visibility/content-visibility-039.html
+	Measure Forced SVG Text
+css/css-contain/content-visibility/content-visibility-044.html
+	Content Visibility: slot moved after container is hidden
+css/css-contain/content-visibility/content-visibility-050.html
+	Using tabindex to focus an newly constructed element in an auto subtree focuses element
+css/css-contain/content-visibility/content-visibility-053.html
+	Targetting a slotted auto-hidden element with focus makes it the active element
+css/css-contain/content-visibility/content-visibility-054.html
+	Trying to focus on an element in a hidden subtree with display none will not work
+css/css-contain/content-visibility/content-visibility-069.html
+	Content Visibility: pending visibility changes
+css/css-contain/content-visibility/content-visibility-072.html
+	one.getBoundingClientRect(): 
+css/css-contain/content-visibility/content-visibility-077.html
+	Content-visibility is animatable
+css/css-contain/content-visibility/content-visibility-081.html
+	Scroll offset is restored when content-visibility hidden is removed
+css/css-contain/content-visibility/content-visibility-088.html
+	Content Visibility: getClientRects measures correctly
+css/css-contain/content-visibility/content-visibility-089.html
+	Content Visibility: clientLeft/clientTop/clientWidth/clientHeight measure correctly
+css/css-contain/content-visibility/content-visibility-091.html
+	getComputedStyle works in hidden c-v subtree
+css/css-contain/content-visibility/content-visibility-092.html
+	getComputedStyle works in hidden c-v subtree and an absolutely positioned element
+css/css-contain/content-visibility/content-visibility-093.html
+	getComputedStyle works on a grid container with c-v: hidden and an absolutely positioned child
+css/css-contain/content-visibility/content-visibility-anchor-positioning-002.html
+	CSS Content Visibility: hidden never anchors
+css/css-contain/content-visibility/content-visibility-animation-in-auto-subtree.html
+	CSS animations without an owning element should handle events and promises normally, even c-v value does change
+	Events and promises are handled normally for animations without an owning element
+	The finished promise does not resolve due to the normal passage of time  for a CSS animation in a content visibility subtree
+	The finished promise does not resolve due to the normal passage of time  for a CSS transition in a content visibility subtree
+css/css-contain/content-visibility/content-visibility-auto-first-observation-immediate.html
+	Target is sized and laid out before resize observer
+css/css-contain/content-visibility/content-visibility-forced-layout-client-rects.html
+	five.getBoundingClientRect(): 
+	four.getBoundingClientRect(): 
+	one.getBoundingClientRect(): 
+	three.getBoundingClientRect(): 
+	two.getBoundingClientRect(): 
+css/css-contain/content-visibility/content-visibility-hidden-boundingbox-query.html
+	content-visibility hidden content returns uptodate geometry with sibling content requiring layout
+css/css-contain/content-visibility/content-visibility-hidden-offsetTop-left-width-height.html
+	Content Visibility: offsetLeft/offsetTop/offsetWidth/offsetHeight measure correctly
+css/css-contain/content-visibility/content-visibility-hidden-scrollTop-left-width-height.html
+	Content Visibility: scrollLeft/scrollTop/scrollWidth/scrollHeight measure correctly
+css/css-contain/content-visibility/content-visibility-interpolation.html
+	CSS Animations: property <content-visibility> from [auto] to [visible] at (-0.3) should be [auto]
+	CSS Animations: property <content-visibility> from [auto] to [visible] at (0) should be [auto]
+	CSS Animations: property <content-visibility> from [auto] to [visible] at (0.3) should be [auto]
+	CSS Animations: property <content-visibility> from [auto] to [visible] at (0.5) should be [visible]
+	CSS Animations: property <content-visibility> from [auto] to [visible] at (0.6) should be [visible]
+	CSS Animations: property <content-visibility> from [auto] to [visible] at (1) should be [visible]
+	CSS Animations: property <content-visibility> from [auto] to [visible] at (1.5) should be [visible]
+	CSS Animations: property <content-visibility> from [hidden] to [hidden] at (-1) should be [hidden]
+	CSS Animations: property <content-visibility> from [hidden] to [hidden] at (0) should be [hidden]
+	CSS Animations: property <content-visibility> from [hidden] to [hidden] at (0.5) should be [hidden]
+	CSS Animations: property <content-visibility> from [hidden] to [hidden] at (1) should be [hidden]
+	CSS Animations: property <content-visibility> from [hidden] to [hidden] at (1.5) should be [hidden]
+	CSS Animations: property <content-visibility> from [hidden] to [visible] at (-1) should be [hidden]
+	CSS Animations: property <content-visibility> from [hidden] to [visible] at (0) should be [hidden]
+	CSS Animations: property <content-visibility> from [hidden] to [visible] at (0.1) should be [visible]
+	CSS Animations: property <content-visibility> from [hidden] to [visible] at (0.9) should be [visible]
+	CSS Animations: property <content-visibility> from [hidden] to [visible] at (1) should be [visible]
+	CSS Animations: property <content-visibility> from [hidden] to [visible] at (1.5) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [hidden] at (-1) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [hidden] at (0) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [hidden] at (0.1) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [hidden] at (0.9) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [hidden] at (1) should be [hidden]
+	CSS Animations: property <content-visibility> from [visible] to [hidden] at (1.5) should be [hidden]
+	CSS Animations: property <content-visibility> from [visible] to [visible] at (-1) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [visible] at (0) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [visible] at (0.5) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [visible] at (1) should be [visible]
+	CSS Animations: property <content-visibility> from [visible] to [visible] at (1.5) should be [visible]
+	CSS Transitions with transition-behavior:allow-discrete: property <content-visibility> from [auto] to [visible] at (-0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <content-visibility> from [auto] to [visible] at (0) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <content-visibility> from [auto] to [visible] at (0.3) should be [auto]
+	CSS Transitions with transition-behavior:allow-discrete: property <content-visibility> from [auto] to [visible] at (0.5) should be [visible]
+	CSS Transitions with transition-behavior:allow-discrete: property <content-visibility> from [auto] to [visible] at (0.6) should be [visible]
+	CSS Transitions with transition-behavior:allow-discrete: property <content-visibility> from [auto] to [visible] at (1) should be [visible]
+	CSS Transitions with transition-behavior:allow-discrete: property <content-visibility> from [auto] to [visible] at (1.5) should be [visible]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content-visibility> from [auto] to [visible] at (-0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content-visibility> from [auto] to [visible] at (0) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content-visibility> from [auto] to [visible] at (0.3) should be [auto]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content-visibility> from [auto] to [visible] at (0.5) should be [visible]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content-visibility> from [auto] to [visible] at (0.6) should be [visible]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content-visibility> from [auto] to [visible] at (1) should be [visible]
+	CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property <content-visibility> from [auto] to [visible] at (1.5) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [auto] to [visible] at (-0.3) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [auto] to [visible] at (0) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [auto] to [visible] at (0.3) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [auto] to [visible] at (0.5) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [auto] to [visible] at (0.6) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [auto] to [visible] at (1) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [auto] to [visible] at (1.5) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [hidden] at (-1) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [hidden] at (0) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [hidden] at (0.5) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [hidden] at (1) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [hidden] at (1.5) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [visible] at (-1) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [visible] at (0) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [visible] at (0.1) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [visible] at (0.9) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [visible] at (1) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [hidden] to [visible] at (1.5) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [hidden] at (-1) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [hidden] at (0) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [hidden] at (0.1) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [hidden] at (0.9) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [hidden] at (1) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [hidden] at (1.5) should be [hidden]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [visible] at (-1) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [visible] at (0) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [visible] at (0.5) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [visible] at (1) should be [visible]
+	CSS Transitions with transition: all: property <content-visibility> from [visible] to [visible] at (1.5) should be [visible]
+	CSS Transitions: property <content-visibility> from [auto] to [visible] at (-0.3) should be [visible]
+	CSS Transitions: property <content-visibility> from [auto] to [visible] at (0) should be [visible]
+	CSS Transitions: property <content-visibility> from [auto] to [visible] at (0.3) should be [visible]
+	CSS Transitions: property <content-visibility> from [auto] to [visible] at (0.5) should be [visible]
+	CSS Transitions: property <content-visibility> from [auto] to [visible] at (0.6) should be [visible]
+	CSS Transitions: property <content-visibility> from [auto] to [visible] at (1) should be [visible]
+	CSS Transitions: property <content-visibility> from [auto] to [visible] at (1.5) should be [visible]
+	CSS Transitions: property <content-visibility> from [hidden] to [hidden] at (-1) should be [hidden]
+	CSS Transitions: property <content-visibility> from [hidden] to [hidden] at (0) should be [hidden]
+	CSS Transitions: property <content-visibility> from [hidden] to [hidden] at (0.5) should be [hidden]
+	CSS Transitions: property <content-visibility> from [hidden] to [hidden] at (1) should be [hidden]
+	CSS Transitions: property <content-visibility> from [hidden] to [hidden] at (1.5) should be [hidden]
+	CSS Transitions: property <content-visibility> from [hidden] to [visible] at (-1) should be [hidden]
+	CSS Transitions: property <content-visibility> from [hidden] to [visible] at (0) should be [hidden]
+	CSS Transitions: property <content-visibility> from [hidden] to [visible] at (0.1) should be [visible]
+	CSS Transitions: property <content-visibility> from [hidden] to [visible] at (0.9) should be [visible]
+	CSS Transitions: property <content-visibility> from [hidden] to [visible] at (1) should be [visible]
+	CSS Transitions: property <content-visibility> from [hidden] to [visible] at (1.5) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [hidden] at (-1) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [hidden] at (0) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [hidden] at (0.1) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [hidden] at (0.9) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [hidden] at (1) should be [hidden]
+	CSS Transitions: property <content-visibility> from [visible] to [hidden] at (1.5) should be [hidden]
+	CSS Transitions: property <content-visibility> from [visible] to [visible] at (-1) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [visible] at (0) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [visible] at (0.5) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [visible] at (1) should be [visible]
+	CSS Transitions: property <content-visibility> from [visible] to [visible] at (1.5) should be [visible]
+	Web Animations: property <content-visibility> from [auto] to [visible] at (-0.3) should be [auto]
+	Web Animations: property <content-visibility> from [auto] to [visible] at (0) should be [auto]
+	Web Animations: property <content-visibility> from [auto] to [visible] at (0.3) should be [auto]
+	Web Animations: property <content-visibility> from [auto] to [visible] at (0.5) should be [visible]
+	Web Animations: property <content-visibility> from [auto] to [visible] at (0.6) should be [visible]
+	Web Animations: property <content-visibility> from [auto] to [visible] at (1) should be [visible]
+	Web Animations: property <content-visibility> from [auto] to [visible] at (1.5) should be [visible]
+	Web Animations: property <content-visibility> from [hidden] to [hidden] at (-1) should be [hidden]
+	Web Animations: property <content-visibility> from [hidden] to [hidden] at (0) should be [hidden]
+	Web Animations: property <content-visibility> from [hidden] to [hidden] at (0.5) should be [hidden]
+	Web Animations: property <content-visibility> from [hidden] to [hidden] at (1) should be [hidden]
+	Web Animations: property <content-visibility> from [hidden] to [hidden] at (1.5) should be [hidden]
+	Web Animations: property <content-visibility> from [hidden] to [visible] at (-1) should be [hidden]
+	Web Animations: property <content-visibility> from [hidden] to [visible] at (0) should be [hidden]
+	Web Animations: property <content-visibility> from [hidden] to [visible] at (0.1) should be [visible]
+	Web Animations: property <content-visibility> from [hidden] to [visible] at (0.9) should be [visible]
+	Web Animations: property <content-visibility> from [hidden] to [visible] at (1) should be [visible]
+	Web Animations: property <content-visibility> from [hidden] to [visible] at (1.5) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [hidden] at (-1) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [hidden] at (0) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [hidden] at (0.1) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [hidden] at (0.9) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [hidden] at (1) should be [hidden]
+	Web Animations: property <content-visibility> from [visible] to [hidden] at (1.5) should be [hidden]
+	Web Animations: property <content-visibility> from [visible] to [visible] at (-1) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [visible] at (0) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [visible] at (0.5) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [visible] at (1) should be [visible]
+	Web Animations: property <content-visibility> from [visible] to [visible] at (1.5) should be [visible]
+css/css-contain/content-visibility/content-visibility-layout-containment-001.html
+	content-visibility: auto (close from viewport)
+	content-visibility: auto (far from viewport)
+	content-visibility: hidden
+	content-visibility: visible
+	switching content-visibility from auto to visible
+	switching content-visibility from hidden to visible
+	switching content-visibility from visible to auto
+	switching content-visibility from visible to hidden
+css/css-contain/content-visibility/content-visibility-layout-paint-containment-001.html
+	content-visibility: auto (close from viewport)
+	content-visibility: auto (far from viewport)
+	content-visibility: hidden
+	content-visibility: visible
+	switching content-visibility from auto to visible
+	switching content-visibility from hidden to visible
+	switching content-visibility from visible to auto
+	switching content-visibility from visible to hidden
+css/css-contain/content-visibility/content-visibility-size-containment-001.html
+	content-visibility: auto (close from viewport)
+	content-visibility: hidden
+	content-visibility: visible
+	switching content-visibility from auto (close from viewport) to hidden
+	switching content-visibility from auto (far from viewport) to visible
+	switching content-visibility from hidden to auto (close from viewport)
+	switching content-visibility from hidden to visible
+	switching content-visibility from visible to hidden
+css/css-contain/content-visibility/content-visibility-style-containment-001.html
+	content-visibility: auto (close from viewport)
+	content-visibility: auto (far from viewport)
+	content-visibility: hidden
+	content-visibility: visible
+	switching content-visibility from auto to visible
+	switching content-visibility from hidden to visible
+	switching content-visibility from visible to auto
+	switching content-visibility from visible to hidden
+css/css-contain/content-visibility/content-visibility-svg-path.html
+	getPointAtLength() should return nonzero values in a c-v:hidden subtree.
+	getTotalLength() should return nonzero value in a c-v:hidden subtree.
+	isPointInFill() should return true in a c-v:hidden subtree.
+	isPointInStroke() should return true in a c-v:hidden subtree.
+	path getBBox() should return nonzero values in a c-v:hidden subtree.
+css/css-contain/content-visibility/content-visibility-svg-rect.html
+	getPointAtLength() should return nonzero values in a c-v:hidden subtree.
+	getTotalLength() should return nonzero value in a c-v:hidden subtree.
+	isPointInFill() should return true in a c-v:hidden subtree.
+	isPointInStroke() should return true in a c-v:hidden subtree.
+css/css-contain/content-visibility/content-visibility-svg-text.html
+	getCTM() should return nonzero values in a c-v:hidden subtree.
+	getComputedTextLength() should return nonzero values in a c-v:hidden subtree.
+	getNumberOfChars() should return nonzero values in a c-v:hidden subtree.
+	getScreenCTM() should return nonzero values in a c-v:hidden subtree.
+css/css-contain/content-visibility/content-visibility-svg.html
+	getBBox() should return nonzero values in a c-v:hidden subtree.
+css/css-contain/content-visibility/content-visibility-web-animation-in-auto-subtree.html
+	Web Animation does not stop even if target is hidden by c-v
+css/css-contain/content-visibility/content-visibility-with-top-layer-007.html
+	CSS Content Visibility: onscreen c-v auto content is relevant when in top layer
+css/css-contain/content-visibility/document-element-computed-style.html
+	Verifies that ComputedStyle gets updated when the documentElement's style is dirtied in the presence of content-visibility.
+css/css-contain/content-visibility/inheritance.html
+	Property content-visibility does not inherit
+	Property content-visibility has initial value visible
+css/css-contain/content-visibility/parsing/content-visibility-computed.html
+	Property content-visibility value 'auto'
+	Property content-visibility value 'hidden'
+	Property content-visibility value 'visible'
+css/css-contain/content-visibility/parsing/content-visibility-invalid.html
+	e.style['content-visibility'] = "foo bar baz" should not set the property value
+	e.style['content-visibility'] = "foo-bar" should not set the property value
+	e.style['content-visibility'] = "hidden visible" should not set the property value
+	e.style['content-visibility'] = "invisible invisible invisible" should not set the property value
+	e.style['content-visibility'] = "visible auto" should not set the property value
+css/css-contain/content-visibility/parsing/content-visibility-valid.html
+	e.style['content-visibility'] = "auto" should set the property value
+	e.style['content-visibility'] = "hidden" should set the property value
+	e.style['content-visibility'] = "visible" should set the property value
+css/css-contain/inheritance.html
+	Property contain does not inherit
+	Property contain has initial value none
+css/css-contain/parsing/contain-computed-children.html
+	computed contain value for children should ignore container contain value
+css/css-contain/parsing/contain-computed.html
+	Property contain value 'content'
+	Property contain value 'inline-size layout style paint'
+	Property contain value 'inline-size'
+	Property contain value 'layout paint'
+	Property contain value 'layout'
+	Property contain value 'none'
+	Property contain value 'paint'
+	Property contain value 'size layout paint'
+	Property contain value 'size layout'
+	Property contain value 'size style layout paint'
+	Property contain value 'size'
+	Property contain value 'strict'
+	Property contain value 'style layout paint'
+	Property contain value 'style paint'
+	Property contain value 'style'
+css/css-contain/parsing/contain-invalid.html
+	e.style['contain'] = "auto" should not set the property value
+	e.style['contain'] = "inline-size inline-size" should not set the property value
+	e.style['contain'] = "layout layout" should not set the property value
+	e.style['contain'] = "none none" should not set the property value
+	e.style['contain'] = "none strict" should not set the property value
+	e.style['contain'] = "paint content" should not set the property value
+	e.style['contain'] = "paint layout style paint" should not set the property value
+	e.style['contain'] = "paint strict" should not set the property value
+	e.style['contain'] = "size inline-size" should not set the property value
+	e.style['contain'] = "size layout size" should not set the property value
+	e.style['contain'] = "strict content" should not set the property value
+	e.style['contain'] = "strict layout" should not set the property value
+	e.style['contain'] = "strict none" should not set the property value
+	e.style['contain'] = "strict strict" should not set the property value
+css/css-contain/parsing/contain-valid.html
+	e.style['contain'] = "content" should set the property value
+	e.style['contain'] = "inline-size" should set the property value
+	e.style['contain'] = "layout style paint" should set the property value
+	e.style['contain'] = "layout" should set the property value
+	e.style['contain'] = "none" should set the property value
+	e.style['contain'] = "paint" should set the property value
+	e.style['contain'] = "size" should set the property value
+	e.style['contain'] = "strict" should set the property value
+	e.style['contain'] = "style" should set the property value

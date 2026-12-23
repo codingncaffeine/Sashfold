@@ -1,0 +1,72 @@
+# The testharness subtests under storage that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+storage/buckets/idlharness-worker.https.any.html
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator includes NavigatorStorageBuckets: member names are unique
+	Partial interface Navigator: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	WorkerNavigator includes NavigatorConcurrentHardware: member names are unique
+	WorkerNavigator includes NavigatorID: member names are unique
+	WorkerNavigator includes NavigatorLanguage: member names are unique
+	WorkerNavigator includes NavigatorOnLine: member names are unique
+	WorkerNavigator includes NavigatorStorageBuckets: member names are unique
+	idl_test setup
+	idl_test validation
+storage/estimate-parallel.https.any.html
+	Multiple estimate() calls in parallel should complete
+storage/idlharness.https.any.html
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator includes NavigatorStorage: member names are unique
+	Navigator interface: attribute storage
+	Navigator interface: navigator must inherit property "storage" with the proper type
+	Partial interface Navigator: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	StorageManager interface object length
+	StorageManager interface object name
+	StorageManager interface: existence and properties of interface object
+	StorageManager interface: existence and properties of interface prototype object
+	StorageManager interface: existence and properties of interface prototype object's "constructor" property
+	StorageManager interface: existence and properties of interface prototype object's @@unscopables property
+	StorageManager interface: navigator.storage must inherit property "estimate()" with the proper type
+	StorageManager interface: navigator.storage must inherit property "persist()" with the proper type
+	StorageManager interface: navigator.storage must inherit property "persisted()" with the proper type
+	StorageManager must be primary interface of navigator.storage
+	Stringification of navigator.storage
+	WorkerNavigator includes NavigatorConcurrentHardware: member names are unique
+	WorkerNavigator includes NavigatorID: member names are unique
+	WorkerNavigator includes NavigatorLanguage: member names are unique
+	WorkerNavigator includes NavigatorOnLine: member names are unique
+	WorkerNavigator includes NavigatorStorage: member names are unique
+	idl_test setup
+	idl_test validation
+storage/opaque-origin.https.window.html
+	navigator.storage.estimate() in non-sandboxed iframe should not reject
+	navigator.storage.persist() in non-sandboxed iframe should not reject
+	navigator.storage.persisted() in non-sandboxed iframe should not reject
+storage/permission-query.https.any.html
+	The "persistent-storage" permission is recognized
+storage/persisted.https.any.html
+	persisted() method exists and returns a Promise
+	persisted() returns a promise and resolves as boolean with false
+storage/storagemanager-estimate.https.any.html
+	estimate() method exists and returns a Promise
+	estimate() resolves to dictionary with members
+storage/storagemanager-persist-persisted-match.https.window.html
+	navigator.storage.persist() resolves to a value that matches navigator.storage.persisted()
+storage/storagemanager-persist.https.window.html
+	navigator.storage.persist() returns a promise that resolves.
+storage/storagemanager-persisted.https.any.html
+	navigator.storage.persisted() returns a promise that resolves.

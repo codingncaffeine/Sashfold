@@ -52,7 +52,11 @@
 // the runner by the testharnessreport.js it serves in the suite's place.
 // The unit scored is the subtest, as the suite's dashboards count them. The
 // committed baseline lists every passing subtest: one that stops passing is
-// a regression, a new pass is a ratchet to bless with --update.
+// a regression, a new pass is a ratchet to bless with --update. It is a
+// folder with one file for each scored directory (editing/run is
+// editing/run.txt), where each test's path is written once and its passing
+// subtests follow it, one to a line after a tab: as one file, with the path
+// on every line, it passed the 50 MB GitHub warns at.
 //
 // Everything comes from the checkout: any host under web-platform.test or
 // not-web-platform.test on any port is the same tree, so a cross-origin test
@@ -179,6 +183,89 @@ std::vector<std::string> read_lines(std::filesystem::path const& path)
     if (!current.empty() && current[0] != '#')
         lines.push_back(current);
     return lines;
+}
+
+constexpr std::string_view baseline_header = "# The testharness subtests under ";
+
+// Every subtest a baseline folder lists, as "id\tescaped subtest name": a
+// line that does not start with a tab names a test, and each line after it
+// that does is one of its subtests. A folder that is not there lists none.
+std::set<std::string> read_baseline(std::filesystem::path const& folder)
+{
+    std::set<std::string> baseline;
+    std::error_code error;
+    for (auto const& entry : std::filesystem::recursive_directory_iterator(folder, error)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".txt")
+            continue;
+        std::string id;
+        for (std::string const& line : read_lines(entry.path())) {
+            if (line[0] != '\t')
+                id = line;
+            else if (!id.empty())
+                baseline.insert(id + line);
+        }
+    }
+    return baseline;
+}
+
+// Writes `passing` into a baseline folder, one file for each directory a
+// passing subtest's test was found under, and removes the folder's other
+// lists (a directory no longer scored, or with nothing passing).
+bool write_baseline(std::filesystem::path const& folder, std::vector<std::string> const& directories,
+    std::map<std::string, std::size_t> const& directory_of, std::set<std::string> const& passing)
+{
+    std::vector<std::vector<std::string_view>> lines(directories.size());
+    for (std::string const& line : passing) {
+        std::string_view const view = line;
+        auto const found = directory_of.find(std::string(view.substr(0, view.find('\t'))));
+        if (found == directory_of.end()) {
+            std::cerr << "a passing subtest of no scored directory: " << line << "\n";
+            return false;
+        }
+        lines[found->second].push_back(view);
+    }
+    std::set<std::filesystem::path> written;
+    for (std::size_t d = 0; d < directories.size(); ++d) {
+        if (lines[d].empty())
+            continue;
+        std::filesystem::path const file = folder / (directories[d] + ".txt");
+        std::error_code error;
+        std::filesystem::create_directories(file.parent_path(), error);
+        std::ofstream out(file, std::ios::binary);
+        out << baseline_header << directories[d]
+            << " that pass: each test's path, then its passing subtests,\n"
+               "# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a\n"
+               "# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update\n";
+        std::string_view test;
+        for (std::string_view const line : lines[d]) {
+            std::size_t const tab = line.find('\t');
+            if (line.substr(0, tab) != test) {
+                test = line.substr(0, tab);
+                out << test << '\n';
+            }
+            out << line.substr(tab) << '\n';
+        }
+        if (!out) {
+            std::cerr << "could not write " << file.string() << "\n";
+            return false;
+        }
+        written.insert(file.lexically_normal());
+    }
+    // Only a list this runner wrote is removed: a folder named by mistake
+    // keeps its other files.
+    std::error_code error;
+    std::vector<std::filesystem::path> stale;
+    for (auto const& entry : std::filesystem::recursive_directory_iterator(folder, error)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".txt"
+            || written.contains(entry.path().lexically_normal()))
+            continue;
+        std::optional<std::string> const text = read_file(entry.path());
+        if (text && text->starts_with(baseline_header))
+            stale.push_back(entry.path());
+    }
+    for (std::filesystem::path const& file : stale)
+        std::filesystem::remove(file, error);
+    return true;
 }
 
 std::string lowercased(std::string_view text)
@@ -1283,7 +1370,7 @@ void write_html(std::filesystem::path const& path, std::vector<DirectoryScore> c
 void usage(char const* program)
 {
     std::cerr << "usage: " << program
-              << " <wpt-checkout> <directories-file> <baseline-file> [--update] [--only <text>]\n"
+              << " <wpt-checkout> <directories-file> <baseline-folder> [--update] [--only <text>]\n"
                  "       [--json <file>] [--html <file>] [--revision <file>] [--print <n>] [--jobs <n>]\n"
                  "       [--hang <seconds>] [--messages <n>] [--files <n>] [--accept-losses] [--failures <file>]\n";
 }
@@ -1298,7 +1385,11 @@ int main(int argc, char** argv)
     }
     std::filesystem::path const root = argv[1];
     std::filesystem::path const directories_file = argv[2];
-    std::filesystem::path const baseline_file = argv[3];
+    std::filesystem::path const baseline_folder = argv[3];
+    if (std::error_code error; std::filesystem::is_regular_file(baseline_folder, error)) {
+        std::cerr << baseline_folder.string() << " is a file: the baseline is a folder of lists, one for each directory\n";
+        return 2;
+    }
     bool update = false;
     std::string only;
     std::string json_path;
@@ -1609,10 +1700,13 @@ int main(int argc, char** argv)
 
     // The baseline: every subtest that passed when it was last blessed. With
     // --only the run is partial, so the verdict is informational.
-    std::set<std::string> const baseline = [&] {
-        std::vector<std::string> const lines = read_lines(baseline_file);
-        return std::set<std::string>(lines.begin(), lines.end());
-    }();
+    std::set<std::string> const baseline = read_baseline(baseline_folder);
+    // A baseline that reads as empty would hold anything: only a first bless
+    // may start from nothing.
+    if (baseline.empty() && !update) {
+        std::cerr << "no baseline in " << baseline_folder.string() << " (bless one with --update)\n";
+        return 2;
+    }
     std::vector<std::string> regressions;
     long gone = 0;
     for (std::string const& line : baseline) {
@@ -1649,13 +1743,12 @@ int main(int argc, char** argv)
             std::cout << "  (" << (new_passes.size() - 40) << " more won)\n";
         for (std::string const& line : regressions)
             std::cout << "  lost " << line << "\n";
-        std::ofstream out(baseline_file, std::ios::binary);
-        out << "# Every testharness subtest that passes: one per line, the test's path, a tab, the subtest's\n"
-               "# name (tabs and newlines escaped). A listed subtest that fails is a regression.\n"
-               "# Re-bless with: wpt_testharness <checkout> <directories> <this file> --update\n";
-        for (std::string const& line : passing)
-            out << line << "\n";
-        std::cout << "blessed " << passing.size() << " passing subtests into " << baseline_file.string() << " ("
+        std::map<std::string, std::size_t> directory_of;
+        for (auto const& [id, d] : tests)
+            directory_of.emplace(id, d);
+        if (!write_baseline(baseline_folder, directories, directory_of, passing))
+            return 1;
+        std::cout << "blessed " << passing.size() << " passing subtests into " << baseline_folder.string() << " ("
                   << new_passes.size() << " won, " << regressions.size() << " lost)\n";
         return 0;
     }

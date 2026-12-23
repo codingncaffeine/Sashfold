@@ -1,0 +1,80 @@
+# The testharness subtests under css/css-overscroll-behavior that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-overscroll-behavior/inheritance.html
+	Property overscroll-behavior-block does not inherit
+	Property overscroll-behavior-block has initial value auto
+	Property overscroll-behavior-inline does not inherit
+	Property overscroll-behavior-inline has initial value auto
+	Property overscroll-behavior-x does not inherit
+	Property overscroll-behavior-x has initial value auto
+	Property overscroll-behavior-y does not inherit
+	Property overscroll-behavior-y has initial value auto
+css/css-overscroll-behavior/overscroll-behavior-logical.html
+	Logical overscroll-behavior maps correctly when element has horizontal-tb writing mode
+	Logical overscroll-behavior maps correctly when element has horizontal-tb writing mode and is not affected by rtl direction
+	Logical overscroll-behavior maps correctly when element has vertical-rl writing mode
+css/css-overscroll-behavior/overscroll-behavior-root.html
+	overscroll-behavior in root works
+css/css-overscroll-behavior/parsing/overscroll-behavior-computed.html
+	Property overscroll-behavior-block value 'auto'
+	Property overscroll-behavior-block value 'chain'
+	Property overscroll-behavior-block value 'contain'
+	Property overscroll-behavior-block value 'none'
+	Property overscroll-behavior-inline value 'auto'
+	Property overscroll-behavior-inline value 'chain'
+	Property overscroll-behavior-inline value 'contain'
+	Property overscroll-behavior-inline value 'none'
+	Property overscroll-behavior-x value 'auto'
+	Property overscroll-behavior-x value 'chain'
+	Property overscroll-behavior-x value 'contain'
+	Property overscroll-behavior-x value 'none'
+	Property overscroll-behavior-y value 'auto'
+	Property overscroll-behavior-y value 'chain'
+	Property overscroll-behavior-y value 'contain'
+	Property overscroll-behavior-y value 'none'
+css/css-overscroll-behavior/parsing/overscroll-behavior-invalid.html
+	e.style['overscroll-behavior'] = "0" should not set the property value
+	e.style['overscroll-behavior'] = "contain contain contain" should not set the property value
+	e.style['overscroll-behavior'] = "normal" should not set the property value
+	e.style['overscroll-behavior-block'] = "0" should not set the property value
+	e.style['overscroll-behavior-block'] = "contain contain" should not set the property value
+	e.style['overscroll-behavior-block'] = "normal" should not set the property value
+	e.style['overscroll-behavior-inline'] = "0" should not set the property value
+	e.style['overscroll-behavior-inline'] = "contain contain" should not set the property value
+	e.style['overscroll-behavior-inline'] = "normal" should not set the property value
+	e.style['overscroll-behavior-x'] = "0" should not set the property value
+	e.style['overscroll-behavior-x'] = "contain contain" should not set the property value
+	e.style['overscroll-behavior-x'] = "normal" should not set the property value
+	e.style['overscroll-behavior-y'] = "0" should not set the property value
+	e.style['overscroll-behavior-y'] = "contain contain" should not set the property value
+	e.style['overscroll-behavior-y'] = "normal" should not set the property value
+css/css-overscroll-behavior/parsing/overscroll-behavior-valid.html
+	e.style['overscroll-behavior'] = "auto auto" should set the property value
+	e.style['overscroll-behavior'] = "auto contain" should set the property value
+	e.style['overscroll-behavior'] = "auto" should set the property value
+	e.style['overscroll-behavior'] = "chain auto" should set the property value
+	e.style['overscroll-behavior'] = "chain chain" should set the property value
+	e.style['overscroll-behavior'] = "chain" should set the property value
+	e.style['overscroll-behavior'] = "contain contain" should set the property value
+	e.style['overscroll-behavior'] = "contain none" should set the property value
+	e.style['overscroll-behavior'] = "contain" should set the property value
+	e.style['overscroll-behavior'] = "none auto" should set the property value
+	e.style['overscroll-behavior'] = "none none" should set the property value
+	e.style['overscroll-behavior'] = "none" should set the property value
+	e.style['overscroll-behavior-block'] = "auto" should set the property value
+	e.style['overscroll-behavior-block'] = "chain" should set the property value
+	e.style['overscroll-behavior-block'] = "contain" should set the property value
+	e.style['overscroll-behavior-block'] = "none" should set the property value
+	e.style['overscroll-behavior-inline'] = "auto" should set the property value
+	e.style['overscroll-behavior-inline'] = "chain" should set the property value
+	e.style['overscroll-behavior-inline'] = "contain" should set the property value
+	e.style['overscroll-behavior-inline'] = "none" should set the property value
+	e.style['overscroll-behavior-x'] = "auto" should set the property value
+	e.style['overscroll-behavior-x'] = "chain" should set the property value
+	e.style['overscroll-behavior-x'] = "contain" should set the property value
+	e.style['overscroll-behavior-x'] = "none" should set the property value
+	e.style['overscroll-behavior-y'] = "auto" should set the property value
+	e.style['overscroll-behavior-y'] = "chain" should set the property value
+	e.style['overscroll-behavior-y'] = "contain" should set the property value
+	e.style['overscroll-behavior-y'] = "none" should set the property value

@@ -1,0 +1,606 @@
+# The testharness subtests under user-timing that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+user-timing/buffered-flag.any.html
+	PerformanceObserver with buffered flag sees previous marks
+	PerformanceObserver with buffered flag sees previous measures
+user-timing/case-sensitivity.any.html
+	getEntriesByType values are case sensitive
+user-timing/clearMarks.html
+	First loop: checking entries after removing "". Entries in entrylist should be in order.
+	First loop: checking entries after removing "". Entry_list 0. Entry "1" should be one that we have set.
+	First loop: checking entries after removing "". Entry_list 0. duration of mark should be 0.
+	First loop: checking entries after removing "". Entry_list 0. entryType should be "mark".
+	First loop: checking entries after removing "". Entry_list 1. Entry "abc" should be one that we have set.
+	First loop: checking entries after removing "". Entry_list 1. duration of mark should be 0.
+	First loop: checking entries after removing "". Entry_list 1. entryType should be "mark".
+	First loop: checking entries after removing "". There should be 2 entries.
+	First loop: checking entries after removing "1". Entries in entrylist should be in order.
+	First loop: checking entries after removing "1". Entry_list 0. Entry "abc" should be one that we have set.
+	First loop: checking entries after removing "1". Entry_list 0. duration of mark should be 0.
+	First loop: checking entries after removing "1". Entry_list 0. entryType should be "mark".
+	First loop: checking entries after removing "1". There should be 1 entries.
+	First loop: checking entries after removing "abc". Entries in entrylist should be in order.
+	First loop: checking entries after removing "abc". There should be 0 entries.
+	First loop: marks that we cleared for "" should not exist anymore.
+	First loop: marks that we cleared for "1" should not exist anymore.
+	First loop: marks that we cleared for "abc" should not exist anymore.
+	No marks should exist after we clear all.
+	No marks should exist when we clear all.
+	Nothing should happen if we clear a non-exist mark.
+	Second loop: checking entries after removing "". Entries in entrylist should be in order.
+	Second loop: checking entries after removing "". Entry_list 0. Entry "1" should be one that we have set.
+	Second loop: checking entries after removing "". Entry_list 0. duration of mark should be 0.
+	Second loop: checking entries after removing "". Entry_list 0. entryType should be "mark".
+	Second loop: checking entries after removing "". Entry_list 1. Entry "abc" should be one that we have set.
+	Second loop: checking entries after removing "". Entry_list 1. duration of mark should be 0.
+	Second loop: checking entries after removing "". Entry_list 1. entryType should be "mark".
+	Second loop: checking entries after removing "". Entry_list 2. Entry "1" should be one that we have set.
+	Second loop: checking entries after removing "". Entry_list 2. duration of mark should be 0.
+	Second loop: checking entries after removing "". Entry_list 2. entryType should be "mark".
+	Second loop: checking entries after removing "". Entry_list 3. Entry "abc" should be one that we have set.
+	Second loop: checking entries after removing "". Entry_list 3. duration of mark should be 0.
+	Second loop: checking entries after removing "". Entry_list 3. entryType should be "mark".
+	Second loop: checking entries after removing "". There should be 4 entries.
+	Second loop: checking entries after removing "1". Entries in entrylist should be in order.
+	Second loop: checking entries after removing "1". Entry_list 0. Entry "abc" should be one that we have set.
+	Second loop: checking entries after removing "1". Entry_list 0. duration of mark should be 0.
+	Second loop: checking entries after removing "1". Entry_list 0. entryType should be "mark".
+	Second loop: checking entries after removing "1". Entry_list 1. Entry "abc" should be one that we have set.
+	Second loop: checking entries after removing "1". Entry_list 1. duration of mark should be 0.
+	Second loop: checking entries after removing "1". Entry_list 1. entryType should be "mark".
+	Second loop: checking entries after removing "1". There should be 2 entries.
+	Second loop: checking entries after removing "abc". Entries in entrylist should be in order.
+	Second loop: checking entries after removing "abc". There should be 0 entries.
+	Second loop: marks that we cleared for "" should not exist anymore.
+	Second loop: marks that we cleared for "1" should not exist anymore.
+	Second loop: marks that we cleared for "abc" should not exist anymore.
+user-timing/clearMeasures.html
+	First loop: checking entries after removing "". Entries in entrylist should be in order.
+	First loop: checking entries after removing "". Entry_list 0. Entry "aaa" should be one that we have set.
+	First loop: checking entries after removing "". Entry_list 0. duration should be a number.
+	First loop: checking entries after removing "". Entry_list 0. entryType should be "measure".
+	First loop: checking entries after removing "". Entry_list 0. startTime should be a number.
+	First loop: checking entries after removing "". Entry_list 1. Entry "2" should be one that we have set.
+	First loop: checking entries after removing "". Entry_list 1. duration should be a number.
+	First loop: checking entries after removing "". Entry_list 1. entryType should be "measure".
+	First loop: checking entries after removing "". Entry_list 1. startTime should be a number.
+	First loop: checking entries after removing "". There should be 2 entries.
+	First loop: checking entries after removing "2". Entries in entrylist should be in order.
+	First loop: checking entries after removing "2". Entry_list 0. Entry "aaa" should be one that we have set.
+	First loop: checking entries after removing "2". Entry_list 0. duration should be a number.
+	First loop: checking entries after removing "2". Entry_list 0. entryType should be "measure".
+	First loop: checking entries after removing "2". Entry_list 0. startTime should be a number.
+	First loop: checking entries after removing "2". There should be 1 entries.
+	First loop: checking entries after removing "aaa". Entries in entrylist should be in order.
+	First loop: checking entries after removing "aaa". There should be 0 entries.
+	First loop: measure "" should not exist anymore after we cleared it.
+	First loop: measure "2" should not exist anymore after we cleared it.
+	First loop: measure "aaa" should not exist anymore after we cleared it.
+	No measures should exist after we clear all (after first loop).
+	No measures should exist when we clear all (after second loop).
+	Nothing should happen if we clear a non-exist measure
+	Second loop: checking entries after removing "". Entries in entrylist should be in order.
+	Second loop: checking entries after removing "". Entry_list 0. Entry "aaa" should be one that we have set.
+	Second loop: checking entries after removing "". Entry_list 0. duration should be a number.
+	Second loop: checking entries after removing "". Entry_list 0. entryType should be "measure".
+	Second loop: checking entries after removing "". Entry_list 0. startTime should be a number.
+	Second loop: checking entries after removing "". Entry_list 1. Entry "aaa" should be one that we have set.
+	Second loop: checking entries after removing "". Entry_list 1. duration should be a number.
+	Second loop: checking entries after removing "". Entry_list 1. entryType should be "measure".
+	Second loop: checking entries after removing "". Entry_list 1. startTime should be a number.
+	Second loop: checking entries after removing "". Entry_list 2. Entry "2" should be one that we have set.
+	Second loop: checking entries after removing "". Entry_list 2. duration should be a number.
+	Second loop: checking entries after removing "". Entry_list 2. entryType should be "measure".
+	Second loop: checking entries after removing "". Entry_list 2. startTime should be a number.
+	Second loop: checking entries after removing "". Entry_list 3. Entry "2" should be one that we have set.
+	Second loop: checking entries after removing "". Entry_list 3. duration should be a number.
+	Second loop: checking entries after removing "". Entry_list 3. entryType should be "measure".
+	Second loop: checking entries after removing "". Entry_list 3. startTime should be a number.
+	Second loop: checking entries after removing "". There should be 4 entries.
+	Second loop: checking entries after removing "2". Entries in entrylist should be in order.
+	Second loop: checking entries after removing "2". Entry_list 0. Entry "aaa" should be one that we have set.
+	Second loop: checking entries after removing "2". Entry_list 0. duration should be a number.
+	Second loop: checking entries after removing "2". Entry_list 0. entryType should be "measure".
+	Second loop: checking entries after removing "2". Entry_list 0. startTime should be a number.
+	Second loop: checking entries after removing "2". Entry_list 1. Entry "aaa" should be one that we have set.
+	Second loop: checking entries after removing "2". Entry_list 1. duration should be a number.
+	Second loop: checking entries after removing "2". Entry_list 1. entryType should be "measure".
+	Second loop: checking entries after removing "2". Entry_list 1. startTime should be a number.
+	Second loop: checking entries after removing "2". There should be 2 entries.
+	Second loop: checking entries after removing "aaa". Entries in entrylist should be in order.
+	Second loop: checking entries after removing "aaa". There should be 0 entries.
+	Second loop: measure "" should not exist anymore after we cleared it.
+	Second loop: measure "2" should not exist anymore after we cleared it.
+	Second loop: measure "aaa" should not exist anymore after we cleared it.
+user-timing/clear_all_marks.any.html
+	Clearing all marks remove all of them.
+user-timing/clear_all_measures.any.html
+	Clearing all marks remove all of them.
+user-timing/clear_non_existent_mark.any.html
+	Clearing a non-existent mark doesn't affect existing marks
+user-timing/clear_non_existent_measure.any.html
+	Clearing a non-existent measure doesn't affect existing measures
+user-timing/clear_one_mark.any.html
+	Clearing an existent mark doesn't affect other existing marks
+user-timing/clear_one_measure.any.html
+	Clearing an existent measure doesn't affect other existing measures
+user-timing/entry_type.any.html
+	Validate the user timing entry type PerformanceMark
+	Validate the user timing entry type PerformanceMeasure
+user-timing/idlharness.any.html
+	Partial interface Performance: member names are unique
+	Partial interface Performance: original interface defined
+	Performance interface: calling clearMarks(optional DOMString) on performance with too few arguments must throw TypeError
+	Performance interface: calling clearMeasures(optional DOMString) on performance with too few arguments must throw TypeError
+	Performance interface: calling mark(DOMString, optional PerformanceMarkOptions) on performance with too few arguments must throw TypeError
+	Performance interface: calling measure(DOMString, optional (DOMString or PerformanceMeasureOptions), optional DOMString) on performance with too few arguments must throw TypeError
+	Performance interface: operation clearMarks(optional DOMString)
+	Performance interface: operation clearMeasures(optional DOMString)
+	Performance interface: operation mark(DOMString, optional PerformanceMarkOptions)
+	Performance interface: operation measure(DOMString, optional (DOMString or PerformanceMeasureOptions), optional DOMString)
+	Performance interface: performance must inherit property "clearMarks(optional DOMString)" with the proper type
+	Performance interface: performance must inherit property "clearMeasures(optional DOMString)" with the proper type
+	Performance interface: performance must inherit property "mark(DOMString, optional PerformanceMarkOptions)" with the proper type
+	Performance interface: performance must inherit property "measure(DOMString, optional (DOMString or PerformanceMeasureOptions), optional DOMString)" with the proper type
+	PerformanceMark interface object length
+	PerformanceMark interface object name
+	PerformanceMark interface: attribute detail
+	PerformanceMark interface: existence and properties of interface object
+	PerformanceMark interface: existence and properties of interface prototype object
+	PerformanceMark interface: existence and properties of interface prototype object's "constructor" property
+	PerformanceMark interface: existence and properties of interface prototype object's @@unscopables property
+	PerformanceMark interface: mark must inherit property "detail" with the proper type
+	PerformanceMark must be primary interface of mark
+	PerformanceMeasure interface object length
+	PerformanceMeasure interface object name
+	PerformanceMeasure interface: attribute detail
+	PerformanceMeasure interface: existence and properties of interface object
+	PerformanceMeasure interface: existence and properties of interface prototype object
+	PerformanceMeasure interface: existence and properties of interface prototype object's "constructor" property
+	PerformanceMeasure interface: existence and properties of interface prototype object's @@unscopables property
+	PerformanceMeasure interface: measure must inherit property "detail" with the proper type
+	PerformanceMeasure must be primary interface of measure
+	Stringification of mark
+	Stringification of measure
+	idl_test setup
+	idl_test validation
+user-timing/invoke_with_timing_attributes.html
+	performance.mark should throw if used with timing attribute connectEnd
+	performance.mark should throw if used with timing attribute connectStart
+	performance.mark should throw if used with timing attribute domComplete
+	performance.mark should throw if used with timing attribute domContentLoadedEventEnd
+	performance.mark should throw if used with timing attribute domContentLoadedEventStart
+	performance.mark should throw if used with timing attribute domInteractive
+	performance.mark should throw if used with timing attribute domLoading
+	performance.mark should throw if used with timing attribute domainLookupEnd
+	performance.mark should throw if used with timing attribute domainLookupStart
+	performance.mark should throw if used with timing attribute fetchStart
+	performance.mark should throw if used with timing attribute loadEventEnd
+	performance.mark should throw if used with timing attribute loadEventStart
+	performance.mark should throw if used with timing attribute navigationStart
+	performance.mark should throw if used with timing attribute redirectEnd
+	performance.mark should throw if used with timing attribute redirectStart
+	performance.mark should throw if used with timing attribute requestStart
+	performance.mark should throw if used with timing attribute responseEnd
+	performance.mark should throw if used with timing attribute responseStart
+	performance.mark should throw if used with timing attribute secureConnectionStart
+	performance.mark should throw if used with timing attribute unloadEventEnd
+	performance.mark should throw if used with timing attribute unloadEventStart
+	performance.measure should not throw if used with timing attribute connectEnd
+	performance.measure should not throw if used with timing attribute connectStart
+	performance.measure should not throw if used with timing attribute domComplete
+	performance.measure should not throw if used with timing attribute domContentLoadedEventEnd
+	performance.measure should not throw if used with timing attribute domContentLoadedEventStart
+	performance.measure should not throw if used with timing attribute domInteractive
+	performance.measure should not throw if used with timing attribute domLoading
+	performance.measure should not throw if used with timing attribute domainLookupEnd
+	performance.measure should not throw if used with timing attribute domainLookupStart
+	performance.measure should not throw if used with timing attribute fetchStart
+	performance.measure should not throw if used with timing attribute loadEventEnd
+	performance.measure should not throw if used with timing attribute loadEventStart
+	performance.measure should not throw if used with timing attribute navigationStart
+	performance.measure should not throw if used with timing attribute redirectEnd
+	performance.measure should not throw if used with timing attribute redirectStart
+	performance.measure should not throw if used with timing attribute requestStart
+	performance.measure should not throw if used with timing attribute responseEnd
+	performance.measure should not throw if used with timing attribute responseStart
+	performance.measure should not throw if used with timing attribute secureConnectionStart
+	performance.measure should not throw if used with timing attribute unloadEventEnd
+	performance.measure should not throw if used with timing attribute unloadEventStart
+user-timing/invoke_without_parameter.html
+	window.performance.mark() throws a TypeError exception when invoke without a parameter.
+	window.performance.measure() throws a TypeError exception when invoke without a parameter.
+user-timing/mark-entry-constructor.any.html
+	Mark entry can be created by 'new PerformanceMark(string)'.
+	Mark entry can be created by 'new PerformanceMark(string, {detail})'.
+	Mark entry can be created by 'new PerformanceMark(string, {startTime, detail})'.
+	Mark entry can be created by 'new PerformanceMark(string, {startTime})'.
+	Mark entry can be created by 'new PerformanceMark(string, {})'.
+	Using new PerformanceMark() shouldn't add the entry to performance timeline.
+user-timing/mark-errors.any.html
+	[new PerformanceMark]: Negative startTime in mark-options should be rejected
+	[performance.mark]: Infinity should be rejected as the mark-options.
+	[performance.mark]: NaN should be rejected as the mark-options.
+	[performance.mark]: Negative startTime in mark-options should be rejected
+	[performance.mark]: Number should be rejected as the mark-options.
+	[performance.mark]: String should be rejected as the mark-options.
+user-timing/mark-l3.any.html
+	mark entries' detail and startTime are customizable.
+user-timing/mark-measure-feature-detection.html
+	Test PerformanceMark existence and feature detection
+	Test PerformanceMeasure existence and feature detection
+user-timing/mark-measure-return-objects.any.html
+	L3: performance.mark(name) should return an entry.
+	L3: performance.mark(name, param) should return an entry.
+	L3: performance.measure(name) should return an entry.
+	L3: performance.measure(name, param1) should return an entry.
+	L3: performance.measure(name, param1, param2) should return an entry.
+user-timing/mark.any.html
+	Entry 0 duration == 0
+	Entry 0 has the proper entryType
+	Entry 0 has the proper name
+	Entry 0 is properly created
+	Entry 0 startTime is approximately correct (up to 20ms difference allowed)
+	Entry 1 duration == 0
+	Entry 1 has the proper entryType
+	Entry 1 has the proper name
+	Entry 1 is properly created
+	Entry 1 startTime is approximately correct (up to 20ms difference allowed)
+	The mark returned by getEntries()[0] matches the mark returned by getEntriesByName("mark")[0]
+	The mark returned by getEntries()[1] matches the mark returned by getEntriesByName("mark")[1]
+	The mark returned by getEntriesByName("mark", "mark")[0] matches the mark returned by getEntriesByName("mark")[0]
+	The mark returned by getEntriesByName("mark", "mark")[1] matches the mark returned by getEntriesByName("mark")[1]
+	The mark returned by getEntriesByType("mark")[0] matches the mark returned by getEntriesByName("mark")[0]
+	The mark returned by getEntriesByType("mark")[1] matches the mark returned by getEntriesByName("mark")[1]
+	getEntries()[0] returns an object containing a "mark" mark
+	getEntries()[1] returns an object containing a "mark" mark
+	getEntriesByName("mark", "mark")[0] returns an object containing a "mark" mark
+	getEntriesByName("mark", "mark")[1] returns an object containing a "mark" mark
+	getEntriesByType("mark")[0] returns an object containing a "mark" mark
+	getEntriesByType("mark")[1] returns an object containing a "mark" mark
+user-timing/mark.html
+	Checking all doubly marked entries.Entries in entrylist should be in order.
+	Checking all doubly marked entries.Entry_list 0. Entry "" should be one that we have set.
+	Checking all doubly marked entries.Entry_list 0. duration of mark should be 0.
+	Checking all doubly marked entries.Entry_list 0. entryType should be "mark".
+	Checking all doubly marked entries.Entry_list 1. Entry "1" should be one that we have set.
+	Checking all doubly marked entries.Entry_list 1. duration of mark should be 0.
+	Checking all doubly marked entries.Entry_list 1. entryType should be "mark".
+	Checking all doubly marked entries.Entry_list 2. Entry "abc" should be one that we have set.
+	Checking all doubly marked entries.Entry_list 2. duration of mark should be 0.
+	Checking all doubly marked entries.Entry_list 2. entryType should be "mark".
+	Checking all doubly marked entries.Entry_list 3. Entry "" should be one that we have set.
+	Checking all doubly marked entries.Entry_list 3. duration of mark should be 0.
+	Checking all doubly marked entries.Entry_list 3. entryType should be "mark".
+	Checking all doubly marked entries.Entry_list 4. Entry "1" should be one that we have set.
+	Checking all doubly marked entries.Entry_list 4. duration of mark should be 0.
+	Checking all doubly marked entries.Entry_list 4. entryType should be "mark".
+	Checking all doubly marked entries.Entry_list 5. Entry "abc" should be one that we have set.
+	Checking all doubly marked entries.Entry_list 5. duration of mark should be 0.
+	Checking all doubly marked entries.Entry_list 5. entryType should be "mark".
+	Checking all doubly marked entries.There should be 6 entries.
+	Checking all entries.Entries in entrylist should be in order.
+	Checking all entries.Entry_list 0. Entry "" should be one that we have set.
+	Checking all entries.Entry_list 0. duration of mark should be 0.
+	Checking all entries.Entry_list 0. entryType should be "mark".
+	Checking all entries.Entry_list 1. Entry "1" should be one that we have set.
+	Checking all entries.Entry_list 1. duration of mark should be 0.
+	Checking all entries.Entry_list 1. entryType should be "mark".
+	Checking all entries.Entry_list 2. Entry "abc" should be one that we have set.
+	Checking all entries.Entry_list 2. duration of mark should be 0.
+	Checking all entries.Entry_list 2. entryType should be "mark".
+	Checking all entries.There should be 3 entries.
+	First loop: checking entry of name "".Entries in entrylist should be in order.
+	First loop: checking entry of name "".Entry_list 0. Entry "" should be one that we have set.
+	First loop: checking entry of name "".Entry_list 0. duration of mark should be 0.
+	First loop: checking entry of name "".Entry_list 0. entryType should be "mark".
+	First loop: checking entry of name "".There should be 1 entries.
+	First loop: checking entry of name "1".Entries in entrylist should be in order.
+	First loop: checking entry of name "1".Entry_list 0. Entry "1" should be one that we have set.
+	First loop: checking entry of name "1".Entry_list 0. duration of mark should be 0.
+	First loop: checking entry of name "1".Entry_list 0. entryType should be "mark".
+	First loop: checking entry of name "1".There should be 1 entries.
+	First loop: checking entry of name "abc".Entries in entrylist should be in order.
+	First loop: checking entry of name "abc".Entry_list 0. Entry "abc" should be one that we have set.
+	First loop: checking entry of name "abc".Entry_list 0. duration of mark should be 0.
+	First loop: checking entry of name "abc".Entry_list 0. entryType should be "mark".
+	First loop: checking entry of name "abc".There should be 1 entries.
+	Second loop step 0: checking entries of name "".Entries in entrylist should be in order.
+	Second loop step 0: checking entries of name "".Entry_list 0. Entry "" should be one that we have set.
+	Second loop step 0: checking entries of name "".Entry_list 0. duration of mark should be 0.
+	Second loop step 0: checking entries of name "".Entry_list 0. entryType should be "mark".
+	Second loop step 0: checking entries of name "".Entry_list 1. Entry "" should be one that we have set.
+	Second loop step 0: checking entries of name "".Entry_list 1. duration of mark should be 0.
+	Second loop step 0: checking entries of name "".Entry_list 1. entryType should be "mark".
+	Second loop step 0: checking entries of name "".There should be 2 entries.
+	Second loop step 1: checking entries of name "1".Entries in entrylist should be in order.
+	Second loop step 1: checking entries of name "1".Entry_list 0. Entry "1" should be one that we have set.
+	Second loop step 1: checking entries of name "1".Entry_list 0. duration of mark should be 0.
+	Second loop step 1: checking entries of name "1".Entry_list 0. entryType should be "mark".
+	Second loop step 1: checking entries of name "1".Entry_list 1. Entry "1" should be one that we have set.
+	Second loop step 1: checking entries of name "1".Entry_list 1. duration of mark should be 0.
+	Second loop step 1: checking entries of name "1".Entry_list 1. entryType should be "mark".
+	Second loop step 1: checking entries of name "1".There should be 2 entries.
+	Second loop step 2: checking entries of name "abc".Entries in entrylist should be in order.
+	Second loop step 2: checking entries of name "abc".Entry_list 0. Entry "abc" should be one that we have set.
+	Second loop step 2: checking entries of name "abc".Entry_list 0. duration of mark should be 0.
+	Second loop step 2: checking entries of name "abc".Entry_list 0. entryType should be "mark".
+	Second loop step 2: checking entries of name "abc".Entry_list 1. Entry "abc" should be one that we have set.
+	Second loop step 2: checking entries of name "abc".Entry_list 1. duration of mark should be 0.
+	Second loop step 2: checking entries of name "abc".Entry_list 1. entryType should be "mark".
+	Second loop step 2: checking entries of name "abc".There should be 2 entries.
+	Second loop step 3: checking entries of name "".Entries in entrylist should be in order.
+	Second loop step 3: checking entries of name "".Entry_list 0. Entry "" should be one that we have set.
+	Second loop step 3: checking entries of name "".Entry_list 0. duration of mark should be 0.
+	Second loop step 3: checking entries of name "".Entry_list 0. entryType should be "mark".
+	Second loop step 3: checking entries of name "".Entry_list 1. Entry "" should be one that we have set.
+	Second loop step 3: checking entries of name "".Entry_list 1. duration of mark should be 0.
+	Second loop step 3: checking entries of name "".Entry_list 1. entryType should be "mark".
+	Second loop step 3: checking entries of name "".There should be 2 entries.
+	Second loop step 4: checking entries of name "1".Entries in entrylist should be in order.
+	Second loop step 4: checking entries of name "1".Entry_list 0. Entry "1" should be one that we have set.
+	Second loop step 4: checking entries of name "1".Entry_list 0. duration of mark should be 0.
+	Second loop step 4: checking entries of name "1".Entry_list 0. entryType should be "mark".
+	Second loop step 4: checking entries of name "1".Entry_list 1. Entry "1" should be one that we have set.
+	Second loop step 4: checking entries of name "1".Entry_list 1. duration of mark should be 0.
+	Second loop step 4: checking entries of name "1".Entry_list 1. entryType should be "mark".
+	Second loop step 4: checking entries of name "1".There should be 2 entries.
+	Second loop step 5: checking entries of name "abc".Entries in entrylist should be in order.
+	Second loop step 5: checking entries of name "abc".Entry_list 0. Entry "abc" should be one that we have set.
+	Second loop step 5: checking entries of name "abc".Entry_list 0. duration of mark should be 0.
+	Second loop step 5: checking entries of name "abc".Entry_list 0. entryType should be "mark".
+	Second loop step 5: checking entries of name "abc".Entry_list 1. Entry "abc" should be one that we have set.
+	Second loop step 5: checking entries of name "abc".Entry_list 1. duration of mark should be 0.
+	Second loop step 5: checking entries of name "abc".Entry_list 1. entryType should be "mark".
+	Second loop step 5: checking entries of name "abc".There should be 2 entries.
+	There should be 0 marks
+user-timing/mark_exceptions.html
+	window.performance.mark("connectEnd") throws a SyntaxError exception.
+	window.performance.mark("connectStart") throws a SyntaxError exception.
+	window.performance.mark("domComplete") throws a SyntaxError exception.
+	window.performance.mark("domContentLoadedEventEnd") throws a SyntaxError exception.
+	window.performance.mark("domContentLoadedEventStart") throws a SyntaxError exception.
+	window.performance.mark("domInteractive") throws a SyntaxError exception.
+	window.performance.mark("domLoading") throws a SyntaxError exception.
+	window.performance.mark("domainLookupEnd") throws a SyntaxError exception.
+	window.performance.mark("domainLookupStart") throws a SyntaxError exception.
+	window.performance.mark("fetchStart") throws a SyntaxError exception.
+	window.performance.mark("loadEventEnd") throws a SyntaxError exception.
+	window.performance.mark("loadEventStart") throws a SyntaxError exception.
+	window.performance.mark("navigationStart") throws a SyntaxError exception.
+	window.performance.mark("redirectEnd") throws a SyntaxError exception.
+	window.performance.mark("redirectStart") throws a SyntaxError exception.
+	window.performance.mark("requestStart") throws a SyntaxError exception.
+	window.performance.mark("responseEnd") throws a SyntaxError exception.
+	window.performance.mark("responseStart") throws a SyntaxError exception.
+	window.performance.mark("secureConnectionStart") throws a SyntaxError exception.
+	window.performance.mark("unloadEventEnd") throws a SyntaxError exception.
+	window.performance.mark("unloadEventStart") throws a SyntaxError exception.
+	window.performance.mark() throws a TypeError exception.
+user-timing/measure-exceptions.html
+	Passing 'domComplete' as a mark to measure API should cause error when the mark is empty.
+	Passing 'domContentLoadedEventEnd' as a mark to measure API should cause error when the mark is empty.
+	Passing 'domContentLoadedEventStart' as a mark to measure API should cause error when the mark is empty.
+	Passing 'domInteractive' as a mark to measure API should cause error when the mark is empty.
+	Passing 'loadEventEnd' as a mark to measure API should cause error when the mark is empty.
+	Passing 'loadEventStart' as a mark to measure API should cause error when the mark is empty.
+	Passing 'redirectEnd' as a mark to measure API should cause error when the mark is empty.
+	Passing 'redirectStart' as a mark to measure API should cause error when the mark is empty.
+	Passing 'secureConnectionStart' as a mark to measure API should cause error when the mark is empty.
+	Passing 'unloadEventEnd' as a mark to measure API should cause error when the mark is empty.
+	Passing 'unloadEventStart' as a mark to measure API should cause error when the mark is empty.
+	Passing DoesNotExist as a mark to measure API should cause error.
+user-timing/measure-l3.any.html
+	When start and end mark are both given, the start time and end time of the measure entry should be the marks' time, repectively
+	When the end mark is given and the start is unprovided, the end time of the measure entry should be the end mark's time, the start time should be 0.
+	When the start mark is given and the end is unprovided, the start time of the measure entry should be the start mark's time, the end should be now.
+user-timing/measure-with-dict.any.html
+	measure should throw a TypeError when passed an invalid argument combination
+user-timing/measure.html
+	window.performance is defined
+	window.performance.getEntries() returns an object containing all test measures in order.
+	window.performance.getEntries() returns an object containing the "measure_no_start_end" measure, and it's value matches the measure returned by window.performance.getEntriesByName("measure_no_start_end")[0].
+	window.performance.getEntries() returns an object containing the "measure_start_end" measure, and it's value matches the measure returned by window.performance.getEntriesByName("measure_start_end")[0].
+	window.performance.getEntries() returns an object containing the "measure_start_no_end" measure, and it's value matches the measure returned by window.performance.getEntriesByName("measure_start_no_end")[0].
+	window.performance.getEntriesByName("measure_no_start_end")[0].duration is approximately correct (up to 20ms difference allowed)
+	window.performance.getEntriesByName("measure_no_start_end")[0].entryType == "measure"
+	window.performance.getEntriesByName("measure_no_start_end")[0].name == "measure_no_start_end"
+	window.performance.getEntriesByName("measure_no_start_end")[0].startTime is correct
+	window.performance.getEntriesByName("measure_no_start_end", "measure")[0] returns an object containing the "measure_no_start_end" measure in the correct order, and its value matches the "measure_no_start_end" measure returned by window.performance.getEntriesByName("measure_no_start_end")
+	window.performance.getEntriesByName("measure_no_start_no_end")[0].entryType == "measure"
+	window.performance.getEntriesByName("measure_no_start_no_end")[0].name == "measure_no_start_no_end"
+	window.performance.getEntriesByName("measure_no_start_no_end")[0].startTime is correct
+	window.performance.getEntriesByName("measure_no_start_no_end")[1].entryType == "measure"
+	window.performance.getEntriesByName("measure_no_start_no_end")[1].name == "measure_no_start_no_end"
+	window.performance.getEntriesByName("measure_no_start_no_end")[1].startTime is correct
+	window.performance.getEntriesByName("measure_no_start_no_end", "measure")[0] returns an object containing the "measure_no_start_no_end" measure in the correct order, and its value matches the "measure_no_start_no_end" measure returned by window.performance.getEntriesByName("measure_no_start_no_end")
+	window.performance.getEntriesByName("measure_no_start_no_end", "measure")[1] returns an object containing the "measure_no_start_no_end" measure in the correct order, and its value matches the "measure_no_start_no_end" measure returned by window.performance.getEntriesByName("measure_no_start_no_end")
+	window.performance.getEntriesByName("measure_start_end")[0].duration is approximately correct (up to 20ms difference allowed)
+	window.performance.getEntriesByName("measure_start_end")[0].entryType == "measure"
+	window.performance.getEntriesByName("measure_start_end")[0].name == "measure_start_end"
+	window.performance.getEntriesByName("measure_start_end")[0].startTime is correct
+	window.performance.getEntriesByName("measure_start_end", "measure")[0] returns an object containing the "measure_start_end" measure in the correct order, and its value matches the "measure_start_end" measure returned by window.performance.getEntriesByName("measure_start_end")
+	window.performance.getEntriesByName("measure_start_no_end")[0].duration is approximately correct (up to 20ms difference allowed)
+	window.performance.getEntriesByName("measure_start_no_end")[0].entryType == "measure"
+	window.performance.getEntriesByName("measure_start_no_end")[0].name == "measure_start_no_end"
+	window.performance.getEntriesByName("measure_start_no_end")[0].startTime is correct
+	window.performance.getEntriesByName("measure_start_no_end", "measure")[0] returns an object containing the "measure_start_no_end" measure in the correct order, and its value matches the "measure_start_no_end" measure returned by window.performance.getEntriesByName("measure_start_no_end")
+	window.performance.getEntriesByType("measure") returns an object containing all test measures in order.
+	window.performance.getEntriesByType("measure") returns an object containing the "measure_no_start_end" measure, and it's value matches the measure returned by window.performance.getEntriesByName("measure_no_start_end")[0].
+	window.performance.getEntriesByType("measure") returns an object containing the "measure_start_end" measure, and it's value matches the measure returned by window.performance.getEntriesByName("measure_start_end")[0].
+	window.performance.getEntriesByType("measure") returns an object containing the "measure_start_no_end" measure, and it's value matches the measure returned by window.performance.getEntriesByName("measure_start_no_end")[0].
+user-timing/measure_exception.html
+	Invocation of performance.measure("Exception1", "NonExistMark1") should throw SYNTAX_ERR Exception.
+	Invocation of performance.measure("Exception2", "NonExistMark1", "navigationStart") should throw SYNTAX_ERR Exception.
+	Invocation of performance.measure("Exception3", "navigationStart", "NonExistMark1") should throw SYNTAX_ERR Exception.
+	Invocation of performance.measure("Exception4", "NonExistMark1", "ExistMark") should throw SYNTAX_ERR Exception.
+	Invocation of performance.measure("Exception5", "ExistMark", "NonExistMark1") should throw SYNTAX_ERR Exception.
+	Invocation of performance.measure("Exception6", "NonExistMark1", "NonExistMark2") should throw SYNTAX_ERR Exception.
+	Invocation of performance.measure("Exception7", "redirectStart") should throw INVALID_ACCESS_ERR Exception.
+	Invocation of performance.measure("Exception9", {"start": 1, "duration": 2, "end": 3}) should throw TypeError Exception.
+	Invocation of performance.measure() should throw TypeError Exception.
+user-timing/measure_exceptions_navigation_timing.html
+	window.performance.measure("measure", "loadEventEnd"), where "loadEventEnd" is a navigation timing attribute with a value of 0, throws a InvalidAccessError exception.
+	window.performance.measure("measure", "loadEventEnd", "loadEventEnd"), where "loadEventEnd" is a navigation timing attribute with a value of 0, throws a InvalidAccessError exception.
+	window.performance.measure("measure", "loadEventEnd", "responseEnd"), where "loadEventEnd" is a navigation timing attribute with a value of 0, throws a InvalidAccessError exception.
+	window.performance.measure("measure", "navigationStart", "loadEventEnd"), where "loadEventEnd" is a navigation timing attribute with a value of 0, throws a InvalidAccessError exception.
+user-timing/measure_navigation_timing.html
+	window.performance is defined
+	window.performance.getEntriesByName("measure_mark_start_nav_end")[0].duration is approximately correct (up to 20ms difference allowed)
+	window.performance.getEntriesByName("measure_mark_start_nav_end")[0].entryType == "measure"
+	window.performance.getEntriesByName("measure_mark_start_nav_end")[0].name == "measure_mark_start_nav_end"
+	window.performance.getEntriesByName("measure_mark_start_nav_end")[0].startTime is correct
+	window.performance.getEntriesByName("measure_nav_start_mark_end")[0].duration is approximately correct (up to 20ms difference allowed)
+	window.performance.getEntriesByName("measure_nav_start_mark_end")[0].entryType == "measure"
+	window.performance.getEntriesByName("measure_nav_start_mark_end")[0].name == "measure_nav_start_mark_end"
+	window.performance.getEntriesByName("measure_nav_start_mark_end")[0].startTime is correct
+	window.performance.getEntriesByName("measure_nav_start_nav_end")[0].duration is approximately correct (up to 20ms difference allowed)
+	window.performance.getEntriesByName("measure_nav_start_nav_end")[0].entryType == "measure"
+	window.performance.getEntriesByName("measure_nav_start_nav_end")[0].name == "measure_nav_start_nav_end"
+	window.performance.getEntriesByName("measure_nav_start_nav_end")[0].startTime is correct
+	window.performance.getEntriesByName("measure_nav_start_no_end")[0].entryType == "measure"
+	window.performance.getEntriesByName("measure_nav_start_no_end")[0].name == "measure_nav_start_no_end"
+	window.performance.getEntriesByName("measure_nav_start_no_end")[0].startTime is correct
+user-timing/measure_syntax_err.any.html
+	Create a mark "existing_mark"
+	self.performance.measure("measure", "existing_mark", "mark"), where "mark" is a non-existent mark, throws a SyntaxError exception.
+	self.performance.measure("measure", "mark"), where "mark" is a non-existent mark, throws a SyntaxError exception.
+	self.performance.measure("measure", "mark", "existing_mark"), where "mark" is a non-existent mark, throws a SyntaxError exception.
+	self.performance.measure("measure", "mark", "mark"), where "mark" is a non-existent mark, throws a SyntaxError exception.
+user-timing/measures.html
+	Checking all doubly measured entries.Entries in entrylist should be in order.
+	Checking all doubly measured entries.Entry_list 0. Entry "" should be one that we have set.
+	Checking all doubly measured entries.Entry_list 0. duration should be a number.
+	Checking all doubly measured entries.Entry_list 0. entryType should be "measure".
+	Checking all doubly measured entries.Entry_list 0. startTime should be a number.
+	Checking all doubly measured entries.Entry_list 1. Entry "aaa" should be one that we have set.
+	Checking all doubly measured entries.Entry_list 1. duration should be a number.
+	Checking all doubly measured entries.Entry_list 1. entryType should be "measure".
+	Checking all doubly measured entries.Entry_list 1. startTime should be a number.
+	Checking all doubly measured entries.Entry_list 2. Entry "" should be one that we have set.
+	Checking all doubly measured entries.Entry_list 2. duration should be a number.
+	Checking all doubly measured entries.Entry_list 2. entryType should be "measure".
+	Checking all doubly measured entries.Entry_list 2. startTime should be a number.
+	Checking all doubly measured entries.Entry_list 3. Entry "aaa" should be one that we have set.
+	Checking all doubly measured entries.Entry_list 3. duration should be a number.
+	Checking all doubly measured entries.Entry_list 3. entryType should be "measure".
+	Checking all doubly measured entries.Entry_list 3. startTime should be a number.
+	Checking all doubly measured entries.Entry_list 4. Entry "2" should be one that we have set.
+	Checking all doubly measured entries.Entry_list 4. duration should be a number.
+	Checking all doubly measured entries.Entry_list 4. entryType should be "measure".
+	Checking all doubly measured entries.Entry_list 4. startTime should be a number.
+	Checking all doubly measured entries.Entry_list 5. Entry "2" should be one that we have set.
+	Checking all doubly measured entries.Entry_list 5. duration should be a number.
+	Checking all doubly measured entries.Entry_list 5. entryType should be "measure".
+	Checking all doubly measured entries.Entry_list 5. startTime should be a number.
+	Checking all doubly measured entries.There should be 6 entries.
+	Checking all entries.Entries in entrylist should be in order.
+	Checking all entries.Entry_list 0. Entry "" should be one that we have set.
+	Checking all entries.Entry_list 0. duration should be a number.
+	Checking all entries.Entry_list 0. entryType should be "measure".
+	Checking all entries.Entry_list 0. startTime should be a number.
+	Checking all entries.Entry_list 1. Entry "aaa" should be one that we have set.
+	Checking all entries.Entry_list 1. duration should be a number.
+	Checking all entries.Entry_list 1. entryType should be "measure".
+	Checking all entries.Entry_list 1. startTime should be a number.
+	Checking all entries.Entry_list 2. Entry "2" should be one that we have set.
+	Checking all entries.Entry_list 2. duration should be a number.
+	Checking all entries.Entry_list 2. entryType should be "measure".
+	Checking all entries.Entry_list 2. startTime should be a number.
+	Checking all entries.There should be 3 entries.
+	First loop: checking entry of name "".Entries in entrylist should be in order.
+	First loop: checking entry of name "".Entry_list 0. Entry "" should be one that we have set.
+	First loop: checking entry of name "".Entry_list 0. duration should be a number.
+	First loop: checking entry of name "".Entry_list 0. entryType should be "measure".
+	First loop: checking entry of name "".Entry_list 0. startTime should be a number.
+	First loop: checking entry of name "".There should be 1 entries.
+	First loop: checking entry of name "2".Entries in entrylist should be in order.
+	First loop: checking entry of name "2".Entry_list 0. Entry "2" should be one that we have set.
+	First loop: checking entry of name "2".Entry_list 0. duration should be a number.
+	First loop: checking entry of name "2".Entry_list 0. entryType should be "measure".
+	First loop: checking entry of name "2".Entry_list 0. startTime should be a number.
+	First loop: checking entry of name "2".There should be 1 entries.
+	First loop: checking entry of name "aaa".Entries in entrylist should be in order.
+	First loop: checking entry of name "aaa".Entry_list 0. Entry "aaa" should be one that we have set.
+	First loop: checking entry of name "aaa".Entry_list 0. duration should be a number.
+	First loop: checking entry of name "aaa".Entry_list 0. entryType should be "measure".
+	First loop: checking entry of name "aaa".Entry_list 0. startTime should be a number.
+	First loop: checking entry of name "aaa".There should be 1 entries.
+	Second loop step 0: checking entry of name "".Entries in entrylist should be in order.
+	Second loop step 0: checking entry of name "".Entry_list 0. Entry "" should be one that we have set.
+	Second loop step 0: checking entry of name "".Entry_list 0. duration should be a number.
+	Second loop step 0: checking entry of name "".Entry_list 0. entryType should be "measure".
+	Second loop step 0: checking entry of name "".Entry_list 0. startTime should be a number.
+	Second loop step 0: checking entry of name "".Entry_list 1. Entry "" should be one that we have set.
+	Second loop step 0: checking entry of name "".Entry_list 1. duration should be a number.
+	Second loop step 0: checking entry of name "".Entry_list 1. entryType should be "measure".
+	Second loop step 0: checking entry of name "".Entry_list 1. startTime should be a number.
+	Second loop step 0: checking entry of name "".There should be 2 entries.
+	Second loop step 1: checking entry of name "aaa".Entries in entrylist should be in order.
+	Second loop step 1: checking entry of name "aaa".Entry_list 0. Entry "aaa" should be one that we have set.
+	Second loop step 1: checking entry of name "aaa".Entry_list 0. duration should be a number.
+	Second loop step 1: checking entry of name "aaa".Entry_list 0. entryType should be "measure".
+	Second loop step 1: checking entry of name "aaa".Entry_list 0. startTime should be a number.
+	Second loop step 1: checking entry of name "aaa".Entry_list 1. Entry "aaa" should be one that we have set.
+	Second loop step 1: checking entry of name "aaa".Entry_list 1. duration should be a number.
+	Second loop step 1: checking entry of name "aaa".Entry_list 1. entryType should be "measure".
+	Second loop step 1: checking entry of name "aaa".Entry_list 1. startTime should be a number.
+	Second loop step 1: checking entry of name "aaa".There should be 2 entries.
+	Second loop step 2: checking entry of name "".Entries in entrylist should be in order.
+	Second loop step 2: checking entry of name "".Entry_list 0. Entry "" should be one that we have set.
+	Second loop step 2: checking entry of name "".Entry_list 0. duration should be a number.
+	Second loop step 2: checking entry of name "".Entry_list 0. entryType should be "measure".
+	Second loop step 2: checking entry of name "".Entry_list 0. startTime should be a number.
+	Second loop step 2: checking entry of name "".Entry_list 1. Entry "" should be one that we have set.
+	Second loop step 2: checking entry of name "".Entry_list 1. duration should be a number.
+	Second loop step 2: checking entry of name "".Entry_list 1. entryType should be "measure".
+	Second loop step 2: checking entry of name "".Entry_list 1. startTime should be a number.
+	Second loop step 2: checking entry of name "".There should be 2 entries.
+	Second loop step 3: checking entry of name "aaa".Entries in entrylist should be in order.
+	Second loop step 3: checking entry of name "aaa".Entry_list 0. Entry "aaa" should be one that we have set.
+	Second loop step 3: checking entry of name "aaa".Entry_list 0. duration should be a number.
+	Second loop step 3: checking entry of name "aaa".Entry_list 0. entryType should be "measure".
+	Second loop step 3: checking entry of name "aaa".Entry_list 0. startTime should be a number.
+	Second loop step 3: checking entry of name "aaa".Entry_list 1. Entry "aaa" should be one that we have set.
+	Second loop step 3: checking entry of name "aaa".Entry_list 1. duration should be a number.
+	Second loop step 3: checking entry of name "aaa".Entry_list 1. entryType should be "measure".
+	Second loop step 3: checking entry of name "aaa".Entry_list 1. startTime should be a number.
+	Second loop step 3: checking entry of name "aaa".There should be 2 entries.
+	Second loop step 4: checking entry of name "2".Entries in entrylist should be in order.
+	Second loop step 4: checking entry of name "2".Entry_list 0. Entry "2" should be one that we have set.
+	Second loop step 4: checking entry of name "2".Entry_list 0. duration should be a number.
+	Second loop step 4: checking entry of name "2".Entry_list 0. entryType should be "measure".
+	Second loop step 4: checking entry of name "2".Entry_list 0. startTime should be a number.
+	Second loop step 4: checking entry of name "2".Entry_list 1. Entry "2" should be one that we have set.
+	Second loop step 4: checking entry of name "2".Entry_list 1. duration should be a number.
+	Second loop step 4: checking entry of name "2".Entry_list 1. entryType should be "measure".
+	Second loop step 4: checking entry of name "2".Entry_list 1. startTime should be a number.
+	Second loop step 4: checking entry of name "2".There should be 2 entries.
+	Second loop step 5: checking entry of name "2".Entries in entrylist should be in order.
+	Second loop step 5: checking entry of name "2".Entry_list 0. Entry "2" should be one that we have set.
+	Second loop step 5: checking entry of name "2".Entry_list 0. duration should be a number.
+	Second loop step 5: checking entry of name "2".Entry_list 0. entryType should be "measure".
+	Second loop step 5: checking entry of name "2".Entry_list 0. startTime should be a number.
+	Second loop step 5: checking entry of name "2".Entry_list 1. Entry "2" should be one that we have set.
+	Second loop step 5: checking entry of name "2".Entry_list 1. duration should be a number.
+	Second loop step 5: checking entry of name "2".Entry_list 1. entryType should be "measure".
+	Second loop step 5: checking entry of name "2".Entry_list 1. startTime should be a number.
+	Second loop step 5: checking entry of name "2".There should be 2 entries.
+	There should be 0 entries returned.
+user-timing/structured-serialize-detail.any.html
+	The detail property in the measure method should be the same reference.
+	When accessing detail from a mark entry and the detail is not provided, just return a null value.
+	When accessing detail from a measure entry and the detail is not provided, just return a null value.
+user-timing/supported-usertiming-types.any.html
+	'mark' entries should be observable.
+	'measure' entries should be observable.
+	supportedEntryTypes contains 'mark' and 'measure'.
+user-timing/user-timing-tojson.html
+	Test toJSON() in PerformanceMark
+	Test toJSON() in PerformanceMeasure
+user-timing/user_timing_exists.any.html
+	self.performance.clearMarks is defined.
+	self.performance.clearMeasures is defined.
+	self.performance.mark is defined.
+	self.performance.measure is defined.

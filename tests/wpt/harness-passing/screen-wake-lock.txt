@@ -1,0 +1,37 @@
+# The testharness subtests under screen-wake-lock that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+screen-wake-lock/idlharness.https.window.html
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: attribute wakeLock
+	Navigator interface: navigator must inherit property "wakeLock" with the proper type
+	Partial interface Navigator: member names are unique
+	Partial interface Navigator: original interface defined
+	Partial interface Navigator[2]: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	Stringification of navigator.wakeLock
+	WakeLock interface object length
+	WakeLock interface object name
+	WakeLock interface: calling request(optional WakeLockType) on navigator.wakeLock with too few arguments must throw TypeError
+	WakeLock interface: existence and properties of interface object
+	WakeLock interface: existence and properties of interface prototype object
+	WakeLock interface: existence and properties of interface prototype object's "constructor" property
+	WakeLock interface: existence and properties of interface prototype object's @@unscopables property
+	WakeLock interface: navigator.wakeLock must inherit property "request(optional WakeLockType)" with the proper type
+	WakeLock interface: operation request(optional WakeLockType)
+	WakeLock must be primary interface of navigator.wakeLock
+	idl_test validation
+screen-wake-lock/wakelock-active-document.https.window.html
+	navigator.wakeLock.request() aborts if the document becomes not active.
+	navigator.wakeLock.request() aborts if the document is active, but not fully active.
+	navigator.wakeLock.request() aborts if the document is not fully active.
+screen-wake-lock/wakelock-disabled-by-permissions-policy.https.html
+	Permissions-Policy header "screen-wake-lock=()" disallows the top-level document.
+screen-wake-lock/wakelock-type.https.window.html
+	'TypeError' is thrown when set an invalid wake lock type

@@ -1,0 +1,43 @@
+# The testharness subtests under dpub-aam that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+dpub-aam/role/roles.html
+	role: doc-abstract
+	role: doc-acknowledgments
+	role: doc-afterword
+	role: doc-appendix
+	role: doc-backlink
+	role: doc-bibliography
+	role: doc-biblioref
+	role: doc-chapter
+	role: doc-colophon
+	role: doc-conclusion
+	role: doc-cover
+	role: doc-credit
+	role: doc-credits
+	role: doc-dedication
+	role: doc-endnotes
+	role: doc-epigraph
+	role: doc-epilogue
+	role: doc-errata
+	role: doc-example
+	role: doc-footnote
+	role: doc-foreword
+	role: doc-glossary
+	role: doc-glossref
+	role: doc-index
+	role: doc-introduction
+	role: doc-noteref
+	role: doc-notice
+	role: doc-pagebreak
+	role: doc-pagefooter
+	role: doc-pageheader
+	role: doc-pagelist
+	role: doc-part
+	role: doc-preface
+	role: doc-prologue
+	role: doc-pullquote
+	role: doc-qna
+	role: doc-subtitle
+	role: doc-tip
+	role: doc-toc

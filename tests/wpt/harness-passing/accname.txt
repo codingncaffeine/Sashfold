@@ -1,0 +1,496 @@
+# The testharness subtests under accname that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+accname/aria-owns.html
+	A button using aria-owns to specify its label
+	A link using aria-owns to concatenate extra text
+	Computed name of parent heading excludes content relocated by aria-owns
+	Computed name of parent heading persists when aria-owns fails to relocate its contents
+	Ignore aria-owns when it targets an element that is hidden from all users
+	Ignore aria-owns when it targets an element with an ancestor that is hidden from all users
+	Ignore aria-owns when on an element that is hidden from all users
+	Ignore aria-owns when on an element with aria-hidden
+	aria-hidden remains in effect on an element after it is relocated using aria-owns
+accname/basic.html
+	tests labelFrom: author
+	tests labelFrom: contents
+accname/name/comp_embedded_control.html
+	button aria-labelledby referencing checkbox labelled via aria-label
+	button aria-labelledby referencing checkbox labelled via label element
+	button aria-labelledby referencing radio button labelled via label element
+	checkbox label with embedded ARIA slider (aria-valuenow)
+	checkbox label with embedded ARIA slider (aria-valuetext)
+	checkbox label with embedded ARIA spinbutton (aria-valuenow)
+	checkbox label with embedded ARIA spinbutton (aria-valuetext)
+	checkbox label with embedded combobox (div)
+	checkbox label with embedded combobox (input[type=text])
+	checkbox label with embedded combobox (span)
+	checkbox label with embedded input[type=number]
+	checkbox label with embedded input[type=range]
+	checkbox label with embedded listbox>option[aria-selected=true]
+	checkbox label with embedded select:not([size])
+	checkbox label with embedded select[size]
+	checkbox label with embedded textfield
+	label of embedded ARIA slider (aria-valuenow) inside checkbox label
+	label of embedded ARIA slider (aria-valuetext) inside checkbox label
+	label of embedded ARIA spinbutton (aria-valuenow) inside checkbox label
+	label of embedded ARIA spinbutton (aria-valuetext) inside checkbox label
+	label of embedded combobox (div) inside checkbox label
+	label of embedded combobox (input[type=text]) inside checkbox label
+	label of embedded combobox (span) inside checkbox label
+	label of embedded input[type=number] inside checkbox label
+	label of embedded input[type=range] inside checkbox label
+	label of embedded listbox>option[aria-selected=true] inside checkbox label
+	label of embedded select:not([size]) inside checkbox label
+	label of embedded select[size] inside checkbox label
+	label of embedded textfield inside checkbox label
+accname/name/comp_hidden_not_referenced.html
+	Fieldset that is aria-labelledby hidden legend
+	Input that is aria-labelledby hidden label
+	Table that is aria-labelledby hidden caption
+	button containing a rendered, unreferenced element that is aria-hidden=true, an unreferenced element with the hidden host language attribute, and an unreferenced element that is unconditionally rendered
+	button labelled by element that is aria-hidden=true
+	button labelled by element with the hidden host language attribute
+	heading with name from content, containing element that is visibility:hidden with nested content that is visibility:visible
+	link labelled by elements with assorted visibility and a11y tree exposure
+accname/name/comp_host_language_label.html
+	html: fieldset > legend
+	html: img[alt] (non-empty)
+	html: input[type=button]
+	html: input[type=image]
+	html: input[type=reset]
+	html: input[type=submit]
+	html: label input[type=checkbox] encapsulation
+	html: label input[type=checkbox][checked] encapsulation
+	html: label input[type=checkbox][value='test'] encapsulation
+	html: label input[type=checkbox][value='test'][checked] encapsulation
+	html: label input[type=color] encapsulation
+	html: label input[type=color][value='#999999'] encapsulation
+	html: label input[type=date] encapsulation
+	html: label input[type=date][value='2025-01-01'] encapsulation
+	html: label input[type=datetime-local] encapsulation
+	html: label input[type=datetime-local][value='2025-01-01T00:01'] encapsulation
+	html: label input[type=email] encapsulation
+	html: label input[type=email][value='test@test.com'] encapsulation
+	html: label input[type=month] encapsulation
+	html: label input[type=month][value='2025-01'] encapsulation
+	html: label input[type=number] encapsulation
+	html: label input[type=number][value=1] encapsulation
+	html: label input[type=password] encapsulation
+	html: label input[type=password][value='test'] encapsulation
+	html: label input[type=radio] encapsulation
+	html: label input[type=radio][value='test'] encapsulation
+	html: label input[type=range] encapsulation
+	html: label input[type=range][value='5'][min='0'][max='10'] encapsulation
+	html: label input[type=search] encapsulation
+	html: label input[type=search][value='test'] encapsulation
+	html: label input[type=tel] encapsulation
+	html: label input[type=tel][value='123-45-678'] encapsulation
+	html: label input[type=time] encapsulation
+	html: label input[type=time][value='00:01'] encapsulation
+	html: label input[type=url] encapsulation
+	html: label input[type=url][value='https://www.w3.org'] encapsulation
+	html: label input[type=week] encapsulation
+	html: label input[type=week][value='2025-W01'] encapsulation
+	html: label[for] input[type=checkbox]
+	html: label[for] input[type=checkbox][checked]
+	html: label[for] input[type=checkbox][checked][value='test']
+	html: label[for] input[type=checkbox][value='test']
+	html: label[for] input[type=color]
+	html: label[for] input[type=color][value='#999999']
+	html: label[for] input[type=date]
+	html: label[for] input[type=date][value='2025-01-01']
+	html: label[for] input[type=datetime-local]
+	html: label[for] input[type=datetime-local][value='2025-01-01T00:01']
+	html: label[for] input[type=email]
+	html: label[for] input[type=email][value='test@test.com']
+	html: label[for] input[type=month]
+	html: label[for] input[type=month][value='2025-01']
+	html: label[for] input[type=number]
+	html: label[for] input[type=number][value=2025]
+	html: label[for] input[type=password]
+	html: label[for] input[type=password][value='test']
+	html: label[for] input[type=radio]
+	html: label[for] input[type=radio][value='test']
+	html: label[for] input[type=range]
+	html: label[for] input[type=range][min=0][max=10][value=5]
+	html: label[for] input[type=search]
+	html: label[for] input[type=search][value='test']
+	html: label[for] input[type=tel]
+	html: label[for] input[type=tel][value='123-45-678']
+	html: label[for] input[type=text]
+	html: label[for] input[type=text] encapsulation
+	html: label[for] input[type=text][value='test']
+	html: label[for] input[type=text][value='test'] encapsulation
+	html: label[for] input[type=time]
+	html: label[for] input[type=time][value='00:01']
+	html: label[for] input[type=url]
+	html: label[for] input[type=url][value='https://www.w3.org']
+	html: label[for] input[type=week]
+	html: label[for] input[type=week][value='2025-W01']
+	html: multiple label elements[for]
+	html: picture > img[alt] (non-empty)
+	html: select encapsulation
+	html: select for/id
+	html: table > caption
+	img[alt] with form feed as name
+	img[alt] with interior form feed in the name
+	img[alt] with interior new line in the name
+	img[alt] with interior single space and tab in the name
+	img[alt] with interior single tab in the name
+	img[alt] with new line as name
+	img[alt] with single space character and tab as name
+	img[alt] with single space character as name
+	img[alt] with single tab as name
+accname/name/comp_label.html
+	button name from contents is superceded by aria-label
+	button with blank braille pattern has name as such (not treated as whitespace per Unicode standard)
+	button with carriage return as aria-label does not use aria-label as name
+	button with empty aria-label does not use aria-label as name
+	button with leading form feed control character in aria-label is valid
+	button with leading nbsp char in aria-label is valid (and uses aria-label)
+	button with space characters as aria-label does not use aria-label as name
+	button with title is superceded by aria-label
+	button's hidden referenced name (display:none) supercedes aria-label
+	button's hidden referenced name (visibility:hidden) supercedes aria-label
+	button's hidden referenced name (visibility:hidden) with hidden aria-labelledby traversal falls back to aria-label
+	div with role alert and carriage return in aria-label is valid
+	h1 text is superceded by aria-label
+	img's aria-label supercedes alt attribute
+	input with label for association is superceded by aria-label
+	label valid on article element
+	label valid on aside element
+	label valid on blockquote element
+	label valid on button element
+	label valid on div with alert role
+	label valid on div with alertdialog role
+	label valid on div with application role
+	label valid on div with article role
+	label valid on div with banner role
+	label valid on div with blockquote role
+	label valid on div with button role
+	label valid on div with cell role
+	label valid on div with checkbox role
+	label valid on div with columnheader role
+	label valid on div with combobox role
+	label valid on div with complementary role
+	label valid on div with contentinfo role
+	label valid on div with dialog role
+	label valid on div with directory role
+	label valid on div with document role
+	label valid on div with feed role
+	label valid on div with figure role
+	label valid on div with form role
+	label valid on div with grid role
+	label valid on div with gridcell role
+	label valid on div with group role
+	label valid on div with heading role
+	label valid on div with img role
+	label valid on div with link role
+	label valid on div with list role
+	label valid on div with listbox role
+	label valid on div with listitem role
+	label valid on div with log role
+	label valid on div with main role
+	label valid on div with marquee role
+	label valid on div with math role
+	label valid on div with menu role
+	label valid on div with menubar role
+	label valid on div with menuitem role
+	label valid on div with menuitemcheckbox role
+	label valid on div with menuitemradio role
+	label valid on div with meter role
+	label valid on div with navigation role
+	label valid on div with note role
+	label valid on div with option role
+	label valid on div with progressbar role
+	label valid on div with radio role
+	label valid on div with radiogroup role
+	label valid on div with region role
+	label valid on div with row role
+	label valid on div with rowgroup role
+	label valid on div with rowheader role
+	label valid on div with scrollbar role
+	label valid on div with search role
+	label valid on div with searchbox role
+	label valid on div with separator role
+	label valid on div with slider role
+	label valid on div with spinbutton role
+	label valid on div with status role
+	label valid on div with switch role
+	label valid on div with tab role
+	label valid on div with table role
+	label valid on div with tablist role
+	label valid on div with tabpanel role
+	label valid on div with textbox role
+	label valid on div with timer role
+	label valid on div with toolbar role
+	label valid on div with tooltip role
+	label valid on div with tree role
+	label valid on div with treegrid role
+	label valid on div with treeitem role
+	label valid on dl element
+	label valid on fieldset element
+	label valid on figure element
+	label valid on footer element
+	label valid on form element
+	label valid on h1 element
+	label valid on h2 element
+	label valid on h3 element
+	label valid on h4 element
+	label valid on h5 element
+	label valid on h6 element
+	label valid on header element
+	label valid on hr element
+	label valid on img element
+	label valid on input type checkbox element
+	label valid on input type radio element
+	label valid on input type search element
+	label valid on input type text element
+	label valid on link element
+	label valid on list (ordered) element
+	label valid on list (unordered) element
+	label valid on listitem element
+	label valid on main element
+	label valid on math element
+	label valid on meter element
+	label valid on nav element
+	label valid on option element
+	label valid on section element
+	label valid on select element
+	label valid on table element
+	label valid on tbody element
+	label valid on td element
+	label valid on textarea element
+	label valid on tfoot element
+	label valid on th (scope row) element
+	label valid on th element with the scope of col
+	label valid on thead element
+	label valid on tr element
+	link's aria-labelledby name supercedes aria-label
+	link's name with leading whitespace in aria-label is valid
+	link's name with tab in aria-label is valid
+	nav with trailing nbsp char aria-label is valid (nbsp is preserved in name)
+	svg's aria-label supercedes title tag
+	textarea with tab character as aria-label does not use aria-label as name
+	textarea's name with trailing whitespace in aria-label is valid
+accname/name/comp_labeledby_non_standard.html
+	div group with aria-label and aria-labeledby
+	div group with aria-labeledby
+	div group with aria-labeledby and aria-labelledby
+accname/name/comp_labelledby.html
+	button labelled by [aria-labeledby][aria-labelledby]
+	button labelled by aria-labelledby supercedes aria-labeledby (non-standard spelling)
+	div group explicitly labelledby heading
+	div group explicitly labelledby self and heading
+	div labelled by [aria-labeledby][aria-labelledby]
+	div labelled by aria-labelledby supercedes aria-labeledby (non-standard spelling)
+	link labelled by [aria-labeledby][aria-labelledby]
+	link labelled by aria-labelledby supercedes aria-labeledby (non-standard spelling)
+	link name from content for each child including nested image (referenced elsewhere via labeledby)
+	nav with verified spaces appended between each of IDREFS
+accname/name/comp_labelledby_hidden_nodes.html
+	button with aria-labelledby using HTML5 hidden span (with nested hidden sibling spans)
+	button with aria-labelledby using HTML5 hidden span (with nested span)
+	button with aria-labelledby using HTML5 hidden span (with nested spans, depth 2)
+	button with aria-labelledby using aria-hidden hidden span (with nested sibling spans)
+	button with aria-labelledby using aria-hidden span (with nested span)
+	button with aria-labelledby using aria-hidden span (with nested spans, depth 2)
+	button with aria-labelledby using display:none hidden span (with nested sibling spans)
+	button with aria-labelledby using display:none hidden span (with nested span)
+	button with aria-labelledby using display:none hidden span (with nested spans, depth 2)
+	button with aria-labelledby using span with display:none (with nested display:inline sibling spans)
+	button with aria-labelledby using span with visibility:collapse (with nested visible sibling spans)
+	button with aria-labelledby using span with visibility:hidden (with nested visibility:visible sibling spans)
+	button with aria-labelledby using span without HTML5 hidden (with nested HTML5 hidden spans, depth 2)
+	button with aria-labelledby using span without HTML5 hidden (with nested hidden sibling spans)
+	button with aria-labelledby using span without aria-hidden (with nested aria-hidden spans, depth 2)
+	button with aria-labelledby using span without display:none (with nested display:none sibling spans)
+	button with aria-labelledby using span without display:none (with nested display:none spans, depth 2)
+	button with aria-labelledby using span without visibility:collapse (with nested visibility:collapse sibling spans)
+	button with aria-labelledby using span without visibility:collapse (with nested visibility:visible spans, depth 2)
+	button with aria-labelledby using span without visibility:hidden (with nested visibility:hidden sibling spans)
+	button with aria-labelledby using span without visibility:hidden (with nested visibility:hidden spans, depth 2)
+	button with aria-labelledby using visibility:collapse span (with nested sibling spans)
+	button with aria-labelledby using visibility:collapse span (with nested span)
+	button with aria-labelledby using visibility:collapse span (with nested spans, depth 2)
+	button with aria-labelledby using visibility:hidden hidden span (with nested sibling spans)
+	button with aria-labelledby using visibility:hidden span (with nested span)
+	button with aria-labelledby using visibility:hidden span (with nested spans, depth 2)
+accname/name/comp_name_from_content.html
+	aria button name from content, block
+	aria button name from content, inline
+	aria heading name from content, block
+	aria heading name from content, inline
+	aria link name from content, block
+	aria link name from content, inline
+	button name from content
+	button name from content for each child
+	button name from content for each child (no space, display:block)
+	button name from content for each child (no space, display:inline-block)
+	button name from content for each child (no space, inline)
+	button name from content for each child including image
+	button name from content for each child including nested image
+	button name from content no space joiners ::before and ::after
+	button name from content with ::after
+	button name from content with ::before
+	button name from content with ::before and ::after
+	button name from content with ::before and ::after in rtl
+	button name from fallback content mixing attr() and strings with ::before and ::after
+	button name from fallback content with ::before and ::after
+	button with alt counter on ::before
+	button with multiple alt counters and counter increments
+	explicit button name from content containing a dfn element
+	explicit button name from content containing an element explicit with term role
+	explicit heading name from content containing a dfn element
+	explicit heading name from content containing an element explicit with term role
+	explicit link name from content containing a dfn element
+	explicit link name from content containing an element explicit with term role
+	heading name from content
+	heading name from content for each child
+	heading name from content for each child (no space, display:block)
+	heading name from content for each child (no space, display:inline-block)
+	heading name from content for each child (no space, inline)
+	heading name from content for each child including image
+	heading name from content for each child including nested button with nested image
+	heading name from content for each child including nested image
+	heading name from content for each child including nested link using aria-label with nested image
+	heading name from content for each child including nested link using aria-labelledby with nested image
+	heading name from content for each child including nested link with nested image
+	heading name from content for each child including two nested links using aria-labelledby with nested image
+	heading name from content no space joiners ::before and ::after
+	heading name from content with ::after
+	heading name from content with ::before
+	heading name from content with ::before and ::after
+	heading name from content with ::before and ::after in rtl
+	heading name from content with text-transform:capitalize
+	heading name from content with text-transform:full-size-kana
+	heading name from content with text-transform:lowercase
+	heading name from content with text-transform:none
+	heading name from content with text-transform:uppercase
+	heading name from fallback content mixing attr() and strings with ::before and ::after
+	heading name from fallback content with ::before and ::after
+	heading with alt counter on ::before
+	heading with multiple alt counters and counter increments
+	implicit button name from content containing a dfn element
+	implicit button name from content containing an element with explicit term role
+	implicit heading name from content containing a dfn element
+	implicit heading name from content containing an element with explicit term role
+	implicit link name from content containing a dfn element
+	implicit link name from content containing an element explicit with term role
+	link name from content
+	link name from content for each child
+	link name from content for each child (no space, display:block)
+	link name from content for each child (no space, display:inline-block)
+	link name from content for each child (no space, inline)
+	link name from content for each child including image
+	link name from content for each child including nested image
+	link name from content for each child including nested image (referenced elsewhere via labelledby)
+	link name from content no space joiners ::before and ::after
+	link name from content with ::after
+	link name from content with ::before
+	link name from content with ::before and ::after
+	link name from content with ::before and ::after in rtl
+	link name from fallback content mixing attr() and strings with ::before and ::after
+	link name from fallback content with ::before and ::after
+	link with alt counter on ::before
+	link with multiple alt counters and counter increments
+	primitive radio input with ::before containing empty alternative text
+	primitive radio input with ::before containing empty alternative text for an image
+accname/name/comp_name_from_content_alt_counter_invalidation.html
+	button with alt counter on ::before
+	heading with alt counter on ::before
+	link with alt counter on ::before
+accname/name/comp_name_from_content_alt_counter_multi_instance.html
+	first button
+	heading
+	link
+accname/name/comp_name_from_heading.tentative.html
+	group role, verify name is NOT from heading
+accname/name/comp_name_from_pseudo_content_marker.tentative.html
+	name from ol > listitem with default ::marker
+	name from ul > listitem with default ::marker
+accname/name/comp_text_node.html
+	button with text node, with deeply nested space
+	button with text node, with extra non-breaking space
+	button with text node, with leading/trailing non-breaking space
+	button with text node, with mixed space and non-breaking space
+	button with text node, with non-breaking space
+	button with text node, with single line break
+	button with text node, with tab char
+	button with text/comment/text nodes, no space
+	button with text/comment/text nodes, with space
+	button with text/element/text nodes, no space
+	div[role=heading] with text node, with deeply nested space
+	div[role=heading] with text node, with extra non-breaking space
+	div[role=heading] with text node, with leading/trailing non-breaking space
+	div[role=heading] with text node, with mixed space and non-breaking space
+	div[role=heading] with text node, with non-breaking space
+	div[role=heading] with text node, with single line break
+	div[role=heading] with text node, with tab char
+	div[role=heading] with text/comment/text nodes, no space
+	div[role=heading] with text/comment/text nodes, with space
+	div[role=heading] with text/element/text nodes, no space
+	heading with text node, with deeply nested space
+	heading with text node, with extra non-breaking space
+	heading with text node, with leading/trailing non-breaking space
+	heading with text node, with mixed space and non-breaking space
+	heading with text node, with non-breaking space
+	heading with text node, with single line break
+	heading with text node, with tab char
+	heading with text/comment/text nodes, no space
+	heading with text/comment/text nodes, with space
+	heading with text/element/text nodes, no space
+	link with text node, with deeply nested space
+	link with text node, with extra non-breaking space
+	link with text node, with leading/trailing non-breaking space
+	link with text node, with mixed space and non-breaking space
+	link with text node, with non-breaking space
+	link with text node, with single line break
+	link with text node, with tab char
+	link with text/comment/text nodes, no space
+	link with text/comment/text nodes, with space
+	link with text/element/text nodes, no space
+	span[role=button] with text node, with deeply nested space
+	span[role=button] with text node, with extra non-breaking space
+	span[role=button] with text node, with leading/trailing non-breaking space
+	span[role=button] with text node, with mixed space and non-breaking space
+	span[role=button] with text node, with non-breaking space
+	span[role=button] with text node, with single line break
+	span[role=button] with text node, with tab char
+	span[role=button] with text/comment/text nodes, no space
+	span[role=button] with text/comment/text nodes, with space
+	span[role=button] with text/element/text nodes, no space
+accname/name/comp_tooltip.html
+	abbr with tooltip label
+	button with tooltip label
+	checkbox input with tooltip label
+	div with text with tooltip label
+	email input with placeholder and tooltip label
+	iframe with tooltip label
+	img with tooltip label with alt
+	img with tooltip label without alt
+	img with tooltip label without title
+	link with img with tooltip label
+	link with text with tooltip label and contents
+	link with text with tooltip label and no contents
+	number input with placeholder and tooltip label
+	password input with placeholder and tooltip label
+	radio input with tooltip label
+	search input with placeholder and tooltip label
+	select with tooltip label
+	summary with tooltip label and contents
+	tel input with placeholder and tooltip label
+	text input with placeholder and tooltip label
+	textarea with placeholder and tooltip label
+	url input with placeholder and tooltip label
+accname/name/comp_tooltip.tentative.html
+	img with tooltip label with empty alt
+accname/name/shadowdom/basic.html
+	aria-labelledby reference to element with aria-label inside shadow DOM
+	aria-labelledby reference to element with text content inside shadow DOM
+accname/name/shadowdom/slot.html
+	aria-labelledby reference to element with default slotted text content
+	aria-labelledby reference to element with default slotted text content and aria-label on slot
+	aria-labelledby reference to element with slotted text content
+	aria-labelledby reference to element with slotted text content and aria-label on slot

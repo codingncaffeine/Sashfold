@@ -1,0 +1,77 @@
+# The testharness subtests under permissions that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+permissions/all-permissions.html
+	Query "accelerometer" permission
+	Query "ambient-light-sensor" permission
+	Query "background-fetch" permission
+	Query "background-sync" permission
+	Query "bluetooth" permission
+	Query "camera" permission
+	Query "display-capture" permission
+	Query "geolocation" permission
+	Query "gyroscope" permission
+	Query "magnetometer" permission
+	Query "microphone" permission
+	Query "midi" permission
+	Query "nfc" permission
+	Query "notifications" permission
+	Query "persistent-storage" permission
+	Query "push" permission
+	Query "screen-wake-lock" permission
+	Query "xr-spatial-tracking" permission
+permissions/edge-cases.https.html
+	Query with an unsupported name rejects with TypeError
+permissions/idlharness.any.html
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: attribute permissions
+	Navigator interface: navigator must inherit property "permissions" with the proper type
+	Partial interface Navigator: member names are unique
+	Partial interface Navigator: original interface defined
+	Partial interface Navigator: valid exposure set
+	Partial interface Navigator[2]: member names are unique
+	Partial interface WorkerNavigator: member names are unique
+	Partial interface WorkerNavigator: original interface defined
+	Partial interface WorkerNavigator: valid exposure set
+	Partial interface mixin NavigatorID: member names are unique
+	PermissionStatus interface object length
+	PermissionStatus interface object name
+	PermissionStatus interface: attribute name
+	PermissionStatus interface: attribute onchange
+	PermissionStatus interface: attribute state
+	PermissionStatus interface: existence and properties of interface object
+	PermissionStatus interface: existence and properties of interface prototype object
+	PermissionStatus interface: existence and properties of interface prototype object's "constructor" property
+	PermissionStatus interface: existence and properties of interface prototype object's @@unscopables property
+	PermissionStatus interface: permissionStatus must inherit property "name" with the proper type
+	PermissionStatus interface: permissionStatus must inherit property "onchange" with the proper type
+	PermissionStatus interface: permissionStatus must inherit property "state" with the proper type
+	PermissionStatus must be primary interface of permissionStatus
+	Permissions interface object length
+	Permissions interface object name
+	Permissions interface: calling query(object) on navigator.permissions with too few arguments must throw TypeError
+	Permissions interface: existence and properties of interface object
+	Permissions interface: existence and properties of interface prototype object
+	Permissions interface: existence and properties of interface prototype object's "constructor" property
+	Permissions interface: existence and properties of interface prototype object's @@unscopables property
+	Permissions interface: navigator.permissions must inherit property "query(object)" with the proper type
+	Permissions interface: operation query(object)
+	Permissions must be primary interface of navigator.permissions
+	Stringification of navigator.permissions
+	Stringification of permissionStatus
+	WorkerNavigator includes NavigatorConcurrentHardware: member names are unique
+	WorkerNavigator includes NavigatorID: member names are unique
+	WorkerNavigator includes NavigatorLanguage: member names are unique
+	WorkerNavigator includes NavigatorOnLine: member names are unique
+	idl_test setup
+	idl_test validation
+permissions/permissions-query-permissions-policy-attribute.https.sub.html
+	Permission.state is "denied" in cross-origin iframes.
+permissions/permissionsstatus-name.html
+	Test PermissionStatus's name attribute.

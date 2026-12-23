@@ -33,7 +33,7 @@ if [ "$skip" != "--skip-run" ]; then
         --revision "$here/tests/test262/REVISION" --print 1000000 > "$out/test262.log" 2>&1 || true
     "$build/tests/wpt_reftest" "$here/wpt" "$here/tests/wpt/directories.txt" "$here/tests/wpt/passing.txt" \
         --revision "$here/tests/wpt/REVISION" --print 1000000 > "$out/reftest.log" 2>&1 || true
-    "$build/tests/wpt_testharness" "$here/wpt" "$here/tests/wpt/harness-directories.txt" "$here/tests/wpt/harness-passing.txt" \
+    "$build/tests/wpt_testharness" "$here/wpt" "$here/tests/wpt/harness-directories.txt" "$here/tests/wpt/harness-passing" \
         --revision "$here/tests/wpt/REVISION" --failures "$out/scripted-failures.tsv" > "$out/scripted.log" 2>&1 || true
 fi
 grep -q 'TOTAL' "$out/test262.log" || { echo "test262.log has no score: the runner did not finish" >&2; exit 1; }

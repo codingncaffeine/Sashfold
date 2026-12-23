@@ -1,0 +1,113 @@
+# The testharness subtests under html/cross-origin-embedder-policy that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/cross-origin-embedder-policy/credentialless/reporting-navigation.https.window.html
+	parent: (none), target: (none), 
+	parent: (none), target: |header(cross-origin-embedder-policy,credentialless), 
+	parent: (none), target: |header(cross-origin-embedder-policy,credentialless)|header(cross-origin-resource-policy,cross-origin), 
+	parent: (none), target: |header(cross-origin-resource-policy,cross-origin), 
+	parent: |header(cross-origin-embedder-policy,credentialless), target: |header(cross-origin-embedder-policy,credentialless)|header(cross-origin-resource-policy,cross-origin), 
+	parent: |header(cross-origin-embedder-policy-report-only,credentialless), target: |header(cross-origin-embedder-policy,credentialless)|header(cross-origin-resource-policy,cross-origin), 
+html/cross-origin-embedder-policy/cross-origin-isolated-permission-worker.https.window.html
+	service_worker (withCoopCoep: false) cross origin isolated permission test
+	shared_worker (withCoopCoep: false) cross origin isolated permission test
+html/cross-origin-embedder-policy/dedicated-worker.https.html
+	COEP: none worker in COEP: none frame
+html/cross-origin-embedder-policy/meta-http-equiv.https.html
+	<meta http-equiv="Cross-Origin-Embedder-Policy" content="require-corp"> top-level: navigating a frame to "none" should not fail
+html/cross-origin-embedder-policy/none-sw-from-none.https.html
+	making a cross-origin request for CORP: cross-origin
+	making a cross-origin request for CORP: cross-origin [PASS THROUGH]
+	making a cross-origin request for no CORP
+	making a cross-origin request for no CORP [PASS THROUGH]
+	making a cross-origin request with CORS
+	making a cross-origin request with CORS without ACAO
+	making a same-origin request for CORP: cross-origin
+	making a same-origin request for CORP: same-origin
+	making a same-origin request for no CORP
+html/cross-origin-embedder-policy/none-sw-from-require-corp.https.html
+	making a cross-origin request for CORP: cross-origin
+	making a cross-origin request for CORP: cross-origin [PASS THROUGH]
+	making a cross-origin request with CORS
+	making a cross-origin request with CORS without ACAO
+	making a same-origin request for CORP: cross-origin
+	making a same-origin request for CORP: same-origin
+	making a same-origin request for no CORP
+html/cross-origin-embedder-policy/none.https.html
+	"none" top-level: navigating a frame from "require-corp" to "none" should succeed
+	"none" top-level: navigating a frame to "none" should succeed
+	CORP: same-site is not checked.
+html/cross-origin-embedder-policy/report-only-require-corp.https.html
+	"none" top-level: navigating a frame from "require-corp" to "none" should succeed
+	"none" top-level: navigating a frame to "none" should succeed
+html/cross-origin-embedder-policy/reporting-navigation.https.html
+	parent: (none), target: (none), with empty frame: false
+	parent: (none), target: (none), with empty frame: true
+	parent: (none), target: |header(cross-origin-embedder-policy,require-corp), with empty frame: false
+	parent: (none), target: |header(cross-origin-embedder-policy,require-corp), with empty frame: true
+	parent: (none), target: |header(cross-origin-embedder-policy,require-corp)|header(cross-origin-resource-policy,cross-origin), with empty frame: false
+	parent: (none), target: |header(cross-origin-embedder-policy,require-corp)|header(cross-origin-resource-policy,cross-origin), with empty frame: true
+	parent: (none), target: |header(cross-origin-resource-policy,cross-origin), with empty frame: false
+	parent: (none), target: |header(cross-origin-resource-policy,cross-origin), with empty frame: true
+	parent: |header(cross-origin-embedder-policy,require-corp), target: |header(cross-origin-embedder-policy,require-corp)|header(cross-origin-resource-policy,cross-origin), with empty frame: false
+	parent: |header(cross-origin-embedder-policy,require-corp), target: |header(cross-origin-embedder-policy,require-corp)|header(cross-origin-resource-policy,cross-origin), with empty frame: true
+	parent: |header(cross-origin-embedder-policy,require-corp), target: |header(cross-origin-resource-policy,cross-origin)|header(content-security-policy,frame-ancestors 'none'), with empty frame: false
+	parent: |header(cross-origin-embedder-policy,require-corp), target: |header(cross-origin-resource-policy,cross-origin)|header(content-security-policy,frame-ancestors 'none'), with empty frame: true
+	parent: |header(cross-origin-embedder-policy-report-only,require-corp), target: |header(cross-origin-embedder-policy,require-corp)|header(cross-origin-resource-policy,cross-origin), with empty frame: false
+	parent: |header(cross-origin-embedder-policy-report-only,require-corp), target: |header(cross-origin-embedder-policy,require-corp)|header(cross-origin-resource-policy,cross-origin), with empty frame: true
+html/cross-origin-embedder-policy/reporting-subresource-corp.https.html
+	[document] blocked by CORP: same-origin
+	[document] same-origin
+html/cross-origin-embedder-policy/reporting-to-frame-owner.https.html
+	Reporting to coep-none frame with coep-none worker
+	Reporting to coep-none frame with coep-report-only worker
+	Reporting to coep-none frame with coep-require-corp worker
+html/cross-origin-embedder-policy/reporting-to-worker-owner.https.html
+	Reporting to coep-none worker with coep-none worker
+	Reporting to coep-none worker with coep-report-only worker
+	Reporting to coep-none worker with coep-require-corp worker
+html/cross-origin-embedder-policy/require-corp-about-blank.https.html
+	A(B(C)) A=require-corp, B=about:blank, C=no-require-corp => C can't load
+	Wait for the DOM to be built.
+	about:blank can always be embedded by a 'require-corp' document
+html/cross-origin-embedder-policy/require-corp-about-srcdoc.https.html
+	A(B(C)) A=require-corp, B=about:srcdoc, C=no-require-corp => C can't load
+	Wait for the DOM to be built.
+	about:srcdoc can always be embedded by a 'require-corp' document
+html/cross-origin-embedder-policy/require-corp-cached-images.https.html
+	CACHED - No CORP image
+	NETWORK - No CORP image
+	main_test
+html/cross-origin-embedder-policy/require-corp-revalidated-images.https.html
+	CACHED - No CORP image
+	NETWORK - No CORP image
+	main_test
+html/cross-origin-embedder-policy/require-corp-sw-from-none.https.html
+	making a cross-origin request for CORP: cross-origin
+	making a cross-origin request for CORP: cross-origin [PASS THROUGH]
+	making a cross-origin request for no CORP [PASS THROUGH]
+	making a cross-origin request with CORS
+	making a cross-origin request with CORS without ACAO
+	making a same-origin request for CORP: cross-origin
+	making a same-origin request for CORP: same-origin
+	making a same-origin request for no CORP
+html/cross-origin-embedder-policy/require-corp-sw-from-require-corp.https.html
+	making a cross-origin request for CORP: cross-origin
+	making a cross-origin request for CORP: cross-origin [PASS THROUGH]
+	making a cross-origin request with CORS
+	making a cross-origin request with CORS without ACAO
+	making a same-origin request for CORP: cross-origin
+	making a same-origin request for CORP: same-origin
+	making a same-origin request for no CORP
+html/cross-origin-embedder-policy/require-corp.https.html
+	"require-corp" top-level: fetch() to CORP: cross-origin response should succeed
+	"require-corp" top-level: navigating a frame from "require-corp" to "none" should fail
+	"require-corp" top-level: navigating a frame to "none" should fail
+	CORP: same-site is checked and allowed.
+	navigation CORP is checked for each redirect
+	navigation CORP is checked with the parent frame, not the navigation source - to be allowed
+	navigation CORP is checked with the parent frame, not the navigation source - to be blocked
+html/cross-origin-embedder-policy/worker-inheritance.sub.https.html
+	Test that local scheme workers inherit COEP: require-corp from the creating document
+	blob URL dedicated worker: Same origin should be allowed.
+	blob URL shared worker: Same origin should be allowed.

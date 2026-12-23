@@ -1,0 +1,384 @@
+# The testharness subtests under css/css-masking/parsing that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-masking/parsing/clip-computed.html
+	Property clip value 'auto'
+	Property clip value 'rect(10px, -20px, auto, auto)'
+	Property clip value 'rect(10px, 20px, -30px, 40px)'
+	Property clip value 'rect(10px, 20px, calc(-1em + 10px), 1em)'
+css/css-masking/parsing/clip-invalid.html
+	e.style['clip'] = "none" should not set the property value
+	e.style['clip'] = "rect(10%, -20%, auto, auto)" should not set the property value
+	e.style['clip'] = "rect(10px 20px, 30px 40px)" should not set the property value
+	e.style['clip'] = "rect(10px, 20px, 30px)" should not set the property value
+css/css-masking/parsing/clip-path-computed.html
+	Property clip-path value 'circle(calc(10px + 0.5em) at -50% 50%)'
+	Property clip-path value 'ellipse(60% closest-side at 50% 50%)'
+	Property clip-path value 'ellipse(at 50% 50%)'
+	Property clip-path value 'rect(0 1% 2px 0.5em)'
+	Property clip-path value 'rect(calc(0px) calc(1px + 1%) calc(2px + 2%) calc(3px + 3%))'
+	Property clip-path value 'xywh(0 1% 2px 0.5em)'
+	Property clip-path value 'xywh(0px 1% 2px 0.5em round 0)'
+	Property clip-path value 'xywh(0px 1% 2px 3% round 0 1px)'
+	Property clip-path value 'xywh(0px 1% 2px 3% round 0px 1px 2% 3px)'
+	Property clip-path value 'xywh(0px 1% 2px 3% round 0px 1px 2em)'
+	Property clip-path value 'xywh(calc(0px) calc(1px + 1%) calc(2px + 2%) calc(3px + 3%))'
+css/css-masking/parsing/clip-path-invalid.html
+	e.style['clip-path'] = "auto" should not set the property value
+	e.style['clip-path'] = "circle(-10% at 20% 30%)" should not set the property value
+	e.style['clip-path'] = "circle(-10px at 20px 30px)" should not set the property value
+	e.style['clip-path'] = "circle(1% 2% at 0% 100%)" should not set the property value
+	e.style['clip-path'] = "circle(10% 20%)" should not set the property value
+	e.style['clip-path'] = "circle(123)" should not set the property value
+	e.style['clip-path'] = "circle(at)" should not set the property value
+	e.style['clip-path'] = "ellipse(-50px 60px at 70% 80%)" should not set the property value
+	e.style['clip-path'] = "ellipse(1% 2% top right)" should not set the property value
+	e.style['clip-path'] = "ellipse(10% -20% at 30% 40%)" should not set the property value
+	e.style['clip-path'] = "ellipse(3% at 100% 0%)" should not set the property value
+	e.style['clip-path'] = "ellipse(3%)" should not set the property value
+	e.style['clip-path'] = "ellipse(closest-side)" should not set the property value
+	e.style['clip-path'] = "ellipse(farthest-side at 100% 0%)" should not set the property value
+	e.style['clip-path'] = "ellipse(farthest-side at)" should not set the property value
+	e.style['clip-path'] = "inset()" should not set the property value
+	e.style['clip-path'] = "inset(0px round / 1px)" should not set the property value
+	e.style['clip-path'] = "inset(0px round 1% 2% 3% 4% 5%)" should not set the property value
+	e.style['clip-path'] = "inset(0px round 123)" should not set the property value
+	e.style['clip-path'] = "inset(0px round)" should not set the property value
+	e.style['clip-path'] = "inset(1% 2% 3% 4% 5%)" should not set the property value
+	e.style['clip-path'] = "inset(10px round -20px)" should not set the property value
+	e.style['clip-path'] = "inset(123)" should not set the property value
+	e.style['clip-path'] = "inset(30% round -40%)" should not set the property value
+	e.style['clip-path'] = "inset(round 0)" should not set the property value
+	e.style['clip-path'] = "path(\\" \\")" should not set the property value
+	e.style['clip-path'] = "path(\\"m 20 0 h -100\\", nonzero)" should not set the property value
+	e.style['clip-path'] = "path(abc, \\"m 20 0 h -100 z\\")" should not set the property value
+	e.style['clip-path'] = "path(evenodd, \\"\\")" should not set the property value
+	e.style['clip-path'] = "path(nonzero)" should not set the property value
+	e.style['clip-path'] = "polygon(1%)" should not set the property value
+	e.style['clip-path'] = "polygon(1px 2px, round 1px)" should not set the property value
+	e.style['clip-path'] = "polygon(round -1px, 1px 2px)" should not set the property value
+	e.style['clip-path'] = "polygon(round 1%, 1px 2px)" should not set the property value
+	e.style['clip-path'] = "polygon(round 1px 1px 2px)" should not set the property value
+	e.style['clip-path'] = "polygon(round 1px nonzero, 1px 2px)" should not set the property value
+	e.style['clip-path'] = "polygon(round 1px round 2px, 1px 2px)" should not set the property value
+	e.style['clip-path'] = "polygon(round 45deg, 1px 2px)" should not set the property value
+	e.style['clip-path'] = "polygon(round, 1px 2px)" should not set the property value
+	e.style['clip-path'] = "ray(0deg)" should not set the property value
+	e.style['clip-path'] = "rect(0px 1% auto)" should not set the property value
+	e.style['clip-path'] = "rect(0px 1%)" should not set the property value
+	e.style['clip-path'] = "rect(0px)" should not set the property value
+	e.style['clip-path'] = "unknown-box" should not set the property value
+	e.style['clip-path'] = "xywh(0px 1% 2em)" should not set the property value
+	e.style['clip-path'] = "xywh(0px 1%)" should not set the property value
+	e.style['clip-path'] = "xywh(0px)" should not set the property value
+css/css-masking/parsing/clip-path-shape-parsing.html
+	e.style['clip-path'] = "shape()" should not set the property value
+	e.style['clip-path'] = "shape(allkindsofnonsense)" should not set the property value
+	e.style['clip-path'] = "shape(arc)" should not set the property value
+	e.style['clip-path'] = "shape(close)" should not set the property value
+	e.style['clip-path'] = "shape(evenodd from 0px 0px, close path)" should not set the property value
+	e.style['clip-path'] = "shape(evenodd from 0px 0px, close)" should set the property value
+	e.style['clip-path'] = "shape(evenodd from 0px 0px, line to 10px 10px)" should set the property value
+	e.style['clip-path'] = "shape(from 0 0,curve to 5% calc(5% * var(--s,1)) with 5% 5%, vline to 100%)" should set the property value
+	e.style['clip-path'] = "shape(from 0 0,curve to 5% var(--s,1) with 5% 5%, vline to 100%)" should set the property value
+	e.style['clip-path'] = "shape(from 0px 0px, line to 10px 10px)" should set the property value
+	e.style['clip-path'] = "shape(from 0px 10px)" should not set the property value
+	e.style['clip-path'] = "shape(from 0px 20px,)" should not set the property value
+	e.style['clip-path'] = "shape(from 0px)" should not set the property value
+	e.style['clip-path'] = "shape(from 10% 1rem, arc cw to 50px of 20% 1pt large rotate 25deg)" should not set the property value
+	e.style['clip-path'] = "shape(from 10% 1rem, arc of 20% 1pt to 50px cw large rotate 25deg)" should not set the property value
+	e.style['clip-path'] = "shape(from 10% 1rem, arc rotate 25deg to 50px 1pt of 20% cw large )" should not set the property value
+	e.style['clip-path'] = "shape(from 10% 1rem, arc to 50px 1pt of 20% cw large rotate 25deg)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, arc to 50px 1pt of 10%)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, arc to 50px 1pt of 10px 10px)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, curve by 50px 20px with 10rem 1px / 20vh 1ch)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, curve to 50px 20px via 10rem 1% 12px)" should not set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, curve to 50px 20px via 10rem)" should not set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, curve to 50px 20px with 10rem 1%)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, curve to 50px 20px with 10rem 1px / 20vh 1ch)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, hline by 10px, vline to 5rem)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, hline byy 10px, vline to 5rem)" should not set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, move by 10px 5px, line by 20px 40%, close)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, smooth to 50px 1pt)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, smooth to 50px 20px via 10rem 2px 2pt)" should not set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, smooth to 50px 20px via 10rem)" should not set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, smooth to 50px 20px with 10rem 1%)" should set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, vline by 5% hline by 1vw" should not set the property value
+	e.style['clip-path'] = "shape(from 10px 10px, vline by 5%, hline to 1vw)" should set the property value
+	e.style['clip-path'] = "shape(from 1ch -50px, line to -10% 12px)" should set the property value
+	e.style['clip-path'] = "shape(from 1ch 50px, line to 10rem 10vh)" should set the property value
+	e.style['clip-path'] = "shape(from 1em 50%, line to 10px 10px)" should set the property value
+	e.style['clip-path'] = "shape(from)" should not set the property value
+	e.style['clip-path'] = "shape(nonzero, close)" should not set the property value
+	e.style['clip-path'] = "shape(nonzero, from 0px 0px, line to 10px 10px)" should not set the property value
+css/css-masking/parsing/clip-path-valid.html
+	e.style['clip-path'] = "border-box" should set the property value
+	e.style['clip-path'] = "circle()" should set the property value
+	e.style['clip-path'] = "circle(1px)" should set the property value
+	e.style['clip-path'] = "circle(4% at top right)" should set the property value
+	e.style['clip-path'] = "circle(at 10% 20%)" should set the property value
+	e.style['clip-path'] = "circle(farthest-side at center top)" should set the property value
+	e.style['clip-path'] = "content-box" should set the property value
+	e.style['clip-path'] = "ellipse()" should set the property value
+	e.style['clip-path'] = "ellipse(1px closest-side)" should set the property value
+	e.style['clip-path'] = "ellipse(at 10% 20%)" should set the property value
+	e.style['clip-path'] = "ellipse(farthest-side 4% at bottom left)" should set the property value
+	e.style['clip-path'] = "fill-box" should set the property value
+	e.style['clip-path'] = "inset(0px 1px 2% 3em)" should set the property value
+	e.style['clip-path'] = "inset(0px 1px 2%)" should set the property value
+	e.style['clip-path'] = "inset(0px round 0px 1px 2% 3em)" should set the property value
+	e.style['clip-path'] = "inset(0px round 0px 1px 2%)" should set the property value
+	e.style['clip-path'] = "inset(0px round 100%)" should set the property value
+	e.style['clip-path'] = "inset(100%)" should set the property value
+	e.style['clip-path'] = "inset(10px round 20% / 0px 1px 2% 3em)" should set the property value
+	e.style['clip-path'] = "margin-box" should set the property value
+	e.style['clip-path'] = "none" should set the property value
+	e.style['clip-path'] = "padding-box" should set the property value
+	e.style['clip-path'] = "path(\\"m 20 0 h -100\\")" should set the property value
+	e.style['clip-path'] = "path(evenodd, \\"M 20 20 h 60 v 60 h -60 Z M 30 30 h 40 v 40 h -40 Z\\")" should set the property value
+	e.style['clip-path'] = "polygon(1% 2%)" should set the property value
+	e.style['clip-path'] = "polygon(evenodd, 1px 2px, 3em 4em, 5pt 6%)" should set the property value
+	e.style['clip-path'] = "polygon(nonzero, 1px 2px, 3em 4em)" should set the property value
+	e.style['clip-path'] = "rect(0px 100% auto 4em round 0px 1px 2% 3em)" should set the property value
+	e.style['clip-path'] = "rect(0px 100% auto 4em round 0px 1px 2%)" should set the property value
+	e.style['clip-path'] = "rect(auto auto auto auto)" should set the property value
+	e.style['clip-path'] = "stroke-box" should set the property value
+	e.style['clip-path'] = "view-box" should set the property value
+	e.style['clip-path'] = "xywh(0px 1% 2px 3em round 0px 1px 2% 3em)" should set the property value
+	e.style['clip-path'] = "xywh(0px 1% 2px 3em round 0px 1px 2%)" should set the property value
+css/css-masking/parsing/clip-rule-computed.html
+	Property clip-rule value 'evenodd'
+	Property clip-rule value 'nonzero'
+css/css-masking/parsing/clip-rule-invalid.html
+	e.style['clip-rule'] = "1" should not set the property value
+	e.style['clip-rule'] = "auto" should not set the property value
+css/css-masking/parsing/clip-rule-valid.html
+	e.style['clip-rule'] = "evenodd" should set the property value
+	e.style['clip-rule'] = "nonzero" should set the property value
+css/css-masking/parsing/clip-valid.html
+	e.style['clip'] = "auto" should set the property value
+	e.style['clip'] = "rect(10px, -20px, auto, auto)" should set the property value
+	e.style['clip'] = "rect(10px, 20px, -30px, 40px)" should set the property value
+css/css-masking/parsing/mask-composite-computed.html
+	Property mask-composite value 'add'
+	Property mask-composite value 'exclude'
+	Property mask-composite value 'intersect'
+	Property mask-composite value 'subtract'
+css/css-masking/parsing/mask-composite-invalid.html
+	e.style['mask-composite'] = "add subtract" should not set the property value
+	e.style['mask-composite'] = "auto" should not set the property value
+	e.style['mask-composite'] = "clear" should not set the property value
+	e.style['mask-composite'] = "copy" should not set the property value
+	e.style['mask-composite'] = "destination-atop" should not set the property value
+	e.style['mask-composite'] = "destination-in" should not set the property value
+	e.style['mask-composite'] = "destination-out" should not set the property value
+	e.style['mask-composite'] = "destination-over" should not set the property value
+	e.style['mask-composite'] = "plus-lighter" should not set the property value
+	e.style['mask-composite'] = "source-atop" should not set the property value
+	e.style['mask-composite'] = "source-in" should not set the property value
+	e.style['mask-composite'] = "source-out" should not set the property value
+	e.style['mask-composite'] = "source-over" should not set the property value
+	e.style['mask-composite'] = "xor" should not set the property value
+css/css-masking/parsing/mask-composite-valid.html
+	e.style['mask-composite'] = "add" should set the property value
+	e.style['mask-composite'] = "add, subtract" should set the property value
+	e.style['mask-composite'] = "exclude" should set the property value
+	e.style['mask-composite'] = "intersect" should set the property value
+	e.style['mask-composite'] = "subtract" should set the property value
+css/css-masking/parsing/mask-computed.html
+	Property mask value 'alpha'
+	Property mask value 'border-box border-box'
+	Property mask value 'border-box content-box'
+	Property mask value 'border-box no-clip'
+	Property mask value 'border-box'
+	Property mask value 'content-box content-box'
+	Property mask value 'content-box'
+	Property mask value 'intersect no-clip space round 1px 2px / contain stroke-box linear-gradient(to left bottom, red, blue) luminance'
+	Property mask value 'intersect no-clip space round 1px 2px / contain view-box, stroke-box linear-gradient(to left bottom, red, blue) luminance'
+	Property mask value 'linear-gradient(calc(90deg - 45deg), rgb(0, 128, 0), rgb(0, 0, 255)'
+	Property mask value 'linear-gradient(to left bottom, red, blue) 1px 2px'
+	Property mask value 'linear-gradient(to left bottom, red, blue) exclude'
+	Property mask value 'linear-gradient(to left bottom, red, blue) luminance'
+	Property mask value 'linear-gradient(to left bottom, red, blue) padding-box'
+	Property mask value 'linear-gradient(to left bottom, red, blue) stroke-box'
+	Property mask value 'linear-gradient(to left bottom, red, blue)'
+	Property mask value 'no-clip'
+	Property mask value 'none alpha'
+	Property mask value 'none'
+	Property mask value 'radial-gradient(circle calc(-0.5em + 10px) at calc(-1em + 10px) calc(-2em + 10px), rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask value 'radial-gradient(ellipse calc(-0.5em + 10px) calc(0.5em + 10px) at 20px 30px, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask value 'repeat-y'
+	Property mask value 'subtract'
+	Property mask value 'url("https://example.com/") 1px 2px / contain'
+	Property mask value 'url("https://example.com/") add'
+	Property mask value 'url("https://example.com/") alpha'
+	Property mask value 'url("https://example.com/") fill-box'
+	Property mask value 'url("https://example.com/") intersect'
+	Property mask value 'url("https://example.com/")'
+	Property mask value 'view-box'
+css/css-masking/parsing/mask-image-computed.html
+	Property mask-image value 'conic-gradient(at 10px 10px, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'conic-gradient(at 25% 75%, red, gold)'
+	Property mask-image value 'conic-gradient(at 50%, red, blue)'
+	Property mask-image value 'conic-gradient(at center, red, blue)'
+	Property mask-image value 'conic-gradient(from -45deg at 10px 10px, red, blue)'
+	Property mask-image value 'conic-gradient(from -45deg at 50%, red, blue)'
+	Property mask-image value 'conic-gradient(from -45deg at center, red, blue)'
+	Property mask-image value 'conic-gradient(from -45deg, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'conic-gradient(from 0deg at 10px 10px, red, blue)'
+	Property mask-image value 'conic-gradient(from 0deg at 50% 50%, red, gold)'
+	Property mask-image value 'conic-gradient(from 0deg at 50%, red, blue)'
+	Property mask-image value 'conic-gradient(from 0deg at center, red, blue)'
+	Property mask-image value 'conic-gradient(from 0deg, red, blue)'
+	Property mask-image value 'conic-gradient(from 45deg at 10px 10px, red, blue)'
+	Property mask-image value 'conic-gradient(from 45deg at 1lh 1lh, red, blue)'
+	Property mask-image value 'conic-gradient(from 45deg at 50%, red, blue)'
+	Property mask-image value 'conic-gradient(from 45deg at center, red, blue)'
+	Property mask-image value 'conic-gradient(from 45deg, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'conic-gradient(from 45deg, white, black, white)'
+	Property mask-image value 'conic-gradient(hsl(0,0%,75%), hsl(0,0%,25%))'
+	Property mask-image value 'conic-gradient(red 0%, gold 100%)'
+	Property mask-image value 'conic-gradient(red, gold)'
+	Property mask-image value 'conic-gradient(rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'conic-gradient(white -50%, black 150%)'
+	Property mask-image value 'linear-gradient(to left bottom, red, blue)'
+	Property mask-image value 'none'
+	Property mask-image value 'none, url("http://{{host}}/")'
+	Property mask-image value 'radial-gradient(10px at 1lh 1lh, red, blue)'
+	Property mask-image value 'radial-gradient(10px at 20px 30px, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'radial-gradient(at 10px 10px, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'radial-gradient(at 50%, red, blue)'
+	Property mask-image value 'radial-gradient(at center, red, blue)'
+	Property mask-image value 'radial-gradient(farthest-corner at 10px 10px, red, blue)'
+	Property mask-image value 'radial-gradient(farthest-corner at 50%, red, blue)'
+	Property mask-image value 'radial-gradient(farthest-corner at center, red, blue)'
+	Property mask-image value 'radial-gradient(farthest-corner, red, blue)'
+	Property mask-image value 'radial-gradient(farthest-side at 10px 10px, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'radial-gradient(farthest-side, rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'radial-gradient(rgb(255, 0, 0), rgb(0, 0, 255))'
+	Property mask-image value 'repeating-conic-gradient(from 0deg at center, red, gold)'
+	Property mask-image value 'repeating-conic-gradient(red, gold)'
+	Property mask-image value 'url("http://{{host}}/")'
+css/css-masking/parsing/mask-invalid.html
+	e.style['mask'] = "1px 2px / contain / cover" should not set the property value
+	e.style['mask'] = "1px 2px 3px 4px" should not set the property value
+	e.style['mask'] = "1px 2px 3px" should not set the property value
+	e.style['mask'] = "add intersect" should not set the property value
+	e.style['mask'] = "border-box view-box padding-box" should not set the property value
+	e.style['mask'] = "content-box stroke-box no-clip" should not set the property value
+	e.style['mask'] = "linear-gradient(to 0% 0%, rgb(0, 0, 0), rgb(0, 0, 255)) url(\\"https://example.com/\\")" should not set the property value
+	e.style['mask'] = "no-clip border-box content-box" should not set the property value
+	e.style['mask'] = "none alpha luminance" should not set the property value
+	e.style['mask'] = "none linear-gradient(to 0% 0%, rgb(0, 0, 0), rgb(0, 0, 255))" should not set the property value
+	e.style['mask'] = "repeat-y repeat-x" should not set the property value
+	e.style['mask'] = "stroke-box no-clip view-box" should not set the property value
+css/css-masking/parsing/mask-position-invalid.html
+	e.style['mask-position'] = "1px 2px 3px" should not set the property value
+	e.style['mask-position'] = "auto" should not set the property value
+	e.style['mask-position'] = "bottom 10% top 20%" should not set the property value
+	e.style['mask-position'] = "bottom 10%" should not set the property value
+	e.style['mask-position'] = "left right" should not set the property value
+css/css-masking/parsing/mask-position-valid.html
+	e.style['mask-position'] = "-20% -30px" should set the property value
+	e.style['mask-position'] = "0% 0%" should set the property value
+	e.style['mask-position'] = "0% center" should set the property value
+	e.style['mask-position'] = "20% 0%" should set the property value
+	e.style['mask-position'] = "30px center" should set the property value
+	e.style['mask-position'] = "40px top" should set the property value
+	e.style['mask-position'] = "center 0%" should set the property value
+	e.style['mask-position'] = "center 50px" should set the property value
+	e.style['mask-position'] = "center bottom" should set the property value
+	e.style['mask-position'] = "left bottom" should set the property value
+	e.style['mask-position'] = "right 30% top 60px" should set the property value
+	e.style['mask-position'] = "right 40%" should set the property value
+css/css-masking/parsing/mask-repeat-computed.html
+	Property mask-repeat value 'no-repeat no-repeat'
+	Property mask-repeat value 'no-repeat repeat'
+	Property mask-repeat value 'no-repeat round'
+	Property mask-repeat value 'no-repeat space'
+	Property mask-repeat value 'no-repeat'
+	Property mask-repeat value 'repeat no-repeat'
+	Property mask-repeat value 'repeat repeat'
+	Property mask-repeat value 'repeat round'
+	Property mask-repeat value 'repeat space'
+	Property mask-repeat value 'repeat'
+	Property mask-repeat value 'repeat-x'
+	Property mask-repeat value 'repeat-y'
+	Property mask-repeat value 'round no-repeat'
+	Property mask-repeat value 'round repeat'
+	Property mask-repeat value 'round round'
+	Property mask-repeat value 'round space'
+	Property mask-repeat value 'round'
+	Property mask-repeat value 'space no-repeat'
+	Property mask-repeat value 'space repeat'
+	Property mask-repeat value 'space round'
+	Property mask-repeat value 'space space'
+	Property mask-repeat value 'space'
+css/css-masking/parsing/mask-repeat-invalid.html
+	e.style['mask-repeat'] = "auto" should not set the property value
+	e.style['mask-repeat'] = "repeat undefined" should not set the property value
+	e.style['mask-repeat'] = "repeat-z" should not set the property value
+	e.style['mask-repeat'] = "undefined repeat" should not set the property value
+css/css-masking/parsing/mask-repeat-valid.html
+	e.style['mask-repeat'] = "no-repeat round" should set the property value
+	e.style['mask-repeat'] = "no-repeat space" should set the property value
+	e.style['mask-repeat'] = "no-repeat" should set the property value
+	e.style['mask-repeat'] = "repeat round" should set the property value
+	e.style['mask-repeat'] = "repeat space" should set the property value
+	e.style['mask-repeat'] = "repeat" should set the property value
+	e.style['mask-repeat'] = "repeat-x" should set the property value
+	e.style['mask-repeat'] = "repeat-y" should set the property value
+	e.style['mask-repeat'] = "round no-repeat" should set the property value
+	e.style['mask-repeat'] = "round repeat" should set the property value
+	e.style['mask-repeat'] = "round space" should set the property value
+	e.style['mask-repeat'] = "round" should set the property value
+	e.style['mask-repeat'] = "space no-repeat" should set the property value
+	e.style['mask-repeat'] = "space repeat" should set the property value
+	e.style['mask-repeat'] = "space round" should set the property value
+	e.style['mask-repeat'] = "space" should set the property value
+css/css-masking/parsing/mask-size-computed.html
+	Property mask-size value '1px auto'
+	Property mask-size value '1px'
+	Property mask-size value '2% 3%'
+	Property mask-size value 'auto 4%'
+	Property mask-size value 'auto auto'
+	Property mask-size value 'auto'
+	Property mask-size value 'auto, 100%' multiple base values
+	Property mask-size value 'auto, auto' multiple base values
+	Property mask-size value 'contain'
+	Property mask-size value 'cover'
+css/css-masking/parsing/mask-size-invalid.html
+	e.style['mask-size'] = "-1px" should not set the property value
+	e.style['mask-size'] = "1px 2px 3px" should not set the property value
+css/css-masking/parsing/mask-size-valid.html
+	e.style['mask-size'] = "1px auto" should set the property value
+	e.style['mask-size'] = "2% 3%" should set the property value
+	e.style['mask-size'] = "auto 1px, 2% 3%, contain" should set the property value
+	e.style['mask-size'] = "auto 4%" should set the property value
+	e.style['mask-size'] = "auto" should set the property value
+	e.style['mask-size'] = "contain" should set the property value
+	e.style['mask-size'] = "cover" should set the property value
+css/css-masking/parsing/mask-type-invalid.html
+	e.style['mask-type'] = "alpha, luminance" should not set the property value
+	e.style['mask-type'] = "auto" should not set the property value
+	e.style['mask-type'] = "luminance alpha" should not set the property value
+css/css-masking/parsing/mask-valid.sub.html
+	e.style['mask'] = "alpha" should set the property value
+	e.style['mask'] = "border-box content-box" should set the property value
+	e.style['mask'] = "content-box" should set the property value
+	e.style['mask'] = "linear-gradient(to left bottom, red, blue) 1px 2px" should set the property value
+	e.style['mask'] = "linear-gradient(to left bottom, red, blue) exclude" should set the property value
+	e.style['mask'] = "linear-gradient(to left bottom, red, blue) luminance" should set the property value
+	e.style['mask'] = "linear-gradient(to left bottom, red, blue) padding-box" should set the property value
+	e.style['mask'] = "linear-gradient(to left bottom, red, blue) stroke-box" should set the property value
+	e.style['mask'] = "linear-gradient(to left bottom, red, blue)" should set the property value
+	e.style['mask'] = "no-clip" should set the property value
+	e.style['mask'] = "none" should set the property value
+	e.style['mask'] = "repeat-y" should set the property value
+	e.style['mask'] = "subtract" should set the property value
+	e.style['mask'] = "url(\\"https://web-platform.test/\\") 1px 2px / contain" should set the property value
+	e.style['mask'] = "url(\\"https://web-platform.test/\\") alpha" should set the property value
+	e.style['mask'] = "url(\\"https://web-platform.test/\\") fill-box" should set the property value
+	e.style['mask'] = "url(\\"https://web-platform.test/\\") intersect" should set the property value
+	e.style['mask'] = "url(\\"https://web-platform.test/\\")" should set the property value
+	e.style['mask'] = "view-box" should set the property value

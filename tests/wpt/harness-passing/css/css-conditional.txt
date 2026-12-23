@@ -1,0 +1,2705 @@
+# The testharness subtests under css/css-conditional that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-conditional/at-media-matches-001.html
+	"@media all" always matches
+css/css-conditional/at-media-matches-002.html
+	Change iframe height to 90px, @media (max-height: 100px) now matches
+css/css-conditional/at-supports-at-rule-serialization.html
+	@supports at-rule
+	@supports at-rule 10
+	@supports at-rule 11
+	@supports at-rule 12
+	@supports at-rule 13
+	@supports at-rule 14
+	@supports at-rule 15
+	@supports at-rule 16
+	@supports at-rule 17
+	@supports at-rule 18
+	@supports at-rule 19
+	@supports at-rule 20
+	@supports at-rule 21
+	@supports at-rule 22
+	@supports at-rule 23
+	@supports at-rule 24
+	@supports at-rule 25
+	@supports at-rule 3
+	@supports at-rule 4
+	@supports at-rule 5
+	@supports at-rule 6
+	@supports at-rule 7
+	@supports at-rule 8
+	@supports at-rule 9
+css/css-conditional/at-supports-named-feature-001.html
+	@supports named-feature(  anchor-position-follows-transforms  bar) should be false
+	@supports named-feature(  foo   anchor-position-follows-transforms  ) should be false
+	@supports named-feature( anchor-position-follows-transforms ) should be true
+	@supports named-feature(anchor-position-follows-transforms single-axis-scroll-container) should be false
+	@supports named-feature(anchor-position-follows-transforms) should be true
+	@supports named-feature(color) should be false
+	@supports named-feature(named-feature) should be false
+	@supports named-feature(unknown-feature) should be false
+	can detect whether anchor position follows transforms
+css/css-conditional/at-supports-whitespace.html
+	@supports ( (a) ) {}
+	@supports ( (a) and (b) ) {}
+	@supports ( (a) and (b)) {}
+	@supports ( (a) or (b) ) {}
+	@supports ( (a) or (b)) {}
+	@supports ( (a)) {}
+	@supports ( not (a) ) {}
+	@supports ( not (a)) {}
+	@supports ((a) ) {}
+	@supports ((a) and (b) ) {}
+	@supports ((a) and (b)) {}
+	@supports ((a) or (b) ) {}
+	@supports ((a) or (b)) {}
+	@supports ((a)) {}
+	@supports (not (a) ) {}
+	@supports (not (a)) {}
+css/css-conditional/container-queries/animation-container-size.html
+	Animation affects container query evaluation
+css/css-conditional/container-queries/animation-container-type-dynamic.html
+	Animated container creating new container
+css/css-conditional/container-queries/animation-nested-animation.html
+	Animated container can create inner animation
+css/css-conditional/container-queries/animation-nested-transition.html
+	Animated container size triggers transition
+css/css-conditional/container-queries/aspect-ratio-feature-evaluation.html
+	@container queries with aspect-ratio and size containment
+	@container query with aspect-ratio change after resize
+css/css-conditional/container-queries/at-container-parsing.html
+	@container rule should be invalid: @container  {} {}
+	@container rule should be invalid: @container (width), {} {}
+	@container rule should be invalid: @container (width),,(height) {} {}
+	@container rule should be invalid: @container ,(width) {} {}
+	@container rule should be valid: @container (width), name (height) {} {}
+	@container rule should be valid: @container (width),(height)  , (inline-size > 20px) {} {}
+	@container rule should be valid: @container (width: 100px), (height: 100px) {} {}
+	@container rule should be valid: @container name not (width <= 500px) {} {}
+	@container rule should be valid: @container not (width <= 500px) {} {}
+	Container name:  foo
+	Container name:  foo 
+	Container name: "foo"
+	Container name: "inherit"
+	Container name: 1px
+	Container name: 50gil
+	Container name: And
+	Container name: Auto
+	Container name: INITIAL
+	Container name: None
+	Container name: Normal
+	Container name: Unset
+	Container name: and
+	Container name: auto
+	Container name: deFAULT
+	Container name: foo
+	Container name: foo foo
+	Container name: inherit
+	Container name: nOt
+	Container name: name(foo)
+	Container name: none
+	Container name: normal
+	Container name: not
+	Container name: oR
+	Container name: or
+	Container name: type(inline-size)
+	Query condition should be invalid: foo (width: 100px)
+	Query condition should be invalid: not print
+	Query condition should be invalid: not screen and (width: 100px)
+	Query condition should be invalid: not screen or (width: 100px)
+	Query condition should be invalid: only print
+	Query condition should be invalid: print
+	Query condition should be invalid: screen
+	Query condition should be invalid: screen and (width: 100px)
+	Query condition should be invalid: screen or (width: 100px)
+	Query condition should be valid but unknown: (100px : width : 200px)
+	Query condition should be valid but unknown: (100px < width > 200px)
+	Query condition should be valid but unknown: (100px < width >= 200px)
+	Query condition should be valid but unknown: (100px <= width > 200px)
+	Query condition should be valid but unknown: (100px <= width >= 200px)
+	Query condition should be valid but unknown: (100px = width = 200px)
+	Query condition should be valid but unknown: (100px == width)
+	Query condition should be valid but unknown: (asdf)
+	Query condition should be valid but unknown: (color)
+	Query condition should be valid but unknown: (color-index >= 1)
+	Query condition should be valid but unknown: (grid)
+	Query condition should be valid but unknown: (min-color: 1)
+	Query condition should be valid but unknown: (resolution > 100dpi)
+	Query condition should be valid but unknown: (resolution: 150dpi)
+	Query condition should be valid but unknown: (resolution: calc(2x))
+	Query condition should be valid but unknown: (width == 100px)
+	Query condition should be valid but unknown: foo(width)
+	Query condition should be valid but unknown: size(grid)
+	Query condition should be valid but unknown: size(width)
+	Query condition should be valid: (((width: 40px) and (height: 50px)) or (height: 100px))
+	Query condition should be valid: (((width: 40px) or (width: 50px)) and (height: 100px))
+	Query condition should be valid: ((width: 100px) and ((height: 40px) or (height: 50px)))
+	Query condition should be valid: ((width: 100px) and (height: 100px))
+	Query condition should be valid: ((width: 100px) and (not (height: 100px)))
+	Query condition should be valid: ((width: 100px))
+	Query condition should be valid: ((width: 50px) or ((width: 40px) and (height: 50px)))
+	Query condition should be valid: (100px < width < 200px)
+	Query condition should be valid: (100px < width <= 200px)
+	Query condition should be valid: (100px < width)
+	Query condition should be valid: (100px <= width < 200px)
+	Query condition should be valid: (100px <= width)
+	Query condition should be valid: (100px = width)
+	Query condition should be valid: (100px > width > 200px)
+	Query condition should be valid: (100px > width >= 200px)
+	Query condition should be valid: (100px > width)
+	Query condition should be valid: (100px >= width > 200px)
+	Query condition should be valid: (100px >= width)
+	Query condition should be valid: (aspect-ratio)
+	Query condition should be valid: (block-size)
+	Query condition should be valid: (calc(10px + 10em) < width < max(30px, 30em))
+	Query condition should be valid: (calc(10px + 10em) < width)
+	Query condition should be valid: (height)
+	Query condition should be valid: (inline-size)
+	Query condition should be valid: (max-aspect-ratio: 1/2)
+	Query condition should be valid: (max-block-size: 0px)
+	Query condition should be valid: (max-height: 0px)
+	Query condition should be valid: (max-inline-size: 0px)
+	Query condition should be valid: (max-width: 0px)
+	Query condition should be valid: (min-aspect-ratio: 1/2)
+	Query condition should be valid: (min-block-size: 0px)
+	Query condition should be valid: (min-height: 0px)
+	Query condition should be valid: (min-inline-size: 0px)
+	Query condition should be valid: (min-width: 0px)
+	Query condition should be valid: (not (width: 100px))
+	Query condition should be valid: (orientation: portrait)
+	Query condition should be valid: (width < 100px)
+	Query condition should be valid: (width < calc(10px + 10em))
+	Query condition should be valid: (width < max(10px, 10em))
+	Query condition should be valid: (width <= 100px)
+	Query condition should be valid: (width = 100px)
+	Query condition should be valid: (width > 100px)
+	Query condition should be valid: (width >= 100px)
+	Query condition should be valid: (width)
+	Query condition should be valid: (width: 100px)
+	Query condition should be valid: (width: 100px) and (height: 100px)
+	Query condition should be valid: (width: 100px) or (height: 100px)
+	Query condition should be valid: (width: calc(10em))
+	Query condition should be valid: (width: calc(10px + 10em))
+	Query condition should be valid: (width: calc(10px))
+	Query condition should be valid: not (width: 100px)
+css/css-conditional/container-queries/at-container-serialization.html
+	@container conditionText serialization: (10px < width < 100px)
+	@container conditionText serialization: (10px <=  width  <=  100px)
+	@container conditionText serialization: (calc(1em + 1px) >= width >= max(10em, 10px))
+	@container conditionText serialization: (min-width:  100px)
+	@container conditionText serialization: (width < 100px)
+	@container conditionText serialization: (width <= 100px)
+	@container conditionText serialization: (width > 100px)
+css/css-conditional/container-queries/auto-scrollbars.html
+	Initial layout - expecting a scrollbar without overflowing content instead of overflowing content without a scrollbar
+	Same result after a reflow
+css/css-conditional/container-queries/calc-evaluation.html
+	em relative inline-size
+css/css-conditional/container-queries/canvas-as-container-005.html
+	Focusable after container size change
+	Initially display:none, not focusable
+css/css-conditional/container-queries/canvas-as-container-006.html
+	Focusable after container size change
+	Initially display:none, not focusable
+css/css-conditional/container-queries/column-spanner-in-container.html
+	#spanner matching container with column-width 300px, getting column-span:all
+	Back to matching 300px and column-span:all
+css/css-conditional/container-queries/comma-separated-invalidation.html
+	Initially, no containers match
+	Second @container rule matches after container-type change
+css/css-conditional/container-queries/comma-separated-skip-invalid.html
+	Invalid queries, not matching <general-enclosed>, makes the whole rule invalid
+	Should allow <general-enclosed> but match the valid query
+css/css-conditional/container-queries/conditional-container-status.html
+	Conditionally applying container-type:initial
+css/css-conditional/container-queries/container-computed.html
+	Property container value 'FoO / size'
+	Property container value 'block-size / size'
+	Property container value 'foo / inline-size'
+	Property container value 'foo / normal'
+	Property container value 'foo /inline-size'
+	Property container value 'foo bar / size'
+	Property container value 'foo/ inline-size'
+	Property container value 'foo/inline-size'
+	Property container value 'inherit'
+	Property container value 'initial'
+	Property container value 'inline-size / inline-size'
+	Property container value 'none / inline-size'
+	Property container value 'none / size'
+	Property container value 'unset'
+css/css-conditional/container-queries/container-for-shadow-dom.html
+	Container name set inside a shadow tree should match query for a ::slotted() rule inside the tree
+	Container name set inside a shadow tree should match query for host child on the outside
+	Container name set inside a shadow tree should match query using ::part on the outside
+	Container name set on :host from inside a shadow tree matching query for ::slotted inside the shadow tree
+	Container name set on :host from inside a shadow tree matching query inside the shadow tree
+	Container name set on :host from inside a shadow tree should match query for slotted from the outside of the shadow tree
+	Container name set with a ::part should match query inside the shadow tree
+	Match container for slot light tree child fallback
+	Match container in ::part selector's originating element tree
+	Match container in ::slotted selector's originating element tree
+	Match container in outer tree
+	Match container in outer tree for :host
+	Match container in outer tree for :host::before
+	Match container in walking flat tree ancestors
+	Search flat tree anchestors of the originating element of ::before
+	Should match container inside shadow tree for ::part()
+	The originating element should be the first container candidate of ::before
+css/css-conditional/container-queries/container-inheritance.html
+	Property container-name does not inherit
+	Property container-name has initial value none
+	Property container-type does not inherit
+	Property container-type has initial value normal
+css/css-conditional/container-queries/container-inner-at-rules.html
+	@keyframes is defined regardless of evaluation
+	@layer order respected regardless of evaluation
+	@media works inside @container
+	@property is defined regardless of evaluation
+	@supports works inside @container
+css/css-conditional/container-queries/container-inside-multicol-with-table.html
+	Matching size container inside multicol with table sibling
+	Matching size container inside table inside multicol
+css/css-conditional/container-queries/container-longhand-animation-type.html
+	Reference variable is applied
+	container-name is not animatable
+	container-type is not animatable
+css/css-conditional/container-queries/container-name-computed.html
+	Property container-name value 'FoO'
+	Property container-name value 'bar foo foo'
+	Property container-name value 'bar foo'
+	Property container-name value 'foo bar foo'
+	Property container-name value 'foo bar'
+	Property container-name value 'foo foo bar'
+	Property container-name value 'foo'
+	Property container-name value 'initial'
+	Property container-name value 'unset'
+css/css-conditional/container-queries/container-name-invalidation.html
+	Changing a named container invalidates relevant descendants
+	Changing container-name invalidates relevant descendants
+css/css-conditional/container-queries/container-name-parsing.html
+	e.style['container-name'] = "#fff" should not set the property value
+	e.style['container-name'] = "1px" should not set the property value
+	e.style['container-name'] = "BAR" should set the property value
+	e.style['container-name'] = "Not" should not set the property value
+	e.style['container-name'] = "\\"foo\\"" should not set the property value
+	e.style['container-name'] = "\\"inherit\\"" should not set the property value
+	e.style['container-name'] = "\\"initial\\"" should not set the property value
+	e.style['container-name'] = "\\"none\\"" should not set the property value
+	e.style['container-name'] = "\\"revert\\"" should not set the property value
+	e.style['container-name'] = "\\"unset\\"" should not set the property value
+	e.style['container-name'] = "\\\\!escaped" should set the property value
+	e.style['container-name'] = "aNd" should not set the property value
+	e.style['container-name'] = "and" should not set the property value
+	e.style['container-name'] = "auto" should set the property value
+	e.style['container-name'] = "default" should not set the property value
+	e.style['container-name'] = "foo bar" should set the property value
+	e.style['container-name'] = "foo foo" should set the property value
+	e.style['container-name'] = "foo" should set the property value
+	e.style['container-name'] = "foo, bar" should not set the property value
+	e.style['container-name'] = "inherit" should set the property value
+	e.style['container-name'] = "initial" should set the property value
+	e.style['container-name'] = "none none" should not set the property value
+	e.style['container-name'] = "none" should set the property value
+	e.style['container-name'] = "normal" should set the property value
+	e.style['container-name'] = "not" should not set the property value
+	e.style['container-name'] = "oR" should not set the property value
+	e.style['container-name'] = "or" should not set the property value
+	e.style['container-name'] = "revert" should set the property value
+	e.style['container-name'] = "unset" should set the property value
+css/css-conditional/container-queries/container-name-tree-scoped.html
+	Inner scope query containing ::slotted should match container-name set by :host rule in shadow tree
+	Inner scope query should match container-name set by :host rule in shadow tree
+	Outer scope query should match container-name set by ::slotted rule in shadow tree
+	Outer scope query should match container-name set by :host rule in shadow tree
+css/css-conditional/container-queries/container-nested.html
+	Failing inner name
+	Failing outer name
+	Implicit
+	Implicit outer invalidation
+	Implicit, inner failing
+	Implicit, outer failing
+	Inner named, outer implicit
+	Inner named, outer implicit (reverse)
+	Named inner invalidation
+	Outer named, inner implicit
+	Outer named, inner named
+	Outer named, inner named (reverse)
+	Three levels
+	Three levels, middle fail
+css/css-conditional/container-queries/container-parsing.html
+	e.style['container'] = " NAME  / block-size" should not set the property value
+	e.style['container'] = "#fefefe / inline-size" should not set the property value
+	e.style['container'] = "#fff" should not set the property value
+	e.style['container'] = "10px / inline-size" should not set the property value
+	e.style['container'] = "1px" should not set the property value
+	e.style['container'] = "FOO / size" should set the property value
+	e.style['container'] = "NAME/block-size" should not set the property value
+	e.style['container'] = "auto / size" should set the property value
+	e.style['container'] = "block-size / block-size" should not set the property value
+	e.style['container'] = "block-size / size" should set the property value
+	e.style['container'] = "calc(3px) / inline-size" should not set the property value
+	e.style['container'] = "default" should not set the property value
+	e.style['container'] = "foo bar / size" should set the property value
+	e.style['container'] = "foo" should set the property value
+	e.style['container'] = "inherit" should set the property value
+	e.style['container'] = "initial" should set the property value
+	e.style['container'] = "inline-size / inline-size" should set the property value
+	e.style['container'] = "inline-size" should set the property value
+	e.style['container'] = "name / block-size" should not set the property value
+	e.style['container'] = "none / auto" should not set the property value
+	e.style['container'] = "none / block-size" should not set the property value
+	e.style['container'] = "none / foo" should not set the property value
+	e.style['container'] = "none / foo, bar" should not set the property value
+	e.style['container'] = "none / inline-size block-size unknown" should not set the property value
+	e.style['container'] = "none / inline-size block-size" should not set the property value
+	e.style['container'] = "none / inline-size inline-size" should not set the property value
+	e.style['container'] = "none / inline-size none" should not set the property value
+	e.style['container'] = "none / inline-size normal" should not set the property value
+	e.style['container'] = "none / inline-size" should set the property value
+	e.style['container'] = "none / none" should not set the property value
+	e.style['container'] = "none / size block-size" should not set the property value
+	e.style['container'] = "none / size style" should not set the property value
+	e.style['container'] = "none inline-size" should not set the property value
+	e.style['container'] = "none none" should not set the property value
+	e.style['container'] = "none" should set the property value
+	e.style['container'] = "none, none" should not set the property value
+	e.style['container'] = "none, normal" should not set the property value
+	e.style['container'] = "normal / size" should set the property value
+	e.style['container'] = "revert" should set the property value
+	e.style['container'] = "size / size" should set the property value
+	e.style['container'] = "size 1 / name" should not set the property value
+	e.style['container'] = "size" should set the property value
+	e.style['container'] = "unset" should set the property value
+css/css-conditional/container-queries/container-rule-cssom.html
+	containerQuery without name
+css/css-conditional/container-queries/container-selection.html
+	(height: 16px) for .inline > .size > span
+	(height: 16px) for .size > .inline > span
+	(height: 32px) for .size > .inline > span
+	(width: 16px) for .inline > .size > span
+	(width: 16px) for .size > .inline > span
+	a (block-size) for .a-inline > .b-size
+	a (block-size: 32px) for .a-size > .b-size > .a-inline > span
+	a (height) for .a-inline > .b-size
+	a (height: 32px) for .a-size > .b-size > .a-inline > span
+	a (inline-size: 8px) for .a-size > .b-size > .a-inline > span
+	a (width: 16px) for .a-size > .a-size > span
+	a (width: 32px) for .a-size > .a > span
+	a (width: 32px) for .a-size > .b-size > span
+	a (width: 32px) for .ab-size > .size > span
+	a (width: 8px) for .a-size > .b-size > .a-inline > span
+	b (inline-size: 16px) for .a-size > .b-size > .a-inline > span
+	b (width: 16px) for .a-size > .b-size > .a-inline > span
+	b (width: 16px) for .a-size > .b-size > span
+	b (width: 32px) for .ab-size > .size > span
+	c (width) for .a-size > .b-size > span
+	c (width) for .ab-size > .size > span
+css/css-conditional/container-queries/container-size-invalidation-after-load.html
+	@container: invalidation of container size after load event
+css/css-conditional/container-queries/container-size-invalidation.html
+	Children respond to changes in container size
+	Descendants respond to changes in container size
+css/css-conditional/container-queries/container-size-nested-invalidation.html
+	Queries that skip a container are invalidated correctly
+css/css-conditional/container-queries/container-size-rem-change.html
+	Changing the :root font-size makes 1rem equal 30px, greater than the container's width
+	Initially, 1rem equals 16px, less than the container's width
+css/css-conditional/container-queries/container-size-shadow-invalidation.html
+	Host container child invalidated with container in shadow tree
+	Non-host container child invalidated with container in shadow tree
+css/css-conditional/container-queries/container-type-computed.html
+	Property container-type value 'initial'
+	Property container-type value 'inline-size'
+	Property container-type value 'normal'
+	Property container-type value 'size'
+	Property container-type value 'unset'
+css/css-conditional/container-queries/container-type-containment.html
+	container-type:inline-size turns on inline-size containment
+	container-type:inline-size turns on layout containment
+	container-type:inline/size turns on style containment
+	container-type:size turns on full size containment
+css/css-conditional/container-queries/container-type-invalidation.html
+	Changing the container type invalidates relevant descendants
+css/css-conditional/container-queries/container-type-layout-invalidation.html
+	Changing container-type invalidates layout
+css/css-conditional/container-queries/container-type-parsing.html
+	e.style['container-type'] = "#fff" should not set the property value
+	e.style['container-type'] = "1px" should not set the property value
+	e.style['container-type'] = "\\"foo\\"" should not set the property value
+	e.style['container-type'] = "auto" should not set the property value
+	e.style['container-type'] = "block-size inline-size" should not set the property value
+	e.style['container-type'] = "block-size" should not set the property value
+	e.style['container-type'] = "default" should not set the property value
+	e.style['container-type'] = "foo" should not set the property value
+	e.style['container-type'] = "foo, bar" should not set the property value
+	e.style['container-type'] = "inherit" should set the property value
+	e.style['container-type'] = "initial" should set the property value
+	e.style['container-type'] = "inline-size block-size" should not set the property value
+	e.style['container-type'] = "inline-size inline-size" should not set the property value
+	e.style['container-type'] = "inline-size normal" should not set the property value
+	e.style['container-type'] = "inline-size size" should not set the property value
+	e.style['container-type'] = "inline-size style" should not set the property value
+	e.style['container-type'] = "inline-size" should set the property value
+	e.style['container-type'] = "none" should not set the property value
+	e.style['container-type'] = "normal inline-size" should not set the property value
+	e.style['container-type'] = "normal normal" should not set the property value
+	e.style['container-type'] = "normal" should set the property value
+	e.style['container-type'] = "normal, normal" should not set the property value
+	e.style['container-type'] = "revert" should set the property value
+	e.style['container-type'] = "size inline-size" should not set the property value
+	e.style['container-type'] = "size nonsense" should not set the property value
+	e.style['container-type'] = "size" should set the property value
+	e.style['container-type'] = "style inline-size" should not set the property value
+	e.style['container-type'] = "style size" should not set the property value
+	e.style['container-type'] = "style" should not set the property value
+	e.style['container-type'] = "unset" should set the property value
+css/css-conditional/container-queries/container-units-animation.html
+	CSS Animation using cqb unit
+	CSS Animation using cqb unit responds to changing container size
+	CSS Animation using cqh unit
+	CSS Animation using cqh unit responds to changing container size
+	CSS Animation using cqi unit
+	CSS Animation using cqi unit responds to changing container size
+	CSS Animation using cqmax unit
+	CSS Animation using cqmax unit responds to changing container size
+	CSS Animation using cqmin unit
+	CSS Animation using cqmin unit responds to changing container size
+	CSS Animation using cqw unit
+	CSS Animation using cqw unit responds to changing container size
+	Web Animation using cqb unit
+	Web Animation using cqb unit responds to changing container size
+	Web Animation using cqh unit
+	Web Animation using cqh unit responds to changing container size
+	Web Animation using cqi unit
+	Web Animation using cqi unit responds to changing container size
+	Web Animation using cqmax unit
+	Web Animation using cqmax unit responds to changing container size
+	Web Animation using cqmin unit
+	Web Animation using cqmin unit responds to changing container size
+	Web Animation using cqw unit
+	Web Animation using cqw unit responds to changing container size
+css/css-conditional/container-queries/container-units-auto.html
+	Resolving cqh against a auto height size container should be 0
+css/css-conditional/container-queries/container-units-basic.html
+	Container relative units
+	Container relative units in math functions
+css/css-conditional/container-queries/container-units-computational-independence.html
+	Container relative unit cqb is not computationally independent
+	Container relative unit cqh is not computationally independent
+	Container relative unit cqi is not computationally independent
+	Container relative unit cqmax is not computationally independent
+	Container relative unit cqmin is not computationally independent
+	Container relative unit cqw is not computationally independent
+css/css-conditional/container-queries/container-units-content-box.html
+	Container units are relative to the content box of the container
+	Container units are relative to the content box of the container (box-sizing: border-box)
+css/css-conditional/container-queries/container-units-in-at-container-dynamic.html
+	Query with container-relative units are responsive to changes
+css/css-conditional/container-queries/container-units-in-at-container.html
+	cqb unit resolves against appropriate container
+	cqh unit resolves against appropriate container
+	cqh unit resolves against appropriate container (vertical writing-mode on container)
+	cqi unit resolves against appropriate container
+	cqmax unit resolves against appropriate container
+	cqmax unit resolves against appropriate container (vertical writing-mode on container)
+	cqmin unit resolves against appropriate container
+	cqmin unit resolves against appropriate container (vertical writing-mode on container)
+	cqw unit resolves against appropriate container
+	cqw unit resolves against appropriate container (vertical writing-mode on container)
+css/css-conditional/container-queries/container-units-ineligible-container.html
+	/* basic */
+	container-type: inline-size
+	container-type: inline-size; writing-mode: vertical-lr
+	container-type: normal
+css/css-conditional/container-queries/container-units-invalidation.html
+	cqb respond when intermediate container changes type (inline-size -> size)
+	cqb respond when selected container changes block-size
+	cqb respond when selected container changes type (size -> normal)
+	cqi respond when selected container changes inline-size
+	cqi respond when selected container changes type (inline-size -> normal)
+css/css-conditional/container-queries/container-units-media-queries.html
+	@media(height:90cqh) does not apply
+	@media(width:90cqw) does not apply
+css/css-conditional/container-queries/container-units-selection.html
+	Container units select the proper container
+css/css-conditional/container-queries/container-units-shadow.html
+	Direct slotted child queries flat tree
+	Nondirect slotted child queries flat tree ancestors
+css/css-conditional/container-queries/container-units-small-viewport-fallback.html
+	Use small viewport size as fallback
+css/css-conditional/container-queries/container-units-svglength.html
+	CSS Container Queries Test: container-relative units in SVGLength
+css/css-conditional/container-queries/container-units-typed-om.html
+	CSS.cqb function
+	CSS.cqh function
+	CSS.cqi function
+	CSS.cqmax function
+	CSS.cqmin function
+	CSS.cqw function
+css/css-conditional/container-queries/counters-flex-circular.html
+	#item1, #container, and #inner should all have the same width: 150
+	The container query should match the layed out width
+	The size of the flex item #2 should be given by its contents
+	The sum of the item widths should match the flexbox width
+css/css-conditional/container-queries/display-contents.html
+	getComputedStyle when container becomes display:contents
+	getComputedStyle when container is display:contents
+	getComputedStyle when intermediate container becomes display:contents
+css/css-conditional/container-queries/display-none.html
+	getComputedStyle on ::before when ancestor element is display:none
+	getComputedStyle on ::before when container is display:none
+	getComputedStyle when ::before is display:none
+	getComputedStyle when ancestor becomes display:none
+	getComputedStyle when ancestor is display:none
+	getComputedStyle when container becomes display:none
+	getComputedStyle when container is display:none
+	getComputedStyle when display:none inner container has forced style
+	getComputedStyle when element becomes display:none
+	getComputedStyle when element in nested container is display:none
+	getComputedStyle when element is display:none
+	getComputedStyle when in display:none with layout dirty outer element
+	getComputedStyle when inner container is display:none
+	getComputedStyle when intermediate ancestor is display:none
+	getComputedStyle when intermediate container becomes display:none
+	getComputedStyle when originating element is display:none
+	getComputedStyle when outer container is display:none
+	getComputedStyle when parent becomes display:none
+	getComputedStyle when parent is display:none
+css/css-conditional/container-queries/font-relative-units-dynamic.html
+	rem units respond to changes
+	rlh units respond to changes
+css/css-conditional/container-queries/font-relative-units.html
+	ch relative inline-size
+	em relative inline-size
+	ex relative inline-size
+	ic relative inline-size
+	lh relative inline-size
+	rem relative inline-size
+	rlh relative inline-size
+css/css-conditional/container-queries/fragmented-container-001.html
+	Children of fragmented inline-size container should match inline-size of first fragment
+css/css-conditional/container-queries/get-animations.html
+	Calling getAnimations updates layout of parent frame if needed
+css/css-conditional/container-queries/grid-container.html
+	Check that grid items can query grid container
+css/css-conditional/container-queries/grid-item-container.html
+	Check that children can query grid item containers
+css/css-conditional/container-queries/idlharness.html
+	CSSContainerRule interface object length
+	CSSContainerRule interface object name
+	CSSContainerRule interface: attribute containerName
+	CSSContainerRule interface: attribute containerQuery
+	CSSContainerRule interface: existence and properties of interface object
+	CSSContainerRule interface: existence and properties of interface prototype object
+	CSSContainerRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSContainerRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSContainerRule interface: sheet.cssRules[0] must inherit property "containerName" with the proper type
+	CSSContainerRule interface: sheet.cssRules[0] must inherit property "containerQuery" with the proper type
+	CSSContainerRule interface: sheet.cssRules[0].cssRules[0] must inherit property "containerName" with the proper type
+	CSSContainerRule interface: sheet.cssRules[0].cssRules[0] must inherit property "containerQuery" with the proper type
+	CSSContainerRule must be primary interface of sheet.cssRules[0]
+	CSSContainerRule must be primary interface of sheet.cssRules[0].cssRules[0]
+	Stringification of sheet.cssRules[0]
+	Stringification of sheet.cssRules[0].cssRules[0]
+	idl_test setup
+	idl_test validation
+css/css-conditional/container-queries/iframe-in-container-invalidation.html
+	@container-dependent elements respond to size changes of an @container-dependent iframe
+css/css-conditional/container-queries/iframe-invalidation.html
+	@container-dependent elements respond to iframe size changes
+css/css-conditional/container-queries/inheritance-from-container.html
+	Initial state
+	Return to initial state
+	Test that visibility inherits from container after mutation
+	Test that visibility inherits via container after mutation
+css/css-conditional/container-queries/inline-size-and-min-width.html
+	min-width of inline-size container affects container size
+css/css-conditional/container-queries/inline-size-containment-vertical-rl.html
+	inline-size containment only
+css/css-conditional/container-queries/inline-size-containment.html
+	inline-size containment only
+css/css-conditional/container-queries/layout-dependent-focus.html
+	Verify that onblur is called on hidden input
+css/css-conditional/container-queries/multicol-container-001.html
+	Children of multicol inline-size container should match inline-size of the container
+css/css-conditional/container-queries/multiple-size-containers-comma-separated-queries.html
+	Should match the named outer container for width > 400px
+css/css-conditional/container-queries/nested-query-containers.html
+	test1 - inline - 0b000
+	test10 - contents - 0b001
+	test11 - contents - 0b010
+	test12 - contents - 0b011
+	test13 - contents - 0b100
+	test14 - contents - 0b101
+	test15 - contents - 0b110
+	test16 - contents - 0b111
+	test17 - table-cell - 0b000
+	test18 - table-cell - 0b001
+	test19 - table-cell - 0b010
+	test2 - inline - 0b001
+	test20 - table-cell - 0b011
+	test21 - table-cell - 0b100
+	test22 - table-cell - 0b101
+	test23 - table-cell - 0b110
+	test24 - table-cell - 0b111
+	test3 - inline - 0b010
+	test4 - inline - 0b011
+	test5 - inline - 0b100
+	test6 - inline - 0b101
+	test7 - inline - 0b110
+	test8 - inline - 0b111
+	test9 - contents - 0b000
+css/css-conditional/container-queries/nested-style-size-container.html
+	Check that nested @container queries match with different candidates in different order
+css/css-conditional/container-queries/never-match-container.html
+	Size @container query against inline box never matches
+	Size @container query against svg element never matches
+css/css-conditional/container-queries/no-layout-containment-scroll.html
+	#test 1
+css/css-conditional/container-queries/orthogonal-wm-container-query.html
+	Initial non-orthogonal width
+	Orthogonal width
+css/css-conditional/container-queries/percentage-padding-orthogonal.html
+	#container height measured with 499px width. Both container children visible
+	#container height measured with 500px width. Both container children visible
+	#container width 399px after padding is applied. #second is removed from the rendering
+	#container width 400px after padding is applied.
+css/css-conditional/container-queries/pseudo-elements-001.html
+	Pseudo-element ::marker responds to container size changes
+	Pseudo-elements ::before and ::after respond to container size changes
+css/css-conditional/container-queries/pseudo-elements-003.html
+	Originating element container for ::after
+	Originating element container for ::before
+	Originating element container for ::first-letter
+	Originating element container for ::first-line
+	Originating element container for ::marker
+	Originating element container for outer ::first-letter
+	Originating element container for outer ::first-line
+css/css-conditional/container-queries/pseudo-elements-004.html
+	Color for ::after depending on container
+	Color for ::before depending on container
+	Color for ::first-letter depending on container
+	Color for ::first-line depending on container
+	Color for ::marker depending on container
+	Initial color for ::after
+	Initial color for ::before
+	Initial color for ::first-letter
+	Initial color for ::first-line
+	Initial color for ::marker
+css/css-conditional/container-queries/pseudo-elements-006.html
+	Originating element container for ::after
+	Originating element container for ::before
+	Originating element container for ::first-letter
+	Originating element container for ::first-line
+	Originating element container for ::marker
+	Originating element container for outer ::first-letter
+	Originating element container for outer ::first-line
+css/css-conditional/container-queries/pseudo-elements-007.html
+	Initial font-size for ::after
+	Initial font-size for ::before
+	Initial font-size for ::first-letter
+	Initial font-size for ::first-line
+	Initial font-size for ::marker
+	font-size for ::after depending on container
+	font-size for ::before depending on container
+	font-size for ::first-letter depending on container
+	font-size for ::first-line depending on container
+	font-size for ::marker depending on container
+css/css-conditional/container-queries/pseudo-elements-008.html
+	Originating element container for ::after
+	Originating element container for ::before
+	Originating element container for ::first-letter
+	Originating element container for ::first-line
+	Originating element container for ::marker
+	Originating element container for outer ::first-letter
+	Originating element container for outer ::first-line
+css/css-conditional/container-queries/query-container-name-dynamic.html
+	Remove #couter --foo container-name, none match
+css/css-conditional/container-queries/query-container-name.html
+	no match for unused container name
+css/css-conditional/container-queries/query-content-box.html
+	Size queries with border-box sizing
+	Size queries with content-box sizing
+css/css-conditional/container-queries/query-evaluation-style.html
+	style((--baz: qux) and (--baz: qux))
+	style((--baz: qux) and (--foo: bar) and (--foo: bar))
+	style((--baz: qux) or ((--baz: qux) and (--foo: bar)))
+	style((--baz: qux) or (--baz: qux))
+	style((--baz: qux) or (--foo: bar) or (--foo: bar))
+	style((--baz: qux) or (not ((--baz: qux) and (--foo: bar))))
+	style((--baz: qux))
+	style((--foo: bar) and (--baz: qux) and (--foo: bar))
+	style((--foo: bar) and (--foo: bar) and (--baz: qux))
+	style((--foo: bar) and (--foo: bar) and (--foo: bar))
+	style((--foo: bar) and (--foo: bar) and (unknown))
+	style((--foo: bar) and (--foo: bar))
+	style((--foo: bar) and (not ((--baz: qux) or (--foo: bar))))
+	style((--foo: bar) and (unknown) and (--foo: bar))
+	style((--foo: bar) or (--baz: qux) or (--foo: bar))
+	style((--foo: bar) or (--foo: bar) or (--baz: qux))
+	style((--foo: bar) or (--foo: bar) or (--foo: bar))
+	style((--foo: bar) or (--foo: bar))
+	style((--foo: bar))
+	style((unknown) and (--foo: bar) and (--foo: bar))
+	style((unknown))
+	style(--length > 3)
+	style(--number > 3px)
+	style(--x + 1 >= --y)
+	style(--x >= --y + 1)
+	style(--x >= 3ms)
+	style(--x >= calc(--y + 1))
+	style(0 = 0deg)
+	style(0px > env(safe-area-inset-bottom))
+	style(1em <= 1px)
+	style(1px < attr(plugh, "5px") < 10px)
+	style(1px < attr(xyzzy) < 10px)
+	style(1px >= 1%) or style(1px <= 1%)
+	style(3em > 3deg)
+	style(3px > 3)
+	style(3px > 3px)
+	style(calc(--x + 1) >= --y)
+	style(not ((--foo: bar) and (--baz: qux)))
+	style(not ((--foo: bar) and (--foo: bar)))
+	style(not (--baz: qux))
+	style(not (--foo: bar))
+	style(not (unknown))
+	unknown((--foo: bar))
+css/css-conditional/container-queries/query-evaluation.html
+	((((height))))
+	((((unknown))))
+	((((width))))
+	((height) and (height))
+	((height) and (width) and (width))
+	((height) or ((height) and (width)))
+	((height) or (height))
+	((height) or (not ((height) and (width))))
+	((height) or (width) or (width))
+	((height))
+	((unknown) and (width) and (width))
+	((unknown))
+	((width) and (height) and (width))
+	((width) and (not ((height) or (width))))
+	((width) and (unknown) and (width))
+	((width) and (width) and (height))
+	((width) and (width) and (unknown))
+	((width) and (width) and (width))
+	((width) and (width))
+	((width) or (height) or (width))
+	((width) or (width) or (height))
+	((width) or (width) or (width))
+	((width) or (width))
+	((width))
+	(height)
+	(not ((width) and (height)))
+	(not ((width) and (width)))
+	(not (height))
+	(not (unknown))
+	(not (width))
+	(not unknown(width))
+	(unknown)
+	(width)
+	unknown(width)
+css/css-conditional/container-queries/reattach-container-with-dirty-child.html
+	Container query changed and inner.style applied
+	Initially wider than 200px
+css/css-conditional/container-queries/scroll-state/at-container-scrollable-parsing.html
+	Query condition should be valid but unknown: scroll-state(scrollable: auto)
+	Query condition should be valid but unknown: scroll-state(scrollable: true)
+	Query condition should be valid but unknown: scroll-state(scrollable:)
+	Query condition should be valid but unknown: scroll-state(style(scrollable: left))
+	Query condition should be valid but unknown: style(scroll-state(scrollable: left))
+css/css-conditional/container-queries/scroll-state/at-container-scrollable-serialization.html
+	Not a scroll-state function with space before '('
+css/css-conditional/container-queries/scroll-state/at-container-scrolled-parsing.html
+	Query condition should be valid but unknown: scroll-state(scrolled: auto)
+	Query condition should be valid but unknown: scroll-state(scrolled: true)
+	Query condition should be valid but unknown: scroll-state(scrolled:)
+	Query condition should be valid but unknown: scroll-state(style(scrolled: left))
+	Query condition should be valid but unknown: style(scroll-state(scrolled: left))
+css/css-conditional/container-queries/scroll-state/at-container-scrolled-serialization.html
+	Not a scroll-state function with space before '('
+css/css-conditional/container-queries/scroll-state/at-container-snapped-parsing.html
+	Query condition should be valid but unknown: scroll-state(snapped: auto)
+	Query condition should be valid but unknown: scroll-state(snapped: true)
+	Query condition should be valid but unknown: scroll-state(snapped:)
+	Query condition should be valid but unknown: scroll-state(style(snapped: inline))
+	Query condition should be valid but unknown: style(scroll-state(snapped: inline))
+css/css-conditional/container-queries/scroll-state/at-container-snapped-serialization.html
+	Not a scroll-state function with space before '('
+css/css-conditional/container-queries/scroll-state/at-container-stuck-parsing.html
+	Query condition should be valid but unknown: scroll-state(--foo)
+	Query condition should be valid but unknown: scroll-state(stuck: auto)
+	Query condition should be valid but unknown: scroll-state(stuck: true)
+	Query condition should be valid but unknown: scroll-state(stuck:)
+	Query condition should be valid but unknown: scroll-state(style(stuck: top))
+	Query condition should be valid but unknown: style(scroll-state(stuck: top))
+css/css-conditional/container-queries/scroll-state/at-container-stuck-serialization.html
+	Not a scroll-state function with space before '('
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-computed.html
+	Property container-type value 'inline-size scroll-state'
+	Property container-type value 'scroll-state size'
+	Property container-type value 'scroll-state'
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-containment.html
+	container-type:scroll-state does not apply size containment
+	container-type:scroll-state does not establish a formatting context
+css/css-conditional/container-queries/scroll-state/container-type-scroll-state-parsing.html
+	e.style['container-type'] = "inline-size block-size scroll-state" should not set the property value
+	e.style['container-type'] = "normal scroll-state" should not set the property value
+	e.style['container-type'] = "scroll-state scroll-state" should not set the property value
+	e.style['container-type'] = "scroll-state" should set the property value
+	e.style['container-type'] = "size scroll-state" should set the property value
+css/css-conditional/container-queries/scroll-state/scroll-state-query-with-var.html
+	Matching --match-registered-number
+	Matching --match-unknown
+	Matching --match-unregistered-number
+css/css-conditional/container-queries/scroll-state/scroll-state-scrollable-body-002.html
+	Check that scroll-state(scrollable) does not match for body after scroll
+	Check that scroll-state(scrollable) does not match for body before scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-scrollable-layout-change-002.html
+	Check scroll-state(scrollable) not matching after layout change no longer causing vertical overflow
+css/css-conditional/container-queries/scroll-state/scroll-state-scrollable-pseudo.html
+	::before/::after initially not matching
+css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-mouse-drag-scroll.html
+	Horizontal scrollbar drag scroll
+	Vertical scrollbar drag scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-scrollbar-button-clicks.html
+	Scrollbar button clicks scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-scrolled-scrollbar-track-clicks.html
+	Scrollbar track click scroll
+css/css-conditional/container-queries/scroll-state/scroll-state-snapped-layout-change.html
+	Check scroll-state(snapped) initially not matching
+css/css-conditional/container-queries/scroll-state/scroll-state-snapped-pseudo.html
+	Initially, snapped query does not match and ::before/::after do not apply
+css/css-conditional/container-queries/scroll-state/scroll-state-stuck-layout-change.html
+	@container: scroll-state(stuck) layout change
+css/css-conditional/container-queries/scroll-state/scroll-state-stuck-pseudo.html
+	Initially, stuck query does not match and ::before/::after do not apply
+css/css-conditional/container-queries/scroll-state/scroll-state-target-query-change.html
+	Initially snapped to #snapped, but scroll-state() is not queried
+css/css-conditional/container-queries/sibling-layout-dependency.html
+	Sibling style mutation
+	Sibling style mutation, ancestor is affected
+	Sibling style mutation, parent is affected
+	Sibling text mutation
+css/css-conditional/container-queries/size-container-auto-height.html
+	auto height size container matches zero height query
+css/css-conditional/container-queries/size-container-no-principal-box.html
+	(min-width: 0) can match a container with a principal box
+	(min-width: 0) does not match a container without a principal box (display:contents)
+	(min-width: 0) does not match a container without a principal box (display:none)
+	not (max-width: 0) can match a container with a principal box
+	not (max-width: 0) does not match a container without a principal box (display:contents)
+	not (max-width: 0) does not match a container without a principal box (display:none)
+css/css-conditional/container-queries/size-container-writing-mode-change.html
+	Initial horizontal writing-mode
+	Vertical writing-mode changes logical query evaluation
+css/css-conditional/container-queries/size-feature-evaluation.html
+	(aspect-ratio: 1/2) (.horizontal)
+	(aspect-ratio: 1/2) (.vertical)
+	(aspect-ratio: 2/1) (.horizontal)
+	(aspect-ratio: 2/1) (.vertical)
+	(block-size < 100px) (.vertical)
+	(block-size < 200px) (.horizontal)
+	(block-size >= 100px) (.vertical)
+	(block-size >= 200px) (.horizontal)
+	(height < 200px) (.horizontal)
+	(height < 200px) (.vertical)
+	(height >= 200px) (.horizontal)
+	(height >= 200px) (.vertical)
+	(inline-size < 100px) (.horizontal)
+	(inline-size < 200px) (.vertical)
+	(inline-size >= 100px) (.horizontal)
+	(inline-size >= 200px) (.vertical)
+	(max-block-size: 100px) (.vertical)
+	(max-block-size: 199px) (.horizontal)
+	(max-block-size: 200px) (.horizontal)
+	(max-block-size: 99px) (.vertical)
+	(max-height: 199px) (.horizontal)
+	(max-height: 199px) (.vertical)
+	(max-height: 200px) (.horizontal)
+	(max-height: 200px) (.vertical)
+	(max-inline-size: 100px) (.horizontal)
+	(max-inline-size: 199px) (.vertical)
+	(max-inline-size: 200px) (.vertical)
+	(max-inline-size: 99px) (.horizontal)
+	(max-width: 100px) (.horizontal)
+	(max-width: 100px) (.vertical)
+	(max-width: 99px) (.horizontal)
+	(max-width: 99px) (.vertical)
+	(min-block-size: 100px) (.vertical)
+	(min-block-size: 101px) (.vertical)
+	(min-block-size: 200px) (.horizontal)
+	(min-block-size: 201px) (.horizontal)
+	(min-height: 200px) (.horizontal)
+	(min-height: 200px) (.vertical)
+	(min-height: 201px) (.horizontal)
+	(min-height: 201px) (.vertical)
+	(min-inline-size: 100px) (.horizontal)
+	(min-inline-size: 101px) (.horizontal)
+	(min-inline-size: 200px) (.vertical)
+	(min-inline-size: 201px) (.vertical)
+	(min-width: 100px) (.horizontal)
+	(min-width: 100px) (.vertical)
+	(min-width: 101px) (.horizontal)
+	(min-width: 101px) (.vertical)
+	(orientation: landscape) (.horizontal)
+	(orientation: landscape) (.vertical)
+	(orientation: portrait) (.horizontal)
+	(orientation: portrait) (.vertical)
+	(width < 100px) (.horizontal)
+	(width < 100px) (.vertical)
+	(width >= 100px) (.horizontal)
+	(width >= 100px) (.vertical)
+css/css-conditional/container-queries/size-query-with-var.html
+	Matching --match-registered-keyword
+	Matching --match-registered-number
+	Matching --match-unknown
+	Matching --match-unregistered-keyword
+	Matching --match-unregistered-number
+	Matching --match-zero
+css/css-conditional/container-queries/style-change-in-container.html
+	Basic test for container query evaluation stability
+css/css-conditional/container-queries/style-not-sharing-float.html
+	Check that style is not sharing in the case of Container Queries
+css/css-conditional/container-queries/style-query-attr-change-svg.html
+	Initially, container does not match. Target is red.
+css/css-conditional/container-queries/style-query-custom-attr-change-named-container.html
+	Initially, container does not match. Target is red.
+css/css-conditional/container-queries/style-query-custom-attr-change.html
+	Initially, container does not match. Target is red.
+css/css-conditional/container-queries/style-query-document-element.html
+	style query should evaluate to true
+css/css-conditional/container-queries/style-query-registered-custom-em-change.html
+	Initially, 1em (16px) + 10px evaluates to 26px. Target does not match.
+css/css-conditional/container-queries/style-query-registered-custom-rem-change.html
+	Initially, 1rem * 10 evaluates to 160px
+css/css-conditional/container-queries/style-query-with-container-name-custom-change.html
+	Container rule matches and inner changes colour
+	Container rule stops matching and inner changes colour back
+	Initially container rule does not match.
+css/css-conditional/container-queries/style-range-dynamic.html
+	Initial state: none of the style queries match
+css/css-conditional/container-queries/svg-root-size-container.html
+	SVG text querying SVG root size container
+	div in foreignObject querying SVG root size container
+css/css-conditional/container-queries/top-layer-dialog-container.html
+	#dialog initially sized by #containing-block
+css/css-conditional/container-queries/top-layer-dialog.html
+	#container changed to 200px
+	#container initially wider than 200px
+	Container changes width while dialog is in top layer
+	Modal dialog still has parent as query container while in top layer
+css/css-conditional/container-queries/top-layer-nested-dialog.html
+	@container queries start matching
+	Dialogs initially not matching for container queries
+	Dialogs still not matching after showModal
+css/css-conditional/container-queries/transition-scrollbars.html
+	Scrollbars do not cause a transition of background-color
+css/css-conditional/container-queries/transition-style-change-event-002.html
+	#inner color change to red triggers a step transition starting at green
+css/css-conditional/container-queries/transition-style-change-event.html
+	Container Queries - Style Change Event for transitions
+css/css-conditional/container-queries/unsupported-axis.html
+	((height > 0px) or (orientation: landscape))
+	((height > 0px) or (orientation: landscape)), with contain:size
+	((height > 0px) or (width > 0px))
+	((orientation: landscape) or (width > 0px))
+	((width > 0px) or (height > 0px))
+	((width > 0px) or (orientation: landscape))
+	(block-size > 0px)
+	(block-size > 0px), with writing-mode:vertical-rl
+	(height > 0px)
+	(inline-size > 0px)
+	(width > 0px)
+	not (block-size < 0px)
+	not (height < 0px)
+	not (inline-size < 0px)
+	not (orientation)
+	not (width < 0px)
+css/css-conditional/container-queries/viewport-units-dynamic.html
+	CSS Container Queries Test: @container-dependent elements respond to viewport unit changes
+css/css-conditional/container-queries/viewport-units.html
+	Match width with vh
+	Match width with vw
+css/css-conditional/idlharness.html
+	CSS namespace: operation escape(CSSOMString)
+	CSS namespace: operation supports(CSSOMString)
+	CSS namespace: operation supports(CSSOMString, CSSOMString)
+	CSSConditionRule interface object length
+	CSSConditionRule interface object name
+	CSSConditionRule interface: attribute conditionText
+	CSSConditionRule interface: cssMediaRule must inherit property "conditionText" with the proper type
+	CSSConditionRule interface: cssSupportsRule must inherit property "conditionText" with the proper type
+	CSSConditionRule interface: existence and properties of interface object
+	CSSConditionRule interface: existence and properties of interface prototype object
+	CSSConditionRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSConditionRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSMediaRule interface object length
+	CSSMediaRule interface object name
+	CSSMediaRule interface: attribute matches
+	CSSMediaRule interface: cssMediaRule must inherit property "matches" with the proper type
+	CSSMediaRule interface: cssMediaRule must inherit property "media" with the proper type
+	CSSMediaRule interface: existence and properties of interface object
+	CSSMediaRule interface: existence and properties of interface prototype object
+	CSSMediaRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSMediaRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSMediaRule must be primary interface of cssMediaRule
+	CSSRule interface: constant SUPPORTS_RULE on interface object
+	CSSRule interface: constant SUPPORTS_RULE on interface prototype object
+	CSSRule interface: cssMediaRule must inherit property "SUPPORTS_RULE" with the proper type
+	CSSRule interface: cssRule must inherit property "SUPPORTS_RULE" with the proper type
+	CSSRule interface: cssSupportsRule must inherit property "SUPPORTS_RULE" with the proper type
+	CSSSupportsRule interface object length
+	CSSSupportsRule interface object name
+	CSSSupportsRule interface: existence and properties of interface object
+	CSSSupportsRule interface: existence and properties of interface prototype object
+	CSSSupportsRule interface: existence and properties of interface prototype object's "constructor" property
+	CSSSupportsRule interface: existence and properties of interface prototype object's @@unscopables property
+	CSSSupportsRule must be primary interface of cssSupportsRule
+	Partial interface CSSRule: member names are unique
+	Partial interface CSSRule: original interface defined
+	Partial namespace CSS: member names are unique
+	Partial namespace CSS: original namespace defined
+	Stringification of cssMediaRule
+	Stringification of cssSupportsRule
+	idl_test setup
+	idl_test validation
+css/css-conditional/js/001.html
+	Deleting the top level of a nested structue works
+	Deletion of a nested @supports rule works
+	Inserting @font-face inside @supports works
+	The style sheet structure is properly represented
+css/css-conditional/js/CSS-supports-CSSStyleDeclaration.html
+	-apple-color-filter: _camel_cased_attribute v. CSS.supports
+	-apple-color-filter: _dashed_attribute v. CSS.supports
+	-apple-color-filter: _webkit_cased_attribute must only exist for -webkit-
+	-apple-pay-button-style: _camel_cased_attribute v. CSS.supports
+	-apple-pay-button-style: _dashed_attribute v. CSS.supports
+	-apple-pay-button-style: _webkit_cased_attribute must only exist for -webkit-
+	-apple-pay-button-type: _camel_cased_attribute v. CSS.supports
+	-apple-pay-button-type: _dashed_attribute v. CSS.supports
+	-apple-pay-button-type: _webkit_cased_attribute must only exist for -webkit-
+	-apple-trailing-word: _camel_cased_attribute v. CSS.supports
+	-apple-trailing-word: _dashed_attribute v. CSS.supports
+	-apple-trailing-word: _webkit_cased_attribute must only exist for -webkit-
+	-epub-caption-side: _camel_cased_attribute v. CSS.supports
+	-epub-caption-side: _dashed_attribute v. CSS.supports
+	-epub-caption-side: _webkit_cased_attribute must only exist for -webkit-
+	-epub-text-combine: _camel_cased_attribute v. CSS.supports
+	-epub-text-combine: _dashed_attribute v. CSS.supports
+	-epub-text-combine: _webkit_cased_attribute must only exist for -webkit-
+	-epub-text-emphasis-color: _camel_cased_attribute v. CSS.supports
+	-epub-text-emphasis-color: _dashed_attribute v. CSS.supports
+	-epub-text-emphasis-color: _webkit_cased_attribute must only exist for -webkit-
+	-epub-text-emphasis-style: _camel_cased_attribute v. CSS.supports
+	-epub-text-emphasis-style: _dashed_attribute v. CSS.supports
+	-epub-text-emphasis-style: _webkit_cased_attribute must only exist for -webkit-
+	-epub-text-emphasis: _camel_cased_attribute v. CSS.supports
+	-epub-text-emphasis: _dashed_attribute v. CSS.supports
+	-epub-text-emphasis: _webkit_cased_attribute must only exist for -webkit-
+	-epub-text-orientation: _camel_cased_attribute v. CSS.supports
+	-epub-text-orientation: _dashed_attribute v. CSS.supports
+	-epub-text-orientation: _webkit_cased_attribute must only exist for -webkit-
+	-epub-text-transform: _camel_cased_attribute v. CSS.supports
+	-epub-text-transform: _dashed_attribute v. CSS.supports
+	-epub-text-transform: _webkit_cased_attribute must only exist for -webkit-
+	-epub-word-break: _camel_cased_attribute v. CSS.supports
+	-epub-word-break: _dashed_attribute v. CSS.supports
+	-epub-word-break: _webkit_cased_attribute must only exist for -webkit-
+	-epub-writing-mode: _camel_cased_attribute v. CSS.supports
+	-epub-writing-mode: _dashed_attribute v. CSS.supports
+	-epub-writing-mode: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation-delay: _camel_cased_attribute v. CSS.supports
+	-moz-animation-delay: _dashed_attribute v. CSS.supports
+	-moz-animation-delay: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation-direction: _camel_cased_attribute v. CSS.supports
+	-moz-animation-direction: _dashed_attribute v. CSS.supports
+	-moz-animation-direction: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation-duration: _camel_cased_attribute v. CSS.supports
+	-moz-animation-duration: _dashed_attribute v. CSS.supports
+	-moz-animation-duration: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation-fill-mode: _camel_cased_attribute v. CSS.supports
+	-moz-animation-fill-mode: _dashed_attribute v. CSS.supports
+	-moz-animation-fill-mode: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation-iteration-count: _camel_cased_attribute v. CSS.supports
+	-moz-animation-iteration-count: _dashed_attribute v. CSS.supports
+	-moz-animation-iteration-count: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation-name: _camel_cased_attribute v. CSS.supports
+	-moz-animation-name: _dashed_attribute v. CSS.supports
+	-moz-animation-name: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation-play-state: _camel_cased_attribute v. CSS.supports
+	-moz-animation-play-state: _dashed_attribute v. CSS.supports
+	-moz-animation-play-state: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation-timing-function: _camel_cased_attribute v. CSS.supports
+	-moz-animation-timing-function: _dashed_attribute v. CSS.supports
+	-moz-animation-timing-function: _webkit_cased_attribute must only exist for -webkit-
+	-moz-animation: _camel_cased_attribute v. CSS.supports
+	-moz-animation: _dashed_attribute v. CSS.supports
+	-moz-animation: _webkit_cased_attribute must only exist for -webkit-
+	-moz-backface-visibility: _camel_cased_attribute v. CSS.supports
+	-moz-backface-visibility: _dashed_attribute v. CSS.supports
+	-moz-backface-visibility: _webkit_cased_attribute must only exist for -webkit-
+	-moz-binding: _camel_cased_attribute v. CSS.supports
+	-moz-binding: _dashed_attribute v. CSS.supports
+	-moz-binding: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-bottom-colors: _camel_cased_attribute v. CSS.supports
+	-moz-border-bottom-colors: _dashed_attribute v. CSS.supports
+	-moz-border-bottom-colors: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-end-color: _camel_cased_attribute v. CSS.supports
+	-moz-border-end-color: _dashed_attribute v. CSS.supports
+	-moz-border-end-color: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-end-style: _camel_cased_attribute v. CSS.supports
+	-moz-border-end-style: _dashed_attribute v. CSS.supports
+	-moz-border-end-style: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-end-width: _camel_cased_attribute v. CSS.supports
+	-moz-border-end-width: _dashed_attribute v. CSS.supports
+	-moz-border-end-width: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-end: _camel_cased_attribute v. CSS.supports
+	-moz-border-end: _dashed_attribute v. CSS.supports
+	-moz-border-end: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-image: _camel_cased_attribute v. CSS.supports
+	-moz-border-image: _dashed_attribute v. CSS.supports
+	-moz-border-image: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-left-colors: _camel_cased_attribute v. CSS.supports
+	-moz-border-left-colors: _dashed_attribute v. CSS.supports
+	-moz-border-left-colors: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-right-colors: _camel_cased_attribute v. CSS.supports
+	-moz-border-right-colors: _dashed_attribute v. CSS.supports
+	-moz-border-right-colors: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-start-color: _camel_cased_attribute v. CSS.supports
+	-moz-border-start-color: _dashed_attribute v. CSS.supports
+	-moz-border-start-color: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-start-style: _camel_cased_attribute v. CSS.supports
+	-moz-border-start-style: _dashed_attribute v. CSS.supports
+	-moz-border-start-style: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-start-width: _camel_cased_attribute v. CSS.supports
+	-moz-border-start-width: _dashed_attribute v. CSS.supports
+	-moz-border-start-width: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-start: _camel_cased_attribute v. CSS.supports
+	-moz-border-start: _dashed_attribute v. CSS.supports
+	-moz-border-start: _webkit_cased_attribute must only exist for -webkit-
+	-moz-border-top-colors: _camel_cased_attribute v. CSS.supports
+	-moz-border-top-colors: _dashed_attribute v. CSS.supports
+	-moz-border-top-colors: _webkit_cased_attribute must only exist for -webkit-
+	-moz-box-align: _camel_cased_attribute v. CSS.supports
+	-moz-box-align: _dashed_attribute v. CSS.supports
+	-moz-box-align: _webkit_cased_attribute must only exist for -webkit-
+	-moz-box-direction: _camel_cased_attribute v. CSS.supports
+	-moz-box-direction: _dashed_attribute v. CSS.supports
+	-moz-box-direction: _webkit_cased_attribute must only exist for -webkit-
+	-moz-box-flex: _camel_cased_attribute v. CSS.supports
+	-moz-box-flex: _dashed_attribute v. CSS.supports
+	-moz-box-flex: _webkit_cased_attribute must only exist for -webkit-
+	-moz-box-ordinal-group: _camel_cased_attribute v. CSS.supports
+	-moz-box-ordinal-group: _dashed_attribute v. CSS.supports
+	-moz-box-ordinal-group: _webkit_cased_attribute must only exist for -webkit-
+	-moz-box-orient: _camel_cased_attribute v. CSS.supports
+	-moz-box-orient: _dashed_attribute v. CSS.supports
+	-moz-box-orient: _webkit_cased_attribute must only exist for -webkit-
+	-moz-box-pack: _camel_cased_attribute v. CSS.supports
+	-moz-box-pack: _dashed_attribute v. CSS.supports
+	-moz-box-pack: _webkit_cased_attribute must only exist for -webkit-
+	-moz-box-sizing: _camel_cased_attribute v. CSS.supports
+	-moz-box-sizing: _dashed_attribute v. CSS.supports
+	-moz-box-sizing: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-count: _camel_cased_attribute v. CSS.supports
+	-moz-column-count: _dashed_attribute v. CSS.supports
+	-moz-column-count: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-fill: _camel_cased_attribute v. CSS.supports
+	-moz-column-fill: _dashed_attribute v. CSS.supports
+	-moz-column-fill: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-gap: _camel_cased_attribute v. CSS.supports
+	-moz-column-gap: _dashed_attribute v. CSS.supports
+	-moz-column-gap: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-rule-color: _camel_cased_attribute v. CSS.supports
+	-moz-column-rule-color: _dashed_attribute v. CSS.supports
+	-moz-column-rule-color: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-rule-style: _camel_cased_attribute v. CSS.supports
+	-moz-column-rule-style: _dashed_attribute v. CSS.supports
+	-moz-column-rule-style: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-rule-width: _camel_cased_attribute v. CSS.supports
+	-moz-column-rule-width: _dashed_attribute v. CSS.supports
+	-moz-column-rule-width: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-rule: _camel_cased_attribute v. CSS.supports
+	-moz-column-rule: _dashed_attribute v. CSS.supports
+	-moz-column-rule: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-span: _camel_cased_attribute v. CSS.supports
+	-moz-column-span: _dashed_attribute v. CSS.supports
+	-moz-column-span: _webkit_cased_attribute must only exist for -webkit-
+	-moz-column-width: _camel_cased_attribute v. CSS.supports
+	-moz-column-width: _dashed_attribute v. CSS.supports
+	-moz-column-width: _webkit_cased_attribute must only exist for -webkit-
+	-moz-columns: _camel_cased_attribute v. CSS.supports
+	-moz-columns: _dashed_attribute v. CSS.supports
+	-moz-columns: _webkit_cased_attribute must only exist for -webkit-
+	-moz-float-edge: _camel_cased_attribute v. CSS.supports
+	-moz-float-edge: _dashed_attribute v. CSS.supports
+	-moz-float-edge: _webkit_cased_attribute must only exist for -webkit-
+	-moz-font-feature-settings: _camel_cased_attribute v. CSS.supports
+	-moz-font-feature-settings: _dashed_attribute v. CSS.supports
+	-moz-font-feature-settings: _webkit_cased_attribute must only exist for -webkit-
+	-moz-font-language-override: _camel_cased_attribute v. CSS.supports
+	-moz-font-language-override: _dashed_attribute v. CSS.supports
+	-moz-font-language-override: _webkit_cased_attribute must only exist for -webkit-
+	-moz-force-broken-image-icon: _camel_cased_attribute v. CSS.supports
+	-moz-force-broken-image-icon: _dashed_attribute v. CSS.supports
+	-moz-force-broken-image-icon: _webkit_cased_attribute must only exist for -webkit-
+	-moz-hyphens: _camel_cased_attribute v. CSS.supports
+	-moz-hyphens: _dashed_attribute v. CSS.supports
+	-moz-hyphens: _webkit_cased_attribute must only exist for -webkit-
+	-moz-image-region: _camel_cased_attribute v. CSS.supports
+	-moz-image-region: _dashed_attribute v. CSS.supports
+	-moz-image-region: _webkit_cased_attribute must only exist for -webkit-
+	-moz-margin-end: _camel_cased_attribute v. CSS.supports
+	-moz-margin-end: _dashed_attribute v. CSS.supports
+	-moz-margin-end: _webkit_cased_attribute must only exist for -webkit-
+	-moz-margin-start: _camel_cased_attribute v. CSS.supports
+	-moz-margin-start: _dashed_attribute v. CSS.supports
+	-moz-margin-start: _webkit_cased_attribute must only exist for -webkit-
+	-moz-orient: _camel_cased_attribute v. CSS.supports
+	-moz-orient: _dashed_attribute v. CSS.supports
+	-moz-orient: _webkit_cased_attribute must only exist for -webkit-
+	-moz-osx-font-smoothing: _camel_cased_attribute v. CSS.supports
+	-moz-osx-font-smoothing: _dashed_attribute v. CSS.supports
+	-moz-osx-font-smoothing: _webkit_cased_attribute must only exist for -webkit-
+	-moz-padding-end: _camel_cased_attribute v. CSS.supports
+	-moz-padding-end: _dashed_attribute v. CSS.supports
+	-moz-padding-end: _webkit_cased_attribute must only exist for -webkit-
+	-moz-padding-start: _camel_cased_attribute v. CSS.supports
+	-moz-padding-start: _dashed_attribute v. CSS.supports
+	-moz-padding-start: _webkit_cased_attribute must only exist for -webkit-
+	-moz-perspective-origin: _camel_cased_attribute v. CSS.supports
+	-moz-perspective-origin: _dashed_attribute v. CSS.supports
+	-moz-perspective-origin: _webkit_cased_attribute must only exist for -webkit-
+	-moz-perspective: _camel_cased_attribute v. CSS.supports
+	-moz-perspective: _dashed_attribute v. CSS.supports
+	-moz-perspective: _webkit_cased_attribute must only exist for -webkit-
+	-moz-stack-sizing: _camel_cased_attribute v. CSS.supports
+	-moz-stack-sizing: _dashed_attribute v. CSS.supports
+	-moz-stack-sizing: _webkit_cased_attribute must only exist for -webkit-
+	-moz-tab-size: _camel_cased_attribute v. CSS.supports
+	-moz-tab-size: _dashed_attribute v. CSS.supports
+	-moz-tab-size: _webkit_cased_attribute must only exist for -webkit-
+	-moz-text-align-last: _camel_cased_attribute v. CSS.supports
+	-moz-text-align-last: _dashed_attribute v. CSS.supports
+	-moz-text-align-last: _webkit_cased_attribute must only exist for -webkit-
+	-moz-text-size-adjust: _camel_cased_attribute v. CSS.supports
+	-moz-text-size-adjust: _dashed_attribute v. CSS.supports
+	-moz-text-size-adjust: _webkit_cased_attribute must only exist for -webkit-
+	-moz-transform-style: _camel_cased_attribute v. CSS.supports
+	-moz-transform-style: _dashed_attribute v. CSS.supports
+	-moz-transform-style: _webkit_cased_attribute must only exist for -webkit-
+	-moz-transition-delay: _camel_cased_attribute v. CSS.supports
+	-moz-transition-delay: _dashed_attribute v. CSS.supports
+	-moz-transition-delay: _webkit_cased_attribute must only exist for -webkit-
+	-moz-transition-duration: _camel_cased_attribute v. CSS.supports
+	-moz-transition-duration: _dashed_attribute v. CSS.supports
+	-moz-transition-duration: _webkit_cased_attribute must only exist for -webkit-
+	-moz-transition-property: _camel_cased_attribute v. CSS.supports
+	-moz-transition-property: _dashed_attribute v. CSS.supports
+	-moz-transition-property: _webkit_cased_attribute must only exist for -webkit-
+	-moz-transition-timing-function: _camel_cased_attribute v. CSS.supports
+	-moz-transition-timing-function: _dashed_attribute v. CSS.supports
+	-moz-transition-timing-function: _webkit_cased_attribute must only exist for -webkit-
+	-moz-transition: _camel_cased_attribute v. CSS.supports
+	-moz-transition: _dashed_attribute v. CSS.supports
+	-moz-transition: _webkit_cased_attribute must only exist for -webkit-
+	-moz-user-focus: _camel_cased_attribute v. CSS.supports
+	-moz-user-focus: _dashed_attribute v. CSS.supports
+	-moz-user-focus: _webkit_cased_attribute must only exist for -webkit-
+	-moz-user-modify: _camel_cased_attribute v. CSS.supports
+	-moz-user-modify: _dashed_attribute v. CSS.supports
+	-moz-user-modify: _webkit_cased_attribute must only exist for -webkit-
+	-moz-user-select: _camel_cased_attribute v. CSS.supports
+	-moz-user-select: _dashed_attribute v. CSS.supports
+	-moz-user-select: _webkit_cased_attribute must only exist for -webkit-
+	-moz-window-dragging: _camel_cased_attribute v. CSS.supports
+	-moz-window-dragging: _dashed_attribute v. CSS.supports
+	-moz-window-dragging: _webkit_cased_attribute must only exist for -webkit-
+	-ms-content-zoom-chaining: _camel_cased_attribute v. CSS.supports
+	-ms-content-zoom-chaining: _dashed_attribute v. CSS.supports
+	-ms-content-zoom-chaining: _webkit_cased_attribute must only exist for -webkit-
+	-ms-content-zoom-limit-max: _camel_cased_attribute v. CSS.supports
+	-ms-content-zoom-limit-max: _dashed_attribute v. CSS.supports
+	-ms-content-zoom-limit-max: _webkit_cased_attribute must only exist for -webkit-
+	-ms-content-zoom-limit-min: _camel_cased_attribute v. CSS.supports
+	-ms-content-zoom-limit-min: _dashed_attribute v. CSS.supports
+	-ms-content-zoom-limit-min: _webkit_cased_attribute must only exist for -webkit-
+	-ms-content-zoom-limit: _camel_cased_attribute v. CSS.supports
+	-ms-content-zoom-limit: _dashed_attribute v. CSS.supports
+	-ms-content-zoom-limit: _webkit_cased_attribute must only exist for -webkit-
+	-ms-content-zoom-snap-points: _camel_cased_attribute v. CSS.supports
+	-ms-content-zoom-snap-points: _dashed_attribute v. CSS.supports
+	-ms-content-zoom-snap-points: _webkit_cased_attribute must only exist for -webkit-
+	-ms-content-zoom-snap-type: _camel_cased_attribute v. CSS.supports
+	-ms-content-zoom-snap-type: _dashed_attribute v. CSS.supports
+	-ms-content-zoom-snap-type: _webkit_cased_attribute must only exist for -webkit-
+	-ms-content-zoom-snap: _camel_cased_attribute v. CSS.supports
+	-ms-content-zoom-snap: _dashed_attribute v. CSS.supports
+	-ms-content-zoom-snap: _webkit_cased_attribute must only exist for -webkit-
+	-ms-content-zooming: _camel_cased_attribute v. CSS.supports
+	-ms-content-zooming: _dashed_attribute v. CSS.supports
+	-ms-content-zooming: _webkit_cased_attribute must only exist for -webkit-
+	-ms-flow-from: _camel_cased_attribute v. CSS.supports
+	-ms-flow-from: _dashed_attribute v. CSS.supports
+	-ms-flow-from: _webkit_cased_attribute must only exist for -webkit-
+	-ms-flow-into: _camel_cased_attribute v. CSS.supports
+	-ms-flow-into: _dashed_attribute v. CSS.supports
+	-ms-flow-into: _webkit_cased_attribute must only exist for -webkit-
+	-ms-font-feature-settings: _camel_cased_attribute v. CSS.supports
+	-ms-font-feature-settings: _dashed_attribute v. CSS.supports
+	-ms-font-feature-settings: _webkit_cased_attribute must only exist for -webkit-
+	-ms-grid-column-align: _camel_cased_attribute v. CSS.supports
+	-ms-grid-column-align: _dashed_attribute v. CSS.supports
+	-ms-grid-column-align: _webkit_cased_attribute must only exist for -webkit-
+	-ms-grid-column-span: _camel_cased_attribute v. CSS.supports
+	-ms-grid-column-span: _dashed_attribute v. CSS.supports
+	-ms-grid-column-span: _webkit_cased_attribute must only exist for -webkit-
+	-ms-grid-column: _camel_cased_attribute v. CSS.supports
+	-ms-grid-column: _dashed_attribute v. CSS.supports
+	-ms-grid-column: _webkit_cased_attribute must only exist for -webkit-
+	-ms-grid-columns: _camel_cased_attribute v. CSS.supports
+	-ms-grid-columns: _dashed_attribute v. CSS.supports
+	-ms-grid-columns: _webkit_cased_attribute must only exist for -webkit-
+	-ms-grid-row-align: _camel_cased_attribute v. CSS.supports
+	-ms-grid-row-align: _dashed_attribute v. CSS.supports
+	-ms-grid-row-align: _webkit_cased_attribute must only exist for -webkit-
+	-ms-grid-row-span: _camel_cased_attribute v. CSS.supports
+	-ms-grid-row-span: _dashed_attribute v. CSS.supports
+	-ms-grid-row-span: _webkit_cased_attribute must only exist for -webkit-
+	-ms-grid-row: _camel_cased_attribute v. CSS.supports
+	-ms-grid-row: _dashed_attribute v. CSS.supports
+	-ms-grid-row: _webkit_cased_attribute must only exist for -webkit-
+	-ms-grid-rows: _camel_cased_attribute v. CSS.supports
+	-ms-grid-rows: _dashed_attribute v. CSS.supports
+	-ms-grid-rows: _webkit_cased_attribute must only exist for -webkit-
+	-ms-high-contrast-adjust: _camel_cased_attribute v. CSS.supports
+	-ms-high-contrast-adjust: _dashed_attribute v. CSS.supports
+	-ms-high-contrast-adjust: _webkit_cased_attribute must only exist for -webkit-
+	-ms-hyphenate-limit-chars: _camel_cased_attribute v. CSS.supports
+	-ms-hyphenate-limit-chars: _dashed_attribute v. CSS.supports
+	-ms-hyphenate-limit-chars: _webkit_cased_attribute must only exist for -webkit-
+	-ms-hyphenate-limit-lines: _camel_cased_attribute v. CSS.supports
+	-ms-hyphenate-limit-lines: _dashed_attribute v. CSS.supports
+	-ms-hyphenate-limit-lines: _webkit_cased_attribute must only exist for -webkit-
+	-ms-hyphenate-limit-zone: _camel_cased_attribute v. CSS.supports
+	-ms-hyphenate-limit-zone: _dashed_attribute v. CSS.supports
+	-ms-hyphenate-limit-zone: _webkit_cased_attribute must only exist for -webkit-
+	-ms-hyphens: _camel_cased_attribute v. CSS.supports
+	-ms-hyphens: _dashed_attribute v. CSS.supports
+	-ms-hyphens: _webkit_cased_attribute must only exist for -webkit-
+	-ms-ime-align: _camel_cased_attribute v. CSS.supports
+	-ms-ime-align: _dashed_attribute v. CSS.supports
+	-ms-ime-align: _webkit_cased_attribute must only exist for -webkit-
+	-ms-overflow-style: _camel_cased_attribute v. CSS.supports
+	-ms-overflow-style: _dashed_attribute v. CSS.supports
+	-ms-overflow-style: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-chaining: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-chaining: _dashed_attribute v. CSS.supports
+	-ms-scroll-chaining: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-limit-x-max: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-limit-x-max: _dashed_attribute v. CSS.supports
+	-ms-scroll-limit-x-max: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-limit-x-min: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-limit-x-min: _dashed_attribute v. CSS.supports
+	-ms-scroll-limit-x-min: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-limit-y-max: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-limit-y-max: _dashed_attribute v. CSS.supports
+	-ms-scroll-limit-y-max: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-limit-y-min: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-limit-y-min: _dashed_attribute v. CSS.supports
+	-ms-scroll-limit-y-min: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-limit: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-limit: _dashed_attribute v. CSS.supports
+	-ms-scroll-limit: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-rails: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-rails: _dashed_attribute v. CSS.supports
+	-ms-scroll-rails: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-snap-points-x: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-snap-points-x: _dashed_attribute v. CSS.supports
+	-ms-scroll-snap-points-x: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-snap-points-y: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-snap-points-y: _dashed_attribute v. CSS.supports
+	-ms-scroll-snap-points-y: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-snap-type: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-snap-type: _dashed_attribute v. CSS.supports
+	-ms-scroll-snap-type: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-snap-x: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-snap-x: _dashed_attribute v. CSS.supports
+	-ms-scroll-snap-x: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-snap-y: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-snap-y: _dashed_attribute v. CSS.supports
+	-ms-scroll-snap-y: _webkit_cased_attribute must only exist for -webkit-
+	-ms-scroll-translation: _camel_cased_attribute v. CSS.supports
+	-ms-scroll-translation: _dashed_attribute v. CSS.supports
+	-ms-scroll-translation: _webkit_cased_attribute must only exist for -webkit-
+	-ms-text-combine-horizontal: _camel_cased_attribute v. CSS.supports
+	-ms-text-combine-horizontal: _dashed_attribute v. CSS.supports
+	-ms-text-combine-horizontal: _webkit_cased_attribute must only exist for -webkit-
+	-ms-text-size-adjust: _camel_cased_attribute v. CSS.supports
+	-ms-text-size-adjust: _dashed_attribute v. CSS.supports
+	-ms-text-size-adjust: _webkit_cased_attribute must only exist for -webkit-
+	-ms-touch-select: _camel_cased_attribute v. CSS.supports
+	-ms-touch-select: _dashed_attribute v. CSS.supports
+	-ms-touch-select: _webkit_cased_attribute must only exist for -webkit-
+	-ms-user-select: _camel_cased_attribute v. CSS.supports
+	-ms-user-select: _dashed_attribute v. CSS.supports
+	-ms-user-select: _webkit_cased_attribute must only exist for -webkit-
+	-ms-wrap-flow: _camel_cased_attribute v. CSS.supports
+	-ms-wrap-flow: _dashed_attribute v. CSS.supports
+	-ms-wrap-flow: _webkit_cased_attribute must only exist for -webkit-
+	-ms-wrap-margin: _camel_cased_attribute v. CSS.supports
+	-ms-wrap-margin: _dashed_attribute v. CSS.supports
+	-ms-wrap-margin: _webkit_cased_attribute must only exist for -webkit-
+	-ms-wrap-through: _camel_cased_attribute v. CSS.supports
+	-ms-wrap-through: _dashed_attribute v. CSS.supports
+	-ms-wrap-through: _webkit_cased_attribute must only exist for -webkit-
+	-webkit-align-content: _camel_cased_attribute v. CSS.supports
+	-webkit-align-content: _dashed_attribute v. CSS.supports
+	-webkit-align-content: _webkit_cased_attribute v. CSS.supports
+	-webkit-align-items: _camel_cased_attribute v. CSS.supports
+	-webkit-align-items: _dashed_attribute v. CSS.supports
+	-webkit-align-items: _webkit_cased_attribute v. CSS.supports
+	-webkit-align-self: _camel_cased_attribute v. CSS.supports
+	-webkit-align-self: _dashed_attribute v. CSS.supports
+	-webkit-align-self: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation-delay: _camel_cased_attribute v. CSS.supports
+	-webkit-animation-delay: _dashed_attribute v. CSS.supports
+	-webkit-animation-delay: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation-direction: _camel_cased_attribute v. CSS.supports
+	-webkit-animation-direction: _dashed_attribute v. CSS.supports
+	-webkit-animation-direction: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation-duration: _camel_cased_attribute v. CSS.supports
+	-webkit-animation-duration: _dashed_attribute v. CSS.supports
+	-webkit-animation-duration: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation-fill-mode: _camel_cased_attribute v. CSS.supports
+	-webkit-animation-fill-mode: _dashed_attribute v. CSS.supports
+	-webkit-animation-fill-mode: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation-iteration-count: _camel_cased_attribute v. CSS.supports
+	-webkit-animation-iteration-count: _dashed_attribute v. CSS.supports
+	-webkit-animation-iteration-count: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation-name: _camel_cased_attribute v. CSS.supports
+	-webkit-animation-name: _dashed_attribute v. CSS.supports
+	-webkit-animation-name: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation-play-state: _camel_cased_attribute v. CSS.supports
+	-webkit-animation-play-state: _dashed_attribute v. CSS.supports
+	-webkit-animation-play-state: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation-timing-function: _camel_cased_attribute v. CSS.supports
+	-webkit-animation-timing-function: _dashed_attribute v. CSS.supports
+	-webkit-animation-timing-function: _webkit_cased_attribute v. CSS.supports
+	-webkit-animation: _camel_cased_attribute v. CSS.supports
+	-webkit-animation: _dashed_attribute v. CSS.supports
+	-webkit-animation: _webkit_cased_attribute v. CSS.supports
+	-webkit-appearance: _camel_cased_attribute v. CSS.supports
+	-webkit-appearance: _dashed_attribute v. CSS.supports
+	-webkit-appearance: _webkit_cased_attribute v. CSS.supports
+	-webkit-backface-visibility: _camel_cased_attribute v. CSS.supports
+	-webkit-backface-visibility: _dashed_attribute v. CSS.supports
+	-webkit-backface-visibility: _webkit_cased_attribute v. CSS.supports
+	-webkit-background-clip: _camel_cased_attribute v. CSS.supports
+	-webkit-background-clip: _dashed_attribute v. CSS.supports
+	-webkit-background-clip: _webkit_cased_attribute v. CSS.supports
+	-webkit-background-origin: _camel_cased_attribute v. CSS.supports
+	-webkit-background-origin: _dashed_attribute v. CSS.supports
+	-webkit-background-origin: _webkit_cased_attribute v. CSS.supports
+	-webkit-background-size: _camel_cased_attribute v. CSS.supports
+	-webkit-background-size: _dashed_attribute v. CSS.supports
+	-webkit-background-size: _webkit_cased_attribute v. CSS.supports
+	-webkit-border-bottom-left-radius: _camel_cased_attribute v. CSS.supports
+	-webkit-border-bottom-left-radius: _dashed_attribute v. CSS.supports
+	-webkit-border-bottom-left-radius: _webkit_cased_attribute v. CSS.supports
+	-webkit-border-bottom-right-radius: _camel_cased_attribute v. CSS.supports
+	-webkit-border-bottom-right-radius: _dashed_attribute v. CSS.supports
+	-webkit-border-bottom-right-radius: _webkit_cased_attribute v. CSS.supports
+	-webkit-border-image: _camel_cased_attribute v. CSS.supports
+	-webkit-border-image: _dashed_attribute v. CSS.supports
+	-webkit-border-image: _webkit_cased_attribute v. CSS.supports
+	-webkit-border-radius: _camel_cased_attribute v. CSS.supports
+	-webkit-border-radius: _dashed_attribute v. CSS.supports
+	-webkit-border-radius: _webkit_cased_attribute v. CSS.supports
+	-webkit-border-top-left-radius: _camel_cased_attribute v. CSS.supports
+	-webkit-border-top-left-radius: _dashed_attribute v. CSS.supports
+	-webkit-border-top-left-radius: _webkit_cased_attribute v. CSS.supports
+	-webkit-border-top-right-radius: _camel_cased_attribute v. CSS.supports
+	-webkit-border-top-right-radius: _dashed_attribute v. CSS.supports
+	-webkit-border-top-right-radius: _webkit_cased_attribute v. CSS.supports
+	-webkit-box-align: _camel_cased_attribute v. CSS.supports
+	-webkit-box-align: _dashed_attribute v. CSS.supports
+	-webkit-box-align: _webkit_cased_attribute v. CSS.supports
+	-webkit-box-direction: _camel_cased_attribute v. CSS.supports
+	-webkit-box-direction: _dashed_attribute v. CSS.supports
+	-webkit-box-direction: _webkit_cased_attribute v. CSS.supports
+	-webkit-box-flex: _camel_cased_attribute v. CSS.supports
+	-webkit-box-flex: _dashed_attribute v. CSS.supports
+	-webkit-box-flex: _webkit_cased_attribute v. CSS.supports
+	-webkit-box-ordinal-group: _camel_cased_attribute v. CSS.supports
+	-webkit-box-ordinal-group: _dashed_attribute v. CSS.supports
+	-webkit-box-ordinal-group: _webkit_cased_attribute v. CSS.supports
+	-webkit-box-orient: _camel_cased_attribute v. CSS.supports
+	-webkit-box-orient: _dashed_attribute v. CSS.supports
+	-webkit-box-orient: _webkit_cased_attribute v. CSS.supports
+	-webkit-box-pack: _camel_cased_attribute v. CSS.supports
+	-webkit-box-pack: _dashed_attribute v. CSS.supports
+	-webkit-box-pack: _webkit_cased_attribute v. CSS.supports
+	-webkit-box-shadow: _camel_cased_attribute v. CSS.supports
+	-webkit-box-shadow: _dashed_attribute v. CSS.supports
+	-webkit-box-shadow: _webkit_cased_attribute v. CSS.supports
+	-webkit-box-sizing: _camel_cased_attribute v. CSS.supports
+	-webkit-box-sizing: _dashed_attribute v. CSS.supports
+	-webkit-box-sizing: _webkit_cased_attribute v. CSS.supports
+	-webkit-filter: _camel_cased_attribute v. CSS.supports
+	-webkit-filter: _dashed_attribute v. CSS.supports
+	-webkit-filter: _webkit_cased_attribute v. CSS.supports
+	-webkit-flex-basis: _camel_cased_attribute v. CSS.supports
+	-webkit-flex-basis: _dashed_attribute v. CSS.supports
+	-webkit-flex-basis: _webkit_cased_attribute v. CSS.supports
+	-webkit-flex-direction: _camel_cased_attribute v. CSS.supports
+	-webkit-flex-direction: _dashed_attribute v. CSS.supports
+	-webkit-flex-direction: _webkit_cased_attribute v. CSS.supports
+	-webkit-flex-flow: _camel_cased_attribute v. CSS.supports
+	-webkit-flex-flow: _dashed_attribute v. CSS.supports
+	-webkit-flex-flow: _webkit_cased_attribute v. CSS.supports
+	-webkit-flex-grow: _camel_cased_attribute v. CSS.supports
+	-webkit-flex-grow: _dashed_attribute v. CSS.supports
+	-webkit-flex-grow: _webkit_cased_attribute v. CSS.supports
+	-webkit-flex-shrink: _camel_cased_attribute v. CSS.supports
+	-webkit-flex-shrink: _dashed_attribute v. CSS.supports
+	-webkit-flex-shrink: _webkit_cased_attribute v. CSS.supports
+	-webkit-flex-wrap: _camel_cased_attribute v. CSS.supports
+	-webkit-flex-wrap: _dashed_attribute v. CSS.supports
+	-webkit-flex-wrap: _webkit_cased_attribute v. CSS.supports
+	-webkit-flex: _camel_cased_attribute v. CSS.supports
+	-webkit-flex: _dashed_attribute v. CSS.supports
+	-webkit-flex: _webkit_cased_attribute v. CSS.supports
+	-webkit-justify-content: _camel_cased_attribute v. CSS.supports
+	-webkit-justify-content: _dashed_attribute v. CSS.supports
+	-webkit-justify-content: _webkit_cased_attribute v. CSS.supports
+	-webkit-line-clamp: _camel_cased_attribute v. CSS.supports
+	-webkit-line-clamp: _dashed_attribute v. CSS.supports
+	-webkit-line-clamp: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-clip: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-clip: _dashed_attribute v. CSS.supports
+	-webkit-mask-clip: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-composite: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-composite: _dashed_attribute v. CSS.supports
+	-webkit-mask-composite: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-image: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-image: _dashed_attribute v. CSS.supports
+	-webkit-mask-image: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-origin: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-origin: _dashed_attribute v. CSS.supports
+	-webkit-mask-origin: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-position-x: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-position-x: _dashed_attribute v. CSS.supports
+	-webkit-mask-position-x: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-position-y: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-position-y: _dashed_attribute v. CSS.supports
+	-webkit-mask-position-y: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-position: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-position: _dashed_attribute v. CSS.supports
+	-webkit-mask-position: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-repeat: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-repeat: _dashed_attribute v. CSS.supports
+	-webkit-mask-repeat: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask-size: _camel_cased_attribute v. CSS.supports
+	-webkit-mask-size: _dashed_attribute v. CSS.supports
+	-webkit-mask-size: _webkit_cased_attribute v. CSS.supports
+	-webkit-mask: _camel_cased_attribute v. CSS.supports
+	-webkit-mask: _dashed_attribute v. CSS.supports
+	-webkit-mask: _webkit_cased_attribute v. CSS.supports
+	-webkit-order: _camel_cased_attribute v. CSS.supports
+	-webkit-order: _dashed_attribute v. CSS.supports
+	-webkit-order: _webkit_cased_attribute v. CSS.supports
+	-webkit-perspective-origin: _camel_cased_attribute v. CSS.supports
+	-webkit-perspective-origin: _dashed_attribute v. CSS.supports
+	-webkit-perspective-origin: _webkit_cased_attribute v. CSS.supports
+	-webkit-perspective: _camel_cased_attribute v. CSS.supports
+	-webkit-perspective: _dashed_attribute v. CSS.supports
+	-webkit-perspective: _webkit_cased_attribute v. CSS.supports
+	-webkit-text-fill-color: _camel_cased_attribute v. CSS.supports
+	-webkit-text-fill-color: _dashed_attribute v. CSS.supports
+	-webkit-text-fill-color: _webkit_cased_attribute v. CSS.supports
+	-webkit-text-size-adjust: _camel_cased_attribute v. CSS.supports
+	-webkit-text-size-adjust: _dashed_attribute v. CSS.supports
+	-webkit-text-size-adjust: _webkit_cased_attribute v. CSS.supports
+	-webkit-text-stroke-color: _camel_cased_attribute v. CSS.supports
+	-webkit-text-stroke-color: _dashed_attribute v. CSS.supports
+	-webkit-text-stroke-color: _webkit_cased_attribute v. CSS.supports
+	-webkit-text-stroke-width: _camel_cased_attribute v. CSS.supports
+	-webkit-text-stroke-width: _dashed_attribute v. CSS.supports
+	-webkit-text-stroke-width: _webkit_cased_attribute v. CSS.supports
+	-webkit-text-stroke: _camel_cased_attribute v. CSS.supports
+	-webkit-text-stroke: _dashed_attribute v. CSS.supports
+	-webkit-text-stroke: _webkit_cased_attribute v. CSS.supports
+	-webkit-transform-origin: _camel_cased_attribute v. CSS.supports
+	-webkit-transform-origin: _dashed_attribute v. CSS.supports
+	-webkit-transform-origin: _webkit_cased_attribute v. CSS.supports
+	-webkit-transform-style: _camel_cased_attribute v. CSS.supports
+	-webkit-transform-style: _dashed_attribute v. CSS.supports
+	-webkit-transform-style: _webkit_cased_attribute v. CSS.supports
+	-webkit-transform: _camel_cased_attribute v. CSS.supports
+	-webkit-transform: _dashed_attribute v. CSS.supports
+	-webkit-transform: _webkit_cased_attribute v. CSS.supports
+	-webkit-transition-delay: _camel_cased_attribute v. CSS.supports
+	-webkit-transition-delay: _dashed_attribute v. CSS.supports
+	-webkit-transition-delay: _webkit_cased_attribute v. CSS.supports
+	-webkit-transition-duration: _camel_cased_attribute v. CSS.supports
+	-webkit-transition-duration: _dashed_attribute v. CSS.supports
+	-webkit-transition-duration: _webkit_cased_attribute v. CSS.supports
+	-webkit-transition-property: _camel_cased_attribute v. CSS.supports
+	-webkit-transition-property: _dashed_attribute v. CSS.supports
+	-webkit-transition-property: _webkit_cased_attribute v. CSS.supports
+	-webkit-transition-timing-function: _camel_cased_attribute v. CSS.supports
+	-webkit-transition-timing-function: _dashed_attribute v. CSS.supports
+	-webkit-transition-timing-function: _webkit_cased_attribute v. CSS.supports
+	-webkit-transition: _camel_cased_attribute v. CSS.supports
+	-webkit-transition: _dashed_attribute v. CSS.supports
+	-webkit-transition: _webkit_cased_attribute v. CSS.supports
+	-webkit-user-select: _camel_cased_attribute v. CSS.supports
+	-webkit-user-select: _dashed_attribute v. CSS.supports
+	-webkit-user-select: _webkit_cased_attribute v. CSS.supports
+	align-content: _camel_cased_attribute v. CSS.supports
+	align-content: _dashed_attribute v. CSS.supports
+	align-items: _camel_cased_attribute v. CSS.supports
+	align-items: _dashed_attribute v. CSS.supports
+	align-self: _camel_cased_attribute v. CSS.supports
+	align-self: _dashed_attribute v. CSS.supports
+	alignment-baseline: _camel_cased_attribute v. CSS.supports
+	alignment-baseline: _dashed_attribute v. CSS.supports
+	all: _camel_cased_attribute v. CSS.supports
+	alt: _camel_cased_attribute v. CSS.supports
+	animation-delay: _camel_cased_attribute v. CSS.supports
+	animation-delay: _dashed_attribute v. CSS.supports
+	animation-direction: _camel_cased_attribute v. CSS.supports
+	animation-direction: _dashed_attribute v. CSS.supports
+	animation-duration: _camel_cased_attribute v. CSS.supports
+	animation-duration: _dashed_attribute v. CSS.supports
+	animation-fill-mode: _camel_cased_attribute v. CSS.supports
+	animation-fill-mode: _dashed_attribute v. CSS.supports
+	animation-iteration-count: _camel_cased_attribute v. CSS.supports
+	animation-iteration-count: _dashed_attribute v. CSS.supports
+	animation-name: _camel_cased_attribute v. CSS.supports
+	animation-name: _dashed_attribute v. CSS.supports
+	animation-play-state: _camel_cased_attribute v. CSS.supports
+	animation-play-state: _dashed_attribute v. CSS.supports
+	animation-timing-function: _camel_cased_attribute v. CSS.supports
+	animation-timing-function: _dashed_attribute v. CSS.supports
+	animation: _camel_cased_attribute v. CSS.supports
+	appearance: _camel_cased_attribute v. CSS.supports
+	backdrop-filter: _camel_cased_attribute v. CSS.supports
+	backdrop-filter: _dashed_attribute v. CSS.supports
+	backface-visibility: _camel_cased_attribute v. CSS.supports
+	backface-visibility: _dashed_attribute v. CSS.supports
+	background-attachment: _camel_cased_attribute v. CSS.supports
+	background-attachment: _dashed_attribute v. CSS.supports
+	background-blend-mode: _camel_cased_attribute v. CSS.supports
+	background-blend-mode: _dashed_attribute v. CSS.supports
+	background-clip: _camel_cased_attribute v. CSS.supports
+	background-clip: _dashed_attribute v. CSS.supports
+	background-color: _camel_cased_attribute v. CSS.supports
+	background-color: _dashed_attribute v. CSS.supports
+	background-image: _camel_cased_attribute v. CSS.supports
+	background-image: _dashed_attribute v. CSS.supports
+	background-origin: _camel_cased_attribute v. CSS.supports
+	background-origin: _dashed_attribute v. CSS.supports
+	background-position-x: _camel_cased_attribute v. CSS.supports
+	background-position-x: _dashed_attribute v. CSS.supports
+	background-position-y: _camel_cased_attribute v. CSS.supports
+	background-position-y: _dashed_attribute v. CSS.supports
+	background-position: _camel_cased_attribute v. CSS.supports
+	background-position: _dashed_attribute v. CSS.supports
+	background-repeat-x: _camel_cased_attribute v. CSS.supports
+	background-repeat-x: _dashed_attribute v. CSS.supports
+	background-repeat-y: _camel_cased_attribute v. CSS.supports
+	background-repeat-y: _dashed_attribute v. CSS.supports
+	background-repeat: _camel_cased_attribute v. CSS.supports
+	background-repeat: _dashed_attribute v. CSS.supports
+	background-size: _camel_cased_attribute v. CSS.supports
+	background-size: _dashed_attribute v. CSS.supports
+	background: _camel_cased_attribute v. CSS.supports
+	baseline-shift: _camel_cased_attribute v. CSS.supports
+	baseline-shift: _dashed_attribute v. CSS.supports
+	block-size: _camel_cased_attribute v. CSS.supports
+	block-size: _dashed_attribute v. CSS.supports
+	border-block-color: _camel_cased_attribute v. CSS.supports
+	border-block-color: _dashed_attribute v. CSS.supports
+	border-block-end-color: _camel_cased_attribute v. CSS.supports
+	border-block-end-color: _dashed_attribute v. CSS.supports
+	border-block-end-style: _camel_cased_attribute v. CSS.supports
+	border-block-end-style: _dashed_attribute v. CSS.supports
+	border-block-end-width: _camel_cased_attribute v. CSS.supports
+	border-block-end-width: _dashed_attribute v. CSS.supports
+	border-block-end: _camel_cased_attribute v. CSS.supports
+	border-block-end: _dashed_attribute v. CSS.supports
+	border-block-start-color: _camel_cased_attribute v. CSS.supports
+	border-block-start-color: _dashed_attribute v. CSS.supports
+	border-block-start-style: _camel_cased_attribute v. CSS.supports
+	border-block-start-style: _dashed_attribute v. CSS.supports
+	border-block-start-width: _camel_cased_attribute v. CSS.supports
+	border-block-start-width: _dashed_attribute v. CSS.supports
+	border-block-start: _camel_cased_attribute v. CSS.supports
+	border-block-start: _dashed_attribute v. CSS.supports
+	border-block-style: _camel_cased_attribute v. CSS.supports
+	border-block-style: _dashed_attribute v. CSS.supports
+	border-block-width: _camel_cased_attribute v. CSS.supports
+	border-block-width: _dashed_attribute v. CSS.supports
+	border-block: _camel_cased_attribute v. CSS.supports
+	border-block: _dashed_attribute v. CSS.supports
+	border-bottom-color: _camel_cased_attribute v. CSS.supports
+	border-bottom-color: _dashed_attribute v. CSS.supports
+	border-bottom-left-radius: _camel_cased_attribute v. CSS.supports
+	border-bottom-left-radius: _dashed_attribute v. CSS.supports
+	border-bottom-right-radius: _camel_cased_attribute v. CSS.supports
+	border-bottom-right-radius: _dashed_attribute v. CSS.supports
+	border-bottom-style: _camel_cased_attribute v. CSS.supports
+	border-bottom-style: _dashed_attribute v. CSS.supports
+	border-bottom-width: _camel_cased_attribute v. CSS.supports
+	border-bottom-width: _dashed_attribute v. CSS.supports
+	border-bottom: _camel_cased_attribute v. CSS.supports
+	border-bottom: _dashed_attribute v. CSS.supports
+	border-collapse: _camel_cased_attribute v. CSS.supports
+	border-collapse: _dashed_attribute v. CSS.supports
+	border-color: _camel_cased_attribute v. CSS.supports
+	border-color: _dashed_attribute v. CSS.supports
+	border-end-end-radius: _camel_cased_attribute v. CSS.supports
+	border-end-end-radius: _dashed_attribute v. CSS.supports
+	border-end-start-radius: _camel_cased_attribute v. CSS.supports
+	border-end-start-radius: _dashed_attribute v. CSS.supports
+	border-image-outset: _camel_cased_attribute v. CSS.supports
+	border-image-outset: _dashed_attribute v. CSS.supports
+	border-image-repeat: _camel_cased_attribute v. CSS.supports
+	border-image-repeat: _dashed_attribute v. CSS.supports
+	border-image-slice: _camel_cased_attribute v. CSS.supports
+	border-image-slice: _dashed_attribute v. CSS.supports
+	border-image-source: _camel_cased_attribute v. CSS.supports
+	border-image-source: _dashed_attribute v. CSS.supports
+	border-image-width: _camel_cased_attribute v. CSS.supports
+	border-image-width: _dashed_attribute v. CSS.supports
+	border-image: _camel_cased_attribute v. CSS.supports
+	border-image: _dashed_attribute v. CSS.supports
+	border-inline-color: _camel_cased_attribute v. CSS.supports
+	border-inline-color: _dashed_attribute v. CSS.supports
+	border-inline-end-color: _camel_cased_attribute v. CSS.supports
+	border-inline-end-color: _dashed_attribute v. CSS.supports
+	border-inline-end-style: _camel_cased_attribute v. CSS.supports
+	border-inline-end-style: _dashed_attribute v. CSS.supports
+	border-inline-end-width: _camel_cased_attribute v. CSS.supports
+	border-inline-end-width: _dashed_attribute v. CSS.supports
+	border-inline-end: _camel_cased_attribute v. CSS.supports
+	border-inline-end: _dashed_attribute v. CSS.supports
+	border-inline-start-color: _camel_cased_attribute v. CSS.supports
+	border-inline-start-color: _dashed_attribute v. CSS.supports
+	border-inline-start-style: _camel_cased_attribute v. CSS.supports
+	border-inline-start-style: _dashed_attribute v. CSS.supports
+	border-inline-start-width: _camel_cased_attribute v. CSS.supports
+	border-inline-start-width: _dashed_attribute v. CSS.supports
+	border-inline-start: _camel_cased_attribute v. CSS.supports
+	border-inline-start: _dashed_attribute v. CSS.supports
+	border-inline-style: _camel_cased_attribute v. CSS.supports
+	border-inline-style: _dashed_attribute v. CSS.supports
+	border-inline-width: _camel_cased_attribute v. CSS.supports
+	border-inline-width: _dashed_attribute v. CSS.supports
+	border-inline: _camel_cased_attribute v. CSS.supports
+	border-inline: _dashed_attribute v. CSS.supports
+	border-left-color: _camel_cased_attribute v. CSS.supports
+	border-left-color: _dashed_attribute v. CSS.supports
+	border-left-style: _camel_cased_attribute v. CSS.supports
+	border-left-style: _dashed_attribute v. CSS.supports
+	border-left-width: _camel_cased_attribute v. CSS.supports
+	border-left-width: _dashed_attribute v. CSS.supports
+	border-left: _camel_cased_attribute v. CSS.supports
+	border-left: _dashed_attribute v. CSS.supports
+	border-radius: _camel_cased_attribute v. CSS.supports
+	border-radius: _dashed_attribute v. CSS.supports
+	border-right-color: _camel_cased_attribute v. CSS.supports
+	border-right-color: _dashed_attribute v. CSS.supports
+	border-right-style: _camel_cased_attribute v. CSS.supports
+	border-right-style: _dashed_attribute v. CSS.supports
+	border-right-width: _camel_cased_attribute v. CSS.supports
+	border-right-width: _dashed_attribute v. CSS.supports
+	border-right: _camel_cased_attribute v. CSS.supports
+	border-right: _dashed_attribute v. CSS.supports
+	border-spacing: _camel_cased_attribute v. CSS.supports
+	border-spacing: _dashed_attribute v. CSS.supports
+	border-start-end-radius: _camel_cased_attribute v. CSS.supports
+	border-start-end-radius: _dashed_attribute v. CSS.supports
+	border-start-start-radius: _camel_cased_attribute v. CSS.supports
+	border-start-start-radius: _dashed_attribute v. CSS.supports
+	border-style: _camel_cased_attribute v. CSS.supports
+	border-style: _dashed_attribute v. CSS.supports
+	border-top-color: _camel_cased_attribute v. CSS.supports
+	border-top-color: _dashed_attribute v. CSS.supports
+	border-top-left-radius: _camel_cased_attribute v. CSS.supports
+	border-top-left-radius: _dashed_attribute v. CSS.supports
+	border-top-right-radius: _camel_cased_attribute v. CSS.supports
+	border-top-right-radius: _dashed_attribute v. CSS.supports
+	border-top-style: _camel_cased_attribute v. CSS.supports
+	border-top-style: _dashed_attribute v. CSS.supports
+	border-top-width: _camel_cased_attribute v. CSS.supports
+	border-top-width: _dashed_attribute v. CSS.supports
+	border-top: _camel_cased_attribute v. CSS.supports
+	border-top: _dashed_attribute v. CSS.supports
+	border-width: _camel_cased_attribute v. CSS.supports
+	border-width: _dashed_attribute v. CSS.supports
+	border: _camel_cased_attribute v. CSS.supports
+	bottom: _camel_cased_attribute v. CSS.supports
+	box-decoration-break: _camel_cased_attribute v. CSS.supports
+	box-decoration-break: _dashed_attribute v. CSS.supports
+	box-shadow: _camel_cased_attribute v. CSS.supports
+	box-shadow: _dashed_attribute v. CSS.supports
+	box-sizing: _camel_cased_attribute v. CSS.supports
+	box-sizing: _dashed_attribute v. CSS.supports
+	break-after: _camel_cased_attribute v. CSS.supports
+	break-after: _dashed_attribute v. CSS.supports
+	break-before: _camel_cased_attribute v. CSS.supports
+	break-before: _dashed_attribute v. CSS.supports
+	break-inside: _camel_cased_attribute v. CSS.supports
+	break-inside: _dashed_attribute v. CSS.supports
+	buffered-rendering: _camel_cased_attribute v. CSS.supports
+	buffered-rendering: _dashed_attribute v. CSS.supports
+	caption-side: _camel_cased_attribute v. CSS.supports
+	caption-side: _dashed_attribute v. CSS.supports
+	caret-color: _camel_cased_attribute v. CSS.supports
+	caret-color: _dashed_attribute v. CSS.supports
+	clear: _camel_cased_attribute v. CSS.supports
+	clip-path: _camel_cased_attribute v. CSS.supports
+	clip-path: _dashed_attribute v. CSS.supports
+	clip-rule: _camel_cased_attribute v. CSS.supports
+	clip-rule: _dashed_attribute v. CSS.supports
+	clip: _camel_cased_attribute v. CSS.supports
+	color-adjust: _camel_cased_attribute v. CSS.supports
+	color-adjust: _dashed_attribute v. CSS.supports
+	color-interpolation-filters: _camel_cased_attribute v. CSS.supports
+	color-interpolation-filters: _dashed_attribute v. CSS.supports
+	color-interpolation: _camel_cased_attribute v. CSS.supports
+	color-interpolation: _dashed_attribute v. CSS.supports
+	color-profile: _camel_cased_attribute v. CSS.supports
+	color-profile: _dashed_attribute v. CSS.supports
+	color-rendering: _camel_cased_attribute v. CSS.supports
+	color-rendering: _dashed_attribute v. CSS.supports
+	color-scheme: _camel_cased_attribute v. CSS.supports
+	color-scheme: _dashed_attribute v. CSS.supports
+	color: _camel_cased_attribute v. CSS.supports
+	column-count: _camel_cased_attribute v. CSS.supports
+	column-count: _dashed_attribute v. CSS.supports
+	column-fill: _camel_cased_attribute v. CSS.supports
+	column-fill: _dashed_attribute v. CSS.supports
+	column-gap: _camel_cased_attribute v. CSS.supports
+	column-gap: _dashed_attribute v. CSS.supports
+	column-progression: _camel_cased_attribute v. CSS.supports
+	column-progression: _dashed_attribute v. CSS.supports
+	column-rule-color: _camel_cased_attribute v. CSS.supports
+	column-rule-color: _dashed_attribute v. CSS.supports
+	column-rule-style: _camel_cased_attribute v. CSS.supports
+	column-rule-style: _dashed_attribute v. CSS.supports
+	column-rule-width: _camel_cased_attribute v. CSS.supports
+	column-rule-width: _dashed_attribute v. CSS.supports
+	column-rule: _camel_cased_attribute v. CSS.supports
+	column-rule: _dashed_attribute v. CSS.supports
+	column-span: _camel_cased_attribute v. CSS.supports
+	column-span: _dashed_attribute v. CSS.supports
+	column-width: _camel_cased_attribute v. CSS.supports
+	column-width: _dashed_attribute v. CSS.supports
+	columns: _camel_cased_attribute v. CSS.supports
+	contain-intrinsic-size: _camel_cased_attribute v. CSS.supports
+	contain-intrinsic-size: _dashed_attribute v. CSS.supports
+	contain: _camel_cased_attribute v. CSS.supports
+	content-visibility: _camel_cased_attribute v. CSS.supports
+	content-visibility: _dashed_attribute v. CSS.supports
+	content: _camel_cased_attribute v. CSS.supports
+	counter-increment: _camel_cased_attribute v. CSS.supports
+	counter-increment: _dashed_attribute v. CSS.supports
+	counter-reset: _camel_cased_attribute v. CSS.supports
+	counter-reset: _dashed_attribute v. CSS.supports
+	counter-set: _camel_cased_attribute v. CSS.supports
+	counter-set: _dashed_attribute v. CSS.supports
+	cursor: _camel_cased_attribute v. CSS.supports
+	cx: _camel_cased_attribute v. CSS.supports
+	cy: _camel_cased_attribute v. CSS.supports
+	d: _camel_cased_attribute v. CSS.supports
+	direction: _camel_cased_attribute v. CSS.supports
+	display: _camel_cased_attribute v. CSS.supports
+	dominant-baseline: _camel_cased_attribute v. CSS.supports
+	dominant-baseline: _dashed_attribute v. CSS.supports
+	empty-cells: _camel_cased_attribute v. CSS.supports
+	empty-cells: _dashed_attribute v. CSS.supports
+	enable-background: _camel_cased_attribute v. CSS.supports
+	enable-background: _dashed_attribute v. CSS.supports
+	fill-opacity: _camel_cased_attribute v. CSS.supports
+	fill-opacity: _dashed_attribute v. CSS.supports
+	fill-rule: _camel_cased_attribute v. CSS.supports
+	fill-rule: _dashed_attribute v. CSS.supports
+	fill: _camel_cased_attribute v. CSS.supports
+	filter: _camel_cased_attribute v. CSS.supports
+	flex-basis: _camel_cased_attribute v. CSS.supports
+	flex-basis: _dashed_attribute v. CSS.supports
+	flex-direction: _camel_cased_attribute v. CSS.supports
+	flex-direction: _dashed_attribute v. CSS.supports
+	flex-flow: _camel_cased_attribute v. CSS.supports
+	flex-flow: _dashed_attribute v. CSS.supports
+	flex-grow: _camel_cased_attribute v. CSS.supports
+	flex-grow: _dashed_attribute v. CSS.supports
+	flex-shrink: _camel_cased_attribute v. CSS.supports
+	flex-shrink: _dashed_attribute v. CSS.supports
+	flex-wrap: _camel_cased_attribute v. CSS.supports
+	flex-wrap: _dashed_attribute v. CSS.supports
+	flex: _camel_cased_attribute v. CSS.supports
+	float: _camel_cased_attribute v. CSS.supports
+	flood-color: _camel_cased_attribute v. CSS.supports
+	flood-color: _dashed_attribute v. CSS.supports
+	flood-opacity: _camel_cased_attribute v. CSS.supports
+	flood-opacity: _dashed_attribute v. CSS.supports
+	font-display: _camel_cased_attribute v. CSS.supports
+	font-display: _dashed_attribute v. CSS.supports
+	font-family: _camel_cased_attribute v. CSS.supports
+	font-family: _dashed_attribute v. CSS.supports
+	font-feature-settings: _camel_cased_attribute v. CSS.supports
+	font-feature-settings: _dashed_attribute v. CSS.supports
+	font-kerning: _camel_cased_attribute v. CSS.supports
+	font-kerning: _dashed_attribute v. CSS.supports
+	font-language-override: _camel_cased_attribute v. CSS.supports
+	font-language-override: _dashed_attribute v. CSS.supports
+	font-optical-sizing: _camel_cased_attribute v. CSS.supports
+	font-optical-sizing: _dashed_attribute v. CSS.supports
+	font-size-adjust: _camel_cased_attribute v. CSS.supports
+	font-size-adjust: _dashed_attribute v. CSS.supports
+	font-size: _camel_cased_attribute v. CSS.supports
+	font-size: _dashed_attribute v. CSS.supports
+	font-stretch: _camel_cased_attribute v. CSS.supports
+	font-stretch: _dashed_attribute v. CSS.supports
+	font-style: _camel_cased_attribute v. CSS.supports
+	font-style: _dashed_attribute v. CSS.supports
+	font-synthesis: _camel_cased_attribute v. CSS.supports
+	font-synthesis: _dashed_attribute v. CSS.supports
+	font-variant-alternates: _camel_cased_attribute v. CSS.supports
+	font-variant-alternates: _dashed_attribute v. CSS.supports
+	font-variant-caps: _camel_cased_attribute v. CSS.supports
+	font-variant-caps: _dashed_attribute v. CSS.supports
+	font-variant-east-asian: _camel_cased_attribute v. CSS.supports
+	font-variant-east-asian: _dashed_attribute v. CSS.supports
+	font-variant-ligatures: _camel_cased_attribute v. CSS.supports
+	font-variant-ligatures: _dashed_attribute v. CSS.supports
+	font-variant-numeric: _camel_cased_attribute v. CSS.supports
+	font-variant-numeric: _dashed_attribute v. CSS.supports
+	font-variant-position: _camel_cased_attribute v. CSS.supports
+	font-variant-position: _dashed_attribute v. CSS.supports
+	font-variant: _camel_cased_attribute v. CSS.supports
+	font-variant: _dashed_attribute v. CSS.supports
+	font-variation-settings: _camel_cased_attribute v. CSS.supports
+	font-variation-settings: _dashed_attribute v. CSS.supports
+	font-weight: _camel_cased_attribute v. CSS.supports
+	font-weight: _dashed_attribute v. CSS.supports
+	font: _camel_cased_attribute v. CSS.supports
+	gap: _camel_cased_attribute v. CSS.supports
+	glyph-orientation-horizontal: _camel_cased_attribute v. CSS.supports
+	glyph-orientation-horizontal: _dashed_attribute v. CSS.supports
+	glyph-orientation-vertical: _camel_cased_attribute v. CSS.supports
+	glyph-orientation-vertical: _dashed_attribute v. CSS.supports
+	grid-area: _camel_cased_attribute v. CSS.supports
+	grid-area: _dashed_attribute v. CSS.supports
+	grid-auto-columns: _camel_cased_attribute v. CSS.supports
+	grid-auto-columns: _dashed_attribute v. CSS.supports
+	grid-auto-flow: _camel_cased_attribute v. CSS.supports
+	grid-auto-flow: _dashed_attribute v. CSS.supports
+	grid-auto-rows: _camel_cased_attribute v. CSS.supports
+	grid-auto-rows: _dashed_attribute v. CSS.supports
+	grid-column-end: _camel_cased_attribute v. CSS.supports
+	grid-column-end: _dashed_attribute v. CSS.supports
+	grid-column-gap: _camel_cased_attribute v. CSS.supports
+	grid-column-gap: _dashed_attribute v. CSS.supports
+	grid-column-start: _camel_cased_attribute v. CSS.supports
+	grid-column-start: _dashed_attribute v. CSS.supports
+	grid-column: _camel_cased_attribute v. CSS.supports
+	grid-column: _dashed_attribute v. CSS.supports
+	grid-gap: _camel_cased_attribute v. CSS.supports
+	grid-gap: _dashed_attribute v. CSS.supports
+	grid-row-end: _camel_cased_attribute v. CSS.supports
+	grid-row-end: _dashed_attribute v. CSS.supports
+	grid-row-gap: _camel_cased_attribute v. CSS.supports
+	grid-row-gap: _dashed_attribute v. CSS.supports
+	grid-row-start: _camel_cased_attribute v. CSS.supports
+	grid-row-start: _dashed_attribute v. CSS.supports
+	grid-row: _camel_cased_attribute v. CSS.supports
+	grid-row: _dashed_attribute v. CSS.supports
+	grid-template-areas: _camel_cased_attribute v. CSS.supports
+	grid-template-areas: _dashed_attribute v. CSS.supports
+	grid-template-columns: _camel_cased_attribute v. CSS.supports
+	grid-template-columns: _dashed_attribute v. CSS.supports
+	grid-template-rows: _camel_cased_attribute v. CSS.supports
+	grid-template-rows: _dashed_attribute v. CSS.supports
+	grid-template: _camel_cased_attribute v. CSS.supports
+	grid-template: _dashed_attribute v. CSS.supports
+	grid: _camel_cased_attribute v. CSS.supports
+	hanging-punctuation: _camel_cased_attribute v. CSS.supports
+	hanging-punctuation: _dashed_attribute v. CSS.supports
+	height: _camel_cased_attribute v. CSS.supports
+	hyphens: _camel_cased_attribute v. CSS.supports
+	image-orientation: _camel_cased_attribute v. CSS.supports
+	image-orientation: _dashed_attribute v. CSS.supports
+	image-rendering: _camel_cased_attribute v. CSS.supports
+	image-rendering: _dashed_attribute v. CSS.supports
+	ime-mode: _camel_cased_attribute v. CSS.supports
+	ime-mode: _dashed_attribute v. CSS.supports
+	inherits: _camel_cased_attribute v. CSS.supports
+	initial-value: _camel_cased_attribute v. CSS.supports
+	initial-value: _dashed_attribute v. CSS.supports
+	inline-size: _camel_cased_attribute v. CSS.supports
+	inline-size: _dashed_attribute v. CSS.supports
+	inset-block-end: _camel_cased_attribute v. CSS.supports
+	inset-block-end: _dashed_attribute v. CSS.supports
+	inset-block-start: _camel_cased_attribute v. CSS.supports
+	inset-block-start: _dashed_attribute v. CSS.supports
+	inset-block: _camel_cased_attribute v. CSS.supports
+	inset-block: _dashed_attribute v. CSS.supports
+	inset-inline-end: _camel_cased_attribute v. CSS.supports
+	inset-inline-end: _dashed_attribute v. CSS.supports
+	inset-inline-start: _camel_cased_attribute v. CSS.supports
+	inset-inline-start: _dashed_attribute v. CSS.supports
+	inset-inline: _camel_cased_attribute v. CSS.supports
+	inset-inline: _dashed_attribute v. CSS.supports
+	inset: _camel_cased_attribute v. CSS.supports
+	internal-text-autosizing-status: _camel_cased_attribute v. CSS.supports
+	internal-text-autosizing-status: _dashed_attribute v. CSS.supports
+	isolation: _camel_cased_attribute v. CSS.supports
+	justify-content: _camel_cased_attribute v. CSS.supports
+	justify-content: _dashed_attribute v. CSS.supports
+	justify-items: _camel_cased_attribute v. CSS.supports
+	justify-items: _dashed_attribute v. CSS.supports
+	justify-self: _camel_cased_attribute v. CSS.supports
+	justify-self: _dashed_attribute v. CSS.supports
+	kerning: _camel_cased_attribute v. CSS.supports
+	layout-grid-char: _camel_cased_attribute v. CSS.supports
+	layout-grid-char: _dashed_attribute v. CSS.supports
+	layout-grid-line: _camel_cased_attribute v. CSS.supports
+	layout-grid-line: _dashed_attribute v. CSS.supports
+	layout-grid-mode: _camel_cased_attribute v. CSS.supports
+	layout-grid-mode: _dashed_attribute v. CSS.supports
+	layout-grid-type: _camel_cased_attribute v. CSS.supports
+	layout-grid-type: _dashed_attribute v. CSS.supports
+	layout-grid: _camel_cased_attribute v. CSS.supports
+	layout-grid: _dashed_attribute v. CSS.supports
+	left: _camel_cased_attribute v. CSS.supports
+	letter-spacing: _camel_cased_attribute v. CSS.supports
+	letter-spacing: _dashed_attribute v. CSS.supports
+	lighting-color: _camel_cased_attribute v. CSS.supports
+	lighting-color: _dashed_attribute v. CSS.supports
+	line-break: _camel_cased_attribute v. CSS.supports
+	line-break: _dashed_attribute v. CSS.supports
+	line-height: _camel_cased_attribute v. CSS.supports
+	line-height: _dashed_attribute v. CSS.supports
+	list-style-image: _camel_cased_attribute v. CSS.supports
+	list-style-image: _dashed_attribute v. CSS.supports
+	list-style-position: _camel_cased_attribute v. CSS.supports
+	list-style-position: _dashed_attribute v. CSS.supports
+	list-style-type: _camel_cased_attribute v. CSS.supports
+	list-style-type: _dashed_attribute v. CSS.supports
+	list-style: _camel_cased_attribute v. CSS.supports
+	list-style: _dashed_attribute v. CSS.supports
+	margin-block-end: _camel_cased_attribute v. CSS.supports
+	margin-block-end: _dashed_attribute v. CSS.supports
+	margin-block-start: _camel_cased_attribute v. CSS.supports
+	margin-block-start: _dashed_attribute v. CSS.supports
+	margin-block: _camel_cased_attribute v. CSS.supports
+	margin-block: _dashed_attribute v. CSS.supports
+	margin-bottom: _camel_cased_attribute v. CSS.supports
+	margin-bottom: _dashed_attribute v. CSS.supports
+	margin-inline-end: _camel_cased_attribute v. CSS.supports
+	margin-inline-end: _dashed_attribute v. CSS.supports
+	margin-inline-start: _camel_cased_attribute v. CSS.supports
+	margin-inline-start: _dashed_attribute v. CSS.supports
+	margin-inline: _camel_cased_attribute v. CSS.supports
+	margin-inline: _dashed_attribute v. CSS.supports
+	margin-left: _camel_cased_attribute v. CSS.supports
+	margin-left: _dashed_attribute v. CSS.supports
+	margin-right: _camel_cased_attribute v. CSS.supports
+	margin-right: _dashed_attribute v. CSS.supports
+	margin-top: _camel_cased_attribute v. CSS.supports
+	margin-top: _dashed_attribute v. CSS.supports
+	margin: _camel_cased_attribute v. CSS.supports
+	marker-end: _camel_cased_attribute v. CSS.supports
+	marker-end: _dashed_attribute v. CSS.supports
+	marker-mid: _camel_cased_attribute v. CSS.supports
+	marker-mid: _dashed_attribute v. CSS.supports
+	marker-offset: _camel_cased_attribute v. CSS.supports
+	marker-offset: _dashed_attribute v. CSS.supports
+	marker-start: _camel_cased_attribute v. CSS.supports
+	marker-start: _dashed_attribute v. CSS.supports
+	marker: _camel_cased_attribute v. CSS.supports
+	mask-clip: _camel_cased_attribute v. CSS.supports
+	mask-clip: _dashed_attribute v. CSS.supports
+	mask-composite: _camel_cased_attribute v. CSS.supports
+	mask-composite: _dashed_attribute v. CSS.supports
+	mask-image: _camel_cased_attribute v. CSS.supports
+	mask-image: _dashed_attribute v. CSS.supports
+	mask-mode: _camel_cased_attribute v. CSS.supports
+	mask-mode: _dashed_attribute v. CSS.supports
+	mask-origin: _camel_cased_attribute v. CSS.supports
+	mask-origin: _dashed_attribute v. CSS.supports
+	mask-position-x: _camel_cased_attribute v. CSS.supports
+	mask-position-x: _dashed_attribute v. CSS.supports
+	mask-position-y: _camel_cased_attribute v. CSS.supports
+	mask-position-y: _dashed_attribute v. CSS.supports
+	mask-position: _camel_cased_attribute v. CSS.supports
+	mask-position: _dashed_attribute v. CSS.supports
+	mask-repeat: _camel_cased_attribute v. CSS.supports
+	mask-repeat: _dashed_attribute v. CSS.supports
+	mask-size: _camel_cased_attribute v. CSS.supports
+	mask-size: _dashed_attribute v. CSS.supports
+	mask-type: _camel_cased_attribute v. CSS.supports
+	mask-type: _dashed_attribute v. CSS.supports
+	mask: _camel_cased_attribute v. CSS.supports
+	max-block-size: _camel_cased_attribute v. CSS.supports
+	max-block-size: _dashed_attribute v. CSS.supports
+	max-height: _camel_cased_attribute v. CSS.supports
+	max-height: _dashed_attribute v. CSS.supports
+	max-inline-size: _camel_cased_attribute v. CSS.supports
+	max-inline-size: _dashed_attribute v. CSS.supports
+	max-width: _camel_cased_attribute v. CSS.supports
+	max-width: _dashed_attribute v. CSS.supports
+	max-zoom: _camel_cased_attribute v. CSS.supports
+	max-zoom: _dashed_attribute v. CSS.supports
+	min-block-size: _camel_cased_attribute v. CSS.supports
+	min-block-size: _dashed_attribute v. CSS.supports
+	min-height: _camel_cased_attribute v. CSS.supports
+	min-height: _dashed_attribute v. CSS.supports
+	min-inline-size: _camel_cased_attribute v. CSS.supports
+	min-inline-size: _dashed_attribute v. CSS.supports
+	min-width: _camel_cased_attribute v. CSS.supports
+	min-width: _dashed_attribute v. CSS.supports
+	min-zoom: _camel_cased_attribute v. CSS.supports
+	min-zoom: _dashed_attribute v. CSS.supports
+	mix-blend-mode: _camel_cased_attribute v. CSS.supports
+	mix-blend-mode: _dashed_attribute v. CSS.supports
+	motion-offset: _camel_cased_attribute v. CSS.supports
+	motion-offset: _dashed_attribute v. CSS.supports
+	motion-path: _camel_cased_attribute v. CSS.supports
+	motion-path: _dashed_attribute v. CSS.supports
+	motion-rotation: _camel_cased_attribute v. CSS.supports
+	motion-rotation: _dashed_attribute v. CSS.supports
+	motion: _camel_cased_attribute v. CSS.supports
+	object-fit: _camel_cased_attribute v. CSS.supports
+	object-fit: _dashed_attribute v. CSS.supports
+	object-position: _camel_cased_attribute v. CSS.supports
+	object-position: _dashed_attribute v. CSS.supports
+	offset-anchor: _camel_cased_attribute v. CSS.supports
+	offset-anchor: _dashed_attribute v. CSS.supports
+	offset-block-end: _camel_cased_attribute v. CSS.supports
+	offset-block-end: _dashed_attribute v. CSS.supports
+	offset-block-start: _camel_cased_attribute v. CSS.supports
+	offset-block-start: _dashed_attribute v. CSS.supports
+	offset-distance: _camel_cased_attribute v. CSS.supports
+	offset-distance: _dashed_attribute v. CSS.supports
+	offset-inline-end: _camel_cased_attribute v. CSS.supports
+	offset-inline-end: _dashed_attribute v. CSS.supports
+	offset-inline-start: _camel_cased_attribute v. CSS.supports
+	offset-inline-start: _dashed_attribute v. CSS.supports
+	offset-path: _camel_cased_attribute v. CSS.supports
+	offset-path: _dashed_attribute v. CSS.supports
+	offset-rotate: _camel_cased_attribute v. CSS.supports
+	offset-rotate: _dashed_attribute v. CSS.supports
+	offset-rotation: _camel_cased_attribute v. CSS.supports
+	offset-rotation: _dashed_attribute v. CSS.supports
+	offset: _camel_cased_attribute v. CSS.supports
+	opacity: _camel_cased_attribute v. CSS.supports
+	order: _camel_cased_attribute v. CSS.supports
+	orientation: _camel_cased_attribute v. CSS.supports
+	orphans: _camel_cased_attribute v. CSS.supports
+	outline-color: _camel_cased_attribute v. CSS.supports
+	outline-color: _dashed_attribute v. CSS.supports
+	outline-offset: _camel_cased_attribute v. CSS.supports
+	outline-offset: _dashed_attribute v. CSS.supports
+	outline-style: _camel_cased_attribute v. CSS.supports
+	outline-style: _dashed_attribute v. CSS.supports
+	outline-width: _camel_cased_attribute v. CSS.supports
+	outline-width: _dashed_attribute v. CSS.supports
+	outline: _camel_cased_attribute v. CSS.supports
+	overflow-anchor: _camel_cased_attribute v. CSS.supports
+	overflow-anchor: _dashed_attribute v. CSS.supports
+	overflow-block: _camel_cased_attribute v. CSS.supports
+	overflow-block: _dashed_attribute v. CSS.supports
+	overflow-inline: _camel_cased_attribute v. CSS.supports
+	overflow-inline: _dashed_attribute v. CSS.supports
+	overflow-wrap: _camel_cased_attribute v. CSS.supports
+	overflow-wrap: _dashed_attribute v. CSS.supports
+	overflow-x: _camel_cased_attribute v. CSS.supports
+	overflow-x: _dashed_attribute v. CSS.supports
+	overflow-y: _camel_cased_attribute v. CSS.supports
+	overflow-y: _dashed_attribute v. CSS.supports
+	overflow: _camel_cased_attribute v. CSS.supports
+	overscroll-behavior-block: _camel_cased_attribute v. CSS.supports
+	overscroll-behavior-block: _dashed_attribute v. CSS.supports
+	overscroll-behavior-inline: _camel_cased_attribute v. CSS.supports
+	overscroll-behavior-inline: _dashed_attribute v. CSS.supports
+	overscroll-behavior-x: _camel_cased_attribute v. CSS.supports
+	overscroll-behavior-x: _dashed_attribute v. CSS.supports
+	overscroll-behavior-y: _camel_cased_attribute v. CSS.supports
+	overscroll-behavior-y: _dashed_attribute v. CSS.supports
+	overscroll-behavior: _camel_cased_attribute v. CSS.supports
+	overscroll-behavior: _dashed_attribute v. CSS.supports
+	padding-block-end: _camel_cased_attribute v. CSS.supports
+	padding-block-end: _dashed_attribute v. CSS.supports
+	padding-block-start: _camel_cased_attribute v. CSS.supports
+	padding-block-start: _dashed_attribute v. CSS.supports
+	padding-block: _camel_cased_attribute v. CSS.supports
+	padding-block: _dashed_attribute v. CSS.supports
+	padding-bottom: _camel_cased_attribute v. CSS.supports
+	padding-bottom: _dashed_attribute v. CSS.supports
+	padding-inline-end: _camel_cased_attribute v. CSS.supports
+	padding-inline-end: _dashed_attribute v. CSS.supports
+	padding-inline-start: _camel_cased_attribute v. CSS.supports
+	padding-inline-start: _dashed_attribute v. CSS.supports
+	padding-inline: _camel_cased_attribute v. CSS.supports
+	padding-inline: _dashed_attribute v. CSS.supports
+	padding-left: _camel_cased_attribute v. CSS.supports
+	padding-left: _dashed_attribute v. CSS.supports
+	padding-right: _camel_cased_attribute v. CSS.supports
+	padding-right: _dashed_attribute v. CSS.supports
+	padding-top: _camel_cased_attribute v. CSS.supports
+	padding-top: _dashed_attribute v. CSS.supports
+	padding: _camel_cased_attribute v. CSS.supports
+	page-break-after: _camel_cased_attribute v. CSS.supports
+	page-break-after: _dashed_attribute v. CSS.supports
+	page-break-before: _camel_cased_attribute v. CSS.supports
+	page-break-before: _dashed_attribute v. CSS.supports
+	page-break-inside: _camel_cased_attribute v. CSS.supports
+	page-break-inside: _dashed_attribute v. CSS.supports
+	page-orientation: _camel_cased_attribute v. CSS.supports
+	page-orientation: _dashed_attribute v. CSS.supports
+	page: _camel_cased_attribute v. CSS.supports
+	paint-order: _camel_cased_attribute v. CSS.supports
+	paint-order: _dashed_attribute v. CSS.supports
+	pen-action: _camel_cased_attribute v. CSS.supports
+	pen-action: _dashed_attribute v. CSS.supports
+	perspective-origin-x: _camel_cased_attribute v. CSS.supports
+	perspective-origin-x: _dashed_attribute v. CSS.supports
+	perspective-origin-y: _camel_cased_attribute v. CSS.supports
+	perspective-origin-y: _dashed_attribute v. CSS.supports
+	perspective-origin: _camel_cased_attribute v. CSS.supports
+	perspective-origin: _dashed_attribute v. CSS.supports
+	perspective: _camel_cased_attribute v. CSS.supports
+	place-content: _camel_cased_attribute v. CSS.supports
+	place-content: _dashed_attribute v. CSS.supports
+	place-items: _camel_cased_attribute v. CSS.supports
+	place-items: _dashed_attribute v. CSS.supports
+	place-self: _camel_cased_attribute v. CSS.supports
+	place-self: _dashed_attribute v. CSS.supports
+	pointer-events: _camel_cased_attribute v. CSS.supports
+	pointer-events: _dashed_attribute v. CSS.supports
+	position: _camel_cased_attribute v. CSS.supports
+	quotes: _camel_cased_attribute v. CSS.supports
+	r: _camel_cased_attribute v. CSS.supports
+	resize: _camel_cased_attribute v. CSS.supports
+	right: _camel_cased_attribute v. CSS.supports
+	rotate: _camel_cased_attribute v. CSS.supports
+	row-gap: _camel_cased_attribute v. CSS.supports
+	row-gap: _dashed_attribute v. CSS.supports
+	ruby-align: _camel_cased_attribute v. CSS.supports
+	ruby-align: _dashed_attribute v. CSS.supports
+	ruby-overhang: _camel_cased_attribute v. CSS.supports
+	ruby-overhang: _dashed_attribute v. CSS.supports
+	ruby-position: _camel_cased_attribute v. CSS.supports
+	ruby-position: _dashed_attribute v. CSS.supports
+	rx: _camel_cased_attribute v. CSS.supports
+	ry: _camel_cased_attribute v. CSS.supports
+	scale: _camel_cased_attribute v. CSS.supports
+	scroll-behavior: _camel_cased_attribute v. CSS.supports
+	scroll-behavior: _dashed_attribute v. CSS.supports
+	scroll-margin-block-end: _camel_cased_attribute v. CSS.supports
+	scroll-margin-block-end: _dashed_attribute v. CSS.supports
+	scroll-margin-block-start: _camel_cased_attribute v. CSS.supports
+	scroll-margin-block-start: _dashed_attribute v. CSS.supports
+	scroll-margin-block: _camel_cased_attribute v. CSS.supports
+	scroll-margin-block: _dashed_attribute v. CSS.supports
+	scroll-margin-bottom: _camel_cased_attribute v. CSS.supports
+	scroll-margin-bottom: _dashed_attribute v. CSS.supports
+	scroll-margin-inline-end: _camel_cased_attribute v. CSS.supports
+	scroll-margin-inline-end: _dashed_attribute v. CSS.supports
+	scroll-margin-inline-start: _camel_cased_attribute v. CSS.supports
+	scroll-margin-inline-start: _dashed_attribute v. CSS.supports
+	scroll-margin-inline: _camel_cased_attribute v. CSS.supports
+	scroll-margin-inline: _dashed_attribute v. CSS.supports
+	scroll-margin-left: _camel_cased_attribute v. CSS.supports
+	scroll-margin-left: _dashed_attribute v. CSS.supports
+	scroll-margin-right: _camel_cased_attribute v. CSS.supports
+	scroll-margin-right: _dashed_attribute v. CSS.supports
+	scroll-margin-top: _camel_cased_attribute v. CSS.supports
+	scroll-margin-top: _dashed_attribute v. CSS.supports
+	scroll-margin: _camel_cased_attribute v. CSS.supports
+	scroll-margin: _dashed_attribute v. CSS.supports
+	scroll-padding-block-end: _camel_cased_attribute v. CSS.supports
+	scroll-padding-block-end: _dashed_attribute v. CSS.supports
+	scroll-padding-block-start: _camel_cased_attribute v. CSS.supports
+	scroll-padding-block-start: _dashed_attribute v. CSS.supports
+	scroll-padding-block: _camel_cased_attribute v. CSS.supports
+	scroll-padding-block: _dashed_attribute v. CSS.supports
+	scroll-padding-bottom: _camel_cased_attribute v. CSS.supports
+	scroll-padding-bottom: _dashed_attribute v. CSS.supports
+	scroll-padding-inline-end: _camel_cased_attribute v. CSS.supports
+	scroll-padding-inline-end: _dashed_attribute v. CSS.supports
+	scroll-padding-inline-start: _camel_cased_attribute v. CSS.supports
+	scroll-padding-inline-start: _dashed_attribute v. CSS.supports
+	scroll-padding-inline: _camel_cased_attribute v. CSS.supports
+	scroll-padding-inline: _dashed_attribute v. CSS.supports
+	scroll-padding-left: _camel_cased_attribute v. CSS.supports
+	scroll-padding-left: _dashed_attribute v. CSS.supports
+	scroll-padding-right: _camel_cased_attribute v. CSS.supports
+	scroll-padding-right: _dashed_attribute v. CSS.supports
+	scroll-padding-top: _camel_cased_attribute v. CSS.supports
+	scroll-padding-top: _dashed_attribute v. CSS.supports
+	scroll-padding: _camel_cased_attribute v. CSS.supports
+	scroll-padding: _dashed_attribute v. CSS.supports
+	scroll-snap-align: _camel_cased_attribute v. CSS.supports
+	scroll-snap-align: _dashed_attribute v. CSS.supports
+	scroll-snap-coordinate: _camel_cased_attribute v. CSS.supports
+	scroll-snap-coordinate: _dashed_attribute v. CSS.supports
+	scroll-snap-destination: _camel_cased_attribute v. CSS.supports
+	scroll-snap-destination: _dashed_attribute v. CSS.supports
+	scroll-snap-margin-bottom: _camel_cased_attribute v. CSS.supports
+	scroll-snap-margin-bottom: _dashed_attribute v. CSS.supports
+	scroll-snap-margin-left: _camel_cased_attribute v. CSS.supports
+	scroll-snap-margin-left: _dashed_attribute v. CSS.supports
+	scroll-snap-margin-right: _camel_cased_attribute v. CSS.supports
+	scroll-snap-margin-right: _dashed_attribute v. CSS.supports
+	scroll-snap-margin-top: _camel_cased_attribute v. CSS.supports
+	scroll-snap-margin-top: _dashed_attribute v. CSS.supports
+	scroll-snap-margin: _camel_cased_attribute v. CSS.supports
+	scroll-snap-margin: _dashed_attribute v. CSS.supports
+	scroll-snap-points-x: _camel_cased_attribute v. CSS.supports
+	scroll-snap-points-x: _dashed_attribute v. CSS.supports
+	scroll-snap-points-y: _camel_cased_attribute v. CSS.supports
+	scroll-snap-points-y: _dashed_attribute v. CSS.supports
+	scroll-snap-stop: _camel_cased_attribute v. CSS.supports
+	scroll-snap-stop: _dashed_attribute v. CSS.supports
+	scroll-snap-type-x: _camel_cased_attribute v. CSS.supports
+	scroll-snap-type-x: _dashed_attribute v. CSS.supports
+	scroll-snap-type-y: _camel_cased_attribute v. CSS.supports
+	scroll-snap-type-y: _dashed_attribute v. CSS.supports
+	scroll-snap-type: _camel_cased_attribute v. CSS.supports
+	scroll-snap-type: _dashed_attribute v. CSS.supports
+	scrollbar-color: _camel_cased_attribute v. CSS.supports
+	scrollbar-color: _dashed_attribute v. CSS.supports
+	scrollbar-width: _camel_cased_attribute v. CSS.supports
+	scrollbar-width: _dashed_attribute v. CSS.supports
+	shape-image-threshold: _camel_cased_attribute v. CSS.supports
+	shape-image-threshold: _dashed_attribute v. CSS.supports
+	shape-margin: _camel_cased_attribute v. CSS.supports
+	shape-margin: _dashed_attribute v. CSS.supports
+	shape-outside: _camel_cased_attribute v. CSS.supports
+	shape-outside: _dashed_attribute v. CSS.supports
+	shape-rendering: _camel_cased_attribute v. CSS.supports
+	shape-rendering: _dashed_attribute v. CSS.supports
+	size: _camel_cased_attribute v. CSS.supports
+	speak-as: _camel_cased_attribute v. CSS.supports
+	speak-as: _dashed_attribute v. CSS.supports
+	speak: _camel_cased_attribute v. CSS.supports
+	src: _camel_cased_attribute v. CSS.supports
+	stop-color: _camel_cased_attribute v. CSS.supports
+	stop-color: _dashed_attribute v. CSS.supports
+	stop-opacity: _camel_cased_attribute v. CSS.supports
+	stop-opacity: _dashed_attribute v. CSS.supports
+	stroke-color: _camel_cased_attribute v. CSS.supports
+	stroke-color: _dashed_attribute v. CSS.supports
+	stroke-dasharray: _camel_cased_attribute v. CSS.supports
+	stroke-dasharray: _dashed_attribute v. CSS.supports
+	stroke-dashoffset: _camel_cased_attribute v. CSS.supports
+	stroke-dashoffset: _dashed_attribute v. CSS.supports
+	stroke-linecap: _camel_cased_attribute v. CSS.supports
+	stroke-linecap: _dashed_attribute v. CSS.supports
+	stroke-linejoin: _camel_cased_attribute v. CSS.supports
+	stroke-linejoin: _dashed_attribute v. CSS.supports
+	stroke-miterlimit: _camel_cased_attribute v. CSS.supports
+	stroke-miterlimit: _dashed_attribute v. CSS.supports
+	stroke-opacity: _camel_cased_attribute v. CSS.supports
+	stroke-opacity: _dashed_attribute v. CSS.supports
+	stroke-width: _camel_cased_attribute v. CSS.supports
+	stroke-width: _dashed_attribute v. CSS.supports
+	stroke: _camel_cased_attribute v. CSS.supports
+	supported-color-schemes: _camel_cased_attribute v. CSS.supports
+	supported-color-schemes: _dashed_attribute v. CSS.supports
+	syntax: _camel_cased_attribute v. CSS.supports
+	tab-size: _camel_cased_attribute v. CSS.supports
+	tab-size: _dashed_attribute v. CSS.supports
+	table-layout: _camel_cased_attribute v. CSS.supports
+	table-layout: _dashed_attribute v. CSS.supports
+	text-align-last: _camel_cased_attribute v. CSS.supports
+	text-align-last: _dashed_attribute v. CSS.supports
+	text-align: _camel_cased_attribute v. CSS.supports
+	text-align: _dashed_attribute v. CSS.supports
+	text-anchor: _camel_cased_attribute v. CSS.supports
+	text-anchor: _dashed_attribute v. CSS.supports
+	text-combine-upright: _camel_cased_attribute v. CSS.supports
+	text-combine-upright: _dashed_attribute v. CSS.supports
+	text-decoration-color: _camel_cased_attribute v. CSS.supports
+	text-decoration-color: _dashed_attribute v. CSS.supports
+	text-decoration-line: _camel_cased_attribute v. CSS.supports
+	text-decoration-line: _dashed_attribute v. CSS.supports
+	text-decoration-skip-ink: _camel_cased_attribute v. CSS.supports
+	text-decoration-skip-ink: _dashed_attribute v. CSS.supports
+	text-decoration-skip: _camel_cased_attribute v. CSS.supports
+	text-decoration-skip: _dashed_attribute v. CSS.supports
+	text-decoration-style: _camel_cased_attribute v. CSS.supports
+	text-decoration-style: _dashed_attribute v. CSS.supports
+	text-decoration-thickness: _camel_cased_attribute v. CSS.supports
+	text-decoration-thickness: _dashed_attribute v. CSS.supports
+	text-decoration: _camel_cased_attribute v. CSS.supports
+	text-decoration: _dashed_attribute v. CSS.supports
+	text-emphasis-color: _camel_cased_attribute v. CSS.supports
+	text-emphasis-color: _dashed_attribute v. CSS.supports
+	text-emphasis-position: _camel_cased_attribute v. CSS.supports
+	text-emphasis-position: _dashed_attribute v. CSS.supports
+	text-emphasis-style: _camel_cased_attribute v. CSS.supports
+	text-emphasis-style: _dashed_attribute v. CSS.supports
+	text-emphasis: _camel_cased_attribute v. CSS.supports
+	text-emphasis: _dashed_attribute v. CSS.supports
+	text-indent: _camel_cased_attribute v. CSS.supports
+	text-indent: _dashed_attribute v. CSS.supports
+	text-justify: _camel_cased_attribute v. CSS.supports
+	text-justify: _dashed_attribute v. CSS.supports
+	text-kashida-space: _camel_cased_attribute v. CSS.supports
+	text-kashida-space: _dashed_attribute v. CSS.supports
+	text-kashida: _camel_cased_attribute v. CSS.supports
+	text-kashida: _dashed_attribute v. CSS.supports
+	text-line-through-color: _camel_cased_attribute v. CSS.supports
+	text-line-through-color: _dashed_attribute v. CSS.supports
+	text-line-through-mode: _camel_cased_attribute v. CSS.supports
+	text-line-through-mode: _dashed_attribute v. CSS.supports
+	text-line-through-style: _camel_cased_attribute v. CSS.supports
+	text-line-through-style: _dashed_attribute v. CSS.supports
+	text-line-through-width: _camel_cased_attribute v. CSS.supports
+	text-line-through-width: _dashed_attribute v. CSS.supports
+	text-line-through: _camel_cased_attribute v. CSS.supports
+	text-line-through: _dashed_attribute v. CSS.supports
+	text-orientation: _camel_cased_attribute v. CSS.supports
+	text-orientation: _dashed_attribute v. CSS.supports
+	text-overflow: _camel_cased_attribute v. CSS.supports
+	text-overflow: _dashed_attribute v. CSS.supports
+	text-overline-color: _camel_cased_attribute v. CSS.supports
+	text-overline-color: _dashed_attribute v. CSS.supports
+	text-overline-mode: _camel_cased_attribute v. CSS.supports
+	text-overline-mode: _dashed_attribute v. CSS.supports
+	text-overline-style: _camel_cased_attribute v. CSS.supports
+	text-overline-style: _dashed_attribute v. CSS.supports
+	text-overline-width: _camel_cased_attribute v. CSS.supports
+	text-overline-width: _dashed_attribute v. CSS.supports
+	text-overline: _camel_cased_attribute v. CSS.supports
+	text-overline: _dashed_attribute v. CSS.supports
+	text-rendering: _camel_cased_attribute v. CSS.supports
+	text-rendering: _dashed_attribute v. CSS.supports
+	text-shadow: _camel_cased_attribute v. CSS.supports
+	text-shadow: _dashed_attribute v. CSS.supports
+	text-size-adjust: _camel_cased_attribute v. CSS.supports
+	text-size-adjust: _dashed_attribute v. CSS.supports
+	text-transform: _camel_cased_attribute v. CSS.supports
+	text-transform: _dashed_attribute v. CSS.supports
+	text-underline-color: _camel_cased_attribute v. CSS.supports
+	text-underline-color: _dashed_attribute v. CSS.supports
+	text-underline-mode: _camel_cased_attribute v. CSS.supports
+	text-underline-mode: _dashed_attribute v. CSS.supports
+	text-underline-offset: _camel_cased_attribute v. CSS.supports
+	text-underline-offset: _dashed_attribute v. CSS.supports
+	text-underline-position: _camel_cased_attribute v. CSS.supports
+	text-underline-position: _dashed_attribute v. CSS.supports
+	text-underline-style: _camel_cased_attribute v. CSS.supports
+	text-underline-style: _dashed_attribute v. CSS.supports
+	text-underline-width: _camel_cased_attribute v. CSS.supports
+	text-underline-width: _dashed_attribute v. CSS.supports
+	text-underline: _camel_cased_attribute v. CSS.supports
+	text-underline: _dashed_attribute v. CSS.supports
+	top: _camel_cased_attribute v. CSS.supports
+	touch-action: _camel_cased_attribute v. CSS.supports
+	touch-action: _dashed_attribute v. CSS.supports
+	transform-box: _camel_cased_attribute v. CSS.supports
+	transform-box: _dashed_attribute v. CSS.supports
+	transform-origin-x: _camel_cased_attribute v. CSS.supports
+	transform-origin-x: _dashed_attribute v. CSS.supports
+	transform-origin-y: _camel_cased_attribute v. CSS.supports
+	transform-origin-y: _dashed_attribute v. CSS.supports
+	transform-origin-z: _camel_cased_attribute v. CSS.supports
+	transform-origin-z: _dashed_attribute v. CSS.supports
+	transform-origin: _camel_cased_attribute v. CSS.supports
+	transform-origin: _dashed_attribute v. CSS.supports
+	transform-style: _camel_cased_attribute v. CSS.supports
+	transform-style: _dashed_attribute v. CSS.supports
+	transform: _camel_cased_attribute v. CSS.supports
+	transition-delay: _camel_cased_attribute v. CSS.supports
+	transition-delay: _dashed_attribute v. CSS.supports
+	transition-duration: _camel_cased_attribute v. CSS.supports
+	transition-duration: _dashed_attribute v. CSS.supports
+	transition-property: _camel_cased_attribute v. CSS.supports
+	transition-property: _dashed_attribute v. CSS.supports
+	transition-timing-function: _camel_cased_attribute v. CSS.supports
+	transition-timing-function: _dashed_attribute v. CSS.supports
+	transition: _camel_cased_attribute v. CSS.supports
+	translate: _camel_cased_attribute v. CSS.supports
+	unicode-bidi: _camel_cased_attribute v. CSS.supports
+	unicode-bidi: _dashed_attribute v. CSS.supports
+	unicode-range: _camel_cased_attribute v. CSS.supports
+	unicode-range: _dashed_attribute v. CSS.supports
+	user-select: _camel_cased_attribute v. CSS.supports
+	user-select: _dashed_attribute v. CSS.supports
+	user-zoom: _camel_cased_attribute v. CSS.supports
+	user-zoom: _dashed_attribute v. CSS.supports
+	vector-effect: _camel_cased_attribute v. CSS.supports
+	vector-effect: _dashed_attribute v. CSS.supports
+	vertical-align: _camel_cased_attribute v. CSS.supports
+	vertical-align: _dashed_attribute v. CSS.supports
+	viewport-fit: _camel_cased_attribute v. CSS.supports
+	viewport-fit: _dashed_attribute v. CSS.supports
+	visibility: _camel_cased_attribute v. CSS.supports
+	white-space: _camel_cased_attribute v. CSS.supports
+	white-space: _dashed_attribute v. CSS.supports
+	widows: _camel_cased_attribute v. CSS.supports
+	width: _camel_cased_attribute v. CSS.supports
+	will-change: _camel_cased_attribute v. CSS.supports
+	will-change: _dashed_attribute v. CSS.supports
+	word-break: _camel_cased_attribute v. CSS.supports
+	word-break: _dashed_attribute v. CSS.supports
+	word-spacing: _camel_cased_attribute v. CSS.supports
+	word-spacing: _dashed_attribute v. CSS.supports
+	word-wrap: _camel_cased_attribute v. CSS.supports
+	word-wrap: _dashed_attribute v. CSS.supports
+	writing-mode: _camel_cased_attribute v. CSS.supports
+	writing-mode: _dashed_attribute v. CSS.supports
+	x: _camel_cased_attribute v. CSS.supports
+	y: _camel_cased_attribute v. CSS.supports
+	z-index: _camel_cased_attribute v. CSS.supports
+	z-index: _dashed_attribute v. CSS.supports
+	zoom: _camel_cased_attribute v. CSS.supports
+css/css-conditional/js/CSS-supports-L3.html
+	Complex conditions allowed
+	Single-argument form allows for declarations with enclosing parentheses
+	Single-argument form allows for declarations without enclosing parentheses
+	Variable references always parse
+	Variable references in an unknown function always parse
+	general_enclosed still parses
+	one argument form fails for invalid value
+	one argument form fails for unknown property
+	one argument form fails for unknown property (but known descriptor)
+	one argument form fails for unknown property (but known descriptor, universal value)
+	one argument form succeeds for custom property
+	two argument form fails for invalid value
+	two argument form fails for unknown property
+	two argument form fails for unknown property (but known descriptor)
+	two argument form fails for unknown property (but known descriptor, universal value)
+	two argument form succeeds for custom property
+	two argument form succeeds for known property
+css/css-conditional/js/CSS-supports-L4.html
+	selector() function accepts a selector
+	selector() function accepts known pseudo-elements
+	selector() function doesn't accept a selector list
+	selector() function rejects unknown webkit pseudo-elements.
+	selector() with a non-identifier after :nth-child's An+B index
+	selector() with a non-identifier after :nth-last-child's An+B index
+	selector() with forgiving :has, 1 arg
+	selector() with forgiving :has, multiple args
+	selector() with forgiving :is, 1 arg
+	selector() with forgiving :is, multiple args
+	selector() with forgiving :where, 1 arg
+	selector() with forgiving :where, multiple args
+	selector() with simple combinators
+	selector() with unforgiving :nth-child, 1 arg
+	selector() with unforgiving :nth-child, multiple args
+	selector() with unforgiving :nth-last-child, 1 arg
+	selector() with unforgiving :nth-last-child, multiple args
+	selector() with unknown combinators
+css/css-conditional/js/CSS-supports-L5.html
+	font-format() function accepts a known format
+	font-format() function doesn't accept a format list
+	font-format() function doesn't accept a string.
+	font-format() function doesn't accept an unknown format
+	font-tech() function accepts a known technology
+	font-tech() function doesn't accept a string.
+	font-tech() function doesn't accept a technology list
+	font-tech() function doesn't accept an unknown technology
+	font-tech() function doesn't accept singular feature-* form for technology
+css/css-conditional/js/CSS-supports-details-content-pseudo-parsing.html
+	selector() function accepts ::details-content
+	selector() function accepts ::details-content followed by :lang()
+	selector() function accepts ::details-content followed by a state pseudo-class
+	selector() function doesn't accept ::details-content followed by :has()
+	selector() function doesn't accept ::details-content followed by a part
+	selector() function doesn't accept ::details-content followed by a tree-structural pseudo-class
+css/css-conditional/js/CSS-supports-selector-detecting-invalid-in-logical-combinations.html
+	:has() always fails inside :has()
+	:is(), :where() or :has() always fails without argument
+	Invalid selector can be detected with CSS.supports()
+	Invalid selector can be detected with CSS.supports() even if it is dropped by forgiving parsing
+	Some pseudo elements always fail inside :is(), :where(), :has()
+css/css-conditional/js/CSS-supports-selector-picker.html
+	::picker with empty argument is not supported
+	::picker without argument is not supported
+	::picker(select) pseudo-element is supported
+	::picker(select) without element is supported
+	::picker-icon pseudo-element is supported
+	::picker-icon without element is supported
+css/css-conditional/js/conditional-CSSGroupingRule.html
+	@media is CSSGroupingRule
+	@media rule type
+	@supports is CSSGroupingRule
+	@supports rule type
+	Empty @media rule length
+	Empty @supports rule length
+	Return value of insertRule into @media
+	Return value of insertRule into @supports
+	insertRule into @media updates length
+	insertRule into @supports updates length
+	insertRule into empty @media at bad index
+	insertRule into empty @supports at bad index
+	insertRule of @import into @media
+	insertRule of @import into @supports
+	insertRule of empty string into @media
+	insertRule of empty string into @supports
+	insertRule of invalid @media into @media
+	insertRule of invalid @media into @supports
+	insertRule of mutiple valid @media into @media
+	insertRule of mutiple valid @media into @supports
+	insertRule of two valid style rules into @media
+	insertRule of two valid style rules into @supports
+	insertRule of valid @media into @media
+	insertRule of valid @media into @supports
+	insertRule of valid style rule followed by valid @media into @media
+	insertRule of valid style rule followed by valid @media into @supports
+	insertRule of valid style rule into @media
+	insertRule of valid style rule into @supports
+	insertRule of valid style rulle followed by valid @media into @media
+	insertRule of valid style rulle followed by valid @media into @supports
+css/css-conditional/js/supports-at-rule.html
+	@supports at-rule
+	@supports at-rule 1
+	@supports at-rule 10
+	@supports at-rule 11
+	@supports at-rule 12
+	@supports at-rule 13
+	@supports at-rule 14
+	@supports at-rule 15
+	@supports at-rule 16
+	@supports at-rule 17
+	@supports at-rule 18
+	@supports at-rule 19
+	@supports at-rule 2
+	@supports at-rule 20
+	@supports at-rule 21
+	@supports at-rule 22
+	@supports at-rule 23
+	@supports at-rule 24
+	@supports at-rule 3
+	@supports at-rule 5
+	@supports at-rule 6
+	@supports at-rule 9
+css/css-conditional/js/supports-conditionText.html
+	conditionText getter for @supports (())
+	conditionText getter for @supports ((x))
+	conditionText getter for @supports ()
+	conditionText getter for @supports ([])
+	conditionText getter for @supports ([x])
+	conditionText getter for @supports (color : red) or ( color:blue )
+	conditionText getter for @supports (color: red)
+	conditionText getter for @supports (func())
+	conditionText getter for @supports (func(x))
+	conditionText getter for @supports (x)
+	conditionText getter for @supports ({x})
+	conditionText getter for @supports ({})
+	conditionText getter for @supports func()
+	conditionText getter for @supports func(x)
+	conditionText getter for @supports not (color: red)

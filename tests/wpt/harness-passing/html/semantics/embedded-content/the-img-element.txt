@@ -1,0 +1,521 @@
+# The testharness subtests under html/semantics/embedded-content/the-img-element that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/embedded-content/the-img-element/Image-constructor.html
+	Image and HTMLImageElement share a prototype
+	Image constructor works
+	Image localName is img
+	Image namespace URI is correct
+	NamedConstructor creates the correct object structure.
+html/semantics/embedded-content/the-img-element/available-images-onload.html
+	Ensure images from available images list can be drawn to a canvas
+html/semantics/embedded-content/the-img-element/current-pixel-density/basic.html
+	<img srcset="/images/green-256x256.png 10000x" data-expect="0">
+	<img srcset="/images/green-256x256.png 256w" sizes="0px" data-expect="0">
+	<img srcset="/images/green-256x256.png 9e99999999999999999999999x" data-expect="0">
+html/semantics/embedded-content/the-img-element/current-pixel-density/error.html
+	<img id="ref" src="404" alt="testing">
+	<img src="404 100w" sizes="500px" alt="testing">
+	<img srcset="404 0.5x" alt="testing">
+	<img srcset="404 100w" alt="testing">
+	<img srcset="404 100w" sizes="500px" alt="testing">
+	<img srcset="404 2x" alt="testing">
+	<img srcset="404" alt="testing">
+html/semantics/embedded-content/the-img-element/currentSrc-blob-cache.html
+	currentSrc is right even if underlying image is a shared blob
+html/semantics/embedded-content/the-img-element/data-url.html
+	data URL image
+html/semantics/embedded-content/the-img-element/decode/image-decode-path-changes.html
+	HTMLImageElement.prototype.decode(), src/srcset mutation tests. src changes fail decode.
+	HTMLImageElement.prototype.decode(), src/srcset mutation tests. src changes fail decode; following bad decode fails.
+	HTMLImageElement.prototype.decode(), src/srcset mutation tests. src changes fail decode; following good png decode succeeds.
+	HTMLImageElement.prototype.decode(), src/srcset mutation tests. src changes fail decode; following good svg decode succeeds.
+	HTMLImageElement.prototype.decode(), src/srcset mutation tests. src changes to the same path succeed.
+	HTMLImageElement.prototype.decode(), src/srcset mutation tests. srcset changes fail decode.
+	HTMLImageElement.prototype.decode(), src/srcset mutation tests. srcset changes fail decode; following bad decode fails.
+	HTMLImageElement.prototype.decode(), src/srcset mutation tests. srcset changes fail decode; following good decode succeeds.
+html/semantics/embedded-content/the-img-element/decode/image-decode-picture.html
+	HTMLImageElement.prototype.decode(), picture tests. Corrupt image in src fails decode.
+	HTMLImageElement.prototype.decode(), picture tests. Image without srcset fails decode.
+	HTMLImageElement.prototype.decode(), picture tests. Non-existent source fails decode.
+html/semantics/embedded-content/the-img-element/decode/image-decode-with-quick-attach.html
+	HTMLImageElement.prototype.decode(), attach to DOM before promise resolves.: src cached
+	HTMLImageElement.prototype.decode(), attach to DOM before promise resolves.: src in empty picture not cached
+	HTMLImageElement.prototype.decode(), attach to DOM before promise resolves.: src in picture with source cached
+	HTMLImageElement.prototype.decode(), attach to DOM before promise resolves.: src in picture with source not cached
+	HTMLImageElement.prototype.decode(), attach to DOM before promise resolves.: src not cached
+	HTMLImageElement.prototype.decode(), attach to DOM before promise resolves.: srcset
+	HTMLImageElement.prototype.decode(), attach to DOM before promise resolves.: srcset in empty picture
+	HTMLImageElement.prototype.decode(), attach to DOM before promise resolves.: srcset in picture with source
+html/semantics/embedded-content/the-img-element/decode/image-decode.html
+	HTMLImageElement.prototype.decode(), basic tests. Corrupt image in src fails decode.
+	HTMLImageElement.prototype.decode(), basic tests. Image (legacy) without src/srcset fails decode.
+	HTMLImageElement.prototype.decode(), basic tests. Image with PNG data URL src decodes with undefined.
+	HTMLImageElement.prototype.decode(), basic tests. Image with PNG src decodes with undefined.
+	HTMLImageElement.prototype.decode(), basic tests. Image with PNG srcset decodes with undefined.
+	HTMLImageElement.prototype.decode(), basic tests. Image with SVG src decodes with undefined.
+	HTMLImageElement.prototype.decode(), basic tests. Image with SVG srcset decodes with undefined.
+	HTMLImageElement.prototype.decode(), basic tests. Image without src/srcset fails decode.
+	HTMLImageElement.prototype.decode(), basic tests. Inactive document fails decode.
+	HTMLImageElement.prototype.decode(), basic tests. Multiple decodes for images with src succeed.
+	HTMLImageElement.prototype.decode(), basic tests. Multiple decodes for images with srcset succeed.
+	HTMLImageElement.prototype.decode(), basic tests. Non-existent src fails decode.
+	HTMLImageElement.prototype.decode(), basic tests. Non-existent srcset fails decode.
+html/semantics/embedded-content/the-img-element/delay-load-event-detached.html
+	DOMContentLoaded doesn't wait for images
+	setting img.src is async
+html/semantics/embedded-content/the-img-element/delay-load-event.html
+	DOMContentLoaded doesn't wait for images
+	script execution doesn't wait for the image to load
+html/semantics/embedded-content/the-img-element/disconnected-image-loading-lazy.html
+	loading=auto for disconnected image
+	loading=eager for disconnected image
+html/semantics/embedded-content/the-img-element/environment-changes/viewport-change.html
+	img (empty src), resize to narrow
+	img (empty src), resize to wide
+	img (no src), onload, narrow
+	img (no src), onload, wide
+	img (no src), resize to narrow
+	img (no src), resize to wide
+	img (src only) broken image, onload, narrow
+	img (src only) broken image, onload, wide
+	img (src only) broken image, resize to narrow
+	img (src only) broken image, resize to wide
+	img (src only) valid image, onload, narrow
+	img (src only) valid image, onload, wide
+	img (src only) valid image, resize to narrow
+	img (src only) valid image, resize to wide
+	img (srcset 1 cand) broken image, resize to narrow
+	img (srcset 1 cand) broken image, resize to wide
+	img (srcset 1 cand) valid image, resize to narrow
+	img (srcset 1 cand) valid image, resize to wide
+	picture: same URL in source (max-width:500px) and img, onload, narrow
+	picture: same URL in source (max-width:500px) and img, onload, wide
+	picture: same URL in source (max-width:500px) and img, resize to narrow
+	picture: same URL in source (max-width:500px) and img, resize to wide
+	picture: source (max-width:500px) broken image, img broken image, onload, wide
+	picture: source (max-width:500px) broken image, img broken image, resize to narrow
+	picture: source (max-width:500px) broken image, img broken image, resize to wide
+	picture: source (max-width:500px) broken image, img valid image, onload, wide
+	picture: source (max-width:500px) broken image, img valid image, resize to narrow
+	picture: source (max-width:500px) valid image, img broken image, onload, wide
+	picture: source (max-width:500px) valid image, img broken image, resize to wide
+	picture: source (max-width:500px) valid image, img valid image, onload, wide
+html/semantics/embedded-content/the-img-element/historical-progress-event.window.html
+	<img> does not support ProgressEvent or loadstart/progress/loadend
+	onloadend is not exposed
+html/semantics/embedded-content/the-img-element/image-loading-lazy-in-cross-origin-iframe-002.sub.html
+	A loading=lazy image in a below-viewport cross-origin iframe loads only\n       when the cross-origin iframe is scrolled into view
+html/semantics/embedded-content/the-img-element/image-loading-lazy-in-script-disabled-iframe.html
+	Images with loading='lazy' in script disabled iframe are not handled\n       as 'lazy'
+html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-far.html
+	Test that lazy-loaded images do not load when far from viewport.
+html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html
+	Test that lazy-loaded images do not load when far from viewport.
+html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html
+	A loading=lazy image that is pulled into an `overflow: hidden` area by a negative margin will not load because IntersectionObserver sees it as non-intersecting
+html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html
+	Image crossOrigin mutation does not cause deferred loading=lazy images to be fetched
+	Image referrerPolicy mutation does not cause deferred loading=lazy images to be fetched
+	Images are lazyloaded
+html/semantics/embedded-content/the-img-element/image-loading-lazy-use-list-of-available-images.html
+	Lazyload images can load immediately from the list of available images
+html/semantics/embedded-content/the-img-element/image-loading-lazy-zero-intersection-area.html
+	Image with zero intersection area is lazy-loaded
+html/semantics/embedded-content/the-img-element/img-picture-ancestor.html
+	currentSrc of img with picture ancestor but non-picture parent is correct
+html/semantics/embedded-content/the-img-element/img.complete.html
+	async src available image lookup test
+	img src and srcset omitted
+	img src and srcset omitted on newly-created image
+	img src and srcset omitted on newly-created-and-inserted image
+	img src and srcset omitted on newly-created-via-innerHTML image
+	img src empty and srcset omitted
+	img src empty and srcset omitted on newly-created image
+	img src empty and srcset omitted on newly-created-and-inserted image
+	img src empty and srcset omitted on newly-created-via-innerHTML image
+	invalid URL
+	not loadable
+html/semantics/embedded-content/the-img-element/invalid-src.html
+	src="http://["
+html/semantics/embedded-content/the-img-element/move-element-and-scroll.html
+	Test that <img> below viewport is not loaded when moved to another document and then scrolled to
+html/semantics/embedded-content/the-img-element/natural-size-orientation.html
+	naturalWidth and naturalHeight return correct values for an image without orientation metadata
+	naturalWidth and naturalHeight return re-oriented values for an image with orientation metadata
+	naturalWidth and naturalHeight return re-oriented values for an image with orientation metadata even with image-orientation:none
+html/semantics/embedded-content/the-img-element/naturalWidth-naturalHeight-width-height.html
+	SVG image, with natural height of 0, and aspect ratio from viewBox (when not rendered)
+	SVG image, with natural height of 0, and aspect ratio from viewBox (with srcset/1x) (when not rendered)
+	SVG image, with natural height of 0, and aspect ratio from viewBox (with srcset/2x) (when not rendered)
+	SVG image, with natural width and height of 0, and aspect ratio from viewBox (when not rendered)
+	SVG image, with natural width and height of 0, and aspect ratio from viewBox (with srcset/1x) (when not rendered)
+	SVG image, with natural width and height of 0, and aspect ratio from viewBox (with srcset/2x) (when not rendered)
+	SVG image, with natural width of 0, and aspect ratio from viewBox (when not rendered)
+	SVG image, with natural width of 0, and aspect ratio from viewBox (with srcset/1x) (when not rendered)
+	SVG image, with natural width of 0, and aspect ratio from viewBox (with srcset/2x) (when not rendered)
+	non existent image with width/height attributes, no natural dimensions (when not rendered)
+	non existent image with width/height attributes, no natural dimensions (with srcset/1x) (when not rendered)
+	non existent image with width/height attributes, no natural dimensions (with srcset/2x) (when not rendered)
+	non existent image, no natural dimensions
+	non existent image, no natural dimensions (when not rendered)
+	non existent image, no natural dimensions (with srcset/1x)
+	non existent image, no natural dimensions (with srcset/1x) (when not rendered)
+	non existent image, no natural dimensions (with srcset/2x)
+	non existent image, no natural dimensions (with srcset/2x) (when not rendered)
+html/semantics/embedded-content/the-img-element/non-active-document.html
+	DOMParser
+	createHTMLDocument
+html/semantics/embedded-content/the-img-element/nonexistent-image.html
+	Loading an nonexisting image should fail; triggering appropriate events
+html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html
+	Below-viewport loading=lazy not-rendered images should never load, even when scrolled into view
+html/semantics/embedded-content/the-img-element/not-rendered-dimension-getter.html
+	Image intrinsic dimensions are returned if the image isn't rendered
+html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html
+	In-viewport loading=lazy not-rendered images should never load
+html/semantics/embedded-content/the-img-element/null-image-source.html
+	img with empty srcset
+	img with picture parent
+html/semantics/embedded-content/the-img-element/relevant-mutations-lazy.html
+	being rendered changes
+	display property changes to inline-block
+	height property changes (with aspect-ratio)
+	loading attribute changes to LAZY
+	loading attribute state changes
+	percentage width, CB width changes
+	width property changes
+html/semantics/embedded-content/the-img-element/relevant-mutations.html
+	alt on img set
+	ancestor picture has a source inserted
+	ancestor picture has a source removed
+	ancestor picture; previous sibling source inserted
+	ancestor picture; previous sibling source removed
+	class on img set
+	class on previous sibling source set
+	crossorigin absent to anonymous, src absent
+	crossorigin absent to empty, src absent
+	crossorigin absent to use-credentials, src absent
+	crossorigin anonymous to absent, src absent
+	crossorigin anonymous to use-credentials, src absent
+	crossorigin empty to absent, src absent
+	crossorigin empty to use-credentials, src absent
+	crossorigin state not changed: absent, removeAttribute
+	crossorigin state not changed: anonymous to foobar
+	crossorigin state not changed: empty to anonymous
+	crossorigin state not changed: use-credentials to USE-CREDENTIALS
+	crossorigin use-credentials to absent, src absent
+	crossorigin use-credentials to anonymous, src absent
+	crossorigin use-credentials to empty, src absent
+	crossorigin use-credentials to invalid, src absent
+	inserted into picture
+	inserted into picture ancestor
+	inserted/removed children of img
+	media on img set
+	parent is picture, following img has sizes set
+	parent is picture, following img has src set
+	parent is picture, following img has srcset set
+	parent is picture, following img inserted
+	parent is picture, following img removed
+	parent is picture, following sibling source has srcset set
+	parent is picture, following sibling source inserted
+	parent is picture, following sibling source removed
+	picture is inserted; img has following sibling source
+	picture is inserted; img has previous sibling source
+	picture is inserted; img has src
+	picture is inserted; img has srcset
+	picture is removed; img has following sibling source
+	picture is removed; img has previous sibling source
+	picture is removed; img has src
+	picture is removed; img has srcset
+	referrerpolicy absent to no-referrer, src absent
+	referrerpolicy absent to no-referrer-when-downgrade, src absent
+	referrerpolicy empty to no-referrer, src absent
+	referrerpolicy empty to no-referrer-when-downgrade, src absent
+	referrerpolicy no-referrer to absent, src absent
+	referrerpolicy no-referrer to empty, src absent
+	referrerpolicy no-referrer to invalid, src absent
+	referrerpolicy no-referrer to no-referrer-when-downgrade, src absent
+	referrerpolicy no-referrer-when-downgrade to absent, src absent
+	referrerpolicy no-referrer-when-downgrade to empty, src absent
+	referrerpolicy no-referrer-when-downgrade to invalid, src absent
+	referrerpolicy no-referrer-when-downgrade to no-referrer, src absent
+	referrerpolicy state not changed: absent to invalid
+	referrerpolicy state not changed: absent, removeAttribute
+	referrerpolicy state not changed: empty to empty
+	referrerpolicy state not changed: empty to invalid
+	referrerpolicy state not changed: invalid to other-invalid
+	referrerpolicy state not changed: no-referrer to NO-REFERRER
+	removed from picture ancestor
+	sizes changed
+	sizes is set to same value
+	sizes removed
+	sizes set
+	src changed
+	src on previous sibling source set
+	src removed
+	src set
+	src set to same value
+	srcset changed
+	srcset is set to same value
+	srcset removed
+	srcset set
+	type on img set
+html/semantics/embedded-content/the-img-element/srcset/parse-a-srcset-attribute.html
+	""
+	","
+	",,,"
+	"data:,a (, data:,b"
+	"data:,a +1w"
+	"data:,a +1x"
+	"data:,a -.x"
+	"data:,a -1w"
+	"data:,a -1x"
+	"data:,a -x"
+	"data:,a .x"
+	"data:,a 0X1h"
+	"data:,a 0X1w"
+	"data:,a 0X1x"
+	"data:,a 0w"
+	"data:,a 0x1h"
+	"data:,a 0x1w"
+	"data:,a 0x1x"
+	"data:,a 1.0w"
+	"data:,a 1.x"
+	"data:,a 1W"
+	"data:,a 1X"
+	"data:,a 1\\x01w" (trailing U+0001)
+	"data:,a 1\\x01x" (trailing U+0001)
+	"data:,a 1e0w"
+	"data:,a 1h 1h"
+	"data:,a 1h 1w 1x"
+	"data:,a 1h 1x"
+	"data:,a 1h foo"
+	"data:,a 1h"
+	"data:,a 1w +1h"
+	"data:,a 1w +1w"
+	"data:,a 1w -1h"
+	"data:,a 1w -1w"
+	"data:,a 1w 0h"
+	"data:,a 1w 1.0h"
+	"data:,a 1w 1.0w"
+	"data:,a 1w 1H"
+	"data:,a 1w 1W"
+	"data:,a 1w 1\\x01h" (trailing U+0001)
+	"data:,a 1w 1e0h"
+	"data:,a 1w 1e0w"
+	"data:,a 1w 1hhh"
+	"data:,a 1w 1w"
+	"data:,a 1w 1www"
+	"data:,a 1w 1x"
+	"data:,a 1w 1 h" (trailing U+00A0)
+	"data:,a 1w 1 h" (trailing U+1680)
+	"data:,a 1w 1 h" (trailing U+2000)
+	"data:,a 1w 1 h" (trailing U+2001)
+	"data:,a 1w 1 h" (trailing U+2002)
+	"data:,a 1w 1 h" (trailing U+2003)
+	"data:,a 1w 1 h" (trailing U+2004)
+	"data:,a 1w 1 h" (trailing U+2005)
+	"data:,a 1w 1 h" (trailing U+2006)
+	"data:,a 1w 1 h" (trailing U+2007)
+	"data:,a 1w 1 h" (trailing U+2008)
+	"data:,a 1w 1 h" (trailing U+2009)
+	"data:,a 1w 1 h" (trailing U+200A)
+	"data:,a 1w 1‌h" (trailing U+200C)
+	"data:,a 1w 1‍h" (trailing U+200D)
+	"data:,a 1w 1 h" (trailing U+202F)
+	"data:,a 1w 1 h" (trailing U+205F)
+	"data:,a 1w 1　h" (trailing U+3000)
+	"data:,a 1w 1﻿h" (trailing U+FEFF)
+	"data:,a 1w Infinityh"
+	"data:,a 1w Infinityw"
+	"data:,a 1w NaNh"
+	"data:,a 1w NaNw"
+	"data:,a 1w \\x011h" (leading U+0001)
+	"data:,a 1w  1h" (leading U+00A0)
+	"data:,a 1w  1h" (leading U+1680)
+	"data:,a 1w  1h" (leading U+2000)
+	"data:,a 1w  1h" (leading U+2001)
+	"data:,a 1w  1h" (leading U+2002)
+	"data:,a 1w  1h" (leading U+2003)
+	"data:,a 1w  1h" (leading U+2004)
+	"data:,a 1w  1h" (leading U+2005)
+	"data:,a 1w  1h" (leading U+2006)
+	"data:,a 1w  1h" (leading U+2007)
+	"data:,a 1w  1h" (leading U+2008)
+	"data:,a 1w  1h" (leading U+2009)
+	"data:,a 1w  1h" (leading U+200A)
+	"data:,a 1w ‌1h" (leading U+200C)
+	"data:,a 1w ‍1h" (leading U+200D)
+	"data:,a 1w  1h" (leading U+202F)
+	"data:,a 1w  1h" (leading U+205F)
+	"data:,a 1w 　1h" (leading U+3000)
+	"data:,a 1w ﻿1h" (leading U+FEFF)
+	"data:,a 1www"
+	"data:,a 1x -0x"
+	"data:,a 1x -1x"
+	"data:,a 1x 1.0x"
+	"data:,a 1x 1.5e1x"
+	"data:,a 1x 1e1.5x"
+	"data:,a 1x 1w 1h"
+	"data:,a 1x 1w"
+	"data:,a 1x 1x"
+	"data:,a 1 w" (trailing U+00A0)
+	"data:,a 1 x" (trailing U+00A0)
+	"data:,a 1 w" (trailing U+1680)
+	"data:,a 1 x" (trailing U+1680)
+	"data:,a 1 w" (trailing U+2000)
+	"data:,a 1 x" (trailing U+2000)
+	"data:,a 1 w" (trailing U+2001)
+	"data:,a 1 x" (trailing U+2001)
+	"data:,a 1 w" (trailing U+2002)
+	"data:,a 1 x" (trailing U+2002)
+	"data:,a 1 w" (trailing U+2003)
+	"data:,a 1 x" (trailing U+2003)
+	"data:,a 1 w" (trailing U+2004)
+	"data:,a 1 x" (trailing U+2004)
+	"data:,a 1 w" (trailing U+2005)
+	"data:,a 1 x" (trailing U+2005)
+	"data:,a 1 w" (trailing U+2006)
+	"data:,a 1 x" (trailing U+2006)
+	"data:,a 1 w" (trailing U+2007)
+	"data:,a 1 x" (trailing U+2007)
+	"data:,a 1 w" (trailing U+2008)
+	"data:,a 1 x" (trailing U+2008)
+	"data:,a 1 w" (trailing U+2009)
+	"data:,a 1 x" (trailing U+2009)
+	"data:,a 1 w" (trailing U+200A)
+	"data:,a 1 x" (trailing U+200A)
+	"data:,a 1‌w" (trailing U+200C)
+	"data:,a 1‌x" (trailing U+200C)
+	"data:,a 1‍w" (trailing U+200D)
+	"data:,a 1‍x" (trailing U+200D)
+	"data:,a 1 w" (trailing U+202F)
+	"data:,a 1 x" (trailing U+202F)
+	"data:,a 1 w" (trailing U+205F)
+	"data:,a 1 x" (trailing U+205F)
+	"data:,a 1　w" (trailing U+3000)
+	"data:,a 1　x" (trailing U+3000)
+	"data:,a 1﻿w" (trailing U+FEFF)
+	"data:,a 1﻿x" (trailing U+FEFF)
+	"data:,a Infinityw"
+	"data:,a Infinityx"
+	"data:,a NaNw"
+	"data:,a NaNx"
+	"data:,a \\x011w" (leading U+0001)
+	"data:,a \\x011x" (leading U+0001)
+	"data:,a foo 1h"
+	"data:,a foo 1w foo"
+	"data:,a foo 1w"
+	"data:,a foo 1x foo"
+	"data:,a foo 1x"
+	"data:,a foo foo"
+	"data:,a foo"
+	"data:,a  1w" (leading U+00A0)
+	"data:,a  1x" (leading U+00A0)
+	"data:,a  1w" (leading U+1680)
+	"data:,a  1x" (leading U+1680)
+	"data:,a  1w" (leading U+2000)
+	"data:,a  1x" (leading U+2000)
+	"data:,a  1w" (leading U+2001)
+	"data:,a  1x" (leading U+2001)
+	"data:,a  1w" (leading U+2002)
+	"data:,a  1x" (leading U+2002)
+	"data:,a  1w" (leading U+2003)
+	"data:,a  1x" (leading U+2003)
+	"data:,a  1w" (leading U+2004)
+	"data:,a  1x" (leading U+2004)
+	"data:,a  1w" (leading U+2005)
+	"data:,a  1x" (leading U+2005)
+	"data:,a  1w" (leading U+2006)
+	"data:,a  1x" (leading U+2006)
+	"data:,a  1w" (leading U+2007)
+	"data:,a  1x" (leading U+2007)
+	"data:,a  1w" (leading U+2008)
+	"data:,a  1x" (leading U+2008)
+	"data:,a  1w" (leading U+2009)
+	"data:,a  1x" (leading U+2009)
+	"data:,a  1w" (leading U+200A)
+	"data:,a  1x" (leading U+200A)
+	"data:,a ‌1w" (leading U+200C)
+	"data:,a ‌1x" (leading U+200C)
+	"data:,a ‍1w" (leading U+200D)
+	"data:,a ‍1x" (leading U+200D)
+	"data:,a  1w" (leading U+202F)
+	"data:,a  1x" (leading U+202F)
+	"data:,a  1w" (leading U+205F)
+	"data:,a  1x" (leading U+205F)
+	"data:,a 　1w" (leading U+3000)
+	"data:,a 　1x" (leading U+3000)
+	"data:,a ﻿1w" (leading U+FEFF)
+	"data:,a ﻿1x" (leading U+FEFF)
+html/semantics/embedded-content/the-img-element/srcset/srcset-media-dynamic.html
+	Dynamic media change is handled correctly
+html/semantics/embedded-content/the-img-element/update-the-image-data/fail-to-resolve.html
+	<img src="//[">
+html/semantics/embedded-content/the-img-element/update-the-image-data/not-broken-while-load-task-scheduled.html
+	run_test("src")
+	run_test("srcset")
+html/semantics/embedded-content/the-img-element/update-the-source-set.html
+	<img data-expect="">
+	<img src="data:,a" data-expect="data:,a">
+	<img srcset="" src="data:,a" data-expect="data:,a">
+	<picture><!--foo--><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><br><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><img data-expect=""><img src="data:,b"></picture>
+	<picture><img data-expect=""><source srcset="data:,b"></picture>
+	<picture><img src="data:,a" data-expect="data:,a"><!--foo--></picture>
+	<picture><img src="data:,a" data-expect="data:,a"><br></picture>
+	<picture><img src="data:,a" data-expect="data:,a"><img src="data:,b"></picture>
+	<picture><img src="data:,a" data-expect="data:,a"><source srcset="data:,b"></picture>
+	<picture><img src="data:,a" data-expect="data:,a">foo</picture>
+	<picture><img src="data:,a"><img src="data:,b" data-expect="data:,b"></picture>
+	<picture><p></p><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source src="data:,b"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset=""><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset=", ,"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b 1x 1x"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" media=","><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" media="all and !"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" media="all and (!)"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" media="not all and !"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" media="not all and (!)"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" media="not all and (min-width:0)"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" media="not all"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="*"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="*/*"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type=","><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type=".gif"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="application/octet-stream"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="application/x-shockwave-flash"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="gif"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="image/*"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="image/foobarbaz"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="image/gif image/png"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="image/gif, image/png"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="image\\gif"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="text/css"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="text/html"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="text/plain"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="text/xml"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="unknown/unknown"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="video/mp4"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="video/ogg"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b" type="video/webm"><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><source srcset="data:,b"><span><img src="data:,a" data-expect="data:,a"></span></picture>
+	<picture><source><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><span><source srcset="data:,b"></span><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><span><source srcset="data:,b"><img data-expect=""></span></picture>
+	<picture><span><source srcset="data:,b"><img src="data:,a" data-expect="data:,a"></span></picture>
+	<picture><svg><font></font><source srcset="data:,b"></source></svg><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><svg><source srcset="data:,b"></source></svg><img src="data:,a" data-expect="data:,a"></picture>
+	<picture><video><source srcset="data:,b"></video><img src="data:,a" data-expect="data:,a"></picture>
+	<picture>foo<img src="data:,a" data-expect="data:,a"></picture>
+html/semantics/embedded-content/the-img-element/usemap-casing.html
+	Image with usemap of #blah1 should not match any of the areas
+	Image with usemap of #paSSfield-killroyß should not match any of the areas
+	Image with usemap of #sImPlE should not match any of the areas
+	Image with usemap of #tÉdz5アパートFi should not match any of the areas
+	Image with usemap of #åωk should not match any of the areas
+	Image with usemap of #ΣΣ should not match any of the areas
+	Image with usemap of #глупый should not match any of the areas

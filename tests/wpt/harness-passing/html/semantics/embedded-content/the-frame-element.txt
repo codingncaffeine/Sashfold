@@ -1,0 +1,5 @@
+# The testharness subtests under html/semantics/embedded-content/the-frame-element that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/embedded-content/the-frame-element/document-getters-return-null-for-cross-origin.html
+	HTMLFrameElement.contentDocument for cross-origin document

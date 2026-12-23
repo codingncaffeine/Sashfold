@@ -1,0 +1,587 @@
+# The testharness subtests under wai-aria that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+wai-aria/accessibility_properties_basic.tentative.html
+	ARIA checkbox with aria-checked true
+	HTML checkbox with checked true
+	tablist subtree
+wai-aria/aria-actions/aria-actions-host-accname-excludes-target.tentative.html
+	aria-actions: target excluded from host accname
+wai-aria/aria-actions/aria-actions-host-accname-multiple-targets.tentative.html
+	aria-actions: every listed direct target is excluded from host name
+wai-aria/aria-actions/aria-actions-target-accname-from-aria-label.tentative.html
+	aria-actions: host accname excludes labelled target
+	aria-actions: target keeps its own aria-label
+wai-aria/aria-actions/idl-reflection.tentative.html
+	[ElementInternals] FrozenArray identity is preserved across reads until reassignment
+	[ElementInternals] IDL setter exposes elements via the getter, in order
+	[ElementInternals] Setting to null clears the IDL reflection
+	[ElementInternals] ariaActionsElements distinguishes [] from null
+	[ElementInternals] ariaActionsElements is null by default
+	[Element] Content attribute with resolvable IDREFs reflects to those elements
+	[Element] Cross-shadow-tree targets are filtered out
+	[Element] Disconnecting a target hides it; reconnecting restores it
+	[Element] FrozenArray identity is preserved across reads until reassignment
+	[Element] IDL setter exposes elements via the getter, in order
+	[Element] IDL setter takes precedence over the content attribute value
+	[Element] IDL setter writes empty string to the aria-actions content attribute
+	[Element] Removing the aria-actions content attribute preserves IDL-set elements
+	[Element] Same-shadow-tree targets are reflected
+	[Element] Setting ariaActionsElements to null removes the aria-actions content attribute
+	[Element] Setting to [] writes empty string to the content attribute
+	[Element] Setting to null clears the IDL reflection
+	[Element] Unresolvable IDREFs reflect to an empty list
+	[Element] ariaActionsElements distinguishes [] from null
+	[Element] ariaActionsElements is null by default
+wai-aria/checked/checked.tentative.html
+	checkbox with aria-checked false
+	checkbox with aria-checked mixed
+	checkbox with aria-checked true
+	checkbox with missing aria-checked
+wai-aria/idlharness.window.html
+	Document includes ARIANotifyMixin: member names are unique
+	Document includes DocumentOrShadowRoot: member names are unique
+	Document includes NonElementParentNode: member names are unique
+	Document includes ParentNode: member names are unique
+	Document includes XPathEvaluatorBase: member names are unique
+	Document interface: operation ariaNotify(DOMString, optional AriaNotificationOptions)
+	Element includes ARIAMixin: member names are unique
+	Element includes ARIANotifyMixin: member names are unique
+	Element includes ChildNode: member names are unique
+	Element includes NonDocumentTypeChildNode: member names are unique
+	Element includes ParentNode: member names are unique
+	Element includes Slottable: member names are unique
+	Element interface: attribute ariaActiveDescendantElement
+	Element interface: attribute ariaAtomic
+	Element interface: attribute ariaAutoComplete
+	Element interface: attribute ariaBrailleLabel
+	Element interface: attribute ariaBrailleRoleDescription
+	Element interface: attribute ariaBusy
+	Element interface: attribute ariaChecked
+	Element interface: attribute ariaColCount
+	Element interface: attribute ariaColIndex
+	Element interface: attribute ariaColIndexText
+	Element interface: attribute ariaColSpan
+	Element interface: attribute ariaControlsElements
+	Element interface: attribute ariaCurrent
+	Element interface: attribute ariaDescribedByElements
+	Element interface: attribute ariaDescription
+	Element interface: attribute ariaDetailsElements
+	Element interface: attribute ariaDisabled
+	Element interface: attribute ariaErrorMessageElements
+	Element interface: attribute ariaExpanded
+	Element interface: attribute ariaFlowToElements
+	Element interface: attribute ariaHasPopup
+	Element interface: attribute ariaHidden
+	Element interface: attribute ariaInvalid
+	Element interface: attribute ariaKeyShortcuts
+	Element interface: attribute ariaLabel
+	Element interface: attribute ariaLabelledByElements
+	Element interface: attribute ariaLevel
+	Element interface: attribute ariaLive
+	Element interface: attribute ariaModal
+	Element interface: attribute ariaMultiLine
+	Element interface: attribute ariaMultiSelectable
+	Element interface: attribute ariaOrientation
+	Element interface: attribute ariaOwnsElements
+	Element interface: attribute ariaPlaceholder
+	Element interface: attribute ariaPosInSet
+	Element interface: attribute ariaPressed
+	Element interface: attribute ariaReadOnly
+	Element interface: attribute ariaRelevant
+	Element interface: attribute ariaRequired
+	Element interface: attribute ariaRoleDescription
+	Element interface: attribute ariaRowCount
+	Element interface: attribute ariaRowIndex
+	Element interface: attribute ariaRowIndexText
+	Element interface: attribute ariaRowSpan
+	Element interface: attribute ariaSelected
+	Element interface: attribute ariaSetSize
+	Element interface: attribute ariaSort
+	Element interface: attribute ariaValueMax
+	Element interface: attribute ariaValueMin
+	Element interface: attribute ariaValueNow
+	Element interface: attribute ariaValueText
+	Element interface: attribute role
+	Element interface: calling ariaNotify(DOMString, optional AriaNotificationOptions) on element with too few arguments must throw TypeError
+	Element interface: element must inherit property "ariaActiveDescendantElement" with the proper type
+	Element interface: element must inherit property "ariaAtomic" with the proper type
+	Element interface: element must inherit property "ariaAutoComplete" with the proper type
+	Element interface: element must inherit property "ariaBrailleLabel" with the proper type
+	Element interface: element must inherit property "ariaBrailleRoleDescription" with the proper type
+	Element interface: element must inherit property "ariaBusy" with the proper type
+	Element interface: element must inherit property "ariaChecked" with the proper type
+	Element interface: element must inherit property "ariaColCount" with the proper type
+	Element interface: element must inherit property "ariaColIndex" with the proper type
+	Element interface: element must inherit property "ariaColIndexText" with the proper type
+	Element interface: element must inherit property "ariaColSpan" with the proper type
+	Element interface: element must inherit property "ariaControlsElements" with the proper type
+	Element interface: element must inherit property "ariaCurrent" with the proper type
+	Element interface: element must inherit property "ariaDescribedByElements" with the proper type
+	Element interface: element must inherit property "ariaDescription" with the proper type
+	Element interface: element must inherit property "ariaDetailsElements" with the proper type
+	Element interface: element must inherit property "ariaDisabled" with the proper type
+	Element interface: element must inherit property "ariaErrorMessageElements" with the proper type
+	Element interface: element must inherit property "ariaExpanded" with the proper type
+	Element interface: element must inherit property "ariaFlowToElements" with the proper type
+	Element interface: element must inherit property "ariaHasPopup" with the proper type
+	Element interface: element must inherit property "ariaHidden" with the proper type
+	Element interface: element must inherit property "ariaInvalid" with the proper type
+	Element interface: element must inherit property "ariaKeyShortcuts" with the proper type
+	Element interface: element must inherit property "ariaLabel" with the proper type
+	Element interface: element must inherit property "ariaLabelledByElements" with the proper type
+	Element interface: element must inherit property "ariaLevel" with the proper type
+	Element interface: element must inherit property "ariaLive" with the proper type
+	Element interface: element must inherit property "ariaModal" with the proper type
+	Element interface: element must inherit property "ariaMultiLine" with the proper type
+	Element interface: element must inherit property "ariaMultiSelectable" with the proper type
+	Element interface: element must inherit property "ariaNotify(DOMString, optional AriaNotificationOptions)" with the proper type
+	Element interface: element must inherit property "ariaOrientation" with the proper type
+	Element interface: element must inherit property "ariaOwnsElements" with the proper type
+	Element interface: element must inherit property "ariaPlaceholder" with the proper type
+	Element interface: element must inherit property "ariaPosInSet" with the proper type
+	Element interface: element must inherit property "ariaPressed" with the proper type
+	Element interface: element must inherit property "ariaReadOnly" with the proper type
+	Element interface: element must inherit property "ariaRelevant" with the proper type
+	Element interface: element must inherit property "ariaRequired" with the proper type
+	Element interface: element must inherit property "ariaRoleDescription" with the proper type
+	Element interface: element must inherit property "ariaRowCount" with the proper type
+	Element interface: element must inherit property "ariaRowIndex" with the proper type
+	Element interface: element must inherit property "ariaRowIndexText" with the proper type
+	Element interface: element must inherit property "ariaRowSpan" with the proper type
+	Element interface: element must inherit property "ariaSelected" with the proper type
+	Element interface: element must inherit property "ariaSetSize" with the proper type
+	Element interface: element must inherit property "ariaSort" with the proper type
+	Element interface: element must inherit property "ariaValueMax" with the proper type
+	Element interface: element must inherit property "ariaValueMin" with the proper type
+	Element interface: element must inherit property "ariaValueNow" with the proper type
+	Element interface: element must inherit property "ariaValueText" with the proper type
+	Element interface: element must inherit property "role" with the proper type
+	Element interface: operation ariaNotify(DOMString, optional AriaNotificationOptions)
+	idl_test setup
+	idl_test validation
+wai-aria/pressed/pressed.tentative.html
+	button with aria-pressed false
+	button with aria-pressed mixed
+	button with aria-pressed true
+	button with missing aria-pressed
+wai-aria/role/abstract-roles.html
+	command role
+	composite role
+	input role
+	landmark role
+	range role
+	roletype role
+	section role
+	sectionhead role
+	select role
+	structure role
+	widget role
+	window role
+wai-aria/role/basic.html
+	tests explicit role
+	tests implicit role
+wai-aria/role/button-roles.html
+	button aria-haspopup dialog
+	button aria-haspopup false
+	button aria-haspopup grid
+	button aria-haspopup listbox
+	button aria-haspopup menu
+	button aria-haspopup tree
+	button aria-haspopup true
+	button aria-pressed false
+	button aria-pressed true
+	button aria-pressed undefined
+wai-aria/role/contextual-roles.html
+	contentinfo region scoped to body element is contentinfo
+	footer scoped to body element is contentinfo
+wai-aria/role/contextual-roles.tentative.html
+	role is sectionfooter (in main)
+	role is sectionheader (in main)
+wai-aria/role/fallback-roles.html
+	aria 1.1 switch role w/ fallback to aria 1.0 checkbox role
+	button ignoring multiple invalid role tokens
+	button ignoring single invalid role token
+	button[role='foo Link'] with illegal role and capitalized fallback role, has link role
+	div[role='BUTTON LINK'] with tabindex=0, has button role
+	div[role='ReGiOn foo'] with alternating case role and illegal fallback role without accname, has generic role
+	div[role='ReGiOn foo'][aria-label] with alternating case role and illegal fallback role, has region role
+	div[role='ReGiOn group'] without accname, has group role
+	div[role='ReGiOn group'][aria-label], has region role
+	div[role='foo Link'][tabindex=0], illegal role and capitalized fallback role, has link role
+	div[role='foo ReGiOn'][aria-label] with illegal role and alternating case fallback role, has region role
+	div[role=buTtOn] ignoring line break, has button role
+	div[role=button] ignoring braille whitespace char
+	div[role=button] ignoring invalid foo role token
+	div[role=button] ignoring invalid foo role token including punctuation-contaminated known link role
+	div[role=button] ignoring invalid unicode diacritics etc on link and group role tokens
+	div[role=button] ignoring line break
+	div[role=button] ignoring tab char
+	fallback role w/ region with label
+	fallback role w/ region with no label
+	nav[role='foo GROUP'] with illegal role and all upper case fallback role, has group role
+	unknown[role=button] ignoring invalid foo role token
+wai-aria/role/form-roles.html
+	form with label
+	form without label
+wai-aria/role/generic-roles.html
+	generic role on p element is generic
+wai-aria/role/grid-roles.html
+	role is columnheader (in row, in grid)
+	role is columnheader (in row, in rowgroup, in grid)
+	role is grid
+	role is gridcell (in row, in grid)
+	role is gridcell (in row, in rowgroup, in grid)
+	role is row (in grid)
+	role is row (in rowgroup, in grid)
+	role is rowgroup (in grid)
+	role is rowheader (in row, in grid)
+	role is rowheader (in row, in rowgroup, in grid)
+wai-aria/role/invalid-roles.html
+	button with invalid role name foo
+	button with role set to foo with zero-width joiner
+	button with role set to zero-width joiner
+	button with three invalid role names
+	button with two invalid role names
+	div with invalid role name foo
+	div with multiple role assignments set to Arabic text
+	div with multiple role assignments set to Hebrew text
+	div with role foo that has tilde diacritic
+	div with role set to Arabic text
+	div with role set to Hebrew text
+	div with role set to button with tilde diacritic
+	div with role set to button with unescaped tilde diacritic
+	div with role set to tilde diacritic
+	div with three invalid role names
+	div with two invalid role names
+	link with role foo that has circumflex diacritic below
+	link with role foo that has overline diacritic
+	link with role foo that has tilde diacritic
+	link with role set to ampersand character
+	link with role set to button with tilde diacritic
+	link with role set to circumflex diacritic below
+	link with role set to less than angle bracket character
+	link with role set to overline diacritic
+	link with role set to tilde diacritic
+	nav with braille space (10240) as role
+	nav with braille space (x2800) as role
+	nav with empty character as role
+	nav with invalid role name foo
+	nav with line break (\r) character as role
+	nav with multiple non-latin character roles, Persian character (ژ) and ♮
+	nav with multiple role assignments set to Arabic text
+	nav with multiple role assignments set to Hebrew text
+	nav with non-breaking space (nbsp) as role
+	nav with role set to Arabic text
+	nav with role set to Hebrew text
+	nav with role set to Japanese kanji
+	nav with role set to Persian character (ژ)
+	nav with role set to backslash followed by region
+	nav with role set to region followed by backslash
+	nav with role set to region with backslash after e character
+	nav with role set to theta (Θ)
+	nav with standard space (nbsp) as role
+	nav with tab (\t) as role (should be treated as whitespace)
+	nav with three invalid role names
+	nav with two invalid role names
+	nav with zero-width space as role (should be treated as whitespace)
+	span with braille space (10240) as role
+	span with empty character as role
+	span with escaped braille space (10240) as role
+	span with escaped braille space (x2800) as role
+	span with escaped empty character as role
+	span with escaped line break (\r) character as role
+	span with escaped non-breaking space (nbsp) as role
+	span with escaped standard space (nbsp) as role
+	span with escaped tab (\t) as role (should be treated as whitespace)
+	span with escaped zero-width space as role (should be treated as whitespace)
+	span with invalid role name foo
+	span with line break (\r) character as role
+	span with multiple non-latin character roles, Persian character (ژ) and ♮
+	span with non-breaking space (nbsp) as role
+	span with role set to Japanese kanji
+	span with role set to Persian character (ژ)
+	span with role set to ampersand character
+	span with role set to backslash followed by region
+	span with role set to less than angle bracket character
+	span with role set to region followed by backslash
+	span with role set to region with forward slash after e character
+	span with role set to theta (Θ)
+	span with role set to unescaped ampersand character
+	span with role set to unescaped less than angle bracket character
+	span with standard space as role
+	span with tab (\t) as role (should be treated as whitespace)
+	span with three invalid role names
+	span with two invalid role names
+	span with zero-width space as role (should be treated as whitespace)
+wai-aria/role/list-roles.html
+	first simple list
+	first simple listitem
+	last simple listitem
+wai-aria/role/listbox-roles.html
+	div role is listbox
+	li role is option (in ul listbox)
+	role is group (in div listbox)
+	role is option (in div listbox)
+	role is option (in group, in div listbox)
+	ul role is listbox
+wai-aria/role/menu-roles.html
+	role is group (in menu)
+	role is group (in menubar)
+	role is menu
+	role is menubar
+	role is menuitem (in group, in menu)
+	role is menuitem (in group, in menubar)
+	role is menuitem (in menu)
+	role is menuitem (in menubar)
+	role is menuitemcheckbox (in group, in menu)
+	role is menuitemcheckbox (in group, in menubar)
+	role is menuitemradio (in group, in menu)
+	role is menuitemradio (in group, in menubar)
+wai-aria/role/region-roles.html
+	region with label
+	region without label
+wai-aria/role/role_none_conflict_resolution.html
+	focusable heading role none with tabindex=-1
+	focusable heading role none with tabindex=0
+	heading role none with global attr aria-label
+	non-focusable heading role none
+	none with non-global
+	p role none with global attr aria-label (prohibited role)
+	p role none without global attr aria-label (prohibited role)
+wai-aria/role/role_none_conflict_resolution_spec_ambiguities.tentative.html
+	presentational roles conflict - table.with-style[role=none] td[aria-describedby]
+	presentational roles conflict - table[role=none] td[aria-describedby]
+	presentational roles conflict - ul[role=none] > li[aria-describedby]
+wai-aria/role/roles.html
+	role: ALERT
+	role: ALERTDIALOG
+	role: APPLICATION
+	role: ARTICLE
+	role: Alert
+	role: Alertdialog
+	role: Application
+	role: Article
+	role: BANNER
+	role: BLOCKQUOTE
+	role: BUTTON
+	role: Banner
+	role: Blockquote
+	role: Button
+	role: CAPTION
+	role: CHECKBOX
+	role: CODE
+	role: COMBOBOX
+	role: COMPLEMENTARY
+	role: CONTENTINFO
+	role: Caption
+	role: Checkbox
+	role: Code
+	role: Combobox
+	role: Complementary
+	role: Contentinfo
+	role: DEFINITION
+	role: DELETION
+	role: DIALOG
+	role: DOCUMENT
+	role: Definition
+	role: Deletion
+	role: Dialog
+	role: Document
+	role: EMPHASIS
+	role: Emphasis
+	role: FEED
+	role: FIGURE
+	role: Feed
+	role: Figure
+	role: GENERIC
+	role: GROUP
+	role: Generic
+	role: Group
+	role: HEADING
+	role: Heading
+	role: INSERTION
+	role: Insertion
+	role: LINK
+	role: LOG
+	role: Link
+	role: Log
+	role: MAIN
+	role: MARQUEE
+	role: MATH
+	role: METER
+	role: Main
+	role: Marquee
+	role: Math
+	role: Meter
+	role: NAVIGATION
+	role: NOTE
+	role: Navigation
+	role: Note
+	role: PARAGRAPH
+	role: PROGRESSBAR
+	role: Paragraph
+	role: Progressbar
+	role: RADIO
+	role: RADIOGROUP
+	role: Radio
+	role: Radiogroup
+	role: SCROLLBAR
+	role: SEARCH
+	role: SEARCHBOX
+	role: SEPARATOR
+	role: SLIDER
+	role: SPINBUTTON
+	role: STATUS
+	role: STRONG
+	role: SUBSCRIPT
+	role: SUGGESTION
+	role: SUPERSCRIPT
+	role: SWITCH
+	role: Scrollbar
+	role: Search
+	role: Searchbox
+	role: Separator
+	role: Slider
+	role: Spinbutton
+	role: Status
+	role: Strong
+	role: Subscript
+	role: Suggestion
+	role: Superscript
+	role: Switch
+	role: TERM
+	role: TEXTBOX
+	role: TIME
+	role: TIMER
+	role: TOOLBAR
+	role: TOOLTIP
+	role: Term
+	role: Textbox
+	role: Time
+	role: Timer
+	role: Toolbar
+	role: Tooltip
+	role: alert
+	role: alertdialog
+	role: application
+	role: article
+	role: banner
+	role: blockquote
+	role: button
+	role: caption
+	role: checkbox
+	role: code
+	role: combobox
+	role: complementary
+	role: contentinfo
+	role: definition
+	role: deletion
+	role: dialog
+	role: document
+	role: emphasis
+	role: feed
+	role: figure
+	role: generic
+	role: group
+	role: heading
+	role: insertion
+	role: link
+	role: log
+	role: main
+	role: marquee
+	role: math
+	role: meter
+	role: navigation
+	role: note
+	role: paragraph
+	role: progressbar
+	role: radio
+	role: radiogroup
+	role: scrollbar
+	role: search
+	role: searchbox
+	role: separator
+	role: slider
+	role: spinbutton
+	role: status
+	role: strong
+	role: subscript
+	role: suggestion
+	role: superscript
+	role: switch
+	role: term
+	role: textbox
+	role: time
+	role: timer
+	role: toolbar
+	role: tooltip
+wai-aria/role/roles.tentative.html
+	role: sectionfooter
+	role: sectionheader
+wai-aria/role/synonym-roles.html
+	directory role == computedrole list
+	div w/directory role == computedrole list
+	image role == computedrole image
+	list role == computedrole list
+	none role == computedrole none
+	synonym img role == computedrole image
+	synonym presentation role == computedrole none
+wai-aria/role/tab-roles.html
+	button role is tab (in div tablist)
+	div role for button parent container is tablist
+	div role is tablist
+	div role is tablist (with non-empty tabpanel and aria-controls)
+	div role is tablist (with non-empty tabpanel)
+	div role is tablist (with selection)
+	div role is tablist (with selection, roving tabindex)
+	role is tab (in div tablist)
+	role is tab (within li with role none), tab is not selected and in tab order
+	role is tab (within li with role none), tab is selected and in tab order
+	role is tab (within li), tab is not selected and in tab order
+	role is tab (within li), tab is selected and in tab order
+	role is tab and tab is not selected
+	role is tab and tab is not selected (with non-empty tabpanel content)
+	role is tab and tab is not selected, not tabbable
+	role is tab and tab is not selected, not tabbable (duplicate)
+	role is tab and tab is selected
+	role is tab and tab is selected (with non-empty tabpanel content)
+	role is tab, tab is not selected (with aria-controls)
+	role is tab, tab is selected (with aria-controls)
+	role is tab, tab is selected and in tab order
+	role is tabpanel (faux selected)
+	role is tabpanel (faux unselected)
+	role is tabpanel (with sibling div tablist)
+	role is tabpanel as sibling to ul
+	role is tabpanel as sibling to ul (duplicate)
+	role is tabpanel as sibling to ul with child role none li elements
+	role is tabpanel as sibling to ul with child role none li elements (duplicate)
+	role is tabpanel with aria-controls and non-empty content
+	role is tabpanel with aria-controls and non-empty content (duplicate)
+	role is tabpanel with selection, non-empty content
+	role is tabpanel with selection, non-empty content (duplicate)
+	role is tabpanel with selection, roving tabindex
+	role is tabpanel with selection, roving tabindex (duplicate 2)
+	role is tabpanel with selection, roving tabindex (duplicate)
+	ul role is tablist
+	ul role is tablist (child li have role none)
+wai-aria/role/table-roles.html
+	div role is caption (in div with table role)
+	div role is row (in div with rowgroup role, in div with table role)
+	div role is rowgroup (in div with table role)
+	div role is table
+	orphan p role is caption
+	orphan span role is cell
+	role is rowheader (in div with row role, in div with rowgroup role, in div with table role)
+	span role is cell (in div with row role, in div with rowgroup role, in div with table role)
+	span role is columnheader (in div with row role, in div with rowgroup role, in div with table role)
+wai-aria/role/tree-roles.html
+	role is gridcell (in row, in treegrid)
+	role is group (in treeitem)
+	role is row (in treegrid)
+	role is tree
+	role is treegrid
+	role is treeitem (in group, in treeitem)
+	role is treeitem (in tree)
+wai-aria/subtree/tablist.tentative.html
+	accessibility tree for #tablist

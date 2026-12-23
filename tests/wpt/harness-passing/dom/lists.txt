@@ -1,0 +1,195 @@
+# The testharness subtests under dom/lists that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+dom/lists/DOMTokenList-Iterable.html
+	DOMTokenList has Symbol.iterator.
+	DOMTokenList has entries method.
+	DOMTokenList has forEach method.
+	DOMTokenList has length method.
+	DOMTokenList has values method.
+	DOMTokenList is iterable via for-of loop.
+dom/lists/DOMTokenList-coverage-for-attributes.html
+	a.classList in  namespace should be DOMTokenList.
+	a.classList in http://example.com/ namespace should be DOMTokenList.
+	a.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
+	a.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	a.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	a.htmlFor in  namespace should be undefined.
+	a.htmlFor in http://example.com/ namespace should be undefined.
+	a.htmlFor in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	a.htmlFor in http://www.w3.org/1999/xhtml namespace should be undefined.
+	a.htmlFor in http://www.w3.org/2000/svg namespace should be undefined.
+	a.relList in  namespace should be undefined.
+	a.relList in http://example.com/ namespace should be undefined.
+	a.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	a.relList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	a.sandbox in  namespace should be undefined.
+	a.sandbox in http://example.com/ namespace should be undefined.
+	a.sandbox in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	a.sandbox in http://www.w3.org/1999/xhtml namespace should be undefined.
+	a.sandbox in http://www.w3.org/2000/svg namespace should be undefined.
+	a.sizes in  namespace should be undefined.
+	a.sizes in http://example.com/ namespace should be undefined.
+	a.sizes in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	a.sizes in http://www.w3.org/1999/xhtml namespace should be undefined.
+	a.sizes in http://www.w3.org/2000/svg namespace should be undefined.
+	area.classList in  namespace should be DOMTokenList.
+	area.classList in http://example.com/ namespace should be DOMTokenList.
+	area.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
+	area.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	area.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	area.htmlFor in  namespace should be undefined.
+	area.htmlFor in http://example.com/ namespace should be undefined.
+	area.htmlFor in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	area.htmlFor in http://www.w3.org/1999/xhtml namespace should be undefined.
+	area.htmlFor in http://www.w3.org/2000/svg namespace should be undefined.
+	area.relList in  namespace should be undefined.
+	area.relList in http://example.com/ namespace should be undefined.
+	area.relList in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	area.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	area.relList in http://www.w3.org/2000/svg namespace should be undefined.
+	area.sandbox in  namespace should be undefined.
+	area.sandbox in http://example.com/ namespace should be undefined.
+	area.sandbox in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	area.sandbox in http://www.w3.org/1999/xhtml namespace should be undefined.
+	area.sandbox in http://www.w3.org/2000/svg namespace should be undefined.
+	area.sizes in  namespace should be undefined.
+	area.sizes in http://example.com/ namespace should be undefined.
+	area.sizes in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	area.sizes in http://www.w3.org/1999/xhtml namespace should be undefined.
+	area.sizes in http://www.w3.org/2000/svg namespace should be undefined.
+	iframe.classList in  namespace should be DOMTokenList.
+	iframe.classList in http://example.com/ namespace should be DOMTokenList.
+	iframe.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
+	iframe.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	iframe.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	iframe.htmlFor in  namespace should be undefined.
+	iframe.htmlFor in http://example.com/ namespace should be undefined.
+	iframe.htmlFor in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	iframe.htmlFor in http://www.w3.org/1999/xhtml namespace should be undefined.
+	iframe.htmlFor in http://www.w3.org/2000/svg namespace should be undefined.
+	iframe.relList in  namespace should be undefined.
+	iframe.relList in http://example.com/ namespace should be undefined.
+	iframe.relList in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	iframe.relList in http://www.w3.org/1999/xhtml namespace should be undefined.
+	iframe.relList in http://www.w3.org/2000/svg namespace should be undefined.
+	iframe.sandbox in  namespace should be undefined.
+	iframe.sandbox in http://example.com/ namespace should be undefined.
+	iframe.sandbox in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	iframe.sandbox in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	iframe.sandbox in http://www.w3.org/2000/svg namespace should be undefined.
+	iframe.sizes in  namespace should be undefined.
+	iframe.sizes in http://example.com/ namespace should be undefined.
+	iframe.sizes in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	iframe.sizes in http://www.w3.org/1999/xhtml namespace should be undefined.
+	iframe.sizes in http://www.w3.org/2000/svg namespace should be undefined.
+	link.classList in  namespace should be DOMTokenList.
+	link.classList in http://example.com/ namespace should be DOMTokenList.
+	link.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
+	link.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	link.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	link.htmlFor in  namespace should be undefined.
+	link.htmlFor in http://example.com/ namespace should be undefined.
+	link.htmlFor in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	link.htmlFor in http://www.w3.org/1999/xhtml namespace should be undefined.
+	link.htmlFor in http://www.w3.org/2000/svg namespace should be undefined.
+	link.relList in  namespace should be undefined.
+	link.relList in http://example.com/ namespace should be undefined.
+	link.relList in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	link.relList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	link.relList in http://www.w3.org/2000/svg namespace should be undefined.
+	link.sandbox in  namespace should be undefined.
+	link.sandbox in http://example.com/ namespace should be undefined.
+	link.sandbox in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	link.sandbox in http://www.w3.org/1999/xhtml namespace should be undefined.
+	link.sandbox in http://www.w3.org/2000/svg namespace should be undefined.
+	link.sizes in  namespace should be undefined.
+	link.sizes in http://example.com/ namespace should be undefined.
+	link.sizes in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	link.sizes in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	link.sizes in http://www.w3.org/2000/svg namespace should be undefined.
+	output.classList in  namespace should be DOMTokenList.
+	output.classList in http://example.com/ namespace should be DOMTokenList.
+	output.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
+	output.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	output.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	output.htmlFor in  namespace should be undefined.
+	output.htmlFor in http://example.com/ namespace should be undefined.
+	output.htmlFor in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	output.htmlFor in http://www.w3.org/2000/svg namespace should be undefined.
+	output.relList in  namespace should be undefined.
+	output.relList in http://example.com/ namespace should be undefined.
+	output.relList in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	output.relList in http://www.w3.org/1999/xhtml namespace should be undefined.
+	output.relList in http://www.w3.org/2000/svg namespace should be undefined.
+	output.sandbox in  namespace should be undefined.
+	output.sandbox in http://example.com/ namespace should be undefined.
+	output.sandbox in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	output.sandbox in http://www.w3.org/1999/xhtml namespace should be undefined.
+	output.sandbox in http://www.w3.org/2000/svg namespace should be undefined.
+	output.sizes in  namespace should be undefined.
+	output.sizes in http://example.com/ namespace should be undefined.
+	output.sizes in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	output.sizes in http://www.w3.org/1999/xhtml namespace should be undefined.
+	output.sizes in http://www.w3.org/2000/svg namespace should be undefined.
+	td.classList in  namespace should be DOMTokenList.
+	td.classList in http://example.com/ namespace should be DOMTokenList.
+	td.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
+	td.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	td.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	td.htmlFor in  namespace should be undefined.
+	td.htmlFor in http://example.com/ namespace should be undefined.
+	td.htmlFor in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	td.htmlFor in http://www.w3.org/1999/xhtml namespace should be undefined.
+	td.htmlFor in http://www.w3.org/2000/svg namespace should be undefined.
+	td.relList in  namespace should be undefined.
+	td.relList in http://example.com/ namespace should be undefined.
+	td.relList in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	td.relList in http://www.w3.org/1999/xhtml namespace should be undefined.
+	td.relList in http://www.w3.org/2000/svg namespace should be undefined.
+	td.sandbox in  namespace should be undefined.
+	td.sandbox in http://example.com/ namespace should be undefined.
+	td.sandbox in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	td.sandbox in http://www.w3.org/1999/xhtml namespace should be undefined.
+	td.sandbox in http://www.w3.org/2000/svg namespace should be undefined.
+	td.sizes in  namespace should be undefined.
+	td.sizes in http://example.com/ namespace should be undefined.
+	td.sizes in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	td.sizes in http://www.w3.org/1999/xhtml namespace should be undefined.
+	td.sizes in http://www.w3.org/2000/svg namespace should be undefined.
+	th.classList in  namespace should be DOMTokenList.
+	th.classList in http://example.com/ namespace should be DOMTokenList.
+	th.classList in http://www.w3.org/1998/Math/MathML namespace should be DOMTokenList.
+	th.classList in http://www.w3.org/1999/xhtml namespace should be DOMTokenList.
+	th.classList in http://www.w3.org/2000/svg namespace should be DOMTokenList.
+	th.htmlFor in  namespace should be undefined.
+	th.htmlFor in http://example.com/ namespace should be undefined.
+	th.htmlFor in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	th.htmlFor in http://www.w3.org/1999/xhtml namespace should be undefined.
+	th.htmlFor in http://www.w3.org/2000/svg namespace should be undefined.
+	th.relList in  namespace should be undefined.
+	th.relList in http://example.com/ namespace should be undefined.
+	th.relList in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	th.relList in http://www.w3.org/1999/xhtml namespace should be undefined.
+	th.relList in http://www.w3.org/2000/svg namespace should be undefined.
+	th.sandbox in  namespace should be undefined.
+	th.sandbox in http://example.com/ namespace should be undefined.
+	th.sandbox in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	th.sandbox in http://www.w3.org/1999/xhtml namespace should be undefined.
+	th.sandbox in http://www.w3.org/2000/svg namespace should be undefined.
+	th.sizes in  namespace should be undefined.
+	th.sizes in http://example.com/ namespace should be undefined.
+	th.sizes in http://www.w3.org/1998/Math/MathML namespace should be undefined.
+	th.sizes in http://www.w3.org/1999/xhtml namespace should be undefined.
+	th.sizes in http://www.w3.org/2000/svg namespace should be undefined.
+dom/lists/DOMTokenList-iteration.html
+	classList
+	classList inheritance from Array.prototype
+	classList.entries
+	classList.forEach
+	classList.keys
+	classList.values
+dom/lists/DOMTokenList-stringifier.html
+	DOMTokenList stringifier
+dom/lists/DOMTokenList-value.html
+	DOMTokenList value

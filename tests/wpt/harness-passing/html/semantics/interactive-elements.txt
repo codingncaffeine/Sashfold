@@ -1,0 +1,172 @@
+# The testharness subtests under html/semantics/interactive-elements that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/semantics/interactive-elements/contextmenu-historical.html
+	:checked must not match menuitems
+	:default must not match menuitems
+	:disabled must not match menuitems
+	:enabled must not match menuitems
+	RelatedEvent must not be present
+	The user-agent stylesheet must leave type="context" menus as block display like other menus
+	el.contextMenu must not be present
+	menu.label must not exist or reflect the content attribute
+	menu.type must not exist or reflect the content attribute
+	onshow must not be present on the GlobalEventHandlers locations
+html/semantics/interactive-elements/the-details-element/closed-details-layout-apis.tentative.html
+	Verifies the layout results of elements inside a closed <details> based on the usage of content-visibility:hidden.
+html/semantics/interactive-elements/the-details-element/details-keyboard-activation.html
+	Details activation with space bar
+html/semantics/interactive-elements/the-details-element/details.html
+	HTML parsing should close an unclosed <p> before <details>
+	HTML parsing should locate 2 details elements in this document
+	HTMLDetailsElement should be exposed for prototyping
+	a details element from the parser should be instanceof HTMLDetailsElement
+	a dynamically created details element should be instanceof HTMLDetailsElement
+html/semantics/interactive-elements/the-details-element/display-table-with-rt-crash.html
+	No crash
+html/semantics/interactive-elements/the-details-element/name-attribute.html
+	empty and missing name attributes do not create groups
+	interaction of open attribute changes with mutation events
+html/semantics/interactive-elements/the-details-element/toggleEvent.html
+	Adding open to 'details' (display:none) should fire a toggle event at the 'details' element, with 'oldState: closed' and 'newState: open'
+	Adding open to 'details' (no children) should fire a toggle event at the 'details' element, with 'oldState: closed' and 'newState: open'
+	Adding open to 'details' (not in the document) should fire a toggle event at the 'details' element, with 'oldState: closed' and 'newState: open'
+	Adding open to 'details' and then calling removeAttribute('open') should fire only one toggle event at the 'details' element, with 'oldState: closed' and 'newState: closed'
+	Adding open to 'details' and then removing open from that 'details' and then again adding open to that 'details' should fire only one toggle event at the 'details' element, with 'oldState: closed' and 'newState: closed'
+	Adding open to 'details' and then removing open from that 'details' should fire only one toggle event at the 'details' element, with 'oldState: closed' and 'newState: closed'
+	Adding open to 'details' should fire a toggle event at the 'details' element, with 'oldState: closed' and 'newState: open'
+	Adding open to 'details' using setAttribute('open', '') should fire a toggle event at the 'details' element, with 'oldState: closed' and 'newState: open'
+	Setting open=false on a closed 'details' element should not fire a toggle event at the 'details' element
+html/semantics/interactive-elements/the-dialog-element/abspos-dialog-layout.html
+	A centered dialog's position should survive becoming display:none temporarily.
+	Dialog should not recenter on relayout.
+	Dialog's specified position should survive after close() and showModal().
+html/semantics/interactive-elements/the-dialog-element/closed-dialog-does-not-block-mouse-events.html
+	Ensure that closed dialogs do not block mouse events. To test manually, click the red box. The test succeeds if the red box turns green.
+html/semantics/interactive-elements/the-dialog-element/default-color.html
+	<dialog> color and background match default
+html/semantics/interactive-elements/the-dialog-element/dialog-close.html
+	close() on a <dialog> that doesn't have an open attribute aborts the steps
+	close() should set the returnValue IDL attribute but not the JS property
+	close() without argument removes the open attribute and there's no returnValue
+html/semantics/interactive-elements/the-dialog-element/dialog-closedby-bounds-clicking.html
+	Dialog show will not light dismiss if clicked inside of the dialog bounds
+	Dialog show will not light dismiss if clicked inside of the dialog bounds (bottom right)
+	Dialog show will not light dismiss if clicked inside the overflowing div bounds (bottom right)
+	Dialog show will not light dismiss if clicked inside the overflowing div bounds (center)
+	Dialog showModal will not light dismiss if clicked inside of the dialog bounds
+	Dialog showModal will not light dismiss if clicked inside of the dialog bounds (bottom right)
+	Dialog showModal will not light dismiss if clicked inside the overflowing div bounds (bottom right)
+	Dialog showModal will not light dismiss if clicked inside the overflowing div bounds (center)
+html/semantics/interactive-elements/the-dialog-element/dialog-closedby-show-stacked.html
+	With an inner closedby=none, the outer & inner dialogs stays open when Esc is pressed
+	With an inner closedby=none, the outer & inner dialogs stays open when clicked outside
+html/semantics/interactive-elements/the-dialog-element/dialog-enabled.html
+	The DIALOG element should be recognized
+html/semantics/interactive-elements/the-dialog-element/dialog-focus-previous-outside.html
+	Focus restore should not occur when the focused element is in a shadowroot outside of the dialog.
+	Focus should not be restored if the currently focused element is not inside the dialog.
+html/semantics/interactive-elements/the-dialog-element/dialog-focusability.html
+	The dialog element itself should not be keyboard focusable.
+html/semantics/interactive-elements/the-dialog-element/dialog-focusing-steps-disconnected.html
+	dialog.show(): focusing steps should not change focus on disconnected <dialog>
+html/semantics/interactive-elements/the-dialog-element/dialog-focusing-steps-inert.html
+	dialog.show(): focusing steps should not change focus when dialog is inert
+html/semantics/interactive-elements/the-dialog-element/dialog-form-submission.html
+	closing the dialog while submitting should stop the submission
+html/semantics/interactive-elements/the-dialog-element/dialog-inert.html
+	dialog-inert
+html/semantics/interactive-elements/the-dialog-element/dialog-keydown-preventDefault.html
+	Test cancel event with preventDefault on keydown event for dialog element
+html/semantics/interactive-elements/the-dialog-element/dialog-light-dismiss-drag.html
+	Dialog should not light dismiss when clicking inside the dialog and dragging outside of it.
+html/semantics/interactive-elements/the-dialog-element/dialog-open-2.html
+	Tests that dialog is visible after show() is called and not visible after close() is called.
+html/semantics/interactive-elements/the-dialog-element/dialog-open.html
+	On getting, the IDL open attribute must return true if the content open attribute is set, and false if it is absent.
+	On setting it to false, the close event should not be fired
+	On setting, the content open attribute must be removed if the IDL open attribute is set to false, and must be present if the IDL open attribute is set to true.
+html/semantics/interactive-elements/the-dialog-element/dialog-popover-closedby-complex.html
+	clicking popoverB with modeless dialogA and modeless dialogB, normal DOM nesting
+html/semantics/interactive-elements/the-dialog-element/dialog-showModal-remove.html
+	dialog element: removing from document after showModal()
+html/semantics/interactive-elements/the-dialog-element/dialog-showModal.html
+	showModal() on a <dialog> after initial showModal() and removing the open attribute
+	when opening multiple dialogs, only the newest one is non-inert
+html/semantics/interactive-elements/the-dialog-element/dialog-synthetic-keydown.html
+	close via synthesized Esc key must not work
+html/semantics/interactive-elements/the-dialog-element/focus-after-close.html
+	Focus should be moved to the previously focused element (Simple dialog usage)
+	Focus should be moved to the previously focused element even if it has moved in between show/close
+	Focus should be moved to the shadow DOM host if the previouly focused element is a shadow DOM node
+	Focus should not scroll if the previously focused element is outside the viewport
+html/semantics/interactive-elements/the-dialog-element/focus-previous-iframe.tentative.html
+	Focus should move back from child document to parent document
+	Focus should move back from parent document to child document
+html/semantics/interactive-elements/the-dialog-element/form-submit-dialog-shadow.html
+	<form method=dialog> should not submit across shadow boundaries.
+html/semantics/interactive-elements/the-dialog-element/inert-does-not-match-disabled-selector.html
+	Tests inert elements do not match the :disabled selector.
+html/semantics/interactive-elements/the-dialog-element/inert-node-is-unfocusable.html
+	#container is not  focusable
+	#optgroup is not  focusable
+	#option is not  focusable
+	#top-dialog is  focusable
+	#top-dialog-button is  focusable
+html/semantics/interactive-elements/the-dialog-element/inert-svg-hittest.html
+	Hit-testing can reach contents of a no longer inert SVG
+html/semantics/interactive-elements/the-dialog-element/inertness-with-modal-dialogs-and-iframes.html
+	Initially, no node is inert
+html/semantics/interactive-elements/the-dialog-element/modal-dialog-in-visibility-hidden.html
+	Modal dialog visibility should be overridable
+	Non-modal dialog should let parent visibility inherit
+html/semantics/interactive-elements/the-dialog-element/modal-dialog-scroll-height.html
+	dialogs should be centered before computing overflow.
+html/semantics/interactive-elements/the-dialog-element/modal-dialog-selection.html
+	By default, text inside a modal dialog can be selected
+	Clicking on backdrop doesn't select text
+html/semantics/interactive-elements/the-dialog-element/non-modal-dialog-does-not-block-mouse-events.html
+	Ensure that non-modal dialogs do not block mouse events.
+html/semantics/interactive-elements/the-dialog-element/non-modal-dialog-layout.html
+	Tests layout of non-modal dialogs.
+html/semantics/interactive-elements/the-dialog-element/popover-dialog-does-not-block-mouse-events.html
+	Ensure that popover dialogs do not block mouse events. To test manually, click the red box. The test succeeds if the red box turns green.
+html/semantics/interactive-elements/the-dialog-element/simulated-click-inert.html
+	Ensure that simulated click is still dispatched to an inert node.
+html/semantics/interactive-elements/the-dialog-element/synthetic-click-inert.html
+	Test that inert nodes still get programmatic click events
+html/semantics/interactive-elements/the-dialog-element/toggle-events.html
+	dialog.show() should not double-set open/close if beforetoggle re-opens
+	dialog.showModal() should not double-set open/close if beforetoggle re-opens
+html/semantics/interactive-elements/the-summary-element/activation-behavior.html
+	Should close an open details if all conditions are met
+	Should open a closed details even if the details is not being rendered
+	Should open a closed details even if the summary is not being rendered
+	Should open a closed details if a span element precedes the summary
+	Should open a closed details if all conditions are met
+	Should open a closed details if another summary element *nested inside a span* precedes the summary
+	Should stay closed if another summary element precedes the summary
+	Should stay closed if the summary element is nested inside a span element
+	toggle events should be coalesced even when using the activation behavior of a summary
+html/semantics/interactive-elements/the-summary-element/anchor-with-inline-element.html
+	Expected <a> containing <i> to navigate
+	Expected <a> containing <span> to navigate
+html/semantics/interactive-elements/the-summary-element/anchor-without-link.html
+	clicking on anchor without link should open details and not navigate.
+	clicking on anchor without link, with embedded inline element should open details and not navigate.
+html/semantics/interactive-elements/the-summary-element/click-behavior-optional.tentative.html
+	clicking on summary should open details and set focus on summary
+html/semantics/interactive-elements/the-summary-element/display-table-with-rt-crash.html
+	No crash
+html/semantics/interactive-elements/the-summary-element/interactive-content.html
+	Clicking a <button> doesn't open <details>
+	Clicking a <label> doesn't open <details>
+	Clicking an <a> link doesn't open <details>
+	Clicking an <input type=checkbox> doesn't open <details>
+	Clicking an <input type=file> doesn't open <details>
+	Clicking an <input type=image> doesn't open <details>
+	Clicking an <input type=reset> doesn't open <details>
+	Clicking an <input type=submit> doesn't open <details>
+html/semantics/interactive-elements/the-summary-element/summary-untrusted-key-event.html
+	Dispatching untrusted keypress events to summary should not cause click event
+	Dispatching untrusted keyup/keydown events to summary should not cause click event

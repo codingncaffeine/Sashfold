@@ -1,0 +1,550 @@
+# The testharness subtests under webauthn that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+webauthn/createcredential-abort.https.html
+	navigator.credentials.create() after abort reason
+	navigator.credentials.create() after abort reason with Error
+	navigator.credentials.create() after abort without reason
+	navigator.credentials.create() before abort reason
+	navigator.credentials.create() before abort reason with Error
+	navigator.credentials.create() before abort without reason
+webauthn/createcredential-attachment.https.html
+	navigator.credentials.create() with ble authenticator, attachment as cross-platform
+	navigator.credentials.create() with nfc authenticator, attachment as cross-platform
+	navigator.credentials.create() with usb authenticator, attachment as cross-platform
+webauthn/createcredential-badargs-authnrselection.https.html
+	Bad AuthenticatorSelectionCriteria: authenticatorSelection is empty string
+	Bad AuthenticatorSelectionCriteria: authenticatorSelection is string
+webauthn/createcredential-badargs-challenge.https.html
+	Bad challenge: challenge is empty Array
+	Bad challenge: challenge is empty object
+	Bad challenge: challenge is null
+	Bad challenge: challenge is string
+	Bad challenge: challenge missing
+	Clean up the test environment
+webauthn/createcredential-badargs-rp.https.html
+	Bad rp id: id is host + port
+	Bad rp: id is empty String
+	Bad rp: id is invalid domain (has space)
+	Bad rp: id is invalid domain (starts with dash)
+	Bad rp: id is invalid domain (starts with number)
+	Bad rp: id is null
+	Bad rp: rp is empty object
+	Bad rp: rp is string
+	Bad rp: rp missing
+	Bad rp: rp null
+	Clean up the test environment
+	rp missing name
+webauthn/createcredential-badargs-user.https.html
+	Bad user: ArrayBuffer id is too long (65 bytes)
+	Bad user: Float32Array id is too long (68 bytes)
+	Bad user: Float64Array id is too long (72 bytes)
+	Bad user: Int16Array id is too long (66 bytes)
+	Bad user: Int32Array id is too long (68 bytes)
+	Bad user: displayName is undefined
+	Bad user: id is empty Array
+	Bad user: id is empty String
+	Bad user: id is null
+	Bad user: id is object
+	Bad user: id is too long (65 bytes)
+	Bad user: id is undefined
+	Bad user: user is empty object
+	Bad user: user is string
+	Bad user: user missing
+	Clean up the test environment
+	user missing name
+webauthn/createcredential-clientdata.https.html
+	Clean up the test environment
+	navigator.credentials.create() has valid clientData
+webauthn/createcredential-cross-origin-iframe.https.sub.html
+	create() in cross-origin iframe fails without permissions policy
+webauthn/createcredential-excludecredentials.https.html
+	Bad excludeCredentials: empty object
+	Bad excludeCredentials: string
+	Clean up the test environment
+	exclude existing credential
+	exclude random (non-existing) credential
+	excludeCredentials empty array
+	excludeCredentials missing
+webauthn/createcredential-extensions.https.html
+	Bad extensions: extensions is string
+	Clean up the test environment
+	appid in create request
+	empty appid in create request
+	extensions is a nonsensical JSON string
+	navigator.credentials.create() with prf requested but no support in authenticator
+	null appid in create request
+webauthn/createcredential-getpublickey.https.html
+	Clean up the test environment
+	WebAuthn getPublicKey
+webauthn/createcredential-hints.https.html
+	Clean up the test environment
+	WebAuthn createWithHints
+webauthn/createcredential-large-blob-not-supported.https.html
+	Clean up the test environment
+	navigator.credentials.create() with largeBlob.read set
+	navigator.credentials.create() with largeBlob.support not set and not supported by authenticator
+	navigator.credentials.create() with largeBlob.support set to preferred and not supported by authenticator
+	navigator.credentials.create() with largeBlob.write set
+webauthn/createcredential-large-blob-supported.https.html
+	Clean up the test environment
+	navigator.credentials.create() with largeBlob.support not set and supported by authenticator
+	navigator.credentials.create() with largeBlob.support set to preferred and supported by authenticator
+	navigator.credentials.create() with largeBlob.support set to required and supported by authenticator
+webauthn/createcredential-minpinlength.https.html
+	Clean up the test environment
+webauthn/createcredential-nested-frame.https.html
+	Clean up the test environment
+	navigator.credentials.create({publicKey}) in a same-origin frame should succeed without requiring user activation.
+webauthn/createcredential-passing.https.html
+	Absurdly large challenge
+	Clean up the test environment
+	DataView challenge
+	DataView user id
+	EC256 pubKeyCredParams
+	Float32Array challenge
+	Float32Array user id
+	Float64Array challenge
+	Int16Array challenge
+	Int16Array user id
+	Int32Array challenge
+	Int32Array user id
+	Int8Array user id
+	SelectEC256 pubKeyCredParams from a list
+	Uint8Array user id
+	attestation parameter: attestation is "direct"
+	attestation parameter: attestation is "indirect"
+	attestation parameter: attestation is "none"
+	attestation parameter: attestation is "noneofyourbusiness"
+	attestation parameter: attestation is empty array
+	attestation parameter: attestation is empty object
+	attestation parameter: attestation is empty string
+	attestation parameter: attestation is null
+	attestation parameter: attestation is undefined
+	authenticatorSelection attachment empty object
+	authenticatorSelection attachment empty string
+	authenticatorSelection attachment null
+	authenticatorSelection attachment undefined
+	authenticatorSelection attachment unknown value
+	authenticatorSelection default values
+	authenticatorSelection is empty object
+	authenticatorSelection is undefined
+	authenticatorSelection residentKey false
+	authenticatorSelection residentKey undefined
+	authenticatorSelection userVerification discouraged
+	authenticatorSelection userVerification empty object
+	authenticatorSelection userVerification empty string
+	authenticatorSelection userVerification null
+	authenticatorSelection userVerification undefined
+	authenticatorSelection userVerification unknown value
+	extensions are dict of empty strings
+	extensions are empty object
+	extensions undefined
+	max length user id
+	passing credentials.create() with default arguments
+	passing credentials.create() with no timeout
+	passing credentials.create() with rpId (hostname)
+	pubKeyCredParams is empty Array
+	pubKeyCredParams with unknown value
+	very short user id
+webauthn/createcredential-prf.https.html
+	Clean up the test environment
+	navigator.credentials.create() with nonsensical evalByCredential
+	navigator.credentials.create() with prf requested
+webauthn/createcredential-pubkeycredparams.https.html
+	Bad pubKeyCredParams: first param has bad alg (0)
+	Bad pubKeyCredParams: first param has bad alg (42)
+	Bad pubKeyCredParams: first param has bad type ("")
+	Bad pubKeyCredParams: first param has bad type ("something-else")
+	Bad pubKeyCredParams: first param has bad type (empty object)
+	Bad pubKeyCredParams: first param has bad type (null)
+	Bad pubKeyCredParams: pubKeyCredParams is null
+	Bad pubKeyCredParams: pubKeyCredParams is string
+	Bad pubKeyCredParams: pubKeyCredParams is undefined
+	Clean up the test environment
+webauthn/createcredential-resident-key.https.html
+	CTAP 2.0 with resident key support: navigator.credentials.create() with credProps extension, rk=discouraged
+	CTAP 2.0 with resident key support: navigator.credentials.create() with credProps extension, rk=preferred
+	CTAP 2.0 with resident key support: navigator.credentials.create() with credProps extension, rk=required
+	CTAP 2.0 without resident key support: navigator.credentials.create() with credProps extension, rk=discouraged
+	CTAP 2.0 without resident key support: navigator.credentials.create() with credProps extension, rk=preferred
+	CTAP 2.0 without resident key support: navigator.credentials.create() with credProps extension, rk=required
+	CTAP 2.1 with resident key support: navigator.credentials.create() with credProps extension, rk=discouraged
+	CTAP 2.1 with resident key support: navigator.credentials.create() with credProps extension, rk=preferred
+	CTAP 2.1 with resident key support: navigator.credentials.create() with credProps extension, rk=required
+	CTAP 2.1 without resident key support: navigator.credentials.create() with credProps extension, rk=discouraged
+	CTAP 2.1 without resident key support: navigator.credentials.create() with credProps extension, rk=preferred
+	CTAP 2.1 without resident key support: navigator.credentials.create() with credProps extension, rk=required
+	U2F: navigator.credentials.create() with credProps extension, rk=discouraged
+	U2F: navigator.credentials.create() with credProps extension, rk=preferred
+	U2F: navigator.credentials.create() with credProps extension, rk=required
+webauthn/credblob-not-supported.https.html
+	creation requesting credBlob without authenticator support
+webauthn/credblob-supported.https.html
+	assertion with credBlob
+	assertion without credBlob
+webauthn/getclientcapabilities.https.html
+	Capabilities keys are known
+	Capabilities object has sorted keys and boolean values
+webauthn/getcredential-abort.https.html
+	navigator.credentials.get() after abort reason
+	navigator.credentials.get() after abort reason with Error
+	navigator.credentials.get() after abort without reason
+	navigator.credentials.get() before abort reason
+	navigator.credentials.get() before abort reason with Error
+	navigator.credentials.get() before abort without reason
+webauthn/getcredential-allowcredentials.https.html
+	Clean up the test environment
+	navigator.credentials.get() with empty allowCredentials.
+	navigator.credentials.get() with mixing allowCredentials with first unknown type.
+	navigator.credentials.get() with mixing allowCredentials with last unknown type.
+	navigator.credentials.get() with public-key allowCredentials.
+	navigator.credentials.get() with unknown allowCredentials.
+webauthn/getcredential-attachment.https.html
+	navigator.credentials.get() with ble authenticator, attachment as cross-platform
+	navigator.credentials.get() with nfc authenticator, attachment as cross-platform
+	navigator.credentials.get() with usb authenticator, attachment as cross-platform
+webauthn/getcredential-badargs-rpid.https.html
+	Bad rpId: empty string
+	Bad rpId: host + port
+	Bad rpId: invalid domain (has space)
+	Bad rpId: invalid domain (starts with dash)
+	Bad rpId: invalid domain (starts with number)
+	Bad rpId: null
+	Clean up the test environment
+webauthn/getcredential-badargs-userverification.https.html
+	Bad userVerification: "required"
+	Clean up the test environment
+webauthn/getcredential-extensions.https.html
+	Bad extensions: extensions is string
+	Clean up the test environment
+	Payment extension is only supported at registration
+	credProps is only supported at registration
+	extension ID too long
+	extensions is empty Array
+	extensions is empty ArrayBuffer
+	extensions is null
+	ignored extension
+	navigator.credentials.get() with prf requested but no support in authenticator
+webauthn/getcredential-hints.https.html
+	Clean up the test environment
+	navigator.credentials.get with hints
+webauthn/getcredential-large-blob-not-supported.https.html
+	Clean up the test environment
+	navigator.credentials.get() with largeBlob.read and largeBlob.write set
+	navigator.credentials.get() with largeBlob.read set without authenticator support
+	navigator.credentials.get() with largeBlob.support set
+	navigator.credentials.get() with largeBlob.write set without authenticator support
+webauthn/getcredential-large-blob-supported.https.html
+	Clean up the test environment
+	navigator.credentials.get() with largeBlob.read set with no blob on authenticator
+webauthn/getcredential-nested-frame.https.html
+	Clean up the test environment
+	Setup: create a credential to test with
+	navigator.credentials.get({publicKey}) in a javascript url should should succeed.
+	navigator.credentials.get({publicKey}) in a same-origin frame should succeed without requiring user activation.
+	navigator.credentials.get({publicKey}) in about:blank embedded in a secure context should succeed.
+	navigator.credentials.get({publicKey}) in srcdoc should succeed.
+webauthn/getcredential-passing.https.html
+	Clean up the test environment
+	authenticatorSelection userVerification discouraged
+	authenticatorSelection userVerification empty object
+	authenticatorSelection userVerification empty string
+	authenticatorSelection userVerification null
+	authenticatorSelection userVerification preferred
+	authenticatorSelection userVerification undefined
+	authenticatorSelection userVerification unknown value
+	extensions are dict of empty strings
+	extensions are empty object
+	extensions undefined
+	passing credentials.create() with no timeout
+	passing credentials.get() with default args
+	passing credentials.get() with rpId (hostname)
+	rpId undefined
+webauthn/getcredential-prf.https.html
+	Clean up the test environment
+	navigator.credentials.get() using credential ID with one evaluation point
+	navigator.credentials.get() using credential ID with two evaluation points
+	navigator.credentials.get() using invalid base64url credential ID
+	navigator.credentials.get() with Uint8Array credential ID not in allowedCredentials
+	navigator.credentials.get() with an empty allow list but also using evalByCredential
+	navigator.credentials.get() with credential ID not in allowedCredentials
+	navigator.credentials.get() with single evaluation point
+	navigator.credentials.get() with two distinct evaluation points
+	navigator.credentials.get() with two equal evaluation points
+webauthn/getcredential-rk-passing.https.html
+	Clean up the test environment
+	empty allowCredentials
+	undefined allowCredentials
+webauthn/getcredential-ui-mode-immediate.https.html
+	Immediate mediation (optional) with a resident credential
+	Immediate mediation (optional) with no credentials
+	Immediate mediation (required) with a resident credential
+	Immediate mediation fails without user activation
+webauthn/idlharness-manual.https.window.html
+	AuthenticatorAssertionResponse interface object length
+	AuthenticatorAssertionResponse interface object name
+	AuthenticatorAssertionResponse interface: attribute authenticatorData
+	AuthenticatorAssertionResponse interface: attribute signature
+	AuthenticatorAssertionResponse interface: attribute userHandle
+	AuthenticatorAssertionResponse interface: existence and properties of interface object
+	AuthenticatorAssertionResponse interface: existence and properties of interface prototype object
+	AuthenticatorAssertionResponse interface: existence and properties of interface prototype object's "constructor" property
+	AuthenticatorAssertionResponse interface: existence and properties of interface prototype object's @@unscopables property
+	AuthenticatorAttestationResponse interface object length
+	AuthenticatorAttestationResponse interface object name
+	AuthenticatorAttestationResponse interface: attribute attestationObject
+	AuthenticatorAttestationResponse interface: existence and properties of interface object
+	AuthenticatorAttestationResponse interface: existence and properties of interface prototype object
+	AuthenticatorAttestationResponse interface: existence and properties of interface prototype object's "constructor" property
+	AuthenticatorAttestationResponse interface: existence and properties of interface prototype object's @@unscopables property
+	AuthenticatorAttestationResponse interface: operation getAuthenticatorData()
+	AuthenticatorAttestationResponse interface: operation getPublicKey()
+	AuthenticatorAttestationResponse interface: operation getPublicKeyAlgorithm()
+	AuthenticatorAttestationResponse interface: operation getTransports()
+	AuthenticatorResponse interface object length
+	AuthenticatorResponse interface object name
+	AuthenticatorResponse interface: attribute clientDataJSON
+	AuthenticatorResponse interface: existence and properties of interface object
+	AuthenticatorResponse interface: existence and properties of interface prototype object
+	AuthenticatorResponse interface: existence and properties of interface prototype object's "constructor" property
+	AuthenticatorResponse interface: existence and properties of interface prototype object's @@unscopables property
+	Partial dictionary AuthenticationExtensionsClientInputs: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[2]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[2]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[3]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[3]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[4]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[4]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[5]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[5]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[6]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[6]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[2]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[2]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[3]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[3]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[4]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[4]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[5]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[5]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[6]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[6]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[2]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[2]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[3]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[3]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[4]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[4]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[5]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[5]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[6]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[6]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[2]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[2]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[3]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[3]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[4]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[4]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[5]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[5]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[6]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[6]: original dictionary defined
+	Partial dictionary CredentialCreationOptions: member names are unique
+	Partial dictionary CredentialCreationOptions: original dictionary defined
+	Partial dictionary CredentialCreationOptions[2]: member names are unique
+	Partial dictionary CredentialCreationOptions[3]: member names are unique
+	Partial dictionary CredentialRequestOptions: member names are unique
+	Partial dictionary CredentialRequestOptions: original dictionary defined
+	Partial dictionary CredentialRequestOptions[2]: member names are unique
+	Partial dictionary CredentialRequestOptions[3]: member names are unique
+	Partial interface PublicKeyCredential: member names are unique
+	Partial interface PublicKeyCredential: original interface defined
+	Partial interface PublicKeyCredential[2]: member names are unique
+	Partial interface PublicKeyCredential[2]: original interface defined
+	Partial interface PublicKeyCredential[3]: member names are unique
+	Partial interface PublicKeyCredential[3]: original interface defined
+	Partial interface PublicKeyCredential[4]: member names are unique
+	Partial interface PublicKeyCredential[4]: original interface defined
+	Partial interface PublicKeyCredential[5]: member names are unique
+	Partial interface PublicKeyCredential[5]: original interface defined
+	PublicKeyCredential interface object length
+	PublicKeyCredential interface object name
+	PublicKeyCredential interface: attribute authenticatorAttachment
+	PublicKeyCredential interface: attribute rawId
+	PublicKeyCredential interface: attribute response
+	PublicKeyCredential interface: existence and properties of interface object
+	PublicKeyCredential interface: existence and properties of interface prototype object
+	PublicKeyCredential interface: existence and properties of interface prototype object's "constructor" property
+	PublicKeyCredential interface: existence and properties of interface prototype object's @@unscopables property
+	PublicKeyCredential interface: operation getClientCapabilities()
+	PublicKeyCredential interface: operation getClientExtensionResults()
+	PublicKeyCredential interface: operation isConditionalMediationAvailable()
+	PublicKeyCredential interface: operation isUserVerifyingPlatformAuthenticatorAvailable()
+	PublicKeyCredential interface: operation parseCreationOptionsFromJSON(PublicKeyCredentialCreationOptionsJSON)
+	PublicKeyCredential interface: operation parseRequestOptionsFromJSON(PublicKeyCredentialRequestOptionsJSON)
+	PublicKeyCredential interface: operation signalAllAcceptedCredentials(AllAcceptedCredentialsOptions)
+	PublicKeyCredential interface: operation signalCurrentUserDetails(CurrentUserDetailsOptions)
+	PublicKeyCredential interface: operation signalUnknownCredential(UnknownCredentialOptions)
+	PublicKeyCredential interface: operation toJSON()
+	idl_test validation
+webauthn/idlharness.https.window.html
+	AuthenticatorAssertionResponse interface object length
+	AuthenticatorAssertionResponse interface object name
+	AuthenticatorAssertionResponse interface: attribute authenticatorData
+	AuthenticatorAssertionResponse interface: attribute signature
+	AuthenticatorAssertionResponse interface: attribute userHandle
+	AuthenticatorAssertionResponse interface: existence and properties of interface object
+	AuthenticatorAssertionResponse interface: existence and properties of interface prototype object
+	AuthenticatorAssertionResponse interface: existence and properties of interface prototype object's "constructor" property
+	AuthenticatorAssertionResponse interface: existence and properties of interface prototype object's @@unscopables property
+	AuthenticatorAttestationResponse interface object length
+	AuthenticatorAttestationResponse interface object name
+	AuthenticatorAttestationResponse interface: attribute attestationObject
+	AuthenticatorAttestationResponse interface: existence and properties of interface object
+	AuthenticatorAttestationResponse interface: existence and properties of interface prototype object
+	AuthenticatorAttestationResponse interface: existence and properties of interface prototype object's "constructor" property
+	AuthenticatorAttestationResponse interface: existence and properties of interface prototype object's @@unscopables property
+	AuthenticatorAttestationResponse interface: operation getAuthenticatorData()
+	AuthenticatorAttestationResponse interface: operation getPublicKey()
+	AuthenticatorAttestationResponse interface: operation getPublicKeyAlgorithm()
+	AuthenticatorAttestationResponse interface: operation getTransports()
+	AuthenticatorResponse interface object length
+	AuthenticatorResponse interface object name
+	AuthenticatorResponse interface: attribute clientDataJSON
+	AuthenticatorResponse interface: existence and properties of interface object
+	AuthenticatorResponse interface: existence and properties of interface prototype object
+	AuthenticatorResponse interface: existence and properties of interface prototype object's "constructor" property
+	AuthenticatorResponse interface: existence and properties of interface prototype object's @@unscopables property
+	Partial dictionary AuthenticationExtensionsClientInputs: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[2]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[2]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[3]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[3]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[4]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[4]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[5]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[5]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[6]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputsJSON[6]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[2]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[2]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[3]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[3]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[4]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[4]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[5]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[5]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientInputs[6]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientInputs[6]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[2]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[2]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[3]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[3]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[4]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[4]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[5]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[5]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[6]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputsJSON[6]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[2]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[2]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[3]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[3]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[4]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[4]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[5]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[5]: original dictionary defined
+	Partial dictionary AuthenticationExtensionsClientOutputs[6]: member names are unique
+	Partial dictionary AuthenticationExtensionsClientOutputs[6]: original dictionary defined
+	Partial dictionary CredentialCreationOptions: member names are unique
+	Partial dictionary CredentialCreationOptions: original dictionary defined
+	Partial dictionary CredentialCreationOptions[2]: member names are unique
+	Partial dictionary CredentialCreationOptions[3]: member names are unique
+	Partial dictionary CredentialRequestOptions: member names are unique
+	Partial dictionary CredentialRequestOptions: original dictionary defined
+	Partial dictionary CredentialRequestOptions[2]: member names are unique
+	Partial dictionary CredentialRequestOptions[3]: member names are unique
+	Partial interface PublicKeyCredential: member names are unique
+	Partial interface PublicKeyCredential: original interface defined
+	Partial interface PublicKeyCredential[2]: member names are unique
+	Partial interface PublicKeyCredential[2]: original interface defined
+	Partial interface PublicKeyCredential[3]: member names are unique
+	Partial interface PublicKeyCredential[3]: original interface defined
+	Partial interface PublicKeyCredential[4]: member names are unique
+	Partial interface PublicKeyCredential[4]: original interface defined
+	Partial interface PublicKeyCredential[5]: member names are unique
+	Partial interface PublicKeyCredential[5]: original interface defined
+	PublicKeyCredential interface object length
+	PublicKeyCredential interface object name
+	PublicKeyCredential interface: attribute authenticatorAttachment
+	PublicKeyCredential interface: attribute rawId
+	PublicKeyCredential interface: attribute response
+	PublicKeyCredential interface: existence and properties of interface object
+	PublicKeyCredential interface: existence and properties of interface prototype object
+	PublicKeyCredential interface: existence and properties of interface prototype object's "constructor" property
+	PublicKeyCredential interface: existence and properties of interface prototype object's @@unscopables property
+	PublicKeyCredential interface: operation getClientCapabilities()
+	PublicKeyCredential interface: operation getClientExtensionResults()
+	PublicKeyCredential interface: operation isConditionalMediationAvailable()
+	PublicKeyCredential interface: operation isUserVerifyingPlatformAuthenticatorAvailable()
+	PublicKeyCredential interface: operation parseCreationOptionsFromJSON(PublicKeyCredentialCreationOptionsJSON)
+	PublicKeyCredential interface: operation parseRequestOptionsFromJSON(PublicKeyCredentialRequestOptionsJSON)
+	PublicKeyCredential interface: operation signalAllAcceptedCredentials(AllAcceptedCredentialsOptions)
+	PublicKeyCredential interface: operation signalCurrentUserDetails(CurrentUserDetailsOptions)
+	PublicKeyCredential interface: operation signalUnknownCredential(UnknownCredentialOptions)
+	PublicKeyCredential interface: operation toJSON()
+	idl_test setup
+	idl_test validation
+webauthn/isuserverifyingplatformauthenticatoravailable.https.html
+	No platform authenticator
+	Non-user-verifying platform authenticator
+webauthn/public-key-credential-creation-options-from-json.https.window.html
+	parseCreationOptionsFromJSON()
+	parseCreationOptionsFromJSON() throws EncodingError
+	parseCreationOptionsFromJSON() with duplicated hints
+	parseCreationOptionsFromJSON() with extensions
+webauthn/public-key-credential-request-options-from-json.https.window.html
+	parseRequestOptionsFromJSON()
+	parseRequestOptionsFromJSON() with extensions
+webauthn/public-key-credential-to-json.https.window.html
+	toJSON()
+webauthn/securecontext.http.html
+	no navigator.credentials.create in non-secure context
+webauthn/securecontext.https.html
+	navigator.credentials.create exists in secure context
+webauthn/signal-all-accepted-credentials.https.html
+	signalAllAcceptedCredentials does not remove a credential for a different user id
+	signalAllAcceptedCredentials does not remove a credential if present on the list
+	signalAllAcceptedCredentials fails with SecurityError for invalid RP IDs
+	signalAllAcceptedCredentials fails with TypeError for invalid credential base64url
+	signalAllAcceptedCredentials fails with TypeError for invalid userId base64url
+	signalAllAcceptedCredentials with recognized and unrecognized credentials keeps the existing credential
+webauthn/signal-current-user-details.https.html
+	signalCurrentUserDetails fails with SecurityError for invalid RP IDs
+	signalCurrentUserDetails fails with TypeError for invalid userId base64url
+webauthn/signal-unknown-credential.https.html
+	signalUnknownCredential does not remove a credential that does not match the ID
+	signalUnknownCredential fails with SecurityError for invalid RP IDs
+	signalUnknownCredential fails with TypeError for invalid base64url
+webauthn/storecredential.https.html
+	navigator.credentials.store() throws NotAllowedError with a public key credential
+webauthn/webauthn-testdriver-basic.https.html
+	Clean up the test environment
+	Create a credential
+	Get an assertion
+	Set up the test environment

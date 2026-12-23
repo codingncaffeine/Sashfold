@@ -1,0 +1,90 @@
+# The testharness subtests under html/browsers/windows that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/browsers/windows/auxiliary-browsing-contexts/opener-setter.window.html
+	Setting window.opener to 
+	Setting window.opener to 42
+	Setting window.opener to Symbol()
+	Setting window.opener to [object Object]
+	Setting window.opener to function() { return "hi" }
+	Setting window.opener to hi
+	Setting window.opener to undefined
+html/browsers/windows/browsing-context-names/choose-_parent-001.html
+	The parent browsing context must be chosen if the given name is `_parent`
+html/browsers/windows/browsing-context-names/choose-_self-001.html
+	The current browsing context must be chosen if the given name is "_self"
+html/browsers/windows/browsing-context-names/choose-default-001.html
+	A embedded browsing context has empty-string default name
+html/browsers/windows/browsing-context-names/choose-default-002.html
+	The current browsing context must be chosen if the given name is empty string
+html/browsers/windows/browsing-context-names/choose-existing-001.html
+	An existing browsing context must be chosen if the given name is the same as its name
+html/browsers/windows/browsing-context-window.html
+	HTML Test: Newly-Created browsing context Window and `this`
+html/browsers/windows/browsing-context.html
+	Check that browsing context has new, ready HTML document
+	Check that new document nodes extant, empty
+html/browsers/windows/consume-user-activation/window-open.html
+	Opening a new window should consume user activation
+html/browsers/windows/document-domain-nested-navigate.window.html
+	Navigated frame to about:blank and document.domain
+html/browsers/windows/document-domain-nested-set.window.html
+	Initial about:blank frame and document.domain in the frame
+html/browsers/windows/document-domain-nested.window.html
+	Initial about:blank frame and document.domain
+html/browsers/windows/document-domain-removed-iframe.html
+	No removal, document.domain
+	No removal, no document.domain
+	Removal, document.domain
+	Removal, no document.domain
+html/browsers/windows/nested-browsing-contexts/frameElement-siblings.sub.html
+	it must give a "SecurityError" DOMException if the pages are different-origin domain
+	it must return the iframe element if the pages are same-origin domain
+html/browsers/windows/nested-browsing-contexts/frameElement.sub.html
+	The SecurityError must be thrown if the window accesses to frameElement attribute of a Window which does not have the same effective script origin
+	The window's frameElement attribute must return its container element if it is a nested browsing context
+	The window's frameElement attribute must return null if it is not a nested browsing context
+	The window's frameElement attribute must return null if the container's document does not have the same effective script origin
+html/browsers/windows/nested-browsing-contexts/name-attribute.window.html
+	cross-origin <embed name=>
+	cross-origin <embed name=initialvalue>
+	cross-origin <embed>
+	cross-origin <frame name=>
+	cross-origin <frame name=initialvalue>
+	cross-origin <frame>
+	cross-origin <iframe name=>
+	cross-origin <iframe name=initialvalue>
+	cross-origin <iframe>
+	cross-origin <object name=>
+	cross-origin <object name=initialvalue>
+	cross-origin <object>
+	same-origin <embed name=>
+	same-origin <embed name=initialvalue>
+	same-origin <embed>
+	same-origin <frame name=>
+	same-origin <frame name=initialvalue>
+	same-origin <frame>
+	same-origin <iframe name=>
+	same-origin <iframe name=initialvalue>
+	same-origin <iframe>
+	same-origin <object name=>
+	same-origin <object name=initialvalue>
+	same-origin <object>
+html/browsers/windows/nested-browsing-contexts/window-parent-null.html
+	`window.parent` is null when browsing context container element removed
+	`window.parent` null when parent browsing context container removed
+html/browsers/windows/nested-browsing-contexts/window-parent.html
+	`window.parent` for multiple nested browsing contexts
+	`window.parent` for top-level browsing context
+	`window.parent` on single nested browsing context
+html/browsers/windows/nested-browsing-contexts/window-top-null.html
+	`window.top` is null when browsing context container element removed
+	`window.top`null when any ancestor browsing context container removed
+html/browsers/windows/nested-browsing-contexts/window-top.html
+	One nested iframe
+	Top level browsing context
+	Two nested iframes
+html/browsers/windows/noreferrer-window-name.html
+	Targeting a rel=noreferrer link at an existing named subframe should work
+html/browsers/windows/targeting-with-embedded-null-in-target.html
+	Targeting with embedded null in target

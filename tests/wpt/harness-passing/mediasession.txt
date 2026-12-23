@@ -1,0 +1,106 @@
+# The testharness subtests under mediasession that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+mediasession/artwork-url-encoding-euc-kr.html
+	artwork-url-encoding-euc-kr
+mediasession/idlharness.window.html
+	MediaMetadata interface object length
+	MediaMetadata interface object name
+	MediaMetadata interface: attribute album
+	MediaMetadata interface: attribute artist
+	MediaMetadata interface: attribute artwork
+	MediaMetadata interface: attribute title
+	MediaMetadata interface: existence and properties of interface object
+	MediaMetadata interface: existence and properties of interface prototype object
+	MediaMetadata interface: existence and properties of interface prototype object's "constructor" property
+	MediaMetadata interface: existence and properties of interface prototype object's @@unscopables property
+	MediaMetadata interface: new MediaMetadata() must inherit property "album" with the proper type
+	MediaMetadata interface: new MediaMetadata() must inherit property "artist" with the proper type
+	MediaMetadata interface: new MediaMetadata() must inherit property "artwork" with the proper type
+	MediaMetadata interface: new MediaMetadata() must inherit property "title" with the proper type
+	MediaMetadata must be primary interface of new MediaMetadata()
+	MediaSession interface object length
+	MediaSession interface object name
+	MediaSession interface: attribute metadata
+	MediaSession interface: attribute playbackState
+	MediaSession interface: calling setActionHandler(MediaSessionAction, MediaSessionActionHandler?) on navigator.mediaSession with too few arguments must throw TypeError
+	MediaSession interface: calling setPositionState(optional MediaPositionState) on navigator.mediaSession with too few arguments must throw TypeError
+	MediaSession interface: existence and properties of interface object
+	MediaSession interface: existence and properties of interface prototype object
+	MediaSession interface: existence and properties of interface prototype object's "constructor" property
+	MediaSession interface: existence and properties of interface prototype object's @@unscopables property
+	MediaSession interface: navigator.mediaSession must inherit property "metadata" with the proper type
+	MediaSession interface: navigator.mediaSession must inherit property "playbackState" with the proper type
+	MediaSession interface: navigator.mediaSession must inherit property "setActionHandler(MediaSessionAction, MediaSessionActionHandler?)" with the proper type
+	MediaSession interface: navigator.mediaSession must inherit property "setPositionState(optional MediaPositionState)" with the proper type
+	MediaSession interface: operation setActionHandler(MediaSessionAction, MediaSessionActionHandler?)
+	MediaSession interface: operation setPositionState(optional MediaPositionState)
+	MediaSession must be primary interface of navigator.mediaSession
+	Navigator includes NavigatorConcurrentHardware: member names are unique
+	Navigator includes NavigatorContentUtils: member names are unique
+	Navigator includes NavigatorCookies: member names are unique
+	Navigator includes NavigatorID: member names are unique
+	Navigator includes NavigatorLanguage: member names are unique
+	Navigator includes NavigatorOnLine: member names are unique
+	Navigator includes NavigatorPlugins: member names are unique
+	Navigator interface: attribute mediaSession
+	Navigator interface: navigator must inherit property "mediaSession" with the proper type
+	Partial interface Navigator: member names are unique
+	Partial interface Navigator: original interface defined
+	Partial interface Navigator: valid exposure set
+	Partial interface Navigator[2]: member names are unique
+	Partial interface mixin NavigatorID: member names are unique
+	Stringification of navigator.mediaSession
+	Stringification of new MediaMetadata()
+	idl_test setup
+	idl_test validation
+mediasession/media-session-artwork-fetch.https.html
+	Play some audio
+mediasession/mediametadata.html
+	Test MediaImage default values
+	Test that MediaMetadata constructor can take no parameter
+	Test that MediaMetadata is constructed using a dictionary
+	Test that MediaMetadata.artwork can't be modified
+	Test that MediaMetadata.artwork is Frozen
+	Test that MediaMetadata.artwork returns parsed urls
+	Test that MediaMetadata.artwork will not expose unknown properties
+	Test that changes to metadata propagate properly
+	Test that mediaSession.metadata is properly set
+	Test that passing unknown values to the dictionary is a no-op
+	Test that resetting metadata to null is reflected
+	Test that the base URL of MediaImage is the base URL of entry setting object
+mediasession/playbackstate.html
+	Test that playbackState is initialized as "none"
+	Test that playbackState is read/write
+	Test that warning is thrown when setting invalid playbackState
+mediasession/positionstate.html
+	Test setPositionState throws a TypeError if duration is less than position
+	Test setPositionState throws a TypeError if duration is negative
+	Test setPositionState throws a TypeError if duration is not specified
+	Test setPositionState throws a TypeError if playback rate is zero
+	Test setPositionState throws a TypeError if position is negative
+	Test setPositionState with a valid value for forward playback
+	Test setPositionState with negative playback rate
+	Test setPositionState with only duration
+	Test setPositionState with optional playback rate
+	Test setPositionState with optional position
+	Test setPositionState with zero duration
+mediasession/setactionhandler.html
+	Test that setActionHandler("enterpictureinpicture") succeeds
+	Test that setActionHandler("hangup") succeeds
+	Test that setActionHandler("nextslide") succeeds
+	Test that setActionHandler("nexttrack") succeeds
+	Test that setActionHandler("pause") succeeds
+	Test that setActionHandler("play") succeeds
+	Test that setActionHandler("previousslide") succeeds
+	Test that setActionHandler("previoustrack") succeeds
+	Test that setActionHandler("seekbackward") succeeds
+	Test that setActionHandler("seekforward") succeeds
+	Test that setActionHandler("seekto") succeeds
+	Test that setActionHandler("skipad") succeeds
+	Test that setActionHandler("stop") succeeds
+	Test that setActionHandler("togglecamera") succeeds
+	Test that setActionHandler("togglemicrophone") succeeds
+	Test that setActionHandler("togglescreenshare") succeeds
+	Test that setActionHandler("voiceactivity") succeeds
+	Test that setActionHandler() throws exception for unsupported actions

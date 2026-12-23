@@ -1,0 +1,155 @@
+# The testharness subtests under html/webappapis/structured-clone that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+html/webappapis/structured-clone/structured-clone-cross-realm-method.html
+	Array instance
+	Date instance
+	Object instance
+	RegExp instance
+html/webappapis/structured-clone/structured-clone.any.html
+	A detached ArrayBuffer cannot be transferred
+	A detached platform object cannot be transferred
+	A subclass instance will deserialize as its closest serializable superclass
+	An object whose interface is deleted from the global must still deserialize
+	An object whose interface is deleted from the global object must still be received
+	Array Blob object, Blob NUL
+	Array Blob object, Blob basic
+	Array Blob object, Blob empty
+	Array Blob object, Blob paired surrogates (invalid utf-8)
+	Array Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Array Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Array Blob object, two Blobs
+	Array Boolean objects
+	Array Date objects
+	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Array ImageData object, ImageData 1x1 non-transparent non-black
+	Array ImageData object, ImageData 1x1 transparent black
+	Array Number objects
+	Array RegExp object, RegExp empty
+	Array RegExp object, RegExp flags and lastIndex
+	Array RegExp object, RegExp new line
+	Array RegExp object, RegExp slash
+	Array RegExp object, RegExp sticky flag
+	Array RegExp object, RegExp unicode flag
+	Array String objects
+	Array primitives
+	Array sparse
+	Array with circular reference
+	Array with identical property values
+	Array with non-index property
+	ArrayBuffer
+	BigInt -9007199254740994n
+	Blob NUL
+	Blob basic
+	Blob empty
+	Blob paired surrogates (invalid utf-8)
+	Blob unpaired high surrogate (invalid utf-8)
+	Blob unpaired low surrogate (invalid utf-8)
+	Boolean false
+	Boolean true
+	Date -0
+	Date -8.64e15
+	Date 0
+	Date 8.64e15
+	Empty Error object
+	Error object
+	EvalError object
+	File basic
+	Growable SharedArrayBuffer
+	ImageBitmap 1x1 non-transparent non-black
+	ImageBitmap 1x1 transparent black
+	ImageData 1x1 non-transparent non-black
+	ImageData 1x1 transparent black
+	Length-tracking DataView
+	Length-tracking DataView is transferable
+	Length-tracking TypedArray
+	Length-tracking TypedArray is transferable
+	MessagePort
+	Number -0
+	Number -9007199254740992
+	Number -9007199254740994
+	Number -Infinity
+	Number 0
+	Number 0.2
+	Number 9007199254740992
+	Number 9007199254740994
+	Number Infinity
+	Number NaN
+	Object Blob object, Blob NUL
+	Object Blob object, Blob basic
+	Object Blob object, Blob empty
+	Object Blob object, Blob paired surrogates (invalid utf-8)
+	Object Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Object Boolean objects
+	Object Date objects
+	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Object ImageData object, ImageData 1x1 non-transparent non-black
+	Object ImageData object, ImageData 1x1 transparent black
+	Object Number objects
+	Object RegExp object, RegExp empty
+	Object RegExp object, RegExp flags and lastIndex
+	Object RegExp object, RegExp new line
+	Object RegExp object, RegExp slash
+	Object RegExp object, RegExp sticky flag
+	Object RegExp object, RegExp unicode flag
+	Object String objects
+	Object primitives
+	Object with a getter that throws
+	Object with circular reference
+	Object with identical property values
+	Object with index property and length
+	Object with non-configurable property
+	Object with non-enumerable property
+	Object with non-writable property
+	Object with property on prototype
+	ObjectPrototype must lose its exotic-ness when cloned
+	RangeError object
+	ReferenceError object
+	RegExp empty
+	RegExp flags and lastIndex
+	RegExp new line
+	RegExp slash
+	RegExp sticky flag
+	RegExp unicode flag
+	Resizable ArrayBuffer
+	Resizable ArrayBuffer is transferable
+	Serializing OOB DataView throws
+	Serializing OOB TypedArray throws
+	Serializing a non-serializable platform object fails
+	String NUL
+	String astral character
+	String empty string
+	String lone high surrogate
+	String lone low surrogate
+	SyntaxError object
+	Transferring OOB DataView throws
+	Transferring OOB TypedArray throws
+	Transferring a non-transferable platform object fails
+	TypeError object
+	URIError object
+	primitive BigInt, -0n
+	primitive BigInt, -9007199254740994000900719925474099400090071992547409940009007199254740994000n
+	primitive BigInt, -9007199254740994000n
+	primitive BigInt, 0n
+	primitive false
+	primitive null
+	primitive number, -0
+	primitive number, -9007199254740992
+	primitive number, -9007199254740994
+	primitive number, -Infinity
+	primitive number, 0
+	primitive number, 0.2
+	primitive number, 9007199254740992
+	primitive number, 9007199254740994
+	primitive number, Infinity
+	primitive number, NaN
+	primitive string, NUL
+	primitive string, astral character
+	primitive string, empty string
+	primitive string, lone high surrogate
+	primitive string, lone low surrogate
+	primitive true
+	primitive undefined

@@ -1,0 +1,958 @@
+# The testharness subtests under workers that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+workers/SharedWorker-constructor.html
+	Test SharedWorker constructor suceeds.
+	Test SharedWorker constructor with null name does not result in an exception.
+	Test SharedWorker constructor with undefined name does not result in an exception.
+	Test SharedWorker constructor without a name does not result in an exception.
+	Test SharedWorker creation without arguments results in exception.
+	Test recursive worker creation results in exception.
+	Test toString exception propagated correctly.
+workers/SharedWorker-detach-frame-in-error-event.html
+	Test frame detach in shared worker's error handler
+workers/SharedWorker-exception-propagation.html
+	Uncaught error in shared worker should not propagate to window
+workers/SharedWorker-exception.html
+	This test checks whether exceptions in SharedWorkers are logged to the parent document. An exception should be logged to the error console.
+workers/SharedWorker-script-error.html
+	Test script error handled.
+	Test script error unhandled.
+workers/SharedWorker-simple.html
+	Test simple shared worker construction case.
+workers/SharedWorker_dataUrl.html
+	Data URL not shared by cross-origin SharedWorkers
+	Data URLs shared by same-origin SharedWorkers
+workers/Worker-messageport.html
+	Test getting messages from a worker on a port.
+	Test sending many messages to workers using ports.
+	Test sending message to a worker on a port.
+	Test sending messages to workers with no port.
+workers/Worker-multi-port.html
+	Test empty postMessage throws exception.
+	Test postMessage on channel with previous failed postMessage calls.
+	Test postMessage with incorrect ports throws exception
+	Test postMessage with no arguments.
+	Test postMessage with no port.
+	Test postMessage with no ports and empty array.
+	Test postMessage with null ports throws exception.
+	Test postMessage with two ports.
+	Test postMessage without sequence throws exception
+workers/Worker-simultaneous-errors.html
+	Test simultaneous errors on workers.
+workers/Worker-structure-message.html
+	Tests sending structure message to/from worker.
+workers/Worker-terminate-forever.html
+	Tests terminating a worker that is trying to run forever.
+workers/Worker-termination-with-port-messages.html
+	This test terminates a worker when there are many undelivered MessagePort messages still waiting to be dispatched into the Worker Context. This causes termination of JS execution and test should not try to dispatch the remaining messages. Test succeeds if it does not hang or crash (if worker thread is running in the separate process, that process could hang or crash).
+workers/Worker-timeout-cancel-order.html
+	Tests setting and canceling timeout in workers.
+workers/Worker-timeout-decreasing-order.html
+	Tests timeouts on the worker are fired in decreasing order.
+workers/Worker-timeout-increasing-order.html
+	Tests timeouts on the worker are fired in increasing order.
+workers/WorkerGlobalScope-close.html
+	Test errors are delivered after close.
+	Test sending a message after closing.
+	Test terminating a worker after close.
+	Test type of close function.
+	Test workers do not deliver pending events.
+workers/WorkerGlobalScope_ErrorEvent_colno.htm
+	 WorkerGlobalScope onerror event handler argument: col 
+workers/WorkerGlobalScope_ErrorEvent_message.htm
+	 WorkerGlobalScope onerror event handler argument: message 
+workers/WorkerGlobalScope_importScripts.htm
+	 WorkerGlobalScope API: importScripts() 
+workers/WorkerGlobalScope_importScripts_NetworkErr.htm
+	 importScripts() with non-existent script file 
+workers/WorkerGlobalScope_importScripts_NosniffErr.htm
+	importScripts throws on 'nosniff' violation
+workers/WorkerGlobalScope_setInterval.htm
+	 WorkerGlobalScope API: setInterval() 
+workers/WorkerGlobalScope_setTimeout.htm
+	 WorkerGlobalScope API: setTimeout() 
+workers/WorkerLocation-origin.sub.window.html
+	workerLocation.origin must use ASCII code points
+workers/WorkerLocation.htm
+	 WorkerLocation object 
+workers/WorkerLocation_hash.htm
+	 WorkerLocation URL decomposition IDL attribute: hash 
+workers/WorkerLocation_hash_encoding.htm
+	 WorkerLocation.hash with url encoding string 
+workers/WorkerLocation_hash_nonexist.htm
+	 WorkerLocation.hash with no <fragment> component 
+workers/WorkerLocation_host.htm
+	 WorkerLocation URL decomposition IDL attribute: host 
+workers/WorkerLocation_hostname.htm
+	 WorkerLocation URL decomposition IDL attribute: hostname 
+workers/WorkerLocation_href.htm
+	 WorkerLocation href attribute 
+workers/WorkerLocation_pathname.htm
+	 WorkerLocation URL decomposition IDL attribute: pathname 
+workers/WorkerLocation_port.htm
+	 WorkerLocation URL decomposition IDL attribute: port 
+workers/WorkerLocation_protocol.htm
+	 WorkerLocation URL decomposition IDL attribute: protocol 
+workers/WorkerLocation_search.htm
+	 WorkerLocation URL decomposition IDL attribute: search 
+workers/WorkerLocation_search_empty.htm
+	 WorkerLocation.search with empty <query> 
+workers/WorkerLocation_search_fragment.htm
+	 WorkerLocation.search with <fragment> in <query> 
+workers/WorkerLocation_search_nonexist.htm
+	 WorkerLocation.search  with no <query> component 
+workers/WorkerNavigator_appName.htm
+	 WorkerNavigator appName 
+workers/WorkerNavigator_appVersion.htm
+	 WorkerNavigator appVersion 
+workers/WorkerNavigator_onLine.htm
+	 WorkerNavigator.onLine 
+workers/WorkerNavigator_platform.htm
+	 WorkerNavigator.platform 
+workers/WorkerNavigator_userAgent.htm
+	 WorkerNavigator.userAgent 
+workers/WorkerNavigator_userAgentData.http.html
+	Test that userAgentData is not available in workers in non-secure contexts
+workers/Worker_ErrorEvent_bubbles_cancelable.htm
+	ErrorEvent on worker doesn't bubble and is cancelable
+workers/Worker_ErrorEvent_error.htm
+	Error handlers inside a worker should see the error value
+	Worker_ErrorEvent_error
+workers/Worker_ErrorEvent_message.htm
+	 AbstractWorker ErrorEvent.message 
+workers/Worker_ErrorEvent_type.htm
+	 AbstractWorker ErrorEvent.type 
+workers/Worker_NosniffErr.htm
+	 Worker with nosniff X-Content-Type-Options header 
+workers/Worker_basic.htm
+	MessageEvent.data
+	MessageEvent.type
+	Worker constructor
+workers/Worker_cross_origin_security_err.htm
+	Cross-origin classic workers should fail to fetch
+	Cross-origin module workers should fail to fetch
+workers/Worker_dispatchEvent_ErrorEvent.htm
+	 ErrorEvent and Worker.dispatchEvent() 
+	ErrorEvent constructor called as normal function
+	initErrorEvent
+workers/Worker_script_mimetype.htm
+	HTTP(S) URLs which respond with text/plain MIME type must not work
+	HTTP(S) URLs which respond with text/plain MIME type must not work on SharedWorkers
+	blob: URLs should load, despite no MIME type for the backing Blob
+	blob: URLs should load, despite the wrong MIME type for the backing Blob
+	data: URLs should load, despite the wrong MIME type
+workers/abrupt-completion.html
+	DedicatedWorker should correctly handle abrupt completion
+	SharedWorker should correctly handle abrupt completion
+workers/constructors/SharedWorker/Infinity-arguments.html
+	Test constructing a shared worker with Infinity
+workers/constructors/SharedWorker/NaN-arguments.html
+	Test constructing a shared worker with NaN
+workers/constructors/SharedWorker/SharedWorker-constructor.html
+	Test Sharedworker creation with no arguments
+	Test invalid script URL.
+	Test toString propagation exception.
+workers/constructors/SharedWorker/URLMismatchError.htm
+	Web Workers: SharedWorker - same name, different URL
+workers/constructors/SharedWorker/connect-event.html
+	Test connect event for a shared worker
+workers/constructors/SharedWorker/dummy-name.html
+	creating a dummy shared worker with name "foo"
+workers/constructors/SharedWorker/dummy-shared-worker.html
+	creating a dummy shared worker
+workers/constructors/SharedWorker/empty-name.html
+	creating a dummy shared worker with explicit name ""
+workers/constructors/SharedWorker/global-members.html
+	Test if global members exist in a shared worker
+workers/constructors/SharedWorker/interface-objects.html
+	Test if interface objects exist in a shared worker
+workers/constructors/SharedWorker/name.html
+	Test self.name in a shared worker
+workers/constructors/SharedWorker/no-arguments-ctor.html
+	no arguments
+workers/constructors/SharedWorker/null-arguments.html
+	Test constructing a shared worker with null
+workers/constructors/SharedWorker/number-arguments.html
+	Test constructing a shared worker with 1
+workers/constructors/SharedWorker/port-onmessage.html
+	Test SharedWorker.port.onmessage
+workers/constructors/SharedWorker/port-properties.html
+	worker.port
+workers/constructors/SharedWorker/port-readonly.html
+	setting worker.port
+workers/constructors/SharedWorker/same-origin.html
+	about_blank
+	data_url
+	http_port_8012
+	https_port_80
+	https_port_8000
+	javascript_url
+	non-parsable URL
+	opera_com
+	port_81
+	unsupported_scheme
+workers/constructors/SharedWorker/setting-port-members.html
+	addEventListener
+	close
+	despatchEvent
+	postMessage
+	removeEventListener
+	start
+workers/constructors/SharedWorker/undefined-arguments.html
+	Test constructing a shared worker with undefined
+workers/constructors/SharedWorker/unexpected-global-properties.html
+	Test unexpected properties are not in global scope
+workers/constructors/SharedWorker/unresolvable-url.html
+	resolving broken url
+workers/constructors/Worker/Blob-url.html
+	Worker supports Blob url
+workers/constructors/Worker/Worker-constructor.html
+	Test Worker creation with empty script URL.
+	Test invalid script URL.
+	Test not existent script URL.
+	Test recursive Worker creation.
+	Test the Worker object defines postMessage() and addEventListener().
+	Test toString propagation exception.
+	Test worker creation with no arguments
+workers/constructors/Worker/constructor-utf16-bom.html
+	Worker with UTF-16BE BOM
+	Worker with UTF-16LE BOM
+workers/constructors/Worker/ctor-1.html
+	1 as argument
+workers/constructors/Worker/ctor-null.html
+	null as argument
+workers/constructors/Worker/ctor-undefined.html
+	undefined as argument
+workers/constructors/Worker/same-origin.html
+	about_blank
+	data_url
+	example_invalid
+	http_post_8012
+	https_port_80
+	https_port_8000
+	javascript_url
+	non-parsable URL
+	port_81
+	unsupported_scheme
+workers/constructors/Worker/use-base-url.html
+	Use the document base url when resolving worker URLs
+workers/data-url-shared.html
+	application/javascript MIME allowed
+	communication goes both ways
+	cross-origin worker
+	empty MIME allowed
+	indexedDB is inaccessible
+	indexedDB is present
+	text/plain MIME allowed
+	worker has opaque origin
+workers/data-url.html
+	application/javascript MIME allowed
+	communication goes both ways
+	cross-origin worker
+	empty MIME allowed
+	indexedDB is inaccessible
+	indexedDB is present
+	invalid javascript produces error
+	text/plain MIME allowed
+	worker has opaque origin
+workers/dedicated-worker-from-blob-url.window.html
+	Blob URLs should not resolve relative to document base URL.
+	Creating a dedicated worker from a blob URL works immediately before revoking.
+	Creating a dedicated worker from a blob URL works.
+workers/dedicated-worker-in-data-url-context.window.html
+	Create a data url dedicated worker in a data url dedicated worker
+	Create a data url dedicated worker in a data url frame
+	Create a dedicated worker in a data url dedicated worker
+	Create a dedicated worker in a data url frame
+workers/dedicated-worker-parse-error-failure.html
+	Classic worker construction for script with syntax error should dispatch an event named error.
+	Static import on classic worker should dispatch an event named error.
+workers/dedicated-worker-runtime-error-is-not-parse-error.html
+	JSON.parse() error dispatches ErrorEvent at Worker
+	Script parse error dispatches plain Event at Worker
+	eval() with syntax error dispatches ErrorEvent at Worker
+workers/examples/fetch_tests_from_worker.html
+	Test that should pass
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/event-ports-dedicated.html
+	e.ports in dedicated worker
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/message-event.html
+	Properties of the 'message' event
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-dictionary.html
+	Using dictionary as postMessage's second argument
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-null-in-array.html
+	Using [null] in postMessage's second argument
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-null.html
+	Using null in postMessage's second argument
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-undefined.html
+	Using undefined in postMessage's second argument
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/setting-postMessage.html
+	setting postMessage
+workers/interfaces/DedicatedWorkerGlobalScope/postMessage/structured-clone-message.html
+	1
+	Infinity
+	NaN
+	array
+	date
+	error
+	false
+	null
+	object
+	regexp
+	self
+	string
+	structured clone of message
+	true
+workers/interfaces/SharedWorkerGlobalScope/name/getting.html
+	getting name
+	getting name 1
+	getting name 2
+workers/interfaces/SharedWorkerGlobalScope/name/setting.html
+	setting name
+workers/interfaces/WorkerGlobalScope/close/incoming-message.html
+	close() and incoming message
+workers/interfaces/WorkerGlobalScope/close/sending-messages.html
+	close() and sending messages
+workers/interfaces/WorkerGlobalScope/close/setInterval.html
+	close() and setInterval
+workers/interfaces/WorkerGlobalScope/close/setTimeout.html
+	close() and setTimeout
+workers/interfaces/WorkerGlobalScope/location/members.html
+	members of WorkerLocation
+workers/interfaces/WorkerGlobalScope/location/setting-members.html
+	setting members of WorkerLocation
+workers/interfaces/WorkerGlobalScope/location/worker-separate-file.html
+	location with a worker in separate file
+workers/interfaces/WorkerGlobalScope/onerror/exception-in-onerror.html
+	Throw in message handler: classic: handler
+	Throw in message handler: classic: listener
+	Throw in message handler: module: handler
+	Throw in message handler: module: listener
+	Throw in setTimeout(function): classic: handler
+	Throw in setTimeout(function): classic: listener
+	Throw in setTimeout(function): module: handler
+	Throw in setTimeout(function): module: listener
+	Throw in setTimeout(string): classic: handler
+	Throw in setTimeout(string): classic: listener
+	Throw in setTimeout(string): module: handler
+	Throw in setTimeout(string): module: listener
+	Throw in worker initialization: classic: handler
+	Throw in worker initialization: classic: listener
+	Throw in worker initialization: module: handler
+	Throw in worker initialization: module: listener
+workers/interfaces/WorkerGlobalScope/onerror/handled.html
+	onerror, "handled"
+workers/interfaces/WorkerGlobalScope/onerror/message-classic-DOMException.html
+	Throw DOMException-TypeError in onerror: classic: handler
+	Throw DOMException-TypeError in onerror: classic: listener
+	Throw DOMException-TypeError in onmessage: classic: handler
+	Throw DOMException-TypeError in onmessage: classic: listener
+	Throw DOMException-TypeError in setTimeout-function: classic: handler
+	Throw DOMException-TypeError in setTimeout-function: classic: listener
+	Throw DOMException-TypeError in setTimeout-string: classic: handler
+	Throw DOMException-TypeError in setTimeout-string: classic: listener
+	Throw DOMException-TypeError in toplevel: classic: handler
+	Throw DOMException-TypeError in toplevel: classic: listener
+workers/interfaces/WorkerGlobalScope/onerror/message-classic-Error.html
+	Throw Error in onerror: classic: handler
+	Throw Error in onerror: classic: listener
+	Throw Error in onmessage: classic: handler
+	Throw Error in onmessage: classic: listener
+	Throw Error in setTimeout-function: classic: handler
+	Throw Error in setTimeout-function: classic: listener
+	Throw Error in setTimeout-string: classic: handler
+	Throw Error in setTimeout-string: classic: listener
+	Throw Error in toplevel: classic: handler
+	Throw Error in toplevel: classic: listener
+workers/interfaces/WorkerGlobalScope/onerror/message-module-DOMException.html
+	Throw DOMException-TypeError in onerror: module: handler
+	Throw DOMException-TypeError in onerror: module: listener
+	Throw DOMException-TypeError in onmessage: module: handler
+	Throw DOMException-TypeError in onmessage: module: listener
+	Throw DOMException-TypeError in setTimeout-function: module: handler
+	Throw DOMException-TypeError in setTimeout-function: module: listener
+	Throw DOMException-TypeError in setTimeout-string: module: handler
+	Throw DOMException-TypeError in setTimeout-string: module: listener
+	Throw DOMException-TypeError in toplevel: module: handler
+	Throw DOMException-TypeError in toplevel: module: listener
+workers/interfaces/WorkerGlobalScope/onerror/message-module-Error.html
+	Throw Error in onerror: module: handler
+	Throw Error in onerror: module: listener
+	Throw Error in onmessage: module: handler
+	Throw Error in onmessage: module: listener
+	Throw Error in setTimeout-function: module: handler
+	Throw Error in setTimeout-function: module: listener
+	Throw Error in setTimeout-string: module: handler
+	Throw Error in setTimeout-string: module: listener
+	Throw Error in toplevel: module: handler
+	Throw Error in toplevel: module: listener
+workers/interfaces/WorkerGlobalScope/onerror/not-handled.html
+	Not handled evaluation error => Worker error listener
+	Not handled evaluation error => Worker.onerror handler
+workers/interfaces/WorkerUtils/WindowTimers/001.html
+	setTimeout
+workers/interfaces/WorkerUtils/WindowTimers/002.html
+	clearTimeout
+workers/interfaces/WorkerUtils/WindowTimers/003.html
+	setInterval
+workers/interfaces/WorkerUtils/WindowTimers/004.html
+	clearInterval
+workers/interfaces/WorkerUtils/WindowTimers/005.html
+	setInterval when closing
+workers/interfaces/WorkerUtils/importScripts/003.html
+	importScripts running scripts
+workers/interfaces/WorkerUtils/importScripts/004.html
+	importScripts broken script
+workers/interfaces/WorkerUtils/importScripts/005.html
+	importScripts separate scripts
+workers/interfaces/WorkerUtils/importScripts/006.html
+	importScripts uncaught exception
+workers/interfaces/WorkerUtils/importScripts/007.html
+	postMessage in importScripts
+workers/interfaces/WorkerUtils/importScripts/008.html
+	variables and functions crossing importScripts boundary
+workers/interfaces/WorkerUtils/importScripts/009.html
+	variables and functions crossing importScripts boundary, take 2
+workers/interfaces/WorkerUtils/importScripts/010.html
+	importScripts(undefined)
+workers/interfaces/WorkerUtils/importScripts/011.html
+	importScripts(null)
+workers/interfaces/WorkerUtils/importScripts/012.html
+	importScripts(1)
+workers/interfaces/WorkerUtils/navigator/002.html
+	navigator.appName
+workers/interfaces/WorkerUtils/navigator/003.html
+	navigator.appVersion
+workers/interfaces/WorkerUtils/navigator/004.html
+	navigator.platform
+workers/interfaces/WorkerUtils/navigator/005.html
+	navigator.userAgent
+workers/interfaces/WorkerUtils/navigator/006.html
+	navigator.onLine
+workers/interfaces/WorkerUtils/navigator/007.html
+	readonlyness of members of Navigator
+workers/interfaces/WorkerUtils/navigator/language.html
+	navigator.language
+workers/modules/dedicated-worker-import-blob-url.any.html
+	Dynamic import and then static import.
+	Dynamic import.
+	Nested dynamic import.
+	Nested static import.
+	Static import and then dynamic import.
+	Static import.
+	eval(import()).
+workers/modules/dedicated-worker-import-data-url-cross-origin.html
+	dynamic import data url from data: URL should be allowed.
+	dynamic import script from data: URL should be blocked.
+	static import data url from data: URL should be allowed.
+workers/modules/dedicated-worker-import-data-url.any.html
+	Dynamic import and then static import.
+	Dynamic import.
+	Nested dynamic import.
+	Nested static import.
+	Static import and then dynamic import.
+	Static import.
+	eval(import()).
+workers/modules/dedicated-worker-import-failure.html
+	Dynamic import for non-existent script should throw an exception.
+	Static import for non-existent script should dispatch an ErrorEvent.
+	Worker construction for a file URL should fail
+	Worker construction for an invalid URL should throw an exception.
+	Worker construction for non-existent script should dispatch an ErrorEvent.
+	importScripts() on module worker should throw an exception.
+workers/modules/dedicated-worker-import-meta.html
+	Test import.meta.url on the imported module script with a fragment.
+	Test import.meta.url on the imported module script.
+	Test import.meta.url on the top-level module script.
+workers/modules/dedicated-worker-import.any.html
+	Dynamic import and then static import.
+	Dynamic import.
+	Nested dynamic import.
+	Nested static import.
+	Static import and then dynamic import.
+	Static import.
+	eval(import()).
+workers/modules/dedicated-worker-options-type.html
+	Test worker construction with an empty worker type.
+	Test worker construction with an unknown worker type.
+	Test worker construction with the "classic" worker type.
+	Test worker construction with the "module" worker type.
+	Test worker construction with the default worker type.
+workers/modules/dedicated-worker-parse-error-failure.html
+	Module worker construction for script with syntax error should dispatch an event named error.
+	Static import on module worker for script with syntax error should dispatch an event named error.
+workers/modules/shared-worker-import-blob-url.window.html
+	Dynamic import and then static import.
+	Dynamic import.
+	Nested dynamic import.
+	Nested static import.
+	Static import and then dynamic import.
+	Static import.
+	eval(import()).
+workers/modules/shared-worker-import-data-url-cross-origin.html
+	dynamic import data url from data: URL should be allowed.
+	dynamic import script from data: URL should be blocked.
+	static import data url from data: URL should be allowed.
+workers/modules/shared-worker-import-data-url.window.html
+	Dynamic import and then static import.
+	Dynamic import.
+	Nested dynamic import.
+	Nested static import.
+	Static import and then dynamic import.
+	Static import.
+	eval(import()).
+workers/modules/shared-worker-import-failure.html
+	Dynamic import for non-existent script should throw an exception.
+	SharedWorker construction for a file URL should throw an exception.
+	SharedWorker construction for an invalid URL should throw an exception.
+	Static import for non-existent script should dispatch an ErrorEvent.
+	Worker construction for non-existent script should dispatch an ErrorEvent.
+	importScripts() on module worker should throw an exception.
+workers/modules/shared-worker-import-meta.html
+	Test import.meta.url on the imported module script with a fragment.
+	Test import.meta.url on the imported module script.
+	Test import.meta.url on the top-level module script.
+workers/modules/shared-worker-import.window.html
+	Dynamic import and then static import.
+	Dynamic import.
+	Nested dynamic import.
+	Nested static import.
+	Static import and then dynamic import.
+	Static import.
+	eval(import()).
+workers/modules/shared-worker-options-type.html
+	Test worker construction with an empty worker type.
+	Test worker construction with an unknown worker type.
+	Test worker construction with the "classic" worker type.
+	Test worker construction with the "module" worker type.
+	Test worker construction with the default worker type.
+workers/modules/shared-worker-parse-error-failure.html
+	Module shared worker construction for script with syntax error should dispatch an event named error.
+	Static import on module shared worker for script with syntax error should dispatch an event named error.
+workers/multi-globals/url-parsing.html
+	Multiple globals for Worker constructor: parsing scriptURL
+workers/name-property.html
+	Declaring name as an accidental global must not cause a harness error for DedicatedWorkerGlobalScope
+	Declaring name as an accidental global must not cause a harness error for SharedWorkerGlobalScope
+	name property is replaceable for DedicatedWorkerGlobalScope
+	name property is replaceable for SharedWorkerGlobalScope
+	name property value for DedicatedWorkerGlobalScope
+	name property value for SharedWorkerGlobalScope
+workers/nested_worker_close_from_parent_worker.html
+	Test terminating a nested workers by calling terminate() from its parent worker
+workers/nested_worker_terminate_from_document.html
+	Test terminating a chain of nested workers by calling terminate() from the owning document
+workers/postMessage_DataCloneErr.htm
+	 postMessage() with WorkerNavigator 
+workers/postMessage_clone_port.htm
+	 postMessage(): clone a port 
+workers/postMessage_clone_port_error.htm
+	 postMessage(): cloning source port 
+workers/postMessage_ports_readonly_array.htm
+	 postMessage(): read-only ports array 
+workers/postMessage_target_source.htm
+	 postMessage(): target port and source port 
+workers/same-origin-check.sub.html
+	SharedWorker: cross-origin (classic)
+	SharedWorker: cross-origin (module)
+	SharedWorker: cross-origin-to-same-origin-redirect (classic)
+	SharedWorker: cross-origin-to-same-origin-redirect (module)
+	SharedWorker: same-origin-to-cross-origin-redirect (classic)
+	SharedWorker: same-origin-to-cross-origin-redirect (module)
+	SharedWorker: same-origin-to-cross-origin-to-same-origin-redirect (classic)
+	SharedWorker: same-origin-to-cross-origin-to-same-origin-redirect (module)
+	Worker: cross-origin (classic)
+	Worker: cross-origin (module)
+	Worker: cross-origin-to-same-origin-redirect (classic)
+	Worker: cross-origin-to-same-origin-redirect (module)
+	Worker: same-origin-to-cross-origin-redirect (classic)
+	Worker: same-origin-to-cross-origin-redirect (module)
+	Worker: same-origin-to-cross-origin-to-same-origin-redirect (classic)
+	Worker: same-origin-to-cross-origin-to-same-origin-redirect (module)
+workers/semantics/encodings/001.html
+	encoding, dedicated worker
+workers/semantics/encodings/002.html
+	encoding, shared worker
+workers/semantics/multiple-workers/001.html
+	dedicated
+	shared
+workers/semantics/multiple-workers/002.html
+	creating 3 sibling dedicated workers
+workers/semantics/multiple-workers/003.html
+	creating 3 nested dedicated workers
+workers/semantics/multiple-workers/004.html
+	shared worker with multiple documents
+workers/semantics/multiple-workers/008.html
+	messagechannel in shared worker
+workers/semantics/multiple-workers/exposure.any.html
+	SharedWorker exposure
+	Worker exposure
+workers/semantics/navigation/002.html
+	navigating 2
+workers/semantics/reporting-errors/003.html
+	shared worker, no error event on worker or port
+workers/semantics/reporting-errors/004.html
+	shared worker in two documents and window.onerror
+workers/semantics/run-a-worker/001.html
+	worker global scope, dedicated worker
+workers/semantics/run-a-worker/002.html
+	worker global scope, shared worker
+workers/semantics/run-a-worker/003.html
+	shared
+	worker
+workers/semantics/structured-clone/dedicated.html
+	A detached ArrayBuffer cannot be transferred
+	A detached platform object cannot be transferred
+	A subclass instance will deserialize as its closest serializable superclass
+	An object whose interface is deleted from the global must still deserialize
+	An object whose interface is deleted from the global object must still be received
+	Array Blob object, Blob NUL
+	Array Blob object, Blob basic
+	Array Blob object, Blob empty
+	Array Blob object, Blob paired surrogates (invalid utf-8)
+	Array Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Array Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Array Blob object, two Blobs
+	Array Boolean objects
+	Array Date objects
+	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Array ImageData object, ImageData 1x1 non-transparent non-black
+	Array ImageData object, ImageData 1x1 transparent black
+	Array Number objects
+	Array RegExp object, RegExp empty
+	Array RegExp object, RegExp flags and lastIndex
+	Array RegExp object, RegExp new line
+	Array RegExp object, RegExp slash
+	Array RegExp object, RegExp sticky flag
+	Array RegExp object, RegExp unicode flag
+	Array String objects
+	Array primitives
+	Array sparse
+	Array with circular reference
+	Array with identical property values
+	Array with non-index property
+	ArrayBuffer
+	BigInt -9007199254740994n
+	Blob NUL
+	Blob basic
+	Blob empty
+	Blob paired surrogates (invalid utf-8)
+	Blob unpaired high surrogate (invalid utf-8)
+	Blob unpaired low surrogate (invalid utf-8)
+	Boolean false
+	Boolean true
+	Date -0
+	Date -8.64e15
+	Date 0
+	Date 8.64e15
+	Empty Error object
+	Error object
+	EvalError object
+	File basic
+	Growable SharedArrayBuffer
+	ImageBitmap 1x1 non-transparent non-black
+	ImageBitmap 1x1 transparent black
+	ImageData 1x1 non-transparent non-black
+	ImageData 1x1 transparent black
+	Length-tracking DataView
+	Length-tracking DataView is transferable
+	Length-tracking TypedArray
+	Length-tracking TypedArray is transferable
+	MessagePort
+	Number -0
+	Number -9007199254740992
+	Number -9007199254740994
+	Number -Infinity
+	Number 0
+	Number 0.2
+	Number 9007199254740992
+	Number 9007199254740994
+	Number Infinity
+	Number NaN
+	Object Blob object, Blob NUL
+	Object Blob object, Blob basic
+	Object Blob object, Blob empty
+	Object Blob object, Blob paired surrogates (invalid utf-8)
+	Object Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Object Boolean objects
+	Object Date objects
+	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Object ImageData object, ImageData 1x1 non-transparent non-black
+	Object ImageData object, ImageData 1x1 transparent black
+	Object Number objects
+	Object RegExp object, RegExp empty
+	Object RegExp object, RegExp flags and lastIndex
+	Object RegExp object, RegExp new line
+	Object RegExp object, RegExp slash
+	Object RegExp object, RegExp sticky flag
+	Object RegExp object, RegExp unicode flag
+	Object String objects
+	Object primitives
+	Object with a getter that throws
+	Object with circular reference
+	Object with identical property values
+	Object with index property and length
+	Object with non-configurable property
+	Object with non-enumerable property
+	Object with non-writable property
+	Object with property on prototype
+	ObjectPrototype must lose its exotic-ness when cloned
+	RangeError object
+	ReferenceError object
+	RegExp empty
+	RegExp flags and lastIndex
+	RegExp new line
+	RegExp slash
+	RegExp sticky flag
+	RegExp unicode flag
+	Resizable ArrayBuffer
+	Resizable ArrayBuffer is transferable
+	Serializing OOB DataView throws
+	Serializing OOB TypedArray throws
+	Serializing a non-serializable platform object fails
+	String NUL
+	String astral character
+	String empty string
+	String lone high surrogate
+	String lone low surrogate
+	SyntaxError object
+	Transferring OOB DataView throws
+	Transferring OOB TypedArray throws
+	Transferring a non-transferable platform object fails
+	TypeError object
+	URIError object
+	primitive BigInt, -0n
+	primitive BigInt, -9007199254740994000900719925474099400090071992547409940009007199254740994000n
+	primitive BigInt, -9007199254740994000n
+	primitive BigInt, 0n
+	primitive false
+	primitive null
+	primitive number, -0
+	primitive number, -9007199254740992
+	primitive number, -9007199254740994
+	primitive number, -Infinity
+	primitive number, 0
+	primitive number, 0.2
+	primitive number, 9007199254740992
+	primitive number, 9007199254740994
+	primitive number, Infinity
+	primitive number, NaN
+	primitive string, NUL
+	primitive string, astral character
+	primitive string, empty string
+	primitive string, lone high surrogate
+	primitive string, lone low surrogate
+	primitive true
+	primitive undefined
+workers/semantics/structured-clone/shared.html
+	A detached ArrayBuffer cannot be transferred
+	A detached platform object cannot be transferred
+	A subclass instance will deserialize as its closest serializable superclass
+	An object whose interface is deleted from the global must still deserialize
+	An object whose interface is deleted from the global object must still be received
+	Array Blob object, Blob NUL
+	Array Blob object, Blob basic
+	Array Blob object, Blob empty
+	Array Blob object, Blob paired surrogates (invalid utf-8)
+	Array Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Array Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Array Blob object, two Blobs
+	Array Boolean objects
+	Array Date objects
+	Array ImageBitmap object, ImageBitmap 1x1 transparent black
+	Array ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Array ImageData object, ImageData 1x1 non-transparent non-black
+	Array ImageData object, ImageData 1x1 transparent black
+	Array Number objects
+	Array RegExp object, RegExp empty
+	Array RegExp object, RegExp flags and lastIndex
+	Array RegExp object, RegExp new line
+	Array RegExp object, RegExp slash
+	Array RegExp object, RegExp sticky flag
+	Array RegExp object, RegExp unicode flag
+	Array String objects
+	Array primitives
+	Array sparse
+	Array with circular reference
+	Array with identical property values
+	Array with non-index property
+	ArrayBuffer
+	BigInt -9007199254740994n
+	Blob NUL
+	Blob basic
+	Blob empty
+	Blob paired surrogates (invalid utf-8)
+	Blob unpaired high surrogate (invalid utf-8)
+	Blob unpaired low surrogate (invalid utf-8)
+	Boolean false
+	Boolean true
+	Date -0
+	Date -8.64e15
+	Date 0
+	Date 8.64e15
+	Empty Error object
+	Error object
+	EvalError object
+	File basic
+	Growable SharedArrayBuffer
+	ImageBitmap 1x1 non-transparent non-black
+	ImageBitmap 1x1 transparent black
+	ImageData 1x1 non-transparent non-black
+	ImageData 1x1 transparent black
+	Length-tracking DataView
+	Length-tracking DataView is transferable
+	Length-tracking TypedArray
+	Length-tracking TypedArray is transferable
+	MessagePort
+	Number -0
+	Number -9007199254740992
+	Number -9007199254740994
+	Number -Infinity
+	Number 0
+	Number 0.2
+	Number 9007199254740992
+	Number 9007199254740994
+	Number Infinity
+	Number NaN
+	Object Blob object, Blob NUL
+	Object Blob object, Blob basic
+	Object Blob object, Blob empty
+	Object Blob object, Blob paired surrogates (invalid utf-8)
+	Object Blob object, Blob unpaired high surrogate (invalid utf-8)
+	Object Blob object, Blob unpaired low surrogate (invalid utf-8)
+	Object Boolean objects
+	Object Date objects
+	Object ImageBitmap object, ImageBitmap 1x1 transparent black
+	Object ImageBitmap object, ImageBitmap 1x1 transparent non-black
+	Object ImageData object, ImageData 1x1 non-transparent non-black
+	Object ImageData object, ImageData 1x1 transparent black
+	Object Number objects
+	Object RegExp object, RegExp empty
+	Object RegExp object, RegExp flags and lastIndex
+	Object RegExp object, RegExp new line
+	Object RegExp object, RegExp slash
+	Object RegExp object, RegExp sticky flag
+	Object RegExp object, RegExp unicode flag
+	Object String objects
+	Object primitives
+	Object with a getter that throws
+	Object with circular reference
+	Object with identical property values
+	Object with index property and length
+	Object with non-configurable property
+	Object with non-enumerable property
+	Object with non-writable property
+	Object with property on prototype
+	ObjectPrototype must lose its exotic-ness when cloned
+	RangeError object
+	ReferenceError object
+	RegExp empty
+	RegExp flags and lastIndex
+	RegExp new line
+	RegExp slash
+	RegExp sticky flag
+	RegExp unicode flag
+	Resizable ArrayBuffer
+	Resizable ArrayBuffer is transferable
+	Serializing OOB DataView throws
+	Serializing OOB TypedArray throws
+	Serializing a non-serializable platform object fails
+	String NUL
+	String astral character
+	String empty string
+	String lone high surrogate
+	String lone low surrogate
+	SyntaxError object
+	Transferring OOB DataView throws
+	Transferring OOB TypedArray throws
+	Transferring a non-transferable platform object fails
+	TypeError object
+	URIError object
+	primitive BigInt, -0n
+	primitive BigInt, -9007199254740994000900719925474099400090071992547409940009007199254740994000n
+	primitive BigInt, -9007199254740994000n
+	primitive BigInt, 0n
+	primitive false
+	primitive null
+	primitive number, -0
+	primitive number, -9007199254740992
+	primitive number, -9007199254740994
+	primitive number, -Infinity
+	primitive number, 0
+	primitive number, 0.2
+	primitive number, 9007199254740992
+	primitive number, 9007199254740994
+	primitive number, Infinity
+	primitive number, NaN
+	primitive string, NUL
+	primitive string, astral character
+	primitive string, empty string
+	primitive string, lone high surrogate
+	primitive string, lone low surrogate
+	primitive true
+	primitive undefined
+workers/semantics/xhr/001.html
+	async XMLHttpRequest in dedicated worker
+workers/semantics/xhr/002.html
+	sync XMLHttpRequest in dedicated worker
+workers/semantics/xhr/003.html
+	async XMLHttpRequest in shared worker
+workers/semantics/xhr/004.html
+	sync XMLHttpRequest in shared worker
+workers/semantics/xhr/005.html
+	base url, dedicated worker
+workers/semantics/xhr/006.html
+	base url, shared worker
+workers/shared-worker-from-blob-url.window.html
+	Blob URLs should not resolve relative to document base URL.
+	Connecting to a shared worker on a revoked blob URL works.
+	Creating a shared worker from a blob URL works immediately before revoking.
+	Creating a shared worker from a blob URL works.
+workers/shared-worker-in-data-url-context.window.html
+	Create a data url shared worker in a data url frame
+	Create a shared worker in a data url frame
+workers/shared-worker-name-via-options.html
+	Test the name property of shared workers mixing constructor options and constructor strings
+workers/shared-worker-options-mismatch.html
+	Connecting to shared worker with different options should be blocked: classic to module
+	Connecting to shared worker with different options should be blocked: default to extended in classic
+	Connecting to shared worker with different options should be blocked: default to extended in module
+	Connecting to shared worker with different options should be blocked: default to include in classic
+	Connecting to shared worker with different options should be blocked: default to include in module
+	Connecting to shared worker with different options should be blocked: default to module
+	Connecting to shared worker with different options should be blocked: default to omit in classic
+	Connecting to shared worker with different options should be blocked: default to omit in module
+	Connecting to shared worker with different options should be blocked: extended to default in classic
+	Connecting to shared worker with different options should be blocked: extended to default in module
+	Connecting to shared worker with different options should be blocked: false to true in classic
+	Connecting to shared worker with different options should be blocked: false to true in module
+	Connecting to shared worker with different options should be blocked: include to default in classic
+	Connecting to shared worker with different options should be blocked: include to default in module
+	Connecting to shared worker with different options should be blocked: include to omit in classic
+	Connecting to shared worker with different options should be blocked: include to omit in module
+	Connecting to shared worker with different options should be blocked: include to same-origin in classic
+	Connecting to shared worker with different options should be blocked: include to same-origin in module
+	Connecting to shared worker with different options should be blocked: module to classic
+	Connecting to shared worker with different options should be blocked: module to default
+	Connecting to shared worker with different options should be blocked: omit to default in classic
+	Connecting to shared worker with different options should be blocked: omit to default in module
+	Connecting to shared worker with different options should be blocked: omit to include in classic
+	Connecting to shared worker with different options should be blocked: omit to include in module
+	Connecting to shared worker with different options should be blocked: omit to same-origin in classic
+	Connecting to shared worker with different options should be blocked: omit to same-origin in module
+	Connecting to shared worker with different options should be blocked: same-origin to include in classic
+	Connecting to shared worker with different options should be blocked: same-origin to include in module
+	Connecting to shared worker with different options should be blocked: same-origin to omit in classic
+	Connecting to shared worker with different options should be blocked: same-origin to omit in module
+	Connecting to shared worker with different options should be blocked: true to false in classic
+	Connecting to shared worker with different options should be blocked: true to false in module
+workers/shared-worker-parse-error-failure.html
+	Classic shared worker construction for script with syntax error should dispatch an event named error.
+	Static import on classic shared worker should dispatch an event named error.
+workers/shared-worker-runtime-error-is-not-parse-error.html
+	JSON.parse() error fires at global scope but not at SharedWorker
+	Script parse error dispatches plain Event at SharedWorker
+	eval() with syntax error fires at global scope but not at SharedWorker

@@ -1,0 +1,55 @@
+# The testharness subtests under css/css-ruby that pass: each test's path, then its passing subtests,
+# one to a line after a tab (tabs and newlines in a name escaped). A listed subtest that fails is a
+# regression. Re-bless with: wpt_testharness <checkout> <directories> <this file's folder> --update
+css/css-ruby/br-clear-all-000.html
+	#container 1
+css/css-ruby/line-spacing.html
+	An atomic-inline should not overlap with an annotation in the next line
+	Consume half-leading of the next line
+	Consume half-leading of the previous line
+css/css-ruby/parsing/ruby-align-invalid.html
+	e.style['ruby-align'] = "10px" should not set the property value
+	e.style['ruby-align'] = "auto" should not set the property value
+	e.style['ruby-align'] = "center start" should not set the property value
+	e.style['ruby-align'] = "left" should not set the property value
+css/css-ruby/parsing/ruby-merge-invalid.html
+	e.style['ruby-merge'] = "10px" should not set the property value
+	e.style['ruby-merge'] = "auto separate" should not set the property value
+	e.style['ruby-merge'] = "collapse" should not set the property value
+	e.style['ruby-merge'] = "merge auto" should not set the property value
+	e.style['ruby-merge'] = "merge separate" should not set the property value
+	e.style['ruby-merge'] = "none" should not set the property value
+css/css-ruby/parsing/ruby-overhang-invalid.html
+	e.style['ruby-overhang'] = "auto 2px" should not set the property value
+	e.style['ruby-overhang'] = "auto auto" should not set the property value
+	e.style['ruby-overhang'] = "auto none" should not set the property value
+	e.style['ruby-overhang'] = "auto spaces" should not set the property value
+	e.style['ruby-overhang'] = "none 2px" should not set the property value
+	e.style['ruby-overhang'] = "none auto" should not set the property value
+	e.style['ruby-overhang'] = "none none" should not set the property value
+	e.style['ruby-overhang'] = "none spaces" should not set the property value
+	e.style['ruby-overhang'] = "simple" should not set the property value
+	e.style['ruby-overhang'] = "spaces auto" should not set the property value
+	e.style['ruby-overhang'] = "spaces none" should not set the property value
+css/css-ruby/parsing/ruby-position-invalid.html
+	e.style['ruby-position'] = "10px 20px" should not set the property value
+	e.style['ruby-position'] = "above" should not set the property value
+	e.style['ruby-position'] = "auto" should not set the property value
+	e.style['ruby-position'] = "center" should not set the property value
+	e.style['ruby-position'] = "over under" should not set the property value
+css/css-ruby/position-relative.html
+	Accumulate position:relative offsets
+	position:relative on a ruby parent should move the ruby and the annotation
+	position:relative on a ruby should move the annotation together
+css/css-ruby/rt-display-blockified.html
+	float:left should not work as ruby-text
+	position:absolute should not work as ruby-text
+css/css-ruby/ruby-overhang-no-overlap.html
+	Annotations should not be overlapped
+css/css-ruby/ruby-position.html
+	ruby-position:over on <rt> should not work
+	ruby-position:over on <rtc> works
+	ruby-position:over on <ruby> works
+	ruby-position:under on <rt> should not work
+	ruby-position:under on <rtc> works
+	ruby-position:under on <ruby> works
