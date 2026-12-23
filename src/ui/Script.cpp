@@ -267,12 +267,50 @@ struct Runner {
     };
     std::shared_ptr<Wake> accessibility_wake = std::make_shared<Wake>();
 
-    // `accessibility-serve <ms> [<file>]`: the window's loop, run for real
+    // `accessibility-serve <ms> [<file> [<commands>]]`: the window's loop, run for real
     // time with the bridge open (on the bus the environment names), until
     // the time is up or the file is there — what lets a tool on an isolated
     // bus read the window and act on it with no window on a display.
-    void serve_accessibility(int ms, std::optional<std::filesystem::path> const& until)
+    void serve_accessibility(int ms, std::optional<std::filesystem::path> const& until,
+        std::optional<std::filesystem::path> const& commands = std::nullopt)
     {
+        // Commands a tool appends to the commands file while the loop runs,
+        // each run as a script line once its line is whole; how many have
+        // run is written to the file beside it, named with ".done" after.
+        std::uintmax_t commands_read = 0;
+        int commands_run = 0;
+        std::string commands_partial;
+        auto const follow_commands = [&] {
+            if (!commands)
+                return;
+            std::ifstream in(*commands, std::ios::binary);
+            if (!in)
+                return;
+            in.seekg(static_cast<std::streamoff>(commands_read));
+            std::string chunk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (chunk.empty())
+                return;
+            commands_read += chunk.size();
+            commands_partial += chunk;
+            std::size_t end;
+            bool ran = false;
+            while ((end = commands_partial.find('\n')) != std::string::npos) {
+                std::string const line = commands_partial.substr(0, end);
+                commands_partial.erase(0, end + 1);
+                run_line(line);
+                ++commands_run;
+                ran = true;
+            }
+            if (ran) {
+                std::filesystem::path done = *commands;
+                done += ".done";
+                std::filesystem::path part = done;
+                part += ".part";
+                std::ofstream(part, std::ios::binary | std::ios::trunc) << commands_run << "\n";
+                std::error_code error;
+                std::filesystem::rename(part, done, error);
+            }
+        };
         if (!accessibility) {
             accessibility = std::make_unique<WindowAccessibility>();
             accessibility->open("Sashfold", [wake = accessibility_wake] {
@@ -288,6 +326,7 @@ struct Runner {
             std::error_code error;
             if (until && std::filesystem::exists(*until, error))
                 break;
+            follow_commands();
             while (browser.load_ready())
                 browser.tick();
             browser.run_scripts();
@@ -1441,16 +1480,25 @@ struct Runner {
                 fail("assert-console: \"" + argument + "\" not found in:\n" + browser.console_text());
         } else if (command == "echo") {
             out << argument << "\n";
+        } else if (command == "page-script") {
+            // `page-script <source>`: the rest of the line run in the page,
+            // then its loads and timers settled.
+            if (!browser.run_page_script(argument))
+                return fail("page-script: the page has no realm");
+            settle();
         } else if (command == "accessibility-serve") {
             std::optional<int> const ms = int_arg(0);
             if (!ms || *ms < 0) {
-                fail("accessibility-serve <ms> [<file>]");
+                fail("accessibility-serve <ms> [<file> [<commands>]]");
                 return;
             }
             std::optional<std::filesystem::path> until;
             if (args.size() > 1)
                 until = resolve(args[1]);
-            serve_accessibility(*ms, until);
+            std::optional<std::filesystem::path> commands;
+            if (args.size() > 2)
+                commands = resolve(args[2]);
+            serve_accessibility(*ms, until, commands);
         } else if (command == "assert-a11y-trees") {
             // How many accessibility trees this process ever made: none
             // until an assistive tool shows itself.

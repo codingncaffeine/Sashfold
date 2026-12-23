@@ -81,6 +81,7 @@ enum class State : std::uint8_t {
     Linked,
     HasPopup,
     Default, // a form's default button
+    Current, // aria-current, any value but false
     Offscreen,
     Invisible, // visibility: hidden content kept in the tree
     Count_,
@@ -123,6 +124,7 @@ struct NodeData {
     dom::Node const* dom = nullptr;
     enum class Kind : std::uint8_t { Document, Element, Text, Generated, Marker, LineBreak } kind = Kind::Element;
     std::string tag; // the element's local name, for the platform's attributes
+    std::string dom_id; // the element's id attribute, which the platforms give as the object's "id"
     std::string name;
     std::string description;
     Semantics::NameSource name_from = Semantics::NameSource::None;
@@ -132,6 +134,10 @@ struct NodeData {
     int pos_in_set = 0;
     int set_size = 0;
     std::string role_description;
+    std::string drop_effect; // aria-dropeffect's tokens (deprecated in ARIA 1.1, still mapped)
+    std::string grabbed; // aria-grabbed: "true", "false" (deprecated likewise)
+    std::string braille_label; // aria-braillelabel
+    std::string braille_role_description; // aria-brailleroledescription
     std::string key_shortcuts;
     std::string placeholder;
     std::string autocomplete;
@@ -140,6 +146,13 @@ struct NodeData {
     std::string live; // "polite", "assertive"; "off" stated; empty: not a live region
     std::string relevant; // aria-relevant of the live region it is in
     bool atomic = false;
+    // Inside a live region (and not one itself): the region's politeness,
+    // aria-relevant, aria-atomic and its role when that implies the region,
+    // which the platforms give every node inside it.
+    std::string container_live;
+    std::string container_relevant;
+    bool container_atomic = false;
+    Role container_role = Role::Unknown;
     std::string invalid; // "true", "grammar", "spelling"; empty: valid
     std::string sort; // "ascending", "descending", "other"
     std::string url; // a link's target, resolved
@@ -159,6 +172,15 @@ struct NodeData {
     // row, its index; on a cell, its indices, spans and header cells.
     int row_count = 0;
     int column_count = 0;
+    // The author's aria-rowcount and aria-colcount (-1: unknown), and the
+    // aria-rowindex and aria-colindex (1-based) a cell or row gives or a
+    // cell takes from its row.
+    std::optional<int> aria_row_count;
+    std::optional<int> aria_column_count;
+    int aria_row_index = 0;
+    int aria_column_index = 0;
+    int aria_row_span = 0; // aria-rowspan and aria-colspan, when given
+    int aria_column_span = 0;
     int row_index = -1;
     int column_index = -1;
     int row_span = 1;

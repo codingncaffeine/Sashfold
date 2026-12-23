@@ -65,6 +65,30 @@ jobs:
       - run: ccache --show-stats
       - run: ./build/tests/wpt_reftest wpt tests/wpt/directories.txt tests/wpt/passing.txt --revision tests/wpt/REVISION
 
+  # The Web Platform Tests that read the browser through the platform's
+  # accessibility API (core-aam's aamtests, and the ATK steps of the suites'
+  # manual accessibility tests) over AT-SPI2, on a bus and registry of the
+  # job's own: every test the baseline names must still pass.
+  wpt-aam:
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache dbus at-spi2-core python3-gi gir1.2-atspi-2.0 python3-pytest
+      - run: bash tools/wpt-fetch.sh
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --target sashfold
+      - run: ccache --show-stats
+      - run: SASHFOLD_BUILD=build bash tools/wpt-aam.sh
+
   # test262, the ECMAScript conformance suite: the checkout is fetched at
   # the pinned revision, and every test the baseline names must still pass —
   # with the script engine's baseline compiler as it ships (tiered), off,

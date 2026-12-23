@@ -132,10 +132,14 @@ void inclusion_and_order()
 <slot>slotless</slot>)");
     a11y::Tree tree(*page.document, page.source.get());
     std::string const dump = tree.dump(false);
+    // The two plain divs are sections of the page (block-level generics);
+    // the span and the b leave their text to the line.
     std::string const expected = R"(RootWebArea "T" focusable focused
-  StaticText "one"
-  StaticText " "
-  StaticText "two"
+  generic
+    generic
+      StaticText "one"
+      StaticText " "
+      StaticText "two"
   StaticText "back"
   StaticText "item"
   link "link" focusable linked url="#"
@@ -153,6 +157,48 @@ void inclusion_and_order()
   StaticText "slotless"
 )";
     CHECK_EQ(dump, expected);
+}
+
+void generics_and_relation_targets()
+{
+    // A paragraph made generic stays in the tree (a block-level section);
+    // an inline span is left out unless a relation names it, and the
+    // relation then reaches it both ways.
+    Page page(R"(<!doctype html><title>T</title>
+<p role="generic" id="g">content</p>
+<div role="checkbox" aria-invalid="true" aria-errormessage="e">box</div>
+<span id="e">wrong</span> <span>plain</span>
+<div role="checkbox" aria-invalid="false" aria-errormessage="e2">valid</div><div id="e2">unused</div>
+<div role="spinbutton" aria-braillelabel="sb" aria-brailleroledescription="spin">10</div>)");
+    a11y::Tree tree(*page.document, page.source.get());
+    std::string const dump = tree.dump(false);
+    std::string const expected = R"(RootWebArea "T" focusable focused
+  generic
+    StaticText "content"
+  checkbox "box" checkable invalid error-message=generic
+    StaticText "box"
+  generic error-for=checkbox
+    StaticText "wrong"
+  StaticText " "
+  StaticText "plain"
+  checkbox "valid" checkable
+    StaticText "valid"
+  generic
+    StaticText "unused"
+  spinbutton
+    StaticText "10"
+)";
+    CHECK_EQ(dump, expected);
+    a11y::NodeData const* spin = nullptr;
+    for (auto const& [id, data] : tree.snapshot()->nodes) {
+        if (data->role == a11y::Role::SpinButton)
+            spin = data.get();
+    }
+    CHECK(spin != nullptr);
+    if (spin) {
+        CHECK_EQ(spin->braille_label, std::string("sb"));
+        CHECK_EQ(spin->braille_role_description, std::string("spin"));
+    }
 }
 
 void tables_and_lists()
@@ -183,10 +229,15 @@ void tables_and_lists()
     // Its column header is C.
     CHECK_EQ(node("after")->header_cells.size(), std::size_t { 1 });
     CHECK_EQ(tree.node(node("after")->header_cells[0])->name, std::string("C"));
-    // The author's counts and indices win.
+    // The author's index and count are kept beside the cell's place and
+    // the rows there are, which are what the table's interface reaches;
+    // the cell takes its row's aria-rowindex.
     a11y::NodeData const* grid_cell = node("g");
-    CHECK_EQ(grid_cell->row_index, 6);
-    CHECK_EQ(tree.node(tree.node(grid_cell->parent)->parent)->row_count, 100);
+    CHECK_EQ(grid_cell->row_index, 0);
+    CHECK_EQ(grid_cell->aria_row_index, 7);
+    a11y::NodeData const* grid = tree.node(tree.node(grid_cell->parent)->parent);
+    CHECK_EQ(grid->row_count, 1);
+    CHECK(grid->aria_row_count == std::optional<int>(100));
     CHECK_EQ(node("l1")->pos_in_set, 1);
     CHECK_EQ(node("l2")->pos_in_set, 2);
     CHECK_EQ(node("l2")->set_size, 2);
@@ -419,6 +470,7 @@ int main()
 {
     zero_cost();
     inclusion_and_order();
+    generics_and_relation_targets();
     tables_and_lists();
     events();
     stable_ids();

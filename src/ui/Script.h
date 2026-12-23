@@ -60,12 +60,16 @@
 //   wait-key-requests <n>      until that many requests have not yet
 //                        been told to their pages, then the pages hear
 //   assert-tab-key-request <tab> yes|no   the tab has a request
-//   accessibility-serve <ms> [<file>]   open the platform's accessibility
-//                        bridge (on the bus the environment names) and run
-//                        the window's loop for real time, until the time is
-//                        up or the file exists: a tool reads the tree meanwhile
+//   accessibility-serve <ms> [<file> [<commands>]]   open the platform's
+//                        accessibility bridge (on the bus the environment
+//                        names) and run the window's loop for real time, until
+//                        the time is up or the file exists: a tool reads the
+//                        tree meanwhile, and may append script lines to the
+//                        commands file, each run once whole (the count run is
+//                        written to <commands>.done)
 //   assert-a11y-trees <n>   accessibility trees ever made in this process
 //   echo <text>
+//   page-script <source>   the rest of the line run as a script in the page
 
 #include "ui/Browser.h"
 

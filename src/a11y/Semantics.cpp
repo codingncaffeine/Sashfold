@@ -1187,9 +1187,12 @@ std::string Semantics::name_from_content(Element const& element, NameContext& co
         std::string piece = text_alternative(*child, context, false);
         if (child->is_element()) {
             auto const& child_element = static_cast<Element const&>(*child);
+            // A form field is an inline-block in the engines' own style
+            // sheets (HTML §15.5), so its value is a word of its own.
+            bool const field = child_element.is_html("input") || child_element.is_html("select") || child_element.is_html("textarea");
             if (child_element.is_html("br"))
                 piece = "\n";
-            else if (block_level(style(child_element), child_element))
+            else if (field || block_level(style(child_element), child_element))
                 piece = " " + piece + " ";
         }
         out += piece;
@@ -1546,8 +1549,10 @@ std::string Semantics::text_alternative(Node const& node, NameContext& context, 
 
     Role const role_value = role(element);
 
-    // 2C: a control embedded in the label of another: its value.
-    if (!is_root) {
+    // 2C: a control embedded in the label of another: its value. The
+    // element being named, reached again through its own aria-labelledby,
+    // is not embedded in another's label: it goes on to its aria-label.
+    if (!is_root && &element != context.root) {
         switch (role_value) {
         case Role::TextBox:
         case Role::SearchBox:
@@ -1590,6 +1595,14 @@ std::string Semantics::text_alternative(Node const& node, NameContext& context, 
                 return {};
             }
         }
+    }
+
+    // A decorative image (an empty alt, which presentation or none only
+    // repeats) gives the name it is part of nothing, its tooltip included,
+    // as the engines compute it.
+    if (!is_root && element.is_html("img")) {
+        if (std::optional<std::string_view> const alt = attribute(element, "alt"); alt && alt->empty())
+            return {};
     }
 
     // 2F, 2H: the content, for a role that takes its name from it, for a

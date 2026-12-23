@@ -86,6 +86,22 @@ std::optional<NodeId> id_of_path(std::string_view path)
 
 bool has(NodeData const& node, State s) { return (node.states & a11y::state_bit(s)) != 0; }
 
+// The Value interface: on the range widgets always (Core-AAM's AT-SPI column
+// lists it for each), as on whatever else states a value.
+bool offers_value(NodeData const& node)
+{
+    switch (node.role) {
+    case Role::ProgressBar:
+    case Role::ScrollBar:
+    case Role::Slider:
+    case Role::SpinButton:
+    case Role::Meter:
+        return true;
+    default:
+        return node.value_now || node.value_min || node.value_max;
+    }
+}
+
 // The node's actions as the Action interface lists them: what activating
 // it does. Focusing and scrolling into view are Component's (GrabFocus,
 // ScrollTo), and no browser lists them as actions.
@@ -761,9 +777,11 @@ std::vector<std::string> AtspiBridge::interfaces_of(Ref const& ref) const
         if (ref.doc)
             add("Hypertext");
     }
-    if (has(node, State::Editable) && node.role != Role::RootWebArea)
+    // A field the author made read-only cannot be edited through the
+    // interface, whatever the page lets the keyboard do.
+    if (has(node, State::Editable) && !has(node, State::ReadOnly) && node.role != Role::RootWebArea)
         add("EditableText");
-    if (node.value_now || node.value_min || node.value_max)
+    if (offers_value(node))
         add("Value");
     if (node.role == Role::Image || node.role == Role::DocCover || node.role == Role::GraphicsSymbol)
         add("Image");
@@ -1113,7 +1131,7 @@ void AtspiBridge::emit_document_events(Doc& doc, std::vector<a11y::Event> const&
             break;
         }
         case Type::ValueChanged:
-            if (node && (node->value_now || node->value_min || node->value_max))
+            if (node && offers_value(*node))
                 emit(event.node, object_events, "PropertyChange", "accessible-value", 0, 0,
                     dbus::Value::variant(dbus::Value::float64(node->value_now.value_or(0))));
             else if (node)
@@ -2164,7 +2182,9 @@ std::vector<std::pair<std::string, std::string>> AtspiBridge::text_attributes(Re
         NodeData const* const node = ref.doc->snapshot->find(walk);
         if (!node)
             break;
-        if (node->invalid == "spelling" || node->invalid == "grammar") {
+        // aria-invalid's token, true as well as spelling and grammar
+        // (Core-AAM aria-invalid: the text attribute invalid:<value>).
+        if (!node->invalid.empty()) {
             attributes.emplace_back("invalid", node->invalid);
             break;
         }
@@ -2783,7 +2803,9 @@ std::optional<dbus::Reply> AtspiBridge::document(dbus::Message const& call)
     if (!ref.doc)
         return dbus::Reply::failure(std::string(dbus::error_unknown_object), "gone");
     std::vector<std::pair<std::string, std::string>> const attributes = {
-        { "DocURL", ref.doc->view.url }, { "MimeType", ref.doc->view.mime_type }, { "Title", ref.node->name } };
+        // The address under both names engines give it: DocURL (Gecko,
+        // GTK) and URI (Chromium), which tools read in either.
+        { "DocURL", ref.doc->view.url }, { "URI", ref.doc->view.url }, { "MimeType", ref.doc->view.mime_type }, { "Title", ref.node->name } };
     if (call.member == "GetLocale")
         return returns_string(ref.node->language);
     if (call.member == "GetAttributes") {

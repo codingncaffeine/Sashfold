@@ -40,6 +40,7 @@ What is still short of the bar is listed, not hidden: [Not written yet](https://
 | WPT reference and crash tests | **18428 / 24842 (74.2%)** — [sashfold.com/wpt.html](https://sashfold.com/wpt.html) |
 | Khronos WebGL conformance, 1.0 / 2.0 (pages) | **871 / 887** and **1119 / 1184** (98.2% and 94.5%) |
 | WPT testharness tests | **423913 / 489684 (86.6%)** — [sashfold.com/wpt-harness.html](https://sashfold.com/wpt-harness.html) |
+| WPT accessibility API tests, over AT-SPI2 | **688 / 752 (91.5%)** |
 | test262 | **42455 / 45860 (92.6%)** — [sashfold.com/test262.html](https://sashfold.com/test262.html) |
 | WebAssembly spec suite | **66322 / 66330 (99.99%)** |
 | The Sashfold 100 | [sashfold.com/sashfold100](https://sashfold.com/sashfold100/) · [the Linux render](https://sashfold.com/sashfold100/linux/) |

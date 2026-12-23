@@ -6,8 +6,9 @@
 The web-platform-tests: the same tests for every browser, from wpt.fyi. Chrome
 and Firefox at the very revision Sashfold is scored at (tests/wpt/REVISION),
 Safari from its latest run, which is of another revision and is said so.
-Sashfold's side is the two committed lists, tests/wpt/passing.txt and
-tests/wpt/harness-passing.txt, so nothing is run here. A test counts when it
+Sashfold's side is the committed lists, tests/wpt/passing.txt,
+tests/wpt/harness-passing.txt and tests/wpt/aam-passing.txt (the tests that
+read the browser through the accessibility API), so nothing is run here. A test counts when it
 is in the directories Sashfold runs and both Chrome and Firefox have a result.
 
 After the totals come the areas furthest behind, a table for each suite. An
@@ -159,7 +160,10 @@ def compare(areas, leads):
                 continue
             counted[path][name][0] += result["c"][0]
             counted[path][name][1] += result["c"][1]
-    mine = collections.Counter(line.split(b"\t")[0].decode().split("?")[0] for line in lines("harness-passing.txt"))
+    # The accessibility API tests (core-aam's aamtests) have a baseline of
+    # their own, written by tools/wpt-aam.sh.
+    scripted = lines("harness-passing.txt") + (lines("aam-passing.txt") if (LISTS / "aam-passing.txt").exists() else [])
+    mine = collections.Counter(line.split(b"\t")[0].decode().split("?")[0] for line in scripted)
     total, passed, nothing = collections.Counter(), collections.Counter(), []
     for path, got in counted.items():
         if "chrome" not in got or "firefox" not in got:

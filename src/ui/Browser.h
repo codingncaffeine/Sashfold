@@ -882,6 +882,10 @@ public:
     void set_wall_clock(std::function<WallTime()> now);
     // The active page's console output, one line per call, oldest first.
     std::string console_text() const;
+    // Runs a script in the active page's realm, as a tool driving the
+    // browser does (WebDriver's Execute Script), then brings the page up to
+    // date; false when the page has no realm to run it in.
+    bool run_page_script(std::string const& source);
 
     // --- Output -------------------------------------------------------------
     Bitmap const& frame(); // paints when something changed

@@ -260,6 +260,8 @@ StateSet states_of(NodeData const& node, Context const& context)
         { State::Multiselectable, state::multiselectable }, { State::Horizontal, state::horizontal },
         { State::Vertical, state::vertical }, { State::Modal, state::modal }, { State::Busy, state::busy },
         { State::Visited, state::visited }, { State::HasPopup, state::has_popup }, { State::Default, state::is_default },
+        // aria-current, any value but false: the current item of its set.
+        { State::Current, state::active },
     };
     for (Pair const& pair : direct) {
         if (has(node, pair.from))
@@ -275,7 +277,7 @@ StateSet states_of(NodeData const& node, Context const& context)
     if (has(node, State::Expandable) && !has(node, State::Expanded))
         set |= bit(state::collapsed);
     // A text field that is not multi-line is single-line (role-map-textbox).
-    if (context.editable_text && !has(node, State::Multiline))
+    if ((context.editable_text || node.role == Role::TextBox || node.role == Role::SearchBox) && !has(node, State::Multiline))
         set |= bit(state::single_line);
     if (context.has_text)
         set |= bit(state::selectable_text);
@@ -325,6 +327,7 @@ std::pair<std::string_view, unsigned> state_of_event(State s, NodeData const* no
     case State::Visited: return { "visited", state::visited };
     case State::HasPopup: return { "has-popup", state::has_popup };
     case State::Default: return { "is-default", state::is_default };
+    case State::Current: return { "active", state::active };
     case State::Offscreen: return { "showing", state::showing }; // reported as its opposite
     case State::Invisible: return { "visible", state::visible }; // reported as its opposite
     default: return { {}, 0 };
@@ -339,6 +342,8 @@ std::uint32_t relation_of(a11y::Relation relation)
     case Relation::LabelledBy: return 2;
     case Relation::Controls: return 3; // controller-for
     case Relation::ControlledBy: return 4;
+    case Relation::Owns: return 8; // node-parent-of
+    case Relation::OwnedBy: return 7; // node-child-of
     case Relation::FlowsTo: return 10;
     case Relation::FlowsFrom: return 11;
     case Relation::DescriptionFor: return 17;
@@ -347,9 +352,8 @@ std::uint32_t relation_of(a11y::Relation relation)
     case Relation::DetailsFor: return 20;
     case Relation::ErrorMessage: return 21;
     case Relation::ErrorFor: return 22;
-    // aria-owns re-parents the owned node, and aria-activedescendant is
-    // an event (active-descendant-changed) and a Collection question, not
-    // a relation, in Core-AAM's ATK column.
+    // aria-activedescendant is an event (active-descendant-changed) and a
+    // Collection question, not a relation, in Core-AAM's ATK column.
     default: return 0;
     }
 }
@@ -369,9 +373,11 @@ std::vector<std::pair<std::string, std::string>> attributes_of(NodeData const& n
     if (!aria.empty() && node.role != Role::Generic && node.role != Role::None && node.role != Role::StaticText)
         add("xml-roles", std::string(aria));
     add("tag", node.tag);
+    add("id", node.dom_id);
     add("level", number(node.level));
     add("posinset", number(node.pos_in_set));
-    add("setsize", number(node.set_size));
+    // aria-setsize -1: the size is not known.
+    add("setsize", node.set_size == -1 ? std::string("-1") : number(node.set_size));
     if (!node.live.empty()) {
         add("live", node.live);
         add("container-live", node.live);
@@ -382,8 +388,18 @@ std::vector<std::pair<std::string, std::string>> attributes_of(NodeData const& n
         std::string_view const live_role = a11y::implicit_live(node.role);
         if (!live_role.empty())
             add("container-live-role", std::string(aria));
+    } else if (!node.container_live.empty()) {
+        add("container-live", node.container_live);
+        add("container-relevant", node.container_relevant);
+        add("container-atomic", node.container_atomic ? "true" : "false");
+        if (node.container_role != Role::Unknown)
+            add("container-live-role", std::string(a11y::role_name(node.container_role)));
     }
     add("roledescription", node.role_description);
+    add("dropeffect", node.drop_effect);
+    add("grabbed", node.grabbed);
+    add("braillelabel", node.braille_label);
+    add("brailleroledescription", node.braille_role_description);
     add("keyshortcuts", node.key_shortcuts);
     add("current", node.current);
     add("haspopup", node.has_popup);
@@ -394,10 +410,18 @@ std::vector<std::pair<std::string, std::string>> attributes_of(NodeData const& n
     if (node.role == Role::SearchBox)
         add("text-input-type", "search");
     if (node.role == Role::Table || node.role == Role::Grid || node.role == Role::TreeGrid) {
-        add("rowcount", number(node.row_count));
-        add("colcount", number(node.column_count));
+        add("rowcount", node.aria_row_count ? std::to_string(*node.aria_row_count) : number(node.row_count));
+        add("colcount", node.aria_column_count ? std::to_string(*node.aria_column_count) : number(node.column_count));
     }
-    if (node.value_now && !node.value_text.empty() && node.role != Role::TextBox && node.role != Role::SearchBox)
+    add("rowindex", number(node.aria_row_index));
+    add("colindex", number(node.aria_column_index));
+    add("rowspan", number(node.aria_row_span));
+    add("colspan", number(node.aria_column_span));
+    // aria-valuetext, on the roles that take a value (it is the value of a
+    // text field or combobox otherwise, which their text gives).
+    bool const range = node.role == Role::Slider || node.role == Role::SpinButton || node.role == Role::ScrollBar
+        || node.role == Role::ProgressBar || node.role == Role::Meter || node.role == Role::Separator;
+    if (range && !node.value_text.empty())
         add("valuetext", node.value_text);
     return attributes;
 }

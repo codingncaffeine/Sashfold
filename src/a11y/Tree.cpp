@@ -160,7 +160,7 @@ std::string_view platform_role_name(Role role)
 constexpr std::array<std::string_view, static_cast<std::size_t>(State::Count_)> state_names = {
     "focusable", "focused", "disabled", "checkable", "checked", "mixed", "pressable", "pressed", "selectable", "selected",
     "expandable", "expanded", "required", "invalid", "readonly", "editable", "multiline", "multiselectable", "horizontal",
-    "vertical", "modal", "busy", "visited", "linked", "haspopup", "default", "offscreen", "invisible",
+    "vertical", "modal", "busy", "visited", "linked", "haspopup", "default", "current", "offscreen", "invisible",
 };
 
 constexpr std::array<std::string_view, static_cast<std::size_t>(Relation::Count_)> relation_names = {
@@ -327,6 +327,19 @@ bool Tree::stale() const
 
 namespace {
 
+// Where the focus is for the platforms: the focused element, or the element
+// its aria-activedescendant names (Core-AAM aria-activedescendant: the
+// descendant is focused, the container is not), when that is rendered.
+Element const* effective_focus(dom::Document& document, Semantics& semantics)
+{
+    Element const* const focused = document.focused();
+    if (!focused)
+        return nullptr;
+    if (Element const* const active = semantics.idref(*focused, "aria-activedescendant"); active && !semantics.hidden(*active))
+        return active;
+    return focused;
+}
+
 struct Builder {
     Tree::Impl& in;
     Semantics& semantics;
@@ -334,6 +347,27 @@ struct Builder {
     PageSource* source;
 
     css::ComputedStyle const* style(Element const& element) { return semantics.style(element); }
+
+    // The elements another element's relation names (aria-labelledby,
+    // aria-errormessage and the rest): each stands in the tree, so that
+    // the relation has a node to point at.
+    std::unordered_set<Element const*> referenced {};
+    void find_referenced()
+    {
+        static constexpr std::string_view relations[] = { "aria-labelledby", "aria-describedby", "aria-details",
+            "aria-controls", "aria-flowto", "aria-errormessage", "aria-activedescendant" };
+        dom::for_each_shadow_including(static_cast<Node const&>(document), [&](Node const& node) {
+            if (!node.is_element())
+                return;
+            auto const& element = static_cast<Element const&>(node);
+            for (std::string_view const name : relations) {
+                if (!element.has_attribute(name))
+                    continue;
+                for (Element* target : semantics.idrefs(element, name))
+                    referenced.insert(target);
+            }
+        });
+    }
 
     // Whether the element's own change marks, or those of what is below it,
     // say it changed since the last update.
@@ -358,6 +392,13 @@ struct Builder {
             return false;
         if (role == Role::Generic) {
             if (semantics.focusable(element))
+                return true;
+            // A block-level generic is a section of the page, as the
+            // engines expose it (a div, or a paragraph made generic); an
+            // inline one (a span) leaves its text to the line it is on.
+            if (css::ComputedStyle const* const own = style(element); own && css::is_block_level_display(own->display))
+                return true;
+            if (referenced.contains(&element))
                 return true;
             if (std::optional<std::string_view> const live = semantics.aria(element, "aria-live"); live && !blank(*live))
                 return true;
@@ -573,6 +614,7 @@ struct Builder {
             return;
         auto const& element = static_cast<Element const&>(*data.dom);
         data.tag = element.local_name();
+        data.dom_id = std::string(attribute(element, "id").value_or(std::string_view {}));
         fill_name(data, element);
         fill_states(data, element);
         fill_properties(data, element);
@@ -626,8 +668,12 @@ struct Builder {
             if (on)
                 states |= state_bit(s);
         };
-        set(State::Focusable, semantics.focusable(element));
-        set(State::Focused, document.focused() == &element);
+        Element const* const focus = effective_focus(document, semantics);
+        // The active descendant of the focused element takes the focus,
+        // and so can take it.
+        bool const active_descendant = focus == &element && document.focused() != &element;
+        set(State::Focusable, semantics.focusable(element) || active_descendant);
+        set(State::Focused, focus == &element);
         bool const native_control = element.is_html("input") || element.is_html("button") || element.is_html("select")
             || element.is_html("textarea") || element.is_html("option") || element.is_html("optgroup") || element.is_html("fieldset");
         if (native_control || is_widget(role) || element.has_attribute("aria-disabled"))
@@ -639,7 +685,19 @@ struct Builder {
             || role == Role::MenuItemRadio || (role == Role::Option && element.has_attribute("aria-checked"))
             || (role == Role::TreeItem && element.has_attribute("aria-checked"));
         if (checkable) {
-            set(State::Checkable);
+            // A read-only one cannot be checked by the user (Core-AAM
+            // aria-readonly on a checkbox, radio or menu item radio).
+            std::optional<bool> fixed_by = semantics.aria_bool(element, "aria-readonly");
+            if (!fixed_by && role == Role::Radio) {
+                for (Element const* at = dom::forms::element_parent(element); at; at = dom::forms::element_parent(*at)) {
+                    if (semantics.role(*at) == Role::RadioGroup) {
+                        fixed_by = semantics.aria_bool(*at, "aria-readonly");
+                        break;
+                    }
+                }
+            }
+            bool const fixed = fixed_by.value_or(false);
+            set(State::Checkable, !fixed);
             std::optional<std::string_view> const value = semantics.aria(element, "aria-checked");
             bool const native = element.is_html("input")
                 && (dom::forms::input_type(element) == "checkbox" || dom::forms::input_type(element) == "radio");
@@ -671,13 +729,17 @@ struct Builder {
                 set(State::Selected, option_chosen(element));
             } else {
                 std::optional<bool> const selected = semantics.aria_bool(element, "aria-selected");
-                if (selected || role == Role::Option || role == Role::Tab || role == Role::TreeItem)
+                if (selected || role == Role::Option || role == Role::Tab || role == Role::TreeItem || role == Role::GridCell)
                     set(State::Selectable);
                 set(State::Selected, selected.value_or(false));
             }
         }
-        // Expanded.
-        if (std::optional<bool> const expanded = semantics.aria_bool(element, "aria-expanded")) {
+        // Expanded: on the roles ARIA 1.2 gives aria-expanded, which is no
+        // longer global (an alert, a banner or a dialog does not expand).
+        std::optional<bool> const expanded = (info(role).supported & bit(Aria::Expanded)) || element.is_html("summary")
+            ? semantics.aria_bool(element, "aria-expanded")
+            : std::nullopt;
+        if (expanded) {
             set(State::Expandable);
             set(State::Expanded, *expanded);
         } else if (element.is_html("details")) {
@@ -697,12 +759,25 @@ struct Builder {
         set(State::Required, required.value_or(false) || native_required);
         bool const text_field = is_text_field(element);
         bool const readonly_attr = text_field && element.has_attribute("readonly");
-        set(State::ReadOnly, semantics.aria_bool(element, "aria-readonly").value_or(false) || readonly_attr);
+        std::optional<bool> readonly = semantics.aria_bool(element, "aria-readonly");
+        if (!readonly && (role == Role::GridCell || role == Role::ColumnHeader || role == Role::RowHeader)) {
+            // ARIA 1.2 aria-readonly: a grid's value is its cells' when
+            // they do not give one.
+            for (Element const* at = dom::forms::element_parent(element); at; at = dom::forms::element_parent(*at)) {
+                Role const above = semantics.role(*at);
+                if (above == Role::Grid || above == Role::TreeGrid) {
+                    readonly = semantics.aria_bool(*at, "aria-readonly");
+                    break;
+                }
+            }
+        }
+        set(State::ReadOnly, readonly.value_or(false) || readonly_attr);
         bool const editing = dom::forms::editing_host_editable(element);
         if ((text_field && !readonly_attr && !semantics.disabled(element)) || editing)
             set(State::Editable);
+        bool const text_box = role == Role::TextBox || role == Role::SearchBox;
         set(State::Multiline, element.is_html("textarea") || semantics.aria_bool(element, "aria-multiline").value_or(false)
-                || (editing && role != Role::TextBox));
+                || (editing && !text_box));
         set(State::Multiselectable, (element.is_html("select") && element.has_attribute("multiple"))
                 || semantics.aria_bool(element, "aria-multiselectable").value_or(false));
         // Invalid: aria-invalid's token, or the control's own validity,
@@ -740,7 +815,9 @@ struct Builder {
         }
         if (std::optional<std::string_view> const popup = semantics.aria(element, "aria-haspopup")) {
             std::string const token = lowered(collapse_whitespace(*popup));
-            if (!token.empty() && token != "false") {
+            bool const known = token == "true" || token == "menu" || token == "listbox" || token == "tree" || token == "grid"
+                || token == "dialog";
+            if (known) {
                 data.has_popup = token == "true" || token == "menu" ? "menu" : token;
                 set(State::HasPopup);
             }
@@ -782,7 +859,14 @@ struct Builder {
             std::optional<std::string_view> const value = semantics.aria(element, name);
             return value ? collapse_whitespace(*value) : std::string();
         };
-        data.role_description = text("aria-roledescription");
+        // aria-roledescription is prohibited on a generic element (ARIA 1.2).
+        if (role != Role::Generic)
+            data.role_description = text("aria-roledescription");
+        data.braille_label = text("aria-braillelabel");
+        data.drop_effect = lowered(text("aria-dropeffect"));
+        if (std::optional<bool> const grabbed = semantics.aria_bool(element, "aria-grabbed"))
+            data.grabbed = *grabbed ? "true" : "false";
+        data.braille_role_description = text("aria-brailleroledescription");
         data.key_shortcuts = text("aria-keyshortcuts");
         data.placeholder = text("aria-placeholder");
         if (data.placeholder.empty() && (element.is_html("input") || element.is_html("textarea"))) {
@@ -798,6 +882,7 @@ struct Builder {
         if (!current.empty() && current != "false") {
             static constexpr std::string_view tokens[] = { "page", "step", "location", "date", "time", "true" };
             data.current = std::find(std::begin(tokens), std::end(tokens), current) != std::end(tokens) ? current : "true";
+            data.states |= state_bit(State::Current);
         }
         data.sort = lowered(text("aria-sort"));
         if (data.sort == "none")
@@ -815,8 +900,31 @@ struct Builder {
             if (data.relevant.empty())
                 data.relevant = "additions text";
         }
+        // Inside a live region: the region's values, from the nearest
+        // element above that is one (an aria-live of its own, "off" too, or
+        // a role that implies one).
+        if (data.live.empty()) {
+            for (Element const* at = dom::forms::element_parent(element); at; at = dom::forms::element_parent(*at)) {
+                Role const above = semantics.role(*at);
+                std::optional<std::string_view> const own = semantics.aria(*at, "aria-live");
+                std::string politeness = own ? lowered(collapse_whitespace(*own)) : std::string();
+                if (politeness != "polite" && politeness != "assertive" && politeness != "off")
+                    politeness = std::string(implicit_live(above));
+                if (politeness.empty())
+                    continue;
+                data.container_live = politeness;
+                std::optional<std::string_view> const relevant = semantics.aria(*at, "aria-relevant");
+                data.container_relevant = relevant ? lowered(collapse_whitespace(*relevant)) : std::string("additions text");
+                std::optional<bool> const atomic = semantics.aria_bool(*at, "aria-atomic");
+                data.container_atomic = atomic ? *atomic : implicit_value(above, Aria::Atomic) == "true";
+                data.container_role = implicit_live(above).empty() ? Role::Unknown : above;
+                break;
+            }
+        }
         // Heading level (HTML-AAM §5.2: h1 to h6; aria-level wins).
-        if (std::optional<double> const level = number(semantics.aria(element, "aria-level")); level && *level >= 1)
+        std::optional<double> const level
+            = info(role).supported & bit(Aria::Level) ? number(semantics.aria(element, "aria-level")) : std::nullopt;
+        if (level && *level >= 1)
             data.level = static_cast<int>(*level);
         else if (role == Role::Heading) {
             std::string const& name = element.local_name();
@@ -882,7 +990,8 @@ struct Builder {
                     data.value_min = 0;
                 if (!data.value_max && !implicit_value(role, Aria::ValueMax).empty())
                     data.value_max = 100;
-                if (!data.value_now && (role == Role::Slider || role == Role::ScrollBar) && data.value_min && data.value_max)
+                if (!data.value_now && (role == Role::Slider || role == Role::ScrollBar || role == Role::Separator) && data.value_min
+                    && data.value_max)
                     data.value_now = (*data.value_min + *data.value_max) / 2;
             }
             if (std::optional<std::string_view> const text = semantics.aria(element, "aria-valuetext"))
@@ -1023,7 +1132,11 @@ struct Builder {
         add(Relation::Details, ids(semantics.idrefs(element, "aria-details")));
         add(Relation::Controls, ids(semantics.idrefs(element, "aria-controls")));
         add(Relation::FlowsTo, ids(semantics.idrefs(element, "aria-flowto")));
-        add(Relation::ErrorMessage, ids(semantics.idrefs(element, "aria-errormessage")));
+        // aria-errormessage counts only while the element is invalid
+        // (ARIA 1.2: authors set it, and the user agent exposes it, when
+        // aria-invalid is not false).
+        if (data.states & state_bit(State::Invalid))
+            add(Relation::ErrorMessage, ids(semantics.idrefs(element, "aria-errormessage")));
         if (Element* active = semantics.idref(element, "aria-activedescendant")) {
             std::vector<NodeId> target = ids({ active });
             if (!target.empty())
@@ -1041,11 +1154,20 @@ struct Builder {
         bool const item = role == Role::ListItem || role == Role::Option || role == Role::TreeItem || role == Role::Tab
             || role == Role::MenuItem || role == Role::MenuItemCheckbox || role == Role::MenuItemRadio || role == Role::Radio
             || (role == Role::Article && in.next[data.parent].role == Role::Feed) || (role == Role::Row && is_a(role, Role::Row));
-        if (!item || data.kind != NodeData::Kind::Element)
+        if (data.kind != NodeData::Kind::Element)
             return;
         auto const& element = static_cast<Element const&>(*data.dom);
         std::optional<double> const pos = number(semantics.aria(element, "aria-posinset"));
         std::optional<double> const size = number(semantics.aria(element, "aria-setsize"));
+        if (!item) {
+            // An article outside a feed has the set its author gives, and
+            // none computed.
+            if (role == Role::Article) {
+                data.pos_in_set = pos && *pos >= 1 ? static_cast<int>(*pos) : 0;
+                data.set_size = size && (*size >= 1 || *size == -1) ? static_cast<int>(*size) : 0;
+            }
+            return;
+        }
         if (role == Role::Row) {
             // Rows count only in a tree grid, where they are a tree's items.
             NodeId container = data.parent;
@@ -1114,11 +1236,16 @@ struct Builder {
         collect(collect, table.id);
         std::vector<std::vector<bool>> taken;
         int columns = 0;
+        // A cell's span: an HTML cell's own colspan or rowspan, which wins
+        // over the ARIA one (HTML-AAM: the native attribute is the truth
+        // the table is laid out by), else the author's ARIA span.
         auto const span = [&](NodeData const& cell, std::string_view aria, std::string_view html) {
             auto const& element = static_cast<Element const&>(*cell.dom);
-            std::optional<double> value = number(semantics.aria(element, aria));
-            if (!value && element.is_html())
+            std::optional<double> value;
+            if (element.is_html("td") || element.is_html("th"))
                 value = number(attribute(element, html));
+            if (!value)
+                value = number(semantics.aria(element, aria));
             return value && *value >= 1 ? static_cast<int>(*value) : 1;
         };
         for (std::size_t r = 0; r < rows.size(); ++r) {
@@ -1145,6 +1272,11 @@ struct Builder {
                 cell.column_index = column;
                 cell.column_span = span(cell, "aria-colspan", "colspan");
                 cell.row_span = span(cell, "aria-rowspan", "rowspan");
+                auto const& cell_element = static_cast<Element const&>(*cell.dom);
+                if (std::optional<double> const given = number(semantics.aria(cell_element, "aria-colspan")); given && *given >= 1)
+                    cell.aria_column_span = static_cast<int>(*given);
+                if (std::optional<double> const given = number(semantics.aria(cell_element, "aria-rowspan")); given && *given >= 1)
+                    cell.aria_row_span = static_cast<int>(*given);
                 for (int dr = 0; dr < cell.row_span; ++dr) {
                     std::size_t const rr = r + static_cast<std::size_t>(dr);
                     if (rr >= rows.size())
@@ -1164,25 +1296,37 @@ struct Builder {
         auto const& element = static_cast<Element const&>(*table.dom);
         std::optional<double> const row_count = number(semantics.aria(element, "aria-rowcount"));
         std::optional<double> const column_count = number(semantics.aria(element, "aria-colcount"));
-        table.row_count = row_count ? static_cast<int>(*row_count) : static_cast<int>(rows.size());
-        table.column_count = column_count ? static_cast<int>(*column_count) : columns;
-        // The author's own indices (1-based) stand in for the computed ones.
+        // The counts are the rows and columns there are; the author's own
+        // (which may count rows the page has not loaded) are kept beside.
+        table.row_count = static_cast<int>(rows.size());
+        table.column_count = columns;
+        if (row_count && (*row_count >= 1 || *row_count == -1))
+            table.aria_row_count = static_cast<int>(*row_count);
+        if (column_count && (*column_count >= 1 || *column_count == -1))
+            table.aria_column_count = static_cast<int>(*column_count);
+        // The author's own indices (1-based).
         for (NodeId row_id : rows) {
             NodeData& row = in.next[row_id];
             std::optional<double> const index = number(semantics.aria(static_cast<Element const&>(*row.dom), "aria-rowindex"));
             if (index && *index >= 1)
-                row.row_index = static_cast<int>(*index) - 1;
+                row.aria_row_index = static_cast<int>(*index);
+            if (std::optional<double> const column = number(semantics.aria(static_cast<Element const&>(*row.dom), "aria-colindex"));
+                column && *column >= 1)
+                row.aria_column_index = static_cast<int>(*column);
             for (NodeId cell_id : row.children) {
                 NodeData& cell = in.next[cell_id];
                 if (!is_cell(cell.role))
                     continue;
                 auto const& cell_element = static_cast<Element const&>(*cell.dom);
+                // The author's indices are attributes beside the cell's
+                // place in the table, which the table's interface counts
+                // in (a cell takes its row's aria-rowindex, ARIA 1.2).
                 if (std::optional<double> const own = number(semantics.aria(cell_element, "aria-rowindex")); own && *own >= 1)
-                    cell.row_index = static_cast<int>(*own) - 1;
-                else if (index && *index >= 1)
-                    cell.row_index = row.row_index;
+                    cell.aria_row_index = static_cast<int>(*own);
+                else
+                    cell.aria_row_index = row.aria_row_index;
                 if (std::optional<double> const own = number(semantics.aria(cell_element, "aria-colindex")); own && *own >= 1)
-                    cell.column_index = static_cast<int>(*own) - 1;
+                    cell.aria_column_index = static_cast<int>(*own);
             }
         }
         // Each cell's header cells: the HTML headers attribute, else the
@@ -1259,6 +1403,7 @@ void Tree::update()
     in.next.clear();
     in.next_by_dom.clear();
     Builder builder { in, m_semantics, *m_document, source };
+    builder.find_referenced();
     NodeData& root = builder.make(Key { m_document, NodeData::Kind::Document, 0 }, 0);
     root.role = Role::RootWebArea;
     root.dom = m_document;
@@ -1446,7 +1591,7 @@ void Tree::update()
                 post({ Event::Type::BoundsChanged, id });
         }
         // Focus last: the platforms read the focused node's state as it is now.
-        Element const* now = m_document->focused();
+        Element const* now = effective_focus(*m_document, m_semantics);
         if (now != in.focused_element) {
             NodeId target = root_id;
             if (now) {
@@ -1521,14 +1666,14 @@ void Tree::update()
     in.next_by_dom.clear();
     in.root = root_id;
     in.built = true;
-    in.focused_element = m_document->focused();
+    in.focused_element = effective_focus(*m_document, m_semantics);
     {
         auto const found = in.focused_element ? in.by_dom.find(in.focused_element) : in.by_dom.end();
         in.focused_node = found != in.by_dom.end() ? found->second : root_id;
     }
     in.field_selection.reset();
-    if (in.focused_element && source && is_text_field(*in.focused_element))
-        in.field_selection = source->text_selection(*in.focused_element);
+    if (Element const* const field = m_document->focused(); field && source && is_text_field(*field))
+        in.field_selection = source->text_selection(*field);
 
     // Publish: a node that compares equal to its published copy is shared.
     auto snapshot = std::make_shared<Snapshot>();
