@@ -233,5 +233,45 @@ int main()
     CHECK(spec_of("li:nth-child(2n)") == (Specificity { 0, 1, 1 }));
     CHECK((Specificity { 1, 0, 0 }) > (Specificity { 0, 9, 9 }));
 
+    // --- :has() looks only as deep as its selector reaches -------------------
+    // Each case in an article of its own, so that no other case is a sibling.
+    g_document = html::parse_document(std::string_view(R"(
+<!doctype html>
+<html><body>
+  <article><div id="h1"><section><b class="x"></b></section></div></article>
+  <article><div id="h2"><b class="x"></b></div></article>
+  <article><div id="h3"><i></i><b class="x"></b></div></article>
+  <article><div id="h4"><section><i></i><b class="x"></b></section></div></article>
+  <article><div id="h5"></div><p><b class="x"></b></p></article>
+  <article><div id="h6"></div><p><span><b class="x"></b></span></p></article>
+  <article><div id="h7"></div><i></i><p class="x"></p></article>
+</body></html>)"));
+    CHECK(hits("div:has(> .x)", "h2"));
+    CHECK(hits("div:has(> .x)", "h3"));
+    CHECK(!hits("div:has(> .x)", "h1")); // two levels down
+    CHECK(hits("div:has(> * > .x)", "h1"));
+    CHECK(hits("div:has(> * > .x)", "h4"));
+    CHECK(!hits("div:has(> * > .x)", "h2")); // one level down
+    CHECK(hits("div:has(> i + .x)", "h3")); // a sibling combinator keeps to its level
+    CHECK(!hits("div:has(> i + .x)", "h4"));
+    CHECK(hits("div:has(> * > i + .x)", "h4"));
+    CHECK(!hits("div:has(> * > i + .x)", "h3"));
+    CHECK(hits("div:has(> section b)", "h1")); // a descendant combinator: any depth
+    CHECK(hits("div:has(> section b)", "h4"));
+    CHECK(hits("div:has(.x)", "h1"));
+    CHECK(hits("div:has(.x)", "h4"));
+    CHECK(!hits("div:has(.x)", "h5"));
+    CHECK(hits("div:has(+ p > .x)", "h5"));
+    CHECK(!hits("div:has(+ p > .x)", "h6")); // two levels into the sibling
+    CHECK(hits("div:has(+ p > * > .x)", "h6"));
+    CHECK(!hits("div:has(+ p > * > .x)", "h5"));
+    CHECK(hits("div:has(+ p .x)", "h5"));
+    CHECK(hits("div:has(+ p .x)", "h6"));
+    CHECK(hits("div:has(~ .x)", "h7"));
+    CHECK(!hits("div:has(~ .x)", "h5")); // inside a later sibling, not one
+    CHECK(hits("div:has(~ i + .x)", "h7"));
+    CHECK(hits("div:has(~ p .x)", "h6"));
+    CHECK(!hits("div:has(~ p .x)", "h7"));
+
     return sashfold::test::report("css-selectors");
 }

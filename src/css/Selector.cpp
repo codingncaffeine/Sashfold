@@ -1031,22 +1031,24 @@ dom::Element const* previous_element_sibling(dom::Element const& element)
 // relative to the inner element and the outer list gets its own back.
 thread_local dom::Element const* relative_to = nullptr;
 
-// Every element inside this one, and whether any of them answers.
-template <typename Test> bool any_inside(dom::Element const& element, Test const& test)
+// Every element inside this one down to `depth` levels (1: the children;
+// negative: no end), and whether any of them answers.
+template <typename Test> bool any_inside(dom::Element const& element, Test const& test, int depth = -1)
 {
     for (dom::Node const* child : element.children()) {
         if (!child->is_element())
             continue;
         auto const& candidate = static_cast<dom::Element const&>(*child);
-        if (test(candidate) || any_inside(candidate, test))
+        if (test(candidate) || (depth != 1 && any_inside(candidate, test, depth - 1)))
             return true;
     }
     return false;
 }
 
-// Every element after this one among its siblings, each with everything
-// inside it: `:has(+ div p)` is answered by a p inside the next sibling.
-template <typename Test> bool any_after(dom::Element const& element, Test const& test)
+// Every element after this one among its siblings, each with what is inside
+// it down to `depth` levels (0: none of it; negative: no end): `:has(+ div
+// p)` is answered by a p inside the next sibling.
+template <typename Test> bool any_after(dom::Element const& element, Test const& test, int depth = -1)
 {
     dom::Node const* const parent = element.parent();
     if (!parent)
@@ -1060,11 +1062,28 @@ template <typename Test> bool any_after(dom::Element const& element, Test const&
         if (!past || !node->is_element())
             continue;
         auto const& candidate = static_cast<dom::Element const&>(*node);
-        if (test(candidate) || any_inside(candidate, test))
+        if (test(candidate) || (depth != 0 && any_inside(candidate, test, depth)))
             return true;
     }
     return false;
 }
+
+// How far below the element a relative selector's subject can be, in
+// steps down the tree: with no descendant combinator, one per child
+// combinator (a sibling combinator stays on its level); with one, no end
+// (-1).
+int relative_depth(ComplexSelector const& relative)
+{
+    int depth = 0;
+    for (Combinator const combinator : relative.combinators) {
+        if (combinator == Combinator::Descendant)
+            return -1;
+        if (combinator == Combinator::Child)
+            ++depth;
+    }
+    return depth;
+}
+
 bool same_type(dom::Element const& a, dom::Element const& b)
 {
     return a.namespace_uri() == b.namespace_uri() && a.local_name() == b.local_name();
@@ -1560,7 +1579,9 @@ bool matches_simple(SimpleSelector const& simple, dom::Element const& element)
             auto const test = [&](dom::Element const& candidate) { return matches(inner, candidate); };
             bool const sideways = inner.combinators.front() == Combinator::NextSibling
                 || inner.combinators.front() == Combinator::SubsequentSibling;
-            found = sideways ? any_after(element, test) : any_inside(element, test);
+            // Nothing deeper than the selector reaches can answer it.
+            int const depth = relative_depth(inner);
+            found = sideways ? any_after(element, test, depth) : any_inside(element, test, depth);
             if (found)
                 break;
         }
