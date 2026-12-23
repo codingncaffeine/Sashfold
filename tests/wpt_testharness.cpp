@@ -13,6 +13,7 @@
 #include "net/DataUrl.h"
 #include "net/Url.h"
 #include "platform/Audio.h"
+#include "platform/ScriptThread.h"
 #include "text/FontManager.h"
 #include "ui/Frames.h"
 #include "ui/PageImages.h"
@@ -1544,7 +1545,12 @@ int main(int argc, char** argv)
                 }
             }
         });
-        std::vector<std::thread> workers;
+        // Each worker runs whole pages, their script and their layout, as the
+        // browser's page thread does, and on a stack of that thread's size: on
+        // the platform's default a page that nests a thousand boxes, or a
+        // script that recurses as deep as a page may, would end the run.
+        std::vector<platform::ScriptThread> workers;
+        workers.reserve(static_cast<std::size_t>(jobs));
         for (int w = 0; w < jobs; ++w) {
             workers.emplace_back([&, w] {
                 for (;;) {
@@ -1561,7 +1567,7 @@ int main(int argc, char** argv)
                 }
             });
         }
-        for (std::thread& worker : workers)
+        for (platform::ScriptThread& worker : workers)
             worker.join();
         all_done = true;
         watchdog.join();
