@@ -1541,7 +1541,7 @@ void AtspiBridge::export_interfaces()
         &AtspiBridge::table, &AtspiBridge::table_property);
     m_table_cell = make("TableCell",
         introspection_of("org.a11y.atspi.TableCell",
-            { "GetRowColumnSpan()biiii", "GetColumnHeaderCells()a(so)", "GetRowHeaderCells()a(so)", "=version u r",
+            { "GetRowColumnSpan()iiii", "GetColumnHeaderCells()a(so)", "GetRowHeaderCells()a(so)", "=version u r",
                 "=ColumnSpan i r", "=Position (ii) r", "=RowSpan i r", "=Table (so) r" }),
         { { "version", "u" }, { "ColumnSpan", "i" }, { "Position", "(ii)" }, { "RowSpan", "i" }, { "Table", "(so)" } },
         &AtspiBridge::table_cell, &AtspiBridge::table_cell_property);
@@ -2650,8 +2650,9 @@ std::optional<dbus::Reply> AtspiBridge::table_cell(dbus::Message const& call)
     if (!ref.node)
         return dbus::Reply::failure(std::string(dbus::error_unknown_object), "gone");
     if (call.member == "GetRowColumnSpan") {
-        dbus::Reply reply = returns("biiii");
-        reply.body.boolean(true);
+        // (row, column, row span, column span): libatspi reads four
+        // integers and fails the call on any other signature.
+        dbus::Reply reply = returns("iiii");
         reply.body.int32(ref.node->row_index);
         reply.body.int32(ref.node->column_index);
         reply.body.int32(ref.node->row_span);
