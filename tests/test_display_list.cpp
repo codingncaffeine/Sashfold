@@ -14,6 +14,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
+#include <vector>
 
 // The display list: what a page's painting is recorded as. A list played is
 // the page painted; it holds nothing of the layout it came from, and is the
@@ -216,6 +218,60 @@ int main()
             if (!CHECK_EQ(apart, 0))
                 std::cerr << "  the band at " << top << " is not the page there\n";
         }
+    }
+
+    // --- What is painted apart from the page is told by where it is in the view --
+    {
+        // A fixed bar with words, and a box that sticks below it with words
+        // of its own: scrolled from one place to another, both stand where
+        // they stood in the view, and their number is the same; moved or
+        // changed in the view, it is not.
+        auto const signed_at = [&](std::string const& source, std::vector<float> const& scrolls) {
+            Page page = lay_out(source, 400.0f);
+            layout::ScrollOffset applied;
+            std::vector<std::uint64_t> said;
+            for (float const scroll : scrolls) {
+                layout::apply_page_scroll(page.result, 400, 300, layout::ScrollOffset { 0, scroll }, applied, nullptr);
+                std::unordered_set<layout::Fragment const*> sticky;
+                for (layout::Fragment const* box : paint::sticky_apart_boxes(page.result))
+                    sticky.insert(box);
+                said.push_back(paint::band_signatures(page.result, 128, 0, 1, {}, sticky, true, scroll).apart);
+            }
+            return said;
+        };
+        std::string const page = "<!doctype html><body style='margin:0;font:16px sans-serif'>"
+                                 "<div style='position:fixed;top:0;left:0;width:400px;height:40px;background:#eee'>Fixed words</div>"
+                                 "<div style='height:30000px'><div style='height:900.3px'></div>"
+                                 "<div style='position:sticky;top:50.7px;height:30px;background:#cde'>Stuck words</div></div>";
+        std::vector<float> const scrolls { 1260, 5400, 17003, 1260, 29000 };
+        std::vector<std::uint64_t> const said = signed_at(page, scrolls);
+        for (std::size_t i = 1; i < said.size(); ++i) {
+            if (!CHECK(said[i] == said[0]))
+                std::cerr << "  scrolled to " << scrolls[i] << ", what is apart is told otherwise than at " << scrolls[0] << "\n";
+        }
+        // Laid out again, as a page is laid out again whenever anything in
+        // it changes: the words are shaped anew, and paint as they did.
+        {
+            Page again = lay_out(page, 400.0f);
+            std::vector<std::uint64_t> twice;
+            for (int round = 0; round < 2; ++round) {
+                if (round == 1)
+                    again.result = layout::layout_document(*again.document, again.styles, 400.0f);
+                layout::ScrollOffset applied;
+                layout::apply_page_scroll(again.result, 400, 300, layout::ScrollOffset { 0, 1260 }, applied, nullptr);
+                std::unordered_set<layout::Fragment const*> sticky;
+                for (layout::Fragment const* box : paint::sticky_apart_boxes(again.result))
+                    sticky.insert(box);
+                twice.push_back(paint::band_signatures(again.result, 128, 0, 1, {}, sticky, true, 1260).apart);
+            }
+            CHECK(twice[0] == twice[1]);
+        }
+        // Not yet stuck: the box is somewhere else in the view.
+        CHECK(signed_at(page, { 300 }).front() != said[0]);
+        // The bar's words changed.
+        std::string changed = page;
+        changed.replace(changed.find("Fixed words"), 11, "Fixed wards");
+        CHECK(signed_at(changed, { 1260 }).front() != said[0]);
     }
 
     // --- A part of a list played is that part of the whole ----------------------

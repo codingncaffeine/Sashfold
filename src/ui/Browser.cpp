@@ -19524,8 +19524,10 @@ struct Browser::Impl {
             // boxes, which go on a layer of their own: the window scrolls
             // the two itself while this thread is busy (paint_banded).
             double const now_ms = script_now();
+            if (engine_self != nullptr && active_tab() == tab)
+                refresh_sticky_apart(*tab);
             paint::FixedApart const fixed_kind = engine_self != nullptr && active_tab() == tab
-                ? paint::fixed_apart(tab->layout) : paint::FixedApart::None;
+                ? paint::fixed_apart(tab->layout, &sticky_apart) : paint::FixedApart::None;
             // Fixed boxes tangled with the page (something else paints over
             // one) cannot stay still apart from it: no picture to scroll.
             bool const scrolls_apart = engine_self != nullptr && active_tab() == tab && fixed_kind != paint::FixedApart::Tangled;
@@ -19784,6 +19786,26 @@ struct Browser::Impl {
                             fixed_boxes = std::move(painted);
                         fixed_boxes_generation = tall_epoch(*tab);
                         fixed_boxes_signature = tall_apart_signature;
+                    } else if (fixed_kind == paint::FixedApart::Apart) {
+                        // SASHFOLD_CHECK_PAINT: the fixed boxes kept, against
+                        // the fixed boxes painted now.
+                        static bool const checked = [] { char const* const value = std::getenv("SASHFOLD_CHECK_PAINT"); return value && *value && *value != '0'; }();
+                        if (checked) {
+                            Bitmap fresh(c.content.width, c.content.height, Color::rgba(0, 0, 0, 0));
+                            paint::paint_page(fresh, tab->layout, 0, -static_cast<float>(tab->scroll_y), &tab->backgrounds, &tab->scrolls, nullptr,
+                                &tab->shown_apart, paint::FixedBoxes::Only);
+                            std::size_t apart = 0;
+                            for (int y = 0; y < fresh.height(); ++y) {
+                                for (int x = 0; x < fresh.width(); ++x)
+                                    apart += fresh.pixel(x, y) == fixed_boxes->pixel(x, y) ? 0 : 1;
+                            }
+                            if (apart > 0)
+                                std::cerr << "paint check: " << apart << " pixels of the kept fixed boxes differ from a fresh paint (scrolled to " << tab->scroll_y
+                                          << ")\n";
+                            static std::uint64_t checks = 0;
+                            if (++checks % 100 == 1)
+                                std::cerr << "paint check: the kept fixed boxes checked " << checks << " times\n";
+                        }
                     }
                     if (thumb_apart) {
                         // The fixed boxes as they were painted, for as long

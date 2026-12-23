@@ -151,7 +151,8 @@ DisplayList record_page(int width, int height, std::optional<Rect> clip, layout:
 // positioned box with a higher z-index than a fixed one would end up under
 // it), else they are tangled with the page and go with it.
 enum class FixedApart : std::uint8_t { None, Apart, Tangled };
-FixedApart fixed_apart(layout::LayoutResult const& page);
+// `sticky_apart`: sticky_apart_boxes(page), when the caller has them.
+FixedApart fixed_apart(layout::LayoutResult const& page, std::unordered_set<layout::Fragment const*> const* sticky_apart = nullptr);
 // The sticky boxes that stick to the page itself (no box around one
 // scrolls) and paint at the page's own level: painted apart with the fixed
 // boxes, as an engine gives each its own layer, since the page moving
