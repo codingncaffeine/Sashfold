@@ -5765,6 +5765,18 @@ struct RuleSet {
                     case K::Dir: case K::Lang:
                         has_reads.other = true;
                         break;
+                    // The other side of a pair filed under one key: an
+                    // element in it lists none, so the compound can match
+                    // one that bears no key. :invalid and :out-of-range
+                    // also turn where neither side applied before (a
+                    // control no longer disabled, a new type), which no
+                    // listed feature shows.
+                    case K::Invalid: case K::OutOfRange:
+                        has_reads.other = true;
+                        break;
+                    case K::Enabled: case K::Optional: case K::ReadOnly:
+                        has_reads.keys.insert(feature_key(simple));
+                        break;
                     default:
                         if (std::string key = feature_key(simple); !key.empty() && key != "[dir" && key != "[lang") {
                             has_reads.keys.insert(std::move(key));
@@ -6012,18 +6024,27 @@ struct RuleSet {
 
     // A place read far along the siblings by compound `c` of a selector:
     // the children it reaches are the ones that compound can match, by its
-    // feature; for an argument's last compound, which is tested where the
-    // argument is, by the feature of `outer` when it names none of its own.
+    // feature, and the ones a run of + and ~ after it ends on, which follow
+    // whichever child's place moved however far off it stands
+    // (`p:nth-child(3) + .x`); for an argument's last compound, which is
+    // tested where the argument is, by the feature of `outer` when it names
+    // none of its own.
     void note_places_read(bool& any, std::unordered_set<std::string>& keys, ComplexSelector const& selector, std::size_t c,
         CompoundSelector const* outer)
     {
-        std::string key = subject_key(selector.compounds[c]);
-        if (key.empty() && outer && c + 1 == selector.compounds.size())
-            key = subject_key(*outer);
-        if (key.empty())
-            any = true;
-        else
-            keys.insert(std::move(key));
+        std::size_t end = c;
+        while (end < selector.combinators.size()
+            && (selector.combinators[end] == Combinator::NextSibling || selector.combinators[end] == Combinator::SubsequentSibling))
+            ++end;
+        for (std::size_t const at : { c, end }) {
+            std::string key = subject_key(selector.compounds[at]);
+            if (key.empty() && outer && at + 1 == selector.compounds.size())
+                key = subject_key(*outer);
+            if (key.empty())
+                any = true;
+            else
+                keys.insert(std::move(key));
+        }
     }
 
     // `anchored`: the selector is the argument of an :is(), :not() or

@@ -1822,6 +1822,311 @@ void held_states_leave_with_the_tree()
     CHECK(kept.styles.at(page.body).background_color.b != 3);
 }
 
+// One step of a sheet's case: no whole restyle, and the same styles as a
+// whole resolution (the sheet named when they differ).
+void step_matches(dom::Document const& document, css::StyleSet const& set, Kept& kept, std::string_view sheet, std::string_view what)
+{
+    Step const done = update_and_check(document, set, kept);
+    if (done.difference)
+        std::cout << "  " << sheet.substr(0, sheet.find('{')) << "after " << what << ": " << *done.difference << "\n";
+    CHECK_EQ(done.difference.value_or(""), std::string());
+}
+
+// A place read on an element that a run of + or ~ then leaves
+// (`p:nth-child(2) + .x`): the element the run ends on turns with that
+// place, however far it stands from where a child came or went.
+void places_read_before_a_sibling_run()
+{
+    std::string_view const sheets[] = {
+        "p:nth-child(3) + .x { margin-top: 2px }\n",
+        "p:first-of-type + .x { margin-top: 2px }\n",
+        "p:nth-last-child(4) + .x { margin-top: 2px }\n",
+        "p:last-of-type ~ .x { margin-top: 2px }\n",
+        "p:nth-child(7) + .x + .y { margin-top: 2px }\n",
+        "p:last-of-type + .x ~ .y { margin-top: 2px }\n",
+    };
+    for (std::string_view const sheet : sheets) {
+        Page page = make_page(200);
+        dom::Element* list = make(*page.document, "div", "list");
+        page.elements.push_back(list);
+        auto const add = [&](std::string_view tag, std::string_view classes, dom::Node* before) {
+            dom::Element* element = make(*page.document, tag, classes);
+            page.elements.push_back(element);
+            list->insert_before(*element, before);
+            return element;
+        };
+        for (std::string_view const classes : { "a", "a", "a", "a", "a", "a" })
+            add("div", classes, nullptr);
+        add("p", "", nullptr);
+        add("div", "x", nullptr);
+        add("div", "y", nullptr);
+        add("div", "x", nullptr);
+        add("p", "", nullptr);
+        add("div", "x", nullptr);
+        add("div", "y", nullptr);
+        for (std::string_view const classes : { "a", "a", "a", "a", "a", "a" })
+            add("div", classes, nullptr);
+        page.body->append_child(*list);
+        css::StyleSet set(std::vector<css::SheetSource> { { std::string(sheet), std::nullopt } });
+        Kept kept;
+        update_and_check(*page.document, set, kept);
+        // From the front: out, out, out, out, then back in one by one; a p
+        // coming first and going again.
+        std::vector<dom::Element*> taken;
+        for (int i = 0; i < 4; ++i) {
+            auto* const first = static_cast<dom::Element*>(element_child(*list, 0));
+            taken.push_back(first);
+            first->remove();
+            step_matches(*page.document, set, kept, sheet, "a removal at the front");
+        }
+        for (dom::Element* back : taken) {
+            list->insert_before(*back, list->children().front());
+            step_matches(*page.document, set, kept, sheet, "an arrival at the front");
+        }
+        dom::Element* lead = add("p", "", list->children().front());
+        step_matches(*page.document, set, kept, sheet, "a p at the front");
+        lead->remove();
+        step_matches(*page.document, set, kept, sheet, "the p at the front leaving");
+        // From the back the same way, and a p coming last.
+        taken.clear();
+        for (int i = 0; i < 6; ++i) {
+            auto* const last = static_cast<dom::Element*>(list->children().back());
+            taken.push_back(last);
+            last->remove();
+            step_matches(*page.document, set, kept, sheet, "a removal at the back");
+        }
+        for (auto it = taken.rbegin(); it != taken.rend(); ++it) {
+            list->append_child(**it);
+            step_matches(*page.document, set, kept, sheet, "an arrival at the back");
+        }
+        dom::Element* tail = add("p", "", nullptr);
+        step_matches(*page.document, set, kept, sheet, "a p at the back");
+        tail->remove();
+        step_matches(*page.document, set, kept, sheet, "the p at the back leaving");
+    }
+}
+
+// :has() arguments that test a state most elements are in by default
+// (:enabled, :optional, :invalid, :read-only, :out-of-range), filed under
+// the feature of the state they are the other side of: an element that
+// comes or goes in that state turns the anchors above it, and so does a
+// control that turns invalid where it was neither valid nor invalid.
+void has_reads_states_held_by_default()
+{
+    struct Case {
+        std::string_view sheet;
+        std::string_view tag;
+        std::vector<std::pair<std::string, std::string>> attributes;
+        std::string_view anchor; // the class of the element it goes into
+    };
+    Case const cases[] = {
+        { ".row:has(:enabled) { color: rgb(200, 0, 0) }\n", "button", {}, "row" },
+        { ".row:has(:optional) { margin-top: 2px }\n", "input", {}, "row" },
+        { ".row:has(:invalid) { padding-left: 3px }\n", "input", { { "required", "" } }, "row" },
+        { ".row:has(:out-of-range) { margin-bottom: 1px }\n", "input", { { "type", "number" }, { "min", "5" }, { "value", "1" } }, "row" },
+        { ".e:has(:read-only) { margin-bottom: 1px }\n", "span", {}, "e" },
+        { ".row:has(> b + :read-only) { margin-bottom: 1px }\n", "span", {}, "row" },
+    };
+    auto const anchor_in = [](Page& page, std::string_view classes) -> dom::Element* {
+        dom::Element* group = group_holding(page, "row");
+        if (!group)
+            return nullptr;
+        for (dom::Node* row : group->children()) {
+            if (classes == "row")
+                return static_cast<dom::Element*>(row);
+            for (dom::Node* child : row->children()) {
+                if (child->is_element() && static_cast<dom::Element*>(child)->find_attribute("class")
+                    && static_cast<dom::Element*>(child)->find_attribute("class")->value == classes)
+                    return static_cast<dom::Element*>(child);
+            }
+        }
+        return nullptr;
+    };
+    for (Case const& test : cases) {
+        auto const make_control = [&](Page& page) {
+            dom::Element* control = make(*page.document, test.tag, "");
+            for (auto const& [name, value] : test.attributes)
+                control->attributes().push_back(dom::Attr { name, value, "", "" });
+            page.elements.push_back(control);
+            return control;
+        };
+        {
+            Page page = make_page(1000);
+            css::StyleSet set(std::vector<css::SheetSource> { { std::string(test.sheet), std::nullopt } });
+            Kept kept;
+            update_and_check(*page.document, set, kept);
+            dom::Element* anchor = anchor_in(page, test.anchor);
+            CHECK(anchor != nullptr);
+            if (!anchor)
+                return;
+            dom::Element* control = make_control(page);
+            anchor->append_child(*control);
+            step_matches(*page.document, set, kept, test.sheet, "an arrival");
+            control->remove();
+            step_matches(*page.document, set, kept, test.sheet, "a removal");
+            // Inside an element that comes and goes with it.
+            dom::Element* holder = make(*page.document, "div", "holder");
+            page.elements.push_back(holder);
+            holder->append_child(*control);
+            anchor->append_child(*holder);
+            step_matches(*page.document, set, kept, test.sheet, "an arrival inside another");
+            holder->remove();
+            step_matches(*page.document, set, kept, test.sheet, "a removal inside another");
+        }
+        // There from the start, and taken out.
+        Page page = make_page(1000);
+        css::StyleSet set(std::vector<css::SheetSource> { { std::string(test.sheet), std::nullopt } });
+        dom::Element* anchor = anchor_in(page, test.anchor);
+        CHECK(anchor != nullptr);
+        if (!anchor)
+            return;
+        dom::Element* control = make_control(page);
+        anchor->append_child(*control);
+        Kept kept;
+        update_and_check(*page.document, set, kept);
+        control->remove();
+        step_matches(*page.document, set, kept, test.sheet, "a removal of one there from the start");
+    }
+    // A required control that is disabled is neither valid nor invalid;
+    // enabled again, it is invalid.
+    Page page = make_page(1000);
+    std::string_view const sheet = ".row:has(:invalid) { padding-left: 3px }\n";
+    css::StyleSet set(std::vector<css::SheetSource> { { std::string(sheet), std::nullopt } });
+    dom::Element* row = anchor_in(page, "row");
+    CHECK(row != nullptr);
+    if (!row)
+        return;
+    dom::Element* control = make(*page.document, "input", "");
+    control->attributes().push_back(dom::Attr { "required", "", "", "" });
+    control->attributes().push_back(dom::Attr { "disabled", "", "", "" });
+    page.elements.push_back(control);
+    row->append_child(*control);
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    CHECK(kept.styles.at(row).padding_left.value != 3.0f);
+    remove_attribute(*control, "disabled");
+    step_matches(*page.document, set, kept, sheet, "a control enabled");
+    CHECK_EQ(kept.styles.at(row).padding_left.value, 3.0f);
+}
+
+// What a :has() argument reads through an argument of its own (`of S`,
+// :is(), :not()): a change of it turns the anchors above, like one the
+// argument tests itself.
+void has_reads_through_arguments()
+{
+    std::string_view const sheets[] = {
+        ".group:has(.leaf:nth-child(2 of .on)) { color: rgb(200, 0, 0) }\n",
+        ".group:has(:is(.row > [data-k=\"2\"])) { margin-top: 2px }\n",
+        ".group:has(.leaf:not(.off)) { padding-left: 3px }\n",
+        ".group:has(:where(.tail:hover)) { margin-bottom: 1px }\n",
+    };
+    for (std::string_view const sheet : sheets) {
+        Page page = make_page(1000);
+        css::StyleSet set(std::vector<css::SheetSource> { { std::string(sheet), std::nullopt } });
+        Kept kept;
+        update_and_check(*page.document, set, kept);
+        dom::Element* group = group_holding(page, "row");
+        CHECK(group != nullptr);
+        if (!group)
+            return;
+        auto* const row = static_cast<dom::Element*>(element_child(*group, 2));
+        auto* const leaf = static_cast<dom::Element*>(element_child(*row, 1));
+        toggle_class(*leaf, "on");
+        step_matches(*page.document, set, kept, sheet, "a class on");
+        set_attribute(*leaf, "data-k", "2");
+        step_matches(*page.document, set, kept, sheet, "an attribute set");
+        // Every leaf of the group off, then one on again.
+        for (dom::Node* each_row : group->children()) {
+            for (dom::Node* child : each_row->children()) {
+                if (child->is_element() && static_cast<dom::Element*>(child)->find_attribute("class")
+                    && static_cast<dom::Element*>(child)->find_attribute("class")->value.starts_with("leaf"))
+                    toggle_class(*static_cast<dom::Element*>(child), "off");
+            }
+        }
+        step_matches(*page.document, set, kept, sheet, "every leaf off");
+        toggle_class(*leaf, "off");
+        step_matches(*page.document, set, kept, sheet, "one leaf back");
+        page.document->set_hovered(static_cast<dom::Element*>(row->children().back()));
+        step_matches(*page.document, set, kept, sheet, "a hover");
+        page.document->set_hovered(nullptr);
+        step_matches(*page.document, set, kept, sheet, "the hover gone");
+        toggle_class(*leaf, "on");
+        step_matches(*page.document, set, kept, sheet, "a class off");
+    }
+}
+
+// A subject filed under one feature with the rest of its compound kept
+// beside it: another rule, in the same sheet or another, that needs no more
+// than that feature reaches every element that bears it.
+void subjects_filed_twice()
+{
+    std::string_view const pairs[][2] = {
+        { ".on .leaf.pick { color: rgb(200, 0, 0) }\n", ".on .leaf { margin-top: 1px }\n" },
+        { ".on .leaf { margin-top: 1px }\n", ".on .leaf.pick { color: rgb(200, 0, 0) }\n" },
+        { ".on .leaf.pick { color: rgb(200, 0, 0) }\n", ".on span.leaf { margin-top: 1px }\n" },
+        { ".on .leaf[data-k] { color: rgb(200, 0, 0) }\n", ".on .leaf:hover, .on .leaf.x.y { margin-top: 1px }\n.on .leaf:not(.pick) { padding-top: 1px }\n" },
+    };
+    for (auto const& pair : pairs) {
+        Page page = make_page(1000);
+        css::StyleSet set(std::vector<css::SheetSource> { { std::string(pair[0]), std::nullopt }, { std::string(pair[1]), std::nullopt } });
+        Kept kept;
+        update_and_check(*page.document, set, kept);
+        dom::Element* group = group_holding(page, "row");
+        CHECK(group != nullptr);
+        if (!group)
+            return;
+        auto* const row = static_cast<dom::Element*>(element_child(*group, 0));
+        toggle_class(*static_cast<dom::Element*>(element_child(*row, 0)), "pick");
+        step_matches(*page.document, set, kept, pair[1], "a pick");
+        toggle_class(*group, "on");
+        step_matches(*page.document, set, kept, pair[1], "the group on");
+        toggle_class(*group, "on");
+        step_matches(*page.document, set, kept, pair[1], "the group off");
+    }
+}
+
+// Compounds of an argument tested above the subject or before an element
+// above it: a change of their features reaches the subjects inside and
+// after, however deep.
+void argument_compounds_reach_far()
+{
+    std::string_view const sheets[] = {
+        ".leaf:is(.row.pick ~ .row *) { margin-top: 1px }\n",
+        ".leaf:is(.group.on > .row:first-child *) { margin-top: 1px }\n",
+        ".tail:not(:is(.themed, .on) *) { padding-top: 2px }\n",
+        ".leaf:where(.row:hover + .row > *) { margin-bottom: 1px }\n",
+        ".box:is(.on *) .leaf, .row:is(.pick + *) > .tail { padding-left: 1px }\n",
+    };
+    for (std::string_view const sheet : sheets) {
+        Page page = make_page(1000);
+        css::StyleSet set(std::vector<css::SheetSource> { { std::string(sheet), std::nullopt } });
+        Kept kept;
+        update_and_check(*page.document, set, kept);
+        dom::Element* group = group_holding(page, "row");
+        CHECK(group != nullptr);
+        if (!group)
+            return;
+        auto* const first_row = static_cast<dom::Element*>(element_child(*group, 0));
+        auto* const third_row = static_cast<dom::Element*>(element_child(*group, 2));
+        toggle_class(*first_row, "pick");
+        step_matches(*page.document, set, kept, sheet, "a pick on the first row");
+        toggle_class(*group, "on");
+        step_matches(*page.document, set, kept, sheet, "the group on");
+        toggle_class(*page.body, "on");
+        step_matches(*page.document, set, kept, sheet, "the body on");
+        page.document->set_hovered(static_cast<dom::Element*>(element_child(*third_row, 0)));
+        step_matches(*page.document, set, kept, sheet, "a hover in a row");
+        toggle_class(*first_row, "pick");
+        toggle_class(*group, "on");
+        step_matches(*page.document, set, kept, sheet, "both off");
+        // The hovered leaf moved to another row: the row it left is no
+        // longer hovered, and nothing is.
+        auto* const leaf = static_cast<dom::Element*>(element_child(*third_row, 0));
+        static_cast<dom::Element*>(element_child(*group, 4))->append_child(*leaf);
+        step_matches(*page.document, set, kept, sheet, "the hovered leaf moved");
+    }
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -1856,6 +2161,11 @@ int main(int argc, char** argv)
             has_needs_what_its_argument_reads();
             subjects_need_their_whole_compound();
             held_states_leave_with_the_tree();
+            places_read_before_a_sibling_run();
+            has_reads_states_held_by_default();
+            has_reads_through_arguments();
+            subjects_filed_twice();
+            argument_compounds_reach_far();
             reaches();
             first_letters_handed_down();
             focus_moves_up();
