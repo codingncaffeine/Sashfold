@@ -1543,6 +1543,111 @@ void has_sibling_reads_stay_with_the_anchors()
     CHECK_EQ(removed.difference.value_or(""), std::string());
 }
 
+// A long list of rows, and paragraphs among them, at the end of the body.
+dom::Element* add_list(Page& page, std::size_t rows)
+{
+    dom::Element* list = make(*page.document, "div", "list");
+    page.elements.push_back(list);
+    for (std::size_t i = 0; i < rows; ++i) {
+        dom::Element* row = make(*page.document, i % 5 == 2 ? "p" : "div", "row");
+        row->append_child(*make_text(*page.document, "row"));
+        page.elements.push_back(row);
+        list->append_child(*row);
+    }
+    page.body->append_child(*list);
+    return list;
+}
+
+dom::Node* element_child(dom::Node& parent, std::size_t index)
+{
+    for (dom::Node* child : parent.children()) {
+        if (child->is_element() && index-- == 0)
+            return child;
+    }
+    return nullptr;
+}
+
+// A child coming or going moves the places of the children beside where it
+// came or went, and as far on from there as the selectors read: a list's
+// first and last rows, the row after a new one, all after it where places
+// are counted from the front, all before it where they are counted from the
+// back. Text coming or going moves none.
+void places_move_from_where_a_child_came()
+{
+    struct Case {
+        std::string_view sheet;
+        bool from_front;
+        bool from_back;
+    };
+    Case const cases[] = {
+        { ".row:first-child { margin-top: 2px }\n.row:last-child { margin-bottom: 2px }\n.row + .row { padding-top: 1px }\n"
+          ".row:only-child { padding-left: 2px }\n",
+            false, false },
+        { ".row:nth-child(odd) { margin-top: 2px }\np:first-of-type { padding-top: 3px }\n", true, false },
+        { ".row:nth-last-child(3n) { margin-top: 2px }\np:last-of-type { padding-top: 3px }\n", false, true },
+        { ".row + .row + .row { margin-top: 2px }\n.list > :first-child .x { color: rgb(1, 2, 3) }\n", false, false },
+        { ".row ~ p { margin-top: 2px }\n", true, false },
+    };
+    for (Case const& test : cases) {
+        Page page = make_page(1000);
+        std::size_t const rows = 300;
+        dom::Element* list = add_list(page, rows);
+        css::StyleSet set(std::vector<css::SheetSource> { { std::string(test.sheet), std::nullopt } });
+        Kept kept;
+        update_and_check(*page.document, set, kept);
+        auto const step = [&](std::size_t most) {
+            Step const done = update_and_check(*page.document, set, kept);
+            CHECK(!done.outcome.whole);
+            CHECK_EQ(done.difference.value_or(""), std::string());
+            if (done.outcome.computed > most)
+                std::cout << "  " << test.sheet.substr(0, 40) << "...: " << done.outcome.computed << " computed, at most " << most << " expected\n";
+            CHECK(done.outcome.computed <= most);
+        };
+        std::size_t const near = 3 + 2; // the new one, those beside it, and a run of + after them
+        // At the end, in the middle, at the front.
+        dom::Element* last = make(*page.document, "div", "row");
+        page.elements.push_back(last);
+        list->append_child(*last);
+        step(test.from_back ? rows + 2 : near);
+        dom::Element* middle = make(*page.document, "p", "row");
+        page.elements.push_back(middle);
+        list->insert_before(*middle, element_child(*list, 150));
+        step(test.from_front || test.from_back ? rows / 2 + near : near);
+        dom::Element* first = make(*page.document, "p", "row");
+        page.elements.push_back(first);
+        list->insert_before(*first, list->children().front());
+        step(test.from_front ? rows + 4 : near);
+        // Taken out again: from the front, the middle, the end.
+        first->remove();
+        step(test.from_front ? rows + 4 : near);
+        middle->remove();
+        step(test.from_front || test.from_back ? rows / 2 + near : near);
+        last->remove();
+        step(test.from_back ? rows + 2 : near);
+        // Two rows out of the middle, side by side, and one moved to the front.
+        element_child(*list, 100)->remove();
+        element_child(*list, 100)->remove();
+        list->insert_before(*element_child(*list, 200), list->children().front());
+        step(test.from_front || test.from_back ? rows + 4 : 3 * near);
+        // Text, which has no place among the elements.
+        list->append_child(*make_text(*page.document, "more"));
+        list->insert_before(*make_text(*page.document, "before"), list->children().front());
+        step(1);
+    }
+    // One left, then none.
+    Page page = make_page(100);
+    dom::Element* list = add_list(page, 2);
+    css::StyleSet set(std::vector<css::SheetSource> { { std::string(cases[0].sheet), std::nullopt } });
+    Kept kept;
+    update_and_check(*page.document, set, kept);
+    element_child(*list, 0)->remove();
+    Step const one = update_and_check(*page.document, set, kept);
+    CHECK_EQ(one.difference.value_or(""), std::string());
+    CHECK_EQ(kept.styles.at(static_cast<dom::Element*>(element_child(*list, 0))).padding_left.value, 2.0f);
+    element_child(*list, 0)->remove();
+    CHECK_EQ(update_and_check(*page.document, set, kept).difference.value_or(""), std::string());
+}
+
 // With no argument, every case. With `<part> <parts>` (part counted from
 // 1), the cases that fall to that part: each case stands alone — a page of
 // its own, checked whole after every change — and together they take most
@@ -1572,6 +1677,7 @@ int main(int argc, char** argv)
             places_reach_by_feature();
             emptiness_is_the_holders();
             has_sibling_reads_stay_with_the_anchors();
+            places_move_from_where_a_child_came();
             reaches();
             first_letters_handed_down();
             focus_moves_up();

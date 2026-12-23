@@ -5853,6 +5853,22 @@ struct RuleSet {
         }
     }
 
+    // A place read far along the siblings by compound `c` of a selector:
+    // the children it reaches are the ones that compound can match, by its
+    // feature; for an argument's last compound, which is tested where the
+    // argument is, by the feature of `outer` when it names none of its own.
+    void note_places_read(bool& any, std::unordered_set<std::string>& keys, ComplexSelector const& selector, std::size_t c,
+        CompoundSelector const* outer)
+    {
+        std::string key = subject_key(selector.compounds[c]);
+        if (key.empty() && outer && c + 1 == selector.compounds.size())
+            key = subject_key(*outer);
+        if (key.empty())
+            any = true;
+        else
+            keys.insert(std::move(key));
+    }
+
     // `anchored`: the selector is the argument of an :is(), :not() or
     // :where() in a compound noted as an anchor, so a :has() on its subject
     // is tested on the anchor.
@@ -5867,6 +5883,26 @@ struct RuleSet {
             Combinator const combinator = selector.combinators[i];
             if (combinator == Combinator::NextSibling || combinator == Combinator::SubsequentSibling) {
                 uses.sibling_combinators = true;
+                // How far on this run of + and ~ reaches from where it starts:
+                // as many elements as it has +, or with a ~ every one after
+                // that the compound it ends on can match.
+                if (i == 0 || (selector.combinators[i - 1] != Combinator::NextSibling && selector.combinators[i - 1] != Combinator::SubsequentSibling)) {
+                    std::size_t steps = 0;
+                    bool every = false;
+                    std::size_t end = i;
+                    for (; end < selector.combinators.size(); ++end) {
+                        if (selector.combinators[end] == Combinator::NextSibling)
+                            ++steps;
+                        else if (selector.combinators[end] == Combinator::SubsequentSibling)
+                            every = true;
+                        else
+                            break;
+                    }
+                    if (every)
+                        note_places_read(uses.places_forward_any, uses.places_forward, selector, end, outer);
+                    else
+                        uses.sibling_reach = static_cast<std::uint8_t>(std::min<std::size_t>(std::max<std::size_t>(uses.sibling_reach, steps), 254));
+                }
                 // The sibling it reaches is not the subject: what is inside
                 // that sibling reads it too (`h1 + div span`).
                 if (!subject || in_has || i + 2 != selector.compounds.size())
@@ -5908,12 +5944,23 @@ struct RuleSet {
                 case SimpleSelector::PseudoKind::NthOfType:
                 case SimpleSelector::PseudoKind::NthLastOfType:
                     uses.positional = true;
+                    // An element of a type before or after may stand far off.
+                    if (simple.pseudo == SimpleSelector::PseudoKind::FirstOfType || simple.pseudo == SimpleSelector::PseudoKind::OnlyOfType
+                        || simple.pseudo == SimpleSelector::PseudoKind::NthOfType)
+                        note_places_read(uses.places_forward_any, uses.places_forward, selector, c, outer);
+                    if (simple.pseudo == SimpleSelector::PseudoKind::LastOfType || simple.pseudo == SimpleSelector::PseudoKind::OnlyOfType
+                        || simple.pseudo == SimpleSelector::PseudoKind::NthLastOfType)
+                        note_places_read(uses.places_backward_any, uses.places_backward, selector, c, outer);
                     if (!subject_compound || in_has)
                         uses.positional_above = true;
                     break;
                 case SimpleSelector::PseudoKind::NthChild:
                 case SimpleSelector::PseudoKind::NthLastChild:
                     uses.positional = true;
+                    if (simple.pseudo == SimpleSelector::PseudoKind::NthChild)
+                        note_places_read(uses.places_forward_any, uses.places_forward, selector, c, outer);
+                    else
+                        note_places_read(uses.places_backward_any, uses.places_backward, selector, c, outer);
                     if (!subject_compound || in_has)
                         uses.positional_above = true;
                     if (simple.argument) {
@@ -6457,6 +6504,11 @@ void RuleSet::take_invalidation_of(RuleSet const& scope)
     uses.positional_above = uses.positional_above || scope.uses.positional_above;
     uses.siblings_above = uses.siblings_above || scope.uses.siblings_above;
     uses.places_reach_any = uses.places_reach_any || scope.uses.places_reach_any;
+    uses.places_forward_any = uses.places_forward_any || scope.uses.places_forward_any;
+    uses.places_forward.insert(scope.uses.places_forward.begin(), scope.uses.places_forward.end());
+    uses.places_backward_any = uses.places_backward_any || scope.uses.places_backward_any;
+    uses.places_backward.insert(scope.uses.places_backward.begin(), scope.uses.places_backward.end());
+    uses.sibling_reach = std::max(uses.sibling_reach, scope.uses.sibling_reach);
     uses.places_reach.insert(scope.uses.places_reach.begin(), scope.uses.places_reach.end());
     uses.nth_of = uses.nth_of || scope.uses.nth_of;
     uses.nth_of_reads_inside = uses.nth_of_reads_inside || scope.uses.nth_of_reads_inside;
@@ -16329,7 +16381,6 @@ enum class RestyleWhy : std::uint8_t {
     ChildrenAll, // a sibling came or went, read inside any element
     NthOf, // a sibling's own change, through `of S`
     SlotSibling, // a sibling slotted beside it changed, through `of S`
-    AfterArrivalAll, // after a new sibling, read inside any element
     AnchorAll, // a :has() anchor whose subjects name nothing
     AnchorSiblings, // after an anchor, through + or ~
     ReadsPlaces, // a sibling came or changed, and its inside reads its place
@@ -16349,7 +16400,7 @@ enum class RestyleWhy : std::uint8_t {
 
 constexpr std::string_view restyle_why_names[] = {
     "new", "marked-subtree", "host-sheets", "shadow-sheets", "emptiness-inside", "children-all", "nth-of", "slot-sibling",
-    "after-arrival-all", "anchor-all", "anchor-siblings", "reads-places", "own", "forced", "animated", "inherited",
+    "anchor-all", "anchor-siblings", "reads-places", "own", "forced", "animated", "inherited",
     "parent-subtree", "inherits-explicitly", "reached", "places-moved", "after-arrival", "emptiness", "beside-change",
 };
 static_assert(std::size(restyle_why_names) == static_cast<std::size_t>(RestyleWhy::Count));
@@ -16879,19 +16930,52 @@ struct Updater {
         RestyleWhy all_why = RestyleWhy::ParentSubtree; // for a trace
         if (!all && holder->is_shadow_root() && changed(holder->style_marks().subtree))
             all = true, all_why = RestyleWhy::ShadowSheets;
-        // A child came or went: the others' places and what precedes them
-        // changed. Where the selectors read those only on their subject, each
-        // child is computed again itself; where they read them on an ancestor
-        // of the subject (`li:nth-child(odd) span`, `h1 + div span`), each
-        // with everything in it.
-        bool places_moved = false;
+        // A child came or went: the places of the others, and what precedes
+        // them, may have moved. In the tree such a change starts at the new
+        // children and at the ones beside where one came or went (their
+        // `siblings` mark), and runs on as far as the selectors read places
+        // and siblings, to the children they read them on
+        // (StyleUses::sibling_reach, places_forward, places_backward); a slot
+        // shows some of a host's children, and every one's place may have
+        // moved. Where the selectors read places only on
+        // their subject, each child reached is computed again itself; where
+        // they read them on an ancestor of the subject (`li:nth-child(odd)
+        // span`, `h1 + div span`), with everything in it.
+        constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+        bool places_every = false;
+        std::size_t first_start = none; // which element children a change starts at: the first and the last
+        std::size_t last_start = 0;
         if (!all && changed(holder->style_marks().children) && (uses.sibling_combinators || uses.positional)) {
-            if (uses.places_reach_any)
-                all = true, all_why = RestyleWhy::ChildrenAll;
-            else
-                places_moved = true;
+            if (holder != &parent && !holder->is_shadow_root()) {
+                if (uses.places_reach_any)
+                    all = true, all_why = RestyleWhy::ChildrenAll;
+                else
+                    places_every = true;
+            } else {
+                std::size_t index = 0;
+                for (dom::Node const* child : children) {
+                    if (!child->is_element())
+                        continue;
+                    dom::Node::StyleMarks const& marks = child->style_marks();
+                    if (changed(marks.siblings) || changed(marks.subtree) || !resolver.map.contains(static_cast<dom::Element const*>(child))) {
+                        first_start = std::min(first_start, index);
+                        last_start = index;
+                    }
+                    ++index;
+                }
+            }
         }
-        bool after_arrival = false; // a new child: the ones after it, themselves
+        std::size_t const sibling_reach = uses.sibling_reach;
+        std::size_t passed_start = none; // the last element child a change starts at, walked past
+        std::size_t element_index = 0;
+        auto const read_forward = [&](dom::Element const& element) {
+            return uses.places_forward_any || named_by(element, uses.places_forward);
+        };
+        // A new child (or one whose emptiness turned): the ones after it
+        // through + and ~, themselves: as many as a run of + reaches, and
+        // every one a run with a ~ can end on.
+        std::size_t after_arrival_left = 0;
+        bool passed_arrival = false;
         // Through `of S` a child whose own state changed moves the places of
         // the others among what S matches; with no other element among them
         // (the root, an only child) there is no place to move, and its change
@@ -16946,7 +17030,7 @@ struct Updater {
         // feature reaches them, themselves and what is inside the ones the
         // selectors reach into (`after_feature_change`).
         bool after_change = false;
-        RestyleWhy after_change_why = RestyleWhy::AfterArrivalAll; // for a trace
+        RestyleWhy after_change_why = RestyleWhy::AnchorSiblings; // for a trace
         bool after_feature_change = false;
         // Where a chain that a sibling's change starts is counted, for a
         // trace: under the parent that holds them.
@@ -16959,6 +17043,18 @@ struct Updater {
             auto const& element = static_cast<dom::Element const&>(*child);
             dom::Node::StyleMarks const& marks = element.style_marks();
             auto const kept = resolver.map.find(&element);
+            std::size_t const at = element_index++;
+            bool places_moved = places_every;
+            if (first_start != none) {
+                if (changed(marks.siblings) || changed(marks.subtree) || kept == resolver.map.end())
+                    passed_start = at;
+                places_moved = (passed_start != none && at - passed_start <= sibling_reach)
+                    || (at >= first_start && read_forward(element))
+                    || (at <= last_start && (uses.places_backward_any || named_by(element, uses.places_backward)));
+            }
+            bool const after_arrival = after_arrival_left > 0 || (passed_arrival && read_forward(element));
+            if (after_arrival_left > 0)
+                --after_arrival_left;
             // New: everything in it, and the siblings after it. A host whose
             // tree's sheets changed counts as new: its own :host rules are
             // among them.
@@ -17014,10 +17110,8 @@ struct Updater {
                 }
             }
             if ((arrived || emptiness) && uses.sibling_combinators) {
-                if (uses.places_reach_any)
-                    after_change = true, after_change_why = RestyleWhy::AfterArrivalAll;
-                else
-                    after_arrival = true;
+                after_arrival_left = sibling_reach;
+                passed_arrival = true;
             }
             // An anchor whose :has() may have turned reaches the elements
             // after it through the + or ~ that follow it in the selector.
@@ -17025,7 +17119,7 @@ struct Updater {
                 after_change = true, after_change_why = RestyleWhy::AnchorSiblings;
             if (redo != Redo::None) {
                 bool const by_siblings = why == RestyleWhy::ChildrenAll || why == RestyleWhy::NthOf || why == RestyleWhy::SlotSibling
-                    || why == RestyleWhy::AfterArrivalAll || why == RestyleWhy::AnchorSiblings || why == RestyleWhy::ReadsPlaces
+                    || why == RestyleWhy::AnchorSiblings || why == RestyleWhy::ReadsPlaces
                     || why == RestyleWhy::PlacesMoved || why == RestyleWhy::AfterArrival || why == RestyleWhy::BesideChange
                     || why == RestyleWhy::ShadowSheets;
                 bool const reaches_siblings = recompute(element, parent_style, redo, kept == resolver.map.end() ? nullptr : &kept_style(element),

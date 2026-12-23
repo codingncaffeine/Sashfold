@@ -44,6 +44,8 @@ struct RuleSet;
 // its place among them, :empty its children, :has() anything below or after
 // it, and ::first-letter styles are handed down past the element that asks.
 struct StyleUses {
+    // A reach along the siblings that takes in every one (a ~ among them).
+    static constexpr std::uint8_t every_sibling = 255;
     bool sibling_combinators = false; // + and ~
     bool positional = false; // :nth-*, :first-/:last-/:only-child and -of-type
     // Either of those in a compound before the subject's (or inside :has()):
@@ -59,6 +61,22 @@ struct StyleUses {
     // argument tested on another element.
     bool places_reach_any = false;
     std::unordered_set<std::string> places_reach;
+    // Which children a child coming or going can move the place of, starting
+    // from the ones beside where it came or went (their `siblings` mark):
+    // those themselves for :first-child, :last-child and :only-child; the
+    // ones up to `sibling_reach` on through a run of +; every one after them
+    // that has a feature of `places_forward` where a place is counted from
+    // the first child (:nth-child, :nth-of-type, :first-of-type) or a run
+    // of + and ~ holds a ~, and every one before them with a feature of
+    // `places_backward` where it is counted from the last (:nth-last-child,
+    // :last-of-type). The features are those of the compound that reads the
+    // place, or that the run ends on (reach keys, as places_reach); any
+    // child's when that compound names none.
+    bool places_forward_any = false;
+    std::unordered_set<std::string> places_forward;
+    bool places_backward_any = false;
+    std::unordered_set<std::string> places_backward;
+    std::uint8_t sibling_reach = 0;
     bool nth_of = false; // :nth-child(An+B of S), :nth-last-child(... of S)
     // An S that reads what is inside the element it tests (:has(), :dir(),
     // :empty): a change inside a sibling can then move the others' places
@@ -87,7 +105,6 @@ struct StyleUses {
     // How many elements back such a change reaches: the longest run of `+`
     // its arguments start with (`:has(+ a + b c)` two), or every element
     // before it when one starts with a `~` among them.
-    static constexpr std::uint8_t every_sibling = 255;
     std::uint8_t has_sibling_reach = 0;
     // A :has() on an anchor that the rest of its selector leaves by + or ~:
     // what is computed again for an anchor is computed for the elements

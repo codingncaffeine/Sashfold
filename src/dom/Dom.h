@@ -166,6 +166,10 @@ public:
         // computed again, and nothing a selector tests has changed, so the
         // change reaches no sibling and no feature of the selectors.
         std::uint32_t animated = 0;
+        // An element came or went right before or right after this element
+        // among its parent's element children: where places and siblings
+        // are read, this is where a change of them starts.
+        std::uint32_t siblings = 0;
     };
     StyleMarks const& style_marks() const { return m_style_marks; }
     void mark_style_self();
@@ -181,6 +185,9 @@ private:
     friend class ShadowRoot;
     friend void assign_slottables(Element& slot);
     void mark_style_ancestors(std::uint32_t clock);
+    // Marks the element children nearest before and after `at` among this
+    // node's children (the element there left out) as beside a change.
+    void mark_style_beside(std::size_t at);
     Document* m_document;
     NodeType m_type;
     bool m_is_shadow_root = false;

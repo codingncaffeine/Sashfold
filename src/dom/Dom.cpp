@@ -193,6 +193,23 @@ void Node::mark_style_subtree()
     mark_style_ancestors(clock);
 }
 
+void Node::mark_style_beside(std::size_t at)
+{
+    std::uint32_t const clock = m_document->style_clock();
+    for (std::size_t i = at; i-- > 0;) {
+        if (m_children[i]->is_element()) {
+            m_children[i]->m_style_marks.siblings = clock;
+            break;
+        }
+    }
+    for (std::size_t i = at + 1; i < m_children.size(); ++i) {
+        if (m_children[i]->is_element()) {
+            m_children[i]->m_style_marks.siblings = clock;
+            break;
+        }
+    }
+}
+
 void Node::mark_style_data()
 {
     if (!m_parent)
@@ -328,6 +345,8 @@ void Node::insert_before(Node& child, Node* reference)
     mark_style_children();
     if (!reference) {
         m_children.push_back(&child);
+        if (child.is_element())
+            mark_style_beside(m_children.size() - 1);
     } else {
         auto const it = std::find(m_children.begin(), m_children.end(), reference);
         // The insertion steps for live ranges (DOM §4.2.3 "insert"): a boundary
@@ -342,6 +361,8 @@ void Node::insert_before(Node& child, Node* reference)
                 ++range->end_offset;
         }
         m_children.insert(it, &child);
+        if (child.is_element())
+            mark_style_beside(index);
     }
     if (m_document->has_shadow_trees())
         slots_after_insertion(*this, child);
@@ -433,6 +454,10 @@ void Node::remove()
         }
     }
     m_parent->mark_style_children();
+    if (is_element()) {
+        if (auto const at = std::find(siblings.begin(), siblings.end(), this); at != siblings.end())
+            m_parent->mark_style_beside(static_cast<std::size_t>(at - siblings.begin()));
+    }
     siblings.erase(std::remove(siblings.begin(), siblings.end(), this), siblings.end());
     Node* const left = m_parent;
     Element* const slot = m_assigned_slot;
