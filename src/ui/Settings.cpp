@@ -18,7 +18,7 @@ constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
 
 // The keys, in the order the file is written in: what a start opens first,
 // then what the reader sees, searches with and is protected by.
-constexpr std::array<std::string_view, 19> keys {
+constexpr std::array<std::string_view, 22> keys {
     "startup",
     "home-page",
     "new-tab",
@@ -33,6 +33,9 @@ constexpr std::array<std::string_view, 19> keys {
     "complete-addresses",
     "preconnect",
     "history-days",
+    "clear-history-on-close",
+    "clear-cookies-on-close",
+    "clear-cache-on-close",
     "global-privacy-control",
     "content-blocking",
     "hardware-video-decoding",
@@ -117,7 +120,10 @@ struct Switch {
     std::string_view key;
     bool Settings::* member;
 };
-constexpr std::array<Switch, 10> switches { {
+constexpr std::array<Switch, 13> switches { {
+    { "clear-history-on-close", &Settings::clear_history_on_close },
+    { "clear-cookies-on-close", &Settings::clear_cookies_on_close },
+    { "clear-cache-on-close", &Settings::clear_cache_on_close },
     { "suggest-history", &Settings::suggest_history },
     { "suggest-bookmarks", &Settings::suggest_bookmarks },
     { "suggest-tabs", &Settings::suggest_tabs },

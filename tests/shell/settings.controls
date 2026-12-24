@@ -1,4 +1,4 @@
-# Planted-fault controls for tests/shell/settings.script: only the settings page may ask for a change, the zoom every page starts at is acted on when it is set, a new tab opens on what the reader chose, history kept for no time takes no visit, the address bar offers only what it is set to, an open settings page follows a change made elsewhere, and a key this build does not know is kept through a change.
+# Planted-fault controls for tests/shell/settings.script: only the settings page may ask for a change, the zoom every page starts at is acted on when it is set, a new tab opens on what the reader chose, history kept for no time takes no visit, the address bar offers only what it is set to, an open settings page follows a change made elsewhere, a key this build does not know is kept through a change, and history chosen to be forgotten goes as the window closes.
 # Run by tools/shell-controls.sh, which says what each line means.
 script tests/shell/settings.script
 
@@ -36,3 +36,8 @@ control kept
 file src/ui/Settings.cpp
 fails 261 266
 plant s~            if \(others\)\n                others->emplace_back\(name, written\(value\)\);~            (void)others;~
+
+control closing
+file src/ui/Browser.cpp
+fails 329
+plant s~        all\.history = set\.clear_history_on_close;~        all.history = false;~

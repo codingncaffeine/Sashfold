@@ -1183,6 +1183,11 @@ struct Runner {
             held.ctrl = true;
             browser.wheel(*x, *y, *notches, held);
             settle();
+        } else if (command == "closing") {
+            // What the host does as its window closes, before the profile is
+            // written: what the settings have the browser forget goes.
+            browser.clear_for_close();
+            settle();
         } else if (command == "profile-save") {
             // `profile-save <name>` holds one of the profile's files as it
             // stands; `profile-restore <name>` reads it back, as the next

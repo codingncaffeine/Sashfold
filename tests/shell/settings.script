@@ -303,3 +303,30 @@ assert-profile-file settings.json "languages": ""
 select-tab 0
 page-script console.log('languages again: ' + navigator.languages.join(' '))
 assert-console languages again: en-US en
+
+# What the reader has Sashfold forget as it closes. With nothing chosen, a
+# window that closes keeps its history and what sites stored; with history
+# and site data chosen, both go as it closes.
+select-tab 0
+open history-store.html
+page-script localStorage.setItem('kept', 'yes'); console.log('stored before: ' + localStorage.getItem('kept'))
+assert-console stored before: yes
+open data:text/html,<title>Closing</title>closing
+assert-suggestions closing => data:text/html,<title>Closing</title>closing
+closing
+assert-suggestions closing => data:text/html,<title>Closing</title>closing
+back
+page-script console.log('stored after a close: ' + localStorage.getItem('kept'))
+assert-console stored after a close: yes
+select-tab 1
+navigate about:settings?section=privacy&set=clear-history-on-close&to=on
+assert-text Saved.
+navigate about:settings?section=privacy&set=clear-cookies-on-close&to=on
+assert-profile-file settings.json "clear-history-on-close": true
+assert-profile-file settings.json "clear-cookies-on-close": true
+assert-profile-file settings.json "clear-cache-on-close": false
+closing
+assert-suggestions closing => 
+select-tab 0
+page-script console.log('stored after a clearing close: ' + localStorage.getItem('kept'))
+assert-console stored after a clearing close: null

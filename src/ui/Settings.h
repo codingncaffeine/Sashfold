@@ -42,6 +42,9 @@ struct Settings {
     bool complete_addresses = true; // the likeliest address written out, selected
     bool preconnect = true; // a connection opened to an address as it is offered
     int history_days = 90; // how long a visit is kept, one of history_day_choices(); 0: none is
+    bool clear_history_on_close = false; // what is let go of as the browser closes
+    bool clear_cookies_on_close = false; // cookies, and what sites stored
+    bool clear_cache_on_close = false;
     bool global_privacy_control = true;
     bool content_blocking = true;
     bool hardware_video_decoding = true;

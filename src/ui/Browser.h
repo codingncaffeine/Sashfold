@@ -989,6 +989,11 @@ public:
     // filter lists the loader reads, the update check — is the host's, which
     // looks at settings() when settings_changes() has moved.
     void open_settings();
+    // What the settings have the browser let go of as it closes — history,
+    // cookies with what sites stored, the cache — is let go of now: called
+    // by the host as its window closes, before the profile is written, and
+    // at a start, for a run that was ended without closing.
+    void clear_for_close();
     Settings settings() const;
     std::uint64_t settings_changes() const;
     // The files of the theme a build ships and of the one that is on: a

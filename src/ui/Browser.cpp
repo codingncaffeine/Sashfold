@@ -11991,6 +11991,25 @@ struct Browser::Impl {
 
     // Clear browsing data, as the history page's form asked: what was
     // marked, from as far back as the range reaches. What it did, in words.
+    // What the reader has the browser let go of as it closes — history,
+    // cookies with what sites stored, the cache — is let go of whole. Done
+    // as the window closes and, for a run that was ended without closing,
+    // again at the next start, where it finds nothing after a clean close.
+    void clear_for_close()
+    {
+        Settings const set = settings();
+        if (engine_self || (!set.clear_history_on_close && !set.clear_cookies_on_close && !set.clear_cache_on_close))
+            return;
+        HistoryRequest all;
+        all.range = "all";
+        all.history = set.clear_history_on_close;
+        all.cookies = set.clear_cookies_on_close;
+        all.cache = set.clear_cache_on_close;
+        clear_browsing_data(all);
+        if (set.clear_history_on_close)
+            closed_tabs.clear(); // the tabs closed in the run are its history too
+    }
+
     std::string clear_browsing_data(HistoryRequest const& request)
     {
         std::int64_t const now = unix_now();
@@ -23891,6 +23910,7 @@ std::optional<std::string> Browser::take_theme_request()
 bool Browser::hardware_video_decoding() const { return media::hardware_video_decoding(); }
 
 void Browser::open_settings() { m_impl->open_settings(); }
+void Browser::clear_for_close() { m_impl->clear_for_close(); }
 Settings Browser::settings() const { return m_impl->settings(); }
 std::uint64_t Browser::settings_changes() const { return m_impl->settings_store->changes(); }
 void Browser::set_theme_files(std::string shipped, std::string now)

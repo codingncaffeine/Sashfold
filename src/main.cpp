@@ -2596,6 +2596,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         // reader opens the bookmarks page's import view, and only read.
         if (home && *home)
             browser.set_bookmark_sources_home(home);
+        // A run that was ended without closing left what it was to forget
+        // as it closed: it goes now. (After a clean close there is none.)
+        browser.clear_for_close();
         // What a start opens is the reader's to say: the tabs the last run
         // ended with, unless they have it open the home page or a new tab.
         if (initial_settings.startup == ui::Settings::Startup::Restore) {
@@ -3293,6 +3296,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             window->wait(timeout);
         }
     }
+    // What the reader has the browser forget as it closes goes now, and
+    // the profile is written without it.
+    browser.clear_for_close();
     save_profile(true);
     if (trace_frames || exit_after_ms > 0) {
         std::cerr << std::fixed << std::setprecision(1) << "sashfold: " << trace_stamp() << "the window's thread was held for "

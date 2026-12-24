@@ -386,6 +386,14 @@ void privacy_rows(Page& page, SettingsPageContent const& content)
     page.add("Clear browsing data", "History, cookies, what sites stored, and the cache, by how far back they go.",
         "<a class=\"button\" href=\"about:history?view=clear\">Clear browsing data\xE2\x80\xA6</a>", "delete cookies cache history");
 
+    page.group("privacy", "When Sashfold closes");
+    page.add_switch("clear-history-on-close", settings.clear_history_on_close, "Clear history",
+        "The pages you visited, and the tabs you closed, are forgotten each time the window closes.", "delete history exit quit close");
+    page.add_switch("clear-cookies-on-close", settings.clear_cookies_on_close, "Clear cookies and site data",
+        "You are signed out of every site each time the window closes.", "delete cookies storage exit quit close sign out");
+    page.add_switch("clear-cache-on-close", settings.clear_cache_on_close, "Clear the cache",
+        "Files kept so that pages load sooner are deleted each time the window closes.", "delete cache exit quit close");
+
     page.group("privacy", "Security");
     page.add("Security keys", "A plugged-in key's PIN and the passkeys it holds.",
         content.security_keys_free ? page.link("keys=1", "Manage security keys") : std::string("<span class=\"muted\">A page is using the keys</span>"),
