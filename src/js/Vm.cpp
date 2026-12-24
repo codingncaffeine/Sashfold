@@ -920,6 +920,54 @@ Frame* Interpreter::Impl::push_frame(CodeBlock const& code, Context const& cx)
     return frame;
 }
 
+namespace {
+
+// A frame's every field written once for a body about to run, its registers
+// and operand area at `value_base` and its environments at `env_base`: the
+// slot holds whatever its last call left, which nothing traced since it was
+// popped. Written into both pushes, so that a call's stays one stretch of
+// stores.
+#if defined(__GNUC__)
+[[gnu::always_inline]]
+#endif
+inline void begin_frame(Frame& frame, CodeBlock const& code, Environment* lexical, Environment* variable, Program const* program,
+    ScriptFunction* function, bool strict, PrivateEnvironment* private_environment, Value* value_base, Environment** env_base,
+    Value const* value_end, Environment* const* env_end)
+{
+    frame.code = &code;
+    frame.pc = 0;
+    frame.incoming = {};
+    frame.field_key = Value();
+    frame.variable = variable;
+    frame.function = function;
+    frame.program = program;
+    frame.private_environment = private_environment;
+    frame.strict = strict;
+    frame.this_value = Value();
+    frame.new_target = nullptr;
+    frame.function_env = nullptr;
+    frame.result = Value::empty();
+    frame.resume_kind = ResumeKind::Normal;
+    frame.resume_value = Value();
+    frame.resume_pending = false;
+    frame.result_is_iter_result = false;
+    // The registers start undefined; the operand area is read only where it
+    // has been pushed to, and traced to its depth. It is the area the
+    // compiler counted, and one more for the value a resumed body is handed.
+    frame.registers.reset(value_base, code.register_count);
+    for (std::size_t i = 0; i < code.register_count; ++i)
+        value_base[i] = Value::undefined();
+    frame.stack.reset(value_base + code.register_count, static_cast<std::uint32_t>(code.max_stack) + 1, value_end);
+    frame.envs.reset(env_base, env_end);
+    frame.envs.push_back(lexical);
+    frame.refs.clear();
+    frame.builders.clear();
+    frame.inlined = false;
+    frame.native_token = 0;
+}
+
+}
+
 Frame* Interpreter::Impl::try_push_frame(CodeBlock const& code, Context const& cx)
 {
     VmStacks& stacks = vm_stacks;
@@ -945,47 +993,16 @@ Frame* Interpreter::Impl::try_push_frame(CodeBlock const& code, Context const& c
     }
     Value const* const value_end = stacks.values + stacks.value_capacity;
     Environment* const* const env_end = stacks.envs + stacks.env_capacity;
-    // Its registers, the operand area the compiler counted (and one more
-    // for the value a resumed body is handed) and its first environment.
-    std::size_t const operand_area = std::size_t { code.max_stack } + 1;
-    std::size_t const slots = std::size_t { code.register_count } + operand_area;
+    // Its registers, its operand area and its first environment.
+    std::size_t const slots = std::size_t { code.register_count } + std::size_t { code.max_stack } + 1;
     if (static_cast<std::size_t>(value_end - value_base) < slots || env_base >= env_end)
         return nullptr;
     if (stacks.depth == stacks.frames.size())
         stacks.frames.push_back(new Frame());
     Frame& frame = *stacks.frames[stacks.depth];
     ++stacks.depth;
-    // Every field of the state, once: the slot holds whatever its last call
-    // left, which nothing traced since it was popped.
-    frame.code = &code;
-    frame.pc = 0;
-    frame.incoming = {};
-    frame.field_key = Value();
-    frame.variable = cx.variable;
-    frame.function = cx.function;
-    frame.program = cx.program;
-    frame.private_environment = cx.private_environment;
-    frame.strict = cx.strict;
-    frame.this_value = Value();
-    frame.new_target = nullptr;
-    frame.function_env = nullptr;
-    frame.result = Value::empty();
-    frame.resume_kind = ResumeKind::Normal;
-    frame.resume_value = Value();
-    frame.resume_pending = false;
-    frame.result_is_iter_result = false;
-    // The registers start undefined; the operand area is read only where it
-    // has been pushed to, and traced to its depth.
-    frame.registers.reset(value_base, code.register_count);
-    for (std::size_t i = 0; i < code.register_count; ++i)
-        value_base[i] = Value::undefined();
-    frame.stack.reset(value_base + code.register_count, static_cast<std::uint32_t>(operand_area), value_end);
-    frame.envs.reset(env_base, env_end);
-    frame.envs.push_back(cx.lexical);
-    frame.refs.clear();
-    frame.builders.clear();
-    frame.inlined = false;
-    frame.native_token = 0;
+    begin_frame(frame, code, cx.lexical, cx.variable, cx.program, cx.function, cx.strict, cx.private_environment, value_base, env_base,
+        value_end, env_end);
     return &frame;
 }
 
@@ -1179,25 +1196,41 @@ Frame* Interpreter::Impl::enter_plain_call(Frame& caller, Instruction const& cal
         }
     }
     // enter_call's limits, each with one to spare (the long way reports
-    // the one that is reached), and the native stack's.
-    if (self.m_call_depth >= self.m_call_depth_limit || self.m_budget <= 1 || !stack_half_free())
+    // the one that is reached), and the native stack's, looked at every
+    // sixty-fourth level (a level of the code's own calls is a few words).
+    if (self.m_call_depth >= self.m_call_depth_limit || self.m_budget <= 1)
         return nullptr;
-    Context const cx { function.scope(), function.scope(), node.program, &function, node.is_strict, function.private_environment() };
-    Frame* const frame = try_push_frame(*code, cx);
-    if (frame == nullptr)
+    if ((self.m_call_depth & 63) == 0 && !stack_half_free())
         return nullptr;
+    // try_push_frame's own steps, with the caller the frame below: a slot
+    // there already (the long way makes a new one) and room above it.
+    VmStacks& stacks = vm_stacks;
+    if (stacks.depth == stacks.frames.size() || stacks.frames[stacks.depth - 1] != &caller)
+        return nullptr;
+    Value* const value_base = caller.stack.data() + caller.stack.extent();
+    Environment** const env_base = caller.envs.data() + caller.envs.size();
+    Value const* const value_end = stacks.values + stacks.value_capacity;
+    Environment* const* const env_end = stacks.envs + stacks.env_capacity;
+    std::size_t const slots = std::size_t { code->register_count } + std::size_t { code->max_stack } + 1;
+    if (static_cast<std::size_t>(value_end - value_base) < slots || env_base >= env_end)
+        return nullptr;
+    Frame& frame = *stacks.frames[stacks.depth];
+    ++stacks.depth;
+    Environment* const scope = function.scope();
+    begin_frame(frame, *code, scope, scope, node.program, &function, node.is_strict, function.private_environment(), value_base, env_base,
+        value_end, env_end);
     --self.m_budget;
-    frame->inlined = true;
-    frame->caller_realm = self.m_realm;
-    frame->caller_script_realm = self.m_script_realm;
+    frame.inlined = true;
+    frame.caller_realm = self.m_realm;
+    frame.caller_script_realm = self.m_script_realm;
     if (RealmRecord* const realm = function.realm())
         self.m_realm = realm;
     self.m_script_realm = self.m_realm;
-    frame->incoming = Args(operands + 2, argc);
+    frame.incoming = Args(operands + 2, argc);
     if (!node.is_arrow)
-        frame->this_value = global_this ? Value::object(self.global_this()) : this_value;
+        frame.this_value = global_this ? Value::object(self.global_this()) : this_value;
     ++self.m_call_depth;
-    return frame;
+    return &frame;
 }
 
 Frame* Interpreter::Impl::leave_call(Frame& frame)
