@@ -1273,6 +1273,12 @@ struct Browser::Impl {
         bool last_job_is_a_move = false; // of the pointer: the next move takes its place
         bool poked = false; // something it may be waiting for has come
         std::atomic<bool> stopping { false };
+        // The reader has taken the tab elsewhere — another address, back,
+        // forward, a reload, Stop — while the page's script may still be
+        // running: the script ends, so that the page's thread comes to what
+        // was asked of it. Set by the shell as it asks, cleared by the
+        // page's thread as it begins to do that (leave_script, script_left).
+        std::atomic<bool> interrupt { false };
         bool finished = false;
         Rect told_rect;
         float told_scale = 1;
@@ -2700,6 +2706,21 @@ struct Browser::Impl {
     // A job for a tab's page, done in its engine; then what the page says
     // of itself is heard. The page is first told what of the shell's it
     // keeps a copy of and has not heard the last of.
+    // The reader takes a tab elsewhere: whatever its page's script is doing
+    // ends, as a page's script does in any browser when the page is left —
+    // or the page's thread would never come to what is asked next. The
+    // job asked next says script_left() first.
+    void leave_script(Tab& tab)
+    {
+        if (Engine* const engine = engine_of(tab); engine && engine->threaded)
+            engine->interrupt.store(true, std::memory_order_relaxed);
+    }
+    void script_left()
+    {
+        if (engine_self)
+            engine_self->interrupt.store(false, std::memory_order_relaxed);
+    }
+
     void ask(Tab& tab, std::function<void(Browser&)> const& job, bool a_move = false)
     {
         Engine* const engine = engine_of(tab);
@@ -7429,9 +7450,20 @@ struct Browser::Impl {
             shown->navigation_started = 0;
         }
         hooks.should_stop = [this] {
-            // (And at once in an engine that has been told to end.)
-            return (engine_self && engine_self->stopping.load(std::memory_order_relaxed))
-                || std::chrono::steady_clock::now() - script_started > std::chrono::seconds(10);
+            if (engine_self) {
+                // (At once in an engine that has been told to end.)
+                if (engine_self->stopping.load(std::memory_order_relaxed))
+                    return true;
+                // A page on a thread of its own holds nobody up, so its
+                // script is not cut short for running long, as it is in no
+                // browser: it runs until it ends or the reader takes the
+                // tab elsewhere.
+                if (engine_self->threaded)
+                    return engine_self->interrupt.load(std::memory_order_relaxed);
+            }
+            // A page that shares its thread with the window, or with a
+            // run that has to end (a script, a render): ten seconds.
+            return std::chrono::steady_clock::now() - script_started > std::chrono::seconds(10);
         };
         hooks.js_heap_limit = js_heap_limit;
         // A page on a thread of its own has its videos shown by a compositor
@@ -8589,7 +8621,9 @@ struct Browser::Impl {
         if (pages_in_engines) {
             // The load is the page's engine's to make, from the tab as it
             // stands there.
+            leave_script(tabs[tab_index]);
             ask(tabs[tab_index], [url, mode, https_first, post, typed](Browser& shell) {
+                shell.m_impl->script_left();
                 shell.m_impl->queue(0, url, mode, https_first, post, typed);
             });
             dirty.mark();
@@ -9715,7 +9749,11 @@ struct Browser::Impl {
         if (!tab)
             return;
         if (pages_in_engines) {
-            ask(*tab, [url](Browser& shell) { shell.m_impl->open(url); });
+            leave_script(*tab);
+            ask(*tab, [url](Browser& shell) {
+                shell.m_impl->script_left();
+                shell.m_impl->open(url);
+            });
             return;
         }
         HistoryEntry const* const current = tab->current();
@@ -9752,7 +9790,11 @@ struct Browser::Impl {
         if (!tab || tab->history.empty())
             return;
         if (pages_in_engines) {
-            ask(*tab, [delta](Browser& shell) { shell.m_impl->go(delta); });
+            leave_script(*tab);
+            ask(*tab, [delta](Browser& shell) {
+                shell.m_impl->script_left();
+                shell.m_impl->go(delta);
+            });
             refresh_hover();
             return;
         }
@@ -12775,8 +12817,13 @@ struct Browser::Impl {
             return;
         Tab& tab = tabs[tab_index];
         if (pages_in_engines) {
-            if (tab.engine)
-                ask(tab, [](Browser& shell) { shell.m_impl->stop_loading(0); });
+            if (tab.engine) {
+                leave_script(tab);
+                ask(tab, [](Browser& shell) {
+                    shell.m_impl->script_left();
+                    shell.m_impl->stop_loading(0);
+                });
+            }
             return;
         }
         if (!tab_loading(tab))

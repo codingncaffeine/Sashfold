@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -129,6 +130,10 @@ struct Pages final : ui::Loader {
                     "  setTimeout(function () { var until = Date.now() + "
                 + std::to_string(video_busy_ms)
                 + "; while (Date.now() < until) { } document.title = 'done'; }, 400); }, 200);</script>";
+        } else if (path.find("spin") != std::string::npos) {
+            // A script that never ends, begun a moment after the page says
+            // it is about to.
+            html = "<title>spin</title><script>setTimeout(function () { document.title = 'spinning'; setTimeout(function () { for (;;) { } }, 50); }, 100);</script>";
         } else if (path.find("busy") != std::string::npos) {
             // (A moment after it is shown, so that it is seen waiting first.)
             html = "<title>busy</title><script>setTimeout(function () { var until = Date.now() + " + std::to_string(busy_ms)
@@ -263,6 +268,40 @@ void test_the_shell_is_not_held_by_a_busy_page()
     CHECK(longest < busy_ms / 2.0); // and no turn of it waited for the page
     CHECK(took < 10000);
     CHECK(browser.address_focused());
+}
+
+// A page whose script never ends does not keep its tab: the reader goes to
+// another address, and the script is ended for that. (It would otherwise
+// run on: a page on a thread of its own is not cut short for running long.)
+void test_a_page_that_never_ends_is_left_at_once()
+{
+    Pages pages;
+    Loop loop;
+    ui::Browser browser(pages, ui::Theme {}, 800, 600);
+    browser.set_page_threads(loop.waker());
+    browser.set_pages_in_engines(true);
+    browser.open(url_of("https://spin.test/spin"));
+    CHECK(loop.until(browser, [&] { return browser.page_title() == "spinning"; }));
+    // Well into its loop by now.
+    steady::time_point const settled = steady::now();
+    static_cast<void>(loop.until(browser, [&] { return ms_since(settled) > 400; }));
+    CHECK_EQ(browser.page_title(), "spinning");
+    steady::time_point const from = steady::now();
+    browser.open(url_of("https://green.test/green"));
+    CHECK(loop.until(browser, [&] { return browser.page_title() == "green"; }, 8000));
+    double const took = ms_since(from);
+    std::fprintf(stderr, "  leaving a page that never ends took %.0f ms\n", took);
+    // Far short of the ten seconds a script was once given before it was cut.
+    CHECK(took < 3000);
+    // And back to it and away again by the Back button, the same.
+    browser.back();
+    CHECK(loop.until(browser, [&] { return browser.page_title() == "spinning"; }));
+    steady::time_point const again = steady::now();
+    static_cast<void>(loop.until(browser, [&] { return ms_since(again) > 400; }));
+    steady::time_point const leaving = steady::now();
+    browser.forward();
+    CHECK(loop.until(browser, [&] { return browser.page_title() == "green"; }, 8000));
+    CHECK(ms_since(leaving) < 3000);
 }
 
 void test_two_pages_run_at_the_same_time()
@@ -895,6 +934,7 @@ int main()
 {
     test_a_whole_shell_is_held_by_a_busy_page();
     test_the_shell_is_not_held_by_a_busy_page();
+    test_a_page_that_never_ends_is_left_at_once();
     test_two_pages_run_at_the_same_time();
     test_what_the_reader_does_reaches_the_page();
     test_a_video_plays_on_while_its_page_is_busy();
