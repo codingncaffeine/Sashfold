@@ -119,6 +119,15 @@ private:
 DefinedMethod define_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Callback);
 DefinedMethod define_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Callback,
     std::uint8_t attributes);
+// A method that is, besides, a function of numbers alone — what it answers
+// when its arguments are numbers already (Function::number_unary,
+// number_binary; either may be null) — and a described native the engine
+// knows by a mark (Function::builtin). Both are made only when asked for,
+// as every method is: the description carries what they are.
+DefinedMethod define_number_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Callback,
+    Function::NumberUnary, Function::NumberBinary);
+DefinedMethod define_marked_method(Interpreter&, Object& target, std::string_view name, int length, NativeFunction::Entry,
+    Function::Builtin);
 // A getter (and optional setter) pair, non-enumerable, configurable; or
 // with the attributes given.
 void define_accessor(Interpreter&, Object& target, std::string_view name, NativeFunction::Callback getter,

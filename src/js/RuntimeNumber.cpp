@@ -262,12 +262,38 @@ using Unary = double (*)(double);
 
 void define_unary(Interpreter& in, Object& math, std::string_view name, Unary function)
 {
-    define_method(in, math, name, 1, [function](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+    // (Given a number it is that function of it and nothing more.)
+    define_number_method(in, math, name, 1, [function](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         std::optional<double> const x = interp.to_number(argument(args, 0));
         if (!x)
             return std::nullopt;
         return Value::number(function(*x));
-    });
+    }, function, nullptr);
+}
+
+// Math.imul, max and min of two numbers, as functions of numbers alone
+// (Function::number_binary): what each answers when both arguments are
+// numbers already and there are just the two.
+double imul_of(double a, double b)
+{
+    std::uint32_t const product = static_cast<std::uint32_t>(Interpreter::double_to_int32(a)) * static_cast<std::uint32_t>(Interpreter::double_to_int32(b));
+    return static_cast<double>(static_cast<std::int32_t>(product));
+}
+double max_of(double a, double b)
+{
+    if (std::isnan(a) || std::isnan(b))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (a == 0 && b == 0)
+        return std::signbit(a) ? b : a; // +0 beats -0
+    return a > b ? a : b;
+}
+double min_of(double a, double b)
+{
+    if (std::isnan(a) || std::isnan(b))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (a == 0 && b == 0)
+        return std::signbit(a) ? a : b; // -0 beats +0
+    return a < b ? a : b;
 }
 
 double math_round(double x)
@@ -507,7 +533,7 @@ void install_math_library(Interpreter& in)
         }
         return Value::number(std::sqrt(sum) * largest);
     });
-    define_method(in, *math, "imul", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+    define_number_method(in, *math, "imul", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         std::optional<std::int32_t> const a = interp.to_int32(argument(args, 0));
         if (!a)
             return std::nullopt;
@@ -516,9 +542,9 @@ void install_math_library(Interpreter& in)
             return std::nullopt;
         std::uint32_t const product = static_cast<std::uint32_t>(*a) * static_cast<std::uint32_t>(*b);
         return Value::number(static_cast<double>(static_cast<std::int32_t>(product)));
-    });
+    }, nullptr, imul_of);
     for (bool const is_max : { true, false }) {
-        define_method(in, *math, is_max ? "max" : "min", 2, [is_max](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
+        define_number_method(in, *math, is_max ? "max" : "min", 2, [is_max](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
             // §21.3.2.24–25: all arguments coerce before any NaN wins,
             // and +0 beats −0 for max, the reverse for min.
             std::vector<double> values;
@@ -541,7 +567,7 @@ void install_math_library(Interpreter& in)
                 }
             }
             return Value::number(result);
-        });
+        }, nullptr, is_max ? max_of : min_of);
     }
     define_method(in, *math, "pow", 2, [](Interpreter& interp, Value const&, Args args) -> std::optional<Value> {
         std::optional<double> const base = interp.to_number(argument(args, 0));

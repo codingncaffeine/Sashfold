@@ -3210,6 +3210,18 @@ std::optional<Value> Interpreter::call(Value const& callee, Value const& this_va
 {
     if (!is_callable(callee))
         return throw_type_error(describe(callee) + " is not a function");
+    // A function of numbers alone called with numbers: its answer. Nothing
+    // in it can run script, make anything or throw, so there is nothing to
+    // root, no realm to enter and no depth to count.
+    {
+        Function const& function = *static_cast<Function const*>(callee.as_object());
+        if (Function::NumberUnary const unary = function.number_unary();
+            unary != nullptr && !arguments.empty() && arguments[0].is_number())
+            return Value::number(unary(arguments[0].as_number()));
+        if (Function::NumberBinary const binary = function.number_binary();
+            binary != nullptr && arguments.size() == 2 && arguments[0].is_number() && arguments[1].is_number())
+            return Value::number(binary(arguments[0].as_number(), arguments[1].as_number()));
+    }
     if (m_call_depth == 0)
         m_stack_base = stack_position();
     if (m_call_depth >= m_call_depth_limit)

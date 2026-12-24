@@ -539,12 +539,35 @@ public:
     // A ScriptFunction: what the run loop asks before it makes a call itself.
     bool is_script() const { return m_script; }
 
+    // A function of numbers and nothing else (Math.floor, Math.imul): given
+    // numbers it reads no receiver, runs no script, makes nothing and throws
+    // nothing, so its answer is this plain function's, and a call with
+    // numbers for arguments needs none of a call's ceremony
+    // (Interpreter::call). Null for every other function.
+    using NumberUnary = double (*)(double);
+    using NumberBinary = double (*)(double, double);
+    NumberUnary number_unary() const { return m_number_unary; }
+    NumberBinary number_binary() const { return m_number_binary; }
+    void set_number_kernel(NumberUnary kernel) { m_number_unary = kernel; }
+    void set_number_kernel(NumberBinary kernel) { m_number_binary = kernel; }
+    // A built-in the engine itself needs to know when it meets it, whatever
+    // realm made it: asked of the function, not of where it was found.
+    enum class Builtin : std::uint8_t {
+        None,
+        ArrayIteratorNext, // %ArrayIteratorPrototype%.next
+    };
+    Builtin builtin() const { return m_builtin; }
+    void set_builtin(Builtin which) { m_builtin = which; }
+
 protected:
     void mark_script() { m_script = true; }
 
 private:
     RealmRecord* m_realm = nullptr;
+    NumberUnary m_number_unary = nullptr;
+    NumberBinary m_number_binary = nullptr;
     bool m_script = false;
+    Builtin m_builtin = Builtin::None;
 };
 
 class ScriptFunction;
@@ -756,6 +779,12 @@ struct NativeSpec {
     std::uint32_t datum = 0;
     std::uint16_t flags = 0; // ReceiversRealm, and from HostFlag up the host's own
     std::uint8_t length = 0;
+    // What the function made of this is besides (Function::number_unary,
+    // number_binary and builtin): said here, so that it is known of a
+    // function made only when something asks for it.
+    Function::Builtin builtin = Function::Builtin::None;
+    Function::NumberUnary number_unary = nullptr;
+    Function::NumberBinary number_binary = nullptr;
 
     static constexpr std::uint16_t ReceiversRealm = 1; // NativeFunction::run_in_receivers_realm
     static constexpr std::uint16_t HostFlag = 2;

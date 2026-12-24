@@ -452,6 +452,11 @@ std::int32_t Interpreter::double_to_int32(double number)
     // §7.1.6: modulo 2^32 on the truncated value, then the high bit read
     // as a sign. The unsigned-to-signed step is the modular conversion
     // the language guarantees.
+    // (A number a 64-bit integer holds — nearly every one a script hands
+    // to a bitwise operator — truncates exactly, and its low 32 bits are
+    // the value modulo 2^32. A NaN fails both comparisons.)
+    if (number >= -9223372036854775808.0 && number < 9223372036854775808.0)
+        return static_cast<std::int32_t>(static_cast<std::uint32_t>(static_cast<std::uint64_t>(static_cast<std::int64_t>(number))));
     if (std::isnan(number) || std::isinf(number))
         return 0;
     double modulo = std::fmod(std::trunc(number), two_to_the_32);
@@ -463,6 +468,8 @@ std::int32_t Interpreter::double_to_int32(double number)
 std::uint32_t Interpreter::double_to_uint32(double number)
 {
     // §7.1.7.
+    if (number >= -9223372036854775808.0 && number < 9223372036854775808.0)
+        return static_cast<std::uint32_t>(static_cast<std::uint64_t>(static_cast<std::int64_t>(number)));
     if (std::isnan(number) || std::isinf(number))
         return 0;
     double modulo = std::fmod(std::trunc(number), two_to_the_32);

@@ -172,10 +172,52 @@ void test_spread()
     CHECK_JS_STRING(in, "(function () { var log = []; var o = { ...{ get a() { log.push('a'); return 1; } }, b: (log.push('b'), 2), ...{ get c() { log.push('c'); return 3; } } }; return log.join() + Object.keys(o).join(); })()", "a,b,ca,b,c");
 }
 
+// The walk over an array by the language's own iterator, which takes a short
+// way: what it yields, when it ends and what it lets be seen are the same as
+// by the long way, and a walk a script has changed goes the long way.
+void test_the_array_walk()
+{
+    js::Interpreter& in = fresh();
+    // An array that grows while it is walked is walked to its new end; one
+    // that shrinks ends there; holes read as undefined (or what the
+    // prototype holds); once done, done for good.
+    CHECK_JS_STRING(in, "(function () { var a = [1, 2, 3], out = []; for (var x of a) { out.push(x); if (x === 2) a.push(9); } return out.join(); })()", "1,2,3,9");
+    CHECK_JS_STRING(in, "(function () { var a = [1, 2, 3, 4], out = []; for (var x of a) { out.push(x); a.length = 2; } return out.join(); })()", "1,2");
+    CHECK_JS_STRING(in, "(function () { var a = [1, , 3], out = []; for (var x of a) out.push(String(x)); return out.join(); })()", "1,undefined,3");
+    CHECK_JS_STRING(in, "(function () { Array.prototype[1] = 'up'; try { var out = []; for (var x of [1, , 3]) out.push(x); return out.join(); } finally { delete Array.prototype[1]; } })()", "1,up,3");
+    CHECK_JS_STRING(in, "(function () { var a = [1], it = a[Symbol.iterator](), out = []; for (var x of it) out.push(x); a.push(2); for (var y of it) out.push(y); return out.join() + '|' + it.next().done; })()", "1|true");
+    // Keys, entries (each a fresh pair), typed arrays, array-likes and a
+    // getter on the way, read once a step.
+    CHECK_JS_STRING(in, "(function () { var out = []; for (var k of ['a', 'b', 'c'].keys()) out.push(k); for (var e of ['x', 'y'].entries()) out.push(e.length + ':' + e[0] + e[1]); var pairs = [...['p'].entries(), ...['p'].entries()]; out.push(pairs[0] !== pairs[1]); return out.join(); })()", "0,1,2,2:0x,2:1y,true");
+    CHECK_JS_STRING(in, "(function () { var out = []; for (var x of new Uint8Array([7, 8, 300])) out.push(x); for (var f of new Float64Array([0.5])) out.push(f); return out.join(); })()", "7,8,44,0.5");
+    CHECK_JS_STRING(in, "(function () { var reads = 0, like = { length: 2, 0: 'a', get 1() { reads++; return 'b'; } }, out = []; for (var x of Array.prototype.values.call(like)) out.push(x); return out.join() + reads; })()", "a,b1");
+    CHECK_JS_STRING(in, "(function () { var a = [1, 2, 3], out = []; for (var x of a) { out.push(x); if (x === 1) break; } var [p, q] = a; var [r, ...rest] = a; return out.join() + '|' + p + q + '|' + r + rest.join('') + '|' + Math.max(...a) + [...a, ...a].length; })()", "1|12|123|36");
+    // A throw from an element's getter ends the walk with that throw.
+    CHECK_JS_STRING(in, "(function () { var a = [1, 2]; Object.defineProperty(a, 1, { get() { throw new RangeError('no'); } }); var out = []; try { for (var x of a) out.push(x); } catch (e) { out.push(e.name); } return out.join(); })()", "1,RangeError");
+    // A walk a script has changed — the next method replaced on the
+    // prototype or on one iterator — runs the script's, result objects and
+    // all; the built-in put back, the short way is as before.
+    CHECK_JS_STRING(in, "(function () { var proto = Object.getPrototypeOf([][Symbol.iterator]()); var real = proto.next; var calls = 0; proto.next = function () { calls++; var r = real.call(this); if (!r.done) r.value = r.value * 10; return r; }; try { var out = []; for (var x of [1, 2]) out.push(x); return out.join() + '|' + calls; } finally { proto.next = real; } })()", "10,20|3");
+    CHECK_JS_STRING(in, "(function () { var it = [1, 2, 3][Symbol.iterator](); it.next = function () { return { done: true }; }; var out = []; for (var x of it) out.push(x); for (var y of [4, 5]) out.push(y); return out.join(); })()", "4,5");
+    CHECK_JS_THROWS(in, "(function () { var ta = new Uint8Array(new ArrayBuffer(4, { maxByteLength: 8 }), 2, 2); var it = ta[Symbol.iterator](); ta.buffer.resize(1); for (var x of it) { } })()", "TypeError");
+    // The same through what steps an iterator without a loop of the
+    // script's own — a spread, a pattern, the library — which is where the
+    // short way is taken.
+    CHECK_JS_STRING(in, "(function () { var a = [1], it = a[Symbol.iterator](); var first = [...it]; a.push(2); var second = [...it]; return first.join() + '|' + second.length + '|' + it.next().done; })()", "1|0|true");
+    CHECK_JS_STRING(in, "(function () { var a = [1, 2, 3]; var [p, q] = a; var [r, ...rest] = a; var [x, , z = 'd', w = 'none'] = [7, 8, undefined]; return '' + p + q + '|' + r + rest.join('') + '|' + x + z + w + '|' + Math.max(...a) + [...a, ...a].length; })()", "12|123|7dnone|36");
+    CHECK_JS_STRING(in, "(function () { var out = [...['a', 'b', 'c'].keys()].join() + '|'; var pairs = [...['x', 'y'].entries()]; out += pairs.map(function (e) { return e.length + ':' + e[0] + e[1]; }).join() + '|' + (pairs[0] !== pairs[1]); var [[i, v]] = ['z'].entries(); return out + '|' + i + v; })()", "0,1,2|2:0x,2:1y|true|0z");
+    CHECK_JS_STRING(in, "(function () { var out = [...new Uint8Array([7, 8, 300])].join() + '|' + Array.from([1, , 3]).map(String).join() + '|' + new Map([['k', 1], ['l', 2]]).size + new Set([1, 1, 2]).size; var a = [1, 2]; var seen = []; var [m] = a; a.push(3); seen.push(...a); return out + '|' + m + seen.join(''); })()", "7,8,44|1,undefined,3|22|1123");
+    CHECK_JS_STRING(in, "(function () { var reads = 0, like = { length: 2, 0: 'a', get 1() { reads++; return 'b'; } }; var got = [...Array.prototype.values.call(like)]; var a = [1, 2]; Object.defineProperty(a, 1, { get() { throw new RangeError('no'); } }); var threw = ''; try { [...a]; } catch (e) { threw = e.name; } return got.join() + reads + threw; })()", "a,b1RangeError");
+    CHECK_JS_STRING(in, "(function () { var proto = Object.getPrototypeOf([][Symbol.iterator]()); var real = proto.next; var calls = 0; proto.next = function () { calls++; var r = real.call(this); if (!r.done) r.value = r.value * 10; return r; }; try { var spread = [...[1, 2]]; var [p, q] = [3, 4]; return spread.join() + '|' + p + ',' + q + '|' + calls; } finally { proto.next = real; } })()", "10,20|30,40|5");
+    CHECK_JS_STRING(in, "(function () { var it = [1, 2, 3][Symbol.iterator](); it.next = function () { return { done: true }; }; return [...it].length + '|' + [...[4, 5]].join(); })()", "0|4,5");
+    CHECK_JS_THROWS(in, "(function () { var ta = new Uint8Array(new ArrayBuffer(4, { maxByteLength: 8 }), 2, 2); var it = ta[Symbol.iterator](); ta.buffer.resize(1); return [...it]; })()", "TypeError");
+}
+
 } // namespace
 
 int main()
 {
+    test_the_array_walk();
     test_for_of_over_the_library();
     test_the_protocol();
     test_bindings_and_syntax();

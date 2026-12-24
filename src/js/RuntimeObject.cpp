@@ -78,6 +78,29 @@ DefinedMethod define_method(Interpreter& in, Object& target, std::string_view na
     return DefinedMethod(target, key);
 }
 
+DefinedMethod define_number_method(Interpreter& in, Object& target, std::string_view name, int length, NativeFunction::Callback callback,
+    Function::NumberUnary unary, Function::NumberBinary binary)
+{
+    NativeSpec spec = closure_spec(in, std::move(callback), length);
+    spec.number_unary = unary;
+    spec.number_binary = binary;
+    PropertyKey const key = in.key(name);
+    target.put_lazy(key, NativeSpec::intern(spec), *in.current_realm(), builtin_attributes);
+    return DefinedMethod(target, key);
+}
+
+DefinedMethod define_marked_method(Interpreter& in, Object& target, std::string_view name, int length, NativeFunction::Entry entry,
+    Function::Builtin mark)
+{
+    NativeSpec spec;
+    spec.call = entry;
+    spec.length = static_cast<std::uint8_t>(length);
+    spec.builtin = mark;
+    PropertyKey const key = in.key(name);
+    target.put_lazy(key, NativeSpec::intern(spec), *in.current_realm(), builtin_attributes);
+    return DefinedMethod(target, key);
+}
+
 void define_accessor(Interpreter& in, Object& target, std::string_view name, NativeFunction::Callback getter, NativeFunction::Callback setter)
 {
     define_accessor(in, target, name, std::move(getter), std::move(setter), Configurable);

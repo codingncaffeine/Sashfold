@@ -105,6 +105,60 @@ std::optional<bool> Interpreter::iterator_step(IteratorRecord& record, Value& ou
     Roots const roots(*this);
     root(record.iterator);
     root(record.next_method);
+    // The language's own walk over an array or a typed array: the step of
+    // %ArrayIteratorPrototype%.next (§23.1.5.2.1) as it stands, with what it
+    // yields handed straight over. The result object the call would make is
+    // seen by nobody — the next method is the built-in itself — so none is made.
+    if (record.iterator.is_object() && record.iterator.as_object()->class_id() == Object::Class::ArrayIterator
+        && is_callable(record.next_method)
+        && static_cast<Function const*>(record.next_method.as_object())->builtin() == Function::Builtin::ArrayIteratorNext) {
+        auto& iterator = *static_cast<ArrayIteratorObject*>(record.iterator.as_object());
+        Object* const array = iterator.iterated();
+        if (array == nullptr) {
+            record.done = true;
+            return false;
+        }
+        double length = 0;
+        if (array->class_id() == Object::Class::TypedArray) {
+            auto const& typed = static_cast<TypedArrayObject const&>(*array);
+            if (typed.is_out_of_bounds()) {
+                record.done = true;
+                return throw_type_error("Cannot iterate a detached or out-of-bounds TypedArray");
+            }
+            length = static_cast<double>(typed.length());
+        } else {
+            std::optional<double> const array_length = length_of_array_like(*array);
+            if (!array_length) {
+                record.done = true;
+                return std::nullopt;
+            }
+            length = *array_length;
+        }
+        double const index = iterator.next_index();
+        if (index >= length) {
+            iterator.finish();
+            record.done = true;
+            return false;
+        }
+        iterator.set_next_index(index + 1);
+        if (iterator.kind() == ArrayIteratorObject::Kind::Keys) {
+            out = Value::number(index);
+            return true;
+        }
+        std::optional<Value> const element = get(*array, heap().key(index));
+        if (!element) {
+            record.done = true;
+            return std::nullopt;
+        }
+        if (iterator.kind() == ArrayIteratorObject::Kind::Values) {
+            out = *element;
+            return true;
+        }
+        root(*element);
+        Value const pair[2] = { Value::number(index), *element };
+        out = Value::object(new_array(pair));
+        return true;
+    }
     std::optional<Value> const result = call(record.next_method, record.iterator, {});
     if (!result) {
         record.done = true;
@@ -491,7 +545,7 @@ void install_iterators(Interpreter& in)
 
     // %ArrayIteratorPrototype% (§23.1.5.2).
     i.array_iterator_prototype = in.new_object(i.iterator_prototype);
-    define_method(in, *i.array_iterator_prototype, "next", 0, array_iterator_next);
+    define_marked_method(in, *i.array_iterator_prototype, "next", 0, array_iterator_next, Function::Builtin::ArrayIteratorNext);
     i.array_iterator_prototype->put(PropertyKey::symbol(atoms.symbol_to_string_tag), Value::string(in.atom("Array Iterator")), Configurable);
 
     // %StringIteratorPrototype% (§22.1.5.1).

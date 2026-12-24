@@ -1789,6 +1789,11 @@ NativeFunction::NativeFunction(Object* prototype, NativeSpec const& spec, Proper
     , m_in_receivers_realm((spec.flags & NativeSpec::ReceiversRealm) != 0)
 {
     set_pending(PendingLength | PendingName);
+    if (spec.number_unary != nullptr)
+        set_number_kernel(spec.number_unary);
+    if (spec.number_binary != nullptr)
+        set_number_kernel(spec.number_binary);
+    set_builtin(spec.builtin);
 }
 
 NativeFunction::~NativeFunction()
