@@ -192,6 +192,37 @@ int main(int argc, char** argv)
         CHECK(frames.size() == packets.size());
         CHECK(parser.at_segment_boundary());
     }
+    // A fragment whose header gives a decode time at the edge of what a
+    // number holds: read, with its frames' times held at an edge of their
+    // own and never wrapped around to before the start.
+    {
+        Bytes file = read_file(folder + "/fragmented.mp4");
+        std::size_t first_moof = 0;
+        for (std::size_t i = 4; i + 4 <= file.size(); ++i) {
+            if (file[i] == 'm' && file[i + 1] == 'o' && file[i + 2] == 'o' && file[i + 3] == 'f') {
+                first_moof = i - 4;
+                break;
+            }
+        }
+        int patched = 0;
+        for (std::size_t i = first_moof; i + 16 <= file.size(); ++i) {
+            if (file[i] == 't' && file[i + 1] == 'f' && file[i + 2] == 'd' && file[i + 3] == 't' && file[i + 4] == 1) {
+                file[i + 8] = 0x7f;
+                for (std::size_t k = 9; k < 16; ++k)
+                    file[i + k] = 0xff;
+                ++patched;
+            }
+        }
+        CHECK(patched > 0);
+        Mp4Parser parser;
+        CHECK(parser.append(std::span<std::uint8_t const>(file.data(), file.size())));
+        std::vector<Mp4Frame> const frames = parser.take_frames();
+        CHECK(!frames.empty());
+        bool wrapped = false;
+        for (Mp4Frame const& frame : frames)
+            wrapped = wrapped || frame.decode_time_ns < 0 || frame.time_ns < 0;
+        CHECK(!wrapped);
+    }
     // Cut off inside a box: nothing more, no failure, not at a boundary;
     // junk: a failure that stays until reset.
     {

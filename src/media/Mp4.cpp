@@ -851,8 +851,11 @@ bool Mp4Parser::parse_trak(std::span<std::uint8_t const> body, std::uint64_t bod
                     if (version == 1) {
                         if (at + 20 > d.size())
                             break;
-                        segment_duration = static_cast<std::int64_t>(be64(d.data() + at));
-                        media_time = static_cast<std::int64_t>(be64(d.data() + at + 8));
+                        // (Held within a bound, as a fragment's decode time is: a
+                        // broken edit list says anything.)
+                        constexpr std::int64_t most_ticks = std::int64_t { 1 } << 61;
+                        segment_duration = static_cast<std::int64_t>(std::min<std::uint64_t>(be64(d.data() + at), static_cast<std::uint64_t>(most_ticks)));
+                        media_time = std::clamp(static_cast<std::int64_t>(be64(d.data() + at + 8)), -most_ticks, most_ticks);
                         at += 20;
                     } else {
                         if (at + 12 > d.size())
@@ -862,14 +865,15 @@ bool Mp4Parser::parse_trak(std::span<std::uint8_t const> body, std::uint64_t bod
                         at += 12;
                     }
                     if (media_time == -1) {
-                        empty_before += segment_duration;
+                        empty_before = std::min(empty_before + segment_duration, std::int64_t { 1 } << 61);
                         continue;
                     }
                     // The first real edit: where the media starts, less any
                     // empty edit before it (in the track's own ticks).
                     track.edit_media_time = media_time;
                     if (empty_before > 0 && m_init.timescale > 0)
-                        track.edit_media_time -= static_cast<std::int64_t>(static_cast<long double>(empty_before) * track.timescale / m_init.timescale);
+                        track.edit_media_time -= static_cast<std::int64_t>(
+                            std::min(static_cast<long double>(empty_before) * track.timescale / m_init.timescale, 2305843009213693952.0L));
                     break;
                 }
             }
@@ -1160,6 +1164,9 @@ bool Mp4Parser::parse_moof(std::span<std::uint8_t const> body, std::uint64_t moo
         if (!base_given && !base_is_moof && !first_traf)
             base = previous_traf_end;
         first_traf = false;
+        // A decode time is held under a bound that the sums made with it
+        // stay within, whatever a broken header says it is.
+        constexpr std::int64_t most_ticks = std::int64_t { 1 } << 61;
         std::int64_t decode_time = m_fragment_decode_time[track_index];
         if (std::optional<Box> const tfdt = find_child(box.body, "tfdt")) {
             int v = 0;
@@ -1168,7 +1175,7 @@ bool Mp4Parser::parse_moof(std::span<std::uint8_t const> body, std::uint64_t moo
             if (!full_box(tfdt->body, v, f, t))
                 return false;
             if (v == 1 && t.size() >= 8)
-                decode_time = static_cast<std::int64_t>(be64(t.data()));
+                decode_time = static_cast<std::int64_t>(std::min<std::uint64_t>(be64(t.data()), static_cast<std::uint64_t>(most_ticks)));
             else if (v == 0 && t.size() >= 4)
                 decode_time = be32(t.data());
         }
@@ -1233,7 +1240,7 @@ bool Mp4Parser::parse_moof(std::span<std::uint8_t const> body, std::uint64_t moo
                 }
                 sample.key = !(sample_flags & 0x10000);
                 sample.decode_time = decode_time;
-                decode_time += sample.duration;
+                decode_time = std::min(most_ticks, decode_time + static_cast<std::int64_t>(sample.duration));
                 run_at += sample.size;
                 m_samples.push_back(sample);
             }
