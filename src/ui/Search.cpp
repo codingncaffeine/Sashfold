@@ -2,13 +2,25 @@
 
 #include "ui/InternalPages.h"
 
+#include <array>
+
 namespace sashfold::ui {
 
 namespace {
 
-// The engines a build comes with: none. The reader writes in the one they
-// use.
-constexpr std::span<SearchEngine const> engines {};
+// The engines a build comes with, in the alphabet's order: none is put
+// first, and none is chosen for the reader.
+constexpr std::array<SearchEngine, 9> engines { {
+    { "bing", "Bing", "https://www.bing.com/search?q=%s" },
+    { "brave", "Brave Search", "https://search.brave.com/search?q=%s" },
+    { "duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q=%s" },
+    { "ecosia", "Ecosia", "https://www.ecosia.org/search?q=%s" },
+    { "google", "Google", "https://www.google.com/search?q=%s" },
+    { "kagi", "Kagi", "https://kagi.com/search?q=%s" },
+    { "mojeek", "Mojeek", "https://www.mojeek.com/search?q=%s" },
+    { "startpage", "Startpage", "https://www.startpage.com/sp/search?query=%s" },
+    { "wikipedia", "Wikipedia", "https://en.wikipedia.org/wiki/Special:Search?search=%s" },
+} };
 
 std::string trimmed(std::string_view text)
 {

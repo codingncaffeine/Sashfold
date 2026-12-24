@@ -245,3 +245,12 @@ click-text traplink
 assert-title Search engine
 assert-url about:search
 assert-search-engine Mine
+
+# One of the engines the page lists is chosen with a press, and replaces the
+# reader's own.
+open about:search
+key End
+click-text-nth 2 Mojeek
+assert-search-engine Mojeek
+assert-text Words typed into the address bar now go to Mojeek.
+assert-profile-file settings.json "search": { "name": "Mojeek", "url": "https://www.mojeek.com/search?q=%s" }
