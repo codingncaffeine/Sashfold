@@ -113,7 +113,15 @@ std::vector<Stroke> const& strokes_of(Icon icon)
         line(8, 2.5, 8, 9.5), line(5, 6.5, 8, 9.5), line(8, 9.5, 11, 6.5),
         line(3, 10.5, 3, 13), line(3, 13, 13, 13), line(13, 13, 13, 10.5),
     };
+    // A house: the roof's two slopes from the eaves to the ridge, the walls
+    // under them, and the door in the middle of the front.
+    static std::vector<Stroke> const home = {
+        line(2.5, 8, 8, 2.5), line(8, 2.5, 13.5, 8),
+        line(4, 7, 4, 13.5), line(4, 13.5, 12, 13.5), line(12, 13.5, 12, 7),
+        line(7, 13.5, 7, 10), line(7, 10, 9, 10), line(9, 10, 9, 13.5),
+    };
     switch (icon) {
+    case Icon::Home: return home;
     case Icon::Download: return download;
     case Icon::Search: return search;
     case Icon::Window: return window;

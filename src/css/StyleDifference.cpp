@@ -38,6 +38,7 @@ bool same(InitialLetter const& a, InitialLetter const& b) { return a == b; }
 bool same(ComputedStyle::ContainIntrinsic const& a, ComputedStyle::ContainIntrinsic const& b) { return a == b; }
 bool same(GridLanesDirection const& a, GridLanesDirection const& b) { return a == b; }
 bool same(SvgGeometry const& a, SvgGeometry const& b) { return a == b; }
+bool same(ComputedStyle::ColorScheme const& a, ComputedStyle::ColorScheme const& b) { return a == b; }
 
 template<typename Enum>
     requires std::is_enum_v<Enum>
@@ -483,6 +484,8 @@ std::optional<std::string_view> first_style_difference_beyond(
     field("column_rule", a.column_rule, b.column_rule);
     field("orphans", a.orphans, b.orphans);
     field("widows", a.widows, b.widows);
+    field("color_scheme", a.color_scheme, b.color_scheme);
+    field("dark_scheme", a.dark_scheme, b.dark_scheme);
     field("break_before", static_cast<int>(a.break_before), static_cast<int>(b.break_before));
     field("break_after", static_cast<int>(a.break_after), static_cast<int>(b.break_after));
     field("break_inside", static_cast<int>(a.break_inside), static_cast<int>(b.break_inside));

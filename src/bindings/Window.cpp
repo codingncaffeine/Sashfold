@@ -796,7 +796,14 @@ void follow_hyperlink(Realm::Internals& in, net::Url const& url, std::string con
         in.console("info", "Link to a new window blocked: " + url.serialize());
         return;
     }
-    if (in.hooks.user_activation && !in.hooks.user_activation()) {
+    // A window opens from a gesture of the reader's, unless they have said
+    // the site may open them unasked, or may open none.
+    int const popups = in.hooks.site_permission ? in.hooks.site_permission("popups") : 0;
+    if (popups < 0) {
+        in.console("info", "Link to a new window blocked: you have this site's pop-ups blocked (" + url.serialize() + ")");
+        return;
+    }
+    if (popups == 0 && in.hooks.user_activation && !in.hooks.user_activation()) {
         in.console("info", "Link to a new window blocked: not from a gesture of the reader's (" + url.serialize() + ")");
         return;
     }
@@ -1347,7 +1354,12 @@ void install_window(Realm::Internals& in)
             internals.console("info", "window.open blocked: " + url->serialize());
             return js::Value::null();
         }
-        if (internals.hooks.user_activation && !internals.hooks.user_activation()) {
+        int const popups = internals.hooks.site_permission ? internals.hooks.site_permission("popups") : 0;
+        if (popups < 0) {
+            internals.console("info", "window.open blocked: you have this site's pop-ups blocked (" + url->serialize() + ")");
+            return js::Value::null();
+        }
+        if (popups == 0 && internals.hooks.user_activation && !internals.hooks.user_activation()) {
             internals.console("info", "window.open blocked: not from a gesture of the reader's (" + url->serialize() + ")");
             return js::Value::null();
         }
@@ -2420,6 +2432,18 @@ void Realm::viewport_changed(float width, float height, float device_scale)
         in.realm.dispatch_event(nullptr, "resize");
         evaluate_media_queries(in);
     });
+}
+
+void Realm::preferences_changed()
+{
+    Internals& in = *m_internals;
+    if (in.ended)
+        return;
+    in.post_task([&in] { evaluate_media_queries(in); });
+    for (ChildFrame& frame : in.child_frames) {
+        if (frame.realm)
+            frame.realm->preferences_changed();
+    }
 }
 
 }

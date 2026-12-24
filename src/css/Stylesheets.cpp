@@ -24,6 +24,36 @@ namespace sashfold::css {
 
 namespace {
 
+std::mutex page_preferences_mutex;
+PagePreferences page_preferences_now;
+std::uint64_t page_preferences_count = 0;
+
+}
+
+PagePreferences page_preferences()
+{
+    std::lock_guard<std::mutex> const lock(page_preferences_mutex);
+    return page_preferences_now;
+}
+
+bool set_page_preferences(PagePreferences const& preferences)
+{
+    std::lock_guard<std::mutex> const lock(page_preferences_mutex);
+    if (page_preferences_now == preferences)
+        return false;
+    page_preferences_now = preferences;
+    ++page_preferences_count;
+    return true;
+}
+
+std::uint64_t page_preferences_changes()
+{
+    std::lock_guard<std::mutex> const lock(page_preferences_mutex);
+    return page_preferences_count;
+}
+
+namespace {
+
 constexpr int max_import_depth = 4;
 constexpr std::size_t max_sheets = 64;
 
@@ -1158,8 +1188,11 @@ private:
             std::string const name = lowercased(peek().value);
             ++m_pos;
             skip_whitespace();
-            if (take(Token::Type::CloseParen))
+            if (take(Token::Type::CloseParen)) {
+                if (name == "prefers-reduced-motion")
+                    return truth_of(m_media.preferences.reduced_motion);
                 return boolean_feature(name);
+            }
             if (take(Token::Type::Colon)) {
                 result = feature(name, values_until_close());
             } else if (std::optional<std::string> const op = take_comparison()) {
@@ -1328,9 +1361,10 @@ private:
         if (name == "orientation")
             return truth_of(value == (m_media.width > m_media.height ? "landscape" : "portrait"));
         if (name == "prefers-color-scheme")
-            return truth_of(value == "light");
-        if (name == "prefers-reduced-motion" || name == "prefers-reduced-transparency"
-            || name == "prefers-contrast" || name == "prefers-reduced-data")
+            return truth_of(value == (m_media.preferences.dark ? "dark" : "light"));
+        if (name == "prefers-reduced-motion")
+            return truth_of(value == (m_media.preferences.reduced_motion ? "reduce" : "no-preference"));
+        if (name == "prefers-reduced-transparency" || name == "prefers-contrast" || name == "prefers-reduced-data")
             return truth_of(value == "no-preference");
         if (name == "forced-colors" || name == "inverted-colors")
             return truth_of(value == "none");

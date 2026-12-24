@@ -130,6 +130,8 @@ struct Theme {
     // The ring a tab wears in its icon's place while its page is loading:
     // tab_loading.
     Color tab_loading = Color::rgb(0x5b, 0x9c, 0xf6); // accent
+    // The stripe along the top of a private tab: tab_private.
+    Color tab_private = Color::rgb(0x8b, 0x5c, 0xf6);
     // A toolbar button's glyph while it has news for the reader — a
     // download that has arrived and not been looked at: icons_attention.
     Color toolbar_icon_attention = Color::rgb(0x5b, 0x9c, 0xf6); // accent

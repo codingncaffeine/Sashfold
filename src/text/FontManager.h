@@ -214,6 +214,13 @@ public:
 
     void set_system_fonts(bool enabled);
     bool system_fonts() const { return m_system_fonts; }
+    // The families the reader has the generic names stand for — serif,
+    // sans-serif, monospace — each asked ahead of the ones that are tried
+    // otherwise; empty for none. Stacks resolved before are set aside.
+    void set_generic_families(std::string serif, std::string sans_serif, std::string monospace);
+    // The families installed, each once, in alphabetical order: what the
+    // settings offer for those.
+    std::vector<std::string> family_names();
 
     // Stacks live as long as the manager; the same request returns the same stack.
     FontStack const& resolve(FontRequest const& request);
@@ -325,6 +332,10 @@ private:
     // not changed once made, so it is read freely afterwards.
     mutable std::recursive_mutex m_mutex;
     bool m_system_fonts = true;
+    std::string m_serif_family; // lowercased: the reader's own, or empty
+    std::string m_sans_serif_family;
+    std::string m_monospace_family;
+    std::string const m_no_family;
     bool m_scanned = false;
     std::vector<FaceInfo> m_catalogue;
     std::unordered_map<std::string, std::vector<std::size_t>> m_by_family; // lowercased

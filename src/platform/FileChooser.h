@@ -25,6 +25,12 @@ struct FileChoice {
     std::string title;
     bool multiple = false;
     bool directory = false; // webkitdirectory: a folder, its files sent
+    // A place to save a file is asked for, not a file to open: the name it
+    // is offered under, and the folder the chooser begins in. The answer is
+    // the one path chosen, which need not exist yet.
+    bool save = false;
+    std::string suggested_name;
+    std::string folder;
     std::vector<FileFilter> filters;
     // The window the chooser belongs to, as the portal names one
     // ("wayland:<exported handle>", "x11:<window id>"), or nothing.

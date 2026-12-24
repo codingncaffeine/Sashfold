@@ -65,6 +65,12 @@ public:
     std::string cookies_for(net::Url const& url, std::string_view container = {}) override;
     void set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container = {}) override;
     std::size_t blocked_requests() const override { return m_blocked.load(); }
+    std::size_t blocked_requests_for(std::string_view host) const override;
+    std::vector<SiteCookie> site_cookies(std::string_view host, std::string_view container = {}) override;
+    std::size_t remove_site_cookies(std::string_view host, std::string_view container = {}, std::string_view name = {},
+        std::string_view domain = {}, std::string_view path = {}) override;
+    std::vector<std::string> cookie_containers() const override;
+    void end_private_session() override;
     Cleared clear_data(std::int64_t since, bool cookies, bool cache) override;
     net::Blocklists const* content_lists() const override { return m_filtering.load() ? &m_blocklists : nullptr; }
 
@@ -183,11 +189,14 @@ private:
     net::CookieJar m_cookies; // the default container's
     std::map<std::string, net::CookieJar> m_container_jars; // by name; the cache and the pool are shared
     net::HttpCache m_cache;
+    net::HttpCache m_private_cache; // the private tabs': in memory, emptied when the last of them closes
+    net::HttpCache& cache_for(std::string_view container) { return container == private_container_name ? m_private_cache : m_cache; }
     net::ConnectionPool m_pool;
     net::TransportSecurity m_transport_security;
     net::Blocklists m_blocklists;
     std::atomic<bool> m_filtering { true };
     std::atomic<std::size_t> m_blocked { 0 };
+    std::map<std::string, std::size_t, std::less<>> m_blocked_by_site; // by the host of the page that asked; under m_mutex
     std::map<std::string, Ahead> m_ahead; // under m_mutex
     std::map<std::string, std::int64_t> m_warmed; // origins a hint warmed, by when; under m_mutex
     // A hint's connection opens here, never on a thread a fetch is waiting for.

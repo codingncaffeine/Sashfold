@@ -676,6 +676,14 @@ std::string specified_text(css::Declaration const& declaration)
         explicit Simplify(bool on) { t_simplify_math = on; }
         ~Simplify() { t_simplify_math = before; }
     } const simplify(!name.starts_with("--"));
+    if (name == "color-scheme") {
+        // Its schemes in their order, `only` last wherever it was written
+        // (css-color-adjust-1 §2).
+        css::ComputedStyle style;
+        css::apply_declaration_alone(style, declaration);
+        if (style.color_scheme.written)
+            return *style.color_scheme.written;
+    }
     if (name == "shape-outside" || name == "clip-path" || name == "offset-path") {
         auto const one = [](css::ComponentValue const& value) {
             std::string out;
@@ -2876,6 +2884,7 @@ std::string computed_property(Realm::Internals& in, dom::Element& element, css::
     }
     if (name == "orphans") return std::to_string(style.orphans);
     if (name == "widows") return std::to_string(style.widows);
+    if (name == "color-scheme") return style.color_scheme.written ? *style.color_scheme.written : std::string("normal");
     if (name == "box-decoration-break") return style.box_decoration_clone ? "clone" : "slice";
     // Grid containers and items.
     if (name == "grid-template-columns") return track_list_text(style.grid_template_columns);
@@ -3337,7 +3346,7 @@ constexpr std::string_view computed_longhands[] = {
     "border-left-width", "border-right-color", "border-right-style", "border-right-width", "border-spacing", "border-start-end-radius", "border-start-start-radius",
     "border-top-color", "border-top-left-radius", "border-top-right-radius", "border-top-style", "border-top-width",
     "bottom", "box-decoration-break", "box-shadow", "box-sizing", "break-after", "break-before", "break-inside",
-    "caption-side", "clear", "clip", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "column-count", "column-fill", "column-gap",
+    "caption-side", "clear", "clip", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "color-scheme", "column-count", "column-fill", "column-gap",
     "column-rule-color", "column-rule-style", "column-rule-width", "column-span", "column-width",
     "contain", "contain-intrinsic-block-size", "contain-intrinsic-height", "contain-intrinsic-inline-size",
     "contain-intrinsic-width", "container-name", "container-type", "content", "content-visibility",

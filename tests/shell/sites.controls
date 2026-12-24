@@ -1,0 +1,40 @@
+# Planted-fault controls for tests/shell/sites.script: only a site's own page may ask for its data to be deleted, a site gone on to over plain HTTP stays reachable that way, a machine of the reader's own is not asked for over HTTPS, a page over plain HTTP says Not secure in words, a certificate gone on to is kept when the settings say so, a form posted to a plain-HTTP address is asked for over HTTPS, and a private tab's site page lists the private tabs' cookies.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/sites.script
+args --theme {root}/themes/default.json --certificates tests/fixtures/x509
+binary shell_sites
+
+control ownpage
+file src/ui/Browser.cpp
+fails 104
+plant s~        if \(asked && own_page && !request\.site\.empty\(\)\) \{~        if (asked \&\& (own_page || url.scheme == "about") \&\& !request.site.empty()) {~
+
+control goon
+file src/ui/Browser.cpp
+fails 146 147 150 153 155
+plant s~                    site_rules->allow_plain_http\(host_of\(\*site\)\);\n~~
+
+control local
+file src/ui/Browser.cpp
+fails 174
+plant s~        if \(is_local_host\(host\) \|\| site_rules->plain_http_allowed\(host\)\)\n            return;\n        load\.url\.scheme = "https";~        if (site_rules->plain_http_allowed(host))\n            return;\n        load.url.scheme = "https";~
+
+control words
+file src/ui/Browser.cpp
+fails 123 147
+plant s~            return SiteMark \{ false, !entry->internal && !is_local_host\(host\) \};~            return SiteMark { false, false };~
+
+control keep
+file src/ui/Browser.cpp
+fails 213 216
+plant s~                if \(settings\(\)\.keep_certificate_exceptions\)\n                    site_rules->note_certificate~                if (settings().keep_certificate_exceptions \&\& tabs.empty())\n                    site_rules->note_certificate~
+
+control post
+file src/ui/Browser.cpp
+fails 227
+plant s~        if \(load\.url\.scheme != "http" \|\| !settings\(\)\.https_only\)\n            return;\n        std::string const host = host_of\(load\.url\);~        if (load.url.scheme != "http" || load.post || !settings().https_only)\n            return;\n        std::string const host = host_of(load.url);~
+
+control apart
+file src/ui/Browser.cpp
+fails 247
+plant s~        if \(private_view\)\n            return \{ std::string\(private_container_name\) \};~        if (private_view \&\& loader.cookie_containers().empty())\n            return { std::string(private_container_name) };~

@@ -227,8 +227,22 @@ private:
             };
             entry("handle_token", [&] { arguments.variant_string(token); });
             entry("modal", [&] { arguments.variant_boolean(true); });
-            entry("multiple", [&] { arguments.variant_boolean(choice.multiple); });
-            if (choice.directory)
+            if (choice.save) {
+                if (!choice.suggested_name.empty())
+                    entry("current_name", [&] { arguments.variant_string(choice.suggested_name); });
+                if (!choice.folder.empty()) {
+                    // A folder is its path's bytes with a zero after them.
+                    entry("current_folder", [&] {
+                        std::vector<std::uint8_t> bytes(choice.folder.begin(), choice.folder.end());
+                        bytes.push_back(0);
+                        arguments.signature("ay");
+                        arguments.byte_array(bytes);
+                    });
+                }
+            } else {
+                entry("multiple", [&] { arguments.variant_boolean(choice.multiple); });
+            }
+            if (choice.directory && !choice.save)
                 entry("directory", [&] { arguments.variant_boolean(true); });
             if (!choice.filters.empty()) {
                 entry("filters", [&] {
@@ -241,7 +255,7 @@ private:
         call.destination = "org.freedesktop.portal.Desktop";
         call.path = "/org/freedesktop/portal/desktop";
         call.interface = "org.freedesktop.portal.FileChooser";
-        call.member = "OpenFile";
+        call.member = choice.save ? "SaveFile" : "OpenFile";
         call.signature = "ssa{sv}";
         call.body = arguments.take();
         std::uint32_t const serial = connection->send(std::move(call));

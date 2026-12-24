@@ -447,6 +447,11 @@ struct HostHooks {
     // within the last seconds (HTML §6.4.2, transient activation): a new
     // window opens only then. Without it every ask counts as a gesture.
     std::function<bool()> user_activation;
+    // What the reader has said this page's site may do, by the permission's
+    // name ("popups": open windows unasked; "autoplay": start sound by
+    // itself): +1 allowed, -1 blocked, 0 nothing said, which leaves the
+    // rule every site begins with. Unset, nothing is said of any.
+    std::function<int(std::string_view permission)> site_permission;
     // The document is the page made around a media file a tab was opened
     // on: it plays with its sound unasked, as nothing else does before the
     // reader acts.
@@ -814,6 +819,10 @@ public:
     // reader zoomed the page — which devicePixelRatio and the resolution
     // media queries answer by from now, in this document and its frames'.
     void viewport_changed(float width, float height, float device_scale = 0);
+    // What the reader prefers of every page has changed (css::
+    // page_preferences: dark pages, less motion): the page's media query
+    // lists are asked again, and those that changed say so.
+    void preferences_changed();
     // A box the reader or a script moved — null for the page itself: it hears
     // scroll in a task, once however often it moved before the task ran
     // (CSSOM View §13.1); the page's goes to the document and bubbles to the

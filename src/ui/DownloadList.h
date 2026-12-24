@@ -45,6 +45,10 @@ struct DownloadEntry {
     DownloadState state = DownloadState::Done;
     std::uint64_t total = 0; // how large the server says it is; 0 when it did not say
     std::string partial; // the file what has arrived is in, until it is whole
+    // The path the reader chose for it, where they are asked: the file is
+    // put there when it is whole, in place of its name in the downloads
+    // folder. Empty: it was not asked, or not answered yet.
+    std::string destination;
     // What going on from the middle needs: whether the server serves
     // ranges of it, and what it called this version of it (its ETag, else
     // its Last-Modified), which the range is asked for against.

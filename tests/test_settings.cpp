@@ -367,5 +367,127 @@ int main()
         CHECK(holds(asked, "theme-remove=Mine&amp;sure=1"));
     }
 
+    // The settings added to the page's later sections: each holds what it
+    // can have and nothing else, and reads back from the file.
+    {
+        Settings changed;
+        std::string why;
+        for (std::string_view const key : { "home-button", "open-tabs-in-front", "ctrl-tab-recent", "ask-where-to-save", "https-only",
+                 "keep-certificate-exceptions" })
+            CHECK(set_setting(changed, key, "on", why));
+        CHECK(set_setting(changed, "open-pdfs", "off", why));
+        CHECK(set_setting(changed, "page-colors", "dark", why));
+        CHECK(set_setting(changed, "reduced-motion", "on", why));
+        CHECK(set_setting(changed, "font-default", "sans-serif", why));
+        CHECK(set_setting(changed, "font-size", "20", why));
+        CHECK(set_setting(changed, "font-size-minimum", "12", why));
+        CHECK(set_setting(changed, "font-serif", "Noto Serif", why));
+        CHECK(set_setting(changed, "font-sans-serif", " Noto Sans ", why));
+        CHECK(set_setting(changed, "font-monospace", "DejaVu Sans Mono", why));
+        CHECK(changed.home_button && changed.open_tabs_in_front && changed.ctrl_tab_recent && changed.ask_where_to_save && changed.https_only
+            && changed.keep_certificate_exceptions && !changed.open_pdfs);
+        CHECK(changed.page_colors == Settings::Colors::Dark && changed.reduced_motion == Settings::Motion::Reduced);
+        CHECK(changed.font_size == 20 && changed.font_size_minimum == 12 && changed.font_default == "sans-serif");
+        CHECK(changed.font_sans_serif == "Noto Sans"); // trimmed
+        std::string const text = settings_json(changed);
+        CHECK(holds(text, "\"page-colors\": \"dark\""));
+        CHECK(holds(text, "\"reduced-motion\": \"on\""));
+        CHECK(holds(text, "\"font-size\": 20"));
+        CHECK(holds(text, "\"font-size-minimum\": 12"));
+        CHECK(holds(text, "\"https-only\": true"));
+        CHECK(holds(text, "\"open-pdfs\": false"));
+        std::optional<Settings> const back = parse_settings(text);
+        CHECK(back && *back == changed);
+        // A new profile: light or dark as the system is, motion as the
+        // system is, 16 px serif text with no smallest size, PDFs shown.
+        Settings const fresh;
+        CHECK(setting_text(fresh, "page-colors") == std::optional<std::string>("auto"));
+        CHECK(setting_text(fresh, "reduced-motion") == std::optional<std::string>("auto"));
+        CHECK(setting_text(fresh, "font-size") == std::optional<std::string>("16"));
+        CHECK(setting_text(fresh, "font-size-minimum") == std::optional<std::string>("0"));
+        CHECK(setting_text(fresh, "font-default") == std::optional<std::string>("serif"));
+        CHECK(setting_text(fresh, "open-pdfs") == std::optional<std::string>("on"));
+        CHECK(setting_text(fresh, "https-only") == std::optional<std::string>("off"));
+
+        Settings const before = changed;
+        CHECK(!set_setting(changed, "page-colors", "sepia", why));
+        CHECK(!set_setting(changed, "reduced-motion", "true", why));
+        CHECK(!set_setting(changed, "font-default", "monospace", why));
+        CHECK(!set_setting(changed, "font-size", "19", why));
+        CHECK(!set_setting(changed, "font-size", "400", why));
+        CHECK(!set_setting(changed, "font-size-minimum", "8", why));
+        CHECK(!set_setting(changed, "font-serif", "a;b", why));
+        CHECK(!set_setting(changed, "font-serif", "x{y}", why));
+        CHECK(!set_setting(changed, "font-serif", std::string("a\nb"), why));
+        CHECK(!set_setting(changed, "https-only", "yes", why));
+        CHECK(changed == before);
+        // What the file holds that no such setting can have leaves it as a
+        // new profile has it.
+        std::optional<Settings> const odd = parse_settings(
+            "{ \"page-colors\": \"sepia\", \"font-size\": 19, \"font-size-minimum\": \"big\", \"reduced-motion\": true, \"https-only\": \"on\" }");
+        CHECK(odd && odd->page_colors == Settings::Colors::Auto && odd->font_size == 16 && odd->font_size_minimum == 0
+            && odd->reduced_motion == Settings::Motion::Auto && !odd->https_only);
+    }
+
+    // Several home pages: written with | between them, kept one | apart, each
+    // an address without spaces; none of them empty.
+    {
+        Settings settings;
+        std::string why;
+        CHECK(set_setting(settings, "home-page", " https://a.example/ | https://b.example/x ||", why));
+        CHECK(settings.home_page == "https://a.example/|https://b.example/x");
+        std::vector<std::string> const pages = home_pages(settings.home_page);
+        CHECK(pages.size() == 2 && pages[0] == "https://a.example/" && pages[1] == "https://b.example/x");
+        CHECK(home_pages("").empty());
+        CHECK(home_pages(" | ").empty());
+        CHECK(!set_setting(settings, "home-page", "https://a.example/|two words", why));
+        CHECK(settings.home_page == "https://a.example/|https://b.example/x");
+        std::string many;
+        for (int i = 0; i < 21; ++i)
+            many += (i ? "|" : "") + std::string("https://example.org/") + std::to_string(i);
+        CHECK(!set_setting(settings, "home-page", many, why));
+    }
+
+    // The rows for them are on the page, in their sections, each with the
+    // address that sets it.
+    {
+        SettingsPageContent content;
+        content.view = settings_request_of(std::string("section=appearance"));
+        content.system_dark = true;
+        std::string const looks = settings_page(content);
+        CHECK(holds(looks, "Show pages"));
+        CHECK(holds(looks, "which is dark now"));
+        CHECK(holds(looks, "href=\"about:settings?section=appearance&amp;set=page-colors&amp;to=dark\""));
+        CHECK(holds(looks, "href=\"about:settings?section=appearance&amp;set=reduced-motion&amp;to=on\""));
+        CHECK(holds(looks, "href=\"about:settings?section=appearance&amp;set=font-size&amp;to=20\""));
+        CHECK(holds(looks, "href=\"about:settings?section=appearance&amp;set=font-size-minimum&amp;to=12\""));
+        CHECK(holds(looks, "Fixed-width font"));
+        content.view = settings_request_of(std::string("section=privacy"));
+        content.certificate_exceptions = 2;
+        std::string const privacy = settings_page(content);
+        CHECK(holds(privacy, "Use HTTPS everywhere"));
+        CHECK(holds(privacy, "href=\"about:settings?section=privacy&amp;set=https-only&amp;to=on\""));
+        CHECK(holds(privacy, "2 are in force now"));
+        content.view = settings_request_of(std::string());
+        std::string const general = settings_page(content);
+        CHECK(holds(general, "Show a Home button on the toolbar"));
+        CHECK(holds(general, "href=\"about:settings?home=open\""));
+        CHECK(holds(general, "Ask where to save each file"));
+        CHECK(holds(general, "Open PDFs in Sashfold"));
+        CHECK(holds(general, "Ctrl+Tab goes through tabs by recent use"));
+        // What an address of the page asks: the open pages as home pages.
+        CHECK(settings_request_of(std::string("home=open")).acts());
+        CHECK(settings_request_of(std::string("home=take&to=a%7Cb")).to == "a|b");
+        CHECK(!settings_request_of(std::string("home=everything")).acts());
+        // And the sites' other answers are listed, each leading to its page.
+        content.view = settings_request_of(std::string("section=sites"));
+        content.site_answers = { { "https://example.org", "Pop-ups allowed" }, { "<b>bad</b>", "<i>x</i>" } };
+        std::string const sites = settings_page(content);
+        CHECK(holds(sites, "Pop-ups allowed."));
+        CHECK(holds(sites, "href=\"about:site?site=https%3A%2F%2Fexample.org\""));
+        CHECK(!holds(sites, "<b>bad</b>"));
+        CHECK(!holds(sites, "<i>x</i>"));
+    }
+
     return sashfold::test::report("settings");
 }

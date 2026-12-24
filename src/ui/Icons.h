@@ -38,6 +38,7 @@ enum class Icon {
     Search, // a lens: a search the address bar offers
     Window, // a window with its bar along the top: a tab that is open, to go to
     Download, // an arrow down into a tray: what has been downloaded
+    Home, // a house: its roof, its walls and its door
 };
 
 // The icon `size` device px square, centered in `box`, in `color`.

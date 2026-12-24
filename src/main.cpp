@@ -24,6 +24,7 @@
 #include "net/Http.h"
 #include "paint/Painter.h"
 #include "platform/Print.h"
+#include "platform/Appearance.h"
 #include "platform/CaretBlink.h"
 #include "platform/Clipboard.h"
 #include "platform/Confine.h"
@@ -59,6 +60,7 @@
 #include "ui/ThemeImport.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -2445,6 +2447,16 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                 desktop_waker->window->wake();
         });
     });
+    // Whether the desktop is dark, and whether it asks for less motion:
+    // found in the background and followed while the window is open. Pages
+    // whose colors and motion the reader leaves to the system go by it.
+    std::shared_ptr<std::atomic<bool>> const appearance_moved = std::make_shared<std::atomic<bool>>(false);
+    platform::start_appearance_lookup([desktop_waker, appearance_moved] {
+        appearance_moved->store(true);
+        std::lock_guard<std::mutex> const lock(desktop_waker->mutex);
+        if (desktop_waker->window)
+            desktop_waker->window->wake();
+    });
     // The PDF viewer's print button: the system's print dialog, on a thread of its own.
     ui::set_pdf_printer([waker](platform::PrintJob job) { return platform::print_document(std::move(job), [waker] { waker->wake(); }); });
     struct PrinterLet {
@@ -2611,11 +2623,14 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     }
     if (!restored) {
         std::string first = "about:sashfold";
-        if (initial_settings.startup == ui::Settings::Startup::Home && !initial_settings.home_page.empty())
-            first = initial_settings.home_page;
-        else if (initial_settings.startup != ui::Settings::Startup::Restore)
+        bool const at_home = initial_settings.startup == ui::Settings::Startup::Home && !initial_settings.home_page.empty();
+        if (initial_settings.startup != ui::Settings::Startup::Restore && !at_home)
             first = "about:newtab";
-        browser.navigate(start_url.empty() ? first : start_url);
+        // The home page, or each of them in a tab of its own, the first in front.
+        if (start_url.empty() && at_home)
+            browser.go_home();
+        else
+            browser.navigate(start_url.empty() ? first : start_url);
     } else if (!start_url.empty()) {
         browser.new_tab();
         browser.navigate(start_url);
@@ -3216,6 +3231,8 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                 }
             }
         }
+        if (appearance_moved->exchange(false))
+            browser.desktop_appearance_changed();
         // A theme put into the folder while the window is open is there to
         // choose the next time the list is opened.
         if (!user_themes.empty()) {

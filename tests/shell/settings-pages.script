@@ -1,0 +1,256 @@
+# More of what the settings page sets: a Home button and several home pages,
+# how tabs open and how Ctrl+Tab goes through them, whether pages are shown
+# dark and with less motion, the text of a page that names no font, where a
+# PDF goes, and each download's place asked for.
+resize 1280 2400
+downloads-folder
+open data:text/html,<title>Alpha</title>alpha
+key ctrl+,
+assert-title Settings
+
+# A Home button: none in a new profile; set, it stands on the toolbar.
+assert-home-button none
+navigate about:settings?set=home-button&to=on
+assert-text Saved.
+assert-profile-file settings.json "home-button": true
+assert-home-button shown
+
+# Several home pages, written with | between them: the button goes to the
+# first in the tab in front and opens the others in tabs behind it.
+focus to
+type data:text/html,<title>One</title>one|data:text/html,<title>Two</title>two
+key Enter
+assert-text Saved.
+assert-profile-file settings.json "home-page": "data:text/html,<title>One</title>one|data:text/html,<title>Two</title>two"
+select-tab 0
+press-chrome home
+assert-title One
+assert-tab-titles [One] | Two | Settings
+back
+assert-title Alpha
+key alt+Home
+assert-title One
+close-tab 1
+close-tab 1
+assert-tab-titles [One] | Settings
+# "Use the open pages" takes the pages of the web that are open; here none is.
+select-tab 1
+navigate about:settings?home=open
+assert-text No page of the web is open to be a home page.
+navigate about:settings?set=home-page&to=
+navigate about:settings?set=home-button&to=off
+assert-home-button none
+
+# A link sent to a tab of its own opens behind the page being read, unless
+# the reader has such a tab gone to at once.
+select-tab 0
+open data:text/html,<title>Links</title><a href="data:text/html,<title>Far</title>far">onward</a>
+ctrl-click-text onward
+assert-title Links
+assert-tab-titles [Links] | Far | Settings
+close-tab 1
+select-tab 1
+navigate about:settings?set=open-tabs-in-front&to=on
+assert-profile-file settings.json "open-tabs-in-front": true
+select-tab 0
+ctrl-click-text onward
+assert-title Far
+assert-tab-titles Links | [Far] | Settings
+select-tab 2
+navigate about:settings?set=open-tabs-in-front&to=off
+
+# Ctrl+Tab goes along the strip; set to go by recent use, its first press
+# goes back to the tab the reader was on before, the next to the one before
+# that, and anything else pressed ends the round where it stands.
+select-tab 0
+select-tab 1
+select-tab 2
+key ctrl+Tab
+assert-title Links
+select-tab 2
+navigate about:settings?set=ctrl-tab-recent&to=on
+select-tab 1
+select-tab 2
+select-tab 0
+assert-title Links
+key ctrl+Tab
+assert-title Settings
+key ctrl+Tab
+assert-title Far
+key Escape
+key ctrl+Tab
+assert-title Links
+key Escape
+select-tab 2
+navigate about:settings?set=ctrl-tab-recent&to=off
+close-tab 1
+
+# Dark pages. A page that has a dark design shows it, and a page that says
+# it copes with both schemes gets the dark canvas, the dark system colors and
+# the second color of light-dark(); a page that says nothing stays light.
+select-tab 0
+open data:text/html,<title>Scheme</title><meta name="color-scheme" content="light dark"><style>body{margin:0}p{display:none}@media (prefers-color-scheme: dark){p{display:block}}div{width:100px;height:100px;background-color:light-dark(rgb(0,255,0),rgb(255,0,0))}</style><div></div><p>darkly</p><span>plain</span>
+page-script matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => console.log('scheme now ' + (e.matches ? 'dark' : 'light')))
+assert-no-text darkly
+assert-pixel 50 130 #00ff00
+assert-pixel 600 400 #ffffff
+select-tab 1
+navigate about:settings?section=appearance&set=page-colors&to=dark
+assert-text Saved.
+assert-profile-file settings.json "page-colors": "dark"
+select-tab 0
+assert-text darkly
+assert-pixel 50 130 #ff0000
+assert-pixel 600 400 #121212
+assert-console scheme now dark
+page-script console.log('canvas text is ' + getComputedStyle(document.body).color + ', scheme ' + getComputedStyle(document.body).colorScheme)
+assert-console canvas text is rgb(255, 255, 255), scheme normal
+open data:text/html,<title>Unsaid</title><body style="margin:0">a page that names no scheme
+assert-pixel 600 400 #ffffff
+select-tab 1
+navigate about:settings?section=appearance&set=page-colors&to=light
+select-tab 0
+back
+assert-no-text darkly
+assert-pixel 600 400 #ffffff
+select-tab 1
+navigate about:settings?section=appearance&reset=page-colors
+assert-profile-file settings.json "page-colors": "auto"
+
+# Less motion: pages are told.
+select-tab 0
+open data:text/html,<title>Motion</title><style>p{display:none}@media (prefers-reduced-motion: reduce){p{display:block}}</style><p>stilled</p><span>plain</span>
+assert-no-text stilled
+select-tab 1
+navigate about:settings?section=appearance&set=reduced-motion&to=on
+assert-profile-file settings.json "reduced-motion": "on"
+select-tab 0
+assert-text stilled
+select-tab 1
+navigate about:settings?section=appearance&set=reduced-motion&to=auto
+select-tab 0
+assert-no-text stilled
+
+# The text of a page that names no font: its size, the smallest size any
+# text is drawn at, and the kind of face.
+open data:text/html,<title>Type</title><p id="p">plain</p><p id="s" style="font-size:8px">small</p><p id="e" style="font-size:2em">double</p>
+page-script console.log('sizes ' + ['p','s','e'].map(i => getComputedStyle(document.getElementById(i)).fontSize).join(' ') + ' family ' + getComputedStyle(document.body).fontFamily)
+assert-console sizes 16px 8px 32px family serif
+select-tab 1
+navigate about:settings?section=appearance&set=font-size&to=20
+navigate about:settings?section=appearance&set=font-size-minimum&to=12
+navigate about:settings?section=appearance&set=font-default&to=sans-serif
+assert-profile-file settings.json "font-size": 20
+assert-profile-file settings.json "font-size-minimum": 12
+assert-profile-file settings.json "font-default": "sans-serif"
+select-tab 0
+page-script console.log('now ' + ['p','s','e'].map(i => getComputedStyle(document.getElementById(i)).fontSize).join(' ') + ' family ' + getComputedStyle(document.body).fontFamily)
+assert-console now 20px 12px 40px family sans-serif
+select-tab 1
+navigate about:settings?section=appearance&reset=font-size
+navigate about:settings?section=appearance&reset=font-size-minimum
+navigate about:settings?section=appearance&reset=font-default
+# A family is one this computer has.
+navigate about:settings?section=appearance&set=font-serif&to=No Such Family Anywhere
+assert-text There is no font family called No Such Family Anywhere on this computer.
+assert-profile-file settings.json "font-serif": ""
+# A value no setting can have is refused in words.
+navigate about:settings?section=appearance&set=page-colors&to=sepia
+assert-text Pages are shown light, dark, or as the system is set.
+navigate about:settings?section=appearance&set=font-size&to=19
+assert-text Text can start at one of the sizes listed, from 9 to 40.
+
+# A PDF is shown in the window; set to be saved, it is a download.
+select-tab 0
+open pdf-form.pdf
+assert-address-ends pdf-form.pdf
+select-tab 1
+navigate about:settings?set=open-pdfs&to=off
+select-tab 0
+open data:text/html,<title>Before</title>before
+open pdf-form.pdf
+assert-title Before
+assert-downloads pdf-form.pdf
+select-tab 1
+navigate about:settings?set=open-pdfs&to=on
+
+# Each file's place asked for: the download is on its way to the downloads
+# folder, the desktop's save chooser is open at its name, and the place
+# chosen is where the file is. A chooser closed with nothing chosen gives the
+# download up; on a desktop with no chooser the file stays in the folder.
+navigate about:settings?set=ask-where-to-save&to=on
+assert-profile-file settings.json "ask-where-to-save": true
+select-tab 0
+open downloads-report.bin
+assert-chooser open 1
+choose-files downloads:elsewhere/kept.bin
+assert-chooser closed 1
+assert-download elsewhere/kept.bin 18 file
+assert-downloads kept.bin | pdf-form.pdf
+open downloads-ledger.bin
+assert-chooser open 2
+choose-files
+assert-chooser closed 2
+assert-downloads kept.bin | pdf-form.pdf
+assert-status Download canceled
+desktop-chooser none
+open downloads-ledger.bin
+assert-chooser closed
+assert-download downloads-ledger.bin 1
+assert-downloads downloads-ledger.bin | kept.bin | pdf-form.pdf
+desktop-chooser yes
+select-tab 1
+navigate about:settings?set=ask-where-to-save&to=off
+
+# A private tab: Ctrl+Shift+N opens one on the page that says what it is.
+# What it visits is in no history, what its sites store is apart from the
+# other tabs' and gone when the last private tab closes, and it is no part
+# of the session.
+select-tab 0
+open private-store.html
+assert-text stored: nothing
+page-script localStorage.setItem('kept', 'outside')
+reload
+assert-text stored: outside
+assert-storage outside
+assert-profile-file history.json private-store.html
+key ctrl+shift+n
+assert-private yes
+assert-title Private tab
+assert-text Not kept once the last private tab is closed
+assert-window-title Private tab - Sashfold (Private)
+open private-store.html
+assert-text stored: nothing
+page-script localStorage.setItem('kept', 'inside')
+reload
+assert-text stored: inside
+assert-storage-lacks inside
+open wheel.html
+assert-profile-file-lacks history.json wheel.html
+session-save
+assert-tabs 3
+# A second private tab shares the first one's store; the others never see it.
+new-private-tab
+open private-store.html
+assert-text stored: inside
+select-tab 0
+assert-private no
+reload
+assert-text stored: outside
+# Closing one private tab keeps the private store; closing the last ends it.
+# A private tab that is closed cannot be brought back.
+assert-closed-tabs 4
+close-tab 3
+select-tab 2
+assert-private yes
+close-tab 2
+assert-tabs 2
+assert-closed-tabs 4
+new-private-tab
+open private-store.html
+assert-text stored: nothing
+close-tab 2
+# The session saved while the private tabs were open holds none of them.
+session-restore
+assert-tabs 2
+assert-private no

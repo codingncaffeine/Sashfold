@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<title>Home of the site</title>
+<p>A page that sets two cookies and stores a thing.</p>
+<p id="out"></p>
+<script>
+  document.cookie = 'session=abc123; path=/';
+  document.cookie = 'prefs=dark; max-age=3600; path=/';
+  localStorage.setItem('draft', 'some words kept here');
+  document.getElementById('out').textContent = 'cookies: ' + document.cookie;
+</script>

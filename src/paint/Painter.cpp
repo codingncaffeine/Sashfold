@@ -2582,10 +2582,16 @@ void paint_control(Context& context, Fragment const& fragment)
         : style.author_decorated
             && (style.background_color.a != 0 || pictured || solid(style.border_top) || solid(style.border_bottom)
                 || solid(style.border_left) || solid(style.border_right));
-    Color const border = control.disabled ? Color::rgb(0xc0, 0xc0, 0xc0) : Color::rgb(0x76, 0x76, 0x76);
-    Color const white = Color::rgb(0xff, 0xff, 0xff);
-    Color const gray = Color::rgb(0xef, 0xef, 0xef);
-    Color const ink = control.disabled ? Color::rgb(0x8d, 0x8d, 0x8d) : Color::rgb(0x1a, 0x1a, 0x1a);
+    // The built-in look is the used color scheme's (css-color-adjust-1 §2):
+    // on a dark one a field is dark with light ink, as the system colors
+    // Field, ButtonFace and ButtonBorder are there.
+    bool const dark = style.dark_scheme;
+    Color const border = dark ? (control.disabled ? Color::rgb(0x6b, 0x6b, 0x6b) : Color::rgb(0xc3, 0xc3, 0xc3))
+                              : (control.disabled ? Color::rgb(0xc0, 0xc0, 0xc0) : Color::rgb(0x76, 0x76, 0x76));
+    Color const white = dark ? Color::rgb(0x3b, 0x3b, 0x3b) : Color::rgb(0xff, 0xff, 0xff);
+    Color const gray = dark ? Color::rgb(0x6b, 0x6b, 0x6b) : Color::rgb(0xef, 0xef, 0xef);
+    Color const ink = dark ? (control.disabled ? Color::rgb(0xa0, 0xa0, 0xa0) : Color::rgb(0xf0, 0xf0, 0xf0))
+                           : (control.disabled ? Color::rgb(0x8d, 0x8d, 0x8d) : Color::rgb(0x1a, 0x1a, 0x1a));
     // The built-in shapes are drawn in CSS px, scaled to the display: a
     // one-px line is `px` device px wide, an inset of n is n of them.
     float const scale = context.device_scale > 0 ? context.device_scale : 1.0f;
@@ -2634,7 +2640,7 @@ void paint_control(Context& context, Fragment const& fragment)
             : rect;
         if (field ? !style.author_background && !style.author_border : !author_look) {
             if (control.kind == ControlKind::File)
-                context.target.fill_rect(face, control.disabled ? gray : Color::rgb(0xe9, 0xe9, 0xed));
+                context.target.fill_rect(face, control.disabled ? gray : dark ? Color::rgb(0x5a, 0x5a, 0x5e) : Color::rgb(0xe9, 0xe9, 0xed));
             else
                 context.target.fill_rect(face, button || control.disabled ? gray : white);
         }

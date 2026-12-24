@@ -107,6 +107,23 @@ void delete_file(std::string const& path)
     std::filesystem::remove(path, error);
 }
 
+// A file given another path, over whatever stands there: renamed, or — to
+// another disk — copied and the first deleted.
+bool move_file(std::string const& from, std::string const& to, std::string& why_not)
+{
+    std::error_code failed;
+    std::filesystem::rename(from, to, failed);
+    if (!failed)
+        return true;
+    std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, failed);
+    if (failed) {
+        why_not = failed.message();
+        return false;
+    }
+    std::filesystem::remove(from, failed);
+    return true;
+}
+
 // A download on its way, or waiting to be tried again.
 struct Active {
     std::uint64_t id = 0;
@@ -140,6 +157,9 @@ struct DownloadManager::State : std::enable_shared_from_this<State> {
     };
     std::vector<Worker> workers;
     bool closing = false;
+    // Held while a file that is whole is given its place, and while the
+    // reader's choice of that place is taken: one of the two sees the other.
+    std::mutex placing;
 
     std::int64_t now() const
     {
@@ -622,13 +642,23 @@ void DownloadManager::State::conclude(std::shared_ptr<Active> const& one, Outcom
             delete_file(partial);
             break;
         }
-        // Under the name it was given when it began — or a fresh one, if a
-        // file has taken that name since.
+        std::lock_guard<std::mutex> const place(placing);
+        // Where the reader chose, if they were asked and have answered:
+        // over whatever is there, as the chooser warned.
+        std::string const chosen = list->find(one->id).value_or(*listed).destination;
+        // Else under the name it was given when it began — or a fresh one,
+        // if a file has taken that name since.
         std::error_code failed;
         std::string const folder_now = std::filesystem::path(partial).parent_path().string();
         std::string name = listed->file_name;
         std::filesystem::path target = std::filesystem::path(folder_now) / name;
-        if (std::filesystem::exists(target, failed)) {
+        if (!chosen.empty()) {
+            target = std::filesystem::path(chosen);
+            name = target.filename().string();
+            std::string why_not;
+            if (!move_file(partial, chosen, why_not))
+                failed = std::make_error_code(std::errc::io_error);
+        } else if (std::filesystem::exists(target, failed)) {
             // (Our own partial file stands in the way of its own name.)
             std::filesystem::path const aside = std::filesystem::path(partial + ".done");
             std::filesystem::rename(partial, aside, failed);
@@ -894,6 +924,36 @@ bool DownloadManager::remove(std::uint64_t id)
     if (!on_its_way && listed->state != DownloadState::Done)
         delete_file(listed->partial);
     m_state->list->remove(id);
+    m_state->changed();
+    return true;
+}
+
+bool DownloadManager::set_destination(std::uint64_t id, std::string path)
+{
+    if (path.empty())
+        return false;
+    std::lock_guard<std::mutex> const place(m_state->placing);
+    std::optional<DownloadEntry> const listed = m_state->list->find(id);
+    if (!listed)
+        return false;
+    std::string const name = std::filesystem::path(path).filename().string();
+    if (listed->state == DownloadState::Done) {
+        if (listed->path.empty())
+            return false;
+        std::string why_not;
+        if (listed->path != path && !move_file(listed->path, path, why_not))
+            return false;
+        m_state->list->update(id, [&](DownloadEntry& entry) {
+            entry.path = path;
+            entry.file_name = name;
+            entry.destination = path;
+        });
+    } else {
+        m_state->list->update(id, [&](DownloadEntry& entry) {
+            entry.destination = path;
+            entry.file_name = name;
+        });
+    }
     m_state->changed();
     return true;
 }

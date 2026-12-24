@@ -355,6 +355,39 @@ void FontManager::set_system_fonts(bool enabled)
     m_color_fallbacks.clear();
 }
 
+void FontManager::set_generic_families(std::string serif, std::string sans_serif, std::string monospace)
+{
+    std::lock_guard<std::recursive_mutex> const lock(m_mutex);
+    serif = lowercased(serif);
+    sans_serif = lowercased(sans_serif);
+    monospace = lowercased(monospace);
+    if (serif == m_serif_family && sans_serif == m_sans_serif_family && monospace == m_monospace_family)
+        return;
+    m_serif_family = std::move(serif);
+    m_sans_serif_family = std::move(sans_serif);
+    m_monospace_family = std::move(monospace);
+    ++m_generation;
+}
+
+std::vector<std::string> FontManager::family_names()
+{
+    std::lock_guard<std::recursive_mutex> const lock(m_mutex);
+    std::vector<std::string> names;
+    if (!m_system_fonts)
+        return names;
+    scan();
+    for (FaceInfo const& face : m_catalogue)
+        names.push_back(face.family);
+    std::sort(names.begin(), names.end(), [](std::string const& a, std::string const& b) {
+        std::string const la = lowercased(a);
+        std::string const lb = lowercased(b);
+        return la != lb ? la < lb : a < b;
+    });
+    names.erase(std::unique(names.begin(), names.end(), [](std::string const& a, std::string const& b) { return lowercased(a) == lowercased(b); }),
+        names.end());
+    return names;
+}
+
 // A stack, once handed out, is referenced by every text run laid out with
 // it; when the answers change, the old stacks are set aside rather than
 // destroyed, so a layout that still holds one paints and measures as before.
@@ -754,6 +787,17 @@ void FontManager::fill(FontStack& filled, ThreadFonts& fonts)
         if (generics.empty()) {
             add(installed_or_twin(lower));
             return;
+        }
+        // The family the reader has this generic name stand for goes first.
+        std::string const& chosen = lower == "serif" || lower == "ui-serif" ? m_serif_family
+            : lower == "sans-serif" || lower == "ui-sans-serif" || lower == "system-ui" ? m_sans_serif_family
+            : lower == "monospace" || lower == "ui-monospace" ? m_monospace_family
+                                                               : m_no_family;
+        if (!chosen.empty()) {
+            if (Face const* face = installed_or_twin(chosen)) {
+                add(face);
+                return;
+            }
         }
         for (std::string_view const candidate : generics) {
             if (Face const* face = installed_or_twin(lowercased(candidate))) {

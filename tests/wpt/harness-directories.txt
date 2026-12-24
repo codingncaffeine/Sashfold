@@ -44,6 +44,7 @@ html/webappapis/dynamic-markup-insertion
 # of conditional rules, and css-fonts' property parsing (font-synthesis and
 # the rest of the font longhands). css/css-fonts is the reftests' already;
 # the two runners take different tests from the same files.
+css/css-color-adjust
 css/css-conditional
 css/css-fonts/parsing
 

@@ -47,6 +47,10 @@ struct SettingsRequest {
     std::optional<std::string> container_remove; // or taken away
     std::string color; // the color of a container added or changed, as #rrggbb
     bool choose_downloads = false; // the desktop's chooser, for the downloads folder
+    // The pages open now become the home pages: "open" asks the shell which
+    // they are, which answers in an address of the page's — "take", with
+    // them in `to`, or "none" when no page of the web is open.
+    std::string home;
     std::optional<std::string> open; // a folder shown by the desktop: "profile", "downloads" or "themes"
     bool keys = false; // the security keys' own window
     bool sure = false; // what was asked twice: a theme or a container taken away
@@ -57,7 +61,8 @@ struct SettingsRequest {
     bool acts() const
     {
         return set || engine || engine_url || theme || (theme_remove && sure) || bar || spelling || spelling_language || notify
-            || zoom_forget || reset || container_add || container || (container_remove && sure) || choose_downloads || open || keys;
+            || zoom_forget || reset || container_add || container || (container_remove && sure) || choose_downloads || open || keys
+            || !home.empty();
     }
 };
 
@@ -86,6 +91,8 @@ struct SettingsPageContent {
     bool update_installs = false; // this build replaces itself with a newer release
 
     // Appearance.
+    bool system_dark = false; // what the desktop asks of programs now,
+    bool system_reduced_motion = false; // for the settings that go by it
     struct ThemeRow {
         std::string name;
         std::string from; // "Comes with Sashfold", "Your own", "From another browser"
@@ -103,10 +110,15 @@ struct SettingsPageContent {
     std::vector<std::pair<std::string, std::size_t>> filter_lists; // each list found with how many rules it holds
     std::string filter_folder; // where the lists are read from
     bool security_keys_free = true; // no page's request has the keys now
+    std::size_t certificate_exceptions = 0; // the certificates gone on to from a warning that are in force
 
     // Sites.
     std::vector<std::pair<std::string, bool>> notification_sites; // each with whether it is allowed
     std::vector<std::pair<std::string, int>> zoom_sites; // each with its percent
+    // What else the reader has said of single sites, each by its origin
+    // with the words for it ("Pop-ups allowed"): changed on the site's own
+    // page (about:site).
+    std::vector<std::pair<std::string, std::string>> site_answers;
 
     // Containers.
     struct ContainerRow {
@@ -120,6 +132,9 @@ struct SettingsPageContent {
 };
 
 std::string settings_page(SettingsPageContent const& content);
+// The page's own rules (a <style> element), over the managers' common ones:
+// what the pages laid out like it share.
+std::string_view settings_page_style();
 
 // The colors a container is offered, as #rrggbb.
 std::span<std::string_view const> container_colors();

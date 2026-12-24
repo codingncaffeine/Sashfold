@@ -32,6 +32,7 @@
 #include "media/FrameDecoder.h"
 #include "net/Http.h"
 #include "paint/Painter.h"
+#include "platform/Appearance.h"
 #include "platform/CaretBlink.h"
 #include "platform/Clipboard.h"
 #include "platform/MemoryWatch.h"
@@ -41,6 +42,9 @@
 #include "storage/IndexedDb.h"
 #include "text/Face.h"
 #include "text/FontManager.h"
+#include "crypto/Ec.h"
+#include "crypto/Sha2.h"
+#include "net/tls/X509.h"
 #include "text/SashfoldMono.h"
 #include "ui/PageCompositor.h"
 #include "ui/PageImages.h"
@@ -60,6 +64,8 @@
 #include "ui/Search.h"
 #include "ui/Settings.h"
 #include "ui/SettingsPage.h"
+#include "ui/SitePage.h"
+#include "ui/SiteRules.h"
 #include "ui/InternalPages.h"
 #include "ui/KeySettings.h"
 #include "ui/KeySheet.h"
@@ -571,6 +577,10 @@ struct Browser::Impl {
         std::optional<PostedForm> post = std::nullopt;
         // The reader wrote the address out: history counts that for more.
         bool typed = false;
+        // An address written as plain HTTP that is asked for over HTTPS
+        // because the reader's settings ask for HTTPS everywhere: a failure
+        // is then a warning with the way on, and never a quiet step down.
+        bool https_only = false;
     };
 
     // A load begun on another thread and not yet shown (perform,
@@ -710,6 +720,10 @@ struct Browser::Impl {
         // that "close the others" leaves standing. The pinned tabs are
         // always the strip's first tabs, in a row.
         bool pinned = false;
+        // When the reader last had it in front, on a count that only goes
+        // up: what Ctrl+Tab goes by where the settings have it go through
+        // the tabs by recent use.
+        std::uint64_t seen = 0;
         // The realm's mutation count the styles and layout below reflect;
         // when the realm has moved on, they are computed again before use.
         std::uint64_t page_mutations = 0;
@@ -810,6 +824,10 @@ struct Browser::Impl {
         int laid_out_width = -1;
         int laid_out_height = -1;
         float laid_out_scale = 0;
+        // And for the reader's preferences as they stood (the count of
+        // css::page_preferences_changes): dark pages, less motion, fonts.
+        std::uint64_t laid_out_preferences = 0;
+        std::uint64_t heard_preferences = 0; // and the count its scripts' media queries were last asked at
         std::vector<layout::TextRun const*> runs; // the layout's runs in tree order
         std::optional<Selection> selection; // positions into `runs`; dropped with the layout
         // The document's selection version this tab's selection was last
@@ -1342,6 +1360,7 @@ struct Browser::Impl {
         std::function<std::int64_t()> unix_clock;
         std::function<WallTime(std::int64_t)> local_clock;
         std::shared_ptr<History> history_store;
+        std::shared_ptr<SiteRules> site_rules;
         std::shared_ptr<DownloadList> download_list;
         std::shared_ptr<DownloadManager> download_manager;
         std::shared_ptr<DesktopAnswers> desktop_answers;
@@ -1592,6 +1611,8 @@ struct Browser::Impl {
         Back,
         Forward,
         Reload,
+        Home, // the toolbar's Home button, while the settings show one
+        SiteButton, // the dot at the address bar's left end: what is known of the site
         Reader,
         Star, // bookmark this page
         NewTab,
@@ -1737,13 +1758,20 @@ struct Browser::Impl {
         dom::Element const* control = nullptr;
         std::unique_ptr<platform::FileChooser> chooser;
         platform::FileChoice choice;
+        std::uint64_t download = 0; // the download whose place is being asked for; 0: none is
     };
     std::optional<OpenChooser> open_chooser;
+    // The downloads whose place the reader is still to be asked for, where
+    // their settings have each file's place asked: one chooser at a time.
+    std::deque<std::uint64_t> saves_to_ask;
     // The chooser the window draws itself, where the desktop has none (it is
     // open_chooser's, while it is open); and the folder it was last left in,
     // where the next one opens.
     BuiltinChooser* builtin_chooser = nullptr;
     std::string builtin_chooser_folder;
+    // The folder the reader last chose to save a file in: the next save
+    // chooser begins there.
+    std::string last_save_folder;
     std::unique_ptr<BuiltinChooser> make_builtin_chooser(platform::FileChoice choice)
     {
         {
@@ -1924,7 +1952,25 @@ struct Browser::Impl {
     // comes to the toolbar — its buttons and the address bar in the order
     // they stand — and past its last back into the page, Shift+Tab the
     // other way (ChromeStop: the toolbar's order).
-    enum class ChromeStop { Back, Forward, Reload, Address, Star, Reader, Menu };
+    enum class ChromeStop { Back, Forward, Reload, Home, Address, Star, Reader, Menu };
+    // Whether the toolbar has a Home button: the reader's setting, kept
+    // here so that laying the chrome out asks no store.
+    bool home_button_shown = false;
+    // A private tab has been opened and the private tabs' session has not
+    // been ended since (end_private_session_if_over).
+    bool private_session = false;
+    // What use_page_looks last told the font manager, and whether what
+    // moves by itself in the window — a wheel's glide, a theme's pictures —
+    // is kept still because the reader, or their desktop, asks for less
+    // motion.
+    std::array<std::string, 3> generic_families_set;
+    bool motion_reduced = false;
+    // Ctrl+Tab by recent use (cycle_tabs_by_use): the count a tab is
+    // stamped from when it comes to the front, and, while a round is under
+    // way, the tabs in the order it goes through them and where it is.
+    std::uint64_t seen_count = 0;
+    std::vector<std::size_t> tab_cycle;
+    std::size_t tab_cycle_at = 0;
     std::optional<ChromeStop> chrome_focus;
     // The address bar's selection, in bytes of `address`: from the anchor
     // to the caret, either way round; the two are one place when nothing is
@@ -2273,6 +2319,7 @@ struct Browser::Impl {
     };
     std::vector<MenuLevel> menus;
     bool main_menu_open = false; // the open menu is the toolbar button's, which stays lit
+    bool site_menu_open = false; // or the one under the address bar's dot
     // The button whose press opened the menu, until it comes up: held down
     // and let go over an item, it chooses that item.
     int menu_press_button = 0;
@@ -2303,6 +2350,9 @@ struct Browser::Impl {
     // The reader's history (ui/History.h): one for the window and every
     // page's engine, each of which notes its own visits.
     std::shared_ptr<History> history_store = std::make_shared<History>();
+    // What the reader has said of single sites (ui/SiteRules.h): one store,
+    // the shell's and every page's.
+    std::shared_ptr<SiteRules> site_rules = std::make_shared<SiteRules>();
     std::string history_notice; // what the history page says once of what was just done
     // What the reader has downloaded (ui/DownloadList.h): one list for the
     // window and every page's engine. How many it had been given when the
@@ -2868,6 +2918,7 @@ struct Browser::Impl {
             page.unix_clock = setup->unix_clock;
             page.local_clock = setup->local_clock;
             page.history_store = setup->history_store;
+            page.site_rules = setup->site_rules;
             page.download_list = setup->download_list;
             page.download_manager = setup->download_manager;
             page.desktop_answers = setup->desktop_answers;
@@ -3514,6 +3565,77 @@ struct Browser::Impl {
         return position;
     }
 
+    // --- Private tabs -----------------------------------------------------------
+    //
+    // A private tab is a tab in a container of its own that the reader
+    // cannot name (private_container_name): its cookies, what its sites
+    // store and what it caches are kept in memory, apart from every other
+    // tab's, its pages go into no history, it is no part of the session and
+    // closed it is gone. The private tabs share that container, as the
+    // private windows of other browsers share one session; when the last of
+    // them closes, everything in it is let go of.
+
+    static bool is_private(std::string_view container) { return container == private_container_name; }
+
+    bool any_private_tab() const
+    {
+        return std::any_of(tabs.begin(), tabs.end(), [](Tab const& tab) { return is_private(tab.container); });
+    }
+
+    // Ctrl+Shift+N, as in most browsers: a private tab, on the page that
+    // says what one is.
+    void new_private_tab()
+    {
+        if (engine_self) {
+            ask_shell([](Impl& shell, std::size_t) { shell.new_private_tab(); });
+            return;
+        }
+        blur_address();
+        add_blank_tab(std::string(private_container_name));
+        private_session = true;
+        if (std::optional<net::Url> const page = net::parse_url("about:private"))
+            queue(active, *page, Mode::Replace);
+        focus_address(false);
+        refresh_hover();
+    }
+
+    void open_link_privately(net::Url const& url)
+    {
+        if (engine_self) {
+            ask_shell([url](Impl& shell, std::size_t) { shell.open_link_privately(url); });
+            return;
+        }
+        private_session = true;
+        open_tab_beside(std::string(private_container_name), url, active, true);
+    }
+
+    // The last private tab has closed: what the private tabs kept is let
+    // go of — their cookies and cache (the loader's), what their sites
+    // stored, and their downloads' places on the list (the files stay).
+    void end_private_session_if_over()
+    {
+        if (engine_self || !private_session || any_private_tab())
+            return;
+        private_session = false;
+        loader.end_private_session();
+        {
+            std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
+            std::string const prefix = std::string(private_container_name) + "\n";
+            for (auto& [key, area] : storage) {
+                if (key.starts_with(prefix) && !area.items.empty()) {
+                    area.items.clear();
+                    ++area.changes;
+                }
+            }
+            std::erase_if(indexed_db, [&prefix](auto const& kept) { return kept.first.starts_with(prefix); });
+        }
+        for (DownloadEntry const& entry : download_list->entries()) {
+            if (is_private(entry.container) && !entry.unfinished())
+                download_list->remove(entry.id);
+        }
+        dirty.mark();
+    }
+
     // --- Containers -----------------------------------------------------------
 
     Browser::Container const* container_named(std::string_view name) const
@@ -3591,8 +3713,9 @@ struct Browser::Impl {
         std::lock_guard<std::mutex> const lock(stores_mutex);
         std::shared_ptr<idb::Storage>& kept = indexed_db[storage_key(container, origin)];
         if (!kept) {
+            // (A private tab's databases are kept in memory alone.)
             std::filesystem::path directory;
-            if (!storage_directory.empty())
+            if (!storage_directory.empty() && !is_private(container))
                 directory = std::filesystem::path(storage_directory) / storage_folder_name(container, origin) / "indexeddb";
             kept = std::make_shared<idb::Storage>(directory);
         }
@@ -3610,6 +3733,8 @@ struct Browser::Impl {
                 continue;
             std::size_t const newline = key.find('\n');
             std::string const container = key.substr(0, newline);
+            if (is_private(container))
+                continue; // what a private tab's sites store is kept in memory alone
             std::string const origin = newline == std::string::npos ? std::string() : key.substr(newline + 1);
             out += first ? "    {" : ",\n    {";
             first = false;
@@ -3714,15 +3839,34 @@ struct Browser::Impl {
         return cleared;
     }
 
-    std::size_t clear_shared_storage(std::int64_t since)
+    // With an origin named, only that site's, in every container — the
+    // reader's own containers, or with `private_only` the private tabs'
+    // alone (a site's page shows, and clears, one or the other).
+    std::size_t clear_shared_storage(std::int64_t since, std::string_view only_origin = {}, bool private_only = false)
     {
         note_storage_times();
         std::set<std::string> cleared;
         std::int64_t const now = unix_now();
+        // Whether a store's key — its container, a line break, its origin —
+        // is one of the site's; and a folder of the storage directory.
+        auto const of_site = [only_origin, private_only](std::string const& key) {
+            if (only_origin.empty())
+                return true;
+            std::size_t const newline = key.find('\n');
+            return newline != std::string::npos && std::string_view(key).substr(newline + 1) == only_origin
+                && is_private(std::string_view(key).substr(0, newline)) == private_only;
+        };
+        std::string const site_folder = only_origin.empty() ? std::string() : storage_folder_name({}, only_origin);
+        auto const folder_of_site = [&site_folder](std::filesystem::path const& folder) {
+            if (site_folder.empty())
+                return true;
+            std::string const name = folder.filename().string();
+            return name == site_folder || name.starts_with(site_folder + "^");
+        };
         {
             std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
             for (auto& [key, area] : storage) {
-                if (area.items.empty())
+                if (area.items.empty() || !of_site(key))
                     continue;
                 auto const stamp = storage_stamps.find(key);
                 // (An area never seen to change is one an earlier run left: old.)
@@ -3757,11 +3901,12 @@ struct Browser::Impl {
             for (auto& [key, kept] : indexed_db) {
                 if (!kept)
                     continue;
-                if (!kept->directory().empty()) {
+                if (!kept->directory().empty())
                     loaded.insert(kept->directory());
-                    if (!changed_since(kept->directory()))
-                        continue;
-                }
+                if (!of_site(key))
+                    continue;
+                if (!kept->directory().empty() && !changed_since(kept->directory()))
+                    continue;
                 std::lock_guard<std::mutex> const inside(kept->mutex());
                 bool any = false;
                 for (auto const& [name, version] : kept->databases()) {
@@ -3775,13 +3920,15 @@ struct Browser::Impl {
                     cleared.insert(key);
             }
         }
-        if (!storage_directory.empty()) {
+        if (!storage_directory.empty() && !(private_only && !only_origin.empty())) {
             // The origins no page has asked about in this run: their files.
+            // (The private tabs' sites have none.)
             std::filesystem::directory_iterator it(storage_directory, error);
             for (std::filesystem::directory_iterator const end; !error && it != end; it.increment(error)) {
                 std::filesystem::path const folder = it->path() / "indexeddb";
                 std::error_code probe;
-                if (loaded.contains(folder) || !std::filesystem::is_directory(folder, probe) || !changed_since(folder))
+                if (loaded.contains(folder) || !folder_of_site(it->path()) || !std::filesystem::is_directory(folder, probe)
+                    || !changed_since(folder))
                     continue;
                 bool any = false;
                 std::filesystem::directory_iterator files(folder, probe);
@@ -3795,6 +3942,93 @@ struct Browser::Impl {
             }
         }
         return cleared.size();
+    }
+
+    // What a site has stored here, summed over the containers: how many
+    // things its localStorage holds and their size, and its IndexedDB
+    // databases' files with theirs. (A database kept in memory alone, as in
+    // a run with no profile, is counted without a size.)
+    struct SiteStorage {
+        std::size_t local_items = 0;
+        std::size_t local_bytes = 0;
+        std::size_t databases = 0;
+        std::uint64_t database_bytes = 0;
+        bool any() const { return local_items > 0 || databases > 0; }
+    };
+    // The reader's own containers' — or, with `private_view`, the private
+    // tabs' alone, which keep nothing on disk.
+    SiteStorage site_storage(std::string_view origin, bool private_view = false)
+    {
+        if (engine_self)
+            return engine_self->shell->site_storage(origin, private_view);
+        SiteStorage found;
+        std::string const site_folder = storage_folder_name({}, origin);
+        std::set<std::filesystem::path> counted;
+        {
+            std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
+            for (auto const& [key, area] : storage) {
+                std::size_t const newline = key.find('\n');
+                if (newline == std::string::npos || std::string_view(key).substr(newline + 1) != origin
+                    || is_private(std::string_view(key).substr(0, newline)) != private_view)
+                    continue;
+                found.local_items += area.items.size();
+                for (auto const& [name, value] : area.items)
+                    found.local_bytes += name.size() + value.size();
+            }
+        }
+        std::error_code error;
+        if (!storage_directory.empty() && !private_view) {
+            std::filesystem::directory_iterator it(storage_directory, error);
+            for (std::filesystem::directory_iterator const end; !error && it != end; it.increment(error)) {
+                std::string const name = it->path().filename().string();
+                if (name != site_folder && !name.starts_with(site_folder + "^"))
+                    continue;
+                std::error_code probe;
+                std::filesystem::directory_iterator files(it->path() / "indexeddb", probe);
+                for (std::filesystem::directory_iterator const files_end; !probe && files != files_end; files.increment(probe)) {
+                    if (files->path().extension() != ".db")
+                        continue;
+                    std::error_code sizing;
+                    std::uintmax_t const size = std::filesystem::file_size(files->path(), sizing);
+                    ++found.databases;
+                    found.database_bytes += sizing ? 0 : size;
+                }
+            }
+        } else {
+            std::lock_guard<std::mutex> const lock(stores_mutex);
+            for (auto const& [key, kept] : indexed_db) {
+                std::size_t const newline = key.find('\n');
+                if (!kept || newline == std::string::npos || std::string_view(key).substr(newline + 1) != origin
+                    || is_private(std::string_view(key).substr(0, newline)) != private_view)
+                    continue;
+                std::lock_guard<std::mutex> const inside(kept->mutex());
+                found.databases += kept->databases().size();
+            }
+        }
+        return found;
+    }
+
+    // The origins that have something stored here, each once.
+    std::vector<std::string> storing_origins()
+    {
+        if (engine_self)
+            return engine_self->shell->storing_origins();
+        std::set<std::string> origins;
+        {
+            std::scoped_lock const lock(stores_mutex, bindings::storage_areas_mutex());
+            // (What the private tabs' sites store is no part of the list.)
+            for (auto const& [key, area] : storage) {
+                std::size_t const newline = key.find('\n');
+                if (!area.items.empty() && newline != std::string::npos && !is_private(std::string_view(key).substr(0, newline)))
+                    origins.insert(key.substr(newline + 1));
+            }
+            for (auto const& [key, kept] : indexed_db) {
+                std::size_t const newline = key.find('\n');
+                if (kept && newline != std::string::npos && !is_private(std::string_view(key).substr(0, newline)))
+                    origins.insert(key.substr(newline + 1));
+            }
+        }
+        return std::vector<std::string>(origins.begin(), origins.end());
     }
 
     // Every tab's sessionStorage is emptied: each page's own to do.
@@ -3846,8 +4080,18 @@ struct Browser::Impl {
 
     std::string session_json() const
     {
-        std::string out = "{\n  \"version\": 1,\n  \"active\": " + std::to_string(std::min(active, tabs.empty() ? 0 : tabs.size() - 1))
-            + ",\n  \"tabs\": [\n";
+        // A private tab is no part of a session: the tabs written are the
+        // others, and the one in front is counted among them.
+        std::vector<std::size_t> kept;
+        std::size_t front = 0;
+        for (std::size_t t = 0; t < tabs.size(); ++t) {
+            if (is_private(tabs[t].container))
+                continue;
+            if (t <= active)
+                front = kept.size();
+            kept.push_back(t);
+        }
+        std::string out = "{\n  \"version\": 1,\n  \"active\": " + std::to_string(front) + ",\n  \"tabs\": [\n";
         // A tab as the session writes one: where it is in its history, its
         // container, `more` of its own, and every entry of the history.
         auto const write_tab = [&out](std::size_t index, std::string const& container, std::string const& more,
@@ -3865,9 +4109,10 @@ struct Browser::Impl {
             out += last ? "\n" : ",\n";
         };
         std::string const pinned_member = ", \"pinned\": true"; // written for a pinned tab, and only for one
-        for (std::size_t t = 0; t < tabs.size(); ++t)
-            write_tab(tabs[t].index, tabs[t].container, tabs[t].pinned ? pinned_member : std::string(), tabs[t].history,
-                t + 1 == tabs.size());
+        for (std::size_t k = 0; k < kept.size(); ++k) {
+            Tab const& tab = tabs[kept[k]];
+            write_tab(tab.index, tab.container, tab.pinned ? pinned_member : std::string(), tab.history, k + 1 == kept.size());
+        }
         out += "  ]";
         // The tabs closed last, the newest last, each with where it stood:
         // Ctrl+Shift+T brings them back after a restart as before it.
@@ -3962,6 +4207,7 @@ struct Browser::Impl {
         hints.clear();
         menus.clear();
         main_menu_open = false;
+        site_menu_open = false;
         for (Tab& tab : tabs)
             retire(tab); // the engines of the tabs that go
         tabs = std::move(restored);
@@ -4815,7 +5061,9 @@ struct Browser::Impl {
         c.back_button = Rect { t.padding, button_y, t.button_size, t.button_size };
         c.forward_button = Rect { t.padding + step, button_y, t.button_size, t.button_size };
         c.reload_button = Rect { t.padding + 2 * step, button_y, t.button_size, t.button_size };
-        int const address_x = c.reload_button.right() + 2 * t.padding;
+        if (home_button_shown)
+            c.home_button = Rect { t.padding + 3 * step, button_y, t.button_size, t.button_size };
+        int const address_x = (home_button_shown ? c.home_button : c.reload_button).right() + 2 * t.padding;
         // The main menu's button sits at the toolbar's right end, the
         // reader button before it; the address bar takes what lies between.
         c.menu_button = Rect { std::max(address_x, width - t.padding - t.button_size), button_y,
@@ -4832,6 +5080,19 @@ struct Browser::Impl {
         }
         c.address = Rect { address_x, c.toolbar.y + (t.toolbar_height - t.address_height) / 2,
             std::max(0, address_end - 2 * t.padding - address_x), t.address_height };
+        // What the field says of the connection, at its left end: the dot,
+        // and the words Not secure where they stand (paint_header draws
+        // them where this puts them).
+        if (std::optional<SiteMark> const mark = site_mark()) {
+            int const dot = std::max(4, t.address_height / 4);
+            int reach = t.padding + dot + t.padding;
+            if (mark->words)
+                reach += static_cast<int>(text_width(U"Not secure", t.font_size) + 0.5f) + t.padding;
+            Rect const site { c.address.x + t.border_width + 2, c.address.y + t.border_width + 2, reach,
+                std::max(1, c.address.height - 2 * t.border_width - 4) };
+            if (site.right() < c.address.right() - 4 * t.padding)
+                c.site_button = site;
+        }
         // The zoom of the page in front, at the field's right end while it is
         // not the level every page begins at: a press puts it back.
         if (Tab const* const front = active_tab(); front && zoom_percent(*front) != default_zoom) {
@@ -5389,7 +5650,7 @@ struct Browser::Impl {
         bool const width_changed = tab.style_media.width != media.width;
         bool const height_changed = tab.style_media.height != media.height;
         bool const same_viewport = !width_changed && !height_changed
-            && tab.style_media.device_scale == media.device_scale;
+            && tab.style_media.device_scale == media.device_scale && tab.style_media.preferences == media.preferences;
         bool compiled = false;
         if (!tab.style_set || (!same_viewport && !tab.style_set->same_rules_for(media))) {
             Stopwatch const compiling(profile.sheets_ms);
@@ -5541,6 +5802,7 @@ struct Browser::Impl {
         tab.laid_out_width = c.content.width;
         tab.laid_out_height = c.content.height;
         tab.laid_out_scale = page_scale(tab);
+        tab.laid_out_preferences = css::page_preferences_changes();
         layout::EmbeddedStates const embedded = tab.realm ? bindings::embedded_states(*tab.realm) : layout::EmbeddedStates {};
         static bool const relayout_traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_REFRESH"); return asked && *asked == '1'; }();
         auto relayout_mark = std::chrono::steady_clock::now();
@@ -6363,7 +6625,7 @@ struct Browser::Impl {
             && tree - tab.page_mutations == own_styles - tab.page_style_mutations;
         ChromeLayout const c = layout_chrome();
         if (!alone || tab.laid_out_width != c.content.width || tab.laid_out_height != c.content.height
-            || tab.laid_out_scale != page_scale(tab)) {
+            || tab.laid_out_scale != page_scale(tab) || tab.laid_out_preferences != css::page_preferences_changes()) {
             static bool const traced_not = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
             if (traced_not)
                 std::cerr << "restyle alone: " + trace_stamp() + "no: " + std::to_string(tree - tab.page_mutations) + " changes, "
@@ -6458,7 +6720,8 @@ struct Browser::Impl {
         wheels_sent.emplace_back(step, delta);
         if (std::optional<int> const after = wheel_target()) {
             double const from = shown_at ? *shown_at : static_cast<double>(before.value_or(*after));
-            smooth = SmoothScroll { from, static_cast<double>(*after), now, from != static_cast<double>(*after) };
+            // (No glide where less motion is asked for: the page is there at once.)
+            smooth = SmoothScroll { from, static_cast<double>(*after), now, from != static_cast<double>(*after) && !motion_reduced };
         }
         static bool const traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
         if (traced)
@@ -6561,7 +6824,9 @@ struct Browser::Impl {
         // scale since, or the find bar or the developer tools took room.
         ChromeLayout const c = layout_chrome();
         if (tab.laid_out_width != c.content.width || tab.laid_out_height != c.content.height
-            || tab.laid_out_scale != page_scale(tab)) {
+            || tab.laid_out_scale != page_scale(tab) || tab.laid_out_preferences != css::page_preferences_changes()) {
+            // (Or other preferences of the reader's: dark pages, less
+            // motion, the size text begins at.)
             // Another scale — the reader zoomed, the window went to another
             // display: the page stays where it was read, so what was
             // scrolled by so many device px is scrolled by as many more or
@@ -6584,6 +6849,10 @@ struct Browser::Impl {
                 css::MediaContext const media = media_context(tab);
                 tab.realm->viewport_changed(static_cast<float>(to_css_px(tab, media.width)), static_cast<float>(to_css_px(tab, media.height)),
                     page_scale(tab));
+                if (tab.heard_preferences != css::page_preferences_changes()) {
+                    tab.heard_preferences = css::page_preferences_changes();
+                    tab.realm->preferences_changed();
+                }
             }
             if (&tab == active_tab())
                 refresh_hover();
@@ -7720,6 +7989,14 @@ struct Browser::Impl {
         hooks.user_activation = [this, made = std::chrono::steady_clock::now()] {
             return std::chrono::steady_clock::now() < activation_until && activation_until - activation_lasts >= made;
         };
+        // What the reader has said the page's site may do (ui/SiteRules.h),
+        // asked as it is needed: an answer given while the page is open holds.
+        hooks.site_permission = [rules = site_rules, origin = is_web_scheme(url.scheme) ? url.serialize_origin() : std::string()](std::string_view permission) {
+            if (origin.empty())
+                return 0;
+            SiteRules::Answer const answer = rules->answer(permission, origin);
+            return answer == SiteRules::Answer::Allow ? 1 : answer == SiteRules::Answer::Block ? -1 : 0;
+        };
         hooks.write_clipboard = [this](bindings::ClipboardItems const& items) {
             write_clipboard_content(platform::ClipboardContent { items.text, items.html, items.png });
         };
@@ -8776,9 +9053,10 @@ struct Browser::Impl {
         listed.bytes = bytes;
         listed.time = unix_now();
         listed.error = saved.error;
-        download_list->add(std::move(listed));
+        std::uint64_t const id = download_list->add(std::move(listed));
         if (!saved.error.empty())
             return "Download failed: " + saved.error;
+        ask_where_to_save(id);
         return "Downloaded " + saved.file_name + " (" + std::to_string(bytes) + " bytes)";
     }
 
@@ -8930,10 +9208,68 @@ struct Browser::Impl {
         render(tab);
     }
 
-    bool perform(Pending const& load)
+    // Where the reader's settings ask for HTTPS everywhere, a page asked
+    // for over plain HTTP is asked for over HTTPS in its place — a site of
+    // the web, that is: not this computer, nor a machine of a private
+    // network, nor a site the reader has chosen to go on to regardless.
+    void upgrade_to_https(Pending& load) const
     {
-        if (load.tab >= tabs.size())
+        // (A form posted to such an address too: what it carries is what
+        // the setting is there to keep from being read on the way.)
+        if (load.url.scheme != "http" || !settings().https_only)
+            return;
+        std::string const host = host_of(load.url);
+        if (is_local_host(host) || site_rules->plain_http_allowed(host))
+            return;
+        load.url.scheme = "https";
+        load.https_only = true;
+    }
+
+    // Whether a failed HTTPS try may step down to plain HTTP by itself, as
+    // it does for a bare host the reader typed: not where they have asked
+    // for HTTPS everywhere, unless they said so of this site.
+    bool may_fall_back_to_http(Pending const& load) const
+    {
+        if (load.https_only)
             return false;
+        return !settings().https_only || is_local_host(host_of(load.url)) || site_rules->plain_http_allowed(host_of(load.url));
+    }
+
+    // The warning in a failed load's place: the site as it would be asked
+    // for over plain HTTP, and the way on to it, by a token only this page
+    // knows — unless the site itself asked for HTTPS only (HSTS).
+    void plain_http_warning(HistoryEntry& entry, net::Url const& tried, std::string const& error)
+    {
+        net::Url http = tried;
+        http.scheme = "http";
+        std::string const host = host_of(tried);
+        entry.internal = true;
+        entry.error = "No secure connection to " + host;
+        std::string proceed;
+        std::string no_proceed;
+        if (loader.requires_https(host)) {
+            no_proceed = host + " has asked browsers to connect to it securely only, so you cannot go on to it now.";
+        } else {
+            std::array<std::uint8_t, 16> secret {};
+            platform::fill_random(secret);
+            std::string token;
+            for (std::uint8_t const byte : secret) {
+                token += "0123456789abcdef"[byte >> 4];
+                token += "0123456789abcdef"[byte & 15];
+            }
+            entry.plain_http_token = token;
+            entry.plain_http_url = http.serialize();
+            proceed = "about:https-only?proceed=" + token;
+        }
+        set_document(entry, https_only_page(host, http.serialize(), error, proceed, no_proceed));
+    }
+
+    bool perform(Pending const& queued)
+    {
+        if (queued.tab >= tabs.size())
+            return false;
+        Pending load = queued;
+        upgrade_to_https(load);
         Tab& tab = tabs[load.tab];
         if (load.url.scheme == k_pdf_scheme) {
             // The viewer's download button: its document saved as it came,
@@ -8959,11 +9295,28 @@ struct Browser::Impl {
         // page that names the address cannot know it. The exception is made
         // for that host and that certificate, and the site is loaded again in
         // the warning's place; any other use of the address is let go.
+        // The same for the HTTPS-everywhere warning's "Continue": the site
+        // is the reader's to reach over plain HTTP for the rest of the run.
+        if (load.url.scheme == "about" && load.url.serialize_path() == "https-only") {
+            HistoryEntry const* const shown = tab.current();
+            std::string const asked_token = load.url.query && load.url.query->starts_with("proceed=") ? load.url.query->substr(8) : std::string();
+            if (shown && shown->internal && !shown->plain_http_token.empty() && asked_token == shown->plain_http_token) {
+                if (std::optional<net::Url> const site = net::parse_url(shown->plain_http_url)) {
+                    site_rules->allow_plain_http(host_of(*site));
+                    queue(load.tab, *site, Mode::Replace);
+                }
+            }
+            dirty.mark();
+            return true;
+        }
         if (load.url.scheme == "about" && load.url.serialize_path() == "certificate") {
             HistoryEntry const* const shown = tab.current();
             std::string const asked = load.url.query && load.url.query->starts_with("proceed=") ? load.url.query->substr(8) : std::string();
             if (shown && shown->internal && !shown->certificate_token.empty() && asked == shown->certificate_token) {
                 platform::add_certificate_exception(shown->certificate_host, shown->certificate_sha256);
+                // Kept for later runs where the reader's settings say so.
+                if (settings().keep_certificate_exceptions)
+                    site_rules->note_certificate(shown->certificate_host, shown->certificate_sha256);
                 net::Url const site = shown->url;
                 queue(load.tab, site, Mode::Replace);
             }
@@ -9002,6 +9355,14 @@ struct Browser::Impl {
             entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "settings") {
             set_document(entry, settings_document(load.url, entry, load.tab, load.own_page));
+            entry.internal = true;
+            entry.status = 200;
+        } else if (load.url.scheme == "about" && load.url.serialize_path() == "private") {
+            set_document(entry, private_tab_page(is_private(tab.container)));
+            entry.internal = true;
+            entry.status = 200;
+        } else if (load.url.scheme == "about" && load.url.serialize_path() == "site") {
+            set_document(entry, site_document(load.url, entry, load.own_page, is_private(tab.container)));
             entry.internal = true;
             entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "history") {
@@ -9081,7 +9442,7 @@ struct Browser::Impl {
             }
             net::FetchResult result = load.post ? loader.submit(load.url, referrer, *load.post, tab.container)
                                                 : loader.load(load.url, referrer, load.mode == Mode::Reload, tab.container);
-            if (!result.response && load.https_first && !load.post
+            if (!result.response && load.https_first && !load.post && may_fall_back_to_http(load)
                 && result.error.find("could not connect") != std::string::npos) {
                 // HTTPS-first: a host that does not answer on 443 gets one
                 // plain-HTTP try, and the address bar says so.
@@ -9110,7 +9471,16 @@ struct Browser::Impl {
         std::string const& referrer, std::string& download_status)
     {
         if (!result.response) {
-            fail_entry(entry, entry.url, result.error);
+            // Asked for over HTTPS because the reader's settings ask for it
+            // everywhere — an address written as plain HTTP, or a bare host
+            // that would otherwise have stepped down by itself: the warning,
+            // with the way on.
+            bool const stepped_up = load.https_only
+                || (load.https_first && entry.url.scheme == "https" && settings().https_only && !may_fall_back_to_http(load));
+            if (stepped_up)
+                plain_http_warning(entry, entry.url, result.error);
+            else
+                fail_entry(entry, entry.url, result.error);
             return true;
         }
         net::FetchResponse& response = *result.response;
@@ -9129,9 +9499,11 @@ struct Browser::Impl {
         }
         std::string const* const disposition = net::find_header(response.headers, "content-disposition");
         bool const attachment = disposition && starts_with_ci(trim(*disposition), "attachment");
-        if (!attachment && is_pdf_response(entry.content_type, response.body)) {
+        bool const pdf = is_pdf_response(entry.content_type, response.body);
+        if (!attachment && pdf && settings().open_pdfs) {
             // A PDF opens in the viewer, as in every browser; one served as
-            // an attachment is still a download. The viewer is the
+            // an attachment is still a download, and so is every one where
+            // the reader's settings have PDFs saved. The viewer is the
             // reader's page, not the site's: the response's policies are
             // not its.
             std::string const name = download_file_name(disposition, response.final_url);
@@ -9141,7 +9513,7 @@ struct Browser::Impl {
             entry.csp_headers.clear();
             entry.csp_report_only_headers.clear();
             entry.cross_origin_headers.clear();
-        } else if (attachment || !is_renderable_content_type(entry.content_type)) {
+        } else if (attachment || pdf || !is_renderable_content_type(entry.content_type)) {
             download_status = receive_download(entry, response, disposition, referrer);
         } else {
             entry.bytes = std::move(response.body);
@@ -9186,7 +9558,8 @@ struct Browser::Impl {
     void note_visit(Tab const& tab, bool typed = false)
     {
         HistoryEntry const* const entry = tab.current();
-        if (!history_store || !entry || entry->internal || entry->unloaded)
+        // (Nothing a private tab goes to is kept.)
+        if (!history_store || !entry || entry->internal || entry->unloaded || is_private(tab.container))
             return;
         history_store->visit(entry->final_url.serialize(), entry->title, unix_now(), typed);
     }
@@ -9195,7 +9568,7 @@ struct Browser::Impl {
     void note_title(Tab const& tab)
     {
         HistoryEntry const* const entry = tab.current();
-        if (history_store && entry && !entry->internal && !entry->title.empty())
+        if (history_store && entry && !entry->internal && !entry->title.empty() && !is_private(tab.container))
             history_store->set_title(entry->final_url.serialize(), entry->title);
     }
 
@@ -9274,6 +9647,7 @@ struct Browser::Impl {
         HistoryEntry const* const entry = tab->current();
         std::string const referrer = referrer_for(entry ? &entry->final_url : nullptr, url);
         std::uint64_t const id = download_manager->start(url, referrer, tab->container);
+        ask_where_to_save(id);
         std::optional<DownloadEntry> const listed = id != 0 ? download_list->find(id) : std::nullopt;
         tab->status = listed ? "Downloading " + listed->file_name : std::string("There is no downloads folder to download to.");
         dirty.mark();
@@ -9284,6 +9658,7 @@ struct Browser::Impl {
     void download_began(Tab& tab, std::uint64_t id)
     {
         std::optional<DownloadEntry> const listed = download_list->find(id);
+        ask_where_to_save(id);
         tab.navigating.reset();
         tab.status = listed ? "Downloading " + listed->file_name : std::string("Downloading");
         refresh_hover();
@@ -9319,7 +9694,7 @@ struct Browser::Impl {
             load.tab = index; // tabs may have come and gone since it began
             if (!navigating.entry) {
                 net::FetchResult result = navigating.document->take();
-                if (!result.response && load.https_first && !navigating.fell_back_to_http
+                if (!result.response && load.https_first && !navigating.fell_back_to_http && may_fall_back_to_http(load)
                     && result.error.find("could not connect") != std::string::npos) {
                     // HTTPS-first: a host that does not answer on 443 gets one
                     // plain-HTTP try, and the address bar says so.
@@ -9458,6 +9833,64 @@ struct Browser::Impl {
         take_settings();
     }
 
+    // How every page looks by the reader's settings, and by their desktop
+    // where a setting leaves it to that: dark or light, moving or still,
+    // and the text of a page that names no font or size of its own. The
+    // preferences are the whole program's (css::page_preferences); a page
+    // sees that they moved the next time it is brought up to date, so each
+    // is asked to be — the one in front at once.
+    void use_page_looks(Settings const& now)
+    {
+        platform::Appearance const desktop = platform::appearance();
+        css::PagePreferences wanted = css::page_preferences();
+        wanted.dark = now.page_colors == Settings::Colors::Dark || (now.page_colors == Settings::Colors::Auto && desktop.dark);
+        wanted.reduced_motion = now.reduced_motion == Settings::Motion::Reduced
+            || (now.reduced_motion == Settings::Motion::Auto && desktop.reduced_motion);
+        wanted.medium_font_size = static_cast<float>(now.font_size);
+        wanted.minimum_font_size = static_cast<float>(now.font_size_minimum);
+        wanted.sans_serif_default = now.font_default == "sans-serif";
+        std::array<std::string, 3> const families { now.font_serif, now.font_sans_serif, now.font_monospace };
+        if (families != generic_families_set) {
+            generic_families_set = families;
+            text::FontManager::instance().set_generic_families(families[0], families[1], families[2]);
+            ++wanted.generic_families;
+        }
+        motion_reduced = wanted.reduced_motion;
+        if (!css::set_page_preferences(wanted))
+            return;
+        for (Tab& tab : tabs) {
+            if (tab.engine)
+                ask(tab, [](Browser& page) { page.m_impl->dirty.mark(); });
+        }
+        dirty.mark();
+    }
+
+    // What the address bar says of the connection of the page in front:
+    // nothing for a page that is not of the web, or while the field is
+    // being written in. Secure is a page that came over HTTPS with a
+    // certificate that checked out; a page over plain HTTP, and one reached
+    // through a certificate exception the reader made, say so in words. A
+    // page of this computer or the reader's own network, and a page the
+    // shell wrote in a site's place (an error, a warning), wear the dot of
+    // what is not secure without the words.
+    struct SiteMark {
+        bool secure = false;
+        bool words = false;
+    };
+    std::optional<SiteMark> site_mark() const
+    {
+        Tab const* const tab = active_tab();
+        HistoryEntry const* const entry = tab ? tab->current() : nullptr;
+        if (!entry || address_focus || !is_web_scheme(entry->final_url.scheme))
+            return std::nullopt;
+        std::string const host = host_of(entry->final_url);
+        if (entry->final_url.scheme != "https")
+            return SiteMark { false, !entry->internal && !is_local_host(host) };
+        if (platform::host_has_certificate_exception(host))
+            return SiteMark { false, true };
+        return SiteMark { !entry->internal || entry->error.empty(), false };
+    }
+
     // The theme's file the settings name: the one a build ships for none.
     std::string theme_file_wanted(Settings const& now) const { return now.theme.empty() ? shipped_theme_file : now.theme; }
 
@@ -9480,6 +9913,15 @@ struct Browser::Impl {
                 ask(*front, [](Browser&) { }); // the page in front hears of it now, the others when next asked something
             }
             sync_address();
+        }
+        home_button_shown = now.home_button;
+        use_page_looks(now);
+        // Certificates gone on to are kept only while the reader has them
+        // kept: turned off, the ones kept are let go of (and stay in force
+        // until the browser closes, as any exception does).
+        if (!now.keep_certificate_exceptions) {
+            for (auto const& [host, sha256] : site_rules->certificates())
+                site_rules->forget_certificate(host);
         }
         net::set_global_privacy_control(now.global_privacy_control);
         media::set_hardware_video_decoding(now.hardware_video_decoding);
@@ -9737,6 +10179,19 @@ struct Browser::Impl {
                     }
                 } else if (*request.set == "theme") {
                     refused = true; // a theme is put on by its name, from the list
+                } else if ((*request.set == "font-serif" || *request.set == "font-sans-serif" || *request.set == "font-monospace")
+                    && !trim(value).empty()) {
+                    // A family this computer has, under the name it has it by.
+                    std::string const wanted = trim(value);
+                    std::vector<std::string> const installed = text::FontManager::instance().family_names();
+                    auto const found = std::find_if(installed.begin(), installed.end(),
+                        [&wanted](std::string const& family) { return ascii_ci_equals(family, wanted); });
+                    if (found == installed.end()) {
+                        refused = true;
+                        said("There is no font family called " + wanted + " on this computer.", true);
+                    } else {
+                        value = *found;
+                    }
                 }
                 if (!refused) {
                     if (settings_store->set_value(*request.set, value, why_not)) {
@@ -9745,6 +10200,44 @@ struct Browser::Impl {
                     } else {
                         said(why_not, true);
                     }
+                }
+            }
+            if (request.home == "open") {
+                // The pages of the web that are open, in the strip's order,
+                // each once: the shell knows them, and says them to this
+                // page in an address of its own — the ones to take, or that
+                // there is none.
+                auto const tell = [](Impl& shell, std::size_t at) {
+                    std::string homes;
+                    std::vector<std::string> seen;
+                    for (Tab const& tab : shell.tabs) {
+                        HistoryEntry const* const open = tab.current();
+                        if (!open || open->internal || !is_web_scheme(open->url.scheme))
+                            continue;
+                        std::string const where = open->url.serialize();
+                        if (where.find('|') != std::string::npos || std::find(seen.begin(), seen.end(), where) != seen.end())
+                            continue;
+                        seen.push_back(where);
+                        homes += (homes.empty() ? "" : "|") + where;
+                    }
+                    std::string const told = seen.empty() ? std::string("about:settings?home=none") : "about:settings?home=take&to=" + encode_query_value(homes);
+                    if (std::optional<net::Url> const page = net::parse_url(told))
+                        shell.queue(at, *page, Mode::Replace);
+                };
+                if (engine_self)
+                    ask_shell(tell);
+                else
+                    tell(*this, tab_index);
+            } else if (request.home == "none") {
+                said("No page of the web is open to be a home page.", true);
+            } else if (request.home == "take") {
+                std::size_t const count = home_pages(request.to).size();
+                if (count > 0 && settings_store->set_value("home-page", request.to, why_not)) {
+                    settings_changed();
+                    said(count == 1 ? "The page that is open is the home page now."
+                                    : "The " + std::to_string(count) + " pages that are open are the home pages now.");
+                } else {
+                    said(why_not.empty() ? std::string("No page of the web is open to be a home page.") : why_not, true);
                 }
             }
             if (request.engine) {
@@ -9933,6 +10426,12 @@ struct Browser::Impl {
         content.bookmarks_bar = bookmarks.bar_mode() == BookmarksBarMode::Never ? "never"
             : bookmarks.bar_mode() == BookmarksBarMode::NewTab              ? "newtab"
                                                                                 : "always";
+        {
+            platform::Appearance const desktop = platform::appearance();
+            content.system_dark = desktop.dark;
+            content.system_reduced_motion = desktop.reduced_motion;
+        }
+        content.certificate_exceptions = site_rules->certificates().size();
         content.visits_kept = history_store->size();
         content.filter_lists = filter_lists;
         content.filter_folder = filter_folder;
@@ -9940,6 +10439,17 @@ struct Browser::Impl {
             content.notification_sites.emplace_back(site, allowed);
         for (auto const& [site, percent] : zoom_levels)
             content.zoom_sites.emplace_back(site, percent);
+        for (SiteRules::Said const& given : site_rules->said()) {
+            for (SiteRules::Permission const& permission : SiteRules::permissions()) {
+                if (permission.name == given.permission)
+                    content.site_answers.emplace_back(given.origin,
+                        std::string(permission.title) + (given.answer == SiteRules::Answer::Allow ? " allowed" : " blocked"));
+            }
+        }
+        for (auto const& [host, sha256] : site_rules->certificates())
+            content.site_answers.emplace_back("https://" + host, "A certificate you chose to go on with is kept");
+        for (std::string const& host : site_rules->plain_http_hosts())
+            content.site_answers.emplace_back("http://" + host, "Plain HTTP allowed until Sashfold closes");
         for (Browser::Container const& container : containers)
             content.containers.push_back({ container.name, hex_of(container.color) });
         content.profile_folder = profile_folder;
@@ -9985,6 +10495,366 @@ struct Browser::Impl {
             if (std::optional<net::Url> const view = net::parse_url(settings_view_address(settings_request_of(entry->url.query))))
                 queue(i, *view, Mode::Replace);
         }
+    }
+
+    // --- Site information (ui/SitePage.h) -------------------------------------
+    //
+    // What is known of a site and what the reader has said of it, on
+    // about:site: its connection as the TLS client settled it, the
+    // certificates it showed, what it may do, its cookies and what it
+    // stored. The dot at the address bar's left end opens a menu with the
+    // gist and the way there.
+
+    static std::string hex_with_colons(std::span<std::uint8_t const> bytes)
+    {
+        std::string out;
+        for (std::uint8_t const byte : bytes) {
+            if (!out.empty())
+                out += ':';
+            out += "0123456789ABCDEF"[byte >> 4];
+            out += "0123456789ABCDEF"[byte & 15];
+        }
+        return out;
+    }
+
+    // A name as the reader is told it: the common name, else the whole of it.
+    static std::string name_shown(tls::Name const& name)
+    {
+        return !name.common_name.empty() ? name.common_name : !name.display.empty() ? name.display : std::string("(no name)");
+    }
+
+    static SitePageContent::Certificate certificate_shown(tls::Certificate const& certificate, std::int64_t now, bool servers_own)
+    {
+        SitePageContent::Certificate shown;
+        shown.subject = name_shown(certificate.subject);
+        shown.subject_whole = certificate.subject.display;
+        shown.issuer = name_shown(certificate.issuer);
+        shown.issuer_whole = certificate.issuer.display;
+        shown.valid_from = date_words(certificate.not_before);
+        shown.valid_to = date_words(certificate.not_after);
+        shown.outdated = now < certificate.not_before || now > certificate.not_after;
+        if (servers_own)
+            shown.names = certificate.subject_alt_name.dns_names;
+        using KeyKind = tls::PublicKey::Kind;
+        if (certificate.public_key.kind == KeyKind::Rsa)
+            shown.key = "RSA, " + std::to_string(certificate.public_key.rsa.n.bit_length()) + " bits";
+        else if (certificate.public_key.kind == KeyKind::Ec)
+            shown.key = std::string("Elliptic curve ")
+                + (certificate.public_key.curve == crypto::CurveId::P256 ? "P-256" : certificate.public_key.curve == crypto::CurveId::P384 ? "P-384" : "P-521");
+        using Signed = tls::SignatureKind;
+        std::string const hash = certificate.signature_algorithm.hash == crypto::HashId::Sha256 ? "SHA-256"
+            : certificate.signature_algorithm.hash == crypto::HashId::Sha384                    ? "SHA-384"
+            : certificate.signature_algorithm.hash == crypto::HashId::Sha512                    ? "SHA-512"
+                                                                                                : "SHA-1";
+        if (certificate.signature_algorithm.kind == Signed::RsaPkcs1)
+            shown.signature = hash + " with RSA";
+        else if (certificate.signature_algorithm.kind == Signed::RsaPss)
+            shown.signature = hash + " with RSA-PSS";
+        else if (certificate.signature_algorithm.kind == Signed::Ecdsa)
+            shown.signature = hash + " with ECDSA";
+        shown.serial = hex_with_colons(certificate.serial);
+        crypto::Sha256::Digest const digest = crypto::Sha256::hash(certificate.der);
+        shown.sha256 = hex_with_colons(digest);
+        return shown;
+    }
+
+    // What a site's answer to a permission is, as the page and the menu
+    // write it: "allow", "block" or "ask".
+    std::string permission_answer(std::string const& permission, std::string const& origin) const
+    {
+        if (permission == "notifications") {
+            auto const found = notification_sites.find(origin);
+            return found == notification_sites.end() ? "ask" : found->second ? "allow" : "block";
+        }
+        SiteRules::Answer const answer = site_rules->answer(permission, origin);
+        return answer == SiteRules::Answer::Allow ? "allow" : answer == SiteRules::Answer::Block ? "block" : "ask";
+    }
+
+    // The reader's answer for a site, taken: false for a permission that is
+    // none or an answer that is none.
+    bool set_permission(std::string const& permission, std::string const& origin, std::string const& to)
+    {
+        if (to != "allow" && to != "block" && to != "ask")
+            return false;
+        if (permission == "notifications") {
+            std::optional<bool> const answer = to == "allow" ? std::optional(true) : to == "block" ? std::optional(false) : std::nullopt;
+            if (answer)
+                notification_sites[origin] = *answer;
+            else
+                notification_sites.erase(origin);
+            if (engine_self)
+                ask_shell([origin, answer](Impl& shell, std::size_t) { shell.set_notification_site(origin, answer); });
+            else
+                set_notification_site(origin, answer);
+            return true;
+        }
+        return site_rules->set_answer(permission, origin,
+            to == "allow" ? SiteRules::Answer::Allow : to == "block" ? SiteRules::Answer::Block : SiteRules::Answer::Unsaid);
+    }
+
+    // The containers whose cookies a site's page lists and deletes: the
+    // reader's own, or in a private tab the private tabs' one — each side
+    // sees nothing of the other's.
+    std::vector<std::string> site_cookie_containers(bool private_view)
+    {
+        if (private_view)
+            return { std::string(private_container_name) };
+        return loader.cookie_containers();
+    }
+
+    // Everything the page says of one site, by its origin: as a private tab
+    // sees it with `private_view`.
+    SitePageContent::Site site_facts(std::string const& origin, bool private_view)
+    {
+        SitePageContent::Site site;
+        site.origin = origin;
+        std::optional<net::Url> const url = net::parse_url(origin + "/");
+        site.host = url ? host_of(*url) : origin;
+        bool const https = url && url->scheme == "https";
+        bool const local = is_local_host(site.host);
+        site.certificate_excepted = platform::host_has_certificate_exception(site.host);
+        for (auto const& [host, sha256] : site_rules->certificates())
+            site.certificate_kept = site.certificate_kept || host == site.host;
+        site.plain_http_allowed = site_rules->plain_http_allowed(site.host);
+        site.https_always = loader.requires_https(site.host);
+        std::int64_t const now = unix_now();
+        if (https) {
+            if (std::optional<platform::TlsFacts> const facts = platform::tls_facts(site.host, url->port.value_or(443))) {
+                site.connection = facts->excepted || site.certificate_excepted ? "excepted" : "secure";
+                site.protocol = facts->protocol;
+                site.cipher_suite = facts->cipher_suite;
+                site.application_protocol = facts->application_protocol;
+                for (std::size_t i = 0; i < facts->chain.size(); ++i) {
+                    if (std::optional<tls::Certificate> const certificate = tls::parse_certificate(facts->chain[i]))
+                        site.chain.push_back(certificate_shown(*certificate, now, i == 0));
+                }
+            } else if (site.certificate_excepted) {
+                site.connection = "excepted";
+            }
+        } else if (url && url->scheme == "http") {
+            site.connection = local ? "local" : "plain";
+        }
+        site.permissions.push_back({ "notifications", "Notifications", "The site asks before it may show any.", permission_answer("notifications", origin) });
+        for (SiteRules::Permission const& permission : SiteRules::permissions())
+            site.permissions.push_back({ std::string(permission.name), std::string(permission.title), std::string(permission.unsaid),
+                permission_answer(std::string(permission.name), origin) });
+        if (auto const zoom = zoom_levels.find(site.host); zoom != zoom_levels.end())
+            site.zoom = zoom->second;
+        for (std::string const& container : site_cookie_containers(private_view)) {
+            for (Loader::SiteCookie const& cookie : loader.site_cookies(site.host, container)) {
+                // (The private tabs' container has no name to show.)
+                site.cookies.push_back({ cookie.name, cookie.domain, cookie.path, private_view ? std::string() : container, cookie.bytes,
+                    !cookie.host_only, cookie.secure, cookie.http_only, cookie.expires ? date_words(*cookie.expires) : std::string() });
+            }
+        }
+        SiteStorage const stored = site_storage(origin, private_view);
+        site.stored_items = stored.local_items;
+        site.stored_bytes = stored.local_bytes;
+        site.databases = stored.databases;
+        site.database_bytes = stored.database_bytes;
+        site.blocked = loader.blocked_requests_for(site.host);
+        return site;
+    }
+
+    // Every site that has something kept, for the page's list: by what set
+    // cookies, what stored something, and what the reader gave an answer.
+    std::vector<SitePageContent::Listed> sites_listed()
+    {
+        std::map<std::string, SitePageContent::Listed> sites;
+        auto const at = [&sites](std::string const& origin) -> SitePageContent::Listed& {
+            SitePageContent::Listed& one = sites[origin];
+            one.origin = origin;
+            return one;
+        };
+        // A cookie is its domain's: listed under that domain's HTTPS site,
+        // or its HTTP one where only that has anything else kept.
+        std::vector<std::pair<std::string, std::size_t>> cookie_hosts;
+        for (std::string const& container : loader.cookie_containers()) {
+            for (Loader::SiteCookie const& cookie : loader.site_cookies({}, container))
+                cookie_hosts.emplace_back(cookie.domain, cookie.bytes);
+        }
+        for (std::string const& origin : storing_origins()) {
+            SiteStorage const stored = site_storage(origin);
+            if (stored.any())
+                at(origin).bytes += stored.local_bytes + stored.database_bytes;
+        }
+        for (auto const& [site, allowed] : notification_sites)
+            at(site).said.push_back(allowed ? "Notifications allowed" : "Notifications blocked");
+        for (SiteRules::Said const& said : site_rules->said()) {
+            for (SiteRules::Permission const& permission : SiteRules::permissions()) {
+                if (permission.name == said.permission)
+                    at(said.origin).said.push_back(std::string(permission.title) + (said.answer == SiteRules::Answer::Allow ? " allowed" : " blocked"));
+            }
+        }
+        for (std::string const& host : site_rules->plain_http_hosts())
+            at("http://" + host).said.push_back("Plain HTTP allowed");
+        for (auto const& [host, sha256] : site_rules->certificates())
+            at("https://" + host).said.push_back("Certificate exception kept");
+        for (auto const& [host, bytes] : cookie_hosts) {
+            std::string const secure = "https://" + host;
+            std::string const plain = "http://" + host;
+            SitePageContent::Listed& one = at(!sites.contains(secure) && sites.contains(plain) ? plain : secure);
+            ++one.cookies;
+            one.bytes += bytes;
+        }
+        std::vector<SitePageContent::Listed> out;
+        for (auto& [origin, one] : sites)
+            out.push_back(std::move(one));
+        return out;
+    }
+
+    std::string site_document(net::Url const& url, HistoryEntry& entry, bool own_page, bool private_view)
+    {
+        SiteRequest request = site_request_of(url.query);
+        SitePageContent content;
+        auto const said = [&content](std::string words, bool problem = false) {
+            content.notice = std::move(words);
+            content.problem = problem;
+        };
+        // A site is an origin of the web; anything else is the list.
+        std::optional<net::Url> const named = request.site.empty() ? std::nullopt : net::parse_url(request.site + "/");
+        if (!request.site.empty() && (!named || !is_web_scheme(named->scheme) || named->serialize_origin() != request.site)) {
+            if (named && is_web_scheme(named->scheme))
+                request.site = named->serialize_origin();
+            else
+                request = SiteRequest {};
+        }
+        bool const asked = request.acts();
+        if (asked && own_page && !request.site.empty()) {
+            std::string const origin = request.site;
+            std::string const host = host_of(*net::parse_url(origin + "/"));
+            if (request.permission) {
+                if (set_permission(*request.permission, origin, request.to))
+                    said("Saved.");
+            }
+            if (request.cookie) {
+                // (A private tab's page deletes from the private tabs' jar,
+                // and no other page reaches into that one.)
+                std::string const container = private_view ? std::string(private_container_name) : request.cookie_container;
+                std::size_t const gone = !private_view && is_private(container) ? 0
+                    : loader.remove_site_cookies(host, container, *request.cookie, request.cookie_domain, request.cookie_path);
+                said(gone > 0 ? "Deleted the cookie " + *request.cookie + "." : "That cookie is no longer there.", gone == 0);
+            }
+            if (request.clear && request.sure) {
+                std::size_t cookies = 0;
+                for (std::string const& container : site_cookie_containers(private_view))
+                    cookies += loader.remove_site_cookies(host, container);
+                if (engine_self)
+                    engine_self->shell->clear_shared_storage(0, origin, private_view);
+                else
+                    clear_shared_storage(0, origin, private_view);
+                said("Deleted " + std::to_string(cookies) + (cookies == 1 ? " cookie" : " cookies") + " and what " + host + " had stored.");
+            }
+            if (request.forget_certificate) {
+                platform::remove_certificate_exceptions(host);
+                site_rules->forget_certificate(host);
+                said("The certificate exception for " + host + " is taken back. A page of it that is open stays as it is until it is loaded again.");
+            }
+            if (request.forget_http && site_rules->forget_plain_http(host))
+                said(host + " is asked for over HTTPS again.");
+            if (request.forget_zoom && zoom_levels.erase(host) > 0) {
+                ++zoom_changes;
+                if (engine_self) {
+                    ask_shell([host](Impl& shell, std::size_t) {
+                        if (shell.zoom_levels.erase(host) > 0)
+                            ++shell.zoom_changes;
+                        shell.dirty.mark();
+                    });
+                }
+                said("That site is shown at " + std::to_string(default_zoom) + "% again.");
+            }
+        }
+        if (asked || request.clear) {
+            // The asking is done, or was asked once and waits to be asked
+            // again: the entry is the view's either way, apart from that.
+            SiteRequest view;
+            view.site = request.site;
+            view.search = request.search;
+            view.clear = request.clear && !request.sure;
+            if (std::optional<net::Url> const shown = net::parse_url(site_view_address(view))) {
+                entry.url = *shown;
+                entry.final_url = *shown;
+            }
+            request = std::move(view);
+        }
+        content.view = request;
+        if (!request.site.empty())
+            content.site = site_facts(request.site, private_view);
+        else
+            content.sites = sites_listed();
+        refresh_hover();
+        dirty.mark();
+        return site_page(content);
+    }
+
+    // The origin of the page in front, where it is a page of the web.
+    std::optional<std::string> site_in_front() const
+    {
+        Tab const* const tab = active_tab();
+        HistoryEntry const* const entry = tab ? tab->current() : nullptr;
+        if (!entry || !is_web_scheme(entry->final_url.scheme))
+            return std::nullopt;
+        return entry->final_url.serialize_origin();
+    }
+
+    void open_site_page(std::string const& origin)
+    {
+        if (std::optional<net::Url> const page = net::parse_url(site_page_address(origin))) {
+            Tab const* const from = active_tab();
+            open_tab_beside(from ? from->container : std::string(), *page, active, true);
+        }
+    }
+
+    // The menu under the address bar's dot: how the page came, in a line;
+    // the certificate; what the site keeps here; what it may do, each to be
+    // changed in place; and the way to its page.
+    void open_site_menu()
+    {
+        std::optional<std::string> const origin = site_in_front();
+        ChromeLayout const c = layout_chrome();
+        if (!origin || c.site_button.is_empty())
+            return;
+        Tab const* const tab = active_tab();
+        SitePageContent::Site const site = site_facts(*origin, tab && is_private(tab->container));
+        std::vector<MenuItem> items;
+        HistoryEntry const* const entry = tab ? tab->current() : nullptr;
+        bool const shells_own = entry && entry->internal;
+        std::string const line = shells_own ? "This page is Sashfold's own, shown in the site's place"
+            : site.connection == "secure"   ? "The connection is secure"
+            : site.connection == "excepted" ? "Not secure: you went on past a certificate warning"
+            : site.connection == "plain"    ? "Not secure: this site uses plain HTTP"
+            : site.connection == "local"    ? "A site on your own network, over plain HTTP"
+                                            : "The connection is not known";
+        items.push_back(menu_item(line, site.protocol, [] { }, false));
+        if (!site.chain.empty())
+            items.push_back(menu_item("Certificate issued by " + site.chain.front().issuer, {}, [this, origin] { open_site_page(*origin); }));
+        items.push_back({});
+        std::uint64_t kept = site.stored_bytes + site.database_bytes;
+        for (SitePageContent::Cookie const& cookie : site.cookies)
+            kept += cookie.bytes;
+        items.push_back(menu_item("Cookies and site data",
+            std::to_string(site.cookies.size()) + (site.cookies.size() == 1 ? " cookie, " : " cookies, ") + size_words(kept),
+            [this, origin] { open_site_page(*origin); }));
+        for (SitePageContent::Permission const& permission : site.permissions) {
+            MenuItem row = menu_item(permission.title, {}, [] { });
+            for (auto const& [value, label] : { std::pair<std::string, std::string> { "ask", permission.name == "notifications" ? "Ask" : "As usual" },
+                     std::pair<std::string, std::string> { "allow", "Allow" }, std::pair<std::string, std::string> { "block", "Block" } }) {
+                MenuItem choice = menu_item(label, {}, [this, name = permission.name, origin, value] {
+                    set_permission(name, *origin, value);
+                    if (Tab* const front = active_tab())
+                        say_status(*front, "Saved for " + site_shown(*origin));
+                });
+                choice.checked = permission.answer == value;
+                row.children.push_back(std::move(choice));
+            }
+            items.push_back(std::move(row));
+        }
+        if (site.blocked > 0)
+            items.push_back(menu_item(std::to_string(site.blocked) + (site.blocked == 1 ? " request blocked" : " requests blocked"), {}, [] { }, false));
+        items.push_back({});
+        items.push_back(menu_item("Site settings", {}, [this, origin] { open_site_page(*origin); }));
+        open_menu(std::move(items), c.site_button.x, c.address.bottom() + theme.border_width);
+        site_menu_open = !menus.empty();
     }
 
     // The settings page in a tab of its own, in front — or the tab that has
@@ -10340,7 +11210,7 @@ struct Browser::Impl {
             return;
         }
         if (set.new_tab == Settings::NewTab::Home && !set.home_page.empty()) {
-            if (std::optional<net::Url> const home = net::parse_url(set.home_page)) {
+            if (std::optional<net::Url> const home = first_home_page()) {
                 queue(active, *home, Mode::Replace);
                 refresh_hover();
                 return;
@@ -10372,14 +11242,35 @@ struct Browser::Impl {
 
     // Alt+Home: the home page in the tab in front — the new-tab page when
     // the reader has named none.
+    // Where there are several, the first; the others open in tabs behind
+    // it, in their order, as Firefox opens a home of several pages.
     void go_home()
     {
-        std::string const home = settings().home_page;
-        std::optional<net::Url> const where = net::parse_url(home.empty() ? std::string("about:newtab") : home);
-        if (!where || tabs.empty())
+        if (tabs.empty())
             return;
+        std::vector<net::Url> homes;
+        for (std::string const& home : home_pages(settings().home_page)) {
+            if (std::optional<net::Url> where = net::parse_url(home))
+                homes.push_back(std::move(*where));
+        }
+        if (homes.empty())
+            homes.push_back(*net::parse_url("about:newtab"));
         blur_address();
-        queue(active, *where, Mode::Push);
+        std::string const container = tabs[active].container;
+        std::size_t const front = active;
+        queue(front, homes.front(), Mode::Push);
+        for (std::size_t i = 1; i < homes.size(); ++i)
+            open_tab_beside(container, homes[i], front, false);
+    }
+
+    // The first of the home pages, where the reader has named any.
+    std::optional<net::Url> first_home_page() const
+    {
+        for (std::string const& home : home_pages(settings().home_page)) {
+            if (std::optional<net::Url> where = net::parse_url(home))
+                return where;
+        }
+        return std::nullopt;
     }
 
     // The pictures the theme's folder holds, as file: URLs in name order,
@@ -10460,7 +11351,8 @@ struct Browser::Impl {
     void remember_closed(std::size_t index)
     {
         Tab& tab = tabs[index];
-        if (!worth_reopening(tab))
+        // (A private tab that is closed is gone: nothing of it is kept.)
+        if (!worth_reopening(tab) || is_private(tab.container))
             return;
         std::shared_ptr<KeptHistory> left;
         if (pages_in_engines) {
@@ -10678,6 +11570,7 @@ struct Browser::Impl {
         sync_address();
         refresh_hover();
         dirty.mark();
+        end_private_session_if_over();
     }
 
     void select_tab(std::size_t index)
@@ -10688,7 +11581,12 @@ struct Browser::Impl {
             leave_fullscreen(); // another tab comes forward with its chrome
         if (index != active)
             opened_beside = 0; // what another tab opens stands beside that tab
+        // (The tab left was in front until now, however it came there.)
+        if (tab_cycle.empty() && index != active && active < tabs.size())
+            tabs[active].seen = ++seen_count;
         active = index;
+        if (tab_cycle.empty())
+            tabs[index].seen = ++seen_count;
         see_downloads_in_front();
         tell_shown();
         ensure_loaded(index); // a restored tab fetches its page now
@@ -10699,6 +11597,39 @@ struct Browser::Impl {
             update_matches(tabs[index]); // the query may have changed while another tab showed
         refresh_hover();
         dirty.mark();
+    }
+
+    // Ctrl+Tab by recent use: the first press goes to the tab the reader had
+    // in front before this one, the next to the one before that, and so on
+    // round, in an order taken when the first was pressed — so that going
+    // through the tabs does not shuffle them. Anything else the reader does
+    // ends the round (end_tab_cycle), and the tab then in front is the one
+    // looked at last.
+    void cycle_tabs_by_use(bool backwards)
+    {
+        if (tab_cycle.empty()) {
+            for (std::size_t i = 0; i < tabs.size(); ++i)
+                tab_cycle.push_back(i);
+            std::stable_sort(tab_cycle.begin(), tab_cycle.end(), [this](std::size_t a, std::size_t b) {
+                if (a == active || b == active)
+                    return a == active && b != active;
+                return tabs[a].seen > tabs[b].seen;
+            });
+            tab_cycle_at = 0;
+        }
+        std::size_t const count = tab_cycle.size();
+        tab_cycle_at = (tab_cycle_at + (backwards ? count - 1 : 1)) % count;
+        if (tab_cycle[tab_cycle_at] < tabs.size())
+            select_tab(tab_cycle[tab_cycle_at]);
+    }
+
+    void end_tab_cycle()
+    {
+        if (tab_cycle.empty())
+            return;
+        tab_cycle.clear();
+        if (active < tabs.size())
+            tabs[active].seen = ++seen_count;
     }
 
     // --- Bookmarks ----------------------------------------------------------------
@@ -12617,6 +13548,10 @@ struct Browser::Impl {
                 next = Hover::Forward;
             else if (c.reload_button.contains(x, y))
                 next = Hover::Reload;
+            else if (c.home_button.contains(x, y))
+                next = Hover::Home;
+            else if (c.site_button.contains(x, y))
+                next = Hover::SiteButton;
             else if (c.reader_button.contains(x, y))
                 next = Hover::Reader;
             else if (c.downloads_button.contains(x, y))
@@ -12972,6 +13907,7 @@ struct Browser::Impl {
     {
         std::vector<Command> commands;
         commands.push_back({ "New tab", [this] { new_tab(); } });
+        commands.push_back({ "New private tab", [this] { new_private_tab(); } });
         for (Browser::Container const& container : containers)
             commands.push_back({ "New tab in " + container.name, [this, name = container.name] { new_tab_in(name); } });
         commands.push_back({ "Close tab", [this] { close_tab(active); } });
@@ -13256,8 +14192,8 @@ struct Browser::Impl {
     // (a stall, a suspended machine) does not play back what it missed.
     bool advance_theme_pictures()
     {
-        if (!window_visible)
-            return false; // nobody is looking
+        if (!window_visible || motion_reduced)
+            return false; // nobody is looking, or the reader asks for less motion
         double const now = script_now();
         bool moved = false;
         for (ThemeLayers* const surface : { &frame_pictures, &toolbar_pictures, &tab_background_pictures }) {
@@ -13538,7 +14474,7 @@ struct Browser::Impl {
 
     std::optional<double> next_theme_frame_ms() const
     {
-        if (!window_visible)
+        if (!window_visible || motion_reduced)
             return std::nullopt; // and the loop is not woken for it
         std::optional<double> soonest;
         for (ThemeLayers const* const surface : { &frame_pictures, &toolbar_pictures, &tab_background_pictures }) {
@@ -13775,6 +14711,7 @@ struct Browser::Impl {
             return;
         menus.clear();
         main_menu_open = false;
+        site_menu_open = false;
         refresh_hover();
         dirty.mark();
     }
@@ -14156,6 +15093,7 @@ struct Browser::Impl {
                     [this, url](std::string const& name) { open_tab_beside(name, url, active, false); });
                 items.push_back(std::move(in_container));
             }
+            items.push_back(menu_item("Open link in new private tab", {}, [this, url] { open_link_privately(url); }, opens));
             items.push_back({});
             items.push_back(menu_item("Copy link address", {}, [this, url] { write_clipboard(url.serialize()); }));
             items.push_back(menu_item("Download link", {}, [this, url] { download_link(url); },
@@ -14451,6 +15389,7 @@ struct Browser::Impl {
             items.push_back(MenuItem {});
         }
         items.push_back(menu_item("New tab", "Ctrl+T", [this] { new_tab(); }));
+        items.push_back(menu_item("New private tab", "Ctrl+Shift+N", [this] { new_private_tab(); }));
         if (!containers.empty()) {
             MenuItem in_container = menu_item("New container tab", {}, {});
             in_container.children = container_items([this](std::string const& name) { new_tab_in(name); });
@@ -17985,12 +18924,81 @@ struct Browser::Impl {
         open_chooser = OpenChooser { tab, control, std::move(chooser), std::move(choice) };
     }
 
+    // Where the reader's settings have each file's place asked for, a
+    // download that has begun has the desktop's save chooser opened for it,
+    // at the name it would have had, while it goes on arriving: the place
+    // chosen is where it is put when it is whole (ui/DownloadManager.h), and
+    // a chooser closed with nothing chosen gives the download up. On a
+    // desktop with no chooser the file goes to the downloads folder as ever.
+    void ask_where_to_save(std::uint64_t id)
+    {
+        if (id == 0 || !settings().ask_where_to_save)
+            return;
+        if (engine_self) {
+            ask_shell([id](Impl& shell, std::size_t) { shell.ask_where_to_save(id); });
+            return;
+        }
+        saves_to_ask.push_back(id);
+        open_next_save_chooser();
+    }
+
+    void open_next_save_chooser()
+    {
+        while (!open_chooser && !saves_to_ask.empty()) {
+            std::uint64_t const id = saves_to_ask.front();
+            saves_to_ask.pop_front();
+            std::optional<DownloadEntry> const listed = download_list->find(id);
+            if (!listed || !file_chooser)
+                continue;
+            platform::FileChoice choice;
+            choice.title = "Save " + listed->file_name;
+            choice.save = true;
+            choice.suggested_name = listed->file_name;
+            choice.folder = last_save_folder.empty() ? downloads_directory : last_save_folder;
+            std::unique_ptr<platform::FileChooser> chooser = file_chooser(choice);
+            if (!chooser)
+                continue;
+            open_chooser = OpenChooser { active, nullptr, std::move(chooser), std::move(choice), id };
+        }
+    }
+
     // The shell hears the chooser: the files go to the input's page (its
     // engine's, when it has one).
     bool hear_chooser()
     {
-        if (!open_chooser)
+        if (!open_chooser) {
+            open_next_save_chooser();
             return false;
+        }
+        if (open_chooser->download != 0) {
+            std::optional<std::vector<std::string>> const place = open_chooser->chooser->take_result();
+            bool const none_here = !place && open_chooser->chooser->unavailable();
+            if (!place && !none_here)
+                return false;
+            std::uint64_t const id = open_chooser->download;
+            open_chooser.reset();
+            if (none_here) {
+                // No chooser on this desktop: the file is in the downloads folder.
+            } else if (place->empty()) {
+                // Given up: off the list, and what had arrived of it deleted —
+                // the whole file too, where it had all come before the answer.
+                std::optional<DownloadEntry> const listed = download_list->find(id);
+                download_manager->remove(id);
+                if (listed && listed->state == DownloadState::Done && !listed->path.empty()) {
+                    std::error_code error;
+                    std::filesystem::remove(listed->path, error);
+                }
+                if (Tab* const front = active_tab())
+                    say_status(*front, "Download canceled");
+            } else if (download_manager->set_destination(id, place->front())) {
+                last_save_folder = std::filesystem::path(place->front()).parent_path().string();
+            } else if (Tab* const front = active_tab()) {
+                say_status(*front, "The file could not be saved to " + place->front() + ": it is in the downloads folder");
+            }
+            dirty.mark();
+            open_next_save_chooser();
+            return true;
+        }
         bool heard = false;
         if (builtin_chooser && builtin_chooser->poll()) {
             dirty.mark();
@@ -19547,6 +20555,8 @@ struct Browser::Impl {
             stops.push_back(ChromeStop::Forward);
         if (tab && tab->current())
             stops.push_back(ChromeStop::Reload);
+        if (home_button_shown)
+            stops.push_back(ChromeStop::Home);
         stops.push_back(ChromeStop::Address);
         if (can_bookmark_page())
             stops.push_back(ChromeStop::Star);
@@ -19633,6 +20643,7 @@ struct Browser::Impl {
             case ChromeStop::Back: go(-1); break;
             case ChromeStop::Forward: go(+1); break;
             case ChromeStop::Reload: reload_or_stop(); break;
+            case ChromeStop::Home: go_home(); break;
             case ChromeStop::Star: bookmark_page(); break;
             case ChromeStop::Reader: toggle_reader(); break;
             case ChromeStop::Menu: open_main_menu(); break;
@@ -19657,6 +20668,7 @@ struct Browser::Impl {
         case ChromeStop::Back: return c.back_button;
         case ChromeStop::Forward: return c.forward_button;
         case ChromeStop::Reload: return c.reload_button;
+        case ChromeStop::Home: return c.home_button;
         case ChromeStop::Address: return c.address;
         case ChromeStop::Star: return c.star_button;
         case ChromeStop::Reader: return c.reader_button;
@@ -20052,6 +21064,8 @@ struct Browser::Impl {
             case Hover::Back: go(-1); break;
             case Hover::Forward: go(+1); break;
             case Hover::Reload: reload_or_stop(); break;
+            case Hover::Home: go_home(); break;
+            case Hover::SiteButton: open_site_menu(); break;
             case Hover::Reader: toggle_reader(); break;
             case Hover::Star: bookmark_page(); break;
             case Hover::Downloads: open_downloads_menu(); break;
@@ -20275,11 +21289,12 @@ struct Browser::Impl {
 
     // A link the reader sends to a tab of its own — Ctrl or the middle button
     // with the click, the link's menu — stays in the tab's container and
-    // opens BEHIND the tab in front, which the reader goes on reading.
+    // opens BEHIND the tab in front, which the reader goes on reading —
+    // unless their settings have such a tab gone to at once.
     void open_in_new_tab(net::Url const& url)
     {
         Tab const* const from = active_tab();
-        open_tab_beside(from ? from->container : std::string(), url, active, false);
+        open_tab_beside(from ? from->container : std::string(), url, active, settings().open_tabs_in_front);
     }
 
     // A link that asks for a tab of its own (target=_blank) opens in front.
@@ -20714,7 +21729,13 @@ struct Browser::Impl {
                 return;
             case U'N':
                 if (key.shift)
+                    new_private_tab(); // as in most browsers
+                return;
+            case U'E':
+                if (key.shift)
                     new_tab_in(next_container()); // the container after this tab's, round to the default
+                else if (pages_in_engines)
+                    key_to_page(key);
                 return;
             // Zoom. A page in an engine of its own hears the chord first,
             // and what it leaves alone comes back to the shell as a step.
@@ -20779,7 +21800,9 @@ struct Browser::Impl {
             return;
         }
         if (key.ctrl && key.key == Key::Tab) {
-            if (tabs.size() > 1)
+            if (tabs.size() > 1 && settings().ctrl_tab_recent)
+                cycle_tabs_by_use(key.shift);
+            else if (tabs.size() > 1)
                 select_tab(key.shift ? (active + tabs.size() - 1) % tabs.size()
                                      : (active + 1) % tabs.size());
             return;
@@ -21391,7 +22414,13 @@ struct Browser::Impl {
                                         std::max(2, t.border_width * 2) },
                         t.tab_line);
             }
-            // A tab in a container wears the container's colour along its top.
+            // A private tab wears a stripe of its own along its top,
+            if (is_private(tabs[i].container)) {
+                int const stripe = std::max(2, t.border_width * 2);
+                frame.fill_rect(Rect { rect.x + t.tab_corner_radius, rect.y, std::max(0, rect.width - 2 * t.tab_corner_radius), stripe },
+                    t.tab_private);
+            }
+            // and a tab in a container the container's color.
             if (Browser::Container const* const container = container_named(tabs[i].container)) {
                 int const stripe = std::max(2, t.border_width * 2);
                 frame.fill_rect(Rect { rect.x + t.tab_corner_radius, rect.y, std::max(0, rect.width - 2 * t.tab_corner_radius), stripe },
@@ -21485,6 +22514,8 @@ struct Browser::Impl {
         // Reload is Stop while the page in front is loading: a cross.
         paint_button(c.reload_button, tab && tab_loading(*tab) ? Icon::Close : Icon::Reload, tab && tab->current() != nullptr,
             hover == Hover::Reload, pressed == Hover::Reload);
+        if (!c.home_button.is_empty())
+            paint_button(c.home_button, Icon::Home, true, hover == Hover::Home, pressed == Hover::Home);
         paint_button(c.reader_button, Icon::Reader, reader_available(), hover == Hover::Reader, pressed == Hover::Reader);
         paint_button(c.star_button, page_bookmarked() ? Icon::StarFilled : Icon::Star, can_bookmark_page(), hover == Hover::Star,
             pressed == Hover::Star);
@@ -21571,15 +22602,19 @@ struct Browser::Impl {
         Rect const inner { c.address.x + t.border_width, c.address.y + t.border_width,
             c.address.width - 2 * t.border_width, c.address.height - 2 * t.border_width };
         int text_left = inner.x + t.padding + 2;
-        if (url && is_web_scheme(url->scheme) && !address_focus) {
-            // A site reached only through a certificate exception the reader
-            // made is not secure, and says so in words, as Chrome does.
-            bool const excepted = url->scheme == "https" && platform::host_has_certificate_exception(host_of(*url));
+        if (std::optional<SiteMark> const mark = url ? site_mark() : std::nullopt) {
+            // What the connection is, as a dot — and in words where it is
+            // not secure: a page over plain HTTP, a site reached only
+            // through a certificate exception the reader made (as Chrome
+            // says both). The two are a button: what is known of the site.
+            if (!c.site_button.is_empty() && (hover == Hover::SiteButton || site_menu_open))
+                frame.fill_round_rect(c.site_button, t.button_corner_radius,
+                    pressed == Hover::SiteButton || site_menu_open ? t.button_active_background : t.button_hover_background);
             int const dot = std::max(4, t.address_height / 4);
             frame.fill_round_rect(Rect { text_left, inner.y + (inner.height - dot) / 2, dot, dot },
-                dot / 2, url->scheme == "https" && !excepted ? t.secure_indicator : t.insecure_indicator);
+                dot / 2, mark->secure ? t.secure_indicator : t.insecure_indicator);
             text_left += dot + t.padding;
-            if (excepted) {
+            if (mark->words) {
                 std::u32string const words = U"Not secure";
                 Rect const local { 0, 0, inner.width, inner.height };
                 draw_text(frame, words, static_cast<float>(text_left), static_cast<float>(inner.y) + centered_baseline(local, t.font_size),
@@ -23627,6 +24662,10 @@ struct Browser::Impl {
 Browser::Browser(Loader& loader, Theme theme, int width, int height)
     : m_impl(std::make_unique<Impl>(loader, std::move(theme), width, height))
 {
+    // The reader's preferences for every page are the whole program's: a
+    // new shell begins with them as a new profile has them.
+    css::set_page_preferences({});
+    text::FontManager::instance().set_generic_families({}, {}, {});
     // Downloads are fetched through the session's own loader.
     m_impl->download_manager->set_fetch(download_fetch());
 }
@@ -23713,6 +24752,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->unix_clock = unix_clock;
         setup->local_clock = local_clock;
         setup->history_store = history_store;
+        setup->site_rules = site_rules;
         setup->download_list = download_list;
         setup->download_manager = download_manager;
         setup->desktop_answers = desktop_answers;
@@ -23773,6 +24813,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.unix_clock = unix_clock;
     page.local_clock = local_clock;
     page.history_store = history_store;
+    page.site_rules = site_rules;
     page.download_list = download_list;
     page.download_manager = download_manager;
     page.desktop_answers = desktop_answers;
@@ -24188,6 +25229,7 @@ bool Browser::drag_drop(int x, int y) { return m_impl->os_drag_drop(x, y); }
 void Browser::mouse_down(int x, int y, int button, platform::Modifiers modifiers)
 {
     m_impl->caret_rests();
+    m_impl->end_tab_cycle();
     m_impl->mouse_down(x, y, button, modifiers);
 }
 void Browser::mouse_up(int, int, int button) { m_impl->mouse_up(button); }
@@ -24268,6 +25310,8 @@ void Browser::scroll_pixels(int x, int y, int dx, int dy, platform::Modifiers mo
 void Browser::key_down(platform::KeyEvent const& key)
 {
     m_impl->caret_rests();
+    if (!(key.ctrl && key.key == platform::Key::Tab))
+        m_impl->end_tab_cycle();
     m_impl->key_down(key);
 }
 void Browser::text_input(char32_t code_point)
@@ -24443,6 +25487,11 @@ void Browser::open_in_new_tab(net::Url const& url) { m_impl->open_in_new_tab(url
 void Browser::back() { m_impl->go(-1); }
 void Browser::forward() { m_impl->go(+1); }
 void Browser::reload() { m_impl->reload(); }
+void Browser::go_home() { m_impl->go_home(); }
+void Browser::desktop_appearance_changed()
+{
+    m_impl->use_page_looks(m_impl->settings());
+}
 void Browser::stop() { m_impl->stop_loading(m_impl->active); }
 int Browser::zoom_percent() const
 {
@@ -24451,7 +25500,10 @@ int Browser::zoom_percent() const
 }
 void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
 
-std::vector<std::string> Browser::profile_files() { return { "zoom.json", "history.json", "settings.json", "downloads.json" }; }
+std::vector<std::string> Browser::profile_files()
+{
+    return { "zoom.json", "history.json", "settings.json", "downloads.json", "site-permissions.json", "certificate-exceptions.json" };
+}
 std::string Browser::profile_file(std::string_view name) const
 {
     if (name == "zoom.json")
@@ -24462,6 +25514,10 @@ std::string Browser::profile_file(std::string_view name) const
         return m_impl->settings_store->json();
     if (name == "downloads.json")
         return m_impl->download_list->json();
+    if (name == "site-permissions.json")
+        return m_impl->site_rules->permissions_json();
+    if (name == "certificate-exceptions.json")
+        return m_impl->site_rules->certificates_json();
     return {};
 }
 std::function<std::string()> Browser::profile_file_maker(std::string_view name) const
@@ -24493,6 +25549,16 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
         m_impl->dirty.mark();
         return true;
     }
+    if (name == "site-permissions.json")
+        return m_impl->site_rules->restore_permissions(text);
+    if (name == "certificate-exceptions.json") {
+        if (!m_impl->site_rules->restore_certificates(text))
+            return false;
+        // The ones kept are in force from the start: the TLS client is told.
+        for (auto const& [host, sha256] : m_impl->site_rules->certificates())
+            platform::add_certificate_exception(host, sha256);
+        return true;
+    }
     return false;
 }
 std::uint64_t Browser::profile_file_changes(std::string_view name) const
@@ -24505,6 +25571,10 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
         return m_impl->settings_store->changes();
     if (name == "downloads.json")
         return m_impl->download_list->changes();
+    if (name == "site-permissions.json")
+        return m_impl->site_rules->permissions_changes();
+    if (name == "certificate-exceptions.json")
+        return m_impl->site_rules->certificates_changes();
     return 0;
 }
 
@@ -25077,7 +26147,14 @@ platform::Cursor Browser::cursor() const
 std::string Browser::window_title() const
 {
     std::string const title = page_title();
-    return title.empty() ? std::string("Sashfold") : title + " - Sashfold";
+    // (A private tab in front says so in the window's own title too.)
+    std::string const name = tab_private(active_tab()) ? "Sashfold (Private)" : "Sashfold";
+    return title.empty() ? name : title + " - " + name;
+}
+void Browser::new_private_tab() { m_impl->new_private_tab(); }
+bool Browser::tab_private(std::size_t index) const
+{
+    return index < m_impl->tabs.size() && Impl::is_private(m_impl->tabs[index].container);
 }
 
 std::size_t Browser::tab_count() const { return m_impl->tabs.size(); }
@@ -25111,6 +26188,12 @@ std::pair<std::size_t, std::size_t> Browser::address_selection() const
     return m_impl->address_range();
 }
 
+std::string Browser::site_mark_text() const
+{
+    std::optional<Impl::SiteMark> const mark = m_impl->site_mark();
+    return !mark ? "none" : mark->secure ? "secure" : mark->words ? "Not secure" : "dot";
+}
+
 std::string Browser::chrome_focus_name() const
 {
     using Stop = Impl::ChromeStop;
@@ -25122,6 +26205,7 @@ std::string Browser::chrome_focus_name() const
     case Stop::Back: return "back";
     case Stop::Forward: return "forward";
     case Stop::Reload: return "reload";
+    case Stop::Home: return "home";
     case Stop::Address: return "address";
     case Stop::Star: return "star";
     case Stop::Reader: return "reader";

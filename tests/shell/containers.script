@@ -32,13 +32,13 @@ assert-container
 open storage.html
 assert-title n=3
 
-# A plain new tab is in the default container; Ctrl+Shift+N opens one in
+# A plain new tab is in the default container; Ctrl+Shift+E opens one in
 # the container after the active tab's, round to the default.
 new-tab
 assert-container
-key ctrl+shift+n
+key ctrl+shift+e
 assert-container Personal
-key ctrl+shift+n
+key ctrl+shift+e
 assert-container Work
 close-tab 4
 close-tab 3

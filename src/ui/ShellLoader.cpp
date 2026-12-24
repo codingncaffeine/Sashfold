@@ -382,6 +382,12 @@ std::optional<std::string> ShellLoader::refusal(net::Url const& url, net::Url co
             = m_blocklists.blocks(net::FilterRequest { &url, first_party, kind });
         if (block && (block->nefarious || m_filtering.load())) {
             ++m_blocked;
+            if (first_party) {
+                std::lock_guard<std::mutex> const lock(m_mutex);
+                if (m_blocked_by_site.size() > 4096)
+                    m_blocked_by_site.clear();
+                ++m_blocked_by_site[first_party->host];
+            }
             std::string const why = (block->nefarious ? "kept off by " : "blocked by ") + block->list + ": " + block->rule;
             if (net_tracing())
                 std::cerr << "net: " << trace_stamp() << "refused " << url.serialize().substr(0, 200) << ": " << why << "\n";
@@ -515,10 +521,14 @@ std::shared_ptr<net::FetchTicket> ShellLoader::submit_ahead(net::Url const& url,
 
 std::vector<std::string> ShellLoader::container_names() const
 {
+    // (The private tabs' jar is no container of the reader's: it has no
+    // file, and is not listed.)
     std::vector<std::string> names;
     std::lock_guard<std::mutex> const lock(m_mutex);
-    for (auto const& [name, jar] : m_container_jars)
-        names.push_back(name);
+    for (auto const& [name, jar] : m_container_jars) {
+        if (name != private_container_name)
+            names.push_back(name);
+    }
     return names;
 }
 
@@ -526,6 +536,66 @@ net::FetchResult ShellLoader::load(net::Url const& url, std::string const& refer
     bool bypass_cache, std::string_view container)
 {
     return load_document(url, referrer, bypass_cache, container, nullptr);
+}
+
+std::size_t ShellLoader::blocked_requests_for(std::string_view host) const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    auto const found = m_blocked_by_site.find(host);
+    return found == m_blocked_by_site.end() ? 0 : found->second;
+}
+
+namespace {
+
+// Whether a cookie is one a site's pages are sent: set for its host, or by
+// a domain above it for its subdomains. Every cookie, for no host.
+bool cookie_of_site(net::Cookie const& cookie, std::string_view host)
+{
+    if (host.empty() || cookie.domain == host)
+        return true;
+    return !cookie.host_only && host.size() > cookie.domain.size() && host.ends_with(cookie.domain)
+        && host[host.size() - cookie.domain.size() - 1] == '.';
+}
+
+}
+
+std::vector<Loader::SiteCookie> ShellLoader::site_cookies(std::string_view host, std::string_view container)
+{
+    std::vector<SiteCookie> out;
+    for (net::Cookie const& cookie : cookies(container).list()) {
+        if (!cookie_of_site(cookie, host))
+            continue;
+        out.push_back({ cookie.name, cookie.domain, cookie.path, cookie.name.size() + cookie.value.size(), cookie.host_only, cookie.secure,
+            cookie.http_only, cookie.expires });
+    }
+    return out;
+}
+
+std::size_t ShellLoader::remove_site_cookies(std::string_view host, std::string_view container, std::string_view name,
+    std::string_view domain, std::string_view path)
+{
+    return cookies(container).remove([&](net::Cookie const& cookie) {
+        if (!cookie_of_site(cookie, host))
+            return false;
+        if (name.empty())
+            return true;
+        return cookie.name == name && (domain.empty() || cookie.domain == domain) && (path.empty() || cookie.path == path);
+    });
+}
+
+std::vector<std::string> ShellLoader::cookie_containers() const
+{
+    std::vector<std::string> names { std::string() };
+    for (std::string& name : container_names())
+        names.push_back(std::move(name));
+    return names;
+}
+
+void ShellLoader::end_private_session()
+{
+    // (The jar stays where it is — a fetch on its way may hold it — and is emptied.)
+    cookies(private_container_name).clear_since(0);
+    m_private_cache.clear_since(0);
 }
 
 Loader::Cleared ShellLoader::clear_data(std::int64_t since, bool cookies, bool cache)
@@ -554,7 +624,7 @@ net::FetchResult ShellLoader::load_document(net::Url const& url, std::string con
     options.cookie_jar = &cookies(container);
     options.first_party = nullptr; // a navigation is its own first party
     options.referrer = referrer;
-    options.cache = bypass_cache ? nullptr : &m_cache;
+    options.cache = bypass_cache ? nullptr : &cache_for(container);
     options.pool = &m_pool;
     options.transport_security = &m_transport_security;
     // A navigation redirected onto a listed site is refused where it lands.
@@ -706,7 +776,7 @@ net::FetchResult ShellLoader::fetch_subresource(net::Url const& url, net::Url co
     options.cookie_jar = &cookies(container);
     options.first_party = &first_party;
     options.referrer = guard.client ? default_referrer(&client_of(guard, first_party), url) : referrer;
-    options.cache = &m_cache;
+    options.cache = &cache_for(container);
     options.pool = &m_pool;
     options.transport_security = &m_transport_security;
     options.headers.push_back({ "Accept", default_accept(kind) });
@@ -929,7 +999,7 @@ net::FetchResult ShellLoader::load_resource(net::Url const& requested, net::Url 
     options.cookie_jar = request.credentials ? &cookies(container) : nullptr;
     options.first_party = &first_party;
     options.referrer = guard.client ? default_referrer(&client_of(guard, first_party), url) : referrer;
-    options.cache = &m_cache;
+    options.cache = &cache_for(container);
     options.pool = &m_pool;
     options.transport_security = &m_transport_security;
     options.method = request.method;

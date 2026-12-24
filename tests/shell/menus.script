@@ -28,7 +28,7 @@ assert-title Menus
 
 # A link's menu. Its address goes to the clipboard as the page wrote it.
 right-click-text link
-assert-menu Open link in new tab | Open link in new container tab > | - | Copy link address | Download link | - | Inspect
+assert-menu Open link in new tab | Open link in new container tab > | Open link in new private tab | - | Copy link address | Download link | - | Inspect
 menu Copy link address
 assert-menus 0
 assert-clipboard data:text/html,<title>Second</title><p>Landed.
@@ -200,7 +200,7 @@ assert-title Menus
 # theme chosen is put on, and a second press on the button closes it.
 main-menu
 assert-menus 1
-assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
+assert-menu New tab | New private tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
 main-menu
 assert-menus 0
 main-menu
@@ -219,7 +219,7 @@ assert-theme Sashfold
 main-menu
 menu Developer tools
 main-menu
-assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | *Developer tools | View page source | - | About Sashfold | Quit
+assert-menu New tab | New private tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | *Developer tools | View page source | - | About Sashfold | Quit
 menu Developer tools
 
 # The hardware video decoding switch is on at the start. Turned off, a page
@@ -231,7 +231,7 @@ main-menu
 menu Settings
 menu Hardware video decoding
 main-menu
-assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
+assert-menu New tab | New private tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
 main-menu
 reload
 assert-title vp9 probably, h264 probably
@@ -250,7 +250,7 @@ main-menu
 menu Settings
 menu Tell sites not to sell or share my data
 main-menu
-assert-menu New tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
+assert-menu New tab | New private tab | New container tab > | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
 main-menu
 reload
 assert-title gpc false
@@ -283,7 +283,7 @@ close-tab
 # A menu opens with its first item a hair from the pointer: a click that
 # shakes onto it chooses nothing, a slide onto it does.
 press 205 96 3
-assert-menu Open link in new tab | Open link in new container tab > | - | Copy link address | Download link | - | Inspect
+assert-menu Open link in new tab | Open link in new container tab > | Open link in new private tab | - | Copy link address | Download link | - | Inspect
 move 210 101
 release 3
 assert-menus 1

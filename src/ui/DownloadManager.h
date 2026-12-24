@@ -78,6 +78,12 @@ public:
     // file comes. A response it does not take is the navigation's as ever.
     std::shared_ptr<net::BodySink> navigation_sink(std::string referrer, std::string container, std::function<void(std::uint64_t id)> taken);
 
+    // The place the reader chose for a download, where they are asked: one
+    // on its way is put there when it is whole, one that is whole already
+    // is moved there now. False for an id that is not listed, and for a
+    // file that could not be moved.
+    bool set_destination(std::uint64_t id, std::string path);
+
     bool pause(std::uint64_t id);
     bool resume(std::uint64_t id);
     bool cancel(std::uint64_t id);

@@ -238,6 +238,37 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
     auto impl = std::make_unique<Impl>(std::move(socket));
     if (!impl->handshake(host))
         return std::nullopt;
+    // What was settled, for whoever shows the reader what is known of the
+    // site: the protocol, the suite where the system names it, and the
+    // server's certificate with the others it sent.
+    {
+        TlsFacts facts;
+        SecPkgContext_ConnectionInfo connection {};
+        if (QueryContextAttributesW(&impl->context, SECPKG_ATTR_CONNECTION_INFO, &connection) == SEC_E_OK) {
+            DWORD const protocol = connection.dwProtocol;
+            facts.protocol = (protocol & 0x00003000) != 0 ? "TLS 1.3" : (protocol & 0x00000C00) != 0 ? "TLS 1.2"
+                : (protocol & 0x00000300) != 0                                                         ? "TLS 1.1"
+                                                                                                         : "TLS";
+        }
+        SecPkgContext_CipherInfo cipher {};
+        if (QueryContextAttributesW(&impl->context, SECPKG_ATTR_CIPHER_INFO, &cipher) == SEC_E_OK) {
+            for (WCHAR const* at = cipher.szCipherSuite; *at != 0 && at < cipher.szCipherSuite + 64; ++at)
+                facts.cipher_suite += static_cast<char>(*at < 0x80 ? *at : '?');
+        }
+        PCCERT_CONTEXT server = nullptr;
+        if (QueryContextAttributesW(&impl->context, SECPKG_ATTR_REMOTE_CERT_CONTEXT, &server) == SEC_E_OK && server) {
+            facts.chain.emplace_back(server->pbCertEncoded, server->pbCertEncoded + server->cbCertEncoded);
+            // The others the server sent are in the store its certificate came in.
+            PCCERT_CONTEXT other = nullptr;
+            while (server->hCertStore && (other = CertEnumCertificatesInStore(server->hCertStore, other)) != nullptr) {
+                std::vector<std::uint8_t> der(other->pbCertEncoded, other->pbCertEncoded + other->cbCertEncoded);
+                if (der != facts.chain.front() && facts.chain.size() < 8)
+                    facts.chain.push_back(std::move(der));
+            }
+            CertFreeCertificateContext(server);
+        }
+        note_tls_facts(host, port, std::move(facts));
+    }
     return TlsSocket(std::move(impl));
 }
 

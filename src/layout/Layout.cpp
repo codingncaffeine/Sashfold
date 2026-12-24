@@ -19660,8 +19660,12 @@ LayoutResult lay_out_document(dom::Document const& document, css::StyleMap const
         }
         return false;
     };
+    // The canvas begins as the system color Canvas of the root's used color
+    // scheme (css-color-adjust-1 §2.2): white, or on a dark page dark.
+    if (html_style->dark_scheme)
+        result.canvas_background = Color::rgb(18, 18, 18);
     // A box with a picture but no color of its own leaves the canvas the
-    // white it started as, and lays its picture over that.
+    // color it started as, and lays its picture over that.
     if (has_background(*html_style)) {
         if (html_style->background_color.a != 0) {
             result.canvas_background = html_style->background_color;

@@ -199,6 +199,8 @@ std::string DownloadList::json() const
                 out += ", \"total\": " + std::to_string(entry.total);
             if (!entry.partial.empty())
                 out += ", \"partial\": " + quoted(entry.partial);
+            if (!entry.destination.empty())
+                out += ", \"destination\": " + quoted(entry.destination);
             if (entry.ranges)
                 out += ", \"ranges\": true";
             if (!entry.validator.empty())
@@ -253,6 +255,7 @@ bool DownloadList::restore(std::string_view json)
                 entry.error = "It was still on its way when the browser was closed.";
             entry.total = static_cast<std::uint64_t>(number_of(value, "total"));
             entry.partial = text_of(value, "partial");
+            entry.destination = text_of(value, "destination");
             JsonValue const* const ranges = value.get("ranges");
             entry.ranges = ranges && ranges->is_bool() && ranges->as_bool();
             entry.validator = text_of(value, "validator");

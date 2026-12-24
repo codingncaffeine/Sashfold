@@ -41,9 +41,9 @@ key Escape
 palette
 key Down
 key Down
-assert-palette New tab in Work
-key Up
 assert-palette New tab in Personal
+key Up
+assert-palette New private tab
 key Up
 key Up
 assert-palette Theme: Solarized Dark

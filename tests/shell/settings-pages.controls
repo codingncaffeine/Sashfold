@@ -1,0 +1,43 @@
+# Planted-fault controls for tests/shell/settings-pages.script: a dark page's canvas is the dark one, light-dark() gives the color of the scheme used, pages are told the reader prefers dark, no text is drawn under the smallest size set, Ctrl+Tab goes by recent use when it is set to, a link's tab is gone to at once when that is set, a private tab's pages go into no history, and the private tabs' store ends with the last of them.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/settings-pages.script
+
+control canvas
+file src/layout/Layout.cpp
+fails 104
+plant s~    if \(html_style->dark_scheme\)\n        result\.canvas_background = Color::rgb\(18, 18, 18\);~    if (html_style->dark_scheme \&\& html_style->font_size < 0)\n        result.canvas_background = Color::rgb(18, 18, 18);~
+
+control lightdark
+file src/css/ColorSpaces.cpp
+fails 103
+plant s~        return dark_colors\(\) \? dark : light;~        return light;~
+
+control prefers
+file src/css/Stylesheets.cpp
+fails 102 105
+plant s~            return truth_of\(value == \(m_media\.preferences\.dark \? "dark" : "light"\)\);~            return truth_of(value == "light");~
+
+control smallest
+file src/css/StyleResolver.cpp
+fails 148
+plant s~            least > 0 && style\.font_size > 0 && style\.font_size < least\)~            least > 0 \&\& style.font_size > 0 \&\& style.font_size < 0)~
+
+control recent
+file src/ui/Browser.cpp
+fails 77 79
+plant s~            if \(tabs\.size\(\) > 1 && settings\(\)\.ctrl_tab_recent\)~            if (tabs.size() > 1 \&\& settings().ctrl_tab_recent \&\& tabs.empty())~
+
+control infront
+file src/ui/Browser.cpp
+fails 57 58
+plant s~        open_tab_beside\(from \? from->container : std::string\(\), url, active, settings\(\)\.open_tabs_in_front\);~        open_tab_beside(from ? from->container : std::string(), url, active, false);~
+
+control visits
+file src/ui/Browser.cpp
+fails 229
+plant s~        if \(!history_store \|\| !entry \|\| entry->internal \|\| entry->unloaded \|\| is_private\(tab\.container\)\)~        if (!history_store || !entry || entry->internal || entry->unloaded)~
+
+control ends
+file src/ui/Browser.cpp
+fails 251
+plant s~        if \(engine_self \|\| !private_session \|\| any_private_tab\(\)\)\n            return;\n        private_session = false;~        if (engine_self || !private_session || any_private_tab() || !tabs.empty())\n            return;\n        private_session = false;~

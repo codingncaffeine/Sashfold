@@ -76,6 +76,49 @@ private:
             finish(std::nullopt);
             return;
         }
+        if (choice.save) {
+            // A place to save: the save dialog, begun in the folder and at
+            // the name offered; its answer is the one path.
+            IFileSaveDialog* saving = nullptr;
+            if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileSaveDialog, reinterpret_cast<void**>(&saving)))) {
+                CoUninitialize();
+                finish(std::nullopt);
+                return;
+            }
+            FILEOPENDIALOGOPTIONS save_options = 0;
+            saving->GetOptions(&save_options);
+            saving->SetOptions(save_options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_OVERWRITEPROMPT);
+            if (!choice.title.empty())
+                saving->SetTitle(wide(choice.title).c_str());
+            if (!choice.suggested_name.empty())
+                saving->SetFileName(wide(choice.suggested_name).c_str());
+            if (!choice.folder.empty()) {
+                IShellItem* folder = nullptr;
+                if (SUCCEEDED(SHCreateItemFromParsingName(wide(choice.folder).c_str(), nullptr, IID_IShellItem, reinterpret_cast<void**>(&folder))) && folder) {
+                    saving->SetFolder(folder);
+                    folder->Release();
+                }
+            }
+            HWND save_owner = nullptr;
+            if (choice.parent_window.rfind("win32:", 0) == 0)
+                save_owner = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(std::stoull(choice.parent_window.substr(6), nullptr, 16)));
+            std::vector<std::string> chosen;
+            if (SUCCEEDED(saving->Show(save_owner))) {
+                IShellItem* item = nullptr;
+                if (SUCCEEDED(saving->GetResult(&item)) && item) {
+                    PWSTR path = nullptr;
+                    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+                        chosen.push_back(narrow(path));
+                        CoTaskMemFree(path);
+                    }
+                    item->Release();
+                }
+            }
+            saving->Release();
+            CoUninitialize();
+            finish(std::move(chosen)); // canceled: none chosen
+            return;
+        }
         IFileOpenDialog* dialog = nullptr;
         if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileOpenDialog, reinterpret_cast<void**>(&dialog)))) {
             CoUninitialize();

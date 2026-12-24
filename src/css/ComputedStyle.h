@@ -1963,6 +1963,30 @@ struct ComputedStyle {
     // should not break. widows and orphans inherit.
     int orphans = 2;
     int widows = 2;
+    // color-scheme (css-color-adjust-1 §2), inherited: the schemes the
+    // element says it is fine being drawn in. `normal` names none. A value
+    // that names any is kept as written (its keywords lower-cased), for
+    // whoever reads it back; of the schemes only light and dark mean
+    // anything here.
+    struct ColorScheme {
+        bool light = false;
+        bool dark = false;
+        bool only = false;
+        std::shared_ptr<std::string const> written; // null for `normal`
+
+        bool normal() const { return !written; }
+        bool operator==(ColorScheme const& other) const
+        {
+            return light == other.light && dark == other.dark && only == other.only
+                && ((!written && !other.written) || (written && other.written && *written == *other.written));
+        }
+    };
+    ColorScheme color_scheme;
+    // The scheme used for it (§2.1), by its color-scheme, the page's own
+    // (<meta name=color-scheme>) and what the reader prefers: dark, or
+    // light. The system colors, light-dark(), the canvas and the built-in
+    // look of form controls go by it.
+    bool dark_scheme = false;
     enum class BreakBetween : std::uint8_t { Auto, Avoid, AvoidPage, AvoidColumn, AvoidRegion, Page, Left, Right,
         Recto, Verso, Column, Region, Always, All };
     enum class BreakInside : std::uint8_t { Auto, Avoid, AvoidPage, AvoidColumn, AvoidRegion };

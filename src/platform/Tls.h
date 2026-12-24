@@ -89,5 +89,26 @@ bool has_certificate_exception(std::string_view host, std::string_view sha256_he
 // Whether the reader made any exception for the host: the address field
 // says Not secure for it.
 bool host_has_certificate_exception(std::string_view host);
+// The exceptions for a host are taken back; whether there were any. A
+// connection made before stays open until it is closed.
+bool remove_certificate_exceptions(std::string_view host);
+
+// What the latest handshake with a server settled, kept for whoever shows
+// the reader what is known of a site: the protocol's version and the cipher
+// suite by their names, the application protocol chosen, and the server's
+// certificates as it sent them, DER, its own first. A connection that
+// resumed an earlier session sent no certificates: the ones of the session
+// it resumed stand. Safe from any thread.
+struct TlsFacts {
+    std::string protocol; // "TLS 1.3"
+    std::string cipher_suite; // "TLS_AES_128_GCM_SHA256"
+    std::string application_protocol; // "h2", "http/1.1", or empty
+    std::vector<std::vector<std::uint8_t>> chain;
+    // The chain did not check out, and was let through by an exception
+    // the reader made.
+    bool excepted = false;
+};
+void note_tls_facts(std::string_view host, std::uint16_t port, TlsFacts facts);
+std::optional<TlsFacts> tls_facts(std::string_view host, std::uint16_t port = 443);
 
 }

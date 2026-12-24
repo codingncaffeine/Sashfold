@@ -1,6 +1,7 @@
 #include "platform/Tls.h"
 
 #include <algorithm>
+#include <map>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -85,6 +86,49 @@ bool host_has_certificate_exception(std::string_view host)
     std::lock_guard<std::mutex> const lock(exceptions_mutex);
     std::string const wanted = lower(host);
     return std::any_of(exceptions_slot.begin(), exceptions_slot.end(), [&](auto const& entry) { return entry.first == wanted; });
+}
+
+bool remove_certificate_exceptions(std::string_view host)
+{
+    std::lock_guard<std::mutex> const lock(exceptions_mutex);
+    std::string const wanted = lower(host);
+    return std::erase_if(exceptions_slot, [&](auto const& entry) { return entry.first == wanted; }) > 0;
+}
+
+namespace {
+
+std::mutex facts_mutex;
+std::map<std::string, TlsFacts> facts_slot; // by "host:port"
+
+std::string facts_key(std::string_view host, std::uint16_t port)
+{
+    return lower(host) + ":" + std::to_string(port);
+}
+
+}
+
+void note_tls_facts(std::string_view host, std::uint16_t port, TlsFacts facts)
+{
+    std::lock_guard<std::mutex> const lock(facts_mutex);
+    // No more servers than a long run of the browser meets.
+    if (facts_slot.size() > 4096)
+        facts_slot.clear();
+    TlsFacts& kept = facts_slot[facts_key(host, port)];
+    if (facts.chain.empty()) {
+        // A resumed session: the certificates are those of the session resumed.
+        facts.chain = std::move(kept.chain);
+        facts.excepted = kept.excepted;
+    }
+    kept = std::move(facts);
+}
+
+std::optional<TlsFacts> tls_facts(std::string_view host, std::uint16_t port)
+{
+    std::lock_guard<std::mutex> const lock(facts_mutex);
+    auto const found = facts_slot.find(facts_key(host, port));
+    if (found == facts_slot.end())
+        return std::nullopt;
+    return found->second;
 }
 
 }

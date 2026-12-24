@@ -59,6 +59,13 @@ namespace sashfold::ui {
 
 class SpellService;
 
+// The container the private tabs are in: a name no reader can give a
+// container of their own (it begins with a control character), so that
+// nothing of it is ever written under a name, and whoever keeps things by
+// container — the loader its cookies and cache, the shell what sites store —
+// keeps this one's in memory alone.
+inline constexpr std::string_view private_container_name = "\x01private";
+
 // Where documents come from: the shell's loader goes through the fetch
 // choke point with the session's cookie jar and cache; tests inject canned
 // pages. This is also the seam a renderer-process boundary would cut at.
@@ -324,6 +331,50 @@ public:
     }
     // How many requests the session's blocklists have refused so far.
     virtual std::size_t blocked_requests() const { return 0; }
+    // And how many of them were asked for by pages of one site (a host).
+    virtual std::size_t blocked_requests_for(std::string_view host) const
+    {
+        (void)host;
+        return 0;
+    }
+    // The cookies a site's pages are sent, in one container: the ones set
+    // for its host, and the ones a domain above it set for its subdomains.
+    // With no host, every cookie of the container. Their values are not
+    // given: how long each is, is.
+    struct SiteCookie {
+        std::string name;
+        std::string domain;
+        std::string path;
+        std::size_t bytes = 0; // its name and value together
+        bool host_only = true;
+        bool secure = false;
+        bool http_only = false;
+        std::optional<std::int64_t> expires; // unix seconds; none for one that lasts the session
+    };
+    virtual std::vector<SiteCookie> site_cookies(std::string_view host, std::string_view container = {})
+    {
+        (void)host;
+        (void)container;
+        return {};
+    }
+    // Those cookies dropped — all of the site's, or with a name the one of
+    // that name (and domain and path, when given); how many went.
+    virtual std::size_t remove_site_cookies(std::string_view host, std::string_view container = {}, std::string_view name = {},
+        std::string_view domain = {}, std::string_view path = {})
+    {
+        (void)host;
+        (void)container;
+        (void)name;
+        (void)domain;
+        (void)path;
+        return 0;
+    }
+    // The containers there are cookies for, the default (empty) first.
+    virtual std::vector<std::string> cookie_containers() const { return { std::string() }; }
+    // The last private tab has closed: what was kept for the private
+    // container (private_container_name) — its cookies, what it cached — is
+    // let go of.
+    virtual void end_private_session() { }
     // The session's lists, for their element-hiding rules; null for a
     // loader without any.
     virtual net::Blocklists const* content_lists() const { return nullptr; }
@@ -354,6 +405,12 @@ struct HistoryEntry {
     std::string certificate_token;
     std::string certificate_host;
     std::string certificate_sha256;
+    // A warning that a site could not be reached over HTTPS, where the
+    // reader's settings ask for it everywhere: the token its "Continue"
+    // link carries (about:https-only?proceed=<token>), and the plain-HTTP
+    // address the reader would go on to.
+    std::string plain_http_token;
+    std::string plain_http_url;
     int scroll_y = 0;
     // An entry a session restored: its title and scroll position are
     // known, its page is not — it is fetched again the first time the
@@ -393,6 +450,11 @@ struct ChromeLayout {
     Rect back_button;
     Rect forward_button;
     Rect reload_button;
+    Rect home_button; // after Reload while the reader's settings show one; empty otherwise
+    // What the address bar says of the page's connection, at its left end:
+    // the dot, and with it the words Not secure where they stand. A press
+    // opens what is known of the site. Empty while the bar shows none.
+    Rect site_button;
     Rect reader_button;
     Rect star_button; // bookmark the page in front, before the reader's button
     Rect downloads_button; // before the star once something has been downloaded; empty until then
@@ -811,6 +873,10 @@ public:
     void back();
     void forward();
     void reload();
+    // Alt+Home and the toolbar's Home button: the home page in the tab in
+    // front — the first of them, the others in tabs behind it — or the
+    // new-tab page when the reader has named none.
+    void go_home();
     // Stop: what is on its way to the tab in front is let go of — a load
     // asked for, a document coming, the pictures and fonts its page still
     // waits for — and the tab stays on what it shows. The Reload button is
@@ -949,10 +1015,16 @@ public:
     void set_containers(std::vector<Container> containers);
     std::vector<Container> const& containers() const;
     // A new tab in the container named (the default when the name is
-    // empty); Ctrl+Shift+N opens one in the container after the active
+    // empty); Ctrl+Shift+E opens one in the container after the active
     // tab's, round to the default.
     void new_tab_in(std::string const& container);
     std::string const& active_container() const;
+    // A private tab (Ctrl+Shift+N): its cookies, what its sites store and
+    // its cache are kept in memory, apart from every other tab's; its pages
+    // go into no history and it is no part of the session. The private tabs
+    // share those, and the last of them closing ends them.
+    void new_private_tab();
+    bool tab_private(std::size_t index) const;
 
     // --- The command palette ------------------------------------------------
     // Ctrl+Shift+P: every command the shell has — the tabs to switch to,
@@ -996,6 +1068,10 @@ public:
     void clear_for_close();
     Settings settings() const;
     std::uint64_t settings_changes() const;
+    // The desktop's own look has changed (platform/Appearance.h): pages
+    // whose colors and motion are left to it follow. Called on the window's
+    // thread.
+    void desktop_appearance_changed();
     // The files of the theme a build ships and of the one that is on: a
     // theme is kept by its file, and the shipped one by none.
     void set_theme_files(std::string shipped, std::string now);
@@ -1170,6 +1246,10 @@ public:
     // The toolbar stop the keyboard is on: "back", "forward", "reload",
     // "address", "star", "reader", "menu", or "" while the page has it.
     std::string chrome_focus_name() const;
+    // What the address bar says of the connection of the page in front:
+    // "none", "secure", "dot" (not secure, the dot alone) or "Not secure"
+    // (the dot with the words). For scripts.
+    std::string site_mark_text() const;
     std::string status_text() const;
     std::string page_title() const;
     std::string page_text() const; // the laid-out text, runs joined by spaces

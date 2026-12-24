@@ -18,12 +18,28 @@ constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
 
 // The keys, in the order the file is written in: what a start opens first,
 // then what the reader sees, searches with and is protected by.
-constexpr std::array<std::string_view, 22> keys {
+constexpr std::array<int, 16> font_sizes { 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 40 };
+constexpr std::array<int, 13> minimum_font_sizes { 0, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24 };
+
+constexpr std::array<std::string_view, 37> keys {
     "startup",
     "home-page",
+    "home-button",
     "new-tab",
+    "open-tabs-in-front",
+    "ctrl-tab-recent",
     "downloads-folder",
+    "ask-where-to-save",
+    "open-pdfs",
     "default-zoom",
+    "page-colors",
+    "reduced-motion",
+    "font-default",
+    "font-size",
+    "font-size-minimum",
+    "font-serif",
+    "font-sans-serif",
+    "font-monospace",
     "languages",
     "theme",
     "search",
@@ -36,6 +52,8 @@ constexpr std::array<std::string_view, 22> keys {
     "clear-history-on-close",
     "clear-cookies-on-close",
     "clear-cache-on-close",
+    "https-only",
+    "keep-certificate-exceptions",
     "global-privacy-control",
     "content-blocking",
     "hardware-video-decoding",
@@ -120,7 +138,14 @@ struct Switch {
     std::string_view key;
     bool Settings::* member;
 };
-constexpr std::array<Switch, 13> switches { {
+constexpr std::array<Switch, 20> switches { {
+    { "home-button", &Settings::home_button },
+    { "open-tabs-in-front", &Settings::open_tabs_in_front },
+    { "ctrl-tab-recent", &Settings::ctrl_tab_recent },
+    { "ask-where-to-save", &Settings::ask_where_to_save },
+    { "open-pdfs", &Settings::open_pdfs },
+    { "https-only", &Settings::https_only },
+    { "keep-certificate-exceptions", &Settings::keep_certificate_exceptions },
     { "clear-history-on-close", &Settings::clear_history_on_close },
     { "clear-cookies-on-close", &Settings::clear_cookies_on_close },
     { "clear-cache-on-close", &Settings::clear_cache_on_close },
@@ -168,6 +193,12 @@ std::optional<int> whole_number(std::string_view text)
     return value;
 }
 
+// The settings written to the file as numbers.
+bool is_number_key(std::string_view key)
+{
+    return key == "default-zoom" || key == "history-days" || key == "font-size" || key == "font-size-minimum";
+}
+
 bool has_control_or_space(std::string_view text, bool spaces_too)
 {
     return std::any_of(text.begin(), text.end(), [spaces_too](char const c) {
@@ -180,6 +211,21 @@ bool has_control_or_space(std::string_view text, bool spaces_too)
 
 std::span<int const> zoom_choices() { return zoom_levels; }
 std::span<int const> history_day_choices() { return day_choices; }
+std::span<int const> font_size_choices() { return font_sizes; }
+std::span<int const> minimum_font_size_choices() { return minimum_font_sizes; }
+
+std::vector<std::string> home_pages(std::string_view home_page)
+{
+    std::vector<std::string> out;
+    while (!home_page.empty()) {
+        std::size_t const bar = home_page.find('|');
+        std::string one = trimmed(home_page.substr(0, bar));
+        if (!one.empty())
+            out.push_back(std::move(one));
+        home_page = bar == std::string_view::npos ? std::string_view() : home_page.substr(bar + 1);
+    }
+    return out;
+}
 std::span<std::string_view const> setting_keys() { return keys; }
 
 std::string history_days_words(int days)
@@ -220,9 +266,18 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
         return true;
     }
     if (key == "home-page") {
-        std::string address = trimmed(value);
-        if (address.size() > 2000 || has_control_or_space(address, true)) {
-            why_not = "That is not an address a home page can have.";
+        // One address, or several with | between: kept as they are named,
+        // one | between each two.
+        std::string address;
+        for (std::string const& one : home_pages(value)) {
+            if (has_control_or_space(one, true)) {
+                why_not = "That is not an address a home page can have.";
+                return false;
+            }
+            address += (address.empty() ? "" : "|") + one;
+        }
+        if (address.size() > 4000 || home_pages(address).size() > 20) {
+            why_not = "Up to twenty home pages can be set.";
             return false;
         }
         settings.home_page = std::move(address);
@@ -253,6 +308,59 @@ bool set_setting(Settings& settings, std::string_view key, std::string_view valu
             return false;
         }
         settings.history_days = *days;
+        return true;
+    }
+    if (key == "font-size") {
+        std::optional<int> const size = whole_number(value);
+        if (!size || std::find(font_sizes.begin(), font_sizes.end(), *size) == font_sizes.end()) {
+            why_not = "Text can start at one of the sizes listed, from 9 to 40.";
+            return false;
+        }
+        settings.font_size = *size;
+        return true;
+    }
+    if (key == "font-size-minimum") {
+        std::optional<int> const size = whole_number(value);
+        if (!size || std::find(minimum_font_sizes.begin(), minimum_font_sizes.end(), *size) == minimum_font_sizes.end()) {
+            why_not = "The smallest text can be one of the sizes listed, or have no limit.";
+            return false;
+        }
+        settings.font_size_minimum = *size;
+        return true;
+    }
+    if (key == "font-default") {
+        if (value != "serif" && value != "sans-serif") {
+            why_not = "A page that names no font is shown in a serif or a sans-serif face.";
+            return false;
+        }
+        settings.font_default = std::string(value);
+        return true;
+    }
+    if (key == "font-serif" || key == "font-sans-serif" || key == "font-monospace") {
+        std::string family = trimmed(value);
+        if (family.size() > 100 || has_control_or_space(family, false)
+            || family.find_first_of("\"',;{}<>") != std::string::npos) {
+            why_not = "That is not a font family's name.";
+            return false;
+        }
+        (key == "font-serif" ? settings.font_serif : key == "font-sans-serif" ? settings.font_sans_serif : settings.font_monospace)
+            = std::move(family);
+        return true;
+    }
+    if (key == "page-colors") {
+        if (value != "auto" && value != "light" && value != "dark") {
+            why_not = "Pages are shown light, dark, or as the system is set.";
+            return false;
+        }
+        settings.page_colors = value == "light" ? Settings::Colors::Light : value == "dark" ? Settings::Colors::Dark : Settings::Colors::Auto;
+        return true;
+    }
+    if (key == "reduced-motion") {
+        if (value != "auto" && value != "on" && value != "off") {
+            why_not = "Motion is reduced, not reduced, or as the system is set.";
+            return false;
+        }
+        settings.reduced_motion = value == "on" ? Settings::Motion::Reduced : value == "off" ? Settings::Motion::Full : Settings::Motion::Auto;
         return true;
     }
     if (key == "languages") {
@@ -306,6 +414,22 @@ std::optional<std::string> setting_text(Settings const& settings, std::string_vi
         return std::to_string(settings.default_zoom);
     if (key == "history-days")
         return std::to_string(settings.history_days);
+    if (key == "font-size")
+        return std::to_string(settings.font_size);
+    if (key == "font-size-minimum")
+        return std::to_string(settings.font_size_minimum);
+    if (key == "font-default")
+        return settings.font_default;
+    if (key == "font-serif")
+        return settings.font_serif;
+    if (key == "font-sans-serif")
+        return settings.font_sans_serif;
+    if (key == "font-monospace")
+        return settings.font_monospace;
+    if (key == "page-colors")
+        return std::string(settings.page_colors == Settings::Colors::Light ? "light" : settings.page_colors == Settings::Colors::Dark ? "dark" : "auto");
+    if (key == "reduced-motion")
+        return std::string(settings.reduced_motion == Settings::Motion::Reduced ? "on" : settings.reduced_motion == Settings::Motion::Full ? "off" : "auto");
     if (key == "languages")
         return settings.languages;
     if (key == "theme")
@@ -325,7 +449,7 @@ std::string settings_json(Settings const& settings, std::span<std::pair<std::str
                 out += "{ \"name\": " + quoted(settings.search_name) + ", \"url\": " + quoted(settings.search_url) + " }";
         } else if (bool Settings::* const member = switch_of(key)) {
             out += settings.*member ? "true" : "false";
-        } else if (key == "default-zoom" || key == "history-days") {
+        } else if (is_number_key(key)) {
             out += *setting_text(settings, key);
         } else {
             out += quoted(*setting_text(settings, key));
@@ -366,7 +490,7 @@ std::optional<Settings> parse_settings(std::string_view json, std::vector<std::p
         if (switch_of(name)) {
             if (value.is_bool())
                 set_setting(settings, name, value.as_bool() ? "on" : "off", unused);
-        } else if (name == "default-zoom" || name == "history-days") {
+        } else if (is_number_key(name)) {
             if (value.is_number() && value.as_number() >= 0 && value.as_number() <= 100000)
                 set_setting(settings, name, std::to_string(static_cast<int>(std::lround(value.as_number()))), unused);
         } else if (value.is_string()) {

@@ -1098,6 +1098,39 @@ struct Runner {
             if (button.is_empty())
                 return fail("press-downloads: the toolbar has no downloads button");
             click(button.x + button.width / 2, button.y + button.height / 2, 1);
+        } else if (command == "press-chrome") {
+            // `press-chrome home|site`: a press on the toolbar's Home
+            // button, or on the dot at the address bar's left end, where
+            // each is drawn.
+            ChromeLayout const layout = browser.chrome_layout();
+            Rect const button = argument == "home" ? layout.home_button : argument == "site" ? layout.site_button : Rect {};
+            if (argument != "home" && argument != "site")
+                return fail("press-chrome home|site");
+            if (button.is_empty())
+                return fail("press-chrome: the toolbar shows no " + argument + " button now");
+            click(button.x + button.width / 2, button.y + button.height / 2, 1);
+        } else if (command == "assert-home-button") {
+            // `assert-home-button shown|none`.
+            expect_equal("assert-home-button", browser.chrome_layout().home_button.is_empty() ? "none" : "shown", argument);
+        } else if (command == "assert-site-mark") {
+            // `assert-site-mark none|secure|dot|Not secure`: what the
+            // address bar says of the connection of the page in front — no
+            // mark, the dot of a secure page, the dot of one that is not,
+            // or that dot with the words.
+            expect_equal("assert-site-mark", browser.site_mark_text(), argument);
+        } else if (command == "assert-storage" || command == "assert-storage-lacks") {
+            // `assert-storage <text>` / `assert-storage-lacks <text>`: what
+            // the profile's storage.json would hold of what sites stored.
+            bool const there = browser.storage_json().find(argument) != std::string::npos;
+            if (there != (command == "assert-storage"))
+                fail(command + ": \"" + argument + "\" is " + (there ? "" : "not ") + "in storage.json:\n" + browser.storage_json());
+        } else if (command == "new-private-tab") {
+            browser.new_private_tab();
+        } else if (command == "assert-private") {
+            // `assert-private yes|no`: whether the tab in front is a private one.
+            expect_equal("assert-private", browser.tab_private(browser.active_tab()) ? "yes" : "no", argument);
+        } else if (command == "assert-window-title") {
+            expect_equal("assert-window-title", browser.window_title(), argument);
         } else if (command == "assert-downloads-button") {
             // `assert-downloads-button none|plain|news`: whether the toolbar
             // has the button, and whether it says a download has arrived
@@ -1718,12 +1751,24 @@ struct Runner {
         } else if (command == "choose-files") {
             // `choose-files [<path>...]`: the open file chooser answers with
             // these files (relative to the script), or with none: cancelled.
+            // A path written `downloads:<name>` is in the script's downloads
+            // folder (`downloads-folder`), its own folder made first: where
+            // a save chooser is answered with a place to save to.
             if (!browser.file_chooser_open())
                 return fail("choose-files: no file chooser is open");
             std::vector<std::string> paths;
             std::istringstream words(argument);
-            for (std::string word; words >> word;)
+            for (std::string word; words >> word;) {
+                if (word.starts_with("downloads:")) {
+                    std::filesystem::path const place
+                        = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-downloads") / word.substr(10);
+                    std::error_code error;
+                    std::filesystem::create_directories(place.parent_path(), error);
+                    paths.push_back(place.string());
+                    continue;
+                }
                 paths.push_back(std::filesystem::path(word).is_absolute() ? word : (directory / word).string());
+            }
             chooser->paths = std::move(paths);
             for (int step = 0; step < 6 && browser.file_chooser_open(); ++step) {
                 browser.tick();

@@ -27,11 +27,35 @@ struct Settings {
     // What a new tab opens on: the new-tab page, the home page, or nothing.
     enum class NewTab { Page, Home, Blank };
 
+    // Whether pages are shown light or dark, and whether what moves on them
+    // is kept still: as the desktop is set, or as said here.
+    enum class Colors { Auto, Light, Dark };
+    enum class Motion { Auto, Reduced, Full };
+
     Startup startup = Startup::Restore;
-    std::string home_page; // an address; empty: the new-tab page
+    // An address, or several with | between them (home_pages()); empty: the
+    // new-tab page.
+    std::string home_page;
+    bool home_button = false; // a Home button on the toolbar, after Reload
     NewTab new_tab = NewTab::Page;
+    bool open_tabs_in_front = false; // a tab opened from a link is gone to at once
+    bool ctrl_tab_recent = false; // Ctrl+Tab goes through the tabs by when each was last looked at
     std::string downloads_folder; // empty: the desktop's own downloads folder
+    bool ask_where_to_save = false; // each file's place and name are asked for
+    bool open_pdfs = true; // a PDF is shown in the window; off: it is saved like any file
     int default_zoom = 100; // percent, one of zoom_choices()
+    Colors page_colors = Colors::Auto;
+    Motion reduced_motion = Motion::Auto;
+    // The text of a page that names no font of its own: the kind of face,
+    // its size in px (one of font_size_choices()), the size below which no
+    // text is drawn (0: none; one of minimum_font_size_choices()), and the
+    // family each generic name stands for (empty: the system's).
+    std::string font_default = "serif"; // "serif" or "sans-serif"
+    int font_size = 16;
+    int font_size_minimum = 0;
+    std::string font_serif;
+    std::string font_sans_serif;
+    std::string font_monospace;
     std::string languages; // the languages pages are asked for, the likeliest first ("de-DE, de, en"); empty: the system's
     std::string theme; // a theme's file; empty: the one the build ships
     std::string search_name; // the engine words go to; empty with its address: none chosen
@@ -42,6 +66,8 @@ struct Settings {
     bool complete_addresses = true; // the likeliest address written out, selected
     bool preconnect = true; // a connection opened to an address as it is offered
     int history_days = 90; // how long a visit is kept, one of history_day_choices(); 0: none is
+    bool https_only = false; // every page is asked for over HTTPS, and the reader asked before one is fetched without
+    bool keep_certificate_exceptions = false; // a certificate gone on to from its warning is passed in later runs too
     bool clear_history_on_close = false; // what is let go of as the browser closes
     bool clear_cookies_on_close = false; // cookies, and what sites stored
     bool clear_cache_on_close = false;
@@ -58,6 +84,11 @@ struct Settings {
 // the order they are offered.
 std::span<int const> zoom_choices();
 std::span<int const> history_day_choices();
+std::span<int const> font_size_choices();
+std::span<int const> minimum_font_size_choices();
+// The home pages a setting's text names, in order: the addresses between
+// its | signs, none of them empty.
+std::vector<std::string> home_pages(std::string_view home_page);
 // "90 days", "1 year", "Do not keep history".
 std::string history_days_words(int days);
 

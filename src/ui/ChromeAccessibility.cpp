@@ -139,6 +139,10 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
         add("reload", toolbar, Role::Button, "Reload", c.reload_button, [](Browser& b, platform::WindowAction const&) { b.reload(); })
             .key_shortcuts = "F5";
     }
+    if (!c.home_button.is_empty()) {
+        add("home", toolbar, Role::Button, "Home", c.home_button, [](Browser& b, platform::WindowAction const&) { b.go_home(); })
+            .key_shortcuts = "Alt+Home";
+    }
     {
         std::string const& text = browser.address_text();
         auto const [from, to] = browser.address_selection();

@@ -322,18 +322,20 @@ sup { vertical-align: super; font-size: smaller }
 pre, listing, plaintext, xmp { white-space: pre }
 pre, listing, plaintext, xmp, code, kbd, samp, tt { font-family: monospace }
 nobr { white-space: nowrap }
-a:link { color: rgb(0, 0, 238); text-decoration: underline }
+a:link { color: LinkText; text-decoration: underline }
 s, strike, del { text-decoration: line-through }
 u, ins { text-decoration: underline }
 center { text-align: -webkit-center }
 caption, th { text-align: center }
 hr { color: gray; border-style: inset; border-width: 1px; margin-block: 0.5em; margin-inline: auto; overflow: hidden }
-mark { background-color: yellow }
+mark { background-color: Mark; color: MarkText }
 input, textarea, select, button { font-size: 13.333px; line-height: normal; font-family: sans-serif }
 input[type=hidden] { display: none }
 input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px }
 button, select, input[type=button i], input[type=submit i], input[type=reset i], input[type=file i], input[type=checkbox i], input[type=radio i], input[type=search i] { box-sizing: border-box }
-button { display: inline-block; text-align: center; padding: 1px 6px; border: 2px outset #767676; background-color: #efefef; appearance: auto; letter-spacing: normal; word-spacing: normal; text-transform: none; text-indent: 0 }
+input, textarea, select { color: FieldText }
+button, input[type=button i], input[type=submit i], input[type=reset i] { color: ButtonText }
+button { display: inline-block; text-align: center; padding: 1px 6px; border: 2px outset ButtonBorder; background-color: ButtonFace; appearance: auto; letter-spacing: normal; word-spacing: normal; text-transform: none; text-indent: 0 }
 textarea { white-space: pre-wrap }
 [dir=ltr i] { direction: ltr }
 [dir=rtl i] { direction: rtl }
@@ -1566,9 +1568,29 @@ std::optional<Color> parse_color_component(ComponentValue const& value, Color cu
             { "threedlightshadow", Color::rgb(118, 118, 118) }, { "threedshadow", Color::rgb(118, 118, 118) }, { "window", Color::rgb(255, 255, 255) },
             { "windowframe", Color::rgb(118, 118, 118) }, { "windowtext", Color::rgb(0, 0, 0) },
         };
-        for (NamedColor const& entry : system_colors) {
-            if (ascii_ci_equals(name, entry.name))
-                return entry.color;
+        // And on an element whose used color scheme is dark
+        // (css-color-adjust-1 §2), in the same order.
+        static constexpr NamedColor dark_system_colors[] = {
+            { "canvas", Color::rgb(18, 18, 18) }, { "canvastext", Color::rgb(255, 255, 255) }, { "linktext", Color::rgb(158, 158, 255) },
+            { "visitedtext", Color::rgb(208, 173, 240) }, { "activetext", Color::rgb(255, 158, 158) }, { "buttonface", Color::rgb(107, 107, 107) },
+            { "buttontext", Color::rgb(255, 255, 255) }, { "buttonborder", Color::rgb(195, 195, 195) }, { "field", Color::rgb(59, 59, 59) },
+            { "fieldtext", Color::rgb(255, 255, 255) }, { "highlight", Color::rgb(0, 120, 215) }, { "highlighttext", Color::rgb(255, 255, 255) },
+            { "selecteditem", Color::rgb(0, 120, 215) }, { "selecteditemtext", Color::rgb(255, 255, 255) }, { "mark", Color::rgb(255, 255, 0) },
+            { "marktext", Color::rgb(0, 0, 0) }, { "graytext", Color::rgb(128, 128, 128) }, { "accentcolor", Color::rgb(153, 200, 255) },
+            { "accentcolortext", Color::rgb(0, 0, 0) },
+            { "activeborder", Color::rgb(195, 195, 195) }, { "activecaption", Color::rgb(18, 18, 18) }, { "appworkspace", Color::rgb(18, 18, 18) },
+            { "background", Color::rgb(18, 18, 18) }, { "buttonhighlight", Color::rgb(107, 107, 107) }, { "buttonshadow", Color::rgb(107, 107, 107) },
+            { "captiontext", Color::rgb(255, 255, 255) }, { "inactiveborder", Color::rgb(195, 195, 195) }, { "inactivecaption", Color::rgb(18, 18, 18) },
+            { "inactivecaptiontext", Color::rgb(128, 128, 128) }, { "infobackground", Color::rgb(18, 18, 18) }, { "infotext", Color::rgb(255, 255, 255) },
+            { "menu", Color::rgb(18, 18, 18) }, { "menutext", Color::rgb(255, 255, 255) }, { "scrollbar", Color::rgb(18, 18, 18) },
+            { "threeddarkshadow", Color::rgb(195, 195, 195) }, { "threedface", Color::rgb(107, 107, 107) }, { "threedhighlight", Color::rgb(195, 195, 195) },
+            { "threedlightshadow", Color::rgb(195, 195, 195) }, { "threedshadow", Color::rgb(195, 195, 195) }, { "window", Color::rgb(18, 18, 18) },
+            { "windowframe", Color::rgb(195, 195, 195) }, { "windowtext", Color::rgb(255, 255, 255) },
+        };
+        static_assert(std::size(system_colors) == std::size(dark_system_colors));
+        for (std::size_t i = 0; i < std::size(system_colors); ++i) {
+            if (ascii_ci_equals(name, system_colors[i].name))
+                return dark_colors() ? dark_system_colors[i].color : system_colors[i].color;
         }
         return std::nullopt;
     }
@@ -4793,7 +4815,8 @@ std::optional<BackgroundImage> parse_background_image(ComponentValue const& valu
         };
         std::optional<BackgroundImage> const light = side(*sides[0][0]);
         std::optional<BackgroundImage> const dark = side(*sides[1][0]);
-        return light && dark ? light : std::nullopt;
+        // (Both must be images; the one shown is the used color scheme's.)
+        return light && dark ? (dark_colors() ? dark : light) : std::nullopt;
     }
     if (std::optional<std::string> const url = url_of(value)) {
         BackgroundImage image;
@@ -7022,11 +7045,125 @@ struct Resolver {
             set.media.device_scale, &set.viewport_lengths, styling ? &container_length_of : nullptr, this, styled_line, styled_line_font_size, root_line };
     }
 
+    // A color-scheme value (css-color-adjust-1 §2): `normal`, or one or more
+    // schemes by name with `only` before or after them. Nothing for a value
+    // that is neither.
+    static std::optional<ComputedStyle::ColorScheme> parse_color_scheme(std::vector<ComponentValue const*> const& values)
+    {
+        if (values.empty())
+            return std::nullopt;
+        if (values.size() == 1 && is_ident(values[0], "normal"))
+            return ComputedStyle::ColorScheme {};
+        ComputedStyle::ColorScheme scheme;
+        std::string written;
+        std::size_t named = 0;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (!values[i]->is_token(Token::Type::Ident))
+                return std::nullopt;
+            std::string_view const word = values[i]->token().value;
+            std::string kept(word);
+            if (ascii_ci_equals(word, "only")) {
+                if (scheme.only || (i != 0 && i + 1 != values.size()))
+                    return std::nullopt;
+                scheme.only = true;
+                continue; // written last, wherever it stood
+            } else if (ascii_ci_equals(word, "normal") || ascii_ci_equals(word, "inherit") || ascii_ci_equals(word, "initial")
+                || ascii_ci_equals(word, "unset") || ascii_ci_equals(word, "revert") || ascii_ci_equals(word, "revert-layer")
+                || ascii_ci_equals(word, "default")) {
+                return std::nullopt;
+            } else {
+                ++named;
+                if (ascii_ci_equals(word, "light")) {
+                    scheme.light = true;
+                    kept = "light";
+                } else if (ascii_ci_equals(word, "dark")) {
+                    scheme.dark = true;
+                    kept = "dark";
+                }
+            }
+            written += (written.empty() ? "" : " ") + kept;
+        }
+        if (named == 0)
+            return std::nullopt; // `only` by itself names no scheme
+        if (scheme.only)
+            written += " only";
+        scheme.written = std::make_shared<std::string const>(std::move(written));
+        return scheme;
+    }
+
+    // The schemes the page says it is fine in, by its <meta
+    // name=color-scheme> (HTML §4.2.5.3): what `color-scheme: normal` stands
+    // for. `normal` for a page with no such element. Found once for each
+    // document this resolution meets.
+    ComputedStyle::ColorScheme const& page_color_scheme(dom::Element const& element)
+    {
+        dom::Document const* const document = &element.document();
+        if (document == page_scheme_document)
+            return page_scheme;
+        page_scheme_document = document;
+        page_scheme = ComputedStyle::ColorScheme {};
+        // The first such element, in tree order, whose content is a value
+        // of the property.
+        std::size_t looked_at = 0;
+        std::function<bool(dom::Node const&)> const find = [&](dom::Node const& node) {
+            for (dom::Node const* child : node.children()) {
+                if (!child->is_element() || ++looked_at > 4096)
+                    continue;
+                dom::Element const& one = static_cast<dom::Element const&>(*child);
+                if (one.is_html("meta")) {
+                    dom::Attr const* const name = one.find_attribute("name");
+                    dom::Attr const* const content = one.find_attribute("content");
+                    if (name && content && ascii_ci_equals(name->value, "color-scheme")) {
+                        std::vector<ComponentValue> const parsed = parse_component_value_list(content->value);
+                        if (std::optional<ComputedStyle::ColorScheme> const scheme = parse_color_scheme(significant(parsed))) {
+                            page_scheme = *scheme;
+                            return true;
+                        }
+                    }
+                }
+                // (A page's own are in its head; a body's are looked for too,
+                // without going down into every paragraph for them.)
+                if ((one.is_html("html") || one.is_html("head") || one.is_html("body")) && find(one))
+                    return true;
+            }
+            return false;
+        };
+        find(*document);
+        return page_scheme;
+    }
+    dom::Document const* page_scheme_document = nullptr;
+    ComputedStyle::ColorScheme page_scheme;
+
+    // The scheme used for an element (css-color-adjust-1 §2.1): the one the
+    // reader prefers where the element is fine in both, else the one it
+    // names — dark for an element that names dark and not light — and for
+    // `normal` what the page's own schemes give, light where it names none.
+    bool uses_dark_scheme(ComputedStyle::ColorScheme const& scheme, dom::Element const& element)
+    {
+        ComputedStyle::ColorScheme const& asked = scheme.normal() ? page_color_scheme(element) : scheme;
+        if (asked.light && asked.dark)
+            return set.media.preferences.dark;
+        return asked.dark;
+    }
+
+    // What the root element inherits: the initial values, with the size
+    // and the kind of face the reader has unstyled text begin at.
+    void begin_with_preferences(ComputedStyle& initial) const
+    {
+        initial.font_size = initial_font_size;
+        if (set.media.preferences.sans_serif_default) {
+            static std::shared_ptr<std::vector<std::string> const> const sans
+                = std::make_shared<std::vector<std::string> const>(std::vector<std::string> { "sans-serif" });
+            initial.font_family = sans;
+        }
+    }
+
     explicit Resolver(RuleSet const& the_set)
         : set(the_set)
     {
-        // `medium`, the initial font size: 16 CSS px, in device px.
-        initial_font_size = 16.0f * set.media.device_scale;
+        // `medium`, the initial font size: 16 CSS px unless the reader has
+        // text begin at another size, in device px.
+        initial_font_size = set.media.preferences.medium_font_size * set.media.device_scale;
         root_font_size = initial_font_size;
         // A resolution reads each shadow tree's sheets afresh, once.
         ++set.pass;
@@ -8155,7 +8292,7 @@ struct Resolver {
         &ComputedStyle::text_anchor, &ComputedStyle::paint_order, &ComputedStyle::marker_start, &ComputedStyle::marker_mid,
         &ComputedStyle::marker_end, &ComputedStyle::undisplayed, &ComputedStyle::text_underline_offset,
         &ComputedStyle::text_underline_position, &ComputedStyle::text_decoration_skip_ink, &ComputedStyle::orphans,
-        &ComputedStyle::widows>;
+        &ComputedStyle::widows, &ComputedStyle::color_scheme, &ComputedStyle::dark_scheme>;
 
     // Inherited properties flow in from the parent; the rest start at
     // their initial values.
@@ -8699,6 +8836,8 @@ struct Resolver {
             { "page-break-inside", false, [](S& to, S const& from) { to.break_inside = from.break_inside; }, 0 },
             { "orphans", true, [](S& to, S const& from) { to.orphans = from.orphans; }, 0 },
             { "widows", true, [](S& to, S const& from) { to.widows = from.widows; }, 0 },
+            // (The scheme used for it was settled before the colors, by cascade_declared.)
+            { "color-scheme", true, [](S& to, S const& from) { to.color_scheme = from.color_scheme; }, 0 },
             { "box-decoration-break", false, [](S& to, S const& from) { to.box_decoration_clone = from.box_decoration_clone; }, 0 },
             { "-webkit-box-orient", false, [](S& to, S const& from) { to.webkit_box_vertical = from.webkit_box_vertical; }, 0 },
             { "-webkit-line-clamp", false, [](S& to, S const& from) { to.line_clamp = from.line_clamp; to.line_clamp_webkit = from.line_clamp_webkit; }, 0 },
@@ -9045,6 +9184,10 @@ struct Resolver {
             ComputedStyle const& from = from_parent ? parent : initial;
             property.copy(style, from);
             style.font_size = settled_font_size;
+            // The initial color is CanvasText (css-color-4 §3), which on an
+            // element whose used color scheme is dark is white.
+            if (!from_parent && property.name == "color" && dark_colors())
+                style.color = Color::rgb(255, 255, 255);
             if (from_parent && !property.inherited)
                 style.inherits_explicitly = true;
             // justify-items starts as `legacy`, which is the parent's value
@@ -10879,9 +11022,42 @@ struct Resolver {
                 }
             });
         }
+        // No text smaller than the reader will have it (a size of nothing,
+        // which hides text, stays nothing).
+        if (float const least = set.media.preferences.minimum_font_size * set.media.device_scale;
+            least > 0 && style.font_size > 0 && style.font_size < least)
+            style.font_size = least;
         own_ratios = FontRatios(style);
         if (registered)
             settle_registered(style, parent, *registered, registered_said);
+        // `color-scheme` before any color: a system color, and light-dark(),
+        // in the element's other declarations are the used scheme's, whatever
+        // order they were written in (css-color-adjust-1 §2). It is applied
+        // again with the rest below, to the same value.
+        for (std::size_t at = 0; at < matched.size(); ++at) {
+            MatchedDeclaration const& entry = matched[at];
+            if (entry.animated)
+                continue;
+            with_vars(*entry.declaration, [&](Declaration const& declaration) {
+                bool const is_all = ascii_ci_equals(declaration.name, "all");
+                if (!is_all && !ascii_ci_equals(declaration.name, "color-scheme"))
+                    return;
+                if (std::optional<WideKeyword> const keyword = keyword_at(at, declaration)) {
+                    style.color_scheme = keyword->wide == Wide::Initial ? ComputedStyle::ColorScheme {} : keyword->from->color_scheme;
+                    return;
+                }
+                if (is_all)
+                    return;
+                if (std::optional<ComputedStyle::ColorScheme> const scheme = parse_color_scheme(significant(declaration.value)))
+                    style.color_scheme = *scheme;
+            });
+        }
+        style.dark_scheme = uses_dark_scheme(style.color_scheme, element);
+        DarkColors const colors_of_the_scheme(style.dark_scheme);
+        // The initial color is CanvasText (css-color-4 §3): the root begins
+        // with the one its scheme gives, and hands it down.
+        if (target == 0 && style.dark_scheme && (!element.parent() || element.parent()->type() == dom::NodeType::Document))
+            style.color = Color::rgb(255, 255, 255);
         // `direction` goes next, before anything that depends on it: a
         // flow-relative property is the physical one this element's own
         // direction names, so the direction has to be settled first
@@ -10930,7 +11106,7 @@ struct Resolver {
             for (BorderSide* const side : { &style.border_top, &style.border_right, &style.border_bottom, &style.border_left }) {
                 side->width = 1.0f * set.media.device_scale;
                 side->style = BorderStyle::Solid;
-                side->color = Color::rgb(0x76, 0x76, 0x76);
+                side->color = style.dark_scheme ? Color::rgb(195, 195, 195) : Color::rgb(0x76, 0x76, 0x76);
             }
         }
         bool border_top_color_set = built_in_border;
@@ -11019,7 +11195,7 @@ struct Resolver {
         // background (HTML's `background-color: Field`): under the border
         // and within its corners, as any background is.
         if (target == 0 && style.author_border && !style.author_background && takes_text(element))
-            style.background_color = Color::rgb(255, 255, 255);
+            style.background_color = style.dark_scheme ? Color::rgb(59, 59, 59) : Color::rgb(255, 255, 255);
         // css-text-3 §7.1: `match-parent` computes to the parent's own
         // alignment, with `start` and `end` resolved against the PARENT's
         // direction — which is the whole point of it, since inheriting the
@@ -13682,6 +13858,12 @@ struct Resolver {
                 style.break_inside = B::AvoidColumn;
             else if (ascii_ci_equals(word, "avoid-region"))
                 style.break_inside = B::AvoidRegion;
+            return;
+        }
+        if (name == "color-scheme") {
+            // (Its used scheme was settled before the colors: cascade_declared.)
+            if (std::optional<ComputedStyle::ColorScheme> const scheme = parse_color_scheme(values))
+                style.color_scheme = *scheme;
             return;
         }
         if (name == "orphans" || name == "widows") {
@@ -17171,7 +17353,7 @@ struct Updater {
         if (root && resolver.map.contains(root))
             resolver.root_font_size = kept_style(*root).font_size, resolver.root_line = kept_style(*root).line_height;
         ComputedStyle initial;
-        initial.font_size = resolver.initial_font_size;
+        resolver.begin_with_preferences(initial);
         update_children(document, initial, Redo::None, false, {});
         if (!bail.empty() || !root_or_body_computed)
             return;
@@ -17712,7 +17894,7 @@ struct Restyler {
             resolver.first_style_owners = &record->first_style_owners;
         }
         ComputedStyle initial;
-        initial.font_size = resolver.initial_font_size;
+        resolver.begin_with_preferences(initial);
         resolver.resolve_tree(document, initial);
         if (record) {
             record->first_styles_live = !record->first_style_owners.empty();
@@ -18112,7 +18294,7 @@ ComputedStyle const& perturbed_style_baseline()
                  "-webkit-text-stroke: 3px rgb(1, 2, 3); text-wrap-style: stable; "
                  "border-image: linear-gradient(red, blue) 7 / 8px / 9px space; column-count: 2; column-width: 7px; column-rule: 2px solid rgb(1, 2, 3); "
                  "column-span: all; column-fill: auto; break-before: column; break-after: column; "
-                 "break-inside: avoid; orphans: 3; widows: 3; box-decoration-break: clone; writing-mode: vertical-rl; "
+                 "break-inside: avoid; orphans: 3; widows: 3; color-scheme: dark; box-decoration-break: clone; writing-mode: vertical-rl; "
                  "-webkit-box-orient: vertical; line-clamp: 3; grid-lanes-direction: row track-reverse; "
                  "grid-lanes-pack: dense; flow-tolerance: 3px; "
                  "scroll-margin: 1px 2px 3px 4px; scroll-padding: 1px 2px 3px 4px; scroll-snap-type: x mandatory; "
@@ -18565,6 +18747,8 @@ bool StyleSet::same_rules_for(MediaContext const& other) const
 {
     if (other.device_scale != m_rules->media.device_scale)
         return false; // every absolute length in it was scaled
+    if (!(other.preferences == m_rules->media.preferences))
+        return false; // the colors a scheme gives, the size text begins at
     for (auto const& [condition, matched] : m_rules->media_conditions) {
         if (media_prelude_matches(condition, other) != matched)
             return false;

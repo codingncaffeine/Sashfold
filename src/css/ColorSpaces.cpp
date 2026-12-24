@@ -844,6 +844,22 @@ bool is_color_space_function(std::string_view name)
     return false;
 }
 
+namespace {
+
+thread_local bool dark_colors_now = false;
+
+}
+
+bool dark_colors() { return dark_colors_now; }
+
+DarkColors::DarkColors(bool dark)
+    : m_before(dark_colors_now)
+{
+    dark_colors_now = dark;
+}
+
+DarkColors::~DarkColors() { dark_colors_now = m_before; }
+
 std::optional<ColorF> parse_color_function(FunctionValue const& function,
     std::function<std::optional<ColorF>(ComponentValue const&)> const& nested)
 {
@@ -854,15 +870,15 @@ std::optional<ColorF> parse_color_function(FunctionValue const& function,
     if (ascii_ci_equals(name, "color-mix"))
         return parse_color_mix(items, nested);
     if (ascii_ci_equals(name, "light-dark")) {
-        // light-dark( <light>, <dark> ): the light one, as no color-scheme
-        // asks for dark here.
+        // light-dark( <light>, <dark> ): the one the used color scheme of
+        // the element it is worked out for asks for.
         if (items.size() != 3 || !items[1]->is_token(Token::Type::Comma))
             return std::nullopt;
         std::optional<ColorF> const light = nested(*items[0]);
         std::optional<ColorF> const dark = nested(*items[2]);
         if (!light || !dark)
             return std::nullopt;
-        return light;
+        return dark_colors() ? dark : light;
     }
     for (ComponentValue const* item : items) {
         if (item->is_token(Token::Type::Comma))

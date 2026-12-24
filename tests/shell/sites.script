@@ -1,0 +1,253 @@
+# What the window knows of a site and what the reader says of it: the dot at
+# the left of the address bar says how the page came and opens a menu with
+# the gist; about:site has the connection, the certificates, what the site
+# may do, and its cookies and stored data, each to be changed there. With
+# HTTPS asked for everywhere, a site that has none is a warning with the way
+# on, and never a quiet step down.
+resize 1100 1400
+open https://sashfold.test/site-home.html
+assert-title Home of the site
+assert-text cookies: session=abc123; prefs=dark
+assert-site-mark secure
+
+# The dot is a button: the gist, and each permission to change in place.
+press-chrome site
+assert-menu (The connection is secure) | Certificate issued by Sashfold Test Intermediate | - | Cookies and site data | Notifications > | Pop-ups > | Sound that starts by itself > | - | Site settings
+menu Pop-ups
+assert-menu *As usual | Allow | Block
+key Escape
+key Escape
+
+# A window opens only from a gesture of the reader's (a page loaded since
+# their last one has none), until they say this site may open them unasked;
+# blocked, not even from a gesture.
+reload
+page-script window.open('https://sashfold.test/site-other.html')
+assert-tabs 1
+assert-console window.open blocked: not from a gesture
+press-chrome site
+menu Pop-ups
+menu Allow
+assert-status Saved for sashfold.test
+assert-profile-file site-permissions.json { "site": "https://sashfold.test", "permission": "popups", "answer": "allow" }
+reload
+page-script window.open('https://sashfold.test/site-other.html')
+assert-tabs 2
+assert-title Opened
+close-tab 1
+press-chrome site
+menu Pop-ups
+assert-menu As usual | *Allow | Block
+menu Block
+page-script window.open('https://sashfold.test/site-other.html')
+assert-tabs 1
+assert-console window.open blocked: you have this site's pop-ups blocked
+
+# The site's page: its connection as the handshake settled it and the
+# certificates the server showed, the site's own first.
+press-chrome site
+menu Site settings
+assert-tabs 2
+assert-title sashfold.test
+assert-text The connection is secure
+assert-text TLS 1.3, TLS_AES_128_GCM_SHA256, HTTP/2
+assert-text Issued by Sashfold Test Intermediate
+assert-text For sashfold.test, *.sub.sashfold.test
+assert-text Key: Elliptic curve P-256; signed with SHA-256 with ECDSA
+assert-text SHA-256 fingerprint: C4:E6:10:23:5D:70:15:8E:04:82:4E:11:54:90:DE:C7:6D:15:FA:BC:9E:92:A1:79:8F:90:36:80:7C:E7:8C:10
+assert-text Serial number: 56:6D:62:BA:38:1E:FB:CC:CD:7B:CE:BE:77:2D:95:13:50:48:25:A5
+assert-text Issued by Sashfold Test Root
+assert-text Valid from 2026-01-01 00:00 UTC to 2036-01-01 00:00 UTC
+
+# What it may do, as the menu left it, and changed here.
+assert-profile-file site-permissions.json "permission": "popups", "answer": "block"
+navigate about:site?site=https://sashfold.test&permission=popups&to=ask
+assert-text Saved.
+assert-profile-file-lacks site-permissions.json sashfold.test
+navigate about:site?site=https://sashfold.test&permission=autoplay&to=allow
+assert-profile-file site-permissions.json "permission": "autoplay", "answer": "allow"
+navigate about:site?site=https://sashfold.test&permission=notifications&to=block
+assert-notification-sites https://sashfold.test=blocked
+navigate about:site?site=https://sashfold.test&permission=notifications&to=ask
+assert-notification-sites
+# A permission that is none, and an answer that is none, change nothing.
+navigate about:site?site=https://sashfold.test&permission=camera&to=allow
+navigate about:site?site=https://sashfold.test&permission=popups&to=always
+assert-profile-file-lacks site-permissions.json camera
+assert-profile-file-lacks site-permissions.json popups
+
+# Its cookies and what it stored, with their sizes; one cookie deleted, then
+# everything, which is asked twice.
+assert-text 2 cookies
+assert-text session
+assert-text prefs
+assert-text Local storage
+assert-text 1 item, 25 bytes
+navigate about:site?site=https://sashfold.test&cookie=session&domain=sashfold.test&path=/&in=
+assert-text Deleted the cookie session.
+assert-text 1 cookie,
+assert-no-text Kept until Sashfold closes
+navigate about:site?site=https://sashfold.test&clear=1
+assert-text Delete its cookies and everything it stored?
+assert-text 1 cookie,
+navigate about:site?site=https://sashfold.test&clear=1&sure=1
+assert-text Deleted 1 cookie and what sashfold.test had stored.
+assert-text This site has set no cookies and stored nothing on this computer.
+
+# Only the site's own page may ask: the same address from a page of the web
+# deletes nothing.
+select-tab 0
+reload
+assert-text cookies: session=abc123; prefs=dark
+navigate about:site?site=https://sashfold.test&clear=1&sure=1
+assert-title sashfold.test
+assert-no-text Deleted
+back
+assert-title Home of the site
+
+# Every site with something kept is on the list, and found by its name.
+select-tab 1
+navigate about:site
+assert-title Sites
+assert-text sashfold.test
+assert-text 2 cookies
+assert-text Sound that starts by itself allowed
+navigate about:site?q=nowhere
+assert-text No site kept here has those letters in its name.
+close-tab 1
+
+# A page over plain HTTP says Not secure in words; a machine of the reader's
+# own wears the dot alone.
+open http://plain.test/site-plain.html
+assert-title Plain
+assert-site-mark Not secure
+press-chrome site
+assert-menu (Not secure: this site uses plain HTTP) | - | Cookies and site data | Notifications > | Pop-ups > | Sound that starts by itself > | - | Site settings
+key Escape
+open http://localhost/site-plain.html
+assert-title Plain
+assert-site-mark dot
+open data:text/html,<title>None</title>no site at all
+assert-site-mark none
+
+# HTTPS everywhere: a page asked for over plain HTTP is asked for over HTTPS,
+# and where that fails the reader is warned, with the way on for that site
+# until the browser closes. The exception is listed, and can be taken back.
+key ctrl+,
+navigate about:settings?section=privacy&set=https-only&to=on
+assert-profile-file settings.json "https-only": true
+select-tab 0
+open http://plain.test/site-plain.html
+assert-title No secure connection
+assert-text could not be reached that way
+assert-text could not connect to plain.test:443
+assert-site-mark dot
+click-text Continue
+assert-title Plain
+assert-site-mark Not secure
+open data:text/html,<title>Between</title>between
+open http://plain.test/site-plain.html
+assert-title Plain
+select-tab 1
+navigate about:site?site=http://plain.test
+assert-text Plain HTTP allowed
+navigate about:site?site=http://plain.test&forget-http=1
+assert-text plain.test is asked for over HTTPS again.
+select-tab 0
+open http://plain.test/site-plain.html
+assert-title No secure connection
+# A host typed without a scheme does not step down by itself either.
+open data:text/html,<title>Between</title>between
+navigate plain.test/site-plain.html
+assert-title No secure connection
+# A site that asked for HTTPS only gets no way on.
+open http://strict.test/site-plain.html
+assert-title No secure connection
+assert-text has asked browsers to connect to it securely only
+assert-no-text Continue to the HTTP site
+# The way on is the warning's own: its address named by anything else does nothing.
+open data:text/html,<title>Between</title>between
+navigate about:https-only?proceed=0123456789abcdef0123456789abcdef
+assert-title Between
+# A machine of the reader's own is left as it is.
+open http://localhost/site-plain.html
+assert-title Plain
+select-tab 1
+navigate about:settings?section=privacy
+navigate about:settings?section=privacy&set=https-only&to=off
+select-tab 0
+open http://plain.test/site-plain.html
+assert-title Plain
+
+# A certificate that does not check out is a warning; gone on past, the
+# address bar says Not secure, and the exception is on the site's page to
+# take back. It lasts until the browser closes unless the reader has such
+# choices kept.
+open https://selfsigned.test/site-plain.html
+assert-title Privacy error
+assert-site-mark dot
+click-text Advanced
+click-text Proceed
+assert-title Plain
+assert-site-mark Not secure
+press-chrome site
+assert-menu (Not secure: you went on past a certificate warning) | - | Cookies and site data | Notifications > | Pop-ups > | Sound that starts by itself > | - | Site settings
+menu Site settings
+assert-title selfsigned.test
+assert-text Certificate exception
+assert-text That lasts until Sashfold closes.
+assert-profile-file-lacks certificate-exceptions.json selfsigned.test
+navigate about:site?site=https://selfsigned.test&forget-certificate=1
+assert-text The certificate exception for selfsigned.test is taken back.
+assert-no-text That lasts until Sashfold closes.
+select-tab 0
+open https://selfsigned.test/site-plain.html
+assert-title Privacy error
+select-tab 1
+navigate about:settings?section=privacy
+navigate about:settings?section=privacy&set=keep-certificate-exceptions&to=on
+select-tab 0
+click-text Advanced
+click-text Proceed
+assert-title Plain
+assert-profile-file certificate-exceptions.json "host": "selfsigned.test"
+select-tab 1
+navigate about:settings?section=sites
+assert-text A certificate you chose to go on with is kept.
+# Turned off, the ones kept are let go of.
+navigate about:settings?section=privacy&set=keep-certificate-exceptions&to=off
+assert-profile-file-lacks certificate-exceptions.json selfsigned.test
+
+# A form posted to a plain-HTTP address is asked for over HTTPS too: what it
+# carries does not go out unencrypted.
+navigate about:settings?section=privacy&set=https-only&to=on
+select-tab 0
+open https://sashfold.test/site-form.html
+click-text Send
+assert-title No secure connection
+select-tab 1
+navigate about:settings?section=privacy&set=https-only&to=off
+
+# What a private tab's sites keep is the private tabs' alone: its site page
+# lists it, and the other tabs' site pages show nothing of it.
+navigate about:site?site=https://sashfold.test
+navigate about:site?site=https://sashfold.test&clear=1&sure=1
+assert-text This site has set no cookies and stored nothing on this computer.
+new-private-tab
+open https://sashfold.test/site-home.html
+assert-text cookies: session=abc123; prefs=dark
+# (A new tab has the address field ready to be typed in, and the field says
+# nothing of a site while it is: the page is given the keyboard.)
+assert-tabs 4
+select-tab 3
+press-chrome site
+menu Site settings
+assert-private yes
+assert-title sashfold.test
+assert-text 2 cookies,
+assert-text 1 item, 25 bytes
+assert-no-text container
+select-tab 1
+assert-private no
+reload
+assert-text This site has set no cookies and stored nothing on this computer.

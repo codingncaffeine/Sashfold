@@ -198,16 +198,28 @@ void general_rows(Page& page, SettingsPageContent const& content)
             + page.reset("startup"),
         "startup restore session previous tabs", true);
     page.add("Home page",
-        settings.home_page.empty() ? "None is set: the new-tab page stands in for it. Alt+Home goes to the home page."
-                                   : "Alt+Home goes to the home page.",
-        page.field("home-page", settings.home_page, "https://example.org/", "Save")
+        std::string(settings.home_page.empty() ? "None is set: the new-tab page stands in for it. " : "")
+            + "Alt+Home goes to the home page. For several, write their addresses with | between them: a start that opens the home page "
+              "opens each in a tab of its own.",
+        page.field("home-page", settings.home_page, "https://example.org/", "Save") + page.link("home=open", "Use the open pages", "plain")
             + (settings.home_page.empty() ? std::string() : page.link("set=home-page&to=", "Use the new-tab page", "plain")),
-        "homepage address", true);
+        "homepage address several multiple", true);
+    page.add_switch("home-button", settings.home_button, "Show a Home button on the toolbar", "It stands after Reload and does what Alt+Home does.",
+        "homepage toolbar");
     page.add("New tabs open on", {},
         page.choices({ { "new-tab", "The new-tab page" }, { "home", "The home page" }, { "blank", "A blank page" } },
             *setting_text(settings, "new-tab"), "set=new-tab&to=")
             + page.reset("new-tab"),
         "newtab blank");
+
+    page.group("general", "Tabs");
+    page.add_switch("open-tabs-in-front", settings.open_tabs_in_front, "Go to a tab opened from a link at once",
+        "Ctrl with a click, the middle button and Open in new tab open a link in a tab behind the page you are reading. With this on you are "
+        "taken to that tab.",
+        "background foreground switch new tab link");
+    page.add_switch("ctrl-tab-recent", settings.ctrl_tab_recent, "Ctrl+Tab goes through tabs by recent use",
+        "The first press goes back to the tab you were on before this one. Off, it goes to the next tab along the strip.",
+        "switch tabs order mru keyboard");
 
     page.group("general", "Downloads");
     {
@@ -224,6 +236,12 @@ void general_rows(Page& page, SettingsPageContent const& content)
                                              : "Files go to " + content.downloads_folder + ". Ctrl+J lists them.",
             control, "download folder directory location", true);
     }
+    page.add_switch("ask-where-to-save", settings.ask_where_to_save, "Ask where to save each file",
+        content.can_choose_folder ? "A download begins at once, and you are asked for its place and name while it arrives. Closing the "
+                                    "question without choosing gives the download up."
+                                  : "There is no file chooser on this desktop to ask with: files go to the folder above.",
+        "download save as location prompt");
+    page.add_switch("open-pdfs", settings.open_pdfs, "Open PDFs in Sashfold", "Off, a PDF is saved like any other file.", "pdf viewer download");
 
     page.group("general", "Zoom");
     {
@@ -311,6 +329,63 @@ void appearance_rows(Page& page, SettingsPageContent const& content)
     page.add("Show the bookmarks bar", "Ctrl+Shift+B shows and hides it.",
         page.choices({ { "always", "Always" }, { "newtab", "Only on the new-tab page" }, { "never", "Never" } }, content.bookmarks_bar, "bar="),
         "bookmark toolbar");
+
+    Settings const& settings = content.settings;
+    page.group("appearance", "Pages");
+    page.add("Show pages",
+        std::string("A site that has a dark design shows it when pages are dark, and the parts a site leaves to the browser, its "
+                    "background, text, fields and buttons among them, are dark where the site says it copes with that. Automatic goes by "
+                    "your system, which is ")
+            + (content.system_dark ? "dark" : "light") + " now.",
+        page.choices({ { "auto", "Automatic" }, { "light", "Light" }, { "dark", "Dark" } }, *setting_text(settings, "page-colors"),
+            "set=page-colors&to=")
+            + page.reset("page-colors"),
+        "dark mode light color scheme night theme prefers-color-scheme", true);
+    page.add("Motion",
+        std::string("With less motion, pages are told you prefer it, a turn of the wheel moves the page at once, and a theme's pictures "
+                    "stand still. Automatic goes by your system, which asks for ")
+            + (content.system_reduced_motion ? "less motion" : "no less") + " now.",
+        page.choices({ { "auto", "Automatic" }, { "on", "Less motion" }, { "off", "Full motion" } }, *setting_text(settings, "reduced-motion"),
+            "set=reduced-motion&to=")
+            + page.reset("reduced-motion"),
+        "animation animations reduce motion smooth scrolling prefers-reduced-motion accessibility", true);
+
+    page.group("appearance", "Fonts");
+    page.add_raw("fonts text size family",
+        "<div class=\"note\">These are for pages that name no font or size of their own. A page that does is shown as it asks, except that "
+        "no text is drawn smaller than the smallest size set here.</div>\n");
+    page.add("Text is shown in", {},
+        page.choices({ { "serif", "A serif face" }, { "sans-serif", "A sans-serif face" } }, settings.font_default, "set=font-default&to=")
+            + page.reset("font-default"),
+        "font default serif sans");
+    {
+        std::vector<std::pair<std::string, std::string>> sizes;
+        for (int const size : font_size_choices())
+            sizes.emplace_back(std::to_string(size), std::to_string(size));
+        page.add("Text size", "In CSS pixels: 16 is what every browser begins at.",
+            page.choices(sizes, std::to_string(settings.font_size), "set=font-size&to=") + page.reset("font-size"), "font size default bigger smaller",
+            true);
+        std::vector<std::pair<std::string, std::string>> least;
+        for (int const size : minimum_font_size_choices())
+            least.emplace_back(std::to_string(size), size == 0 ? std::string("None") : std::to_string(size));
+        page.add("Smallest text size", "Text a page asks for smaller than this is drawn at this size.",
+            page.choices(least, std::to_string(settings.font_size_minimum), "set=font-size-minimum&to=") + page.reset("font-size-minimum"),
+            "font size minimum small print", true);
+    }
+    static constexpr std::array<std::array<std::string_view, 3>, 3> faces { {
+        { "font-serif", "Serif font", "serif" },
+        { "font-sans-serif", "Sans-serif font", "sans-serif" },
+        { "font-monospace", "Fixed-width font", "monospace" },
+    } };
+    for (std::array<std::string_view, 3> const& face : faces) {
+        std::string const now = *setting_text(settings, face[0]);
+        page.add(std::string(face[1]),
+            "What pages get when they ask for " + std::string(face[2]) + ": a font family installed on this computer, by its name."
+                + (now.empty() ? " None is named, so the system's is used." : std::string()),
+            page.field(face[0], now, "A font family's name", "Save")
+                + (now.empty() ? std::string() : page.link("set=" + std::string(face[0]) + "&to=", "Use the system's", "plain")),
+            "font family typeface " + std::string(face[2]), true);
+    }
 }
 
 void search_rows(Page& page, SettingsPageContent const& content)
@@ -395,6 +470,16 @@ void privacy_rows(Page& page, SettingsPageContent const& content)
         "Files kept so that pages load sooner are deleted each time the window closes.", "delete cache exit quit close");
 
     page.group("privacy", "Security");
+    page.add_switch("https-only", settings.https_only, "Use HTTPS everywhere",
+        "A page asked for over plain HTTP is asked for over HTTPS in its place. Where a site has no HTTPS you are warned first, and can go "
+        "on for that site until Sashfold closes. Sites on this computer and on your own network are left as they are.",
+        "https only secure connections always upgrade http insecure");
+    page.add_switch("keep-certificate-exceptions", settings.keep_certificate_exceptions, "Keep the certificates I chose to go on with",
+        "A certificate warning lets you go on to a site you know. That choice lasts until Sashfold closes; with this on it is kept, in "
+        "certificate-exceptions.json, until you take it back. "
+            + (content.certificate_exceptions == 0 ? std::string("None is in force now.")
+                                                   : counted(content.certificate_exceptions, "is", "are") + " in force now, listed under Sites."),
+        "certificate exception warning proceed self-signed");
     page.add("Security keys", "A plugged-in key's PIN and the passkeys it holds.",
         content.security_keys_free ? page.link("keys=1", "Manage security keys") : std::string("<span class=\"muted\">A page is using the keys</span>"),
         "passkey fido webauthn pin");
@@ -409,6 +494,16 @@ void privacy_rows(Page& page, SettingsPageContent const& content)
 
 void site_rows(Page& page, SettingsPageContent const& content)
 {
+    page.group("sites", "Cookies, stored data and permissions");
+    page.add("Every site with something kept",
+        "Each site's cookies and what it stored, with their sizes, to delete one by one or all at once, and what each site may do. The dot "
+        "at the left of the address bar opens the same for the site in front.",
+        "<a class=\"button\" href=\"about:site\">Show the sites</a>", "cookies site data storage permissions pop-ups popups autoplay sound delete");
+    for (auto const& [site, words] : content.site_answers) {
+        page.add(site, words + ".", "<a class=\"plain\" href=\"about:site?site=" + encode_query_value(site) + "\">Change</a>",
+            "permission pop-ups popups autoplay sound certificate http");
+    }
+
     page.group("sites", "Notifications");
     if (content.notification_sites.empty())
         page.add_raw("notifications sites permission", "<div class=\"note\">No site has asked to show notifications yet. A site that asks is "
@@ -479,7 +574,7 @@ void profile_rows(Page& page, SettingsPageContent const& content)
     page.add_raw("profile files settings.json text edit",
         "<div class=\"note\">Everything Sashfold keeps is a file of this folder, and the settings are readable text. A change made to "
         "<b>settings.json</b> in an editor while Sashfold runs is taken up within a second.</div>\n");
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 12> files { {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 14> files { {
         { "settings.json", "The settings of this page." },
         { "bookmarks.json", "Your bookmarks, their folders and how the bar shows them. Dated copies are in bookmark-backups." },
         { "history.json", "The pages you have visited." },
@@ -488,6 +583,8 @@ void profile_rows(Page& page, SettingsPageContent const& content)
         { "zoom.json", "The zoom level of each site you have zoomed." },
         { "containers.json", "The containers, by name and color." },
         { "notifications.txt", "What you have said of each site's notifications." },
+        { "site-permissions.json", "What else you have said single sites may do." },
+        { "certificate-exceptions.json", "The certificates you chose to go on with, where your settings keep them." },
         { "cookies.txt", "Cookies; each container has a file of its own." },
         { "storage.json", "What sites have stored, with the larger stores in the storage folder." },
         { "themes", "Your own themes, and under converted the ones made for other browsers." },
@@ -532,6 +629,7 @@ constexpr std::string_view settings_style = R"(<style>
 }
 
 std::span<std::string_view const> container_colors() { return colors; }
+std::string_view settings_page_style() { return settings_style; }
 
 bool is_hex_color(std::string_view text)
 {
@@ -588,6 +686,8 @@ SettingsRequest settings_request_of(std::optional<std::string> const& url_query)
             request.color = value;
         else if (name == "choose-downloads")
             request.choose_downloads = true;
+        else if (name == "home")
+            request.home = value == "open" || value == "none" || value == "take" ? value : std::string();
         else if (name == "open")
             request.open = value;
         else if (name == "keys")

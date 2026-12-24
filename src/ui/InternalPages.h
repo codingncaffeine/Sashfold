@@ -71,6 +71,18 @@ std::string error_page(std::string_view heading, std::string_view detail, std::s
 std::string certificate_error_page(std::string_view host, std::string_view url, std::string_view reason = {},
     std::string_view proceed = {}, std::string_view no_proceed = {});
 
+// A site that could not be reached over HTTPS while the reader's settings
+// ask for HTTPS everywhere: what was tried and why it failed, and the way
+// on over plain HTTP when `proceed` (an address the shell honors from this
+// page alone) is given, or why there is none (`no_proceed`).
+std::string https_only_page(std::string_view host, std::string_view http_url, std::string_view reason, std::string_view proceed,
+    std::string_view no_proceed = {});
+
+// What a private tab opens on (about:private): what is kept of it and what
+// is not, in a few plain lines. `in_private` is whether the tab showing it
+// is one; opened in any other tab the page says how to open one.
+std::string private_tab_page(bool in_private);
+
 // A navigation one of the session's blocklists refused: which list, which
 // rule, and where the lists live. A site named as nefarious gets no way
 // through; a filter list's `$document` rule is reported the same way.

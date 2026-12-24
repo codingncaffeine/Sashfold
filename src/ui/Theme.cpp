@@ -56,6 +56,7 @@ constexpr Token<Color> color_tokens[] = {
     { "tab-text", &Theme::tab_text },
     { "tab-line", &Theme::tab_line },
     { "tab-loading", &Theme::tab_loading },
+    { "tab-private", &Theme::tab_private },
     { "toolbar-icon-attention", &Theme::toolbar_icon_attention },
     { "address-chip-background", &Theme::address_chip_background },
     { "address-chip-text", &Theme::address_chip_text },

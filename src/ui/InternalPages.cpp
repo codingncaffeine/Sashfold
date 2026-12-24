@@ -256,6 +256,44 @@ std::string certificate_error_page(std::string_view host, std::string_view url, 
     return wrap("Privacy error", body);
 }
 
+std::string private_tab_page(bool in_private)
+{
+    std::string body = "<h1>Private tab</h1>";
+    if (!in_private) {
+        body += "<div class=box><p>This tab is not a private one. Ctrl+Shift+N opens a private tab, and so does New private tab in "
+                "the main menu.</p></div>";
+    }
+    body += "<div class=box><p><b>Not kept once the last private tab is closed:</b> the pages you visit in private tabs, their cookies, "
+            "what their sites store, and what they cache. None of it is written to your profile, and private tabs share none of it "
+            "with your other tabs: you are signed out everywhere when you start.</p>";
+    body += "<p><b>Kept:</b> the files you download, and the bookmarks you add.</p></div>";
+    body += "<p class=muted>A private tab hides what you do from other people who use this computer. It does not hide it from the "
+            "sites you visit, from your internet provider, or from whoever runs the network you are on.</p>";
+    return wrap("Private tab", body);
+}
+
+std::string https_only_page(std::string_view host, std::string_view http_url, std::string_view reason, std::string_view proceed,
+    std::string_view no_proceed)
+{
+    std::string body = "<h1>This site has no secure connection</h1>";
+    body += "<div class=warn><p>You have Sashfold set to use HTTPS everywhere, and <b>" + html_escape(host)
+        + "</b> could not be reached that way. Over plain HTTP, anyone between you and the site can read and change "
+          "what is sent, passwords and card numbers included.</p>";
+    body += "<p>Nothing was sent to the site without encryption.</p>";
+    body += "<p class=url>" + html_escape(http_url) + "</p></div>";
+    if (!reason.empty())
+        body += "<p class=muted>What the secure connection said: " + html_escape(reason) + ".</p>";
+    if (!proceed.empty()) {
+        body += "<p>If you know this site and do not mind, you can go on. Sashfold will use plain HTTP for this site until "
+                "you close the browser, and the address field will say Not secure.</p>";
+        body += "<p><a id=proceed href=\"" + html_escape(proceed) + "\">Continue to the HTTP site</a> &nbsp; "
+                "<a href=\"about:settings?section=privacy\">Settings</a></p>";
+    } else if (!no_proceed.empty()) {
+        body += "<p>" + html_escape(no_proceed) + "</p>";
+    }
+    return wrap("No secure connection", body);
+}
+
 std::string about_sashfold_page(std::string_view newer_version, bool update_checks, bool update_waits, bool update_installs)
 {
     std::string body = "<h1>Sashfold</h1>";

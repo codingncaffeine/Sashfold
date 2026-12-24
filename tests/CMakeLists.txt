@@ -302,6 +302,7 @@ sashfold_test(test_bookmarks)
 sashfold_test(test_history)
 sashfold_test(test_search)
 sashfold_test(test_settings)
+sashfold_test(test_sites)
 sashfold_test(test_downloads_list)
 sashfold_test(test_download_manager)
 sashfold_test(test_update_check)
@@ -359,6 +360,11 @@ add_test(NAME shell_notifications
 # (the shipped browser cannot make one).
 add_executable(shell_webauthn shell_webauthn.cpp)
 target_link_libraries(shell_webauthn PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_executable(shell_sites shell_sites.cpp)
+target_link_libraries(shell_sites PRIVATE sashfold_core sashfold_warnings sashfold_test_support)
+add_test(NAME shell_sites
+  COMMAND shell_sites --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/sites.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json
+    --certificates ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/x509)
 add_test(NAME shell_webauthn
   COMMAND shell_webauthn --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/webauthn.script --theme ${CMAKE_SOURCE_DIR}/themes/default.json)
 # The main menu's key settings, by the same program: PIN set and changed,
@@ -668,6 +674,9 @@ add_test(NAME shell_downloads
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 add_test(NAME shell_settings
   COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/settings.script
+    --downloads ${CMAKE_BINARY_DIR}/test-downloads)
+add_test(NAME shell_settings_pages
+  COMMAND sashfold --script ${CMAKE_CURRENT_SOURCE_DIR}/shell/settings-pages.script
     --downloads ${CMAKE_BINARY_DIR}/test-downloads)
 # An option only a windowless run reads, with no such run named, opens
 # nothing. Were it to, the window would be on a profile of the test's own

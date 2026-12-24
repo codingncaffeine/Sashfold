@@ -2489,7 +2489,8 @@ void install_contexts(Realm::Internals& in)
             // Allowed to start (Chrome's and Firefox's autoplay rule): made
             // after the reader acted on the page, it runs; else it waits
             // for resume() after a click.
-            bool const allowed = !internals.hooks.user_activation || internals.hooks.user_activation();
+            int const said = internals.hooks.site_permission ? internals.hooks.site_permission("autoplay") : 0;
+            bool const allowed = said != 0 ? said > 0 : !internals.hooks.user_activation || internals.hooks.user_activation();
             if (allowed) {
                 start_realtime(internals, *context);
                 set_state(internals, *context, "running");

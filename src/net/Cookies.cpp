@@ -530,4 +530,19 @@ std::size_t CookieJar::clear_since(std::int64_t since)
     return gone;
 }
 
+std::vector<Cookie> CookieJar::list() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_cookies;
+}
+
+std::size_t CookieJar::remove(std::function<bool(Cookie const&)> const& which)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::size_t const gone = std::erase_if(m_cookies, which);
+    if (gone > 0)
+        ++m_changes;
+    return gone;
+}
+
 }

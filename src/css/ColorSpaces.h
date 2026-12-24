@@ -32,6 +32,23 @@ ColorF to_color_f(Color color);
 // Into sRGB's gamut by the css-color-4 §13.2 mapping, then to 8 bits.
 Color to_display_color(ColorF color);
 
+// Whether the colors being worked out are an element's whose used color
+// scheme is dark (css-color-adjust-1 §2): light-dark() gives its second
+// color then, and the system colors their dark values. It is the calling
+// thread's own, set for the while an element's declarations are applied
+// (DarkColors, on the stack) and light at every other time.
+bool dark_colors();
+class DarkColors {
+public:
+    explicit DarkColors(bool dark);
+    ~DarkColors();
+    DarkColors(DarkColors const&) = delete;
+    DarkColors& operator=(DarkColors const&) = delete;
+
+private:
+    bool m_before;
+};
+
 // lab(), lch(), oklab(), oklch(), color(), hwb(), color-mix() and
 // light-dark(); `nested` parses a color argument (any color syntax).
 // Nullopt for a function that is none of them or a value it does not take.

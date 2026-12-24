@@ -94,6 +94,30 @@ using InlineSheetCheck = std::function<bool(dom::Element const& style, std::stri
 
 // What media queries are answered against: a screen of this size, with a
 // fine pointer that hovers, a light color scheme, and no scripting.
+// What the reader prefers of every page, as their settings or their desktop
+// say it: dark pages, less motion, and the text a page that names no font
+// and no size is shown in. One set for the whole program, changed from the
+// window's thread and read as a context is made (MediaContext's members
+// begin at them); the count moves with every change, for whoever has
+// styles to compute again.
+struct PagePreferences {
+    bool dark = false; // prefers-color-scheme: dark
+    bool reduced_motion = false; // prefers-reduced-motion: reduce
+    float medium_font_size = 16; // CSS px: what `medium`, the initial font size, is
+    float minimum_font_size = 0; // CSS px: no text is drawn smaller; 0 for no limit
+    bool sans_serif_default = false; // the initial font family is sans-serif, not serif
+    // Moves when the families the generic font names stand for have been
+    // changed (text::FontManager::set_generic_families): the same styles
+    // then name other faces.
+    std::uint32_t generic_families = 0;
+
+    bool operator==(PagePreferences const&) const = default;
+};
+PagePreferences page_preferences();
+// False when they are what they were.
+bool set_page_preferences(PagePreferences const& preferences);
+std::uint64_t page_preferences_changes();
+
 struct MediaContext {
     // The viewport in the engine's px, which are device px: a CSS px is
     // one of these over device_scale.
@@ -104,6 +128,9 @@ struct MediaContext {
     // lengths, a sizes attribute's and a style's alike — and a picture's
     // own pixels count for one over it. 1 is the classic screen.
     float device_scale = 1;
+    // What the reader prefers (page_preferences(), as it stood when this
+    // context was made).
+    PagePreferences preferences = page_preferences();
 };
 
 // A <link rel=stylesheet> the collection asked for its sheet, and whether

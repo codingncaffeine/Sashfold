@@ -348,7 +348,9 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
 
     bool const insecure = insecure_requested();
     std::string const host_copy = host;
-    config.verify_chain = [insecure, host_copy](std::vector<tls::Certificate> const& chain, std::string& reason) {
+    // Whether the chain was let through by an exception the reader made.
+    std::shared_ptr<std::atomic<bool>> const excepted = std::make_shared<std::atomic<bool>>(false);
+    config.verify_chain = [insecure, host_copy, excepted](std::vector<tls::Certificate> const& chain, std::string& reason) {
         if (insecure) {
             std::fprintf(stderr, "sashfold: SASHFOLD_TLS_INSECURE is set — the server's certificate for %s is NOT being verified\n", host_copy.c_str());
             return true;
@@ -360,8 +362,10 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
             // The certificate the reader chose to go on to anyway, from this
             // host: taken, unless it has since been revoked.
             std::string const fingerprint = chain.empty() ? std::string() : certificate_fingerprint(chain[0]);
-            if (!fingerprint.empty() && verdict.reason != tls::revoked_reason && has_certificate_exception(host_copy, fingerprint))
+            if (!fingerprint.empty() && verdict.reason != tls::revoked_reason && has_certificate_exception(host_copy, fingerprint)) {
+                excepted->store(true);
                 return true;
+            }
             reason = "certificate validation failed: " + verdict.reason;
             if (!fingerprint.empty())
                 reason += " [sha256 " + fingerprint + "]";
@@ -380,6 +384,17 @@ std::optional<TlsSocket> TlsSocket::connect(TcpSocket socket, std::string const&
     // as loudly as the verification would have.
     if (insecure && impl->engine.resumed())
         std::fprintf(stderr, "sashfold: SASHFOLD_TLS_INSECURE is set — the resumed connection to %s rests on a chain that was NOT verified\n", host_copy.c_str());
+    // What was settled, for whoever shows the reader what is known of the site.
+    {
+        TlsFacts facts;
+        facts.protocol = impl->engine.version() == 0x0304 ? "TLS 1.3" : impl->engine.version() == 0x0303 ? "TLS 1.2" : "TLS";
+        facts.cipher_suite = tls::cipher_suite_name(impl->engine.cipher_suite());
+        facts.application_protocol = impl->engine.alpn();
+        for (tls::Certificate const& certificate : impl->engine.peer_chain())
+            facts.chain.push_back(certificate.der);
+        facts.excepted = excepted->load();
+        note_tls_facts(host, port, std::move(facts));
+    }
     return TlsSocket(std::move(impl));
 }
 

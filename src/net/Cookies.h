@@ -17,6 +17,7 @@
 #include "net/Url.h"
 
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -72,6 +73,10 @@ public:
     // Drops the cookies first set at or after a moment — every cookie for
     // 0 — and says how many went.
     std::size_t clear_since(std::int64_t since);
+    // Every cookie kept, as it stands; and the ones `which` picks out
+    // dropped — how many went.
+    std::vector<Cookie> list() const;
+    std::size_t remove(std::function<bool(Cookie const&)> const& which);
     // Moves whenever a cookie is stored, replaced, dropped or read in: a
     // host writes the jar out when it has moved.
     std::uint64_t changes() const

@@ -1,4 +1,4 @@
-# WPT reference and crash tests passing (18659 of 24842) at WPT revision (unrecorded),
+# WPT reference and crash tests passing (18668 of 24864) at WPT revision (unrecorded),
 # viewport 800x600. One test per line; a listed test that fails is a regression.
 # Re-bless with: wpt_reftest <checkout> <directories> <this file> --update
 css/CSS2/abspos/abspos-containing-block-initial-001.xht
@@ -7599,6 +7599,15 @@ css/css-color/xyz-d65-002.html
 css/css-color/xyz-d65-003.html
 css/css-color/xyz-d65-004.html
 css/css-color/xyz-d65-005.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-change-checkbox.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-about-blank.tentative.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-opaque-cross-origin-003.sub.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-used-preferred.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-page-light.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-link-crash.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-rule-cache.html
+css/css-color-adjust/rendering/dark-color-scheme/color-scheme-table-border-currentcolor-responsive.html
 css/css-conditional/at-media-001.html
 css/css-conditional/at-media-002.html
 css/css-conditional/at-media-content-001.html
