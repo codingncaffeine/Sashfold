@@ -31,6 +31,9 @@ struct FetchResponse {
     std::string status_text;
     std::vector<Header> headers;
     std::vector<std::uint8_t> body; // after content decoding
+    // The body went to the request's sink (BodySink) as it arrived and is
+    // not here: a download written to its file.
+    bool body_taken = false;
     Url final_url; // where the redirect chain landed
     bool from_cache = false; // served by the HttpCache, no network touched
     bool redirected = false; // at least one redirect was followed on the way
@@ -127,6 +130,31 @@ private:
     std::uint64_t m_response = 0;
 };
 
+// Where a response's body goes when it is not to be kept in memory: the
+// file a download is written to as it arrives, however large it is. When
+// the headers of a response that is not a redirect being followed have
+// come, the sink is asked whether it takes the body. If it does, every
+// piece is handed to it as it comes off the wire and nothing of the body is
+// kept in the response (FetchResponse::body_taken), which is then neither
+// decoded nor stored in the cache — so a sink takes only a body that has no
+// Content-Encoding, and says no to any other. All of it is called on the
+// thread that reads the response.
+class BodySink {
+public:
+    virtual ~BodySink() = default;
+    // The address a request goes to, before each hop: where the response
+    // asked about next is from.
+    virtual void request(Url const& url) { (void)url; }
+    virtual bool accepts(int status, std::vector<Header> const& headers) = 0;
+    // The next piece of a body that was accepted. False ends the exchange
+    // where it is: the reader stopped the download, or the disk is full.
+    virtual bool write(std::uint8_t const* data, std::size_t size) = 0;
+    // No more of that body comes. `whole`: it arrived to its end, by its
+    // framing; false for a connection lost, a stream reset or a write()
+    // that said no.
+    virtual void end(bool whole) = 0;
+};
+
 struct FetchOptions {
     int max_redirects = 20;
     std::size_t max_body = 64u * 1024u * 1024u;
@@ -176,6 +204,13 @@ struct FetchOptions {
     std::function<std::optional<std::string>(Url& next)> hop_refusal;
     // Told the body of the response as it arrives (BodyTap).
     std::shared_ptr<BodyTap> tap;
+    // Offered the body of the response, to take in place of the response's
+    // own keeping of it (BodySink). max_body does not bound a body it takes.
+    std::shared_ptr<BodySink> sink;
+    // The body is wanted as the server stores it, with no coding on top:
+    // Accept-Encoding says identity. For a download picked up again by a
+    // range of its bytes, which must be the file's own.
+    bool identity = false;
     // HTTP/2 goes wherever TLS negotiates it. Over plain http:// it is
     // spoken only with prior knowledge (RFC 9113 Section 3.3), which no
     // browser uses on the open web: the loopback tests set this, since
@@ -277,6 +312,7 @@ struct RawResponse {
     std::string status_text;
     std::vector<Header> headers;
     std::vector<std::uint8_t> body;
+    bool body_taken = false; // it went to the sink instead
     // The connection can carry another request: the body was delimited
     // (not read to close), nothing followed it, and neither the version nor
     // a Connection header asked for a close.
@@ -284,7 +320,8 @@ struct RawResponse {
 };
 std::optional<RawResponse> read_response(
     std::function<std::ptrdiff_t(std::uint8_t*, std::size_t)> const& read,
-    std::size_t max_body, bool head = false, BodyTap* tap = nullptr); // head: a HEAD's response carries no body
+    std::size_t max_body, bool head = false, BodyTap* tap = nullptr, // head: a HEAD's response carries no body
+    BodySink* sink = nullptr);
 
 // Exposed for tests: content decoding per Content-Encoding.
 std::optional<std::vector<std::uint8_t>> decode_content(std::string_view encoding,

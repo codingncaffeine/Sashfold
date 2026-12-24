@@ -115,6 +115,9 @@ struct Http2Session::Stream {
     Clock::time_point finished;
     std::size_t bytes = 0;
     std::shared_ptr<BodyTap> tap;
+    std::shared_ptr<BodySink> sink;
+    bool taken = false; // the sink has the body
+    std::uint64_t taken_bytes = 0; // how much of it so far
 };
 
 Http2Session::Http2Session(Connection connection, Http2Config config)
@@ -237,6 +240,8 @@ void Http2Session::end_stream(Stream& stream, Outcome outcome, std::string error
     stream.ended = true;
     if (stream.tap)
         stream.tap->end();
+    if (stream.taken)
+        stream.sink->end(outcome == Outcome::Done);
     stream.outcome = outcome;
     stream.error = std::move(error);
     stream.finished = Clock::now();
@@ -257,7 +262,8 @@ void Http2Session::finish_stream(Stream& stream)
 {
     int const status = stream.response.status;
     bool const bodiless = stream.head || status == 204 || status == 304;
-    if (stream.content_length && !bodiless && *stream.content_length != stream.response.body.size()) {
+    std::uint64_t const arrived = stream.taken ? stream.taken_bytes : stream.response.body.size();
+    if (stream.content_length && !bodiless && *stream.content_length != arrived) {
         end_stream(stream, Outcome::Failed, "an HTTP/2 response whose body is not as long as its content-length");
         return;
     }
@@ -546,12 +552,21 @@ bool Http2Session::handle_data(h2::Frame const& frame)
         return true;
     }
     std::span<std::uint8_t const> const content = h2::frame_content(frame);
-    if (stream.response.body.size() + content.size() > stream.max_body) {
-        reset_stream(stream, h2::ErrorCode::Cancel, Outcome::Failed, "the response body exceeds the cap");
-        return true;
+    if (stream.taken) {
+        // The sink's, piece by piece, with no bound on the whole.
+        if (!content.empty() && !stream.sink->write(content.data(), content.size())) {
+            reset_stream(stream, h2::ErrorCode::Cancel, Outcome::Failed, "the body was not taken to its end");
+            return true;
+        }
+        stream.taken_bytes += content.size();
+    } else {
+        if (stream.response.body.size() + content.size() > stream.max_body) {
+            reset_stream(stream, h2::ErrorCode::Cancel, Outcome::Failed, "the response body exceeds the cap");
+            return true;
+        }
+        stream.response.body.insert(stream.response.body.end(), content.begin(), content.end());
     }
-    stream.response.body.insert(stream.response.body.end(), content.begin(), content.end());
-    if (stream.tap)
+    if (stream.tap && !stream.taken)
         stream.tap->append(content.data(), content.size());
     if (frame.has(h2::flags::end_stream)) {
         finish_stream(stream);
@@ -653,6 +668,10 @@ bool Http2Session::finish_header_block()
         std::string const* const encoding = find_header(stream.response.headers, "content-encoding");
         stream.tap->begin(encoding ? std::string(trim(*encoding)) : std::string(),
             header_values(stream.response.headers, "content-security-policy"));
+    }
+    if (stream.sink && !stream.head && status != 204 && status != 304 && stream.sink->accepts(status, stream.response.headers)) {
+        stream.taken = true;
+        stream.response.body_taken = true;
     }
     if (m_block_end_stream)
         finish_stream(stream);
@@ -770,6 +789,7 @@ Http2Session::Result Http2Session::exchange(Request const& request, std::size_t 
     auto stream = std::make_shared<Stream>();
     stream->max_body = max_body;
     stream->tap = request.tap;
+    stream->sink = request.sink;
     stream->head = head;
     stream->replayable = idempotent(request.method);
     {

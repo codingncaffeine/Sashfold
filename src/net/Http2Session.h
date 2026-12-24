@@ -83,6 +83,9 @@ public:
         std::vector<std::uint8_t> body;
         // Told the response's body as it arrives (BodyTap).
         std::shared_ptr<BodyTap> tap;
+        // Offered the response's body, to take in place of the response's
+        // own keeping of it (BodySink).
+        std::shared_ptr<BodySink> sink;
     };
 
     enum class Outcome {

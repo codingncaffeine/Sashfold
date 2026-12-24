@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -64,8 +65,13 @@ public:
         while (count > 0) {
             if (m_position < m_buffer.size()) {
                 std::size_t const take = std::min(count, m_buffer.size() - m_position);
-                out.insert(out.end(), m_buffer.begin() + static_cast<std::ptrdiff_t>(m_position),
-                    m_buffer.begin() + static_cast<std::ptrdiff_t>(m_position + take));
+                if (sink) {
+                    if (!sink->write(m_buffer.data() + m_position, take))
+                        return false;
+                } else {
+                    out.insert(out.end(), m_buffer.begin() + static_cast<std::ptrdiff_t>(m_position),
+                        m_buffer.begin() + static_cast<std::ptrdiff_t>(m_position + take));
+                }
                 if (tap)
                     tap->append(m_buffer.data() + m_position, take);
                 m_position += take;
@@ -80,6 +86,9 @@ public:
 
     // Told the body's bytes as they are read, once the headers are.
     BodyTap* tap = nullptr;
+    // Handed the body's bytes in place of the caller's buffer, once it has
+    // accepted the response.
+    BodySink* sink = nullptr;
 
     // Bytes received but not consumed — past the end of a delimited body,
     // they belong to nothing we asked for.
@@ -91,10 +100,15 @@ public:
         while (true) {
             if (m_position < m_buffer.size()) {
                 std::size_t const take = m_buffer.size() - m_position;
-                if (out.size() + take > max_total)
-                    return false;
-                out.insert(out.end(), m_buffer.begin() + static_cast<std::ptrdiff_t>(m_position),
-                    m_buffer.end());
+                if (sink) {
+                    if (!sink->write(m_buffer.data() + m_position, take))
+                        return false;
+                } else {
+                    if (out.size() + take > max_total)
+                        return false;
+                    out.insert(out.end(), m_buffer.begin() + static_cast<std::ptrdiff_t>(m_position),
+                        m_buffer.end());
+                }
                 if (tap)
                     tap->append(m_buffer.data() + m_position, take);
                 m_position = m_buffer.size();
@@ -205,7 +219,7 @@ std::string_view user_agent()
 
 std::optional<RawResponse> read_response(
     std::function<std::ptrdiff_t(std::uint8_t*, std::size_t)> const& read,
-    std::size_t max_body, bool head, BodyTap* tap)
+    std::size_t max_body, bool head, BodyTap* tap, BodySink* sink)
 {
     ResponseReader reader(read);
     RawResponse response;
@@ -276,6 +290,27 @@ std::optional<RawResponse> read_response(
                 tap->end();
         }
     } const tap_end { reader.tap };
+    // A sink that takes the body has it handed over piece by piece, with
+    // no bound on its size; and is told how it ended, whichever way this
+    // function is left.
+    struct SinkEnd {
+        BodySink* sink = nullptr;
+        bool whole = false;
+        ~SinkEnd()
+        {
+            if (sink)
+                sink->end(whole);
+        }
+    } sink_end;
+    if (sink && !head && response.status != 204 && response.status != 304 && sink->accepts(response.status, response.headers)) {
+        reader.sink = sink;
+        // (And the tap is told no more of it: a file's worth of bytes is
+        // not kept for whoever wanted a look at a page arriving.)
+        reader.tap = nullptr;
+        sink_end.sink = sink;
+        response.body_taken = true;
+        max_body = std::numeric_limits<std::size_t>::max();
+    }
     // Framing: 204 and 304 carry no body whatever their headers say; then
     // chunked wins over Content-Length; neither means read-to-close, which
     // uses the connection up.
@@ -307,7 +342,7 @@ std::optional<RawResponse> read_response(
             }
             if (chunk_size == 0)
                 break;
-            if (response.body.size() + chunk_size > max_body)
+            if (chunk_size > max_body - response.body.size())
                 return std::nullopt;
             if (!reader.read_exact(response.body, chunk_size))
                 return std::nullopt;
@@ -332,7 +367,7 @@ std::optional<RawResponse> read_response(
         for (char const c : text) {
             if (!is_ascii_digit(static_cast<unsigned char>(c)))
                 return std::nullopt;
-            if (length > max_body)
+            if (length > max_body / 10)
                 return std::nullopt;
             length = length * 10 + static_cast<std::size_t>(c - '0');
         }
@@ -370,6 +405,7 @@ std::optional<RawResponse> read_response(
     }
     response.keep_alive = delimited && !close_asked && (http11 || keep_alive_asked)
         && reader.buffered() == 0;
+    sink_end.whole = true;
     return response;
 }
 
@@ -492,11 +528,47 @@ void FetchTiming::add(FetchTiming const& other)
     bytes += other.bytes;
 }
 
+namespace {
+
+// The caller's sink as a fetch offers it the responses of its hops: a
+// redirect that is about to be followed keeps its body from it, and once it
+// has taken a body the request is not sent a second time — what it wrote
+// would be written twice.
+class HopSink final : public BodySink {
+public:
+    HopSink(std::shared_ptr<BodySink> inner, bool follows_redirects)
+        : m_inner(std::move(inner))
+        , m_follows(follows_redirects)
+    {
+    }
+    void request(Url const& url) override { m_inner->request(url); }
+    bool accepts(int status, std::vector<Header> const& headers) override
+    {
+        if (m_follows && status >= 300 && status < 400 && find_header(headers, "location"))
+            return false;
+        if (!m_inner->accepts(status, headers))
+            return false;
+        m_took.store(true);
+        return true;
+    }
+    bool write(std::uint8_t const* data, std::size_t size) override { return m_inner->write(data, size); }
+    void end(bool whole) override { m_inner->end(whole); }
+    bool took() const { return m_took.load(); }
+
+private:
+    std::shared_ptr<BodySink> m_inner;
+    bool m_follows;
+    std::atomic<bool> m_took { false };
+};
+
+}
+
 // The fetch itself; `timing` collects what its connections and exchanges
 // cost as they happen, whichever way the call returns.
 static FetchResult fetch_hops(Url const& url, FetchOptions const& options, FetchTiming& timing)
 {
     install_revocation_fetch();
+    std::shared_ptr<HopSink> const hop_sink = options.sink ? std::make_shared<HopSink>(options.sink, options.follow_redirects) : nullptr;
     // Synthesized schemes resolve without touching the network.
     if (url.scheme == "data") {
         std::optional<DataUrlPayload> payload = parse_data_url(url);
@@ -549,6 +621,8 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             current = options.transport_security->upgraded(std::move(current), unix_now());
         if (options.tap)
             options.tap->request(current);
+        if (hop_sink)
+            hop_sink->request(current);
         bool const secure = current.scheme == "https";
         if (secure && !platform::TlsSocket::available())
             return { std::nullopt,
@@ -626,7 +700,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         // own Accept-Language, which fetch() lets it set, stands.
         if (find_header(headers, "accept-language") == nullptr)
             fields.push_back({ "Accept-Language", std::string(accept_language()) });
-        fields.push_back({ "Accept-Encoding", "gzip, deflate, br" });
+        fields.push_back({ "Accept-Encoding", options.identity ? "identity" : "gzip, deflate, br" });
         // The caller's headers; the ones the exchange owns are never theirs.
         for (Header const& header : headers) {
             std::string const name = lowered(header.name);
@@ -676,7 +750,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
                 }
                 return got;
             };
-            raw = read_response(read, options.max_body, method == "HEAD", options.tap.get());
+            raw = read_response(read, options.max_body, method == "HEAD", options.tap.get(), hop_sink.get());
             auto const done = clock::now();
             timing.first_byte_ms += ms(first.value_or(done) - sent).count();
             if (first)
@@ -767,6 +841,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
                 exchanged.headers = fields;
                 exchanged.body = body;
                 exchanged.tap = options.tap;
+                exchanged.sink = hop_sink;
                 Http2Session::Result result = session->exchange(exchanged, options.max_body, method == "HEAD", options.receive_timeout_ms);
                 ++timing.requests;
                 ++timing.http2;
@@ -780,6 +855,9 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
                     break;
                 }
                 failure = std::move(result.error);
+                // (Not once a sink has part of the body: it would get it twice.)
+                if (hop_sink && hop_sink->took())
+                    break;
                 if (result.outcome == Http2Session::Outcome::Retry && !retried) {
                     retried = true;
                     if (options.pool)
@@ -801,7 +879,7 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
             if (options.receive_timeout_ms > 0)
                 connection->set_receive_timeout(options.receive_timeout_ms);
             failure = exchange(*connection, raw, reused);
-            if (!raw && reused) {
+            if (!raw && reused && !(hop_sink && hop_sink->took())) {
                 // The pooled connection was dead — the server's idle timeout won
                 // the race — so the request goes out once more, on a fresh one.
                 options.pool->note_retried();
@@ -876,6 +954,14 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         response.status_text = std::move(raw->status_text);
         response.headers = std::move(raw->headers);
         response.final_url = current;
+        response.redirected = redirected;
+        response.sent_headers = sent_headers;
+        if (raw->body_taken) {
+            // The sink has the body: nothing to decode, and nothing whole
+            // to keep in the cache.
+            response.body_taken = true;
+            return { std::move(response), "" };
+        }
         std::string const* const content_encoding
             = find_header(response.headers, "content-encoding");
         std::optional<std::vector<std::uint8_t>> decoded = decode_content(
@@ -883,8 +969,6 @@ static FetchResult fetch_hops(Url const& url, FetchOptions const& options, Fetch
         if (!decoded)
             return { std::nullopt, "could not decode response body" };
         response.body = std::move(*decoded);
-        response.redirected = redirected;
-        response.sent_headers = sent_headers;
         if (options.cache && method == "GET" && response.status == 200)
             options.cache->store(current, response, unix_now(), &sent_headers);
         return { std::move(response), "" };

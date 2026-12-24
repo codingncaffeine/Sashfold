@@ -1287,6 +1287,122 @@ void test_flow_control()
         report.stream_window_updates, report.connection_window_updates);
 }
 
+// A sink that keeps what it is handed, and can say no or stop partway.
+class KeepingSink final : public net::BodySink {
+public:
+    bool take = true;
+    std::size_t stop_after = std::numeric_limits<std::size_t>::max();
+    Bytes kept;
+    int asked = 0;
+    int ended = 0;
+    bool whole = false;
+    int status = 0;
+    std::string from;
+
+    void request(net::Url const& url) override { from = url.serialize(); }
+    bool accepts(int the_status, std::vector<net::Header> const&) override
+    {
+        ++asked;
+        status = the_status;
+        return take;
+    }
+    bool write(std::uint8_t const* data, std::size_t size) override
+    {
+        if (kept.size() + size > stop_after)
+            return false;
+        kept.insert(kept.end(), data, data + size);
+        return true;
+    }
+    void end(bool was_whole) override
+    {
+        ++ended;
+        whole = was_whole;
+    }
+};
+
+// A response's body handed to a sink as it arrives: all of it, however much
+// larger than the response may be, and none of it kept in the response; a
+// sink that says no leaves the response as it always was; one that stops
+// partway ends the exchange there and is told the body was not whole; and
+// the connection serves the next request after either. Over HTTP/2 and over
+// HTTP/1.1.
+void test_body_sink()
+{
+    for (bool const h2 : { true, false }) {
+        H2Server server({});
+        Bytes const expected = body_for("/size/3000000");
+        net::ConnectionPool pool;
+        auto const options_with = [&](std::shared_ptr<KeepingSink> const& sink) {
+            net::FetchOptions options = h2 ? h2_options(pool) : net::FetchOptions {};
+            options.pool = &pool;
+            options.sink = sink;
+            return options;
+        };
+        {
+            auto const sink = std::make_shared<KeepingSink>();
+            net::FetchOptions options = options_with(sink);
+            options.max_body = 1024; // far smaller than what comes
+            // A tap beside it is told nothing of a body the sink takes.
+            options.tap = std::make_shared<net::BodyTap>();
+            net::FetchResult const result = net::fetch(server.url("/size/3000000"), options);
+            CHECK_EQ(options.tap->size(), std::size_t { 0 });
+            CHECK(result.response.has_value());
+            if (result.response) {
+                CHECK(result.response->body_taken);
+                CHECK(result.response->body.empty());
+                CHECK_EQ(result.response->status, 200);
+            }
+            CHECK_EQ(sink->asked, 1);
+            CHECK_EQ(sink->status, 200);
+            CHECK_EQ(sink->ended, 1);
+            CHECK(sink->whole);
+            CHECK(sink->kept == expected);
+            CHECK(sink->from.ends_with("/size/3000000"));
+        }
+        {
+            auto const sink = std::make_shared<KeepingSink>();
+            sink->take = false;
+            net::FetchOptions options = options_with(sink);
+            options.tap = std::make_shared<net::BodyTap>();
+            net::FetchResult const result = net::fetch(server.url("/size/70000"), options);
+            CHECK_EQ(options.tap->size(), std::size_t { 70000 }); // and all of one it does not
+            CHECK(result.response.has_value());
+            if (result.response) {
+                CHECK(!result.response->body_taken);
+                CHECK(result.response->body == body_for("/size/70000"));
+            }
+            CHECK_EQ(sink->asked, 1);
+            CHECK_EQ(sink->ended, 0);
+            CHECK(sink->kept.empty());
+        }
+        {
+            auto const sink = std::make_shared<KeepingSink>();
+            sink->stop_after = 100000;
+            net::FetchResult const result = net::fetch(server.url("/size/3000000"), options_with(sink));
+            CHECK(!result.response.has_value());
+            CHECK_EQ(sink->asked, 1); // the request did not go out a second time
+            CHECK_EQ(sink->ended, 1);
+            CHECK(!sink->whole);
+            CHECK(sink->kept.size() <= 100000 && !sink->kept.empty());
+            CHECK(std::equal(sink->kept.begin(), sink->kept.end(), expected.begin()));
+        }
+        {
+            auto const sink = std::make_shared<KeepingSink>();
+            net::FetchResult const result = net::fetch(server.url("/size/5000"), options_with(sink));
+            CHECK(result.response && result.response->body_taken);
+            CHECK(sink->whole);
+            CHECK(sink->kept == body_for("/size/5000"));
+        }
+        server.finish();
+        if (h2) {
+            H2Server::Report const report = server.report();
+            // The stream that was stopped was reset with CANCEL.
+            CHECK(std::find(report.resets_received.begin(), report.resets_received.end(), static_cast<std::uint32_t>(h2::ErrorCode::Cancel))
+                != report.resets_received.end());
+        }
+    }
+}
+
 void test_concurrency_limit()
 {
     H2Server::Options server_options;
@@ -2094,6 +2210,7 @@ int main(int argc, char** argv)
     test_one_request();
     test_six_at_once();
     test_flow_control();
+    test_body_sink();
     test_concurrency_limit();
     test_goaway();
     test_ping_push_and_continuation();
