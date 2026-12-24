@@ -130,6 +130,10 @@ struct Theme {
     // The ring a tab wears in its icon's place while its page is loading:
     // tab_loading.
     Color tab_loading = Color::rgb(0x5b, 0x9c, 0xf6); // accent
+    // What stands inside the address bar beside its text — the page's zoom
+    // while it is not the usual: the chip's fill and its words.
+    Color address_chip_background = Color::rgb(0x33, 0x39, 0x44); // button-hover-background
+    Color address_chip_text = Color::rgb(0xe6, 0xe8, 0xec); // address-text
     // A field with the focus — the address bar, the find box, the
     // palette's: toolbar_field_focus, toolbar_field_text_focus,
     // toolbar_field_border_focus — and the band over its selected text,

@@ -434,6 +434,14 @@ char32_t shortcut_letter(std::uint32_t keysym)
     // Latin-1 keysyms are their code points.
     if (keysym > 0x20 && keysym < 0x7F)
         return static_cast<char32_t>(keysym);
+    // The keypad's plus, minus and digits name the chords the main keys'
+    // do: Ctrl with them zooms, or goes to a tab.
+    if (keysym == 0xffab) // KP_Add
+        return U'+';
+    if (keysym == 0xffad) // KP_Subtract
+        return U'-';
+    if (keysym >= 0xffb0 && keysym <= 0xffb9) // KP_0 .. KP_9
+        return U'0' + static_cast<char32_t>(keysym - 0xffb0);
     return 0;
 }
 
@@ -1662,6 +1670,9 @@ void WaylandWindow::push_wheel()
     event.x = m_pointer_x;
     event.y = m_pointer_y;
     event.wheel = -notches;
+    event.modifiers.ctrl = (m_mods & xkb::control_mask) != 0;
+    event.modifiers.shift = (m_mods & xkb::shift_mask) != 0;
+    event.modifiers.alt = (m_mods & m_alt_mask) != 0;
     push(event);
 }
 
@@ -1764,6 +1775,8 @@ void WaylandWindow::emit_key(std::uint32_t keycode)
         char32_t letter = shortcut_letter(m_keymap->keysym(keycode, 0, m_group));
         if (letter == 0)
             letter = shortcut_letter(m_keymap->keysym(keycode, 0, 0)); // the Latin group of a Cyrillic layout
+        if (letter == 0 && keysym >= 0xff80 && keysym <= 0xffbd) // KP_Space .. KP_Equal
+            letter = shortcut_letter(keysym); // a keypad digit, which is one only with Num Lock on
         if (letter != 0) {
             key_event.key.key = Key::Letter;
             key_event.key.letter = letter;

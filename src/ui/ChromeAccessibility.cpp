@@ -181,6 +181,12 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
         address.caret = utf16_of_bytes(text, to);
         address.text_selection = std::make_pair(utf16_of_bytes(text, from), utf16_of_bytes(text, to));
     }
+    // The page's zoom, while it is not the usual: a press puts it back.
+    if (c.zoom_chip.width > 0) {
+        add("zoom", toolbar, Role::Button, "Zoom " + std::to_string(browser.zoom_percent()) + "%, reset", c.zoom_chip,
+            [](Browser& b, platform::WindowAction const&) { b.step_zoom(0); })
+            .key_shortcuts = "Control+0";
+    }
     add("reader", toolbar, Role::Button, "Reader view", c.reader_button, [](Browser& b, platform::WindowAction const&) { b.toggle_reader(); });
     add("star", toolbar, Role::Button, "Bookmark this page", c.star_button, [](Browser& b, platform::WindowAction const&) { b.bookmark_page(); })
         .key_shortcuts = "Control+D";

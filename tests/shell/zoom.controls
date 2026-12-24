@@ -1,0 +1,38 @@
+# Planted-fault controls for tests/shell/zoom.script: a page is laid out at its site's zoom, its scripts and its frames measure by it, the place read is kept, the chip puts the level back, a page may take Ctrl's wheel, and the profile keeps the levels by site.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/zoom.script
+
+control place
+file src/ui/Browser.cpp
+fails 58
+plant s~tab\.scroll_y = static_cast<int>\(std::lround\(static_cast<float>\(tab\.scroll_y\) \* grown\)\);~tab.scroll_y = static_cast<int>(std::lround(static_cast<float>(tab.scroll_y)));~
+
+control frames
+file src/bindings/Window.cpp
+fails 181
+plant s~        if \(frame\.realm\)\n            set_device_scale\(frame\.realm->internals\(\), scale\);~        if (frame.realm \&\& scale < 0)\n            set_device_scale(frame.realm->internals(), scale);~
+
+control told
+file src/ui/Browser.cpp
+fails 40 73 181
+plant s~static_cast<float>\(to_css_px\(tab, media\.height\)\),\n                    page_scale\(tab\)\);~static_cast<float>(to_css_px(tab, media.height)));~
+
+control chip
+file src/ui/Browser.cpp
+fails 75 76 77 82 86 88 91 99 101 103 106
+plant s~case Hover::ZoomChip: step_zoom\(0\); break;~case Hover::ZoomChip: break;~
+
+control site
+file src/ui/Browser.cpp
+fails 166 168 173 179 181 184 187 189 194 195 200 203 206
+plant s~        return url\.scheme \+ ":";\n    \}\n\n    int zoom_percent~        return std::string("site");\n    }\n\n    int zoom_percent~
+
+control taken
+file src/ui/Browser.cpp
+fails 99 101 103 106
+plant s~        if \(wheel_to_page\(x, y, 0, -notches \* theme\.scroll_step, true\)\)\n            step_zoom\(notches > 0 \? \+1 : -1\);~        wheel_to_page(x, y, 0, -notches * theme.scroll_step, true);\n        step_zoom(notches > 0 ? +1 : -1);~
+
+control usual
+file src/ui/Browser.cpp
+fails 201
+plant s~        if \(percent == default_zoom\)\n            zoom_levels\.erase\(key\);\n        else\n            zoom_levels\[key\] = percent;~        zoom_levels[key] = percent;~

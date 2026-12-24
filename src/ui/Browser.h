@@ -354,6 +354,9 @@ struct ChromeLayout {
     Rect menu_button; // the main menu, at the toolbar's right end
     Rect new_tab_button;
     Rect address;
+    // The zoom of the page in front, inside the address bar's right end:
+    // empty while that page is at the level every page begins at.
+    Rect zoom_chip;
     // The bar a page's question is asked in — may this site show
     // notifications — under the toolbar of the tab that asked: its
     // buttons, right to left, close (not now), Block, Allow. Empty unless
@@ -641,10 +644,12 @@ public:
     // click shows the shell's menu whatever the page says.
     void mouse_down(int x, int y, int button, platform::Modifiers modifiers = {});
     void mouse_up(int x, int y, int button);
-    void wheel(int x, int y, int notches); // positive scrolls the content up
+    // Positive scrolls the content up. With Ctrl held the wheel zooms the
+    // page under it — away from the reader in — unless the page takes it.
+    void wheel(int x, int y, int notches, platform::Modifiers modifiers = {});
     // The content under (x, y) moves by dx, dy device px: a finger's drag,
     // a touchpad's swipe. Positive dy brings what is below into view.
-    void scroll_pixels(int x, int y, int dx, int dy);
+    void scroll_pixels(int x, int y, int dx, int dy, platform::Modifiers modifiers = {});
     void key_down(platform::KeyEvent const& key);
     void text_input(char32_t code_point);
     // An input method's composing text (UTF-8): shown at the caret of the
@@ -768,6 +773,28 @@ public:
     // Whether the tab in front has a load on its way that has not reached
     // it yet: it still shows what it showed.
     bool navigating() const;
+
+    // --- Zoom ---------------------------------------------------------------
+    // A page is laid out and drawn at the display's scale times the level
+    // the reader has its site at, in percent: Ctrl with plus, minus or zero,
+    // Ctrl with the wheel, the main menu. The level is kept by site — every
+    // tab on it wears it, and so does the next visit — and shown in the
+    // address bar while it is not 100%, where a press puts it back.
+    int zoom_percent() const; // of the page in front
+    // One step along the levels offered, up (+1) or down (-1); 0 puts the
+    // site back at the level every site begins at.
+    void step_zoom(int direction);
+
+    // --- The profile's files ------------------------------------------------
+    // What the shell keeps between runs beside the session, the bookmarks
+    // and the pages' storage, each a file of the profile by its name
+    // ("zoom.json"): the text it holds now, read back at the next start —
+    // false, nothing changed, for a text that is not that file — and a count
+    // that moves when it has changed and is to be written.
+    static std::vector<std::string> profile_files();
+    std::string profile_file(std::string_view name) const;
+    bool restore_profile_file(std::string_view name, std::string_view text);
+    std::uint64_t profile_file_changes(std::string_view name) const;
 
     // --- Containers ---------------------------------------------------------
     // A container keeps a set of tabs apart from the rest: its own cookie

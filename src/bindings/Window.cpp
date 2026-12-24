@@ -1135,13 +1135,15 @@ void install_window(Realm::Internals& in)
         HostHooks& hooks = internals_of(interp).hooks;
         if (hooks.refresh_viewport)
             hooks.refresh_viewport();
-        return js::Value::number(static_cast<double>(hooks.viewport_width));
+        // A long (CSSOM View §4): whole CSS px, where a zoom or a display's
+        // scale leaves the viewport a part of one over.
+        return js::Value::number(std::round(static_cast<double>(hooks.viewport_width)));
     });
     define_getter(in, *global, "innerHeight", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         HostHooks& hooks = internals_of(interp).hooks;
         if (hooks.refresh_viewport)
             hooks.refresh_viewport();
-        return js::Value::number(static_cast<double>(hooks.viewport_height));
+        return js::Value::number(std::round(static_cast<double>(hooks.viewport_height)));
     });
     define_getter(in, *global, "outerWidth", [](js::Interpreter& interp, js::Value const&, Args) -> Native { return js::Value::number(static_cast<double>(internals_of(interp).hooks.viewport_width)); });
     define_getter(in, *global, "outerHeight", [](js::Interpreter& interp, js::Value const&, Args) -> Native { return js::Value::number(static_cast<double>(internals_of(interp).hooks.viewport_height + 80)); });
@@ -2385,13 +2387,30 @@ void install_window(Realm::Internals& in)
     global->put(interpreter.key("external"), js::Value::object(interpreter.new_object(external_proto)), js::builtin_attributes);
 }
 
-void Realm::viewport_changed(float width, float height)
+namespace {
+
+// A page's frames measure by the scale their page is shown at.
+void set_device_scale(Realm::Internals& in, float scale)
+{
+    in.hooks.device_scale = scale;
+    for (ChildFrame& frame : in.child_frames) {
+        if (frame.realm)
+            set_device_scale(frame.realm->internals(), scale);
+    }
+}
+
+}
+
+void Realm::viewport_changed(float width, float height, float device_scale)
 {
     Internals& in = *m_internals;
-    if (in.ended || (in.hooks.viewport_width == width && in.hooks.viewport_height == height))
+    bool const rescaled = device_scale > 0 && in.hooks.device_scale != device_scale;
+    if (in.ended || (in.hooks.viewport_width == width && in.hooks.viewport_height == height && !rescaled))
         return;
     in.hooks.viewport_width = width;
     in.hooks.viewport_height = height;
+    if (rescaled)
+        set_device_scale(in, device_scale);
     in.post_task([&in] {
         in.realm.dispatch_event(nullptr, "resize");
         evaluate_media_queries(in);

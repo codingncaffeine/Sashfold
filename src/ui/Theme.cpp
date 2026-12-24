@@ -56,6 +56,8 @@ constexpr Token<Color> color_tokens[] = {
     { "tab-text", &Theme::tab_text },
     { "tab-line", &Theme::tab_line },
     { "tab-loading", &Theme::tab_loading },
+    { "address-chip-background", &Theme::address_chip_background },
+    { "address-chip-text", &Theme::address_chip_text },
     { "address-background-focus", &Theme::address_background_focus },
     { "address-text-focus", &Theme::address_text_focus },
     { "address-border-focus", &Theme::address_border_focus },
@@ -91,6 +93,8 @@ constexpr Derived derived_colors[] = {
     { "address-text-focus", &Theme::address_text_focus, &Theme::address_text },
     { "address-border-focus", &Theme::address_border_focus, &Theme::accent },
     { "tab-loading", &Theme::tab_loading, &Theme::accent },
+    { "address-chip-background", &Theme::address_chip_background, &Theme::button_hover_background },
+    { "address-chip-text", &Theme::address_chip_text, &Theme::address_text },
     { "address-selection", &Theme::address_selection, &Theme::selection },
     { "button-active-background", &Theme::button_active_background, &Theme::button_hover_background },
     // After address-text-focus, which it follows: the table is read in order.

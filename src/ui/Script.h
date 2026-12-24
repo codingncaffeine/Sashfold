@@ -27,6 +27,12 @@
 //   stop                 the Stop button's doing        settle
 //   pass <ms>            the clock moves, no step of loading is taken
 //   assert-loading yes|no [<tab>]   whether the tab's page is still coming
+//   assert-zoom <percent>   the level the page in front is at
+//   ctrl-wheel-at <x> <y> <notches>   the wheel with Ctrl held
+//   profile-save <name> | profile-restore <name>   one of the profile's
+//                        files (zoom.json) held as it stands, and read back
+//   assert-profile-file <name> <text>   what the file holds now contains text
+//   assert-profile-file-lacks <name> <text>   and does not
 //   assert-container <name>   the active tab's container ("" = the default)
 //   resize <w> <h>
 //   screenshot <path>    write the frame as PNG

@@ -2445,6 +2445,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     std::string saved_placement = platform::placement_json(placement);
     std::uint64_t saved_storage = 0;
     std::uint64_t saved_bookmarks = 0;
+    std::map<std::string, std::uint64_t> saved_files; // the shell's other files, by name (Browser::profile_files)
     std::map<std::string, std::uint64_t> saved_cookies; // by container name; "" the default
     std::uint64_t saved_transport_security = 0;
     std::string saved_notification_sites;
@@ -2526,6 +2527,15 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         }
         saved_bookmarks = browser.bookmarks_changes();
         browser.set_bookmark_backups_directory(bookmark_backups.string());
+        // The shell's other files: each read back, and one that cannot be
+        // read as what it is left alone until what it holds changes.
+        for (std::string const& name : ui::Browser::profile_files()) {
+            if (std::optional<std::string> const text = read_text_file(profile_path / name)) {
+                if (!browser.restore_profile_file(name, *text))
+                    std::cerr << "sashfold: " << name << " is not what the profile keeps under that name; it is left as it is\n";
+            }
+            saved_files[name] = browser.profile_file_changes(name);
+        }
 #ifdef _WIN32
         char const* const home = std::getenv("USERPROFILE");
 #else
@@ -2671,6 +2681,18 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                 last_profile_write = now;
             }
         }
+        for (std::string const& name : ui::Browser::profile_files()) {
+            std::uint64_t const changes = browser.profile_file_changes(name);
+            if (changes == saved_files[name])
+                continue;
+            if (throttled) {
+                owed = true;
+            } else {
+                writer.write(profile_path / name, browser.profile_file(name));
+                saved_files[name] = changes;
+                last_profile_write = now;
+            }
+        }
         if (browser.storage_changes() != saved_storage) {
             if (throttled) {
                 owed = true;
@@ -2794,7 +2816,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             case Kind::MouseMove: browser.mouse_move(event.x, event.y); break;
             case Kind::MouseDown: browser.mouse_down(event.x, event.y, event.button, event.modifiers); break;
             case Kind::MouseUp: browser.mouse_up(event.x, event.y, event.button); break;
-            case Kind::Wheel: browser.wheel(event.x, event.y, event.wheel); break;
+            case Kind::Wheel: browser.wheel(event.x, event.y, event.wheel, event.modifiers); break;
             case Kind::Scroll: browser.scroll_pixels(event.x, event.y, event.scroll_x, event.scroll_y); break;
             case Kind::KeyDown: browser.key_down(event.key); break;
             case Kind::Text: browser.text_input(event.text); break;

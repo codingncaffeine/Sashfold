@@ -940,6 +940,9 @@ private:
                 event.x = point.x;
                 event.y = point.y;
                 event.wheel = notches;
+                event.modifiers.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                event.modifiers.shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                event.modifiers.alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
                 push(event);
             }
             return 0;

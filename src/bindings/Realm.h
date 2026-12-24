@@ -809,8 +809,11 @@ public:
     // CSS px: innerWidth and the media queries read it from now, and a task
     // fires resize at the window and change at each MediaQueryList whose
     // answer moved (HTML §8.1.7.3 "run the resize steps", "evaluate media
-    // queries and report changes").
-    void viewport_changed(float width, float height);
+    // queries and report changes"). With `device_scale`, the device px to a
+    // CSS px have changed too — the window moved to another display, the
+    // reader zoomed the page — which devicePixelRatio and the resolution
+    // media queries answer by from now, in this document and its frames'.
+    void viewport_changed(float width, float height, float device_scale = 0);
     // A box the reader or a script moved — null for the page itself: it hears
     // scroll in a task, once however often it moved before the task ran
     // (CSSOM View §13.1); the page's goes to the document and bubbles to the

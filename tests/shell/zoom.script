@@ -1,0 +1,206 @@
+# Zoom: Ctrl with plus, minus and zero, Ctrl with the wheel and the main menu
+# lay the page out and draw it larger or smaller, the chrome staying as it is;
+# the level is the site's, worn by every tab on it and kept in the profile,
+# and shown in the address bar while it is not 100%, where a press puts it back.
+# (The page: a box 100 px square at its top left, blue, lime under a media
+# query for a window at most 500 px wide; it says when it is resized, and
+# while `hold` is set it takes Ctrl's chords and wheels for itself.)
+resize 800 500
+open data:text/html,<title>Zoom</title><style>body{margin:0} %23box{width:100px;height:100px;background:blue} @media (max-width: 500px){%23box{background:lime}}</style><div id=box></div><p>words</p><div style="height:3000px"></div><script>addEventListener('resize',()=>console.log('resized to '+innerWidth));addEventListener('keydown',e=>{if(window.hold&&e.ctrlKey)e.preventDefault()});addEventListener('wheel',e=>{console.log('wheel with ctrl '+e.ctrlKey);if(window.hold)e.preventDefault()},{passive:false})</script>
+
+# At 100%: the box ends at x = 100, the page is 800 CSS px wide, a CSS px is
+# a device px, and the address bar says nothing of zoom.
+assert-zoom 100
+assert-pixel 99 150 #0000ff
+assert-pixel 101 150 #ffffff
+page-script console.log('at 100: ' + innerWidth + ' ' + devicePixelRatio + ' ' + document.getElementById('box').getBoundingClientRect().width)
+assert-console at 100: 800 1 100
+assert-pixel 660 46 #14161b
+
+# Ctrl+plus steps up through the levels browsers offer: 110, 125, 150, 175, 200.
+key ctrl+plus
+assert-zoom 110
+assert-pixel 109 150 #0000ff
+assert-pixel 111 150 #ffffff
+key ctrl+equal
+assert-zoom 125
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+assert-zoom 200
+
+# At 200% the box is 200 device px square and still 100 CSS px to the page,
+# whose window is 400 CSS px wide: it heard resize, its media query for a
+# narrow window applies, and a device px is half a CSS px.
+assert-pixel 199 150 #00ff00
+assert-pixel 201 150 #ffffff
+assert-pixel 199 275 #00ff00
+assert-pixel 199 277 #ffffff
+page-script console.log('at 200: ' + innerWidth + ' ' + devicePixelRatio + ' ' + document.getElementById('box').getBoundingClientRect().width + ' ' + matchMedia('(max-width: 500px)').matches + ' ' + matchMedia('(resolution: 2dppx)').matches)
+assert-console at 200: 400 2 100 true true
+assert-console resized to 400
+# The chrome is not zoomed: the Reload button's arrow is where it was. The
+# level stands in the address bar, in a chip at its right end.
+assert-pixel 85 51 #e6e8ec
+assert-pixel 660 46 #333944
+
+# The place the reader was at is kept: 300 device px down at 200% is the
+# same words at 100%, 150 px down.
+key ctrl+0
+assert-zoom 100
+wheel -5
+assert-scroll 300
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+assert-scroll 600
+key ctrl+0
+assert-scroll 300
+key Home
+
+# Ctrl+minus steps down — 90, 80, 75 — and a press on the chip puts the
+# level back.
+key ctrl+minus
+assert-zoom 90
+assert-pixel 89 150 #0000ff
+assert-pixel 91 150 #ffffff
+key ctrl+minus
+key ctrl+minus
+assert-zoom 75
+page-script console.log('at 75: ' + innerWidth + ' ' + devicePixelRatio)
+assert-console at 75: 1067 0.75
+click 665 56
+assert-zoom 100
+assert-pixel 99 150 #0000ff
+assert-pixel 660 46 #14161b
+
+# The wheel with Ctrl held: away from the reader in, toward the reader out.
+# The page hears it as a wheel with ctrlKey set.
+ctrl-wheel-at 400 300 1
+assert-zoom 110
+assert-console wheel with ctrl true
+ctrl-wheel-at 400 300 -1
+ctrl-wheel-at 400 300 -1
+assert-zoom 90
+ctrl-wheel-at 400 300 1
+assert-zoom 100
+# Without Ctrl the wheel scrolls and the level stays.
+wheel -1
+assert-zoom 100
+assert-scrolled
+key Home
+
+# A page that takes Ctrl's wheel or Ctrl+plus for itself — a map, a drawing
+# board — keeps them: the level stays.
+page-script window.hold = true
+ctrl-wheel-at 400 300 1
+assert-zoom 100
+key ctrl+plus
+assert-zoom 100
+key ctrl+minus
+assert-zoom 100
+page-script window.hold = false
+key ctrl+plus
+assert-zoom 110
+key ctrl+0
+
+# The main menu: the level in the row's own words, and under it in, out and
+# back — out of reach where there is no further to go.
+main-menu
+menu Zoom (100%)
+assert-menu Zoom in | Zoom out | (Actual size)
+menu Zoom in
+assert-zoom 110
+main-menu
+menu Zoom (110%)
+assert-menu Zoom in | Zoom out | Actual size
+menu Actual size
+assert-zoom 100
+
+# The levels end at 500% and at 25%.
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+assert-zoom 500
+key ctrl+plus
+assert-zoom 500
+main-menu
+menu Zoom (500%)
+assert-menu (Zoom in) | Zoom out | Actual size
+key Escape
+key Escape
+key ctrl+0
+key ctrl+minus
+key ctrl+minus
+key ctrl+minus
+key ctrl+minus
+key ctrl+minus
+key ctrl+minus
+key ctrl+minus
+assert-zoom 25
+key ctrl+minus
+assert-zoom 25
+key ctrl+0
+
+# The level is the site's. Another page of the same site, in a tab of its
+# own, wears it; a page of another site does not, and going back to the
+# first finds its level again.
+key ctrl+plus
+key ctrl+plus
+assert-zoom 125
+new-tab
+open data:text/html,<title>Same site</title><body style="margin:0"><div style="width:100px;height:100px;background:red"></div>
+assert-zoom 125
+assert-pixel 124 150 #ff0000
+assert-pixel 126 150 #ffffff
+open zoom-other.html
+assert-title Other site
+assert-zoom 100
+assert-pixel 99 150 #0000ff
+assert-pixel 101 150 #ffffff
+# Changed here, it changes for this site alone; and the page's frame, which
+# says every 100 ms what a CSS px is to it and how wide it is, measures by
+# it too.
+advance 100
+assert-console frame: 1 60
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+key ctrl+plus
+assert-zoom 200
+advance 100
+assert-console frame: 2 60
+back
+assert-title Same site
+assert-zoom 125
+assert-pixel 124 150 #ff0000
+forward
+assert-zoom 200
+select-tab 0
+assert-zoom 125
+assert-pixel 124 150 #0000ff
+
+# The profile keeps the levels that are not the usual one, by site, and a
+# site put back at 100% is no longer in it.
+assert-profile-file zoom.json "data:": 125
+assert-profile-file zoom.json "file:": 200
+profile-save zoom.json
+key ctrl+0
+assert-zoom 100
+assert-pixel 99 150 #0000ff
+assert-profile-file zoom.json "file:": 200
+assert-profile-file-lacks zoom.json "data:"
+profile-restore zoom.json
+assert-zoom 125
+assert-pixel 124 150 #0000ff
+select-tab 1
+assert-zoom 200

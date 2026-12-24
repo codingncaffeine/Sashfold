@@ -132,6 +132,9 @@ int main(int argc, char** argv)
         CHECK(split.address_text_focus == Color::rgb(0x22, 0x22, 0x22));
         CHECK(split.address_border_focus == Color::rgb(0x0a, 0x84, 0xff));
         CHECK(split.tab_loading == Color::rgb(0x0a, 0x84, 0xff)); // a loading tab's ring: the accent
+        // The chip in the address bar: a button's fill under the pointer, the field's words.
+        CHECK(split.address_chip_background == split.button_hover_background);
+        CHECK(split.address_chip_text == Color::rgb(0x22, 0x22, 0x22));
         CHECK(split.address_selection == Color::rgba(0x0a, 0x84, 0xff, 0x55));
         CHECK_EQ(static_cast<int>(split.tab_line.a), 0);
         Theme const apart = Theme::from_json(

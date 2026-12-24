@@ -1217,6 +1217,7 @@ struct Browser::Impl {
         std::uint64_t pictures_taken = 0;
         std::uint64_t whole_pictures_taken = 0;
         std::uint64_t bookmarks_told = ~std::uint64_t { 0 };
+        std::uint64_t zoom_told = ~std::uint64_t { 0 };
         // What the page has asked of the shell, not yet done.
         std::vector<ShellRequest> requests;
         // The engine drew the blank page its tab began as, when it was made:
@@ -1242,6 +1243,8 @@ struct Browser::Impl {
         Rect told_rect;
         float told_scale = 1;
         std::optional<Bookmarks> told_bookmarks;
+        // The sites' zoom levels and the level every other site is at.
+        std::optional<std::pair<std::map<std::string, int>, int>> told_zoom;
         bool said_new = false;
         Said said;
         std::shared_ptr<KeptHistory> leave_history; // where its history goes as it ends
@@ -1293,6 +1296,8 @@ struct Browser::Impl {
         bool find_open = false;
         std::string find_query;
         Bookmarks bookmarks;
+        std::map<std::string, int> zoom_levels;
+        int default_zoom = 100;
     };
 
     // The pages' engines each have a thread of their own: this shell's
@@ -1526,6 +1531,7 @@ struct Browser::Impl {
         Tab,
         TabClose,
         Address,
+        ZoomChip, // the page's zoom, in the address bar while it is not the usual
         FindBox,
         PermissionAllow, // the buttons of a page's question
         PermissionBlock,
@@ -1605,6 +1611,13 @@ struct Browser::Impl {
     // pointed at.
     Hover pressed = Hover::None;
     float scale = 1; // device px per CSS px; the window's sizes and coordinates are device px
+    // The zoom the reader has each site at, in percent, by zoom_key; a site
+    // not named is at the level every site begins at. A count that moves
+    // with every change, for whoever keeps them (the profile, the engines).
+    std::map<std::string, int> zoom_levels;
+    std::uint64_t zoom_changes = 0;
+    int default_zoom = 100;
+    int zoom_travel = 0; // a touchpad's travel with Ctrl held, not yet a step
     std::string downloads_directory;
     // The reader's own themes (the profile's themes folder): where a theme
     // of another browser's, downloaded, is converted into. Empty: none is.
@@ -2510,6 +2523,10 @@ struct Browser::Impl {
                     engine->told_bookmarks = bookmarks;
                     engine->bookmarks_told = bookmarks.changes();
                 }
+                if (engine->zoom_told != zoom_changes) {
+                    engine->told_zoom = std::make_pair(zoom_levels, default_zoom);
+                    engine->zoom_told = zoom_changes;
+                }
                 if (a_move && engine->last_job_is_a_move && !engine->jobs.empty())
                     engine->jobs.back() = job;
                 else
@@ -2525,9 +2542,23 @@ struct Browser::Impl {
             page.bookmarks_known = bookmarks.changes();
             engine->bookmarks_told = bookmarks.changes();
         }
+        if (engine->zoom_told != zoom_changes) {
+            page.take_zoom(zoom_levels, default_zoom);
+            engine->zoom_told = zoom_changes;
+        }
         page.take_room(rect, scale);
         job(*engine->browser);
         hear(tab, page.say());
+    }
+
+    // An engine's page takes the zoom levels the shell keeps: its own page
+    // is laid out again where its site's has changed (ensure_fresh).
+    void take_zoom(std::map<std::string, int> levels, int normal)
+    {
+        zoom_levels = std::move(levels);
+        default_zoom = normal;
+        ++zoom_changes;
+        dirty.mark();
     }
 
     // An engine's page takes the room it has in the window and the
@@ -2589,6 +2620,8 @@ struct Browser::Impl {
             page.find_open = setup->find_open;
             page.find_query = setup->find_query;
             page.bookmarks = std::move(setup->bookmarks);
+            page.zoom_levels = std::move(setup->zoom_levels);
+            page.default_zoom = setup->default_zoom;
             page.bookmarks_known = page.bookmarks.changes();
         }
         // No more pictures a second than a display shows.
@@ -2605,6 +2638,7 @@ struct Browser::Impl {
             Rect rect;
             float scale = 1;
             std::optional<Bookmarks> marks;
+            std::optional<std::pair<std::map<std::string, int>, int>> zooms;
             {
                 std::unique_lock<std::mutex> lock(self->mutex);
                 auto const something = [&] { return self->stopping.load() || !self->jobs.empty() || self->poked; };
@@ -2621,6 +2655,8 @@ struct Browser::Impl {
                 scale = self->told_scale;
                 marks = std::move(self->told_bookmarks);
                 self->told_bookmarks.reset();
+                zooms = std::move(self->told_zoom);
+                self->told_zoom.reset();
             }
             std::shared_ptr<Bitmap const> picture;
             std::shared_ptr<PagePicture const> parts; // or, drawn on the GPU, its parts
@@ -2643,6 +2679,8 @@ struct Browser::Impl {
                     page.bookmarks = std::move(*marks);
                     page.bookmarks_known = page.bookmarks.changes();
                 }
+                if (zooms)
+                    page.take_zoom(std::move(zooms->first), zooms->second);
                 for (std::function<void(Browser&)> const& job : batch)
                     job(*self->browser);
                 steady::time_point const jobs_done = steady::now();
@@ -4242,6 +4280,16 @@ struct Browser::Impl {
         c.star_button = Rect { std::max(address_x, c.reader_button.x - step), button_y, t.button_size, t.button_size };
         c.address = Rect { address_x, c.toolbar.y + (t.toolbar_height - t.address_height) / 2,
             std::max(0, c.star_button.x - 2 * t.padding - address_x), t.address_height };
+        // The zoom of the page in front, at the field's right end while it is
+        // not the level every page begins at: a press puts it back.
+        if (Tab const* const front = active_tab(); front && zoom_percent(*front) != default_zoom) {
+            int const chip_width = static_cast<int>(text_width(decode_utf8(zoom_label(*front)), t.status_font_size) + 0.5f) + 2 * t.padding;
+            int const chip_height = std::max(1, t.address_height - 2 * (t.border_width + 2));
+            Rect const chip { c.address.right() - t.border_width - 2 - chip_width, c.address.y + (t.address_height - chip_height) / 2, chip_width,
+                chip_height };
+            if (chip.x > c.address.x + 4 * t.padding)
+                c.zoom_chip = chip;
+        }
 
         // The bar's bookmarks, left to right while they fit. Every one but
         // the last leaves room for the chevrons, which stand at the bar's
@@ -4595,16 +4643,147 @@ struct Browser::Impl {
     // --- Rendering a history entry ------------------------------------------------
 
     // What media queries see: the content area.
-    css::MediaContext media_context()
+    css::MediaContext media_context(Tab const& tab)
     {
         ChromeLayout const c = layout_chrome();
         return css::MediaContext { static_cast<float>(std::max(1, c.content.width)),
-            static_cast<float>(std::max(1, c.content.height)), scale };
+            static_cast<float>(std::max(1, c.content.height)), page_scale(tab) };
     }
 
-    // Device px to the CSS px a page's script sees, and back.
-    float to_css_px(float device_px) const { return device_px / scale; }
-    int to_device_px(double css_px) const { return static_cast<int>(std::lround(css_px * static_cast<double>(scale))); }
+    // Device px to the CSS px a page's script sees, and back: by the
+    // display's scale and the zoom the reader has its site at.
+    float to_css_px(Tab const& tab, float device_px) const { return device_px / page_scale(tab); }
+    int to_device_px(Tab const& tab, double css_px) const
+    {
+        return static_cast<int>(std::lround(css_px * static_cast<double>(page_scale(tab))));
+    }
+
+    // --- Zoom ------------------------------------------------------------------------
+    //
+    // A page is laid out and drawn at the display's scale times the zoom the
+    // reader has its site at: the whole page larger or smaller, its window
+    // narrower or wider in CSS px, as Ctrl with plus and minus does it in
+    // every browser. The chrome is not zoomed. The level is the site's, kept
+    // by host, so every tab on the site wears it and the next visit does.
+
+    // The levels offered, in percent: the steps other browsers offer too.
+    static constexpr int zoom_steps[] = { 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 };
+
+    // What a page's level is kept under: its host; for an address without
+    // one, an internal page by its own name and anything else by its scheme.
+    static std::string zoom_key(HistoryEntry const& entry)
+    {
+        net::Url const& url = entry.internal && !entry.error.empty() ? entry.url : entry.final_url;
+        if (!url.host.empty())
+            return url.host;
+        if (url.scheme == "about")
+            return "about:" + url.serialize_path();
+        return url.scheme + ":";
+    }
+
+    int zoom_percent(Tab const& tab) const
+    {
+        HistoryEntry const* const entry = tab.current();
+        if (!entry)
+            return default_zoom;
+        auto const found = zoom_levels.find(zoom_key(*entry));
+        return found != zoom_levels.end() ? found->second : default_zoom;
+    }
+
+    float page_scale(Tab const& tab) const { return scale * static_cast<float>(zoom_percent(tab)) / 100.0f; }
+    std::string zoom_label(Tab const& tab) const { return std::to_string(zoom_percent(tab)) + "%"; }
+
+    // The site of the tab in front is given a level: remembered unless it is
+    // the level every site has anyway, and every page of the site laid out
+    // again at it the next time it is looked at (ensure_fresh).
+    void set_zoom(int percent)
+    {
+        Tab* const tab = active_tab();
+        HistoryEntry const* const entry = tab ? tab->current() : nullptr;
+        if (!entry)
+            return;
+        percent = std::clamp(percent, zoom_steps[0], zoom_steps[std::size(zoom_steps) - 1]);
+        if (percent == zoom_percent(*tab))
+            return;
+        std::string const key = zoom_key(*entry);
+        if (percent == default_zoom)
+            zoom_levels.erase(key);
+        else
+            zoom_levels[key] = percent;
+        ++zoom_changes;
+        if (pages_in_engines)
+            ask(*tab, [](Browser&) { }); // the page in front hears of it now, the others when next asked something
+        dirty.mark();
+    }
+
+    // One step up or down from the level the site is at; 0 puts it back.
+    // Asked in a page's engine — a chord or a wheel its page let pass — it
+    // is the shell's to do, which keeps the levels.
+    void step_zoom(int direction)
+    {
+        if (engine_self) {
+            ask_shell([direction](Impl& shell, std::size_t tab) {
+                if (tab == shell.active)
+                    shell.step_zoom(direction);
+            });
+            return;
+        }
+        Tab const* const tab = active_tab();
+        if (!tab)
+            return;
+        int const now = zoom_percent(*tab);
+        if (direction == 0) {
+            set_zoom(default_zoom);
+        } else if (direction > 0) {
+            for (int const step : zoom_steps) {
+                if (step > now) {
+                    set_zoom(step);
+                    return;
+                }
+            }
+        } else {
+            for (std::size_t i = std::size(zoom_steps); i-- > 0;) {
+                if (zoom_steps[i] < now) {
+                    set_zoom(zoom_steps[i]);
+                    return;
+                }
+            }
+        }
+    }
+
+    // The levels as the profile keeps them (zoom.json), and read back.
+    std::string zoom_json() const
+    {
+        std::string out = "{\n  \"version\": 1,\n  \"sites\": {";
+        bool first = true;
+        for (auto const& [key, percent] : zoom_levels) {
+            out += first ? "\n" : ",\n";
+            first = false;
+            out += "    " + json_quoted(key) + ": " + std::to_string(percent);
+        }
+        out += first ? "}\n}\n" : "\n  }\n}\n";
+        return out;
+    }
+
+    bool restore_zoom(std::string_view json)
+    {
+        std::optional<JsonValue> const root = JsonValue::parse(json);
+        JsonValue const* const sites = root && root->is_object() ? root->get("sites") : nullptr;
+        if (!sites || !sites->is_object())
+            return false;
+        std::map<std::string, int> levels;
+        for (auto const& [key, value] : sites->as_object()) {
+            if (!value.is_number())
+                continue;
+            int const percent = static_cast<int>(std::lround(value.as_number()));
+            if (percent >= zoom_steps[0] && percent <= zoom_steps[std::size(zoom_steps) - 1] && percent != default_zoom)
+                levels[key] = percent;
+        }
+        zoom_levels = std::move(levels);
+        ++zoom_changes;
+        dirty.mark();
+        return true;
+    }
 
     // Styles depend on the viewport through media queries: computed when a
     // page arrives and again when the content area changes size.
@@ -4643,7 +4822,7 @@ struct Browser::Impl {
         if (!tab.document)
             return std::nullopt;
         text::FontManager::instance().set_page_fonts(tab.fonts);
-        css::MediaContext const media = media_context();
+        css::MediaContext const media = media_context(tab);
         bool const width_changed = tab.style_media.width != media.width;
         bool const height_changed = tab.style_media.height != media.height;
         bool const same_viewport = !width_changed && !height_changed
@@ -4775,7 +4954,7 @@ struct Browser::Impl {
         // have set its own since.
         text::FontManager::instance().set_page_fonts(tab.fonts);
         ChromeLayout const c = layout_chrome();
-        if (tab.laid_out_scale != scale)
+        if (tab.laid_out_scale != page_scale(tab))
             tab.layout_cache->clear();
         // A picture that came, went or changed since the last layout: its
         // element's box, and the boxes around it, are laid out afresh.
@@ -4798,7 +4977,7 @@ struct Browser::Impl {
         }
         tab.laid_out_width = c.content.width;
         tab.laid_out_height = c.content.height;
-        tab.laid_out_scale = scale;
+        tab.laid_out_scale = page_scale(tab);
         layout::EmbeddedStates const embedded = tab.realm ? bindings::embedded_states(*tab.realm) : layout::EmbeddedStates {};
         static bool const relayout_traced = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_REFRESH"); return asked && *asked == '1'; }();
         auto relayout_mark = std::chrono::steady_clock::now();
@@ -4823,7 +5002,7 @@ struct Browser::Impl {
             tab.scroll_stale = false;
             tab.layout = layout::layout_document(*tab.document, tab.styles,
                 static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
-                static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds,
+                static_cast<float>(std::max(1, c.content.height)), page_scale(tab), tab.realm ? &embedded : nullptr, &tab.backgrounds,
                 tab.layout_cache.get(), &scrolled);
             // Container queries answered against the boxes the layout made:
             // the containers whose boxes changed are restyled, with what is
@@ -4838,7 +5017,7 @@ struct Browser::Impl {
                     tab.layout_cache->drop(outcome.changed);
                 tab.layout = layout::layout_document(*tab.document, tab.styles,
                     static_cast<float>(std::max(1, c.content.width)), &tab.images, &tab.controls,
-                    static_cast<float>(std::max(1, c.content.height)), scale, tab.realm ? &embedded : nullptr, &tab.backgrounds,
+                    static_cast<float>(std::max(1, c.content.height)), page_scale(tab), tab.realm ? &embedded : nullptr, &tab.backgrounds,
                     tab.layout_cache.get(), &scrolled);
             });
         }
@@ -4859,7 +5038,7 @@ struct Browser::Impl {
             tab.focus_frame = focus_frame;
             {
                 Stopwatch const drawing(profile.frames_ms);
-                draw_frames(entry->final_url, tab.layout, frame_fetcher(tab), scale, tab.policy.get(), &tab.frames, tab.realm.get(),
+                draw_frames(entry->final_url, tab.layout, frame_fetcher(tab), page_scale(tab), tab.policy.get(), &tab.frames, tab.realm.get(),
                     &tab.controls);
             }
             tab.closed_views.clear();
@@ -5620,7 +5799,7 @@ struct Browser::Impl {
             && tree - tab.page_mutations == own_styles - tab.page_style_mutations;
         ChromeLayout const c = layout_chrome();
         if (!alone || tab.laid_out_width != c.content.width || tab.laid_out_height != c.content.height
-            || tab.laid_out_scale != scale) {
+            || tab.laid_out_scale != page_scale(tab)) {
             static bool const traced_not = [] { char const* const asked = std::getenv("SASHFOLD_TRACE_FRAMES"); return asked && *asked && *asked != '0'; }();
             if (traced_not)
                 std::cerr << "restyle alone: " + trace_stamp() + "no: " + std::to_string(tree - tab.page_mutations) + " changes, "
@@ -5818,13 +5997,29 @@ struct Browser::Impl {
         // scale since, or the find bar or the developer tools took room.
         ChromeLayout const c = layout_chrome();
         if (tab.laid_out_width != c.content.width || tab.laid_out_height != c.content.height
-            || tab.laid_out_scale != scale) {
+            || tab.laid_out_scale != page_scale(tab)) {
+            // Another scale — the reader zoomed, the window went to another
+            // display: the page stays where it was read, so what was
+            // scrolled by so many device px is scrolled by as many more or
+            // fewer as the page has grown or shrunk.
+            float const was_scale = tab.laid_out_scale;
+            float const grown = was_scale > 0 ? page_scale(tab) / was_scale : 1.0f;
+            if (grown != 1.0f) {
+                tab.scroll_y = static_cast<int>(std::lround(static_cast<float>(tab.scroll_y) * grown));
+                for (auto& [element, offset] : tab.scrolls) {
+                    offset.x *= grown;
+                    offset.y *= grown;
+                }
+            }
             restyle(tab, true);
             relayout(tab);
+            if (grown != 1.0f)
+                set_scroll(tab, tab.scroll_y); // held to what the page now has
             // The page hears of it: innerWidth, resize, its media queries.
             if (tab.realm) {
-                css::MediaContext const media = media_context();
-                tab.realm->viewport_changed(static_cast<float>(to_css_px(media.width)), static_cast<float>(to_css_px(media.height)));
+                css::MediaContext const media = media_context(tab);
+                tab.realm->viewport_changed(static_cast<float>(to_css_px(tab, media.width)), static_cast<float>(to_css_px(tab, media.height)),
+                    page_scale(tab));
             }
             if (&tab == active_tab())
                 refresh_hover();
@@ -6265,7 +6460,7 @@ struct Browser::Impl {
         bool took_some = false;
         {
             Stopwatch const collecting(profile.images_ms);
-            layout::ImageMap fresh = collect_images(*tab.document, &entry->final_url, image_fetcher(tab), media_context(),
+            layout::ImageMap fresh = collect_images(*tab.document, &entry->final_url, image_fetcher(tab), media_context(tab),
                 tab.realm ? &embedded : nullptr, ImagePass { &tab.images, images_per_pass, &more, picture_arrived(tab), tab.pictures_ahead.get() });
             took_some = !fresh.empty();
             take_pictures(tab, fresh);
@@ -6414,8 +6609,8 @@ struct Browser::Impl {
     std::vector<text::PageFont> collect_fonts(Tab& tab, css::SheetFetcher const& fetch_font, bool& owed)
     {
         if (!text::page_fonts_on_demand())
-            return css::collect_page_fonts(tab.sheets, font_fetcher_now(tab, fetch_font, owed), media_context());
-        return css::collect_page_fonts(tab.sheets, font_fetcher_now(tab, fetch_font, owed), media_context(), font_loader_of(tab),
+            return css::collect_page_fonts(tab.sheets, font_fetcher_now(tab, fetch_font, owed), media_context(tab));
+        return css::collect_page_fonts(tab.sheets, font_fetcher_now(tab, fetch_font, owed), media_context(tab), font_loader_of(tab),
             [&tab](std::string const& source) { return tab.fonts_asked.contains(source); });
     }
 
@@ -6435,7 +6630,7 @@ struct Browser::Impl {
                     wanted.push_back(url);
                     return css::FetchedSheet { std::vector<std::uint8_t> { 0 }, "" };
                 },
-                media_context());
+                media_context(tab));
             for (net::Url const& url : wanted) {
                 if (std::shared_ptr<net::FetchTicket> ticket = ask_ahead(tab, page_url, url, net::ResourceKind::Font, tab.policy.get()))
                     tab.fonts_coming.push_back(std::move(ticket));
@@ -6457,7 +6652,7 @@ struct Browser::Impl {
             }
         }
         bool owed = false;
-        tab.fonts = css::collect_page_fonts(tab.sheets, font_fetcher_now(tab, fetch_font, owed), media_context());
+        tab.fonts = css::collect_page_fonts(tab.sheets, font_fetcher_now(tab, fetch_font, owed), media_context(tab));
         tab.fonts_owed = owed;
     }
 
@@ -6551,9 +6746,9 @@ struct Browser::Impl {
 
     // What an <img> names now, as the image passes choose it for this
     // viewport: the key its picture is kept under, empty when it names none.
-    std::string image_source_key(dom::Element const& image, net::Url const& base)
+    std::string image_source_key(Tab const& tab, dom::Element const& image, net::Url const& base)
     {
-        std::optional<ImageSource> const source = select_image_source(image, &base, media_context());
+        std::optional<ImageSource> const source = select_image_source(image, &base, media_context(tab));
         return source ? source->url.serialize(true) : std::string();
     }
 
@@ -6576,7 +6771,7 @@ struct Browser::Impl {
             tab.images[element] = std::move(image);
             if (!base || !element->is_html("img"))
                 continue;
-            tab.image_sources[element] = image_source_key(*element, *base);
+            tab.image_sources[element] = image_source_key(tab, *element, *base);
             if (tab.realm)
                 tab.realm->resource_settled(*element, available);
         }
@@ -6598,7 +6793,7 @@ struct Browser::Impl {
                 auto const& element = static_cast<dom::Element const&>(node);
                 if (element.is_html("img")) {
                     if (auto const it = tab.image_sources.find(&element);
-                        it != tab.image_sources.end() && it->second != image_source_key(element, *base)) {
+                        it != tab.image_sources.end() && it->second != image_source_key(tab, element, *base)) {
                         tab.images.erase(&element);
                         tab.image_sources.erase(it);
                     }
@@ -6623,7 +6818,7 @@ struct Browser::Impl {
         std::optional<net::Url> const base = image_base(tab);
         if (!base)
             return bindings::ImageState::None;
-        std::string const source = image_source_key(image, *base);
+        std::string const source = image_source_key(tab, image, *base);
         if (source.empty())
             return bindings::ImageState::None;
         auto const had = tab.images.find(&image);
@@ -6771,16 +6966,16 @@ struct Browser::Impl {
             FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, element.document()));
             std::optional<bindings::LayoutBox> box = bindings::find_element_box(
                 view ? view->layout.root : owner->layout.root, element, view ? view->styles : owner->styles);
-            if (box && scale != 1) {
-                box->x = static_cast<float>(to_css_px(box->x));
-                box->y = static_cast<float>(to_css_px(box->y));
-                box->width = static_cast<float>(to_css_px(box->width));
-                box->height = static_cast<float>(to_css_px(box->height));
+            if (box && page_scale(*owner) != 1) {
+                box->x = static_cast<float>(to_css_px(*owner, box->x));
+                box->y = static_cast<float>(to_css_px(*owner, box->y));
+                box->width = static_cast<float>(to_css_px(*owner, box->width));
+                box->height = static_cast<float>(to_css_px(*owner, box->height));
                 for (float* const edge : { &box->padding_top, &box->padding_right, &box->padding_bottom, &box->padding_left })
-                    *edge = static_cast<float>(to_css_px(*edge));
+                    *edge = static_cast<float>(to_css_px(*owner, *edge));
                 if (box->seen) {
                     for (float& part : *box->seen)
-                        part = static_cast<float>(to_css_px(part));
+                        part = static_cast<float>(to_css_px(*owner, part));
                 }
             }
             return box;
@@ -6794,17 +6989,17 @@ struct Browser::Impl {
             FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, *document));
             std::unordered_map<dom::Element const*, bindings::LayoutBox> boxes = bindings::find_element_boxes(
                 view ? view->layout.root : owner->layout.root, elements, view ? view->styles : owner->styles);
-            if (scale != 1) {
+            if (page_scale(*owner) != 1) {
                 for (auto& [element, box] : boxes) {
-                    box.x = static_cast<float>(to_css_px(box.x));
-                    box.y = static_cast<float>(to_css_px(box.y));
-                    box.width = static_cast<float>(to_css_px(box.width));
-                    box.height = static_cast<float>(to_css_px(box.height));
+                    box.x = static_cast<float>(to_css_px(*owner, box.x));
+                    box.y = static_cast<float>(to_css_px(*owner, box.y));
+                    box.width = static_cast<float>(to_css_px(*owner, box.width));
+                    box.height = static_cast<float>(to_css_px(*owner, box.height));
                     for (float* const edge : { &box.padding_top, &box.padding_right, &box.padding_bottom, &box.padding_left })
-                        *edge = static_cast<float>(to_css_px(*edge));
+                        *edge = static_cast<float>(to_css_px(*owner, *edge));
                     if (box.seen) {
                         for (float& part : *box.seen)
-                            part = static_cast<float>(to_css_px(part));
+                            part = static_cast<float>(to_css_px(*owner, part));
                     }
                 }
             }
@@ -6817,15 +7012,15 @@ struct Browser::Impl {
             ensure_fresh(*owner);
             FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, text.document()));
             std::vector<bindings::LayoutBox> boxes = bindings::find_text_boxes(view ? view->layout.root : owner->layout.root, text, from, to);
-            if (scale != 1) {
+            if (page_scale(*owner) != 1) {
                 for (bindings::LayoutBox& box : boxes) {
-                    box.x = static_cast<float>(to_css_px(box.x));
-                    box.y = static_cast<float>(to_css_px(box.y));
-                    box.width = static_cast<float>(to_css_px(box.width));
-                    box.height = static_cast<float>(to_css_px(box.height));
+                    box.x = static_cast<float>(to_css_px(*owner, box.x));
+                    box.y = static_cast<float>(to_css_px(*owner, box.y));
+                    box.width = static_cast<float>(to_css_px(*owner, box.width));
+                    box.height = static_cast<float>(to_css_px(*owner, box.height));
                     if (box.seen) {
                         for (float& part : *box.seen)
-                            part = static_cast<float>(to_css_px(part));
+                            part = static_cast<float>(to_css_px(*owner, part));
                     }
                 }
             }
@@ -6860,11 +7055,11 @@ struct Browser::Impl {
             FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, element.document()));
             std::optional<bindings::LayoutBox> box = bindings::find_generated_box(
                 view ? view->layout.root : owner->layout.root, element, view ? view->styles : owner->styles, pseudo == "before");
-            if (box && scale != 1) {
-                box->x = static_cast<float>(to_css_px(box->x));
-                box->y = static_cast<float>(to_css_px(box->y));
-                box->width = static_cast<float>(to_css_px(box->width));
-                box->height = static_cast<float>(to_css_px(box->height));
+            if (box && page_scale(*owner) != 1) {
+                box->x = static_cast<float>(to_css_px(*owner, box->x));
+                box->y = static_cast<float>(to_css_px(*owner, box->y));
+                box->width = static_cast<float>(to_css_px(*owner, box->width));
+                box->height = static_cast<float>(to_css_px(*owner, box->height));
             }
             return box;
         };
@@ -6876,11 +7071,12 @@ struct Browser::Impl {
             if (!owner)
                 return nullptr;
             ensure_fresh(*owner);
-            float const px = static_cast<float>(x) * scale;
+            float const per = page_scale(*owner);
+            float const px = static_cast<float>(x) * per;
             FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, *document));
             if (view)
-                return target_at(view->layout.root, px, static_cast<float>(y) * scale + static_cast<float>(view->scroll_y), view->styles);
-            return target_at(owner->layout.root, px, static_cast<float>(y) * scale + static_cast<float>(owner->scroll_y), owner->styles);
+                return target_at(view->layout.root, px, static_cast<float>(y) * per + static_cast<float>(view->scroll_y), view->styles);
+            return target_at(owner->layout.root, px, static_cast<float>(y) * per + static_cast<float>(owner->scroll_y), owner->styles);
         };
         hooks.navigate = [this, document](net::Url const& target) {
             if (Tab* const owner = tab_of(document))
@@ -7024,10 +7220,10 @@ struct Browser::Impl {
                 return;
             ensure_fresh(*owner);
             if (dom::Element const* const frame_container = frame_holding_in(owner->frames, from)) {
-                scroll_frame_to(*owner, frames_to(*owner, frame_container), to_device_px(y));
+                scroll_frame_to(*owner, frames_to(*owner, frame_container), to_device_px(*owner, y));
                 return;
             }
-            set_scroll(*owner, to_device_px(y));
+            set_scroll(*owner, to_device_px(*owner, y));
         };
         // The boxes that scroll, as a script reads and moves them: the page's
         // own; a frame's are read but not yet moved from here.
@@ -7041,10 +7237,10 @@ struct Browser::Impl {
             if (box == nullptr)
                 return std::nullopt;
             bindings::ElementScroll at = bindings::scroll_of_box(*box, view ? &view->scrolls : &owner->scrolls);
-            at.x = static_cast<float>(to_css_px(at.x));
-            at.y = static_cast<float>(to_css_px(at.y));
-            at.range_x = static_cast<float>(to_css_px(at.range_x));
-            at.range_y = static_cast<float>(to_css_px(at.range_y));
+            at.x = static_cast<float>(to_css_px(*owner, at.x));
+            at.y = static_cast<float>(to_css_px(*owner, at.y));
+            at.range_x = static_cast<float>(to_css_px(*owner, at.range_x));
+            at.range_y = static_cast<float>(to_css_px(*owner, at.range_y));
             return at;
         };
         hooks.scroll_element = [this, document](dom::Element const& element, float x, float y) {
@@ -7057,15 +7253,15 @@ struct Browser::Impl {
                 layout::Fragment const* const inside = chain.empty() ? nullptr : bindings::find_element_fragment(chain.back().view->layout.root, element);
                 if (inside && layout::is_scroll_container(*inside)) {
                     layout::ScrollOffset const at = layout::scroll_of(*inside, &chain.back().view->scrolls);
-                    scroll_frame_box_by(*owner, chain, *inside, static_cast<float>(to_device_px(static_cast<double>(x))) - at.x,
-                        static_cast<float>(to_device_px(static_cast<double>(y))) - at.y);
+                    scroll_frame_box_by(*owner, chain, *inside, static_cast<float>(to_device_px(*owner, static_cast<double>(x))) - at.x,
+                        static_cast<float>(to_device_px(*owner, static_cast<double>(y))) - at.y);
                 }
                 return;
             }
             if (&element.document() != owner->document.get())
                 return;
             if (layout::Fragment const* const box = bindings::find_element_fragment(owner->layout.root, element))
-                scroll_box_to(*owner, *box, layout::ScrollOffset { static_cast<float>(to_device_px(static_cast<double>(x))), static_cast<float>(to_device_px(static_cast<double>(y))) });
+                scroll_box_to(*owner, *box, layout::ScrollOffset { static_cast<float>(to_device_px(*owner, static_cast<double>(x))), static_cast<float>(to_device_px(*owner, static_cast<double>(y))) });
         };
         hooks.snap_container = [this, document](dom::Document const& from, dom::Element const* scroller) -> std::optional<layout::SnapContainer> {
             Tab* const owner = tab_of(document);
@@ -7081,7 +7277,7 @@ struct Browser::Impl {
                       layout::ScrollOffset { 0, static_cast<float>(view->scroll_y) }, view->scrolls)
                 : layout::snap_container(owner->layout, scroller, static_cast<float>(c.content.width), static_cast<float>(c.content.height),
                       layout::ScrollOffset { 0, static_cast<float>(owner->scroll_y) }, owner->scrolls);
-            return found ? std::optional(layout::divided(std::move(*found), scale > 0 ? static_cast<float>(scale) : 1.0f)) : std::nullopt;
+            return found ? std::optional(layout::divided(std::move(*found), page_scale(*owner))) : std::nullopt;
         };
         hooks.snapping_scrollers = [this, document](dom::Document const& from) -> std::vector<dom::Element const*> {
             Tab* const owner = tab_of(document);
@@ -7098,8 +7294,8 @@ struct Browser::Impl {
             if (!owner)
                 return { 0, 0 };
             if (FrameView const* const view = view_of(*owner, frame_holding_in(owner->frames, from)))
-                return { 0, static_cast<int>(std::lround(to_css_px(static_cast<float>(view->scroll_y)))) };
-            return { 0, static_cast<int>(std::lround(to_css_px(static_cast<float>(owner->scroll_y)))) };
+                return { 0, static_cast<int>(std::lround(to_css_px(*owner, static_cast<float>(view->scroll_y)))) };
+            return { 0, static_cast<int>(std::lround(to_css_px(*owner, static_cast<float>(owner->scroll_y)))) };
         };
         hooks.cookie_get = [this, page_url, container] { return loader.cookies_for(page_url, container); };
         hooks.cookie_set = [this, page_url, container](std::string_view line) { loader.set_cookie(page_url, line, container); };
@@ -7211,7 +7407,7 @@ struct Browser::Impl {
             if (it == owner->images.end() || !it->second.bitmap)
                 return std::nullopt;
             // The picture's density is per device px; naturalWidth is CSS px.
-            float const density = (it->second.density > 0 ? it->second.density : 1.0f) * scale;
+            float const density = (it->second.density > 0 ? it->second.density : 1.0f) * page_scale(*owner);
             return std::pair<int, int> { static_cast<int>(std::lround(static_cast<float>(it->second.bitmap->width()) / density)),
                 static_cast<int>(std::lround(static_cast<float>(it->second.bitmap->height()) / density)) };
         };
@@ -7247,7 +7443,7 @@ struct Browser::Impl {
                 return picture;
             picture.bitmap = it->second.bitmap;
             std::optional<net::Url> const base = image_base(*owner);
-            std::string const source = base ? image_source_key(element, *base) : std::string();
+            std::string const source = base ? image_source_key(*owner, element, *base) : std::string();
             if (auto const noted = owner->picture_origins->find(source); noted != owner->picture_origins->end()) {
                 picture.from = noted->second.from;
                 picture.allow_origin = noted->second.allow_origin;
@@ -7279,10 +7475,10 @@ struct Browser::Impl {
             if (level == "error")
                 std::fprintf(stderr, "[page] %s\n", line.c_str());
         };
-        css::MediaContext const media = media_context();
-        hooks.viewport_width = static_cast<float>(to_css_px(media.width));
-        hooks.viewport_height = static_cast<float>(to_css_px(media.height));
-        hooks.device_scale = scale;
+        css::MediaContext const media = media_context(tab);
+        hooks.viewport_width = static_cast<float>(to_css_px(tab, media.width));
+        hooks.viewport_height = static_cast<float>(to_css_px(tab, media.height));
+        hooks.device_scale = page_scale(tab);
         hooks.user_agent = std::string(net::user_agent());
         // A frame's document gets a realm of its own, fetched through the tab
         // that shows the page, by the framing rules its frames are drawn by.
@@ -7429,7 +7625,7 @@ struct Browser::Impl {
                 };
             }
             std::vector<css::LinkSheetOutcome> links;
-            tab.sheets = css::collect_stylesheets(*tab.document, &page_url, fetch_sheet, media_context(), inline_check, &links);
+            tab.sheets = css::collect_stylesheets(*tab.document, &page_url, fetch_sheet, media_context(tab), inline_check, &links);
             // Each stylesheet link's load or error event, once for each sheet
             // it names (HTML §4.6.7): the page may be waiting on it.
             std::unordered_map<dom::Element const*, std::string> heard;
@@ -7502,7 +7698,7 @@ struct Browser::Impl {
                         wanted.push_back(url);
                         return std::nullopt;
                     };
-                    collect_images(*tab.document, &page_url, note, media_context(), tab.realm ? &embedded : nullptr,
+                    collect_images(*tab.document, &page_url, note, media_context(tab), tab.realm ? &embedded : nullptr,
                         ImagePass { &tab.images, 0, nullptr, {} });
                     collect_background_images(tab.styles, note, &tab.backgrounds, nullptr, nullptr,
                         tab.backgrounds_of_all ? nullptr : &tab.backgrounds_of);
@@ -7518,7 +7714,7 @@ struct Browser::Impl {
                 // One pass now, of what is here, so the page shows; what is
                 // on its way is taken as it comes, a pass per batch.
                 bool more = false;
-                layout::ImageMap fresh = collect_images(*tab.document, &page_url, fetch_image, media_context(),
+                layout::ImageMap fresh = collect_images(*tab.document, &page_url, fetch_image, media_context(tab),
                     tab.realm ? &embedded : nullptr, ImagePass { &tab.images, images_per_pass, &more, picture_arrived(tab), tab.pictures_ahead.get() });
                 take_pictures(tab, fresh);
                 tab.images_owed = more;
@@ -9435,8 +9631,8 @@ struct Browser::Impl {
         hit.view = view;
         hit.realm = realm;
         hit.element = const_cast<dom::Element*>(target);
-        hit.init.client_x = static_cast<int>(std::lround(to_css_px(view ? px : static_cast<float>(x - chrome.content.x))));
-        hit.init.client_y = static_cast<int>(std::lround(to_css_px(view ? py - static_cast<float>(view->scroll_y) : static_cast<float>(y - chrome.content.y))));
+        hit.init.client_x = static_cast<int>(std::lround(to_css_px(*tab, view ? px : static_cast<float>(x - chrome.content.x))));
+        hit.init.client_y = static_cast<int>(std::lround(to_css_px(*tab, view ? py - static_cast<float>(view->scroll_y) : static_cast<float>(y - chrome.content.y))));
         return hit;
     }
 
@@ -9757,6 +9953,8 @@ struct Browser::Impl {
             }
             else if (c.menu_button.contains(x, y))
                 next = Hover::MenuButton;
+            else if (c.zoom_chip.contains(x, y))
+                next = Hover::ZoomChip;
             else if (c.address.contains(x, y))
                 next = Hover::Address;
             else if (c.permission_allow.contains(x, y))
@@ -11189,8 +11387,8 @@ struct Browser::Impl {
         ChromeLayout const chrome = layout_chrome();
         bindings::MouseInit init;
         init.button = 2;
-        init.client_x = static_cast<int>(std::lround(to_css_px(view ? px : static_cast<float>(x - chrome.content.x))));
-        init.client_y = static_cast<int>(std::lround(to_css_px(
+        init.client_x = static_cast<int>(std::lround(to_css_px(tab, view ? px : static_cast<float>(x - chrome.content.x))));
+        init.client_y = static_cast<int>(std::lround(to_css_px(tab, 
             view ? py - static_cast<float>(view->scroll_y) : static_cast<float>(y - chrome.content.y))));
         dom::Element& element = const_cast<dom::Element&>(*target);
         script_started = std::chrono::steady_clock::now();
@@ -11554,6 +11752,15 @@ struct Browser::Impl {
                     marks.children.push_back(std::move(item));
             }
             items.push_back(std::move(marks));
+        }
+        {
+            Tab const* const front = active_tab();
+            int const now = front ? zoom_percent(*front) : default_zoom;
+            MenuItem zoom = menu_item("Zoom (" + std::to_string(now) + "%)", {}, {});
+            zoom.children.push_back(menu_item("Zoom in", "Ctrl++", [this] { step_zoom(+1); }, now < zoom_steps[std::size(zoom_steps) - 1]));
+            zoom.children.push_back(menu_item("Zoom out", "Ctrl+-", [this] { step_zoom(-1); }, now > zoom_steps[0]));
+            zoom.children.push_back(menu_item("Actual size", "Ctrl+0", [this] { step_zoom(0); }, now != default_zoom));
+            items.push_back(std::move(zoom));
         }
         items.push_back({});
         if (!theme_presets.empty()) {
@@ -16947,6 +17154,7 @@ struct Browser::Impl {
             case Hover::Menu: // no menu is open here: the block above answered
             case Hover::MenuRow: break;
             case Hover::Address: focus_address(true); break;
+            case Hover::ZoomChip: step_zoom(0); break;
             case Hover::FindBox:
                 blur_address();
                 focus_find(true);
@@ -17008,8 +17216,8 @@ struct Browser::Impl {
                             ChromeLayout const chrome = layout_chrome();
                             bindings::MouseInit init;
                             init.client_x = static_cast<int>(std::lround(
-                                to_css_px(view ? px : static_cast<float>(x - chrome.content.x))));
-                            init.client_y = static_cast<int>(std::lround(to_css_px(
+                                to_css_px(*tab, view ? px : static_cast<float>(x - chrome.content.x))));
+                            init.client_y = static_cast<int>(std::lround(to_css_px(*tab, 
                                 view ? py - static_cast<float>(view->scroll_y) : static_cast<float>(y - chrome.content.y))));
                             init.ctrl = modifiers.ctrl;
                             init.shift = modifiers.shift;
@@ -17226,13 +17434,47 @@ struct Browser::Impl {
 
     // The page hears the wheel first, at the element under it, in CSS px; a
     // listener that cancels it keeps the page where it is (UI Events §5.4).
-    bool wheel_to_page(int x, int y, int dx, int dy)
+    // `ctrl`: rolled with Ctrl held, which the event says.
+    bool wheel_to_page(int x, int y, int dx, int dy, bool ctrl = false)
     {
-        std::optional<PageHit> const hit = page_hit(x, y);
+        std::optional<PageHit> hit = page_hit(x, y);
         if (!hit || !hit->element || !hit->realm)
             return true;
-        double const per_px = scale > 0 ? static_cast<double>(scale) : 1.0;
+        hit->init.ctrl = hit->init.ctrl || ctrl;
+        Tab const* const front = active_tab();
+        double const per_px = front ? static_cast<double>(page_scale(*front)) : 1.0;
         return hit->realm->wheel(*hit->element, hit->init, static_cast<double>(dx) / per_px, static_cast<double>(dy) / per_px);
+    }
+
+    // The wheel rolled over the page with Ctrl held: the page hears it as
+    // such — a map, a drawing board zooms itself and cancels it — and what
+    // it lets pass zooms the page a step, away from the reader in.
+    void zoom_wheel_at(int x, int y, int notches)
+    {
+        if (notches == 0)
+            return;
+        if (wheel_to_page(x, y, 0, -notches * theme.scroll_step, true))
+            step_zoom(notches > 0 ? +1 : -1);
+    }
+
+    // The same from a touchpad, whose travel comes in device px: a step
+    // for every two of the wheel's own.
+    void zoom_scroll_at(int x, int y, int dy)
+    {
+        if (!wheel_to_page(x, y, 0, dy, true)) {
+            zoom_travel = 0;
+            return;
+        }
+        zoom_travel += dy;
+        int const step = std::max(1, 2 * theme.scroll_step);
+        while (zoom_travel >= step) {
+            step_zoom(-1);
+            zoom_travel -= step;
+        }
+        while (zoom_travel <= -step) {
+            step_zoom(+1);
+            zoom_travel += step;
+        }
     }
 
     // Where the window must not scroll the page ahead of its thread: over a
@@ -17495,6 +17737,17 @@ struct Browser::Impl {
             case U'N':
                 if (key.shift)
                     new_tab_in(next_container()); // the container after this tab's, round to the default
+                return;
+            // Zoom. A page in an engine of its own hears the chord first,
+            // and what it leaves alone comes back to the shell as a step.
+            case U'=':
+            case U'+':
+            case U'-':
+            case U'0':
+                if (pages_in_engines && !address_focus && !find_focus)
+                    key_to_page(key);
+                else
+                    step_zoom(key.letter == U'-' ? -1 : key.letter == U'0' ? 0 : +1);
                 return;
             case U'W': close_tab(active); return;
             case U'R': reload(); return;
@@ -18295,8 +18548,16 @@ struct Browser::Impl {
                 text_left += static_cast<int>(text_width(words, t.font_size) + 0.5f) + 2 * t.padding;
             }
         }
-        Rect const text_area { text_left, inner.y, std::max(0, inner.right() - t.padding - text_left),
-            inner.height };
+        int const text_right = c.zoom_chip.is_empty() ? inner.right() - t.padding : c.zoom_chip.x - t.padding;
+        Rect const text_area { text_left, inner.y, std::max(0, text_right - text_left), inner.height };
+        if (!c.zoom_chip.is_empty() && tab) {
+            frame.fill_round_rect(c.zoom_chip, std::max(1, c.zoom_chip.height / 2),
+                hover == Hover::ZoomChip ? t.button_active_background : t.address_chip_background);
+            std::u32string const label = decode_utf8(zoom_label(*tab));
+            float const label_width = text_width(label, t.status_font_size);
+            draw_text(frame, label, static_cast<float>(c.zoom_chip.x) + (static_cast<float>(c.zoom_chip.width) - label_width) / 2,
+                centered_baseline(c.zoom_chip, t.status_font_size), t.status_font_size, t.address_chip_text);
+        }
         if (!text_area.is_empty()) {
             // Drawn onto the field through a clip, and not onto a strip of
             // the field's color laid over it: a field a theme makes
@@ -20312,6 +20573,7 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     engine->began_blank = blank;
     engine->shown_told = &tab == active_tab();
     engine->bookmarks_told = bookmarks.changes();
+    engine->zoom_told = zoom_changes;
     if (page_threads) {
         // The page's shell is made on the thread that is its own.
         std::shared_ptr<EngineSetup> const setup = std::make_shared<EngineSetup>();
@@ -20351,6 +20613,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->find_open = find_open;
         setup->find_query = find_query;
         setup->bookmarks = bookmarks;
+        setup->zoom_levels = zoom_levels;
+        setup->default_zoom = default_zoom;
         engine->threaded = true;
         engine->told_rect = rect;
         engine->told_scale = scale;
@@ -20395,6 +20659,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.find_query = find_query;
     page.bookmarks = bookmarks;
     page.bookmarks_known = page.bookmarks.changes();
+    page.zoom_levels = zoom_levels;
+    page.default_zoom = default_zoom;
     return engine;
 }
 
@@ -20744,7 +21010,7 @@ void Browser::mouse_down(int x, int y, int button, platform::Modifiers modifiers
 }
 void Browser::mouse_up(int, int, int button) { m_impl->mouse_up(button); }
 
-void Browser::wheel(int x, int y, int notches)
+void Browser::wheel(int x, int y, int notches, platform::Modifiers modifiers)
 {
     if (m_impl->builtin_chooser) {
         m_impl->builtin_chooser->layout(m_impl->layout_chrome().content, m_impl->chooser_look());
@@ -20755,6 +21021,18 @@ void Browser::wheel(int x, int y, int notches)
     m_impl->update_hover(x, y);
     if (!m_impl->menus.empty())
         return; // an open menu holds the pointer: nothing under it moves
+    if (modifiers.ctrl) {
+        // With Ctrl held the wheel zooms the page, unless the page takes it.
+        if (m_impl->pages_in_engines) {
+            if (m_impl->page_rect().contains(x, y)) {
+                auto const [px, py] = m_impl->to_page(x, y);
+                m_impl->ask_front([px, py, notches](Browser& page) { page.m_impl->zoom_wheel_at(px, py, notches); });
+            }
+        } else if (m_impl->layout_chrome().content.contains(x, y)) {
+            m_impl->zoom_wheel_at(x, y, notches);
+        }
+        return;
+    }
     if (m_impl->pages_in_engines) {
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
@@ -20771,12 +21049,23 @@ void Browser::wheel(int x, int y, int notches)
     m_impl->refresh_hover();
 }
 
-void Browser::scroll_pixels(int x, int y, int dx, int dy)
+void Browser::scroll_pixels(int x, int y, int dx, int dy, platform::Modifiers modifiers)
 {
     static_cast<void>(dx); // the page scrolls vertically only, as the wheel does
     m_impl->update_hover(x, y);
     if (!m_impl->menus.empty())
         return;
+    if (modifiers.ctrl) {
+        if (m_impl->pages_in_engines) {
+            if (m_impl->page_rect().contains(x, y)) {
+                auto const [px, py] = m_impl->to_page(x, y);
+                m_impl->ask_front([px, py, dy](Browser& page) { page.m_impl->zoom_scroll_at(px, py, dy); });
+            }
+        } else if (m_impl->layout_chrome().content.contains(x, y)) {
+            m_impl->zoom_scroll_at(x, y, dy);
+        }
+        return;
+    }
     if (m_impl->pages_in_engines) {
         if (m_impl->page_rect().contains(x, y)) {
             auto const [px, py] = m_impl->to_page(x, y);
@@ -20939,6 +21228,32 @@ void Browser::back() { m_impl->go(-1); }
 void Browser::forward() { m_impl->go(+1); }
 void Browser::reload() { m_impl->reload(); }
 void Browser::stop() { m_impl->stop_loading(m_impl->active); }
+int Browser::zoom_percent() const
+{
+    Impl::Tab const* const tab = m_impl->active_tab();
+    return tab ? m_impl->zoom_percent(*tab) : m_impl->default_zoom;
+}
+void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
+
+std::vector<std::string> Browser::profile_files() { return { "zoom.json" }; }
+std::string Browser::profile_file(std::string_view name) const
+{
+    if (name == "zoom.json")
+        return m_impl->zoom_json();
+    return {};
+}
+bool Browser::restore_profile_file(std::string_view name, std::string_view text)
+{
+    if (name == "zoom.json")
+        return m_impl->restore_zoom(text);
+    return false;
+}
+std::uint64_t Browser::profile_file_changes(std::string_view name) const
+{
+    if (name == "zoom.json")
+        return m_impl->zoom_changes;
+    return 0;
+}
 bool Browser::tab_loading(std::size_t index) const { return index < m_impl->tabs.size() && m_impl->tab_loading(m_impl->tabs[index]); }
 void Browser::new_tab() { m_impl->new_tab(); }
 void Browser::close_tab(std::size_t index) { m_impl->close_tab(index); }

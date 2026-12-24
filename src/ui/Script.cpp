@@ -239,6 +239,7 @@ struct Runner {
     // The folder `storage-folder` made, taken away again once the script
     // has passed; kept after a failure for what it holds to be read.
     std::filesystem::path storage_folder {};
+    std::map<std::string, std::string> held_profile_files {}; // profile-save's, by name
 
     void fail(std::string const& what)
     {
@@ -861,6 +862,42 @@ struct Runner {
                 return fail("pass: needs a number of milliseconds");
             clock_ms += *ms;
             browser.run_scripts();
+        } else if (command == "assert-zoom") {
+            // `assert-zoom <percent>`: the level the page in front is at.
+            auto const percent = int_arg(0);
+            if (!percent)
+                return fail("assert-zoom: needs a percentage");
+            expect_equal("assert-zoom", std::to_string(browser.zoom_percent()), std::to_string(*percent));
+        } else if (command == "ctrl-wheel-at") {
+            // `ctrl-wheel-at <x> <y> <notches>`: the wheel with Ctrl held.
+            auto const x = int_arg(0), y = int_arg(1), notches = int_arg(2);
+            if (!x || !y || !notches)
+                return fail("ctrl-wheel-at: needs x y notches");
+            platform::Modifiers held;
+            held.ctrl = true;
+            browser.wheel(*x, *y, *notches, held);
+            settle();
+        } else if (command == "profile-save") {
+            // `profile-save <name>` holds one of the profile's files as it
+            // stands; `profile-restore <name>` reads it back, as the next
+            // start would; `assert-profile-file <name> <text>` says what the
+            // held text is to contain.
+            held_profile_files[argument] = browser.profile_file(argument);
+        } else if (command == "profile-restore") {
+            auto const held = held_profile_files.find(argument);
+            if (held == held_profile_files.end())
+                return fail("profile-restore: nothing was saved as " + argument);
+            if (!browser.restore_profile_file(argument, held->second))
+                return fail("profile-restore: " + argument + " was not read back");
+            settle();
+        } else if (command == "assert-profile-file" || command == "assert-profile-file-lacks") {
+            if (args.size() < 2)
+                return fail(command + " <name> <text>");
+            std::string const wanted = argument.substr(argument.find(args[0]) + args[0].size() + 1);
+            std::string const text = browser.profile_file(args[0]);
+            bool const there = text.find(wanted) != std::string::npos;
+            if (there != (command == "assert-profile-file"))
+                fail(command + ": \"" + wanted + "\" is " + (there ? "" : "not ") + "in " + args[0] + ":\n" + text);
         } else if (command == "assert-loading") {
             // `assert-loading yes|no [<tab>]`: the tab in front, or the one numbered.
             if (args.empty() || (args[0] != "yes" && args[0] != "no"))
