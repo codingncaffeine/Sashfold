@@ -401,6 +401,7 @@ public:
     // animation plays and once more when it stops or leaves its effect.
     bool was_running = false;
     bool was_in_effect = false;
+    bool seen_by_a_step = false; // a rendering step has looked at it
 
     std::optional<double> current_time() const;
     // The timeline's time as this animation sees it: a scroll or view

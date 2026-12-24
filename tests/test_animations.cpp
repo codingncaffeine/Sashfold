@@ -318,6 +318,80 @@ void test_css_animations_and_transitions()
     CHECK(near(styles[t].opacity, 1, 1e-6));
 }
 
+// A transition and the frame it is first seen in. One shorter than a frame
+// is over by its first step, and the box takes the value it was going to;
+// one begun in a frame whose own work then ran on for seconds begins when
+// it is first seen, and is not over before anyone saw it.
+void test_a_transition_first_seen()
+{
+    auto document = html::parse_document(std::string_view("<!doctype html><div id=s></div><div id=u></div><div id=v></div>"));
+    dom::Element* const s = find_by_id(*document, "s");
+    dom::Element* const u = find_by_id(*document, "u");
+    dom::Element* const v = find_by_id(*document, "v");
+    CHECK(s && u && v);
+    if (!s || !u || !v)
+        return;
+    css::StyleSet const set(std::vector<css::SheetSource> { { std::string(
+        "#s { transition: opacity 10ms linear; opacity: 0 }"
+        "#u, #v { transition: opacity 1s linear; opacity: 0 }"
+        ".on { opacity: 1 !important }"), std::nullopt } });
+    css::DocumentAnimations& animations = css::DocumentAnimations::of(*document);
+    animations.now = 0;
+    css::StyleMap styles;
+    css::StyleRecord record;
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    animations.update(1000);
+    // --- Shorter than a frame.
+    set_attribute(*s, "class", "on");
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    std::vector<std::shared_ptr<css::Animation>> const brief = animations.relevant(s, false);
+    CHECK(brief.size() == 1);
+    if (brief.size() != 1)
+        return;
+    brief[0]->pending_in_flush = true; // as a change made inside a frame's callbacks is
+    CHECK(near(styles[s].opacity, 0, 1e-6)); // pending: at its start
+    // The step marks the box, and its style is then the value gone to:
+    // nothing here marks it by hand.
+    CHECK(animations.update(1016));
+    CHECK(brief[0]->play_state() == css::PlayState::Finished); // begun at 1000, ten milliseconds long
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    CHECK(near(styles[s].opacity, 1, 1e-6));
+    // --- Begun in a frame's own flush, the frame after on time: it began
+    // with the frame it was made in.
+    set_attribute(*u, "class", "on");
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    std::vector<std::shared_ptr<css::Animation>> const prompt = animations.relevant(u, false);
+    CHECK(prompt.size() == 1);
+    if (prompt.size() != 1)
+        return;
+    prompt[0]->pending_in_flush = true; // as a change made inside a frame's callbacks is
+    animations.update(1032);
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    CHECK(prompt[0]->start_time && near(*prompt[0]->start_time, 1016, 1e-6));
+    CHECK(near(styles[u].opacity, 0.016, 1e-4));
+    // --- The same, but the frame it was made in ran on for five seconds:
+    // it begins at the frame it is first seen in, and half a second later
+    // it is half way.
+    set_attribute(*v, "class", "on");
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    std::vector<std::shared_ptr<css::Animation>> const late = animations.relevant(v, false);
+    CHECK(late.size() == 1);
+    if (late.size() != 1)
+        return;
+    late[0]->pending_in_flush = true;
+    animations.update(6032);
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    CHECK(late[0]->start_time && near(*late[0]->start_time, 6032, 1e-6));
+    CHECK(late[0]->play_state() == css::PlayState::Running);
+    CHECK(near(styles[v].opacity, 0, 1e-6));
+    animations.update(6532);
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    CHECK(near(styles[v].opacity, 0.5, 1e-3));
+    animations.update(7100);
+    static_cast<void>(css::update_styles(*document, set, styles, record));
+    CHECK(near(styles[v].opacity, 1, 1e-6));
+}
+
 // Shadow lists as they animate: the shorter padded with transparent zero
 // shadows, inset meeting only inset, addition one list after the other,
 // and the blur held at zero when written back.
@@ -468,6 +542,7 @@ int main()
     test_cascade();
     test_play_state();
     test_css_animations_and_transitions();
+    test_a_transition_first_seen();
     test_calc_numbers();
     test_shadow_lists();
     return test::report("test_animations");

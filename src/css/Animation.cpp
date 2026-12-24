@@ -1091,7 +1091,12 @@ bool DocumentAnimations::update(double frame_time, std::function<bool(dom::Eleme
         if (!animation->pending() || !animation->timeline_active())
             continue;
         double ready = *animation->timeline_time();
-        if (animation->pending_in_flush && !animation->timeline->progress_based())
+        // One made ready in the last frame's own style flush began with
+        // that frame — unless that frame's work then ran on for long (a
+        // script that took seconds before or after the change): it is first
+        // seen now and begins now, or it would be over before anyone saw it.
+        constexpr double stalled_ms = 250;
+        if (animation->pending_in_flush && !animation->timeline->progress_based() && frame_time - prior <= stalled_ms)
             ready = std::min(ready, prior - animation->timeline->origin_time);
         animation->pending_in_flush = false;
         animation->run_pending_task(ready);
@@ -1121,10 +1126,14 @@ bool DocumentAnimations::update(double frame_time, std::function<bool(dom::Eleme
     for (std::shared_ptr<Animation> const& animation : animations) {
         bool const running = animation->play_state() == PlayState::Running;
         bool const in_effect = animation->effect && animation->effect->in_effect();
-        if (running || animation->was_running || in_effect != animation->was_in_effect) {
+        // (And one this step sees for the first time, whatever it finds: a
+        // transition shorter than a frame is over by its first step, and its
+        // box still wears the value it began at.)
+        if (!animation->seen_by_a_step || running || animation->was_running || in_effect != animation->was_in_effect) {
             mark_target(*animation);
             marked = marked || (animation->effect && animation->effect->target);
         }
+        animation->seen_by_a_step = true;
         animation->was_running = running;
         animation->was_in_effect = in_effect;
     }
