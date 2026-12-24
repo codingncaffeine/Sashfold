@@ -408,6 +408,8 @@ void convert_firefox(Conversion& c)
         c.set("tab-line", *line);
     if (std::optional<Color> const ring = c.color("tab_loading"))
         c.set("tab-loading", *ring);
+    if (std::optional<Color> const news = c.color("icons_attention"))
+        c.set("toolbar-icon-attention", *news);
     Color const icons = c.color("icons").value_or(toolbar_text.value_or(strip_text));
     c.set("toolbar-icon", icons);
     c.set("button-hover-background", c.color("button_background_hover").value_or(with_alpha(icons, 0x2b)));
@@ -526,12 +528,12 @@ void convert_firefox(Conversion& c)
 
     note_unknown(c, c.colors, "colors",
         { "frame", "frame_inactive", "tab_background_text", "tab_text", "toolbar_text", "bookmark_text", "toolbar",
-            "tab_selected", "tab_line", "tab_loading", "icons", "button_background_hover", "button_background_active",
+            "tab_selected", "tab_line", "tab_loading", "icons", "icons_attention", "button_background_hover", "button_background_active",
             "toolbar_bottom_separator", "toolbar_top_separator", "toolbar_field", "toolbar_field_text",
             "toolbar_field_border", "toolbar_field_focus", "toolbar_field_text_focus", "toolbar_field_border_focus",
             "toolbar_field_highlight", "toolbar_field_highlight_text", "popup", "popup_text", "popup_border",
             "popup_highlight", "popup_highlight_text", "ntp_background", "ntp_text" },
-        { "icons_attention", "tab_background_separator", "toolbar_vertical_separator",
+        { "tab_background_separator", "toolbar_vertical_separator",
             "toolbar_field_separator", "sidebar", "sidebar_border", "sidebar_text", "sidebar_highlight",
             "sidebar_highlight_text", "ntp_card_background" });
     note_unknown(c, c.images, "images", { "theme_frame", "additional_backgrounds" }, {});

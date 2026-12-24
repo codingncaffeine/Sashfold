@@ -108,7 +108,13 @@ std::vector<Stroke> const& strokes_of(Icon icon)
         line(2.5, 3.5, 13.5, 3.5), line(13.5, 3.5, 13.5, 12.5), line(13.5, 12.5, 2.5, 12.5), line(2.5, 12.5, 2.5, 3.5),
         line(2.5, 6.5, 13.5, 6.5),
     };
+    // An arrow down into a tray.
+    static std::vector<Stroke> const download = {
+        line(8, 2.5, 8, 9.5), line(5, 6.5, 8, 9.5), line(8, 9.5, 11, 6.5),
+        line(3, 10.5, 3, 13), line(3, 13, 13, 13), line(13, 13, 13, 10.5),
+    };
     switch (icon) {
+    case Icon::Download: return download;
     case Icon::Search: return search;
     case Icon::Window: return window;
     case Icon::Key: return key;

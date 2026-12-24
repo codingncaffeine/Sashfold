@@ -29,6 +29,14 @@
 //   assert-loading yes|no [<tab>]   whether the tab's page is still coming
 //   assert-suggestions <typed> => <url> | <url>   what history would
 //                        suggest for what has been typed, best first
+//   assert-downloads <names>   the list of downloads, latest first, joined
+//                        by " | "; one that failed in (parentheses)
+//   press-downloads      a press on the toolbar's downloads button
+//   assert-downloads-button none|plain|news   whether the toolbar has the
+//                        button, and whether it says a download has arrived
+//                        that the reader has not looked at
+//   assert-opened open|show <end of path>   what the desktop was last asked
+//                        to do with a file (a script's desktop opens nothing)
 //   assert-offers <rows>   what the address bar's list shows: each row
 //                        "kind: title — detail", the chosen one in
 //                        [brackets], joined by " | "; nothing while it is shut

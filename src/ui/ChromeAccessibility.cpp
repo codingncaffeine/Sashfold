@@ -187,6 +187,12 @@ platform::WindowState ChromeAccessibility::build(Browser& browser, bool window_a
             [](Browser& b, platform::WindowAction const&) { b.step_zoom(0); })
             .key_shortcuts = "Control+0";
     }
+    if (c.downloads_button.width > 0) {
+        NodeData& downloads = add("downloads", toolbar, Role::Button, "Downloads", c.downloads_button, press_at(c.downloads_button),
+            bit(State::HasPopup));
+        downloads.has_popup = "menu";
+        downloads.key_shortcuts = "Control+J";
+    }
     add("reader", toolbar, Role::Button, "Reader view", c.reader_button, [](Browser& b, platform::WindowAction const&) { b.toggle_reader(); });
     add("star", toolbar, Role::Button, "Bookmark this page", c.star_button, [](Browser& b, platform::WindowAction const&) { b.bookmark_page(); })
         .key_shortcuts = "Control+D";

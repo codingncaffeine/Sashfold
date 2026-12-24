@@ -50,6 +50,9 @@
 #include "ui/Bookmarks.h"
 #include "ui/BookmarksPage.h"
 #include "ui/Downloads.h"
+#include "platform/OpenFile.h"
+#include "ui/DownloadList.h"
+#include "ui/DownloadsPage.h"
 #include "ui/History.h"
 #include "ui/HistoryPage.h"
 #include "ui/Icons.h"
@@ -1313,6 +1316,8 @@ struct Browser::Impl {
         std::function<std::int64_t()> unix_clock;
         std::function<WallTime(std::int64_t)> local_clock;
         std::shared_ptr<History> history_store;
+        std::shared_ptr<DownloadList> download_list;
+        std::function<void(std::string const& path, platform::OpenAs how)> file_opener;
         bool window_active = true;
         bool window_visible = true;
         bool caret_blinks = false;
@@ -1561,6 +1566,7 @@ struct Browser::Impl {
         Address,
         ZoomChip, // the page's zoom, in the address bar while it is not the usual
         Suggestion, // a row of what the address bar offers: hover_index says which
+        Downloads, // the toolbar's downloads button
         FindBox,
         PermissionAllow, // the buttons of a page's question
         PermissionBlock,
@@ -2192,6 +2198,18 @@ struct Browser::Impl {
     // page's engine, each of which notes its own visits.
     std::shared_ptr<History> history_store = std::make_shared<History>();
     std::string history_notice; // what the history page says once of what was just done
+    // What the reader has downloaded (ui/DownloadList.h): one list for the
+    // window and every page's engine. How many it had been given when the
+    // reader last looked at it: the toolbar's button wears the accent while
+    // it has been given more. What hands a file to the desktop to be opened
+    // or shown in its folder (platform/OpenFile.h; a script's records what
+    // was asked). And a download that has just been taken, as a theme is:
+    // the tab stays on the page it shows.
+    std::shared_ptr<DownloadList> download_list = std::make_shared<DownloadList>();
+    std::uint64_t downloads_seen = 0;
+    std::string downloads_notice; // what the downloads page says once of a file that has just arrived
+    std::function<void(std::string const& path, platform::OpenAs how)> file_opener;
+    bool download_taken = false;
 
     Bitmap frame;
     // The frame as layers (Browser::frame_plan): whether it is asked for;
@@ -2715,6 +2733,8 @@ struct Browser::Impl {
             page.unix_clock = setup->unix_clock;
             page.local_clock = setup->local_clock;
             page.history_store = setup->history_store;
+            page.download_list = setup->download_list;
+            page.file_opener = setup->file_opener;
             page.window_active = setup->window_active;
             page.window_visible = setup->window_visible;
             page.caret_blinks = setup->caret_blinks;
@@ -4666,8 +4686,15 @@ struct Browser::Impl {
         c.reader_button = Rect { std::max(address_x, c.menu_button.x - step), button_y,
             t.button_size, t.button_size };
         c.star_button = Rect { std::max(address_x, c.reader_button.x - step), button_y, t.button_size, t.button_size };
+        // The downloads button stands before the star once something has
+        // been downloaded, and the address bar gives it the room.
+        int address_end = c.star_button.x;
+        if (download_list->size() > 0) {
+            c.downloads_button = Rect { std::max(address_x, c.star_button.x - step), button_y, t.button_size, t.button_size };
+            address_end = c.downloads_button.x;
+        }
         c.address = Rect { address_x, c.toolbar.y + (t.toolbar_height - t.address_height) / 2,
-            std::max(0, c.star_button.x - 2 * t.padding - address_x), t.address_height };
+            std::max(0, address_end - 2 * t.padding - address_x), t.address_height };
         // The zoom of the page in front, at the field's right end while it is
         // not the level every page begins at: a press puts it back.
         if (Tab const* const front = active_tab(); front && zoom_percent(*front) != default_zoom) {
@@ -8572,22 +8599,37 @@ struct Browser::Impl {
             theme_adopted = true;
             return "Theme put on: " + *put_on + " \xe2\x80\x94 it is under Themes in the menu from now on";
         }
-        entry.internal = true;
         if (downloads_directory.empty()) {
+            entry.internal = true;
             set_document(entry, unsupported_content_page(url, type, response.body.size()));
             return "Not saved, no downloads folder: " + name + " ("
                 + std::to_string(response.body.size()) + " bytes)";
         }
+        // Saved, and listed among the downloads; the tab stays on the page
+        // it shows, as in every browser.
         DownloadResult const saved
             = save_download(downloads_directory, name, response.body, response.final_url, referrer);
-        if (!saved.error.empty()) {
-            set_document(entry, error_page("Download failed", saved.error, url));
+        download_taken = true;
+        return note_download(saved, name, url, type, response.body.size());
+    }
+
+    // A file saved — or one that could not be — goes onto the list of
+    // downloads. What the status line says of it.
+    std::string note_download(DownloadResult const& saved, std::string const& asked_name, std::string const& url, std::string const& type,
+        std::size_t bytes)
+    {
+        DownloadEntry listed;
+        listed.file_name = saved.error.empty() ? saved.file_name : asked_name;
+        listed.path = saved.error.empty() ? saved.path : std::string();
+        listed.url = url;
+        listed.content_type = type;
+        listed.bytes = bytes;
+        listed.time = unix_now();
+        listed.error = saved.error;
+        download_list->add(std::move(listed));
+        if (!saved.error.empty())
             return "Download failed: " + saved.error;
-        }
-        set_document(entry,
-            download_page(saved.file_name, saved.path, response.body.size(), type, saved.marked));
-        return "Downloaded " + saved.file_name + " (" + std::to_string(response.body.size())
-            + " bytes)";
+        return "Downloaded " + saved.file_name + " (" + std::to_string(bytes) + " bytes)";
     }
 
     // What arrived is a browser theme — by its name (.xpi, .crx, .zip) or by
@@ -8756,8 +8798,7 @@ struct Browser::Impl {
                     // With what the reader typed into its form fields, as Chrome's viewer saves it.
                     std::vector<std::uint8_t> const bytes = pdf_bytes_to_save(*handle);
                     DownloadResult const saved = save_download(downloads_directory, handle->file_name, bytes, handle->url, "");
-                    tab.status = saved.error.empty() ? "Downloaded " + saved.file_name + " (" + std::to_string(bytes.size()) + " bytes)"
-                                                     : "Download failed: " + saved.error;
+                    tab.status = note_download(saved, handle->file_name, handle->url.serialize(), "application/pdf", bytes.size());
                 }
             }
             dirty.mark();
@@ -8799,6 +8840,10 @@ struct Browser::Impl {
             entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "bookmarks") {
             set_document(entry, bookmarks_document(load.url, entry, load.tab, load.own_page));
+            entry.internal = true;
+            entry.status = 200;
+        } else if (load.url.scheme == "about" && load.url.serialize_path() == "downloads") {
+            set_document(entry, downloads_document(load.url, entry, load.tab, load.own_page));
             entry.internal = true;
             entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "search") {
@@ -8941,6 +8986,23 @@ struct Browser::Impl {
             download_status = receive_download(entry, response, disposition, referrer);
         } else {
             entry.bytes = std::move(response.body);
+        }
+        if (download_taken) {
+            // Saved and listed: nothing was navigated to, and the page the
+            // reader was on stays where it is.
+            download_taken = false;
+            tab.status = download_status;
+            // The downloads page, if that is the page, is drawn again with
+            // the file on it: the same search as the reader had.
+            HistoryEntry const* const from = tab.current();
+            if (from && from->url.scheme == "about" && from->url.serialize_path() == "downloads") {
+                downloads_notice = download_status + ".";
+                if (std::optional<net::Url> const again = net::parse_url(downloads_view_address(downloads_request_of(from->url.query))))
+                    queue(load.tab, *again, Mode::Replace);
+            }
+            refresh_hover();
+            dirty.mark();
+            return false;
         }
         if (theme_adopted) {
             // A theme, and it is on: the page the reader chose it
@@ -10214,6 +10276,139 @@ struct Browser::Impl {
         open_tab_beside(from ? from->container : std::string(), *page, active, true);
     }
 
+    // --- Downloads -------------------------------------------------------------------
+
+    // A file handed to the desktop, to be opened or shown in its folder.
+    // What the status line or the page says of it.
+    std::string open_download(DownloadEntry const& entry, platform::OpenAs how)
+    {
+        if (!entry.error.empty() || entry.path.empty())
+            return entry.file_name + " was not saved, so there is nothing to open.";
+        if (!file_opener)
+            return "There is no desktop here to open " + entry.file_name + " with.";
+        file_opener(entry.path, how);
+        return how == platform::OpenAs::File ? "Asked your desktop to open " + entry.file_name + "."
+                                              : "Asked your desktop to show " + entry.file_name + " in its folder.";
+    }
+
+    // When a download arrived, as its row says it: today and yesterday by
+    // name, any other day by its date, then the time of day.
+    std::string download_when(std::int64_t at, std::int64_t now) const
+    {
+        WallTime const then = local_time(at);
+        WallTime const today = local_time(now);
+        WallTime const yesterday = local_time(now - 24 * 60 * 60);
+        auto const same = [&then](WallTime const& other) { return then.year == other.year && then.month == other.month && then.day == other.day; };
+        std::string const day = same(today) ? std::string("Today") : same(yesterday) ? std::string("Yesterday")
+                                                                                      : history_day_words(then.year, then.month, then.day, then.weekday);
+        return day + ", " + history_time_words(then.hour, then.minute);
+    }
+
+    // The page about the reader's downloads (ui/DownloadsPage.h), drawn as
+    // the list stands once what its address asks has been done — a file
+    // opened, shown, downloaded again, taken off the list — which is done
+    // only when the page itself asked.
+    std::string downloads_document(net::Url const& url, HistoryEntry& entry, std::size_t tab_index, bool own_page)
+    {
+        DownloadsRequest request = downloads_request_of(url.query);
+        bool const asked = request.acts();
+        DownloadsPageContent content;
+        if (asked && own_page) {
+            auto const found = [this](std::optional<std::uint64_t> const& id) { return id ? download_list->find(*id) : std::nullopt; };
+            if (std::optional<DownloadEntry> const one = found(request.open)) {
+                content.notice = open_download(*one, platform::OpenAs::File);
+            } else if (std::optional<DownloadEntry> const shown = found(request.show)) {
+                content.notice = open_download(*shown, platform::OpenAs::InFolder);
+            } else if (std::optional<DownloadEntry> const again = found(request.again)) {
+                if (std::optional<net::Url> const where = net::parse_url(again->url)) {
+                    queue(tab_index, *where, Mode::Push);
+                    content.notice = "Downloading " + again->file_name + " again.";
+                }
+            } else if (std::optional<DownloadEntry> const gone = found(request.remove)) {
+                download_list->remove(gone->id);
+                content.notice = "Took " + gone->file_name + " off the list. Its file was left where it is.";
+            } else if (request.clear) {
+                std::size_t const cleared = download_list->clear(0, std::numeric_limits<std::int64_t>::max());
+                content.notice = "Cleared the list: " + std::to_string(cleared) + (cleared == 1 ? " download" : " downloads")
+                    + ". The files were left where they are.";
+            } else {
+                content.notice = "That download is no longer on the list.";
+            }
+        }
+        if (asked) {
+            if (std::optional<net::Url> const view = net::parse_url(downloads_view_address(request))) {
+                entry.url = *view;
+                entry.final_url = *view;
+            }
+        }
+        if (content.notice.empty())
+            content.notice = std::exchange(downloads_notice, std::string());
+        // The list looked at is its news seen — by the window, which keeps
+        // what the button says.
+        if (engine_self)
+            ask_shell([](Impl& shell, std::size_t) {
+                shell.downloads_seen = shell.download_list->additions();
+                shell.dirty.mark();
+            });
+        else
+            downloads_seen = download_list->additions();
+        std::int64_t const now = unix_now();
+        content.view = request;
+        content.kept = download_list->size();
+        content.folder = downloads_directory;
+        for (DownloadEntry& listed : download_list->entries(request.search)) {
+            std::error_code probe;
+            bool const there = !listed.path.empty() && std::filesystem::exists(listed.path, probe);
+            content.rows.push_back(DownloadRow { std::move(listed), {}, there });
+            content.rows.back().when = download_when(content.rows.back().entry.time, now);
+        }
+        refresh_hover();
+        dirty.mark();
+        return downloads_page(content);
+    }
+
+    // The toolbar's downloads button: the files downloaded last, each
+    // opened by a press, and the way to the whole list. Looking at it is
+    // having seen the news.
+    void open_downloads_menu()
+    {
+        ChromeLayout const c = layout_chrome();
+        downloads_seen = download_list->additions();
+        std::vector<MenuItem> items;
+        std::vector<DownloadEntry> const latest = download_list->entries();
+        for (std::size_t i = 0; i < latest.size() && i < 5; ++i) {
+            DownloadEntry const& one = latest[i];
+            std::string label = one.file_name;
+            if (label.size() > 48) {
+                std::size_t cut = 45;
+                while (cut > 0 && (static_cast<unsigned char>(label[cut]) & 0xC0) == 0x80)
+                    --cut; // not inside a character
+                label = label.substr(0, cut) + "\xe2\x80\xa6";
+            }
+            bool const saved = one.error.empty() && !one.path.empty();
+            items.push_back(menu_item(std::move(label), saved ? download_size_words(one.bytes) : std::string("failed"), [this, one] {
+                std::string const said = open_download(one, platform::OpenAs::File);
+                if (Tab* const tab = active_tab())
+                    say_status(*tab, said);
+            }, saved));
+        }
+        if (!items.empty())
+            items.push_back({});
+        items.push_back(menu_item("Show all downloads", "Ctrl+J", [this] { open_own_page("about:downloads"); }));
+        open_menu(std::move(items), c.downloads_button.right(), c.downloads_button.bottom() + theme.border_width, true);
+        dirty.mark();
+    }
+
+    // The list latest first, by name, joined by " | "; one that failed in
+    // (parentheses). For scripts.
+    std::string downloads_text() const
+    {
+        std::string out;
+        for (DownloadEntry const& one : download_list->entries())
+            out += (out.empty() ? "" : " | ") + (one.error.empty() ? one.file_name : "(" + one.file_name + ")");
+        return out;
+    }
+
     // A day as the history page heads its visits with it: today and
     // yesterday by name, every day by its date.
     std::string history_day(WallTime const& of, WallTime const& today, WallTime const& yesterday) const
@@ -10846,6 +11041,8 @@ struct Browser::Impl {
                 next = Hover::Reload;
             else if (c.reader_button.contains(x, y))
                 next = Hover::Reader;
+            else if (c.downloads_button.contains(x, y))
+                next = Hover::Downloads;
             else if (c.star_button.contains(x, y))
                 next = Hover::Star;
             else if (!c.bookmarks_bar.is_empty() && c.bookmarks_bar.contains(x, y)) {
@@ -11551,6 +11748,9 @@ struct Browser::Impl {
         }
         if (any && window_visible)
             signature += static_cast<char>('a' + spinner_phase());
+        // (And the downloads button: there or not, with news or without.)
+        if (!engine_self)
+            signature += " d" + std::to_string(download_list->size()) + (download_list->additions() != downloads_seen ? "!" : "");
         return signature;
     }
 
@@ -12284,6 +12484,7 @@ struct Browser::Impl {
             if (name.find('.') == std::string::npos)
                 name += picture_extension(*bytes);
             DownloadResult const saved = save_download(downloads_directory, name, *bytes, url, referrer);
+            note_download(saved, name, url.serialize(), {}, bytes->size());
             tab->status = saved.error.empty() ? "Saved " + saved.file_name + " to " + downloads_directory
                                               : "Could not save the picture: " + saved.error;
         }
@@ -12714,6 +12915,7 @@ struct Browser::Impl {
             }
             items.push_back(std::move(past));
         }
+        items.push_back(menu_item("Downloads", "Ctrl+J", [this] { open_own_page("about:downloads"); }));
         {
             Tab const* const front = active_tab();
             int const now = front ? zoom_percent(*front) : default_zoom;
@@ -18114,6 +18316,7 @@ struct Browser::Impl {
             case Hover::Reload: reload_or_stop(); break;
             case Hover::Reader: toggle_reader(); break;
             case Hover::Star: bookmark_page(); break;
+            case Hover::Downloads: open_downloads_menu(); break;
             case Hover::Bookmark:
             case Hover::BookmarksOverflow:
                 press_bookmark_under(hover, hover_index, modifiers.ctrl ? 2 : 1);
@@ -18706,6 +18909,7 @@ struct Browser::Impl {
             case U'U': view_source(); return;
             case U'D': bookmark_page(); return;
             case U'H': open_own_page("about:history"); return;
+            case U'J': open_own_page("about:downloads"); return;
             case U'B':
                 if (key.shift)
                     toggle_bookmarks_bar();
@@ -19496,6 +19700,15 @@ struct Browser::Impl {
         paint_button(c.reader_button, Icon::Reader, reader_available(), hover == Hover::Reader, pressed == Hover::Reader);
         paint_button(c.star_button, page_bookmarked() ? Icon::StarFilled : Icon::Star, can_bookmark_page(), hover == Hover::Star,
             pressed == Hover::Star);
+        if (!c.downloads_button.is_empty()) {
+            // In the accent while a download has arrived that the reader has
+            // not looked at yet.
+            bool const news = download_list->additions() != downloads_seen;
+            if (hover == Hover::Downloads)
+                frame.fill_round_rect(c.downloads_button, t.button_corner_radius,
+                    pressed == Hover::Downloads ? t.button_active_background : t.button_hover_background);
+            draw_icon(frame, Icon::Download, c.downloads_button, icon_size(), news ? t.toolbar_icon_attention : t.toolbar_icon);
+        }
 
         // The bookmarks bar: each bookmark its icon — the page's own, a
         // folder's, or a blank sheet — and its title in the toolbar's text
@@ -21682,6 +21895,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->unix_clock = unix_clock;
         setup->local_clock = local_clock;
         setup->history_store = history_store;
+        setup->download_list = download_list;
+        setup->file_opener = file_opener;
         setup->window_active = window_active;
         setup->window_visible = window_visible;
         setup->caret_blinks = caret_blinks;
@@ -21732,6 +21947,8 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.unix_clock = unix_clock;
     page.local_clock = local_clock;
     page.history_store = history_store;
+    page.download_list = download_list;
+    page.file_opener = file_opener;
     page.window_active = window_active;
     page.window_visible = window_visible;
     page.caret_blinks = caret_blinks;
@@ -22320,7 +22537,7 @@ int Browser::zoom_percent() const
 }
 void Browser::step_zoom(int direction) { m_impl->step_zoom(direction); }
 
-std::vector<std::string> Browser::profile_files() { return { "zoom.json", "history.json", "settings.json" }; }
+std::vector<std::string> Browser::profile_files() { return { "zoom.json", "history.json", "settings.json", "downloads.json" }; }
 std::string Browser::profile_file(std::string_view name) const
 {
     if (name == "zoom.json")
@@ -22329,6 +22546,8 @@ std::string Browser::profile_file(std::string_view name) const
         return m_impl->history_store->json();
     if (name == "settings.json")
         return m_impl->settings_json();
+    if (name == "downloads.json")
+        return m_impl->download_list->json();
     return {};
 }
 std::function<std::string()> Browser::profile_file_maker(std::string_view name) const
@@ -22349,6 +22568,13 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
     }
     if (name == "settings.json")
         return m_impl->restore_settings(text);
+    if (name == "downloads.json") {
+        if (!m_impl->download_list->restore(text))
+            return false;
+        m_impl->downloads_seen = m_impl->download_list->additions(); // what an earlier run saved is no news
+        m_impl->dirty.mark();
+        return true;
+    }
     return false;
 }
 std::uint64_t Browser::profile_file_changes(std::string_view name) const
@@ -22359,8 +22585,18 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
         return m_impl->history_store->changes();
     if (name == "settings.json")
         return m_impl->settings_changes;
+    if (name == "downloads.json")
+        return m_impl->download_list->changes();
     return 0;
 }
+
+void Browser::set_file_opener(std::function<void(std::string const& path, platform::OpenAs how)> opener)
+{
+    m_impl->file_opener = std::move(opener);
+    m_impl->tell_pages([told = m_impl->file_opener](Browser& page) { page.set_file_opener(told); });
+}
+std::string Browser::downloads() const { return m_impl->downloads_text(); }
+bool Browser::downloads_news() const { return m_impl->download_list->additions() != m_impl->downloads_seen; }
 
 std::string Browser::address_suggestions() const { return m_impl->suggestions_text(); }
 void Browser::set_preconnects(bool on) { m_impl->preconnects = on; }

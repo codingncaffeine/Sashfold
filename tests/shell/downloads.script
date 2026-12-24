@@ -1,0 +1,116 @@
+# Downloads: a file a page gives that is no page is saved and listed, and the
+# tab stays on the page it shows; a button appears in the toolbar with the
+# latest files; about:downloads lists them all, the latest first, and opens
+# one, shows it in its folder, downloads it again or takes it off the list;
+# and the profile keeps the list between runs.
+# (The script's clock begins on Monday, January 5, 2026 at 9:41:20 in the
+# morning and moves only with `advance`. A script's desktop opens nothing:
+# `assert-opened` reads what it was asked.)
+resize 1200 820
+downloads-folder
+open data:text/html,<title>Reading</title>a page being read
+
+# Nothing downloaded yet: no button, an empty list, and the page says so.
+assert-downloads
+assert-downloads-button none
+key ctrl+j
+assert-tabs 2
+assert-title Downloads
+assert-url about:downloads
+assert-text Nothing has been downloaded yet.
+close-tab 1
+
+# A file that is no page is saved; the tab stays where it was, the status
+# line says what arrived, and the toolbar has its button from now on.
+open downloads-report.bin
+assert-status Downloaded downloads-report.bin (18 bytes)
+assert-title Reading
+assert-download downloads-report.bin 18 file
+assert-downloads downloads-report.bin
+assert-downloads-button news
+advance 60000
+open downloads-ledger.bin
+assert-title Reading
+assert-downloads downloads-ledger.bin | downloads-report.bin
+
+# The button's menu: the latest files first, each with its size, then the
+# way to the whole list; looking at it is having seen the news. Choosing a
+# file asks the desktop to open it.
+press-downloads
+assert-downloads-button plain
+assert-menu downloads-ledger.bin | downloads-report.bin | - | Show all downloads
+menu downloads-report.bin
+assert-opened open downloads-report.bin
+assert-status Asked your desktop to open downloads-report.bin.
+assert-opened
+
+# The page: each file with where it came from, its size and when it arrived.
+key ctrl+j
+assert-tabs 2
+assert-title Downloads
+assert-text 2.5 KB
+assert-text 18 bytes
+assert-text Today, 9:42 AM
+assert-text Today, 9:41 AM
+page-script console.log('listed: ' + [...document.querySelectorAll('.name')].map(a => a.textContent).join(' > '))
+assert-console listed: downloads-ledger.bin > downloads-report.bin
+
+# Open and Show in folder hand the file to the desktop, and the page says so.
+click-text-nth 2 Open
+assert-opened open downloads-report.bin
+assert-text Asked your desktop to open downloads-report.bin.
+assert-url about:downloads
+click-text-nth 1 Show
+assert-opened show downloads-ledger.bin
+assert-text Asked your desktop to show downloads-ledger.bin in its folder.
+
+# Searching reads names and addresses.
+open about:downloads?q=ledger
+page-script console.log('found: ' + [...document.querySelectorAll('.name')].map(a => a.textContent).join(' > '))
+assert-console found: downloads-ledger.bin
+assert-text 1 download found
+open about:downloads
+
+# Downloading again saves a second copy beside the first, under a name of
+# its own; the tab stays on the list, which is drawn again with the copy on it.
+advance 60000
+click-text-nth 2 again
+assert-downloads downloads-report (1).bin | downloads-ledger.bin | downloads-report.bin
+assert-download "downloads-report (1).bin" 18 file
+assert-title Downloads
+assert-text Downloaded downloads-report (1).bin (18 bytes).
+assert-text Today, 9:43 AM
+page-script console.log('with the copy: ' + [...document.querySelectorAll('.name')].map(a => a.textContent).join(' > '))
+assert-console with the copy: downloads-report (1).bin > downloads-ledger.bin > downloads-report.bin
+assert-downloads-button plain
+
+# Taking one off the list leaves its file where it is.
+click-text-nth 1 Remove
+assert-downloads downloads-ledger.bin | downloads-report.bin
+assert-text Took downloads-report (1).bin off the list. Its file was left where it is.
+assert-download "downloads-report (1).bin" 18 file
+
+# A page of the web cannot ask for any of it: its link opens the list and
+# nothing more.
+open downloads-trap.html
+click-text traplink
+assert-title Downloads
+assert-opened
+back
+click-text sweeplink
+assert-title Downloads
+assert-downloads downloads-ledger.bin | downloads-report.bin
+
+# The profile keeps the list: taken away and read back, it is as it was;
+# and what an earlier run saved is no news.
+assert-profile-file downloads.json downloads-ledger.bin
+profile-save downloads.json
+open about:downloads
+click-text Clear
+assert-downloads
+assert-text Cleared the list: 2 downloads. The files were left where they are.
+assert-downloads-button none
+assert-profile-file-lacks downloads.json downloads-ledger.bin
+profile-restore downloads.json
+assert-downloads downloads-ledger.bin | downloads-report.bin
+assert-downloads-button plain

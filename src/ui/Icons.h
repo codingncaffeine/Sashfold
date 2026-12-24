@@ -37,6 +37,7 @@ enum class Icon {
     Key, // a key lying on its side, its ring at the left: a security key's request
     Search, // a lens: a search the address bar offers
     Window, // a window with its bar along the top: a tab that is open, to go to
+    Download, // an arrow down into a tray: what has been downloaded
 };
 
 // The icon `size` device px square, centered in `box`, in `color`.

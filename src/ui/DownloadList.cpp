@@ -1,0 +1,226 @@
+#include "ui/DownloadList.h"
+
+#include "core/Json.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace sashfold::ui {
+
+namespace {
+
+char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
+
+std::string lowered(std::string_view text)
+{
+    std::string out(text);
+    for (char& c : out)
+        c = lower(c);
+    return out;
+}
+
+std::vector<std::string> words_of(std::string_view text)
+{
+    std::vector<std::string> words;
+    std::string word;
+    for (char const c : text) {
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            if (!word.empty())
+                words.push_back(std::move(word));
+            word.clear();
+        } else {
+            word += lower(c);
+        }
+    }
+    if (!word.empty())
+        words.push_back(std::move(word));
+    return words;
+}
+
+std::string quoted(std::string_view text)
+{
+    std::string out = "\"";
+    for (char const ch : text) {
+        auto const c = static_cast<unsigned char>(ch);
+        if (c == '"') {
+            out += "\\\"";
+        } else if (c == '\\') {
+            out += "\\\\";
+        } else if (c == '\n') {
+            out += "\\n";
+        } else if (c == '\r') {
+            out += "\\r";
+        } else if (c == '\t') {
+            out += "\\t";
+        } else if (c < 0x20) {
+            char buffer[8];
+            std::snprintf(buffer, sizeof buffer, "\\u%04x", static_cast<unsigned>(c));
+            out += buffer;
+        } else {
+            out += ch;
+        }
+    }
+    out += '"';
+    return out;
+}
+
+}
+
+std::uint64_t DownloadList::add(DownloadEntry entry)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    entry.id = m_next_id++;
+    std::uint64_t const id = entry.id;
+    m_entries.push_back(std::move(entry));
+    if (m_entries.size() > kept)
+        m_entries.erase(m_entries.begin(), m_entries.begin() + static_cast<std::ptrdiff_t>(m_entries.size() - kept));
+    ++m_changes;
+    ++m_additions;
+    return id;
+}
+
+std::vector<DownloadEntry> DownloadList::entries(std::string_view words) const
+{
+    std::vector<std::string> const wanted = words_of(words);
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::vector<DownloadEntry> out;
+    for (std::size_t i = m_entries.size(); i-- > 0;) {
+        DownloadEntry const& entry = m_entries[i];
+        if (!wanted.empty()) {
+            std::string const text = lowered(entry.file_name) + '\n' + lowered(entry.url);
+            if (!std::all_of(wanted.begin(), wanted.end(), [&text](std::string const& word) { return text.find(word) != std::string::npos; }))
+                continue;
+        }
+        out.push_back(entry);
+    }
+    return out;
+}
+
+std::optional<DownloadEntry> DownloadList::find(std::uint64_t id) const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    for (DownloadEntry const& entry : m_entries) {
+        if (entry.id == id)
+            return entry;
+    }
+    return std::nullopt;
+}
+
+std::size_t DownloadList::size() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_entries.size();
+}
+
+bool DownloadList::remove(std::uint64_t id)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::size_t const gone = std::erase_if(m_entries, [id](DownloadEntry const& entry) { return entry.id == id; });
+    if (gone == 0)
+        return false;
+    ++m_changes;
+    return true;
+}
+
+std::size_t DownloadList::clear(std::int64_t from, std::int64_t until)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::size_t const gone = std::erase_if(m_entries, [from, until](DownloadEntry const& entry) { return entry.time >= from && entry.time < until; });
+    if (gone > 0)
+        ++m_changes;
+    return gone;
+}
+
+std::string DownloadList::json() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    std::string out = "{\n  \"version\": 1,\n  \"downloads\": [";
+    bool first = true;
+    for (DownloadEntry const& entry : m_entries) {
+        out += first ? "\n" : ",\n";
+        first = false;
+        out += "    { \"name\": " + quoted(entry.file_name) + ", \"path\": " + quoted(entry.path) + ", \"url\": " + quoted(entry.url)
+            + ", \"type\": " + quoted(entry.content_type) + ", \"bytes\": " + std::to_string(entry.bytes) + ", \"time\": "
+            + std::to_string(entry.time);
+        if (!entry.error.empty())
+            out += ", \"error\": " + quoted(entry.error);
+        out += " }";
+    }
+    out += first ? "]\n}\n" : "\n  ]\n}\n";
+    return out;
+}
+
+bool DownloadList::restore(std::string_view json)
+{
+    std::optional<JsonValue> const root = JsonValue::parse(json);
+    JsonValue const* const list = root && root->is_object() ? root->get("downloads") : nullptr;
+    if (!list || !list->is_array())
+        return false;
+    std::vector<DownloadEntry> read;
+    auto const text_of = [](JsonValue const& value, char const* key) {
+        JsonValue const* const field = value.get(key);
+        return field && field->is_string() ? field->as_string() : std::string();
+    };
+    auto const number_of = [](JsonValue const& value, char const* key) {
+        JsonValue const* const field = value.get(key);
+        return field && field->is_number() && field->as_number() > 0 ? field->as_number() : 0.0;
+    };
+    for (JsonValue const& value : list->as_array()) {
+        if (!value.is_object())
+            continue;
+        DownloadEntry entry;
+        entry.file_name = text_of(value, "name");
+        entry.path = text_of(value, "path");
+        entry.url = text_of(value, "url");
+        entry.content_type = text_of(value, "type");
+        entry.bytes = static_cast<std::uint64_t>(number_of(value, "bytes"));
+        entry.time = static_cast<std::int64_t>(number_of(value, "time"));
+        entry.error = text_of(value, "error");
+        if (entry.file_name.empty())
+            continue;
+        read.push_back(std::move(entry));
+    }
+    if (read.size() > kept)
+        read.erase(read.begin(), read.begin() + static_cast<std::ptrdiff_t>(read.size() - kept));
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_entries = std::move(read);
+    m_next_id = 1;
+    for (DownloadEntry& entry : m_entries)
+        entry.id = m_next_id++;
+    ++m_changes;
+    return true;
+}
+
+std::uint64_t DownloadList::changes() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_changes;
+}
+
+std::uint64_t DownloadList::additions() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_additions;
+}
+
+std::string download_size_words(std::uint64_t bytes)
+{
+    if (bytes < 1000)
+        return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
+    static constexpr char const* units[] = { "KB", "MB", "GB", "TB" };
+    double amount = static_cast<double>(bytes) / 1000.0;
+    std::size_t unit = 0;
+    while (amount >= 999.95 && unit + 1 < std::size(units)) {
+        amount /= 1000.0;
+        ++unit;
+    }
+    char text[32];
+    // One decimal under ten, none from ten up: 1.5 KB, 12 MB.
+    if (amount < 9.95)
+        std::snprintf(text, sizeof text, "%.1f %s", amount, units[unit]);
+    else
+        std::snprintf(text, sizeof text, "%.0f %s", amount, units[unit]);
+    return text;
+}
+
+}

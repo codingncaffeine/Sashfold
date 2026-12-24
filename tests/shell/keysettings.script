@@ -244,7 +244,7 @@ assert-title Later asked
 assert-key-settings
 assert-key-sheet touch-key webauthn.test
 main-menu
-assert-menu New tab | - | Find in page | Reader mode | Bookmarks > | History > | Zoom (100%) > | - | Settings > | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
+assert-menu New tab | - | Find in page | Reader mode | Bookmarks > | History > | Downloads | Zoom (100%) > | - | Settings > | Command palette | - | Developer tools | View page source | - | About Sashfold | Quit
 key escape
 key escape
 assert-key-sheet

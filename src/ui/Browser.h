@@ -24,6 +24,7 @@
 #include "platform/FileChooser.h"
 #include "platform/Window.h"
 #include "platform/Notifier.h"
+#include "platform/OpenFile.h"
 #include "ui/Theme.h"
 
 #include <cstddef>
@@ -359,6 +360,7 @@ struct ChromeLayout {
     Rect reload_button;
     Rect reader_button;
     Rect star_button; // bookmark the page in front, before the reader's button
+    Rect downloads_button; // before the star once something has been downloaded; empty until then
     // The bookmarks bar under the toolbar — empty while it is not shown —
     // with the bookmarks of it that fit, left to right, by their ids, and
     // the chevrons at its right end when some did not.
@@ -804,6 +806,24 @@ public:
     // site back at the level every site begins at.
     void step_zoom(int direction);
 
+    // --- Downloads ----------------------------------------------------------
+    // A file a page gives that is no page is saved to the downloads folder
+    // and listed; the tab stays on the page it shows. A button appears in
+    // the toolbar, in the accent while there is a download the reader has
+    // not looked at, with the latest files and the way to about:downloads
+    // (Ctrl+J), where each can be opened, shown in its folder, downloaded
+    // again or taken off the list. The profile keeps the list as
+    // downloads.json. A file is opened only at the reader's asking, by the
+    // desktop: `opener` hands it over (platform/OpenFile.h); without one
+    // nothing can be opened.
+    void set_file_opener(std::function<void(std::string const& path, platform::OpenAs how)> opener);
+    // The list, latest first, by name, joined by " | "; one that failed in
+    // (parentheses). For scripts.
+    std::string downloads() const;
+    // Whether a download has arrived that the reader has not looked at:
+    // what the toolbar's button says in the accent.
+    bool downloads_news() const;
+
     // --- What the address bar offers, and searching --------------------------
     // As the reader types into the address bar a list opens under it: what
     // Enter would do, then the open tabs, bookmarks and visited pages that
@@ -840,7 +860,7 @@ public:
     // --- The profile's files ------------------------------------------------
     // What the shell keeps between runs beside the session, the bookmarks
     // and the pages' storage, each a file of the profile by its name
-    // ("zoom.json", "history.json", "settings.json"): the text it holds now, read back at the next start —
+    // ("zoom.json", "history.json", "settings.json", "downloads.json"): the text it holds now, read back at the next start —
     // false, nothing changed, for a text that is not that file — and a count
     // that moves when it has changed and is to be written.
     static std::vector<std::string> profile_files();

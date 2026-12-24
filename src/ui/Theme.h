@@ -130,6 +130,9 @@ struct Theme {
     // The ring a tab wears in its icon's place while its page is loading:
     // tab_loading.
     Color tab_loading = Color::rgb(0x5b, 0x9c, 0xf6); // accent
+    // A toolbar button's glyph while it has news for the reader — a
+    // download that has arrived and not been looked at: icons_attention.
+    Color toolbar_icon_attention = Color::rgb(0x5b, 0x9c, 0xf6); // accent
     // What stands inside the address bar beside its text — the page's zoom
     // while it is not the usual: the chip's fill and its words.
     Color address_chip_background = Color::rgb(0x33, 0x39, 0x44); // button-hover-background

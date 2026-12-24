@@ -2410,6 +2410,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     // The desktop's file chooser, for file inputs: opened on a thread of its
     // own, which wakes the loop when it has answered.
     browser.set_file_chooser([waker](platform::FileChoice choice) { return platform::open_file_chooser(std::move(choice), [waker] { waker->wake(); }); });
+    // A download the reader asks to open, or to see in its folder, is the
+    // desktop's to open: asked on a thread of its own.
+    browser.set_file_opener([](std::string const& path, platform::OpenAs how) { platform::open_with_desktop(path, how); });
     // The PDF viewer's print button: the system's print dialog, on a thread of its own.
     ui::set_pdf_printer([waker](platform::PrintJob job) { return platform::print_document(std::move(job), [waker] { waker->wake(); }); });
     struct PrinterLet {

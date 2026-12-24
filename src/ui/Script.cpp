@@ -240,6 +240,9 @@ struct Runner {
     // has passed; kept after a failure for what it holds to be read.
     std::filesystem::path storage_folder {};
     std::map<std::string, std::string> held_profile_files {}; // profile-save's, by name
+    // What the browser last asked the desktop to open or show: "open" or
+    // "show", a space, and the file's path. A script's desktop opens nothing.
+    std::shared_ptr<std::string> opened = std::make_shared<std::string>();
 
     void fail(std::string const& what)
     {
@@ -655,11 +658,18 @@ struct Runner {
             // `assert-download <file> <min bytes> [<ending>]`: the file is in
             // the downloads folder, at least that large, and ends with the
             // text (a PDF's "%%EOF", with its final newline allowed).
+            // (A name with a space in it goes in "quotes".)
             std::istringstream words(argument);
             std::string name;
             long long min_bytes = 0;
             std::string ending;
-            words >> name >> min_bytes;
+            if (argument.starts_with('"')) {
+                words.get();
+                std::getline(words, name, '"');
+            } else {
+                words >> name;
+            }
+            words >> min_bytes;
             std::getline(words >> std::ws, ending);
             std::filesystem::path const folder = std::filesystem::temp_directory_path() / ("sashfold-script-" + stem + "-downloads");
             std::ifstream file(folder / name, std::ios::binary);
@@ -875,6 +885,37 @@ struct Runner {
             if (wanted.starts_with(" "))
                 wanted.erase(0, 1);
             expect_equal("assert-suggestions", browser.history_suggestions(typed), wanted);
+        } else if (command == "assert-downloads") {
+            // `assert-downloads <names>`: the list of downloads, latest
+            // first, joined by " | "; one that failed in (parentheses).
+            expect_equal("assert-downloads", browser.downloads(), argument);
+        } else if (command == "press-downloads") {
+            // `press-downloads`: a press on the toolbar's downloads button,
+            // where it is drawn.
+            Rect const button = browser.chrome_layout().downloads_button;
+            if (button.is_empty())
+                return fail("press-downloads: the toolbar has no downloads button");
+            click(button.x + button.width / 2, button.y + button.height / 2, 1);
+        } else if (command == "assert-downloads-button") {
+            // `assert-downloads-button none|plain|news`: whether the toolbar
+            // has the button, and whether it says a download has arrived
+            // that the reader has not looked at.
+            std::string const shown = browser.chrome_layout().downloads_button.is_empty() ? "none" : browser.downloads_news() ? "news" : "plain";
+            expect_equal("assert-downloads-button", shown, argument);
+        } else if (command == "assert-opened") {
+            // `assert-opened open|show <end of the path>`: what the desktop
+            // was last asked to do with a file; nothing after the verb for
+            // nothing asked since the last such assertion.
+            std::string const asked = std::exchange(*opened, std::string());
+            if (argument.empty()) {
+                expect_equal("assert-opened", asked, argument);
+            } else {
+                std::size_t const gap = argument.find(' ');
+                std::string const how = argument.substr(0, gap);
+                std::string const end = gap == std::string::npos ? std::string() : argument.substr(gap + 1);
+                if (!asked.starts_with(how + " ") || !asked.ends_with(end))
+                    fail("assert-opened: expected \"" + how + " â¦" + end + "\", got \"" + asked + "\"");
+            }
         } else if (command == "assert-offers") {
             // `assert-offers <rows>`: what the address bar's list shows, each
             // row "kind: title — detail", the chosen one in [brackets],
@@ -1737,6 +1778,10 @@ ScriptResult run_script(Browser& browser, std::string const& path, bool update_g
     // The new-tab page's time: a Monday morning, the same on every machine.
     browser.set_wall_clock([] { return WallTime { 2026, 1, 5, 1, 9, 41, 20 }; });
     browser.set_preconnects(false); // a script opens no connection the reader did not ask for
+    // And hands no file to the desktop: what was asked is kept, for assert-opened.
+    browser.set_file_opener([opened = runner.opened](std::string const& asked_path, platform::OpenAs how) {
+        *opened = std::string(how == platform::OpenAs::File ? "open " : "show ") + asked_path;
+    });
     // The time in the world begins at that same Monday morning and moves
     // with the script's clock; a moment's calendar day and time of day are
     // worked out as at Greenwich, so that they are the same on every machine.
