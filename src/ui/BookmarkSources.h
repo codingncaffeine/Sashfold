@@ -37,10 +37,15 @@ std::optional<std::string> mozlz4_decompress(std::span<std::uint8_t const> bytes
 
 // The dated copies kept of the reader's own bookmarks in a folder of the
 // profile, newest first; and the keeping of one: today's copy of `json`
-// unless there is one already, the oldest dropped past ten. `today` is
-// YYYY-MM-DD.
+// unless there is one already, the oldest dropped past `keep` of them.
+// `today` is YYYY-MM-DD.
 std::vector<BookmarkBackup> list_bookmark_backups(std::string const& directory);
-bool keep_bookmark_backup(std::string const& directory, std::string_view json, std::string_view today);
+bool keep_bookmark_backup(std::string const& directory, std::string_view json, std::string_view today, int keep = 10);
+// A copy the reader asked for, whether or not the day has one: named with
+// the day and the time of day (`time` is HHMMSS), and counted among the
+// same `keep`. Its key; nullopt when it could not be written.
+std::optional<std::string> keep_bookmark_backup_now(std::string const& directory, std::string_view json, std::string_view today,
+    std::string_view time, int keep = 10);
 // The copy kept of the bookmarks as they stand just before a dated copy is
 // put back in their place, so that a restore can itself be undone: numbered
 // within its day, the oldest dropped past ten. Its key; nullopt when it

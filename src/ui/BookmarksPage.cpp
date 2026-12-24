@@ -3,6 +3,7 @@
 #include "core/Base64.h"
 #include "ui/InternalPages.h"
 
+#include <algorithm>
 #include <span>
 #include <utility>
 
@@ -77,7 +78,7 @@ std::string trimmed(std::string_view text)
 
 std::size_t bookmarks_in(BookmarkNode const& node)
 {
-    std::size_t count = node.folder ? 0 : 1;
+    std::size_t count = node.folder || node.separator ? 0 : 1;
     for (BookmarkNode const& child : node.children)
         count += bookmarks_in(child);
     return count;
@@ -99,6 +100,27 @@ constexpr std::string_view transfer_icon
 constexpr std::string_view star_icon
     = R"(<svg width="56" height="56" viewBox="0 0 16 16"><path d="M8 2.2l1.7 3.9 4.2.4-3.2 2.8 1 4.1L8 11.2l-3.7 2.2 1-4.1L2.1 6.5l4.2-.4z" fill="#eef1f6" stroke="#c3c9d4" stroke-width="0.7"/></svg>)";
 
+char const* order_word(BookmarkOrder order)
+{
+    switch (order) {
+    case BookmarkOrder::Name: return "name";
+    case BookmarkOrder::Newest: return "newest";
+    case BookmarkOrder::Oldest: return "oldest";
+    case BookmarkOrder::MostVisited: return "visited";
+    case BookmarkOrder::Arranged: break;
+    }
+    return "";
+}
+
+BookmarkOrder order_of(std::string_view word)
+{
+    return word == "name" ? BookmarkOrder::Name
+        : word == "newest" ? BookmarkOrder::Newest
+        : word == "oldest" ? BookmarkOrder::Oldest
+        : word == "visited" ? BookmarkOrder::MostVisited
+                            : BookmarkOrder::Arranged;
+}
+
 std::string view_query(BookmarksRequest const& view)
 {
     if (view.transfer)
@@ -108,6 +130,8 @@ std::string view_query(BookmarksRequest const& view)
         query = "in=" + std::to_string(*view.in);
     if (view.search && !view.search->empty())
         query += (query.empty() ? "" : "&") + std::string("q=") + query_encoded(*view.search);
+    else if (view.order != BookmarkOrder::Arranged)
+        query += (query.empty() ? "" : "&") + std::string("order=") + order_word(view.order);
     return query;
 }
 
@@ -127,6 +151,8 @@ std::string hidden_view(BookmarksRequest const& view)
         out += "<input type=\"hidden\" name=\"in\" value=\"" + std::to_string(*view.in) + "\">";
     if (view.search && !view.search->empty())
         out += "<input type=\"hidden\" name=\"q\" value=\"" + escaped(*view.search) + "\">";
+    else if (view.order != BookmarkOrder::Arranged)
+        out += "<input type=\"hidden\" name=\"order\" value=\"" + std::string(order_word(view.order)) + "\">";
     return out;
 }
 
@@ -184,9 +210,21 @@ std::string edit_form(Bookmarks const& bookmarks, BookmarkNode const& node, Book
 std::string item_row(Bookmarks const& bookmarks, BookmarkNode const& node, BookmarksRequest const& view,
     std::vector<BookmarkNode const*> const* found_under)
 {
-    if (view.edit && *view.edit == node.id)
+    if (view.edit && *view.edit == node.id && !node.separator)
         return edit_form(bookmarks, node, view);
     std::string const id = std::to_string(node.id);
+    // Moving by a place is for the reader's own arrangement: in another
+    // order the list is not the folder's.
+    bool const movable = !found_under && view.order == BookmarkOrder::Arranged;
+    if (node.separator) {
+        std::string line = "<div class=\"item separator\"><div class=\"what\"><hr><div class=\"sub\">Separator</div></div><div class=\"do\">";
+        if (movable) {
+            line += "<a href=\"" + escaped(asking(view, "up=" + id)) + "\">Up</a><a href=\"" + escaped(asking(view, "down=" + id))
+                + "\">Down</a>";
+        }
+        line += "<a class=\"danger\" href=\"" + escaped(asking(view, "remove=" + id)) + "\">Remove</a></div></div>\n";
+        return line;
+    }
     std::string out = "<div class=\"item\">" + icon_of(node) + "<div class=\"what\">";
     if (node.folder) {
         out += "<a class=\"name\" href=\"about:bookmarks?in=" + id + "\">" + escaped(node.title.empty() ? "(no name)" : node.title) + "</a>";
@@ -202,7 +240,7 @@ std::string item_row(Bookmarks const& bookmarks, BookmarkNode const& node, Bookm
         out += "<div class=\"sub path\">in " + escaped(path) + "</div>";
     }
     out += "</div><div class=\"do\"><a href=\"" + escaped(asking(view, "edit=" + id)) + "\">Edit</a>";
-    if (!found_under) {
+    if (movable) {
         out += "<a href=\"" + escaped(asking(view, "up=" + id)) + "\">Up</a><a href=\"" + escaped(asking(view, "down=" + id)) + "\">Down</a>";
     }
     out += "<a class=\"danger\" href=\"" + escaped(asking(view, "remove=" + id)) + "\">Remove</a></div></div>\n";
@@ -222,7 +260,7 @@ void side_folder(std::string& out, BookmarkNode const& folder, int depth, std::u
     }
 }
 
-std::string transfer_view(BookmarksRequest const& view, BookmarksSurroundings const& surroundings)
+std::string transfer_view(BookmarksRequest const& view, BookmarksSurroundings const& surroundings, int backups_kept)
 {
     std::string out = "<div class=\"head\"><h2>Import and backup</h2></div>\n";
 
@@ -246,7 +284,7 @@ std::string transfer_view(BookmarksRequest const& view, BookmarksSurroundings co
 
     out += "<div class=\"section\"><h3>From a bookmarks file</h3>"
            "<p class=\"explain\">Every browser can write its bookmarks out as a bookmarks file (\"Export bookmarks to HTML\"). "
-           "Those found in your downloads, desktop, documents and home folders are listed; any other can be named by its path.</p>\n";
+           "Those found in your downloads, desktop, documents and home folders are listed; any other can be chosen or named by its path.</p>\n";
     bool any_file = false;
     for (BookmarkSource const& source : surroundings.sources) {
         if (!source.browser.empty())
@@ -259,17 +297,27 @@ std::string transfer_view(BookmarksRequest const& view, BookmarksSurroundings co
     }
     if (!any_file)
         out += "<p class=\"none\">No bookmarks file was found in those folders.</p>\n";
+    out += "<p><a class=\"button\" href=\"" + escaped(asking(view, "choose=1")) + "\">Choose a file\xE2\x80\xA6</a></p>\n";
     out += "<form class=\"line\" action=\"about:bookmarks\">" + hidden_view(view)
         + "<input class=\"wide\" name=\"import\" placeholder=\"The path of a bookmarks file, e.g. /home/you/bookmarks.html\"><button>Import this file</button></form></div>\n";
 
     out += "<div class=\"section\"><h3>Export</h3>"
-           "<p class=\"explain\">Your bookmarks written out as a bookmarks file that Firefox, Chrome and every other browser reads, "
-           "into your downloads folder, named with today's date.</p>\n<p><a class=\"button primary\" href=\"" + escaped(asking(view, "export=1"))
-        + "\">Export bookmarks to HTML</a></p></div>\n";
+           "<p class=\"explain\">Your bookmarks written out into your downloads folder, named with today's date, and listed among "
+           "your downloads. A bookmarks file (HTML) is what Firefox, Chrome and every other browser reads. The JSON file is "
+           "this browser's own format, which also keeps your separators and how the bar is set up.</p>\n<p><a class=\"button primary\" href=\""
+        + escaped(asking(view, "export=1")) + "\">Export bookmarks to HTML</a> <a class=\"button\" href=\"" + escaped(asking(view, "export=json"))
+        + "\">Export as JSON</a></p></div>\n";
 
+    auto const kept_choice = [&](int count) {
+        std::string const words = std::to_string(count);
+        return backups_kept == count ? "<b>" + words + "</b>" : "<a href=\"" + escaped(asking(view, "kept=" + words)) + "\">" + words + "</a>";
+    };
     out += "<div class=\"section\"><h3>Backups</h3>"
-           "<p class=\"explain\">A copy of your bookmarks is kept for each day they change, the last ten of them. "
-           "Restoring one replaces your bookmarks with it; how they stand now is kept as a copy first.</p>\n";
+           "<p class=\"explain\">A copy of your bookmarks is kept for each day they change, and whenever you ask for one. "
+           "Restoring one replaces your bookmarks with it; how they stand now is kept as a copy first.</p>\n"
+           "<p><a class=\"button primary\" href=\""
+        + escaped(asking(view, "backup=1")) + "\">Back up now</a></p>\n<div class=\"inline-choices plain\"><span class=\"muted\">Copies to keep:</span>"
+        + kept_choice(5) + kept_choice(10) + kept_choice(30) + kept_choice(90) + "</div>\n";
     if (surroundings.backups.empty())
         out += "<p class=\"none\">No copy has been kept yet.</p>\n";
     for (BookmarkBackup const& backup : surroundings.backups) {
@@ -321,6 +369,22 @@ BookmarksRequest bookmarks_request_of(std::optional<std::string> const& url_quer
             request.down = id_of(value);
         else if (name == "sort")
             request.sort = id_of(value);
+        else if (name == "order")
+            request.order = order_of(value);
+        else if (name == "keep")
+            request.keep_order = id_of(value);
+        else if (name == "separator")
+            request.separator_in = id_of(value);
+        else if (name == "look")
+            request.look = value;
+        else if (name == "names")
+            request.names = value;
+        else if (name == "choose")
+            request.choose_file = true;
+        else if (name == "backup")
+            request.backup_now = true;
+        else if (name == "kept")
+            request.backups_kept = id_of(value);
         else if (name == "save")
             request.save = id_of(value);
         else if (name == "title")
@@ -347,11 +411,17 @@ BookmarksRequest bookmarks_request_of(std::optional<std::string> const& url_quer
             request.restore = value;
         else if (name == "sure")
             request.sure = true;
-        else if (name == "export")
-            request.export_file = true;
+        else if (name == "export") {
+            request.export_json = value == "json";
+            request.export_file = !request.export_json;
+        }
     }
     if (request.search && request.search->empty())
         request.search.reset();
+    // What a search found is listed as it was found, and the view bookmarks
+    // come in by has no list.
+    if (request.search || request.transfer)
+        request.order = BookmarkOrder::Arranged;
     // A restore not yet confirmed only asks the page to ask.
     if (request.restore && !request.sure) {
         request.transfer = true;
@@ -365,12 +435,55 @@ std::string bookmarks_view_address(BookmarksRequest const& request)
     return query.empty() ? "about:bookmarks" : "about:bookmarks?" + query;
 }
 
-std::string apply_bookmarks_request(BookmarksRequest const& request, Bookmarks& bookmarks)
+std::string bookmarks_import_address(std::string const& path)
+{
+    return "about:bookmarks?import=" + query_encoded(path) + "&view=transfer";
+}
+
+std::string apply_bookmarks_request(BookmarksRequest const& request, Bookmarks& bookmarks, Bookmarks::VisitCount const& visits)
 {
     if (request.remove) {
         BookmarkNode const* const node = bookmarks.find(*request.remove);
-        std::string const name = node ? (node->title.empty() ? node->url : node->title) : std::string();
+        std::string const name = !node ? std::string() : node->separator ? "the separator" : node->title.empty() ? node->url : node->title;
         return bookmarks.remove(*request.remove) ? "Removed: " + name : "That one is not there any more.";
+    }
+    if (request.keep_order) {
+        BookmarkNode const* const folder = bookmarks.find(*request.keep_order);
+        if (!folder || !folder->folder)
+            return "There is no such folder.";
+        if (request.order == BookmarkOrder::Arranged)
+            return {};
+        std::string const name = folder->title;
+        bookmarks.arrange(*request.keep_order, request.order, visits);
+        return "This is the order of " + name + " from now on.";
+    }
+    if (request.separator_in)
+        return bookmarks.add_separator(*request.separator_in) != 0 ? "Separator added at the end." : "There is no such folder to put it in.";
+    if (request.look) {
+        if (*request.look == "both")
+            bookmarks.set_bar_look(BookmarksBarLook::IconsAndNames);
+        else if (*request.look == "icons")
+            bookmarks.set_bar_look(BookmarksBarLook::IconsOnly);
+        else if (*request.look == "names")
+            bookmarks.set_bar_look(BookmarksBarLook::NamesOnly);
+        else
+            return {};
+        return "The bookmarks bar shows " + std::string(*request.look == "both" ? "icons and names." : *request.look == "icons" ? "icons only." : "names only.");
+    }
+    if (request.names) {
+        if (*request.names == "short")
+            bookmarks.set_bar_names(BookmarksBarNames::Short);
+        else if (*request.names == "medium")
+            bookmarks.set_bar_names(BookmarksBarNames::Medium);
+        else if (*request.names == "long")
+            bookmarks.set_bar_names(BookmarksBarNames::Long);
+        else
+            return {};
+        return "The bookmarks bar shows " + std::string(*request.names == "medium" ? "medium-length" : *request.names) + " names.";
+    }
+    if (request.backups_kept) {
+        bookmarks.set_backups_kept(static_cast<int>(std::min<std::uint64_t>(*request.backups_kept, 365)));
+        return "The last " + std::to_string(bookmarks.backups_kept()) + (bookmarks.backups_kept() == 1 ? " copy is kept." : " copies are kept.");
     }
     if (request.undo) {
         std::string const name = bookmarks.removed_name();
@@ -448,7 +561,7 @@ std::string apply_bookmarks_request(BookmarksRequest const& request, Bookmarks& 
 }
 
 std::string bookmarks_page(Bookmarks const& bookmarks, BookmarksRequest const& view, BookmarksNotice const& notice,
-    BookmarksSurroundings const& surroundings)
+    BookmarksSurroundings const& surroundings, Bookmarks::VisitCount const& visits)
 {
     // The folder shown: the one asked for, when it is one; the bar's otherwise.
     BookmarkNode const* shown = view.in ? bookmarks.find(*view.in) : nullptr;
@@ -480,12 +593,26 @@ std::string bookmarks_page(Bookmarks const& bookmarks, BookmarksRequest const& v
                           : "<a href=\"" + escaped(asking(view, std::string("bar=") + value)) + "\">" + words + "</a>";
     };
     body += "<div class=\"card pad\"><h3>Bookmarks bar</h3><div class=\"choices\">" + choice("always", "Always show", BookmarksBarMode::Always)
-        + choice("new-tab", "On the new-tab page", BookmarksBarMode::NewTab) + choice("never", "Never", BookmarksBarMode::Never)
+        + choice("new-tab", "On the new-tab page", BookmarksBarMode::NewTab) + choice("never", "Never", BookmarksBarMode::Never) + "</div>";
+    BookmarksBarLook const look = bookmarks.bar_look();
+    auto const look_choice = [&](char const* value, char const* words, BookmarksBarLook is) {
+        return look == is ? std::string("<b>") + words + "</b>"
+                          : "<a href=\"" + escaped(asking(view, std::string("look=") + value)) + "\">" + words + "</a>";
+    };
+    BookmarksBarNames const names = bookmarks.bar_names();
+    auto const names_choice = [&](char const* value, char const* words, BookmarksBarNames is) {
+        return names == is ? std::string("<b>") + words + "</b>"
+                           : "<a href=\"" + escaped(asking(view, std::string("names=") + value)) + "\">" + words + "</a>";
+    };
+    body += "<h3 style=\"margin-top: 16px\">What it shows</h3><div class=\"choices\">" + look_choice("both", "Icons and names", BookmarksBarLook::IconsAndNames)
+        + look_choice("icons", "Icons only", BookmarksBarLook::IconsOnly) + look_choice("names", "Names only", BookmarksBarLook::NamesOnly)
+        + "</div><h3 style=\"margin-top: 16px\">Length of names</h3><div class=\"choices\">" + names_choice("short", "Short names", BookmarksBarNames::Short)
+        + names_choice("medium", "Medium names", BookmarksBarNames::Medium) + names_choice("long", "Long names", BookmarksBarNames::Long)
         + "</div><p class=\"hint\">Ctrl+Shift+B shows and hides it. Ctrl+D, or the star in the toolbar, bookmarks the page in front.</p></div>\n</div>\n";
 
     body += "<div class=\"main card\">\n";
     if (view.transfer) {
-        body += transfer_view(view, surroundings);
+        body += transfer_view(view, surroundings, bookmarks.backups_kept());
     } else if (searching) {
         std::vector<Bookmarks::Found> const found = bookmarks.search(*view.search);
         body += "<div class=\"head\"><h2>\xE2\x80\x9C" + escaped(*view.search) + "\xE2\x80\x9D</h2><span class=\"tools\"><span class=\"muted\">"
@@ -506,23 +633,47 @@ std::string bookmarks_page(Bookmarks const& bookmarks, BookmarksRequest const& v
         body += "</span></div>\n";
         if (!path.empty())
             body += "<div class=\"crumbs\">" + path + escaped(shown->title) + "</div>\n";
+        // The order the list is shown in, which changes nothing until the
+        // reader says to keep it.
+        if (shown->children.size() > 1) {
+            auto const order_choice = [&](BookmarkOrder order, char const* words) {
+                if (view.order == order)
+                    return std::string("<b>") + words + "</b>";
+                BookmarksRequest other = view;
+                other.order = order;
+                return "<a href=\"" + escaped(bookmarks_view_address(other)) + "\">" + words + "</a>";
+            };
+            body += "<div class=\"inline-choices\"><span class=\"muted\">Show:</span>" + order_choice(BookmarkOrder::Arranged, "As arranged")
+                + order_choice(BookmarkOrder::Name, "By name") + order_choice(BookmarkOrder::Newest, "Newest first")
+                + order_choice(BookmarkOrder::Oldest, "Oldest first") + order_choice(BookmarkOrder::MostVisited, "Most visited");
+            if (view.order != BookmarkOrder::Arranged)
+                body += "<a class=\"button\" href=\"" + escaped(asking(view, "keep=" + std::to_string(shown->id))) + "\">Keep this order</a>";
+            body += "</div>\n";
+        }
         if (shown->children.empty()) {
             body += "<div class=\"empty\">" + std::string(star_icon)
                 + "<p>Nothing is kept here yet.</p><p class=\"muted\">Ctrl+D, or the star in the toolbar, bookmarks the page in front.</p></div>\n";
         }
-        for (BookmarkNode const& node : shown->children)
-            body += item_row(bookmarks, node, view, nullptr);
+        for (BookmarkNode const* const node : bookmarks.in_order(shown->id, view.order, visits))
+            body += item_row(bookmarks, *node, view, nullptr);
         std::string const id = std::to_string(shown->id);
         body += "<div class=\"foot\"><form class=\"line\" action=\"about:bookmarks\"><input type=\"hidden\" name=\"newfolder\" value=\"" + id + "\">"
             + hidden_view(view) + "<input name=\"foldername\" placeholder=\"A new folder's name\"><button>New folder</button></form>"
             + "<form class=\"line\" action=\"about:bookmarks\"><input type=\"hidden\" name=\"add\" value=\"" + id + "\">" + hidden_view(view)
-            + "<input name=\"title\" placeholder=\"Name\"><input class=\"wide\" name=\"url\" placeholder=\"Address\"><button>Add bookmark</button></form></div>\n";
+            + "<input name=\"title\" placeholder=\"Name\"><input class=\"wide\" name=\"url\" placeholder=\"Address\"><button>Add bookmark</button></form>"
+            + "<p><a href=\"" + escaped(asking(view, "separator=" + id)) + "\">Add a separator</a></p></div>\n";
     }
     body += "</div>\n</div>\n";
 
-    // The look the pages that manage something share (ui/InternalPages.h).
-    std::string_view const style = manager_page_style();
-    return internal_page("Bookmarks", body, style);
+    // The look the pages that manage something share (ui/InternalPages.h),
+    // and a row of choices set side by side, which this page has two of.
+    static constexpr std::string_view more_style = R"(<style>
+.inline-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 20px; font-size: 14px; border-bottom: 1px solid #eceef2 }
+.inline-choices.plain { padding: 6px 0 10px; border-bottom: 0 }
+.inline-choices b { font-weight: 600 }
+.item.separator hr { border: 0; border-top: 1px solid #c3c9d4; margin: 6px 0 4px }
+</style>)";
+    return internal_page("Bookmarks", body, std::string(manager_page_style()) + std::string(more_style));
 }
 
 }

@@ -25,13 +25,13 @@ plant s~    std::size_t const place = std::min\(m_removed->at, parent->children\
 control sortfolders
 file src/ui/Bookmarks.cpp
 fails 56 59 63 70 77 96 100 109 117 137
-plant s~        if \(a\.folder != b\.folder\)\n            return a\.folder;\n        return key\(a\) < key\(b\);~        return key(a) < key(b);~
+plant s~                if \(a->folder != b->folder\)\n                    return a->folder;\n                return name_of\(\*a\) < name_of\(\*b\);~                return name_of(*a) < name_of(*b);~
 
 # A folder opened all at once takes the front from the page.
 control openall
 file src/ui/Browser.cpp
 fails 82 84 85 109
-plant s~pending_windows\.push_back\(PendingWindow \{ container, \*where, tab_index, false \}\);~pending_windows.push_back(PendingWindow { container, *where, tab_index, true });~
+plant s~pending_windows\.push_back\(PendingWindow \{ container, \*where, tab_index, false, nullptr \}\);~pending_windows.push_back(PendingWindow { container, *where, tab_index, true, nullptr });~
 
 # Any key is taken for the first source found: a path nobody found is read for the asking.
 control sourcekey
@@ -55,4 +55,50 @@ plant s~                if \(!keep_bookmarks_before_restore\(bookmark_backups_di
 control styleleak
 file src/ui/BookmarksPage.cpp
 fails 21 22 109
-plant s~    return internal_page\("Bookmarks", body, style\);~    return internal_page("Bookmarks", body + std::string(style.substr(7, 700)), style);~
+plant s~    return internal_page\("Bookmarks", body, std::string\(manager_page_style\(\)\) \+ std::string\(more_style\)\);~    return internal_page("Bookmarks", body + std::string(manager_page_style().substr(7, 700)), std::string(manager_page_style()) + std::string(more_style));~
+
+# The bar draws an icon for every bookmark whatever it is set to show.
+control look
+file src/ui/Browser.cpp
+fails 157
+plant s~    bool bar_shows_icon\(\) const \{ return bookmarks\.bar_look\(\) != BookmarksBarLook::NamesOnly; \}~    bool bar_shows_icon() const { return true; }~
+
+# Short names are as long as medium ones.
+control cap
+file src/ui/Browser.cpp
+fails 161
+plant s~BookmarksBarNames::Short \? t\.bookmark_max_width / 2~BookmarksBarNames::Short ? t.bookmark_max_width~
+
+# A separator is made as a bookmark with no name and no address.
+control separator
+file src/ui/Bookmarks.cpp
+fails 167 168 174 177
+plant s~    node\.id = m_next_id\+\+;\n    node\.separator = true;\n    std::size_t const place~    node.id = m_next_id++;\n    std::size_t const place~
+
+# The order a list is shown in is said to be kept and is not.
+control keep
+file src/ui/BookmarksPage.cpp
+fails 177
+plant s~        bookmarks\.arrange\(\*request\.keep_order, request\.order, visits\);\n~        (void)visits;\n~
+
+control backupnow
+file src/ui/Browser.cpp
+fails 184 185
+plant s~        if \(request\.backup_now\) \{~        if (request.backup_now \&\& request.sure) {~
+
+control keptcount
+file src/ui/BookmarksPage.cpp
+fails 187
+plant s~        bookmarks\.set_backups_kept\(static_cast<int>\(std::min<std::uint64_t>\(\*request\.backups_kept, 365\)\)\);\n~~
+
+# The bookmarks written out are not listed among the downloads.
+control exportlisted
+file src/ui/Browser.cpp
+fails 190
+plant s~                note_download\(saved, name, \{\}, request\.export_json \? "application/json" : "text/html", text\.size\(\)\);\n~~
+
+# The file chosen in the system's chooser is never read.
+control chooser
+file src/ui/Browser.cpp
+fails 193
+plant s~            if \(!paths->empty\(\)\) \{\n                if \(std::optional<net::Url> const import = ~            if (paths->empty()) {\n                if (std::optional<net::Url> const import = ~

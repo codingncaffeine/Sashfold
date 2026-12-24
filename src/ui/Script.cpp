@@ -754,6 +754,13 @@ struct Runner {
             for (std::string const& title : browser.bookmarks_bar_titles())
                 shown += (shown.empty() ? "" : " | ") + title;
             expect_equal("assert-bookmarks-bar", shown, argument);
+        } else if (command == "assert-bookmarks-bar-widths") {
+            // `assert-bookmarks-bar-widths 160 | 28 | 7`: how wide each
+            // thing on the bar is, left to right, in pixels.
+            std::string shown;
+            for (int const width : browser.bookmarks_bar_widths())
+                shown += (shown.empty() ? "" : " | ") + std::to_string(width);
+            expect_equal("assert-bookmarks-bar-widths", shown, argument);
         } else if (command == "press-bookmark" || command == "middle-press-bookmark" || command == "right-press-bookmark") {
             // `press-bookmark <n>`: a press on the bar's nth bookmark, from 1;
             // one past the last shown is the chevrons.

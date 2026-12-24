@@ -10095,18 +10095,36 @@ struct Browser::Impl {
         return !node.title.empty() ? node.title : node.folder ? std::string("(no name)") : node.url;
     }
 
+    // What the bar shows of a bookmark, by the reader's setting for it: its
+    // icon, its name, or both. A folder keeps its name whatever is set: its
+    // icon says nothing of what is in it.
+    bool bar_shows_icon() const { return bookmarks.bar_look() != BookmarksBarLook::NamesOnly; }
+    bool bar_shows_name(BookmarkNode const& node) const { return bookmarks.bar_look() != BookmarksBarLook::IconsOnly || node.folder; }
+
     // How wide each of the bar's bookmarks is — its icon, its title up to
     // the widest a bookmark may be, the room about them — measured when the
-    // bookmarks, the scale or the theme change, not at every layout.
+    // bookmarks, the scale or the theme change, not at every layout. The
+    // widest is the theme's for names of medium length, half of it for
+    // short ones and twice it for long ones; a separator is a line with a
+    // little room about it.
     std::vector<int> const& bookmark_widths() const
     {
         if (bookmark_widths_at != bookmarks.changes() || bookmark_widths_scale != scale) {
             Theme const& t = theme;
             bookmark_widths_kept.clear();
+            int const widest = bookmarks.bar_names() == BookmarksBarNames::Short ? t.bookmark_max_width / 2
+                : bookmarks.bar_names() == BookmarksBarNames::Long               ? t.bookmark_max_width * 2
+                                                                                 : t.bookmark_max_width;
+            int const icon = bar_shows_icon() ? t.tab_icon_size : 0;
             for (BookmarkNode const& node : bookmarks.bar().children) {
-                int const words = static_cast<int>(text_width(decode_utf8(bookmark_label(node)), t.font_size) + 0.999f);
-                int const wanted = t.padding + t.tab_icon_size + t.padding + words + t.padding;
-                bookmark_widths_kept.push_back(std::clamp(wanted, 2 * t.padding + t.tab_icon_size, std::max(2 * t.padding + t.tab_icon_size, t.bookmark_max_width)));
+                if (node.separator) {
+                    bookmark_widths_kept.push_back(t.padding + std::max(1, t.border_width));
+                    continue;
+                }
+                bool const named = bar_shows_name(node);
+                int const words = named ? static_cast<int>(text_width(decode_utf8(bookmark_label(node)), t.font_size) + 0.999f) : 0;
+                int const wanted = t.padding + icon + (icon > 0 && named ? t.padding : 0) + words + t.padding;
+                bookmark_widths_kept.push_back(std::clamp(wanted, 2 * t.padding + icon, std::max(2 * t.padding + icon, widest)));
             }
             bookmark_widths_at = bookmarks.changes();
             bookmark_widths_scale = scale;
@@ -10211,6 +10229,12 @@ struct Browser::Impl {
         std::vector<MenuItem> items;
         for (std::size_t i = from; i < nodes.size(); ++i) {
             BookmarkNode const& node = nodes[i];
+            if (node.separator) {
+                // A line in the menu too, but never first, last or doubled.
+                if (!items.empty() && !items.back().separator())
+                    items.push_back({});
+                continue;
+            }
             std::string label = bookmark_label(node);
             if (label.size() > 60)
                 label = label.substr(0, 57) + "...";
@@ -10224,6 +10248,8 @@ struct Browser::Impl {
                 items.push_back(menu_item(std::move(label), {}, [this, id = node.id] { open_bookmark(id, false); }));
             }
         }
+        while (!items.empty() && items.back().separator())
+            items.pop_back();
         return items;
     }
 
@@ -10243,7 +10269,7 @@ struct Browser::Impl {
         if (index >= c.bookmark_ids.size())
             return;
         BookmarkNode const* const node = bookmarks.find(c.bookmark_ids[index]);
-        if (!node)
+        if (!node || node->separator)
             return;
         if (node->folder) {
             std::vector<MenuItem> items = bookmark_menu_items(node->children, 0);
@@ -10266,6 +10292,17 @@ struct Browser::Impl {
         if (!node)
             return;
         std::vector<MenuItem> items;
+        if (node->separator) {
+            items.push_back(menu_item("Remove separator", {}, [this, id] {
+                bookmarks.remove(id);
+                refresh_hover();
+                dirty.mark();
+            }));
+            items.push_back({});
+            items.push_back(menu_item("Manage bookmarks", "Ctrl+Shift+O", [this] { open_bookmarks_page(); }));
+            open_menu(std::move(items), x + 1, y + 1);
+            return;
+        }
         if (!node->folder) {
             items.push_back(menu_item("Open", {}, [this, id] { open_bookmark(id, false); }));
             items.push_back(menu_item("Open in new tab", {}, [this, id] { open_bookmark(id, true); }));
@@ -10792,14 +10829,19 @@ struct Browser::Impl {
             looked_at.in = request.in;
             looked_at.search = request.search;
             looked_at.transfer = request.transfer;
+            looked_at.order = request.order;
             request = std::move(looked_at);
         }
         BookmarksNotice notice;
         notice.words = std::move(bookmarks_notice);
         bookmarks_notice.clear();
+        // How often an address was gone to, for a list in that order.
+        Bookmarks::VisitCount const visits = [this](std::string const& visited) {
+            return history_store ? std::uint64_t { history_store->visit_count(visited) } : std::uint64_t { 0 };
+        };
 
         // A removal can be taken back, from the notice that tells of it.
-        if (std::string said = apply_bookmarks_request(request, bookmarks); !said.empty()) {
+        if (std::string said = apply_bookmarks_request(request, bookmarks, visits); !said.empty()) {
             notice.words = std::move(said);
             if (request.remove && bookmarks.can_undo_remove()) {
                 std::string const back = bookmarks_view_address(request);
@@ -10857,13 +10899,48 @@ struct Browser::Impl {
             notice.words = path.empty() ? std::string("Name the bookmarks file to bring in, by its full path.")
                                         : brought_in(import_bookmark_source(path, bookmarks), path);
         }
-        if (request.export_file) {
-            std::string const html = bookmarks.to_netscape_html();
-            DownloadResult const saved = save_download(downloads_directory, "bookmarks-" + today() + ".html",
-                std::vector<std::uint8_t>(html.begin(), html.end()), url, "");
-            notice.words = saved.error.empty() ? "Written out as " + saved.file_name + " in " + downloads_directory + "."
-                                               : "The bookmarks file could not be written: " + saved.error;
+        if (request.choose_file) {
+            // The system's file chooser, the shell's to open; its answer
+            // comes back as the address that names the file (hear_chooser).
+            platform::FileChoice choice;
+            choice.title = "Choose a bookmarks file";
+            choice.filters.push_back(platform::FileFilter { "Bookmarks files", { "*.html", "*.htm", "*.json", "*.jsonlz4" }, { "text/html", "application/json" } });
+            if (engine_self)
+                ask_shell([choice](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice); });
+            else
+                open_file_chooser(tab_index, nullptr, std::move(choice));
         }
+        if (request.export_file || request.export_json) {
+            // Into the downloads folder, and onto the list of downloads:
+            // where the reader finds it, and can have its folder shown.
+            std::string const text = request.export_json ? bookmarks.to_json() : bookmarks.to_netscape_html();
+            std::string const name = "bookmarks-" + today() + (request.export_json ? ".json" : ".html");
+            if (downloads_directory.empty()) {
+                notice.words = "There is no downloads folder to write the file into.";
+            } else {
+                DownloadResult const saved
+                    = save_download(downloads_directory, name, std::vector<std::uint8_t>(text.begin(), text.end()), url, "");
+                note_download(saved, name, {}, request.export_json ? "application/json" : "text/html", text.size());
+                if (saved.error.empty()) {
+                    notice.words = "Written out as " + saved.file_name + " in " + downloads_directory + ".";
+                    notice.link_words = "Show it in Downloads";
+                    notice.link_address = "about:downloads";
+                } else {
+                    notice.words = "The bookmarks file could not be written: " + saved.error;
+                }
+            }
+        }
+        if (request.backup_now) {
+            WallTime const now = wall_clock ? wall_clock() : local_now();
+            char time[16];
+            std::snprintf(time, sizeof time, "%02d%02d%02d", now.hour % 100, now.minute % 100, now.second % 100);
+            notice.words = keep_bookmark_backup_now(bookmark_backups_directory, bookmarks.to_json(), today(), time, bookmarks.backups_kept())
+                ? "A copy of your bookmarks as they stand was kept."
+                : "The copy could not be written.";
+            surroundings.backups = list_bookmark_backups(bookmark_backups_directory);
+        }
+        if (request.backups_kept)
+            surroundings.backups = list_bookmark_backups(bookmark_backups_directory);
         if (request.restore) {
             auto const found = std::find_if(surroundings.backups.begin(), surroundings.backups.end(),
                 [&](BookmarkBackup const& backup) { return backup.key == *request.restore; });
@@ -10896,7 +10973,7 @@ struct Browser::Impl {
         }
         refresh_hover();
         dirty.mark();
-        return bookmarks_page(bookmarks, request, notice, surroundings);
+        return bookmarks_page(bookmarks, request, notice, surroundings, visits);
     }
 
     // What a tab's document resolves its relative URLs against (HTML §2.4.3):
@@ -16593,6 +16670,15 @@ struct Browser::Impl {
         open_chooser.reset();
         if (tab >= tabs.size())
             return true;
+        if (!control) {
+            // Asked for by the bookmarks page, for a bookmarks file to bring
+            // in: the file chosen is named to the page, which reads it.
+            if (!paths->empty()) {
+                if (std::optional<net::Url> const import = net::parse_url(bookmarks_import_address(paths->front())))
+                    queue(tab, *import, Mode::Replace);
+            }
+            return true;
+        }
         if (Engine* const engine = tabs[tab].engine.get(); engine) {
             ask(tabs[tab], [control, chosen = std::move(*paths)](Browser& page) { page.m_impl->files_chosen(control, chosen); });
         } else {
@@ -19996,17 +20082,27 @@ struct Browser::Impl {
             if (!node)
                 continue;
             Rect const& item = c.bookmark_items[i];
+            if (node->separator) {
+                // A line down the middle of its place, in the border's color.
+                int const line = std::max(1, t.border_width);
+                int const inset = std::max(2, item.height / 5);
+                frame.fill_rect(Rect { item.x + (item.width - line) / 2, item.y + inset, line, std::max(1, item.height - 2 * inset) }, t.chrome_border);
+                continue;
+            }
             if (hover == Hover::Bookmark && hover_index == i)
                 frame.fill_round_rect(item, t.button_corner_radius,
                     pressed == Hover::Bookmark ? t.button_active_background : t.button_hover_background);
-            Rect const icon { item.x + t.padding, item.y + (item.height - t.tab_icon_size) / 2, t.tab_icon_size, t.tab_icon_size };
-            if (std::shared_ptr<Bitmap const> const picture = node->folder ? nullptr : bookmark_icon(*node))
-                frame.draw_scaled(*picture, icon);
-            else
-                draw_icon(frame, node->folder ? Icon::Folder : Icon::Page, icon, t.tab_icon_size, t.toolbar_text);
-            float const text_x = static_cast<float>(icon.right() + t.padding);
+            float text_x = static_cast<float>(item.x + t.padding);
+            if (bar_shows_icon()) {
+                Rect const icon { item.x + t.padding, item.y + (item.height - t.tab_icon_size) / 2, t.tab_icon_size, t.tab_icon_size };
+                if (std::shared_ptr<Bitmap const> const picture = node->folder ? nullptr : bookmark_icon(*node))
+                    frame.draw_scaled(*picture, icon);
+                else
+                    draw_icon(frame, node->folder ? Icon::Folder : Icon::Page, icon, t.tab_icon_size, t.toolbar_text);
+                text_x = static_cast<float>(icon.right() + t.padding);
+            }
             float const room = static_cast<float>(item.right() - t.padding) - text_x;
-            if (room > 0) {
+            if (room > 0 && bar_shows_name(*node)) {
                 draw_text(frame, ellipsize(decode_utf8(bookmark_label(*node)), room, t.font_size), text_x,
                     centered_baseline(item, t.font_size), t.font_size, t.toolbar_text);
             }
@@ -22821,11 +22917,20 @@ std::vector<std::string> Browser::bookmarks_bar_titles() const
     std::vector<std::string> titles;
     for (std::uint64_t const id : c.bookmark_ids) {
         if (BookmarkNode const* const node = m_impl->bookmarks.find(id))
-            titles.push_back(node->folder ? "[" + Impl::bookmark_label(*node) + "]" : Impl::bookmark_label(*node));
+            titles.push_back(node->separator ? std::string("-") : node->folder ? "[" + Impl::bookmark_label(*node) + "]" : Impl::bookmark_label(*node));
     }
     if (!c.bookmarks_overflow.is_empty())
         titles.push_back("\xc2\xbb");
     return titles;
+}
+
+std::vector<int> Browser::bookmarks_bar_widths() const
+{
+    ChromeLayout const c = m_impl->layout_chrome();
+    std::vector<int> widths;
+    for (Rect const& item : c.bookmark_items)
+        widths.push_back(item.width);
+    return widths;
 }
 
 

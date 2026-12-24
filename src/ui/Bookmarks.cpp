@@ -50,7 +50,7 @@ BookmarkNode const* parent_in(BookmarkNode const& node, std::uint64_t id)
 
 std::size_t count_in(BookmarkNode const& node)
 {
-    std::size_t count = node.folder ? 0 : 1;
+    std::size_t count = node.folder || node.separator ? 0 : 1;
     for (BookmarkNode const& child : node.children)
         count += count_in(child);
     return count;
@@ -95,6 +95,10 @@ void write_nodes(std::string& out, std::vector<BookmarkNode> const& nodes, int d
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         BookmarkNode const& node = nodes[i];
         out += i == 0 ? "\n" : ",\n";
+        if (node.separator) {
+            out += indent + "  { \"separator\": true }";
+            continue;
+        }
         out += indent + "  { \"title\": " + json_quoted(node.title);
         if (node.added != 0)
             out += ", \"added\": " + std::to_string(node.added);
@@ -130,7 +134,9 @@ void write_netscape(std::string& out, std::vector<BookmarkNode> const& nodes, in
 {
     std::string const indent(static_cast<std::size_t>(depth) * 4, ' ');
     for (BookmarkNode const& node : nodes) {
-        if (node.folder) {
+        if (node.separator) {
+            out += indent + "<HR>\n";
+        } else if (node.folder) {
             out += indent + "<DT><H3 ADD_DATE=\"" + std::to_string(node.added) + "\">" + html_escaped(node.title) + "</H3>\n";
             out += indent + "<DL><p>\n";
             write_netscape(out, node.children, depth + 1);
@@ -362,6 +368,21 @@ std::uint64_t Bookmarks::add_folder(std::uint64_t folder, std::string title, std
     return id;
 }
 
+std::uint64_t Bookmarks::add_separator(std::uint64_t folder, std::optional<std::size_t> at)
+{
+    BookmarkNode* const parent = find_mutable(folder);
+    if (!parent || !parent->folder)
+        return 0;
+    BookmarkNode node;
+    node.id = m_next_id++;
+    node.separator = true;
+    std::size_t const place = std::min(at.value_or(parent->children.size()), parent->children.size());
+    std::uint64_t const id = node.id;
+    parent->children.insert(parent->children.begin() + static_cast<std::ptrdiff_t>(place), std::move(node));
+    touch();
+    return id;
+}
+
 bool Bookmarks::remove(std::uint64_t id)
 {
     BookmarkNode* const parent = parent_of_mutable(id);
@@ -381,6 +402,8 @@ std::string Bookmarks::removed_name() const
 {
     if (!m_removed)
         return {};
+    if (m_removed->node.separator)
+        return "the separator";
     return !m_removed->node.title.empty() ? m_removed->node.title : m_removed->node.url;
 }
 
@@ -402,20 +425,79 @@ bool Bookmarks::undo_remove()
 
 bool Bookmarks::sort_by_name(std::uint64_t folder)
 {
-    BookmarkNode* const node = find_mutable(folder);
+    return arrange(folder, BookmarkOrder::Name);
+}
+
+std::vector<BookmarkNode const*> Bookmarks::in_order(std::uint64_t folder, BookmarkOrder order, VisitCount const& visits) const
+{
+    std::vector<BookmarkNode const*> out;
+    BookmarkNode const* const node = find(folder);
     if (!node || !node->folder)
-        return false;
-    auto const key = [](BookmarkNode const& n) {
+        return out;
+    auto const name_of = [](BookmarkNode const& n) {
         std::string text = !n.title.empty() ? n.title : n.url;
         for (char& c : text)
             c = lowered(c);
         return text;
     };
-    std::stable_sort(node->children.begin(), node->children.end(), [&](BookmarkNode const& a, BookmarkNode const& b) {
-        if (a.folder != b.folder)
-            return a.folder;
-        return key(a) < key(b);
-    });
+    auto const visits_of = [&visits](BookmarkNode const& n) { return visits && !n.folder ? visits(n.url) : std::uint64_t { 0 }; };
+    std::vector<BookmarkNode const*> group;
+    auto const flush = [&] {
+        switch (order) {
+        case BookmarkOrder::Arranged:
+            break;
+        case BookmarkOrder::Name:
+            std::stable_sort(group.begin(), group.end(), [&](BookmarkNode const* a, BookmarkNode const* b) {
+                if (a->folder != b->folder)
+                    return a->folder;
+                return name_of(*a) < name_of(*b);
+            });
+            break;
+        case BookmarkOrder::Newest:
+        case BookmarkOrder::Oldest:
+            // One whose date is not known comes after all whose date is.
+            std::stable_sort(group.begin(), group.end(), [&](BookmarkNode const* a, BookmarkNode const* b) {
+                if ((a->added == 0) != (b->added == 0))
+                    return b->added == 0;
+                return order == BookmarkOrder::Newest ? a->added > b->added : a->added < b->added;
+            });
+            break;
+        case BookmarkOrder::MostVisited:
+            // Folders first, as they stood: a folder is not gone to.
+            std::stable_sort(group.begin(), group.end(), [&](BookmarkNode const* a, BookmarkNode const* b) {
+                if (a->folder != b->folder)
+                    return a->folder;
+                return visits_of(*a) > visits_of(*b);
+            });
+            break;
+        }
+        out.insert(out.end(), group.begin(), group.end());
+        group.clear();
+    };
+    for (BookmarkNode const& child : node->children) {
+        if (child.separator) {
+            flush();
+            out.push_back(&child);
+        } else {
+            group.push_back(&child);
+        }
+    }
+    flush();
+    return out;
+}
+
+bool Bookmarks::arrange(std::uint64_t folder, BookmarkOrder order, VisitCount const& visits)
+{
+    BookmarkNode* const node = find_mutable(folder);
+    if (!node || !node->folder)
+        return false;
+    std::vector<BookmarkNode const*> const wanted = in_order(folder, order, visits);
+    std::vector<BookmarkNode> arranged;
+    arranged.reserve(wanted.size());
+    BookmarkNode const* const first = node->children.data();
+    for (BookmarkNode const* const one : wanted)
+        arranged.push_back(std::move(node->children[static_cast<std::size_t>(one - first)]));
+    node->children = std::move(arranged);
     touch();
     return true;
 }
@@ -471,7 +553,7 @@ bool Bookmarks::rename(std::uint64_t id, std::string title)
 bool Bookmarks::set_url(std::uint64_t id, std::string url)
 {
     BookmarkNode* const node = find_mutable(id);
-    if (!node || node->folder || url.empty())
+    if (!node || node->folder || node->separator || url.empty())
         return false;
     node->url = std::move(url);
     touch();
@@ -481,7 +563,7 @@ bool Bookmarks::set_url(std::uint64_t id, std::string url)
 bool Bookmarks::set_icon(std::uint64_t id, std::string png)
 {
     BookmarkNode* const node = find_mutable(id);
-    if (!node || node->folder)
+    if (!node || node->folder || node->separator)
         return false;
     if (node->icon == png)
         return true;
@@ -520,8 +602,14 @@ void Bookmarks::replace_with(Bookmarks other)
 {
     std::uint64_t const changes = m_changes;
     BookmarksBarMode const mode = m_bar_mode;
+    BookmarksBarLook const look = m_bar_look;
+    BookmarksBarNames const names = m_bar_names;
+    int const kept = m_backups_kept;
     *this = std::move(other);
     m_bar_mode = mode;
+    m_bar_look = look;
+    m_bar_names = names;
+    m_backups_kept = kept;
     m_removed.reset();
     m_changes = changes + 1;
 }
@@ -534,10 +622,43 @@ void Bookmarks::set_bar_mode(BookmarksBarMode mode)
     touch();
 }
 
+void Bookmarks::set_bar_look(BookmarksBarLook look)
+{
+    if (m_bar_look == look)
+        return;
+    m_bar_look = look;
+    touch();
+}
+
+void Bookmarks::set_bar_names(BookmarksBarNames names)
+{
+    if (m_bar_names == names)
+        return;
+    m_bar_names = names;
+    touch();
+}
+
+void Bookmarks::set_backups_kept(int count)
+{
+    count = std::clamp(count, 1, 365);
+    if (m_backups_kept == count)
+        return;
+    m_backups_kept = count;
+    touch();
+}
+
 std::string Bookmarks::to_json() const
 {
     std::string out = "{\n  \"version\": 1,\n  \"bar-shown\": ";
     out += m_bar_mode == BookmarksBarMode::Always ? "\"always\"" : m_bar_mode == BookmarksBarMode::NewTab ? "\"new-tab\"" : "\"never\"";
+    // (Said only when they are not as they begin: a file that says nothing
+    // of them reads as it always did.)
+    if (m_bar_look != BookmarksBarLook::IconsAndNames)
+        out += std::string(",\n  \"bar-look\": ") + (m_bar_look == BookmarksBarLook::IconsOnly ? "\"icons\"" : "\"names\"");
+    if (m_bar_names != BookmarksBarNames::Medium)
+        out += std::string(",\n  \"bar-names\": ") + (m_bar_names == BookmarksBarNames::Short ? "\"short\"" : "\"long\"");
+    if (m_backups_kept != 10)
+        out += ",\n  \"backups-kept\": " + std::to_string(m_backups_kept);
     out += ",\n  \"bar\": ";
     write_nodes(out, m_bar.children, 1);
     out += ",\n  \"other\": ";
@@ -565,6 +686,11 @@ std::optional<Bookmarks> Bookmarks::from_json(std::string_view text)
                 continue;
             BookmarkNode node;
             node.id = out.m_next_id++;
+            if (JsonValue const* const line = value.get("separator"); line && line->is_bool() && line->as_bool()) {
+                node.separator = true;
+                into.children.push_back(std::move(node));
+                continue;
+            }
             if (JsonValue const* const title = value.get("title"); title && title->is_string())
                 node.title = title->as_string();
             if (JsonValue const* const added = value.get("added"); added && added->is_number() && added->as_number() > 0)
@@ -595,6 +721,20 @@ std::optional<Bookmarks> Bookmarks::from_json(std::string_view text)
         else if (shown->as_string() == "never")
             out.m_bar_mode = BookmarksBarMode::Never;
     }
+    if (JsonValue const* const look = parsed->get("bar-look"); look && look->is_string()) {
+        if (look->as_string() == "icons")
+            out.m_bar_look = BookmarksBarLook::IconsOnly;
+        else if (look->as_string() == "names")
+            out.m_bar_look = BookmarksBarLook::NamesOnly;
+    }
+    if (JsonValue const* const names = parsed->get("bar-names"); names && names->is_string()) {
+        if (names->as_string() == "short")
+            out.m_bar_names = BookmarksBarNames::Short;
+        else if (names->as_string() == "long")
+            out.m_bar_names = BookmarksBarNames::Long;
+    }
+    if (JsonValue const* const kept = parsed->get("backups-kept"); kept && kept->is_number())
+        out.m_backups_kept = std::clamp(static_cast<int>(std::min(kept->as_number(), 1000.0)), 1, 365);
     out.m_changes = 0;
     return out;
 }
@@ -616,6 +756,32 @@ std::string Bookmarks::to_netscape_html() const
     write_netscape(out, m_other.children, 1);
     out += "</DL><p>\n";
     return out;
+}
+
+std::size_t Bookmarks::import_tree(Bookmarks const& other)
+{
+    std::size_t nodes = 0;
+    auto const copy = [&](auto const& self, BookmarkNode const& from, BookmarkNode& into, std::size_t depth) -> void {
+        for (BookmarkNode const& child : from.children) {
+            if (depth > max_depth || ++nodes > max_nodes)
+                return;
+            BookmarkNode node;
+            node.id = m_next_id++;
+            node.folder = child.folder;
+            node.separator = child.separator;
+            node.title = child.title;
+            node.url = child.url;
+            node.added = child.added;
+            node.icon = child.icon;
+            if (child.folder)
+                self(self, child, node, depth + 1);
+            into.children.push_back(std::move(node));
+        }
+    };
+    copy(copy, other.m_bar, m_bar, 0);
+    copy(copy, other.m_other, m_other, 0);
+    touch();
+    return other.count();
 }
 
 std::size_t Bookmarks::import_netscape_html(std::string_view html)
@@ -710,6 +876,11 @@ std::size_t Bookmarks::import_netscape_html(std::string_view html)
         } else if (tag_is(tag, "/dl")) {
             if (!open.empty())
                 open.pop_back();
+        } else if (tag_is(tag, "hr")) {
+            // A separator, in the folder open at this point.
+            std::uint64_t const parent = open.empty() ? other_id : open.back();
+            if (parent != 0 && ++nodes <= max_nodes)
+                add_separator(parent);
         } else if (tag_is(tag, "a")) {
             std::optional<std::string> const href = attribute_of(tag, "HREF");
             std::int64_t const added = number_of(attribute_of(tag, "ADD_DATE"));

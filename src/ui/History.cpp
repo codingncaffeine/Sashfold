@@ -196,6 +196,13 @@ std::size_t History::size() const
     return m_visits.size();
 }
 
+std::uint32_t History::visit_count(std::string_view url) const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    auto const found = m_index.find(std::string(url));
+    return found == m_index.end() ? 0 : m_pages[found->second].visits;
+}
+
 void History::forget_visit_of(Visit const& visit)
 {
     Page& page = m_pages[visit.page];

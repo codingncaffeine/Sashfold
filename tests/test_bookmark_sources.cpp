@@ -300,6 +300,89 @@ int main()
         CHECK_EQ(list_bookmark_backups(folder).size(), std::size_t { 20 });
     }
 
+    // How many dated copies stay is the reader's to say, and a copy asked
+    // for is kept whether or not the day has one: named with the time, said
+    // to be one that was asked for, and counted among the same number.
+    {
+        std::string const folder = (root / "asked-copies").string();
+        Bookmarks b;
+        b.add_bookmark(Bookmarks::bar_id, "One", "https://one.example/", 0);
+        std::string const one = b.to_json();
+        for (int day = 1; day <= 5; ++day)
+            CHECK(keep_bookmark_backup(folder, one, "2026-02-0" + std::to_string(day), 3));
+        std::vector<BookmarkBackup> kept = list_bookmark_backups(folder);
+        CHECK_EQ(kept.size(), std::size_t { 3 });
+        if (kept.size() == 3)
+            CHECK_EQ(kept.back().key, std::string("bookmarks-2026-02-03.json"));
+        CHECK(keep_bookmark_backup_now(folder, one, "2026-02-05", "094120", 3) == std::optional<std::string>("bookmarks-2026-02-05-at-094120.json"));
+        kept = list_bookmark_backups(folder);
+        CHECK_EQ(kept.size(), std::size_t { 3 });
+        bool said = false;
+        for (BookmarkBackup const& backup : kept)
+            said = said || backup.when == "2026-02-05 at 09:41 (asked for)";
+        CHECK(said);
+        CHECK(!read_bookmark_backup(folder, "bookmarks-2026-02-03.json"));
+        CHECK(read_bookmark_backup(folder, "bookmarks-2026-02-05-at-094120.json") == std::optional<std::string>(one));
+        // A second in the same day stands beside the first.
+        CHECK(keep_bookmark_backup_now(folder, one, "2026-02-05", "101500", 10).has_value());
+        CHECK_EQ(list_bookmark_backups(folder).size(), std::size_t { 4 });
+        CHECK(!keep_bookmark_backup_now(folder, one, "2026-02-05", "0941", 3));
+        CHECK(!keep_bookmark_backup_now(folder, one, "today", "094120", 3));
+        CHECK(!keep_bookmark_backup_now("", one, "2026-02-05", "094120", 3));
+    }
+
+    // This browser's own file is brought in as any other is: added to what
+    // is there, its separators with it. And another browser's separators
+    // come too.
+    {
+        Bookmarks theirs;
+        theirs.add_bookmark(Bookmarks::bar_id, "First", "https://first.example/", 0);
+        theirs.add_separator(Bookmarks::bar_id);
+        theirs.add_bookmark(Bookmarks::bar_id, "Second", "https://second.example/", 0);
+        theirs.add_bookmark(Bookmarks::other_id, "Kept", "https://kept.example/", 0);
+        fs::path const file = root / "bookmarks-2026-03-01.json";
+        write(file, theirs.to_json());
+        Bookmarks mine;
+        mine.add_bookmark(Bookmarks::bar_id, "Mine", "https://mine.example/", 0);
+        CHECK(import_bookmark_source(file.string(), mine) == std::optional<std::size_t>(3));
+        CHECK_EQ(mine.count(), std::size_t { 4 });
+        CHECK_EQ(mine.bar().children.size(), std::size_t { 4 });
+        if (mine.bar().children.size() == 4)
+            CHECK(mine.bar().children[2].separator);
+        CHECK_EQ(mine.other().children.size(), std::size_t { 1 });
+
+        Bookmarks from_firefox;
+        std::string const with_line
+            = R"({"type":"text/x-moz-place-container","root":"placesRoot","children":[)"
+              R"({"guid":"toolbar_____","type":"text/x-moz-place-container","root":"toolbarFolder","children":[)"
+              R"({"title":"A","type":"text/x-moz-place","uri":"https://a.example/"},)"
+              R"({"type":"text/x-moz-place-separator"},)"
+              R"({"title":"B","type":"text/x-moz-place","uri":"https://b.example/"}]}]})";
+        CHECK_EQ(import_firefox_backup(with_line, from_firefox), std::size_t { 2 });
+        CHECK_EQ(from_firefox.bar().children.size(), std::size_t { 3 });
+        if (from_firefox.bar().children.size() == 3)
+            CHECK(from_firefox.bar().children[1].separator);
+    }
+
+    // A JSON file named for bookmarks, lying where a reader would put one,
+    // is found as a bookmarks file is; any other JSON file is not looked at.
+    {
+        fs::path const home = root / "json-home";
+        fs::create_directories(home / "Downloads", error);
+        Bookmarks theirs;
+        theirs.add_bookmark(Bookmarks::bar_id, "First", "https://first.example/", 0);
+        write(home / "Downloads" / "Bookmarks-export.json", theirs.to_json());
+        write(home / "Downloads" / "settings.json", theirs.to_json());
+        write(home / "Downloads" / "bookmarks-broken.json", "{");
+        std::vector<BookmarkSource> const found = find_bookmark_sources(home.string(), (home / "Downloads").string());
+        CHECK_EQ(found.size(), std::size_t { 1 });
+        if (found.size() == 1) {
+            CHECK(found[0].browser.empty());
+            CHECK_EQ(found[0].count, std::size_t { 1 });
+            CHECK(found[0].key.ends_with("Bookmarks-export.json"));
+        }
+    }
+
     fs::remove_all(root, error);
     return test::report("bookmark sources");
 }

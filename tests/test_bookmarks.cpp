@@ -21,7 +21,7 @@ std::string titles_of(BookmarkNode const& folder)
     for (BookmarkNode const& child : folder.children) {
         if (!out.empty())
             out += " ";
-        out += child.folder ? "[" + child.title + ": " + titles_of(child) + "]" : child.title;
+        out += child.separator ? std::string("|") : child.folder ? "[" + child.title + ": " + titles_of(child) + "]" : child.title;
     }
     return out;
 }
@@ -375,6 +375,200 @@ int main()
         std::string const asking = bookmarks_page(b, transfer, {}, around);
         CHECK(asking.find("sure=1") != std::string::npos);
         CHECK(bookmarks_page(b, {}, {}, around).find("Chromium") == std::string::npos);
+    }
+
+    // Separators: a line between two groups, kept in the file, written to
+    // and read from a bookmarks file, and never counted as a bookmark. A
+    // folder's list in another order keeps the groups: each is ordered by
+    // itself and the line stays where it was.
+    {
+        Bookmarks b;
+        b.add_bookmark(Bookmarks::bar_id, "Zebra", "https://z.example/", 300);
+        b.add_bookmark(Bookmarks::bar_id, "apple", "https://a.example/", 100);
+        std::uint64_t const line = b.add_separator(Bookmarks::bar_id);
+        b.add_bookmark(Bookmarks::bar_id, "Mango", "https://m.example/", 0);
+        b.add_bookmark(Bookmarks::bar_id, "banana", "https://b.example/", 200);
+        CHECK(line != 0);
+        CHECK_EQ(b.count(), std::size_t { 4 });
+        CHECK(b.find(line) && b.find(line)->separator);
+        CHECK_EQ(b.add_separator(line), std::uint64_t { 0 }); // not into what is no folder
+        CHECK(!b.set_url(line, "https://x.example/"));
+        CHECK(!b.set_icon(line, "png"));
+        CHECK_EQ(titles_of(b.bar()), std::string("Zebra apple | Mango banana"));
+        auto const shown = [&b](BookmarkOrder order, Bookmarks::VisitCount const& visits = nullptr) {
+            std::string out;
+            for (BookmarkNode const* const node : b.in_order(Bookmarks::bar_id, order, visits))
+                out += (out.empty() ? "" : " ") + (node->separator ? std::string("|") : node->title);
+            return out;
+        };
+        CHECK_EQ(shown(BookmarkOrder::Arranged), std::string("Zebra apple | Mango banana"));
+        CHECK_EQ(shown(BookmarkOrder::Name), std::string("apple Zebra | banana Mango"));
+        // One whose date is not known comes after those whose date is.
+        CHECK_EQ(shown(BookmarkOrder::Newest), std::string("Zebra apple | banana Mango"));
+        CHECK_EQ(shown(BookmarkOrder::Oldest), std::string("apple Zebra | banana Mango"));
+        // With nothing known of visits, the order is the reader's own.
+        CHECK_EQ(shown(BookmarkOrder::MostVisited), std::string("Zebra apple | Mango banana"));
+        Bookmarks::VisitCount const visits = [](std::string const& url) {
+            return url == "https://a.example/" ? std::uint64_t { 5 } : url == "https://b.example/" ? std::uint64_t { 2 } : std::uint64_t { 0 };
+        };
+        CHECK_EQ(shown(BookmarkOrder::MostVisited, visits), std::string("apple Zebra | banana Mango"));
+        // Looking changed nothing.
+        CHECK_EQ(titles_of(b.bar()), std::string("Zebra apple | Mango banana"));
+        CHECK(b.in_order(line, BookmarkOrder::Name).empty());
+        CHECK(b.in_order(999, BookmarkOrder::Name).empty());
+        // The order made the folder's own.
+        std::uint64_t const before = b.changes();
+        CHECK(b.arrange(Bookmarks::bar_id, BookmarkOrder::Name));
+        CHECK_EQ(titles_of(b.bar()), std::string("apple Zebra | banana Mango"));
+        CHECK(b.changes() > before);
+        CHECK(!b.arrange(line, BookmarkOrder::Name));
+        // A folder among them comes first by name, and is not gone to.
+        {
+            Bookmarks f;
+            f.add_bookmark(Bookmarks::bar_id, "alpha", "https://alpha.example/", 0);
+            f.add_folder(Bookmarks::bar_id, "Zoo");
+            CHECK(f.sort_by_name(Bookmarks::bar_id));
+            CHECK_EQ(titles_of(f.bar()), std::string("[Zoo: ] alpha"));
+        }
+
+        std::string const json = b.to_json();
+        CHECK(json.find("\"separator\": true") != std::string::npos);
+        std::optional<Bookmarks> const back = Bookmarks::from_json(json);
+        CHECK(back.has_value());
+        if (back) {
+            CHECK_EQ(titles_of(back->bar()), std::string("apple Zebra | banana Mango"));
+            CHECK_EQ(back->count(), std::size_t { 4 });
+        }
+        std::string const html = b.to_netscape_html();
+        CHECK(html.find("<HR>") != std::string::npos);
+        Bookmarks from_file;
+        CHECK_EQ(from_file.import_netscape_html(html), std::size_t { 4 });
+        CHECK_EQ(titles_of(from_file.bar()), std::string("apple Zebra | banana Mango"));
+        // Another tree is added to what is there, lines and all.
+        Bookmarks mine;
+        mine.add_bookmark(Bookmarks::bar_id, "Mine", "https://mine.example/", 0);
+        CHECK_EQ(mine.import_tree(b), std::size_t { 4 });
+        CHECK_EQ(titles_of(mine.bar()), std::string("Mine apple Zebra | banana Mango"));
+        // A line taken away can be put back.
+        CHECK(b.remove(line));
+        CHECK_EQ(b.removed_name(), std::string("the separator"));
+        CHECK_EQ(titles_of(b.bar()), std::string("apple Zebra banana Mango"));
+        CHECK(b.undo_remove());
+        CHECK_EQ(titles_of(b.bar()), std::string("apple Zebra | banana Mango"));
+    }
+
+    // How the bar looks and how many copies are kept: the reader's settings,
+    // said in the file only when they are not as they begin, and kept when a
+    // copy of the bookmarks is put back.
+    {
+        Bookmarks b;
+        CHECK(b.bar_look() == BookmarksBarLook::IconsAndNames);
+        CHECK(b.bar_names() == BookmarksBarNames::Medium);
+        CHECK_EQ(b.backups_kept(), 10);
+        std::string const plain = b.to_json();
+        CHECK(plain.find("bar-look") == std::string::npos);
+        CHECK(plain.find("bar-names") == std::string::npos);
+        CHECK(plain.find("backups-kept") == std::string::npos);
+        b.set_bar_look(BookmarksBarLook::IconsOnly);
+        b.set_bar_names(BookmarksBarNames::Long);
+        b.set_backups_kept(30);
+        CHECK_EQ(b.changes(), std::uint64_t { 3 });
+        b.set_bar_look(BookmarksBarLook::IconsOnly);
+        CHECK_EQ(b.changes(), std::uint64_t { 3 });
+        b.set_backups_kept(100000);
+        CHECK_EQ(b.backups_kept(), 365);
+        b.set_backups_kept(0);
+        CHECK_EQ(b.backups_kept(), 1);
+        b.set_backups_kept(30);
+        std::optional<Bookmarks> const back = Bookmarks::from_json(b.to_json());
+        CHECK(back.has_value());
+        if (back) {
+            CHECK(back->bar_look() == BookmarksBarLook::IconsOnly);
+            CHECK(back->bar_names() == BookmarksBarNames::Long);
+            CHECK_EQ(back->backups_kept(), 30);
+        }
+        Bookmarks other;
+        other.add_bookmark(Bookmarks::bar_id, "One", "https://one.example/", 0);
+        b.replace_with(other);
+        CHECK(b.bar_look() == BookmarksBarLook::IconsOnly);
+        CHECK(b.bar_names() == BookmarksBarNames::Long);
+        CHECK_EQ(b.backups_kept(), 30);
+        CHECK_EQ(b.count(), std::size_t { 1 });
+    }
+
+    // The manager: the order a list is shown in is part of the view, and
+    // what the new addresses ask for.
+    {
+        BookmarksRequest r = bookmarks_request_of(std::string("in=1&order=newest"));
+        CHECK(r.order == BookmarkOrder::Newest);
+        CHECK(!r.acts());
+        CHECK_EQ(bookmarks_view_address(r), std::string("about:bookmarks?in=1&order=newest"));
+        r = bookmarks_request_of(std::string("keep=1&order=name"));
+        CHECK(r.acts());
+        CHECK(r.keep_order == std::optional<std::uint64_t>(1));
+        // What a search found is listed as found.
+        r = bookmarks_request_of(std::string("q=x&order=name"));
+        CHECK(r.order == BookmarkOrder::Arranged);
+        r = bookmarks_request_of(std::string("export=json"));
+        CHECK(r.export_json && !r.export_file && r.acts());
+        r = bookmarks_request_of(std::string("export=1"));
+        CHECK(!r.export_json && r.export_file);
+        r = bookmarks_request_of(std::string("choose=1&view=transfer"));
+        CHECK(r.choose_file && r.acts() && r.transfer);
+        r = bookmarks_request_of(std::string("backup=1"));
+        CHECK(r.backup_now && r.acts());
+        CHECK_EQ(bookmarks_import_address("/home/a b/x.html"), std::string("about:bookmarks?import=%2Fhome%2Fa%20b%2Fx.html&view=transfer"));
+
+        Bookmarks b;
+        b.add_bookmark(Bookmarks::bar_id, "Zebra", "https://z.example/", 0);
+        b.add_bookmark(Bookmarks::bar_id, "apple", "https://a.example/", 0);
+        BookmarksRequest keep;
+        keep.keep_order = Bookmarks::bar_id;
+        keep.order = BookmarkOrder::Name;
+        CHECK_EQ(apply_bookmarks_request(keep, b), std::string("This is the order of Bookmarks bar from now on."));
+        CHECK_EQ(titles_of(b.bar()), std::string("apple Zebra"));
+        BookmarksRequest line;
+        line.separator_in = Bookmarks::bar_id;
+        CHECK_EQ(apply_bookmarks_request(line, b), std::string("Separator added at the end."));
+        CHECK_EQ(titles_of(b.bar()), std::string("apple Zebra |"));
+        BookmarksRequest look;
+        look.look = "icons";
+        CHECK_EQ(apply_bookmarks_request(look, b), std::string("The bookmarks bar shows icons only."));
+        CHECK(b.bar_look() == BookmarksBarLook::IconsOnly);
+        look.look = "sideways";
+        CHECK_EQ(apply_bookmarks_request(look, b), std::string());
+        CHECK(b.bar_look() == BookmarksBarLook::IconsOnly);
+        BookmarksRequest names;
+        names.names = "long";
+        CHECK_EQ(apply_bookmarks_request(names, b), std::string("The bookmarks bar shows long names."));
+        CHECK(b.bar_names() == BookmarksBarNames::Long);
+        BookmarksRequest kept;
+        kept.backups_kept = 30;
+        CHECK_EQ(apply_bookmarks_request(kept, b), std::string("The last 30 copies are kept."));
+
+        // As arranged, a row can be moved by a place and there is no order
+        // to keep; in another order it is the other way around.
+        std::string const page = bookmarks_page(b, {}, {}, {});
+        CHECK(page.find("Separator") != std::string::npos);
+        CHECK(page.find("Keep this order") == std::string::npos);
+        CHECK(page.find("order=newest") != std::string::npos);
+        CHECK(page.find("up=") != std::string::npos);
+        BookmarksRequest by_name;
+        by_name.order = BookmarkOrder::Name;
+        std::string const sorted = bookmarks_page(b, by_name, {}, {});
+        CHECK(sorted.find("Keep this order") != std::string::npos);
+        CHECK(sorted.find("keep=1&amp;order=name") != std::string::npos);
+        CHECK(sorted.find("up=") == std::string::npos);
+        // The view bookmarks come in and go out by: a file chosen, both
+        // exports, a copy now, and how many are kept.
+        BookmarksRequest transfer;
+        transfer.transfer = true;
+        std::string const moving = bookmarks_page(b, transfer, {}, {});
+        CHECK(moving.find("choose=1") != std::string::npos);
+        CHECK(moving.find("export=json") != std::string::npos);
+        CHECK(moving.find("backup=1") != std::string::npos);
+        CHECK(moving.find("<b>30</b>") != std::string::npos);
+        CHECK(moving.find("kept=10") != std::string::npos);
     }
 
     return test::report("bookmarks");

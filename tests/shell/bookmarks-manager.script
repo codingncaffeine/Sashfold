@@ -108,7 +108,7 @@ assert-text saved.html in Downloads
 assert-no-text notes.html
 assert-golden goldens/bookmarks-manager-transfer.png
 # The whole of the view in the window: a click needs what it clicks to be in it.
-resize 1200 1400
+resize 1200 1900
 # "Import" is said by the folders' list and the heading first: the third is
 # Firefox's, the fourth Chromium's, the fifth the file's.
 click-text-nth 3 Import
@@ -139,3 +139,55 @@ click-text Yes,
 assert-text Put back the bookmarks of 2026-01-03
 assert-bookmarks-bar Asitwas
 assert-text as they stood before a restore
+
+# --- How the bar looks: what it shows of a bookmark, how long a name may
+# be, and a separator between two groups ---
+open about:bookmarks
+focus title
+type A very long name for a bookmark that goes on
+focus url
+type https://long.example/
+key Enter
+assert-bookmarks-bar Asitwas | A very long name for a bookmark that goes on
+assert-bookmarks-bar-widths 96 | 160
+click-text-nth 2 Icons
+assert-text The bookmarks bar shows icons only.
+assert-bookmarks-bar-widths 28 | 28
+click-text Names
+assert-bookmarks-bar-widths 74 | 160
+click-text-nth 1 Icons
+click-text Short
+assert-text The bookmarks bar shows short names.
+assert-bookmarks-bar-widths 80 | 80
+click-text Long
+assert-bookmarks-bar-widths 96 | 320
+click-text Medium
+click-text separator
+assert-text Separator added at the end.
+assert-bookmarks-bar Asitwas | A very long name for a bookmark that goes on | -
+assert-bookmarks-bar-widths 96 | 160 | 7
+
+# --- A list shown in another order, which is the folder's own only when the
+# reader says to keep it ---
+click-text By
+assert-text Keep this order
+assert-bookmarks-bar Asitwas | A very long name for a bookmark that goes on | -
+click-text Keep
+assert-text This is the order of Bookmarks bar from now on.
+assert-bookmarks-bar A very long name for a bookmark that goes on | Asitwas | -
+
+# --- A copy when it is asked for, how many are kept, the bookmarks written
+# out in this browser's own format and listed among the downloads, and a
+# bookmarks file chosen in the system's file chooser ---
+open about:bookmarks?view=transfer
+click-text-nth 2 Back
+assert-text A copy of your bookmarks as they stand was kept.
+assert-text 2026-01-05 at 09:41 (asked for)
+open about:bookmarks?kept=30&view=transfer
+assert-text The last 30 copies are kept.
+click-text-nth 2 JSON
+assert-text Written out as bookmarks-2026-01-05.json
+assert-downloads bookmarks-2026-01-05.json | bookmarks-2026-01-05.html
+click-text Choose
+choose-files bookmarks-import.html
+assert-text Brought in

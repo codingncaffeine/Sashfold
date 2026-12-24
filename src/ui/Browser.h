@@ -790,6 +790,8 @@ public:
     // The bar as it is shown now: each title in order, a folder's in [ ],
     // then » when some did not fit; empty while the bar is not shown.
     std::vector<std::string> bookmarks_bar_titles() const;
+    // How wide each thing shown on the bar is, left to right. For scripts.
+    std::vector<int> bookmarks_bar_widths() const;
 
     // --- Navigation ---------------------------------------------------------
     // Address-bar semantics: a URL, or a bare host that tries https first.

@@ -106,6 +106,8 @@ std::size_t add_firefox(JsonValue const& list, Bookmarks& into, std::uint64_t fo
                 : 0;
             if (into.add_bookmark(folder, string_of(node, "title"), uri, seconds) != 0)
                 ++came;
+        } else if (type == "text/x-moz-place-separator") {
+            into.add_separator(folder);
         }
     }
     return came;
@@ -297,6 +299,11 @@ std::optional<std::size_t> import_bookmark_source(std::string const& path, Bookm
         return import_chromium_bookmarks(*text, into);
     if (parsed->get("children"))
         return import_firefox_backup(*text, into);
+    // This browser's own file: an export, or a profile's bookmarks.json.
+    if (parsed->get("bar") || parsed->get("other")) {
+        if (std::optional<Bookmarks> const own = Bookmarks::from_json(*text))
+            return into.import_tree(*own);
+    }
     return std::nullopt;
 }
 
@@ -347,17 +354,26 @@ std::vector<BookmarkSource> find_bookmark_sources(std::string const& home, std::
             std::string extension = entry.extension().string();
             for (char& c : extension)
                 c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-            if ((extension != ".html" && extension != ".htm") || !fs::is_regular_file(entry, error))
+            // A bookmarks file, or a JSON file named for bookmarks: this
+            // browser's own export, or one of another browser's.
+            bool const html = extension == ".html" || extension == ".htm";
+            std::string stem = entry.stem().string().substr(0, 9);
+            for (char& c : stem)
+                c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            bool const json = extension == ".json" && stem == "bookmarks";
+            if ((!html && !json) || !fs::is_regular_file(entry, error))
                 continue;
             std::string const key = entry.string();
             if (std::find(seen.begin(), seen.end(), key) != seen.end())
                 continue;
             seen.push_back(key);
-            std::ifstream file(entry, std::ios::binary);
-            char head[2048] = {};
-            file.read(head, sizeof head);
-            if (!looks_like_netscape_file(std::string_view(head, static_cast<std::size_t>(file.gcount()))))
-                continue;
+            if (html) {
+                std::ifstream file(entry, std::ios::binary);
+                char head[2048] = {};
+                file.read(head, sizeof head);
+                if (!looks_like_netscape_file(std::string_view(head, static_cast<std::size_t>(file.gcount()))))
+                    continue;
+            }
             std::optional<std::size_t> const count = count_in(entry);
             if (!count || *count == 0)
                 continue;
@@ -384,12 +400,35 @@ std::vector<BookmarkBackup> list_bookmark_backups(std::string const& directory)
         std::string when = file_name_date(name);
         if (name.find("before-restore") != std::string::npos)
             when += " (as they stood before a restore)";
+        else if (std::size_t const at = name.find("-at-"); at != std::string::npos && name.size() >= at + 8)
+            when += " at " + name.substr(at + 4, 2) + ":" + name.substr(at + 6, 2) + " (asked for)";
         backups.push_back(BookmarkBackup { name, when, held->count() });
     }
     return backups;
 }
 
-bool keep_bookmark_backup(std::string const& directory, std::string_view json, std::string_view today)
+namespace {
+
+// The last `keep` dated copies stay; older ones go, by name, one at a time.
+void drop_old_backups(std::string const& directory, int keep)
+{
+    std::error_code error;
+    std::vector<fs::path> dated;
+    for (fs::path const& entry : entries_of(directory)) {
+        std::string const name = entry.filename().string();
+        if (name.starts_with("bookmarks-") && entry.extension() == ".json" && name.find("before-restore") == std::string::npos)
+            dated.push_back(entry);
+    }
+    std::size_t const most = static_cast<std::size_t>(std::clamp(keep, 1, 365));
+    while (dated.size() > most) {
+        fs::remove(dated.front(), error);
+        dated.erase(dated.begin());
+    }
+}
+
+}
+
+bool keep_bookmark_backup(std::string const& directory, std::string_view json, std::string_view today, int keep)
 {
     if (directory.empty() || today.size() != 10)
         return false;
@@ -404,18 +443,28 @@ bool keep_bookmark_backup(std::string const& directory, std::string_view json, s
             return false;
         out.write(json.data(), static_cast<std::streamsize>(json.size()));
     }
-    // The last ten days' copies stay; older ones go, by name, one at a time.
-    std::vector<fs::path> dated;
-    for (fs::path const& entry : entries_of(directory)) {
-        std::string const name = entry.filename().string();
-        if (name.starts_with("bookmarks-") && entry.extension() == ".json" && name.find("before-restore") == std::string::npos)
-            dated.push_back(entry);
-    }
-    while (dated.size() > 10) {
-        fs::remove(dated.front(), error);
-        dated.erase(dated.begin());
-    }
+    drop_old_backups(directory, keep);
     return true;
+}
+
+std::optional<std::string> keep_bookmark_backup_now(std::string const& directory, std::string_view json, std::string_view today,
+    std::string_view time, int keep)
+{
+    if (directory.empty() || today.size() != 10 || time.size() != 6)
+        return std::nullopt;
+    std::error_code error;
+    fs::create_directories(directory, error);
+    std::string const name = "bookmarks-" + std::string(today) + "-at-" + std::string(time) + ".json";
+    {
+        std::ofstream out(fs::path(directory) / name, std::ios::binary | std::ios::trunc);
+        if (!out)
+            return std::nullopt;
+        out.write(json.data(), static_cast<std::streamsize>(json.size()));
+        if (!out.flush())
+            return std::nullopt;
+    }
+    drop_old_backups(directory, keep);
+    return name;
 }
 
 std::optional<std::string> keep_bookmarks_before_restore(std::string const& directory, std::string_view json, std::string_view today)

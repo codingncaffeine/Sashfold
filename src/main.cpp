@@ -2564,7 +2564,7 @@ int run_window(std::string const& start_url, std::string const& theme_path,
 #endif
                 char today[16];
                 std::snprintf(today, sizeof today, "%04d-%02d-%02d", (local.tm_year + 1900) % 10000, (local.tm_mon + 1) % 100, local.tm_mday % 100);
-                ui::keep_bookmark_backup(bookmark_backups.string(), *text, today);
+                ui::keep_bookmark_backup(bookmark_backups.string(), *text, today, held->backups_kept());
             }
         }
         saved_bookmarks = browser.bookmarks_changes();

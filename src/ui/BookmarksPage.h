@@ -33,12 +33,17 @@ struct BookmarksRequest {
     std::optional<std::string> search;
     bool transfer = false;
     std::optional<std::uint64_t> edit;
+    // The order the folder's list is shown in: the reader's own
+    // arrangement unless another is asked for. It changes nothing kept.
+    BookmarkOrder order = BookmarkOrder::Arranged;
 
     std::optional<std::uint64_t> remove;
     bool undo = false;
     std::optional<std::uint64_t> up; // one place earlier in its folder
     std::optional<std::uint64_t> down;
     std::optional<std::uint64_t> sort; // a folder, by name
+    std::optional<std::uint64_t> keep_order; // a folder: the order it is shown in made its own
+    std::optional<std::uint64_t> separator_in; // a separator, at a folder's end
     std::optional<std::uint64_t> save; // the form, sent: title, url and folder below
     std::optional<std::string> title;
     std::optional<std::string> url;
@@ -47,18 +52,25 @@ struct BookmarksRequest {
     std::optional<std::uint64_t> add_in; // a bookmark written by hand: `title` and `url`
     std::optional<std::uint64_t> open_all; // a folder's bookmarks, each in a tab
     std::optional<std::string> bar; // "always", "new-tab" or "never"
+    std::optional<std::string> look; // what the bar shows: "both", "icons" or "names"
+    std::optional<std::string> names; // how long a name on the bar may be: "short", "medium" or "long"
     std::optional<std::string> import_from; // a source the shell found, by its key
     std::optional<std::string> import_path; // a bookmarks file, by the path typed
+    bool choose_file = false; // a bookmarks file, chosen in the system's file chooser
     std::optional<std::string> restore; // a dated copy, by its key
     bool sure = false; // a restore, confirmed
     bool export_file = false;
+    bool export_json = false; // the same, in this browser's own format
+    bool backup_now = false;
+    std::optional<std::uint64_t> backups_kept; // how many dated copies stay
 
     // Whether it changes anything, opens anything or asks for a file: such
     // an address is not one to come back to, and the entry keeps the view's.
     bool acts() const
     {
-        return remove || undo || up || down || sort || save || new_folder_in || add_in || open_all || bar || import_from
-            || import_path || restore || export_file;
+        return remove || undo || up || down || sort || keep_order || separator_in || save || new_folder_in || add_in || open_all || bar
+            || look || names || import_from || import_path || choose_file || restore || export_file || export_json || backup_now
+            || backups_kept;
     }
 };
 
@@ -66,11 +78,15 @@ BookmarksRequest bookmarks_request_of(std::optional<std::string> const& url_quer
 
 // The address of what a request looks at, with nothing it asks to be done.
 std::string bookmarks_view_address(BookmarksRequest const& request);
+// The address that asks for a bookmarks file to be brought in, by its path:
+// what the file chooser's answer becomes.
+std::string bookmarks_import_address(std::string const& path);
 
 // Applies what a request asks of the tree itself — everything but files and
 // tabs, which are the shell's — and says what was done, in words for the top
-// of the page; empty when nothing of the tree's was asked.
-std::string apply_bookmarks_request(BookmarksRequest const& request, Bookmarks& bookmarks);
+// of the page; empty when nothing of the tree's was asked. `visits` says how
+// often an address was gone to, for an order by that.
+std::string apply_bookmarks_request(BookmarksRequest const& request, Bookmarks& bookmarks, Bookmarks::VisitCount const& visits = nullptr);
 
 // A place bookmarks can be brought in from, found on this machine: another
 // browser's own store, or a bookmarks file lying in one of the usual folders.
@@ -105,6 +121,6 @@ struct BookmarksNotice {
 };
 
 std::string bookmarks_page(Bookmarks const& bookmarks, BookmarksRequest const& view, BookmarksNotice const& notice,
-    BookmarksSurroundings const& surroundings);
+    BookmarksSurroundings const& surroundings, Bookmarks::VisitCount const& visits = nullptr);
 
 }

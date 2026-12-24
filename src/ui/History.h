@@ -63,6 +63,8 @@ public:
     std::vector<HistoryVisit> visits(std::string_view words, std::size_t limit, std::size_t skip = 0,
         std::size_t* total = nullptr) const;
     std::size_t size() const; // the visits kept
+    // How often an address was gone to, of the visits kept.
+    std::uint32_t visit_count(std::string_view url) const;
 
     bool remove_visit(std::uint64_t id);
     // Every visit to an address; how many went.

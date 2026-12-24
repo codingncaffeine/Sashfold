@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +19,9 @@ namespace sashfold::ui {
 struct BookmarkNode {
     std::uint64_t id = 0;
     bool folder = false;
+    // A line between two groups of bookmarks, as the reader placed it: no
+    // name, no address, nothing inside.
+    bool separator = false;
     std::string title;
     std::string url; // a bookmark's address; empty for a folder
     std::int64_t added = 0; // seconds since the epoch; 0 when not known
@@ -31,6 +35,28 @@ enum class BookmarksBarMode : std::uint8_t {
     Always,
     NewTab, // on the new-tab page alone
     Never,
+};
+
+// What the bar shows of each bookmark, and how much of a name before it is
+// cut short.
+enum class BookmarksBarLook : std::uint8_t {
+    IconsAndNames,
+    IconsOnly, // a folder keeps its name: its icon says nothing of what is in it
+    NamesOnly,
+};
+enum class BookmarksBarNames : std::uint8_t {
+    Short,
+    Medium,
+    Long,
+};
+
+// The orders a folder's list can be shown in, and arranged in for good.
+enum class BookmarkOrder : std::uint8_t {
+    Arranged, // as the reader arranged them
+    Name,
+    Newest, // by when each was added, the latest first
+    Oldest,
+    MostVisited,
 };
 
 class Bookmarks {
@@ -54,6 +80,7 @@ public:
     std::uint64_t add_bookmark(std::uint64_t folder, std::string title, std::string url, std::int64_t added,
         std::optional<std::size_t> at = std::nullopt);
     std::uint64_t add_folder(std::uint64_t folder, std::string title, std::optional<std::size_t> at = std::nullopt);
+    std::uint64_t add_separator(std::uint64_t folder, std::optional<std::size_t> at = std::nullopt);
     // A root stays; a folder goes with what is in it.
     bool remove(std::uint64_t id);
     bool rename(std::uint64_t id, std::string title);
@@ -65,6 +92,15 @@ public:
     // A folder's children by name, folders first, as a manager's "sort by
     // name" leaves them; what is inside its folders is left as it is.
     bool sort_by_name(std::uint64_t folder);
+    // A folder's children in an order, for a list that shows them so: each
+    // group between two separators is ordered by itself and the separators
+    // stay where they are, so the reader's groups are kept; by name, folders
+    // come first. `visits` says how often an address was gone to (for
+    // MostVisited; without it nothing was). Empty for what is not a folder.
+    using VisitCount = std::function<std::uint64_t(std::string const& url)>;
+    std::vector<BookmarkNode const*> in_order(std::uint64_t folder, BookmarkOrder order, VisitCount const& visits = nullptr) const;
+    // The same order made the folder's own.
+    bool arrange(std::uint64_t folder, BookmarkOrder order, VisitCount const& visits = nullptr);
     // What remove() took away last can be put back where it stood, once:
     // the way back from a slip of the hand.
     bool can_undo_remove() const { return m_removed.has_value(); }
@@ -88,6 +124,13 @@ public:
 
     BookmarksBarMode bar_mode() const { return m_bar_mode; }
     void set_bar_mode(BookmarksBarMode mode);
+    BookmarksBarLook bar_look() const { return m_bar_look; }
+    void set_bar_look(BookmarksBarLook look);
+    BookmarksBarNames bar_names() const { return m_bar_names; }
+    void set_bar_names(BookmarksBarNames names);
+    // How many dated copies of the bookmarks the profile keeps (1 to 365).
+    int backups_kept() const { return m_backups_kept; }
+    void set_backups_kept(int count);
 
     // Moves with every change: what the window's loop saves by.
     std::uint64_t changes() const { return m_changes; }
@@ -98,12 +141,16 @@ public:
 
     // The Netscape bookmarks file: <DT><A HREF ADD_DATE ICON> and <DT><H3>
     // folders in nested <DL>s, the bar's folder marked
-    // PERSONAL_TOOLBAR_FOLDER.
+    // PERSONAL_TOOLBAR_FOLDER, a separator an <HR>.
     std::string to_netscape_html() const;
     // What a file holds is added — nothing here is replaced: the folder it
     // marks as its toolbar into the bar, the rest into the other bookmarks.
     // The number of bookmarks that came.
     std::size_t import_netscape_html(std::string_view html);
+    // Another tree added to this one the same way: its bar onto the bar,
+    // its other bookmarks into the others, folders and separators with
+    // them. How the other tree's bar is set up is not taken.
+    std::size_t import_tree(Bookmarks const& other);
 
 private:
     BookmarkNode* find_mutable(std::uint64_t id);
@@ -113,6 +160,9 @@ private:
     BookmarkNode m_bar;
     BookmarkNode m_other;
     BookmarksBarMode m_bar_mode = BookmarksBarMode::Always;
+    BookmarksBarLook m_bar_look = BookmarksBarLook::IconsAndNames;
+    BookmarksBarNames m_bar_names = BookmarksBarNames::Medium;
+    int m_backups_kept = 10;
     struct Removed {
         BookmarkNode node;
         std::uint64_t parent = 0;
