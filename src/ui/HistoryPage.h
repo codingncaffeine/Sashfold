@@ -64,6 +64,7 @@ struct HistoryPageContent {
     std::size_t total = 0; // how many visits the list has in all (or the search found)
     std::size_t per_page = 150;
     std::size_t kept = 0; // every visit history holds
+    int kept_days = 90; // how long the reader has visits kept; 0: none is
     std::string notice; // what was just done, in words; empty for nothing
 };
 

@@ -556,6 +556,14 @@ std::size_t Blocklists::rule_count() const
     return count;
 }
 
+std::vector<std::pair<std::string, std::size_t>> Blocklists::summary() const
+{
+    std::vector<std::pair<std::string, std::size_t>> lists;
+    for (FilterList const& list : m_lists)
+        lists.emplace_back(list.name(), list.counts().rules + list.counts().exceptions + list.counts().cosmetic);
+    return lists;
+}
+
 // --- Cosmetic rules ----------------------------------------------------------------
 
 // `[domains]##selector` hides, `[domains]#@#selector` lifts; the domains

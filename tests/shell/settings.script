@@ -1,0 +1,305 @@
+# Settings: one page for what the profile's files hold, a section at a time,
+# with a search over all of it; a change takes effect at once and is kept in
+# settings.json, which stays readable text — a file an earlier build wrote
+# is read as it is, and a key this build does not know is kept as found.
+# Only the page itself may ask for a change.
+resize 1280 2400
+open data:text/html,<title>Alpha</title>alpha
+
+# Ctrl+comma opens the page in a tab of its own; again goes to the tab that
+# has it. The main menu's Settings has it first.
+key ctrl+,
+assert-tabs 2
+assert-title Settings
+assert-url about:settings
+assert-text When Sashfold starts
+select-tab 0
+key ctrl+,
+assert-tabs 2
+assert-title Settings
+main-menu
+menu Settings
+assert-menu All settings | - | Themes > | *Hardware video decoding | *Tell sites not to sell or share my data | Search engine: none chosen | Security keys
+key Escape
+key Escape
+
+# A new profile's file names every setting.
+assert-profile-file settings.json "startup": "restore"
+assert-profile-file settings.json "default-zoom": 100
+assert-profile-file settings.json "search": null
+assert-profile-file settings.json "global-privacy-control": true
+
+# The zoom every page starts at: set here, it is the level of a site that
+# has none of its own, at once, and the page's address is the view's again.
+click-text 125%
+assert-url about:settings
+assert-text Saved.
+assert-profile-file settings.json "default-zoom": 125
+assert-zoom 125
+select-tab 0
+assert-zoom 125
+select-tab 1
+# What is not as a new profile has it can be put back.
+click-text Reset
+assert-url about:settings
+assert-profile-file settings.json "default-zoom": 100
+assert-zoom 100
+assert-no-text Reset
+
+# The home page: written in as an address is typed, a site's name alone
+# being the site. Alt+Home goes there.
+focus to
+type data:text/html,<title>Home</title>home
+key Enter
+assert-url about:settings
+assert-text Saved.
+assert-profile-file settings.json "home-page": "data:text/html,<title>Home</title>home"
+select-tab 0
+key alt+Home
+assert-title Home
+back
+assert-title Alpha
+select-tab 1
+
+# New tabs open on the home page, or on nothing, as chosen. (An address of
+# the page typed over it asks as its links do.)
+navigate about:settings?set=new-tab&to=home
+assert-profile-file settings.json "new-tab": "home"
+key ctrl+t
+assert-tabs 3
+assert-title Home
+close-tab 2
+select-tab 1
+click-text blank
+assert-profile-file settings.json "new-tab": "blank"
+key ctrl+t
+assert-tabs 3
+assert-url about:blank
+close-tab 2
+select-tab 1
+navigate about:settings?set=new-tab&to=new-tab
+key ctrl+t
+assert-tabs 3
+assert-url about:newtab
+close-tab 2
+select-tab 1
+
+# What a start opens is kept for the next one.
+navigate about:settings?set=startup&to=home
+assert-profile-file settings.json "startup": "home"
+
+# A value no setting can have is refused in words, and nothing changes: the
+# address is typed, as only the page's own address can ask.
+navigate about:settings?set=default-zoom&to=101
+assert-url about:settings
+assert-text Pages can start at one of the zoom levels listed
+assert-profile-file settings.json "default-zoom": 100
+navigate about:settings?set=no-such-setting&to=on
+assert-text There is no setting by that name.
+navigate about:settings?set=downloads-folder&to=/no/such/folder/anywhere
+assert-text There is no folder at /no/such/folder/anywhere.
+assert-profile-file settings.json "downloads-folder": ""
+
+# Appearance: a theme put on from the list is on, and kept by its file.
+click-text Appearance
+assert-url about:settings?section=appearance
+assert-theme Sashfold
+click-text-nth 2 Put
+assert-url about:settings?section=appearance
+assert-text Put on: Nord
+assert-theme Nord
+assert-profile-file settings.json nord.json
+# The bookmarks bar, as the bookmarks page has it.
+click-text Never
+assert-text Saved.
+main-menu
+menu Bookmarks
+assert-menu Bookmark this page | Show the bookmarks bar | Manage bookmarks
+key Escape
+key Escape
+click-text Always
+main-menu
+menu Bookmarks
+assert-menu Bookmark this page | *Show the bookmarks bar | Manage bookmarks
+key Escape
+key Escape
+
+# Search: an engine chosen here is the one words go to; one written in
+# needs an address a search can go to.
+click-text-nth 3 Search
+assert-url about:settings?section=search
+assert-search-engine
+click-text-nth 3 Use
+assert-search-engine DuckDuckGo
+assert-text Words typed into the address bar now go to DuckDuckGo.
+assert-profile-file settings.json "search": { "name": "DuckDuckGo"
+navigate about:settings?section=search&engine-name=Mine&engine-url=ftp://nowhere/%25s
+assert-text That address cannot be searched with
+assert-search-engine DuckDuckGo
+click-text none
+assert-search-engine
+assert-profile-file settings.json "search": null
+
+# Privacy and security: the switch for Global Privacy Control is the main
+# menu's own, and the menu's is this one.
+click-text Privacy
+assert-url about:settings?section=privacy
+assert-profile-file settings.json "global-privacy-control": true
+click-text-nth 1 On
+assert-url about:settings?section=privacy
+assert-profile-file settings.json "global-privacy-control": false
+main-menu
+menu Settings
+menu Tell sites not to sell or share my data
+assert-profile-file settings.json "global-privacy-control": true
+
+# History kept for no time at all takes no visit, and lets go of the ones
+# it had.
+select-tab 0
+open data:text/html,<title>Visited</title>visited
+assert-suggestions visited => data:text/html,<title>Visited</title>visited
+select-tab 1
+navigate about:settings?section=privacy&set=history-days&to=0
+assert-profile-file settings.json "history-days": 0
+assert-suggestions visited => 
+select-tab 0
+open data:text/html,<title>Later</title>later
+assert-suggestions later => 
+select-tab 1
+click-text 90
+select-tab 0
+open data:text/html,<title>Again</title>again
+assert-suggestions again => data:text/html,<title>Again</title>again
+
+# What the address bar offers is the reader's to say: with history's
+# suggestions off, a visited page is not offered.
+select-tab 1
+click-text-nth 3 Search
+click-text-nth 1 On
+assert-profile-file settings.json "suggest-history": false
+select-tab 0
+key ctrl+l
+type agai
+assert-offers [search: agai — Search the web]
+key Escape
+key Escape
+select-tab 1
+click-text-nth 1 Off
+select-tab 0
+key ctrl+l
+type agai
+assert-offers [search: agai — Search the web] | history: Again — data:text/html,<title>Again</title>again
+key Escape
+key Escape
+select-tab 1
+
+# Containers: one added is there to open a tab in; one taken away is asked
+# about first.
+click-text Containers
+assert-url about:settings?section=containers
+focus container-add
+type Travel
+key Enter
+assert-url about:settings?section=containers
+assert-text Added the container Travel.
+main-menu
+menu New container tab
+assert-menu No container | Personal | Work | Banking | Shopping | Travel
+key Escape
+key Escape
+click-text-nth 5 Remove
+assert-text Remove it, close its tabs and delete its cookies?
+click-text Keep
+assert-no-text Remove it, close its tabs
+click-text-nth 5 Remove
+click-text-nth 6 Remove
+assert-text Removed the container Travel, its tabs and its cookies.
+main-menu
+menu New container tab
+assert-menu No container | Personal | Work | Banking | Shopping
+key Escape
+key Escape
+
+# A search looks through every section.
+focus q
+type privacy control
+key Enter
+assert-url about:settings?q=privacy+control
+assert-text 1 setting found
+assert-text Tell sites not to sell or share my data
+assert-no-text Home page
+click-text Clear
+assert-url about:settings
+
+# Only the page itself may ask. A page of the web that links to such an
+# address gets the page, and nothing is done.
+select-tab 0
+open settings-trap.html
+click-text traplink
+assert-title Settings
+assert-url about:settings
+assert-no-text Saved.
+assert-profile-file settings.json "global-privacy-control": true
+back
+click-text sweeplink
+assert-title Settings
+assert-no-text Removed the container
+main-menu
+menu New container tab
+assert-menu No container | Personal | Work | Banking | Shopping
+key Escape
+key Escape
+
+# A file an earlier build wrote is read as it is: what it sets is set, the
+# rest is as a new profile has it, a theme whose file is gone leaves the
+# theme that is on, and a key this build does not know is kept — through
+# the next change too.
+profile-load settings.json settings-earlier.json
+assert-profile-file settings.json "hardware-video-decoding": false
+assert-profile-file settings.json "default-zoom": 100
+assert-profile-file settings.json "startup": "restore"
+assert-profile-file settings.json "a-later-setting": { "kept": [1, 2] }
+assert-theme Nord
+navigate about:settings?section=privacy
+click-text 30
+assert-profile-file settings.json "history-days": 30
+assert-profile-file settings.json "a-later-setting": { "kept": [1, 2] }
+assert-profile-file settings.json "hardware-video-decoding": false
+
+# A settings page that is open shows the settings as they are: a switch
+# turned in the main menu is turned on the page too.
+navigate about:settings?section=privacy&reset=hardware-video-decoding
+assert-profile-file settings.json "hardware-video-decoding": true
+assert-profile-file settings.json "global-privacy-control": true
+main-menu
+menu Settings
+menu Tell sites not to sell or share my data
+assert-profile-file settings.json "global-privacy-control": false
+assert-url about:settings?section=privacy
+click-text-nth 1 Off
+assert-profile-file settings.json "global-privacy-control": true
+
+# The languages pages are asked for: none named, the system's own (a script
+# has English); a list written in is what a page is told, in its order, and
+# what is no language tag is refused.
+select-tab 0
+open data:text/html,<title>Tongues</title>tongues
+page-script console.log('languages: ' + navigator.language + ' of ' + navigator.languages.join(' '))
+assert-console languages: en-US of en-US en
+select-tab 1
+navigate about:settings?set=languages&to=de_DE,+de,+en
+assert-url about:settings
+assert-text Saved.
+assert-profile-file settings.json "languages": "de-DE, de, en"
+select-tab 0
+page-script console.log('languages now: ' + navigator.language + ' of ' + navigator.languages.join(' '))
+assert-console languages now: de-DE of de-DE de en
+select-tab 1
+navigate about:settings?set=languages&to=german
+assert-text Languages are written as tags
+assert-profile-file settings.json "languages": "de-DE, de, en"
+navigate about:settings?reset=languages
+assert-profile-file settings.json "languages": ""
+select-tab 0
+page-script console.log('languages again: ' + navigator.languages.join(' '))
+assert-console languages again: en-US en

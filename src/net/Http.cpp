@@ -186,10 +186,93 @@ std::vector<std::string> header_values(std::vector<Header> const& headers, std::
     return values;
 }
 
-std::string_view accept_language()
+namespace {
+
+std::mutex languages_mutex;
+std::vector<std::string>& languages_held()
 {
-    // navigator.languages is en-US then en (Window.cpp); the two agree.
-    return "en-US,en;q=0.5";
+    static std::vector<std::string> held { "en-US", "en" };
+    return held;
+}
+
+}
+
+void set_languages(std::vector<std::string> languages)
+{
+    if (languages.empty())
+        languages = { "en-US", "en" };
+    std::lock_guard<std::mutex> const lock(languages_mutex);
+    languages_held() = std::move(languages);
+}
+
+std::vector<std::string> languages()
+{
+    std::lock_guard<std::mutex> const lock(languages_mutex);
+    return languages_held();
+}
+
+std::string accept_language()
+{
+    // navigator.languages answers with the same list (Window.cpp); the two
+    // agree. Each tag after the first is a step less preferred, the steps
+    // even over the list: two are "en-US,en;q=0.5".
+    std::vector<std::string> const tags = languages();
+    std::string header;
+    for (std::size_t i = 0; i < tags.size(); ++i) {
+        if (i == 0) {
+            header = tags[i];
+            continue;
+        }
+        int const tenths = std::max(1, static_cast<int>((10.0 * static_cast<double>(tags.size() - i)) / static_cast<double>(tags.size()) + 0.5));
+        header += "," + tags[i] + ";q=0." + std::to_string(std::min(9, tenths));
+    }
+    return header;
+}
+
+std::vector<std::string> parse_language_list(std::string_view text)
+{
+    std::vector<std::string> tags;
+    std::string tag;
+    auto const take = [&] {
+        // A language tag (BCP 47): letters and digits in runs of one to
+        // eight, hyphens between, a language of two or three letters first.
+        bool shaped = tag.size() >= 2 && tag.size() <= 35 && tag.front() != '-' && tag.back() != '-' && tag.find("--") == std::string::npos;
+        std::size_t const first = tag.find('-');
+        std::size_t const language = first == std::string::npos ? tag.size() : first;
+        shaped = shaped && (language == 2 || language == 3);
+        for (std::size_t i = 0; shaped && i < tag.size(); ++i) {
+            auto const c = static_cast<unsigned char>(tag[i]);
+            shaped = i < language ? is_ascii_alpha(c) : (is_ascii_alphanumeric(c) || c == '-');
+        }
+        if (shaped && tags.size() < 10 && std::find(tags.begin(), tags.end(), tag) == tags.end())
+            tags.push_back(tag);
+        tag.clear();
+    };
+    for (char const c : text) {
+        if (c == ',' || c == ';' || c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            if (!tag.empty())
+                take();
+        } else {
+            tag += c == '_' ? '-' : c;
+        }
+    }
+    if (!tag.empty())
+        take();
+    return tags;
+}
+
+std::vector<std::string> languages_for_locale(std::string_view locale)
+{
+    locale = locale.substr(0, locale.find_first_of(".@"));
+    std::string list(locale);
+    if (std::size_t const region = locale.find('_'); region != std::string_view::npos)
+        list += "," + std::string(locale.substr(0, region));
+    std::vector<std::string> tags = locale == "C" || locale == "POSIX" ? std::vector<std::string>() : parse_language_list(list);
+    for (std::string_view const fallback : { "en-US", "en" }) {
+        if (std::find(tags.begin(), tags.end(), fallback) == tags.end())
+            tags.emplace_back(fallback);
+    }
+    return tags;
 }
 
 std::string_view user_agent()

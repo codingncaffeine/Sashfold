@@ -126,6 +126,8 @@ void History::visit(std::string_view url, std::string_view title, std::int64_t t
     if (!keeps(url))
         return;
     std::lock_guard<std::mutex> const lock(m_mutex);
+    if (m_kept_days <= 0)
+        return;
     std::uint32_t const index = page_of(url);
     Page& page = m_pages[index];
     if (!title.empty() && page.title != title) {
@@ -284,14 +286,26 @@ std::size_t History::clear(std::int64_t from, std::int64_t until)
 
 void History::expire(std::int64_t now)
 {
-    std::int64_t const oldest = now - kept_seconds;
     std::lock_guard<std::mutex> const lock(m_mutex);
+    std::int64_t const oldest = m_kept_days <= 0 ? std::numeric_limits<std::int64_t>::max() : now - std::int64_t { m_kept_days } * 24 * 60 * 60;
     std::size_t const before = m_visits.size();
     std::erase_if(m_visits, [oldest](Visit const& visit) { return visit.time < oldest; });
     if (m_visits.size() == before)
         return;
     recount();
     ++m_changes;
+}
+
+void History::set_kept_days(int days)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    m_kept_days = std::max(0, days);
+}
+
+int History::kept_days() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_kept_days;
 }
 
 std::vector<HistorySuggestion> History::suggest(std::string_view typed, std::int64_t now, std::size_t limit) const

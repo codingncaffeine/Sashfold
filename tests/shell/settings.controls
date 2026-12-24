@@ -1,0 +1,38 @@
+# Planted-fault controls for tests/shell/settings.script: only the settings page may ask for a change, the zoom every page starts at is acted on when it is set, a new tab opens on what the reader chose, history kept for no time takes no visit, the address bar offers only what it is set to, an open settings page follows a change made elsewhere, and a key this build does not know is kept through a change.
+# Run by tools/shell-controls.sh, which says what each line means.
+script tests/shell/settings.script
+
+control asked
+file src/ui/Browser.cpp
+fails 241 242 246 249
+plant s~            content\.problem = problem;\n        \};\n        if \(asked && own_page\) \{~            content.problem = problem;\n        };\n        if (asked \&\& (own_page || url.scheme == "about")) {~
+
+control zoom
+file src/ui/Browser.cpp
+fails 38 40
+plant s~        if \(now\.default_zoom != default_zoom\) \{~        if (now.default_zoom != default_zoom \&\& now.default_zoom == 0) {~
+
+control newtab
+file src/ui/Browser.cpp
+fails 77
+plant s~        if \(set\.new_tab == Settings::NewTab::Blank\) \{~        if (set.new_tab == Settings::NewTab::Blank \&\& container == "none") {~
+
+control history
+file src/ui/History.cpp
+fails 167
+plant s~    if \(m_kept_days <= 0\)\n        return;\n    std::uint32_t const index = page_of\(url\);~    std::uint32_t const index = page_of(url);~
+
+control offers
+file src/ui/Browser.cpp
+fails 183
+plant s~            = set\.suggest_history \? history_store->suggest\(typed, unix_now\(\), 8\) : std::vector<HistorySuggestion>\(\);~            = history_store->suggest(typed, unix_now(), 8);~
+
+control redraw
+file src/ui/Browser.cpp
+fails 279 280
+plant s~            close_suggestions\(\);\n        refresh_settings_pages\(\);\n        dirty\.mark\(\);~            close_suggestions();\n        dirty.mark();~
+
+control kept
+file src/ui/Settings.cpp
+fails 261 266
+plant s~            if \(others\)\n                others->emplace_back\(name, written\(value\)\);~            (void)others;~

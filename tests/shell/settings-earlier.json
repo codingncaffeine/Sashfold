@@ -1,0 +1,5 @@
+{
+  "theme": "no/such/theme.json",
+  "hardware-video-decoding": false,
+  "a-later-setting": { "kept": [1, 2] }
+}

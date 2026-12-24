@@ -26,6 +26,7 @@
 #include "platform/Notifier.h"
 #include "platform/OpenFile.h"
 #include "ui/DownloadManager.h"
+#include "ui/Settings.h"
 #include "ui/Theme.h"
 
 #include <cstddef>
@@ -976,15 +977,38 @@ public:
 
     // Hardware video decoding, a switch in the main menu: on, pictures are
     // decoded by the graphics driver where it can; off, by the processor
-    // (media/FrameDecoder.h says what that means for each codec). The host
-    // says what the profile holds at the start, and takes the reader's
-    // change to keep it there: true once after each.
-    void set_hardware_video_decoding(bool on);
+    // (media/FrameDecoder.h says what that means for each codec). It is one
+    // of the settings, as the menu's Global Privacy Control switch is.
     bool hardware_video_decoding() const;
-    bool take_hardware_video_decoding_change();
-    // The main menu's Global Privacy Control switch (net::global_privacy_control
-    // holds the state): true once after the reader turns it.
-    bool take_privacy_control_change();
+
+    // --- Settings -----------------------------------------------------------
+    // What the reader has set (ui/Settings.h) is one store, kept in the
+    // profile's settings.json (profile_file) and shown and changed on
+    // about:settings — Ctrl+comma, the main menu. What a setting does inside
+    // the window is done here as it changes; what it does outside — the
+    // filter lists the loader reads, the update check — is the host's, which
+    // looks at settings() when settings_changes() has moved.
+    void open_settings();
+    Settings settings() const;
+    std::uint64_t settings_changes() const;
+    // The files of the theme a build ships and of the one that is on: a
+    // theme is kept by its file, and the shipped one by none.
+    void set_theme_files(std::string shipped, std::string now);
+    // What the settings page says and cannot know: the profile's folder
+    // (empty: nothing is kept), the filter lists read with how many rules
+    // each holds and the folder they came from, and whether the update
+    // check may run at all in this run.
+    void set_profile_folder(std::string folder);
+    void set_filter_lists(std::vector<std::pair<std::string, std::size_t>> lists, std::string folder);
+    void set_updates_available(bool available);
+    // The languages the system is set to, as language tags, the likeliest
+    // first: what pages are asked for until the reader's settings name
+    // their own (net::set_languages is told either way).
+    void set_system_languages(std::vector<std::string> languages);
+    // Counts the changes the settings page made to the containers; and the
+    // containers taken away since last asked, whose cookies the host drops.
+    std::uint64_t containers_changes() const;
+    std::vector<std::string> take_removed_containers();
 
     // --- Menus --------------------------------------------------------------
     // A right click, the Menu key or Shift+F10 opens a menu for what is

@@ -299,10 +299,22 @@ std::vector<std::string> header_values(std::vector<Header> const& headers, std::
 
 // The UA policy token: compat-shaped, honest suffix.
 std::string_view user_agent();
-// The reader's languages as every request states them (Accept-Language):
-// the list navigator.languages answers with, in order, each after the
-// first a step less preferred.
-std::string_view accept_language();
+// The reader's languages, the one they would soonest read first, as
+// language tags ("de-DE", "de", "en"): en-US then en until set. Every
+// request states them (Accept-Language, each after the first a step less
+// preferred) and navigator.languages answers with them. Safe from any
+// thread; an empty list puts back en-US then en.
+void set_languages(std::vector<std::string> languages);
+std::vector<std::string> languages();
+std::string accept_language();
+// The tags in a list as a reader writes one — "de-DE, de, en", commas or
+// spaces between — each kept when it is shaped as a language tag is, once,
+// and at most ten of them.
+std::vector<std::string> parse_language_list(std::string_view text);
+// The languages a browser states for a locale as the system names it
+// ("de_DE.UTF-8"): the locale, its language alone, then en-US and en.
+// For none, or "C", en-US and en.
+std::vector<std::string> languages_for_locale(std::string_view locale);
 
 // Exposed for tests: parses one HTTP/1.1 response from a read callback
 // (>0 bytes, 0 close, <0 error), applying framing but not content decoding.

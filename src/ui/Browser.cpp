@@ -58,6 +58,8 @@
 #include "ui/HistoryPage.h"
 #include "ui/Icons.h"
 #include "ui/Search.h"
+#include "ui/Settings.h"
+#include "ui/SettingsPage.h"
 #include "ui/InternalPages.h"
 #include "ui/KeySettings.h"
 #include "ui/KeySheet.h"
@@ -824,6 +826,9 @@ struct Browser::Impl {
         // downloads page was last drawn: the page is drawn again when the
         // list has changed since.
         std::uint64_t downloads_drawn = 0;
+        // The settings' count of changes when the tab's settings page was
+        // last drawn: one drawn before a change made elsewhere is drawn again.
+        std::uint64_t settings_drawn = 0;
         std::uint64_t downloads_progress_drawn = 0; // and how much had arrived of what is on its way
         // The page's pictures that were asked for ahead and have not all been
         // taken up yet, and when the last pass over them was: the passes
@@ -1285,9 +1290,6 @@ struct Browser::Impl {
         std::optional<Bookmarks> told_bookmarks;
         // The sites' zoom levels and the level every other site is at.
         std::optional<std::pair<std::map<std::string, int>, int>> told_zoom;
-        // The search engine chosen: its name and address.
-        std::optional<std::pair<std::string, std::string>> told_search;
-        std::uint64_t settings_told = ~std::uint64_t { 0 };
         bool said_new = false;
         Said said;
         std::shared_ptr<KeptHistory> leave_history; // where its history goes as it ends
@@ -1355,8 +1357,14 @@ struct Browser::Impl {
         Bookmarks bookmarks;
         std::map<std::string, int> zoom_levels;
         int default_zoom = 100;
-        std::string search_name;
-        std::string search_url;
+        std::shared_ptr<SettingsStore> settings_store;
+        std::string profile_folder;
+        std::vector<std::pair<std::string, std::size_t>> filter_lists;
+        std::string filter_folder;
+        bool updates_available = true;
+        std::string shipped_theme_file;
+        std::string theme_file_now;
+        std::vector<std::string> system_languages;
     };
 
     // The pages' engines each have a thread of their own: this shell's
@@ -1954,12 +1962,28 @@ struct Browser::Impl {
     std::string address_typed;
     std::set<std::string> preconnected; // the hosts a completion has opened a connection to
     bool preconnects = true; // off for a script, which reaches for no network of its own accord
-    // The search engine the reader chose for words typed into the address
-    // bar: its name and the address a search goes to, with %s for the
-    // words. Empty until one is chosen. A count that moves when it changes.
-    std::string search_name;
-    std::string search_url;
-    std::uint64_t settings_changes = 0;
+    // What the reader has set (ui/Settings.h): one store, the shell's and
+    // every page's, kept in the profile's settings.json. `settings_taken`
+    // is the count of its changes the shell has acted on.
+    std::shared_ptr<SettingsStore> settings_store = std::make_shared<SettingsStore>();
+    std::uint64_t settings_taken = 0;
+    Settings settings() const { return settings_store->get(); }
+    // Where downloads go when the reader has named no folder: the desktop's.
+    std::string downloads_default;
+    // What the settings page says at its top the next time it is drawn.
+    std::string settings_notice;
+    bool settings_problem = false;
+    // The profile's folder, for the settings page to name and show.
+    std::string profile_folder;
+    // The filter lists read, each with how many rules it holds, and where
+    // from: what the settings page says of content blocking.
+    std::vector<std::pair<std::string, std::size_t>> filter_lists;
+    std::string filter_folder;
+    // The update check was turned off for this run, whatever is set.
+    bool updates_available = true;
+    // The languages the system is set to, as tags: what pages are asked
+    // for while the reader has named none.
+    std::vector<std::string> system_languages { "en-US", "en" };
     // An input method's composing text in the shell's own fields (a
     // control's lives in its tab's ControlStates), and which field it is in.
     std::string preedit;
@@ -2204,8 +2228,14 @@ struct Browser::Impl {
     static constexpr std::size_t palette_rows_shown = 8;
     std::vector<Browser::ThemePreset> theme_presets;
     std::optional<std::string> theme_request; // a preset's file the reader chose, until the host takes it
-    bool hardware_video_changed = false; // the reader turned the menu's switch, until the host takes it
-    bool privacy_control_changed = false; // the same, for Global Privacy Control
+    // The file of the theme that is on, and of the one a build ships: what
+    // the settings name by a file, or by none.
+    std::string theme_file_now;
+    std::string shipped_theme_file;
+    // Counts the changes to the containers, for whoever keeps them.
+    std::uint64_t containers_changes = 0;
+    // The containers taken away since the host last asked: their cookies go.
+    std::vector<std::string> containers_removed;
 
     // Menus: the one a right click, the Menu key or the toolbar's button
     // opened, and the submenus open from it, outermost first. An item
@@ -2300,6 +2330,11 @@ struct Browser::Impl {
     static inline std::atomic<int> downloads_refresh_ms { 900 };
     std::uint64_t downloads_seen = 0;
     std::uint64_t downloads_refreshed = 0; // the list's changes when its open pages were last looked over
+    std::uint64_t settings_refreshed = 0; // the same, for the settings and their page
+    bool settings_drawing = false; // a settings page is being drawn, with what its address asked being done
+    std::string settings_said; // what the settings page last said at its top, and when
+    bool settings_said_problem = false;
+    std::chrono::steady_clock::time_point settings_said_at;
     std::string downloads_notice; // what the downloads page says once of a file that has just arrived
     std::function<void(std::string const& path, platform::OpenAs how, std::function<void(bool taken)> done)> file_opener;
     std::shared_ptr<DesktopAnswers> desktop_answers = std::make_shared<DesktopAnswers>();
@@ -2746,10 +2781,6 @@ struct Browser::Impl {
                     engine->told_zoom = std::make_pair(zoom_levels, default_zoom);
                     engine->zoom_told = zoom_changes;
                 }
-                if (engine->settings_told != settings_changes) {
-                    engine->told_search = std::make_pair(search_name, search_url);
-                    engine->settings_told = settings_changes;
-                }
                 if (a_move && engine->last_job_is_a_move && !engine->jobs.empty())
                     engine->jobs.back() = job;
                 else
@@ -2768,11 +2799,6 @@ struct Browser::Impl {
         if (engine->zoom_told != zoom_changes) {
             page.take_zoom(zoom_levels, default_zoom);
             engine->zoom_told = zoom_changes;
-        }
-        if (engine->settings_told != settings_changes) {
-            page.search_name = search_name;
-            page.search_url = search_url;
-            engine->settings_told = settings_changes;
         }
         page.take_room(rect, scale);
         job(*engine->browser);
@@ -2857,8 +2883,15 @@ struct Browser::Impl {
             page.bookmarks = std::move(setup->bookmarks);
             page.zoom_levels = std::move(setup->zoom_levels);
             page.default_zoom = setup->default_zoom;
-            page.search_name = std::move(setup->search_name);
-            page.search_url = std::move(setup->search_url);
+            page.settings_store = setup->settings_store;
+            page.downloads_default = setup->downloads_directory;
+            page.profile_folder = setup->profile_folder;
+            page.filter_lists = setup->filter_lists;
+            page.filter_folder = setup->filter_folder;
+            page.updates_available = setup->updates_available;
+            page.shipped_theme_file = setup->shipped_theme_file;
+            page.theme_file_now = setup->theme_file_now;
+            page.system_languages = setup->system_languages;
             page.bookmarks_known = page.bookmarks.changes();
         }
         // No more pictures a second than a display shows.
@@ -2876,7 +2909,6 @@ struct Browser::Impl {
             float scale = 1;
             std::optional<Bookmarks> marks;
             std::optional<std::pair<std::map<std::string, int>, int>> zooms;
-            std::optional<std::pair<std::string, std::string>> search;
             {
                 std::unique_lock<std::mutex> lock(self->mutex);
                 auto const something = [&] { return self->stopping.load() || !self->jobs.empty() || self->poked; };
@@ -2895,8 +2927,6 @@ struct Browser::Impl {
                 self->told_bookmarks.reset();
                 zooms = std::move(self->told_zoom);
                 self->told_zoom.reset();
-                search = std::move(self->told_search);
-                self->told_search.reset();
             }
             std::shared_ptr<Bitmap const> picture;
             std::shared_ptr<PagePicture const> parts; // or, drawn on the GPU, its parts
@@ -2921,10 +2951,6 @@ struct Browser::Impl {
                 }
                 if (zooms)
                     page.take_zoom(std::move(zooms->first), zooms->second);
-                if (search) {
-                    page.search_name = std::move(search->first);
-                    page.search_url = std::move(search->second);
-                }
                 for (std::function<void(Browser&)> const& job : batch)
                     job(*self->browser);
                 steady::time_point const jobs_done = steady::now();
@@ -8974,6 +9000,10 @@ struct Browser::Impl {
             set_document(entry, search_document(load.url, entry, load.tab, load.own_page));
             entry.internal = true;
             entry.status = 200;
+        } else if (load.url.scheme == "about" && load.url.serialize_path() == "settings") {
+            set_document(entry, settings_document(load.url, entry, load.tab, load.own_page));
+            entry.internal = true;
+            entry.status = 200;
         } else if (load.url.scheme == "about" && load.url.serialize_path() == "history") {
             set_document(entry, history_document(load.url, entry, load.own_page));
             entry.internal = true;
@@ -9396,6 +9426,7 @@ struct Browser::Impl {
     {
         if (words.empty())
             return;
+        std::string const search_url = settings().search_url;
         std::string const where = search_url.empty() ? "about:search?q=" + encode_query_value(words) : search_address(search_url, words);
         if (std::optional<net::Url> const url = net::parse_url(where))
             queue(active, *url, Mode::Push, false, std::nullopt, !search_url.empty());
@@ -9403,15 +9434,93 @@ struct Browser::Impl {
 
     void set_search_engine(std::string const& name, std::string const& url)
     {
-        search_name = name;
-        search_url = url;
-        ++settings_changes;
-        // The choice is the shell's to keep, and to tell every page of.
+        Settings changed = settings();
+        changed.search_name = name;
+        changed.search_url = url;
+        settings_store->set(changed);
+        settings_changed();
+    }
+
+    // --- Settings ------------------------------------------------------------
+    //
+    // The store is one, the shell's and every page's (ui/Settings.h); what a
+    // setting does is the shell's to do — the zoom every site begins at, the
+    // theme, where downloads go — so whoever changes one says so, and the
+    // shell acts on what the store holds now. It looks for itself at every
+    // step as well: the file is read again when it is edited.
+
+    void settings_changed()
+    {
         if (engine_self) {
-            ask_shell([name, url](Impl& shell, std::size_t) { shell.set_search_engine(name, url); });
+            ask_shell([](Impl& shell, std::size_t) { shell.take_settings(); });
             return;
         }
+        take_settings();
+    }
+
+    // The theme's file the settings name: the one a build ships for none.
+    std::string theme_file_wanted(Settings const& now) const { return now.theme.empty() ? shipped_theme_file : now.theme; }
+
+    void take_settings()
+    {
+        std::uint64_t const changes = settings_store->changes();
+        if (changes == settings_taken || engine_self)
+            return;
+        settings_taken = changes;
+        Settings const now = settings();
+        if (now.default_zoom != default_zoom) {
+            default_zoom = now.default_zoom;
+            // A site kept at what is now every site's level is no longer apart.
+            std::erase_if(zoom_levels, [this](auto const& site) { return site.second == default_zoom; });
+            ++zoom_changes;
+            if (!pages_in_engines) {
+                for (Tab& tab : tabs)
+                    relayout(tab);
+            } else if (Tab* const front = active_tab()) {
+                ask(*front, [](Browser&) { }); // the page in front hears of it now, the others when next asked something
+            }
+            sync_address();
+        }
+        net::set_global_privacy_control(now.global_privacy_control);
+        media::set_hardware_video_decoding(now.hardware_video_decoding);
+        if (history_store->kept_days() != now.history_days) {
+            history_store->set_kept_days(now.history_days);
+            history_store->expire(unix_now());
+        }
+        use_downloads_directory();
+        use_languages();
+        if (std::string const wanted = theme_file_wanted(now); !wanted.empty() && wanted != theme_file_now)
+            put_on_theme(wanted);
+        if (!now.suggest_history || !now.suggest_bookmarks || !now.suggest_tabs)
+            close_suggestions();
+        refresh_settings_pages();
         dirty.mark();
+    }
+
+    // The languages pages are asked for: the reader's list, else the
+    // system's own language with English after it.
+    void use_languages()
+    {
+        if (engine_self)
+            return;
+        std::string const named = settings().languages;
+        net::set_languages(named.empty() ? system_languages : net::parse_language_list(named));
+    }
+
+    // Where downloads go: the folder the reader named, else the desktop's.
+    void use_downloads_directory()
+    {
+        std::string const named = settings().downloads_folder;
+        std::string const wanted = named.empty() ? downloads_default : named;
+        if (wanted == downloads_directory)
+            return;
+        downloads_directory = wanted;
+        if (!engine_self)
+            download_manager->set_directory(downloads_directory);
+        tell_pages([told = downloads_directory](Browser& page) {
+            page.m_impl->downloads_default = told;
+            page.m_impl->use_downloads_directory();
+        });
     }
 
     // about:search (ui/Search.h): the engines to choose from. What its
@@ -9466,39 +9575,423 @@ struct Browser::Impl {
             shown.name = request.name; // what was written, to be put right
             shown.url = request.url;
         }
-        return search_choice_page(shown, search_name, search_url, notice);
+        Settings const chosen = settings();
+        return search_choice_page(shown, chosen.search_name, chosen.search_url, notice);
     }
 
-    // The settings the profile keeps (settings.json), and read back.
-    std::string settings_json() const
+    // #rrggbb for a color.
+    static std::string hex_of(Color const& color)
     {
-        std::string out = "{\n  \"version\": 1";
-        if (!search_url.empty())
-            out += ",\n  \"search\": { \"name\": " + json_quoted(search_name) + ", \"url\": " + json_quoted(search_url) + " }";
-        out += "\n}\n";
-        return out;
+        char text[8];
+        std::snprintf(text, sizeof text, "#%02x%02x%02x", static_cast<unsigned>(color.r), static_cast<unsigned>(color.g), static_cast<unsigned>(color.b));
+        return text;
     }
 
-    bool restore_settings(std::string_view json)
+    // Where a theme on offer comes from, by its file: the build's own, the
+    // reader's, or one converted from another browser's.
+    enum class ThemeFrom { Shipped, Own, Converted };
+    ThemeFrom theme_from(std::string const& path) const
     {
-        std::optional<JsonValue> const root = JsonValue::parse(json);
-        if (!root || !root->is_object() || !root->get("version"))
-            return false;
-        std::string name;
-        std::string where;
-        if (JsonValue const* const search = root->get("search"); search && search->is_object()) {
-            JsonValue const* const its_name = search->get("name");
-            JsonValue const* const its_url = search->get("url");
-            if (its_url && its_url->is_string() && search_url_valid(its_url->as_string())) {
-                where = its_url->as_string();
-                name = its_name && its_name->is_string() ? its_name->as_string() : where;
+        if (user_themes_directory.empty())
+            return ThemeFrom::Shipped;
+        std::filesystem::path const file(path);
+        std::filesystem::path const folder(user_themes_directory);
+        if (file.parent_path() == folder)
+            return ThemeFrom::Own;
+        if (file.parent_path().parent_path() == folder / "converted")
+            return ThemeFrom::Converted;
+        return ThemeFrom::Shipped;
+    }
+
+    // One of the reader's own themes taken away, by its name: its file, or
+    // for one converted from another browser's the folder of its conversion.
+    // The shipped theme is put on first when the one going is on. What
+    // happened, in words.
+    std::string remove_theme(std::string const& name)
+    {
+        auto const found = std::find_if(theme_presets.begin(), theme_presets.end(),
+            [&name](Browser::ThemePreset const& preset) { return preset.name == name; });
+        if (found == theme_presets.end())
+            return "There is no theme by that name.";
+        Browser::ThemePreset const preset = *found;
+        ThemeFrom const from = theme_from(preset.path);
+        if (from == ThemeFrom::Shipped)
+            return preset.name + " comes with Sashfold and stays.";
+        if (preset.name == base_theme.name && !shipped_theme_file.empty())
+            put_on_theme(shipped_theme_file);
+        std::error_code error;
+        std::filesystem::path const file(preset.path);
+        if (from == ThemeFrom::Own) {
+            std::filesystem::remove(file, error);
+        } else {
+            // The conversion's own folder, and nothing else: one level
+            // under "converted", by the name it was written under.
+            std::filesystem::path const folder = file.parent_path();
+            if (folder.filename().empty() || folder.filename() == "." || folder.filename() == "..")
+                return "That theme's files could not be removed.";
+            std::filesystem::remove_all(folder, error);
+        }
+        if (error || std::filesystem::exists(file, error))
+            return preset.name + " could not be removed: " + (error ? error.message() : std::string("its file is still there")) + ".";
+        std::erase_if(theme_presets, [&name](Browser::ThemePreset const& one) { return one.name == name; });
+        if (engine_self) {
+            ask_shell([presets = theme_presets](Impl& shell, std::size_t) {
+                shell.theme_presets = presets;
+                shell.tell_pages([presets](Browser& page) { page.set_theme_presets(presets); });
+            });
+        }
+        return "Removed the theme " + preset.name + ".";
+    }
+
+    // The containers as they are now, for the shell to keep and every page
+    // to know: said by the settings page that changed them.
+    void containers_set(std::vector<Browser::Container> now, std::string removed = {})
+    {
+        containers = now;
+        if (engine_self) {
+            ask_shell([now, removed](Impl& shell, std::size_t) { shell.containers_set(now, removed); });
+            return;
+        }
+        ++containers_changes;
+        if (!removed.empty()) {
+            containers_removed.push_back(removed);
+            // Its tabs go with it, the last first so the others keep their places.
+            for (std::size_t i = tabs.size(); i-- > 0;) {
+                if (tabs[i].container == removed && tabs.size() > 1)
+                    close_tab(i);
             }
         }
-        search_name = std::move(name);
-        search_url = std::move(where);
-        ++settings_changes;
+        tell_pages([now](Browser& page) { page.set_containers(now); });
+        refresh_hover();
         dirty.mark();
-        return true;
+    }
+
+    // A folder handed to the desktop to show; what the page says of it.
+    std::string show_folder(std::string const& path, std::string const& called)
+    {
+        std::error_code error;
+        if (path.empty() || !std::filesystem::is_directory(path, error))
+            return "There is no " + called + " to show.";
+        if (!file_opener)
+            return "There is no desktop here to show the " + called + " with.";
+        file_opener(path, platform::OpenAs::File, [answers = desktop_answers, called](bool taken) {
+            if (taken)
+                return;
+            std::lock_guard<std::mutex> const lock(answers->mutex);
+            answers->refused.push_back("Your desktop did not show the " + called + ".");
+        });
+        return "Asked your desktop to show the " + called + ".";
+    }
+
+    // about:settings (ui/SettingsPage.h), drawn as things stand once what
+    // its address asks has been done — which is done only when the page
+    // itself asked. An address that did something is not one to come back
+    // to: the entry keeps the view's.
+    std::string settings_document(net::Url const& url, HistoryEntry& entry, std::size_t tab_index, bool own_page)
+    {
+        SettingsRequest request = settings_request_of(url.query);
+        bool const asked = request.acts();
+        // (The page drawn here shows what it changes: it is not one to draw again.)
+        settings_drawing = true;
+        struct Drawn {
+            bool& drawing;
+            ~Drawn() { drawing = false; }
+        } const drawn { settings_drawing };
+        SettingsPageContent content;
+        content.notice = std::move(settings_notice);
+        content.problem = settings_problem;
+        settings_notice.clear();
+        settings_problem = false;
+        auto const said = [&content](std::string words, bool problem = false) {
+            content.notice = std::move(words);
+            content.problem = problem;
+        };
+        if (asked && own_page) {
+            std::string why_not;
+            if (request.reset) {
+                Settings const fresh;
+                if (std::optional<std::string> const value = setting_text(fresh, *request.reset)) {
+                    request.set = request.reset;
+                    request.to = *value;
+                } else {
+                    said("There is no setting by that name.", true);
+                }
+            }
+            if (request.set) {
+                std::string value = request.to;
+                bool refused = false;
+                if (*request.set == "home-page" && !value.empty()) {
+                    // As an address typed into the bar is read: a host alone is a site.
+                    bool https_first = false;
+                    if (std::optional<net::Url> const home = address_of(value, https_first))
+                        value = home->serialize();
+                    else
+                        refused = true;
+                    if (refused)
+                        said("That is not an address a home page can have.", true);
+                } else if (*request.set == "downloads-folder" && !value.empty()) {
+                    std::error_code error;
+                    if (!std::filesystem::is_directory(value, error)) {
+                        refused = true;
+                        said("There is no folder at " + value + ".", true);
+                    }
+                } else if (*request.set == "theme") {
+                    refused = true; // a theme is put on by its name, from the list
+                }
+                if (!refused) {
+                    if (settings_store->set_value(*request.set, value, why_not)) {
+                        settings_changed();
+                        said("Saved.");
+                    } else {
+                        said(why_not, true);
+                    }
+                }
+            }
+            if (request.engine) {
+                if (*request.engine == "none") {
+                    set_search_engine({}, {});
+                    said("No search engine is chosen now.");
+                } else if (SearchEngine const* const engine = ui::search_engine(*request.engine)) {
+                    set_search_engine(std::string(engine->name), std::string(engine->url));
+                    said("Words typed into the address bar now go to " + std::string(engine->name) + ".");
+                }
+            }
+            if (request.engine_url) {
+                if (search_url_valid(*request.engine_url)) {
+                    std::optional<net::Url> const parsed = net::parse_url(*request.engine_url);
+                    std::string const name = !request.engine_name.empty() ? request.engine_name : parsed ? parsed->host : *request.engine_url;
+                    set_search_engine(name, *request.engine_url);
+                    said("Words typed into the address bar now go to " + name + ".");
+                } else {
+                    said("That address cannot be searched with: it has to begin with https:// or http:// and have %s where the words go.", true);
+                }
+            }
+            if (request.theme) {
+                auto const found = std::find_if(theme_presets.begin(), theme_presets.end(),
+                    [&request](Browser::ThemePreset const& preset) { return preset.name == *request.theme; });
+                if (found != theme_presets.end()) {
+                    Browser::ThemePreset const preset = *found;
+                    put_on_theme(preset.path);
+                    said("Put on: " + preset.name);
+                }
+            }
+            if (request.theme_remove && request.sure)
+                said(remove_theme(*request.theme_remove));
+            if (request.bar) {
+                std::optional<BookmarksBarMode> const mode = *request.bar == "always" ? std::optional(BookmarksBarMode::Always)
+                    : *request.bar == "newtab"                                        ? std::optional(BookmarksBarMode::NewTab)
+                    : *request.bar == "never"                                         ? std::optional(BookmarksBarMode::Never)
+                                                                                      : std::nullopt;
+                if (mode) {
+                    bookmarks.set_bar_mode(*mode);
+                    said("Saved.");
+                }
+            }
+            if (spell && request.spelling) {
+                spell->set_enabled(*request.spelling == "on");
+                said("Saved.");
+            }
+            if (spell && request.spelling_language) {
+                std::vector<std::string> const known = spell->languages();
+                if (std::find(known.begin(), known.end(), *request.spelling_language) != known.end()) {
+                    spell->set_language(*request.spelling_language);
+                    said("Spelling is checked with the " + *request.spelling_language + " dictionary now.");
+                }
+            }
+            if (request.notify && notification_sites.contains(*request.notify)) {
+                std::optional<bool> const answer = request.notify_to == "allow" ? std::optional(true)
+                    : request.notify_to == "block"                              ? std::optional(false)
+                                                                                : std::nullopt;
+                if (answer || request.notify_to == "ask") {
+                    std::string const site = *request.notify;
+                    if (answer)
+                        notification_sites[site] = *answer;
+                    else
+                        notification_sites.erase(site);
+                    if (engine_self)
+                        ask_shell([site, answer](Impl& shell, std::size_t) { shell.set_notification_site(site, answer); });
+                    else
+                        set_notification_site(site, answer);
+                    said(answer ? "Saved." : site_shown(site) + " may ask again.");
+                }
+            }
+            if (request.zoom_forget && zoom_levels.erase(*request.zoom_forget) > 0) {
+                ++zoom_changes;
+                if (engine_self) {
+                    ask_shell([site = *request.zoom_forget](Impl& shell, std::size_t) {
+                        if (shell.zoom_levels.erase(site) > 0)
+                            ++shell.zoom_changes;
+                        shell.dirty.mark();
+                    });
+                }
+                said("That site is shown at " + std::to_string(default_zoom) + "% again.");
+            }
+            auto const container_named = [this](std::string const& name) {
+                return std::find_if(containers.begin(), containers.end(), [&name](Browser::Container const& one) { return one.name == name; });
+            };
+            auto const name_fits = [](std::string const& name) {
+                return !name.empty() && name.size() <= 40
+                    && std::none_of(name.begin(), name.end(), [](char const c) { return static_cast<unsigned char>(c) < 0x20; });
+            };
+            if (request.container_add) {
+                if (!name_fits(*request.container_add)) {
+                    said("A container's name is up to forty letters.", true);
+                } else if (container_named(*request.container_add) != containers.end()) {
+                    said("There is a container called " + *request.container_add + " already.", true);
+                } else {
+                    std::vector<Browser::Container> now = containers;
+                    std::string const color = is_hex_color(request.color) ? request.color : std::string(container_colors()[now.size() % container_colors().size()]);
+                    now.push_back({ *request.container_add, parse_theme_color(color).value_or(Color::rgb(0x64, 0x74, 0x8b)) });
+                    containers_set(std::move(now));
+                    said("Added the container " + *request.container_add + ".");
+                }
+            }
+            if (request.container) {
+                auto const found = container_named(*request.container);
+                if (found != containers.end()) {
+                    std::vector<Browser::Container> now = containers;
+                    Browser::Container& changed = now[static_cast<std::size_t>(found - containers.begin())];
+                    if (is_hex_color(request.color)) {
+                        changed.color = parse_theme_color(request.color).value_or(changed.color);
+                        containers_set(std::move(now));
+                        said("Saved.");
+                    }
+                }
+            }
+            if (request.container_remove && request.sure) {
+                auto const found = container_named(*request.container_remove);
+                if (found != containers.end()) {
+                    std::vector<Browser::Container> now = containers;
+                    now.erase(now.begin() + (found - containers.begin()));
+                    std::string const gone = *request.container_remove;
+                    containers_set(std::move(now), gone);
+                    said("Removed the container " + gone + ", its tabs and its cookies.");
+                }
+            }
+            if (request.choose_downloads) {
+                platform::FileChoice choice;
+                choice.title = "Choose where downloads are saved";
+                choice.directory = true;
+                if (engine_self)
+                    ask_shell([choice](Impl& shell, std::size_t at) { shell.open_file_chooser(at, nullptr, choice); });
+                else
+                    open_file_chooser(tab_index, nullptr, choice);
+            }
+            if (request.open) {
+                if (*request.open == "profile")
+                    said(show_folder(profile_folder, "profile folder"));
+                else if (*request.open == "downloads")
+                    said(show_folder(downloads_directory, "downloads folder"));
+                else if (*request.open == "themes")
+                    said(show_folder(user_themes_directory, "themes folder"));
+            }
+            if (request.keys) {
+                if (engine_self)
+                    ask_shell([](Impl& shell, std::size_t) {
+                        if (shell.security_keys->active() == 0)
+                            shell.key_settings.open();
+                    });
+                else if (security_keys->active() == 0)
+                    key_settings.open();
+            }
+        }
+        if (asked) {
+            if (std::optional<net::Url> const view = net::parse_url(settings_view_address(request))) {
+                entry.url = *view;
+                entry.final_url = *view;
+            }
+            // What was asked is done: the page shows the view, not the asking.
+            SettingsRequest view;
+            view.section = request.section;
+            view.search = request.search;
+            request = std::move(view);
+        }
+
+        content.view = request;
+        content.settings = settings();
+        content.downloads_folder = downloads_directory;
+        content.can_choose_folder = true;
+        content.can_open_folders = static_cast<bool>(file_opener);
+        content.spelling_available = spell && spell->ready();
+        if (spell) {
+            content.spelling_on = spell->enabled();
+            content.spelling_language = spell->language();
+            content.spelling_languages = spell->languages();
+        }
+        for (std::string const& tag : system_languages)
+            content.system_languages += (content.system_languages.empty() ? "" : ", ") + tag;
+        content.version = std::string(version_string);
+        content.newer_version = newer_version;
+        content.updates_available = updates_available;
+        content.update_installs = update_installs;
+        for (Browser::ThemePreset const& preset : theme_presets) {
+            ThemeFrom const from = theme_from(preset.path);
+            content.themes.push_back({ preset.name,
+                from == ThemeFrom::Shipped ? "Comes with Sashfold" : from == ThemeFrom::Own ? "Your own" : "Made for another browser, converted",
+                preset.name == base_theme.name, from != ThemeFrom::Shipped });
+        }
+        content.bookmarks_bar = bookmarks.bar_mode() == BookmarksBarMode::Never ? "never"
+            : bookmarks.bar_mode() == BookmarksBarMode::NewTab              ? "newtab"
+                                                                                : "always";
+        content.visits_kept = history_store->size();
+        content.filter_lists = filter_lists;
+        content.filter_folder = filter_folder;
+        for (auto const& [site, allowed] : notification_sites)
+            content.notification_sites.emplace_back(site, allowed);
+        for (auto const& [site, percent] : zoom_levels)
+            content.zoom_sites.emplace_back(site, percent);
+        for (Browser::Container const& container : containers)
+            content.containers.push_back({ container.name, hex_of(container.color) });
+        content.profile_folder = profile_folder;
+        if (tab_index < tabs.size())
+            tabs[tab_index].settings_drawn = settings_store->changes();
+        settings_said = content.notice;
+        settings_said_problem = content.problem;
+        settings_said_at = std::chrono::steady_clock::now();
+        refresh_hover();
+        dirty.mark();
+        return settings_page(content);
+    }
+
+    // A settings page that is open shows the settings as they are: one drawn
+    // before a change made elsewhere — the menu's switch, the file edited —
+    // is drawn again. (The page that made a change itself has drawn it.)
+    void refresh_settings_pages()
+    {
+        std::uint64_t const changes = settings_store->changes();
+        if (changes == settings_refreshed || settings_drawing)
+            return;
+        settings_refreshed = changes;
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            Tab& tab = tabs[i];
+            HistoryEntry const* const entry = tab.current();
+            if (!entry || entry->url.scheme != "about" || entry->url.serialize_path() != "settings")
+                continue;
+            if (pages_in_engines) {
+                if (tab.engine)
+                    ask(tab, [](Browser& page) { page.m_impl->refresh_settings_pages(); });
+                continue;
+            }
+            if (tab.settings_drawn == changes || tab.navigating
+                || std::any_of(pending.begin(), pending.end(), [i](Pending const& load) { return load.tab == i; }))
+                continue;
+            // (What it said a moment ago — of a theme the window has only now
+            // put on — it says still.)
+            if (settings_notice.empty() && !settings_said.empty()
+                && std::chrono::steady_clock::now() - settings_said_at < std::chrono::seconds(6)) {
+                settings_notice = settings_said;
+                settings_problem = settings_said_problem;
+            }
+            if (std::optional<net::Url> const view = net::parse_url(settings_view_address(settings_request_of(entry->url.query))))
+                queue(i, *view, Mode::Replace);
+        }
+    }
+
+    // The settings page in a tab of its own, in front — or the tab that has
+    // it — at one of its sections.
+    void open_settings(std::string const& section = {})
+    {
+        open_own_page(section.empty() || section == "general" ? std::string("about:settings") : "about:settings?section=" + section);
     }
 
     // --- What the address bar offers ---------------------------------------------
@@ -9571,9 +10064,12 @@ struct Browser::Impl {
             dirty.mark();
             return;
         }
-        std::vector<HistorySuggestion> const visited = history_store->suggest(typed, unix_now(), 8);
+        // What the reader has the bar offer, and whether it writes ahead.
+        Settings const set = settings();
+        std::vector<HistorySuggestion> const visited
+            = set.suggest_history ? history_store->suggest(typed, unix_now(), 8) : std::vector<HistorySuggestion>();
         std::string completed;
-        if (may_complete && caret == address.size() && !address_selected() && typed == address && !visited.empty())
+        if (set.complete_addresses && may_complete && caret == address.size() && !address_selected() && typed == address && !visited.empty())
             completed = completion_of(typed, visited.front().url);
         std::string const go_to = completed.empty() ? typed : completed;
         bool https_first = false;
@@ -9584,7 +10080,7 @@ struct Browser::Impl {
             Suggestion row;
             row.kind = Suggestion::Kind::Search;
             row.title = words;
-            row.detail = search_url.empty() ? std::string("Search the web") : "Search with " + search_name;
+            row.detail = set.search_url.empty() ? std::string("Search the web") : "Search with " + set.search_name;
             return row;
         };
         // An address already among the rows, however it was written there.
@@ -9628,7 +10124,7 @@ struct Browser::Impl {
             }
         }
         std::size_t tabs_offered = 0;
-        for (std::size_t i = 0; i < tabs.size() && tabs_offered < 3 && !wanted.empty(); ++i) {
+        for (std::size_t i = 0; set.suggest_tabs && i < tabs.size() && tabs_offered < 3 && !wanted.empty(); ++i) {
             HistoryEntry const* const entry = tabs[i].current();
             if (i == active || !entry || is_about_blank(entry->url) || is_about_newtab(entry->url))
                 continue;
@@ -9649,7 +10145,7 @@ struct Browser::Impl {
         // The bookmarks, then the pages visited, each address once.
         std::size_t marks_offered = 0;
         for (Bookmarks::Found const& found : bookmarks.search(words)) {
-            if (marks_offered >= 3 || suggestions.size() >= 8)
+            if (!set.suggest_bookmarks || marks_offered >= 3 || suggestions.size() >= 8)
                 break;
             if (found.node->folder || listed(found.node->url))
                 continue;
@@ -9685,7 +10181,7 @@ struct Browser::Impl {
             // opened now, once.
             if (bool first_try = false; std::optional<net::Url> const where = address_of(completed, first_try)) {
                 Tab const* const tab = active_tab();
-                if (preconnects && preconnected.insert(where->host).second)
+                if (preconnects && set.preconnect && preconnected.insert(where->host).second)
                     loader.preconnect(*where, *where, false, tab ? std::string_view(tab->container) : std::string_view());
             }
         }
@@ -9835,6 +10331,21 @@ struct Browser::Impl {
     {
         blur_address();
         add_blank_tab(container);
+        // What the reader has a new tab open on: the home page, nothing at
+        // all, or — as it comes — the new-tab page.
+        Settings const set = settings();
+        if (set.new_tab == Settings::NewTab::Blank) {
+            focus_address(false);
+            refresh_hover();
+            return;
+        }
+        if (set.new_tab == Settings::NewTab::Home && !set.home_page.empty()) {
+            if (std::optional<net::Url> const home = net::parse_url(set.home_page)) {
+                queue(active, *home, Mode::Replace);
+                refresh_hover();
+                return;
+            }
+        }
         if (pages_in_engines)
             ask(tabs[active], [container](Browser& shell) { shell.m_impl->become_new_tab_page(container); });
         else
@@ -9858,6 +10369,18 @@ struct Browser::Impl {
     }
 
     void new_tab() { new_tab_in({}); }
+
+    // Alt+Home: the home page in the tab in front — the new-tab page when
+    // the reader has named none.
+    void go_home()
+    {
+        std::string const home = settings().home_page;
+        std::optional<net::Url> const where = net::parse_url(home.empty() ? std::string("about:newtab") : home);
+        if (!where || tabs.empty())
+            return;
+        blur_address();
+        queue(active, *where, Mode::Push);
+    }
 
     // The pictures the theme's folder holds, as file: URLs in name order,
     // begun at the one whose turn it is: each new tab opens on the next
@@ -11450,6 +11973,7 @@ struct Browser::Impl {
         history_store->expire(now);
         content.view = request;
         content.kept = history_store->size();
+        content.kept_days = history_store->kept_days();
         if (!request.clear_view) {
             std::vector<HistoryVisit> const visits
                 = history_store->visits(request.search, content.per_page, request.page * content.per_page, &content.total);
@@ -12446,6 +12970,8 @@ struct Browser::Impl {
         commands.push_back({ "Reader mode", [this] { toggle_reader(); } });
         commands.push_back({ "Developer tools", [this] { toggle_devtools(); } });
         commands.push_back({ "View source", [this] { view_source(); } });
+        commands.push_back({ "Settings", [this] { open_settings(); } });
+        commands.push_back({ "Go to the home page", [this] { go_home(); } });
         for (std::size_t i = 0; i < tabs.size(); ++i)
             commands.push_back({ "Switch to tab: " + tab_title(tabs[i]), [this, i] { select_tab(i); } });
         for (Browser::ThemePreset const& preset : theme_presets)
@@ -12585,6 +13111,14 @@ struct Browser::Impl {
             return;
         set_base_theme(std::move(*loaded));
         theme_request = path;
+        theme_file_now = path;
+        if (!engine_self) {
+            // Kept: by its file, or by none for the one a build ships.
+            Settings changed = settings();
+            changed.theme = path == shipped_theme_file ? std::string() : path;
+            if (settings_store->set(changed))
+                settings_taken = settings_store->changes();
+        }
         // A page put it on — its own page of themes, a theme it downloaded:
         // the theme is the window's, and the shell that keeps the chrome
         // puts it on there and on every other page.
@@ -13975,7 +14509,11 @@ struct Browser::Impl {
         items.push_back({});
         // What the reader sets once and leaves: under one row, so that the
         // menu stays short enough to hang under its button in a small window.
+        // The page of them all comes first; under it, the few turned often.
+        Settings const now_set = this->settings();
         MenuItem settings = menu_item("Settings", {}, {});
+        settings.children.push_back(menu_item("All settings", "Ctrl+,", [this] { open_settings(); }));
+        settings.children.push_back({});
         if (!theme_presets.empty()) {
             MenuItem themes = menu_item("Themes", {}, {});
             for (Browser::ThemePreset const& preset : theme_presets) {
@@ -14008,24 +14546,28 @@ struct Browser::Impl {
         // opened after it is turned are decoded the other way.
         {
             MenuItem hardware = menu_item("Hardware video decoding", {}, [this] {
-                media::set_hardware_video_decoding(!media::hardware_video_decoding());
-                hardware_video_changed = true;
+                Settings changed = this->settings();
+                changed.hardware_video_decoding = !changed.hardware_video_decoding;
+                settings_store->set(changed);
+                take_settings();
             });
-            hardware.checked = media::hardware_video_decoding();
+            hardware.checked = now_set.hardware_video_decoding;
             settings.children.push_back(std::move(hardware));
         }
         // Global Privacy Control: the requests from here on carry it, or not.
         {
             MenuItem gpc = menu_item("Tell sites not to sell or share my data", {}, [this] {
-                net::set_global_privacy_control(!net::global_privacy_control());
-                privacy_control_changed = true;
+                Settings changed = this->settings();
+                changed.global_privacy_control = !changed.global_privacy_control;
+                settings_store->set(changed);
+                take_settings();
             });
-            gpc.checked = net::global_privacy_control();
+            gpc.checked = now_set.global_privacy_control;
             settings.children.push_back(std::move(gpc));
         }
         // The search engine words typed into the address bar go to: the
         // page where it is chosen.
-        settings.children.push_back(menu_item("Search engine: " + (search_url.empty() ? std::string("none chosen") : search_name), {},
+        settings.children.push_back(menu_item("Search engine: " + (now_set.search_url.empty() ? std::string("none chosen") : now_set.search_name), {},
             [this] { open_own_page("about:search"); }));
         // A plugged-in security key's PIN and passkeys; not while a page's
         // request has the keys.
@@ -17445,6 +17987,7 @@ struct Browser::Impl {
             return heard;
         std::size_t const tab = open_chooser->tab;
         dom::Element const* const control = open_chooser->control;
+        bool const open_choice_was_folder = open_chooser->choice.directory;
         if (builtin_chooser) {
             builtin_chooser_folder = builtin_chooser->folder();
             builtin_chooser = nullptr;
@@ -17453,6 +17996,16 @@ struct Browser::Impl {
         open_chooser.reset();
         if (tab >= tabs.size())
             return true;
+        if (!control && open_choice_was_folder) {
+            // Asked for by the settings page, for where downloads go: the
+            // folder chosen is named to the page, which sets it.
+            if (!paths->empty()) {
+                if (std::optional<net::Url> const set
+                    = net::parse_url("about:settings?set=downloads-folder&to=" + encode_query_value(paths->front())))
+                    queue(tab, *set, Mode::Replace);
+            }
+            return true;
+        }
         if (!control) {
             // Asked for by the bookmarks page, for a bookmarks file to bring
             // in: the file chosen is named to the page, which reads it.
@@ -20155,6 +20708,7 @@ struct Browser::Impl {
                 else
                     step_zoom(key.letter == U'-' ? -1 : key.letter == U'0' ? 0 : +1);
                 return;
+            case U',': open_settings(); return;
             case U'W': close_tab(active); return;
             case U'R': reload(); return;
             case U'A':
@@ -20217,6 +20771,10 @@ struct Browser::Impl {
         }
         if (key.alt && key.key == Key::Right) {
             go(+1);
+            return;
+        }
+        if (key.alt && key.key == Key::Home) {
+            go_home();
             return;
         }
         if (key.key == Key::F5) {
@@ -23103,7 +23661,6 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     engine->shown_told = &tab == active_tab();
     engine->bookmarks_told = bookmarks.changes();
     engine->zoom_told = zoom_changes;
-    engine->settings_told = settings_changes;
     if (page_threads) {
         // The page's shell is made on the thread that is its own.
         std::shared_ptr<EngineSetup> const setup = std::make_shared<EngineSetup>();
@@ -23152,8 +23709,14 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
         setup->bookmarks = bookmarks;
         setup->zoom_levels = zoom_levels;
         setup->default_zoom = default_zoom;
-        setup->search_name = search_name;
-        setup->search_url = search_url;
+        setup->settings_store = settings_store;
+        setup->profile_folder = profile_folder;
+        setup->filter_lists = filter_lists;
+        setup->filter_folder = filter_folder;
+        setup->updates_available = updates_available;
+        setup->shipped_theme_file = shipped_theme_file;
+        setup->theme_file_now = theme_file_now;
+        setup->system_languages = system_languages;
         engine->threaded = true;
         engine->told_rect = rect;
         engine->told_scale = scale;
@@ -23207,8 +23770,15 @@ std::shared_ptr<Browser::Impl::Engine> Browser::Impl::make_engine(Tab const& tab
     page.bookmarks_known = page.bookmarks.changes();
     page.zoom_levels = zoom_levels;
     page.default_zoom = default_zoom;
-    page.search_name = search_name;
-    page.search_url = search_url;
+    page.settings_store = settings_store;
+    page.downloads_default = downloads_directory;
+    page.profile_folder = profile_folder;
+    page.filter_lists = filter_lists;
+    page.filter_folder = filter_folder;
+    page.updates_available = updates_available;
+    page.shipped_theme_file = shipped_theme_file;
+    page.theme_file_now = theme_file_now;
+    page.system_languages = system_languages;
     return engine;
 }
 
@@ -23318,21 +23888,42 @@ std::optional<std::string> Browser::take_theme_request()
     return request;
 }
 
-void Browser::set_hardware_video_decoding(bool on) { media::set_hardware_video_decoding(on); }
 bool Browser::hardware_video_decoding() const { return media::hardware_video_decoding(); }
-bool Browser::take_hardware_video_decoding_change()
-{
-    bool const changed = m_impl->hardware_video_changed;
-    m_impl->hardware_video_changed = false;
-    return changed;
-}
 
-bool Browser::take_privacy_control_change()
+void Browser::open_settings() { m_impl->open_settings(); }
+Settings Browser::settings() const { return m_impl->settings(); }
+std::uint64_t Browser::settings_changes() const { return m_impl->settings_store->changes(); }
+void Browser::set_theme_files(std::string shipped, std::string now)
 {
-    bool const changed = m_impl->privacy_control_changed;
-    m_impl->privacy_control_changed = false;
-    return changed;
+    m_impl->shipped_theme_file = std::move(shipped);
+    m_impl->theme_file_now = std::move(now);
 }
+void Browser::set_profile_folder(std::string folder)
+{
+    m_impl->profile_folder = std::move(folder);
+    m_impl->tell_pages([told = m_impl->profile_folder](Browser& page) { page.set_profile_folder(told); });
+}
+void Browser::set_filter_lists(std::vector<std::pair<std::string, std::size_t>> lists, std::string folder)
+{
+    m_impl->filter_lists = std::move(lists);
+    m_impl->filter_folder = std::move(folder);
+    m_impl->tell_pages([lists = m_impl->filter_lists, told = m_impl->filter_folder](Browser& page) { page.set_filter_lists(lists, told); });
+}
+void Browser::set_updates_available(bool available)
+{
+    m_impl->updates_available = available;
+    m_impl->tell_pages([available](Browser& page) { page.set_updates_available(available); });
+}
+void Browser::set_system_languages(std::vector<std::string> languages)
+{
+    if (languages.empty())
+        return;
+    m_impl->system_languages = std::move(languages);
+    m_impl->use_languages();
+    m_impl->tell_pages([told = m_impl->system_languages](Browser& page) { page.m_impl->system_languages = told; });
+}
+std::uint64_t Browser::containers_changes() const { return m_impl->containers_changes; }
+std::vector<std::string> Browser::take_removed_containers() { return std::exchange(m_impl->containers_removed, {}); }
 
 Theme const& Browser::theme() const { return m_impl->theme; }
 std::vector<std::string> const& Browser::theme_problems() const { return m_impl->theme_problems; }
@@ -23375,10 +23966,10 @@ void Browser::set_downloads_refresh_ms(int milliseconds) { Impl::downloads_refre
 
 void Browser::set_downloads_directory(std::string directory)
 {
-    m_impl->downloads_directory = std::move(directory);
-    if (!m_impl->engine_self)
-        m_impl->download_manager->set_directory(m_impl->downloads_directory);
-    m_impl->tell_pages([told = m_impl->downloads_directory](Browser& page) { page.set_downloads_directory(told); });
+    // The desktop's folder, or the one a run was started with: where files
+    // go unless the reader's settings name another.
+    m_impl->downloads_default = std::move(directory);
+    m_impl->use_downloads_directory();
 }
 
 void Browser::set_js_heap_limit(std::size_t bytes)
@@ -23848,7 +24439,7 @@ std::string Browser::profile_file(std::string_view name) const
     if (name == "history.json")
         return m_impl->history_store->json();
     if (name == "settings.json")
-        return m_impl->settings_json();
+        return m_impl->settings_store->json();
     if (name == "downloads.json")
         return m_impl->download_list->json();
     return {};
@@ -23869,8 +24460,12 @@ bool Browser::restore_profile_file(std::string_view name, std::string_view text)
         m_impl->history_store->expire(m_impl->unix_now());
         return true;
     }
-    if (name == "settings.json")
-        return m_impl->restore_settings(text);
+    if (name == "settings.json") {
+        if (!m_impl->settings_store->restore(text))
+            return false;
+        m_impl->take_settings();
+        return true;
+    }
     if (name == "downloads.json") {
         if (!m_impl->download_list->restore(text))
             return false;
@@ -23887,7 +24482,7 @@ std::uint64_t Browser::profile_file_changes(std::string_view name) const
     if (name == "history.json")
         return m_impl->history_store->changes();
     if (name == "settings.json")
-        return m_impl->settings_changes;
+        return m_impl->settings_store->changes();
     if (name == "downloads.json")
         return m_impl->download_list->changes();
     return 0;
@@ -23903,7 +24498,7 @@ bool Browser::downloads_news() const { return m_impl->download_list->additions()
 
 std::string Browser::address_suggestions() const { return m_impl->suggestions_text(); }
 void Browser::set_preconnects(bool on) { m_impl->preconnects = on; }
-std::string Browser::search_engine_name() const { return m_impl->search_name; }
+std::string Browser::search_engine_name() const { return m_impl->settings().search_name; }
 
 void Browser::set_time_source(std::function<std::int64_t()> unix_now, std::function<WallTime(std::int64_t)> local_time)
 {
@@ -23984,6 +24579,8 @@ bool Browser::tick()
     // What the desktop says of the notices first: a page that hears of one
     // may have something to do about it in this same step.
     m_impl->hear_spell();
+    m_impl->take_settings();
+    m_impl->refresh_settings_pages();
     bool const clipboard_heard = m_impl->hear_clipboard();
     bool const keys_heard = m_impl->hear_security_keys();
     bool const chooser_heard = m_impl->hear_chooser() || clipboard_heard || keys_heard;

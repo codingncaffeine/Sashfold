@@ -1,0 +1,429 @@
+#include "ui/Settings.h"
+
+#include "core/Json.h"
+#include "net/Http.h"
+#include "ui/Search.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+
+namespace sashfold::ui {
+
+namespace {
+
+constexpr std::array<int, 17> zoom_levels { 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 };
+constexpr std::array<int, 6> day_choices { 7, 30, 90, 365, 730, 0 };
+
+// The keys, in the order the file is written in: what a start opens first,
+// then what the reader sees, searches with and is protected by.
+constexpr std::array<std::string_view, 19> keys {
+    "startup",
+    "home-page",
+    "new-tab",
+    "downloads-folder",
+    "default-zoom",
+    "languages",
+    "theme",
+    "search",
+    "suggest-history",
+    "suggest-bookmarks",
+    "suggest-tabs",
+    "complete-addresses",
+    "preconnect",
+    "history-days",
+    "global-privacy-control",
+    "content-blocking",
+    "hardware-video-decoding",
+    "graphics-card",
+    "check-for-updates",
+};
+
+std::string trimmed(std::string_view text)
+{
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\n' || text.front() == '\r'))
+        text.remove_prefix(1);
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\n' || text.back() == '\r'))
+        text.remove_suffix(1);
+    return std::string(text);
+}
+
+std::string quoted(std::string_view text)
+{
+    std::string out = "\"";
+    for (char const ch : text) {
+        auto const c = static_cast<unsigned char>(ch);
+        if (c == '"')
+            out += "\\\"";
+        else if (c == '\\')
+            out += "\\\\";
+        else if (c == '\n')
+            out += "\\n";
+        else if (c == '\r')
+            out += "\\r";
+        else if (c == '\t')
+            out += "\\t";
+        else if (c < 0x20) {
+            char buffer[8];
+            std::snprintf(buffer, sizeof buffer, "\\u%04x", static_cast<unsigned>(c));
+            out += buffer;
+        } else {
+            out += ch;
+        }
+    }
+    return out + "\"";
+}
+
+// A value read from the file, written as JSON again: what keeps a member
+// this build does not know.
+std::string written(JsonValue const& value)
+{
+    switch (value.type()) {
+    case JsonValue::Type::Null:
+        return "null";
+    case JsonValue::Type::Bool:
+        return value.as_bool() ? "true" : "false";
+    case JsonValue::Type::Number: {
+        double const number = value.as_number();
+        if (!std::isfinite(number))
+            return "null";
+        char text[40];
+        if (number == std::floor(number) && std::fabs(number) < 9.0e15)
+            std::snprintf(text, sizeof text, "%.0f", number);
+        else
+            std::snprintf(text, sizeof text, "%.17g", number);
+        return text;
+    }
+    case JsonValue::Type::String:
+        return quoted(value.as_string());
+    case JsonValue::Type::Array: {
+        std::string out = "[";
+        for (JsonValue const& item : value.as_array())
+            out += (out.size() > 1 ? ", " : "") + written(item);
+        return out + "]";
+    }
+    case JsonValue::Type::Object: {
+        std::string out = "{";
+        for (auto const& [name, member] : value.as_object())
+            out += (out.size() > 1 ? ", " : " ") + quoted(name) + ": " + written(member);
+        return out + (out.size() > 1 ? " }" : "}");
+    }
+    }
+    return "null";
+}
+
+struct Switch {
+    std::string_view key;
+    bool Settings::* member;
+};
+constexpr std::array<Switch, 10> switches { {
+    { "suggest-history", &Settings::suggest_history },
+    { "suggest-bookmarks", &Settings::suggest_bookmarks },
+    { "suggest-tabs", &Settings::suggest_tabs },
+    { "complete-addresses", &Settings::complete_addresses },
+    { "preconnect", &Settings::preconnect },
+    { "global-privacy-control", &Settings::global_privacy_control },
+    { "content-blocking", &Settings::content_blocking },
+    { "hardware-video-decoding", &Settings::hardware_video_decoding },
+    { "graphics-card", &Settings::graphics_card },
+    { "check-for-updates", &Settings::check_for_updates },
+} };
+
+bool Settings::* switch_of(std::string_view key)
+{
+    for (Switch const& known : switches) {
+        if (known.key == key)
+            return known.member;
+    }
+    return nullptr;
+}
+
+std::string_view startup_name(Settings::Startup startup)
+{
+    return startup == Settings::Startup::Home ? "home" : startup == Settings::Startup::NewTab ? "new-tab" : "restore";
+}
+
+std::string_view new_tab_name(Settings::NewTab new_tab)
+{
+    return new_tab == Settings::NewTab::Home ? "home" : new_tab == Settings::NewTab::Blank ? "blank" : "new-tab";
+}
+
+std::optional<int> whole_number(std::string_view text)
+{
+    if (text.empty() || text.size() > 6)
+        return std::nullopt;
+    int value = 0;
+    for (char const c : text) {
+        if (c < '0' || c > '9')
+            return std::nullopt;
+        value = value * 10 + (c - '0');
+    }
+    return value;
+}
+
+bool has_control_or_space(std::string_view text, bool spaces_too)
+{
+    return std::any_of(text.begin(), text.end(), [spaces_too](char const c) {
+        auto const byte = static_cast<unsigned char>(c);
+        return byte < 0x20 || byte == 0x7f || (spaces_too && byte == ' ');
+    });
+}
+
+}
+
+std::span<int const> zoom_choices() { return zoom_levels; }
+std::span<int const> history_day_choices() { return day_choices; }
+std::span<std::string_view const> setting_keys() { return keys; }
+
+std::string history_days_words(int days)
+{
+    if (days <= 0)
+        return "Do not keep history";
+    if (days == 7)
+        return "1 week";
+    if (days % 365 == 0)
+        return days == 365 ? "1 year" : std::to_string(days / 365) + " years";
+    return std::to_string(days) + " days";
+}
+
+bool set_setting(Settings& settings, std::string_view key, std::string_view value, std::string& why_not)
+{
+    if (bool Settings::* const member = switch_of(key)) {
+        if (value != "on" && value != "off") {
+            why_not = "That setting is on or off.";
+            return false;
+        }
+        settings.*member = value == "on";
+        return true;
+    }
+    if (key == "startup") {
+        if (value != "restore" && value != "home" && value != "new-tab") {
+            why_not = "A start opens the tabs from last time, the home page or the new-tab page.";
+            return false;
+        }
+        settings.startup = value == "home" ? Settings::Startup::Home : value == "new-tab" ? Settings::Startup::NewTab : Settings::Startup::Restore;
+        return true;
+    }
+    if (key == "new-tab") {
+        if (value != "new-tab" && value != "home" && value != "blank") {
+            why_not = "A new tab opens on the new-tab page, the home page or a blank page.";
+            return false;
+        }
+        settings.new_tab = value == "home" ? Settings::NewTab::Home : value == "blank" ? Settings::NewTab::Blank : Settings::NewTab::Page;
+        return true;
+    }
+    if (key == "home-page") {
+        std::string address = trimmed(value);
+        if (address.size() > 2000 || has_control_or_space(address, true)) {
+            why_not = "That is not an address a home page can have.";
+            return false;
+        }
+        settings.home_page = std::move(address);
+        return true;
+    }
+    if (key == "downloads-folder") {
+        std::string folder = trimmed(value);
+        if (folder.size() > 4000 || has_control_or_space(folder, false)) {
+            why_not = "That is not a folder's path.";
+            return false;
+        }
+        settings.downloads_folder = std::move(folder);
+        return true;
+    }
+    if (key == "default-zoom") {
+        std::optional<int> const percent = whole_number(value);
+        if (!percent || std::find(zoom_levels.begin(), zoom_levels.end(), *percent) == zoom_levels.end()) {
+            why_not = "Pages can start at one of the zoom levels listed, from 25% to 500%.";
+            return false;
+        }
+        settings.default_zoom = *percent;
+        return true;
+    }
+    if (key == "history-days") {
+        std::optional<int> const days = whole_number(value);
+        if (!days || std::find(day_choices.begin(), day_choices.end(), *days) == day_choices.end()) {
+            why_not = "History can be kept for one of the lengths of time listed.";
+            return false;
+        }
+        settings.history_days = *days;
+        return true;
+    }
+    if (key == "languages") {
+        // Kept as the tags it holds, a comma and a space between; a list
+        // with something in it that is no language tag is not taken.
+        std::string const written_in = trimmed(value);
+        std::vector<std::string> const tags = net::parse_language_list(written_in);
+        std::size_t named = 0;
+        bool in_word = false;
+        for (char const c : written_in) {
+            bool const between = c == ',' || c == ';' || c == ' ' || c == '\t';
+            named += !between && !in_word ? 1 : 0;
+            in_word = !between;
+        }
+        if (named != tags.size()) {
+            why_not = "Languages are written as tags with commas between, the one you would soonest read first: de-DE, de, en. Up to ten.";
+            return false;
+        }
+        std::string list;
+        for (std::string const& tag : tags)
+            list += (list.empty() ? "" : ", ") + tag;
+        settings.languages = std::move(list);
+        return true;
+    }
+    if (key == "theme") {
+        std::string file = trimmed(value);
+        if (file.size() > 4000 || has_control_or_space(file, false)) {
+            why_not = "That is not a theme's file.";
+            return false;
+        }
+        settings.theme = std::move(file);
+        return true;
+    }
+    why_not = "There is no setting by that name.";
+    return false;
+}
+
+std::optional<std::string> setting_text(Settings const& settings, std::string_view key)
+{
+    if (bool Settings::* const member = switch_of(key))
+        return std::string(settings.*member ? "on" : "off");
+    if (key == "startup")
+        return std::string(startup_name(settings.startup));
+    if (key == "new-tab")
+        return std::string(new_tab_name(settings.new_tab));
+    if (key == "home-page")
+        return settings.home_page;
+    if (key == "downloads-folder")
+        return settings.downloads_folder;
+    if (key == "default-zoom")
+        return std::to_string(settings.default_zoom);
+    if (key == "history-days")
+        return std::to_string(settings.history_days);
+    if (key == "languages")
+        return settings.languages;
+    if (key == "theme")
+        return settings.theme;
+    return std::nullopt;
+}
+
+std::string settings_json(Settings const& settings, std::span<std::pair<std::string, std::string> const> others)
+{
+    std::string out = "{\n  \"version\": 1";
+    for (std::string_view const key : keys) {
+        out += ",\n  \"" + std::string(key) + "\": ";
+        if (key == "search") {
+            if (settings.search_url.empty())
+                out += "null";
+            else
+                out += "{ \"name\": " + quoted(settings.search_name) + ", \"url\": " + quoted(settings.search_url) + " }";
+        } else if (bool Settings::* const member = switch_of(key)) {
+            out += settings.*member ? "true" : "false";
+        } else if (key == "default-zoom" || key == "history-days") {
+            out += *setting_text(settings, key);
+        } else {
+            out += quoted(*setting_text(settings, key));
+        }
+    }
+    for (auto const& [name, value] : others)
+        out += ",\n  " + quoted(name) + ": " + value;
+    return out + "\n}\n";
+}
+
+std::optional<Settings> parse_settings(std::string_view json, std::vector<std::pair<std::string, std::string>>* others)
+{
+    std::optional<JsonValue> const root = JsonValue::parse(json);
+    if (!root || !root->is_object())
+        return std::nullopt;
+    Settings settings;
+    std::string unused;
+    for (auto const& [name, value] : root->as_object()) {
+        if (name == "version")
+            continue;
+        if (name == "search") {
+            // An engine is its address, with a name to call it by.
+            JsonValue const* const its_url = value.get("url");
+            JsonValue const* const its_name = value.get("name");
+            if (its_url && its_url->is_string() && search_url_valid(its_url->as_string())) {
+                settings.search_url = its_url->as_string();
+                settings.search_name = its_name && its_name->is_string() && !its_name->as_string().empty() ? its_name->as_string()
+                                                                                                           : settings.search_url;
+            }
+            continue;
+        }
+        if (std::find(keys.begin(), keys.end(), std::string_view(name)) == keys.end()) {
+            if (others)
+                others->emplace_back(name, written(value));
+            continue;
+        }
+        // A value the setting cannot have leaves it as a new profile has it.
+        if (switch_of(name)) {
+            if (value.is_bool())
+                set_setting(settings, name, value.as_bool() ? "on" : "off", unused);
+        } else if (name == "default-zoom" || name == "history-days") {
+            if (value.is_number() && value.as_number() >= 0 && value.as_number() <= 100000)
+                set_setting(settings, name, std::to_string(static_cast<int>(std::lround(value.as_number()))), unused);
+        } else if (value.is_string()) {
+            set_setting(settings, name, value.as_string(), unused);
+        }
+    }
+    return settings;
+}
+
+Settings SettingsStore::get() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_settings;
+}
+
+bool SettingsStore::set(Settings const& settings)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    if (m_settings == settings)
+        return false;
+    m_settings = settings;
+    ++m_changes;
+    return true;
+}
+
+bool SettingsStore::set_value(std::string_view key, std::string_view value, std::string& why_not)
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    Settings changed = m_settings;
+    if (!set_setting(changed, key, value, why_not))
+        return false;
+    if (!(changed == m_settings)) {
+        m_settings = std::move(changed);
+        ++m_changes;
+    }
+    return true;
+}
+
+std::string SettingsStore::json() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return settings_json(m_settings, m_others);
+}
+
+bool SettingsStore::restore(std::string_view json)
+{
+    std::vector<std::pair<std::string, std::string>> others;
+    std::optional<Settings> const read = parse_settings(json, &others);
+    if (!read)
+        return false;
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    if (!(m_settings == *read) || m_others != others) {
+        m_settings = *read;
+        m_others = std::move(others);
+        ++m_changes;
+    }
+    return true;
+}
+
+std::uint64_t SettingsStore::changes() const
+{
+    std::lock_guard<std::mutex> const lock(m_mutex);
+    return m_changes;
+}
+
+}

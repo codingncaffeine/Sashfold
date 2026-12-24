@@ -380,7 +380,7 @@ std::optional<std::string> ShellLoader::refusal(net::Url const& url, net::Url co
     if (!m_blocklists.empty()) {
         std::optional<net::Blocklists::Block> const block
             = m_blocklists.blocks(net::FilterRequest { &url, first_party, kind });
-        if (block) {
+        if (block && (block->nefarious || m_filtering.load())) {
             ++m_blocked;
             std::string const why = (block->nefarious ? "kept off by " : "blocked by ") + block->list + ": " + block->rule;
             if (net_tracing())

@@ -234,7 +234,7 @@ key End
 click-text none
 assert-search-engine
 assert-text No search engine is chosen now.
-assert-profile-file-lacks settings.json "search"
+assert-profile-file settings.json "search": null
 profile-restore settings.json
 assert-search-engine Mine
 

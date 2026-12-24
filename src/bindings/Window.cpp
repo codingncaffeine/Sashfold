@@ -1633,14 +1633,19 @@ void install_window(Realm::Internals& in)
     constant_string(*navigator_proto, "vendorSub", "");
     constant_string(*navigator_proto, "platform", platform_name());
     constant_string(*navigator_proto, "oscpu", platform_name()); // NavigatorID (HTML §8.9.1.1)
-    constant_string(*navigator_proto, "language", "en-US");
+    // The reader's languages (net::languages): the first, and all of them
+    // in order, as Accept-Language states them.
+    define_getter(in, *navigator_proto, "language", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
+        std::vector<std::string> const tags = net::languages();
+        return internals_of(interp).string(tags.empty() ? std::string("en-US") : tags.front());
+    });
     define_getter(in, *navigator_proto, "languages", [](js::Interpreter& interp, js::Value const&, Args) -> Native {
         Realm::Internals& internals = internals_of(interp);
         js::Interpreter::Roots const roots(interp);
         js::ArrayObject* languages = interp.new_array();
         interp.root(js::Value::object(languages));
-        languages->push(internals.string("en-US"));
-        languages->push(internals.string("en"));
+        for (std::string const& tag : net::languages())
+            languages->push(internals.string(tag));
         return js::Value::object(languages);
     });
     define_getter(in, *navigator_proto, "onLine", [](js::Interpreter&, js::Value const&, Args) -> Native { return js::Value::boolean(true); });

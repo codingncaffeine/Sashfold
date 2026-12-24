@@ -159,6 +159,8 @@ public:
 
     bool empty() const { return m_lists.empty(); }
     std::size_t list_count() const { return m_lists.size(); }
+    // Each list by its name, with how many rules of every kind it holds.
+    std::vector<std::pair<std::string, std::size_t>> summary() const;
     std::size_t rule_count() const;
 
 private:

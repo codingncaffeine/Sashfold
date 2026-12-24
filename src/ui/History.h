@@ -74,6 +74,10 @@ public:
     std::size_t clear(std::int64_t from, std::int64_t until);
     // The visits older than history keeps, as of `now`, are let go of.
     void expire(std::int64_t now);
+    // How long the reader has visits kept, in days: kept_seconds' worth
+    // unless set, and none at all — no visit is taken — for 0.
+    void set_kept_days(int days);
+    int kept_days() const;
 
     // The addresses that best answer what has been typed so far — a part of
     // the host or the path, or words of the title — best first: at most
@@ -111,6 +115,7 @@ private:
     void recount(); // every page's counts from the visits, pages without one dropped
 
     mutable std::mutex m_mutex;
+    int m_kept_days = static_cast<int>(kept_seconds / (24 * 60 * 60));
     std::vector<Page> m_pages;
     std::unordered_map<std::string, std::uint32_t> m_index; // by address
     std::vector<Visit> m_visits; // in the order they were made

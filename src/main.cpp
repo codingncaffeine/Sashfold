@@ -2241,6 +2241,8 @@ int run_script_mode(std::string const& script, bool update_goldens, int width, i
             "[{\"name\": \"Personal\", \"color\": \"#3b82f6\"}, {\"name\": \"Work\", \"color\": \"#f59e0b\"}, "
             "{\"name\": \"Banking\", \"color\": \"#22c55e\"}, {\"name\": \"Shopping\", \"color\": \"#ec4899\"}]"));
         browser.set_theme_presets(theme_presets_beside(theme_path));
+        browser.set_theme_files(theme_path, theme_path);
+        browser.set_filter_lists(loader.blocklists().summary(), blocklists_path);
         return ui::run_script(browser, script, update, std::cout).ok();
     };
     if (engines != Engines::Unsaid)
@@ -2274,6 +2276,26 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     // the profile's window.json says; a size on the command line is the
     // size asked for.
     std::filesystem::path const profile_path = profile.empty() ? std::filesystem::path() : std::filesystem::path(profile);
+    // What the reader has set (ui/Settings.h), as the profile's
+    // settings.json holds it: read here for what must be known before there
+    // is a window or a browser — which theme, and whether the graphics card
+    // draws — and handed to the browser whole further down.
+    ui::Settings initial_settings;
+    if (!profile_path.empty()) {
+        if (std::optional<std::string> const text = read_text_file(profile_path / "settings.json")) {
+            if (std::optional<ui::Settings> const read = ui::parse_settings(*text))
+                initial_settings = *read;
+        }
+    }
+    // The switch for a graphics driver that draws badly: said to the window
+    // as SASHFOLD_GPU=0 says it, unless the environment has its own word.
+    if (!initial_settings.graphics_card && std::getenv("SASHFOLD_GPU") == nullptr) {
+#ifdef _WIN32
+        _putenv_s("SASHFOLD_GPU", "0");
+#else
+        setenv("SASHFOLD_GPU", "0", 1);
+#endif
+    }
     platform::WindowPlacement placement;
     if (!profile_path.empty()) {
         if (std::optional<std::string> const text = read_text_file(profile_path / "window.json")) {
@@ -2297,41 +2319,24 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     // The theme: the file the reader last chose from the palette, kept in
     // the profile's settings.json, else the shipped one; the palette's
     // presets are the files beside the shipped one either way.
-    // The same file keeps the main menu's hardware video decoding switch.
+    // A profile that never chose one names none, and follows the shipped
+    // theme wherever a later version keeps it.
     std::error_code error;
     std::string theme_file = theme_path;
-    bool hardware_video = true;
-    if (!profile_path.empty()) {
-        if (std::optional<std::string> const settings = read_text_file(profile_path / "settings.json")) {
-            if (std::optional<JsonValue> const parsed = JsonValue::parse(*settings); parsed && parsed->is_object()) {
-                if (JsonValue const* const chosen = parsed->get("theme");
-                    chosen && chosen->is_string() && std::filesystem::is_regular_file(chosen->as_string(), error))
-                    theme_file = chosen->as_string();
-                if (JsonValue const* const decoding = parsed->get("hardware-video-decoding"); decoding && decoding->is_bool())
-                    hardware_video = decoding->as_bool();
-                if (JsonValue const* const gpc = parsed->get("global-privacy-control"); gpc && gpc->is_bool())
-                    net::set_global_privacy_control(gpc->as_bool());
-            }
-        }
-    }
-    // What the profile's settings.json holds, whole: every key is written
-    // each time, so that keeping one never loses another. The theme is
-    // there only once the reader chose one, so that a profile which never
-    // did follows the shipped theme wherever a later version keeps it.
-    auto const settings_text = [&theme_file, &theme_path, &hardware_video] {
-        std::string text = "{\n";
-        if (theme_file != theme_path)
-            text += "  \"theme\": " + json_string(theme_file) + ",\n";
-        text += "  \"hardware-video-decoding\": " + std::string(hardware_video ? "true" : "false") + ",\n";
-        return text + "  \"global-privacy-control\": " + (net::global_privacy_control() ? "true" : "false") + "\n}\n";
-    };
+    if (!initial_settings.theme.empty() && std::filesystem::is_regular_file(initial_settings.theme, error))
+        theme_file = initial_settings.theme;
+    net::set_global_privacy_control(initial_settings.global_privacy_control);
+    loader.set_filtering(initial_settings.content_blocking);
     // What runs beside the window's thread says when it has something for
     // it: a fetch that has its answer, a worker with a word for its page. The
     // window and the loader outlive the threads; the browser does not.
     platform::Window* const waker = window.get();
     bindings::WorkerThreads worker_threads;
     ui::Browser browser(loader, load_theme(theme_file), window->width(), window->height());
-    browser.set_hardware_video_decoding(hardware_video);
+    browser.set_theme_files(theme_path, theme_file);
+    browser.set_profile_folder(profile);
+    browser.set_filter_lists(loader.blocklists().summary(), blocklists_path);
+    browser.set_updates_available(update_check_wanted);
     if (engines != Engines::Off) {
         // Each tab's page in an engine on a thread of its own: this thread
         // keeps the chrome, hands the pages what the reader does, and is
@@ -2389,6 +2394,9 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                 break;
             }
         }
+        // Pages are asked for the same language, with English after it,
+        // until the reader's settings name their own.
+        browser.set_system_languages(net::languages_for_locale(language));
         language = language.substr(0, language.find_first_of(".@"));
         if (language.empty())
             language = "en_US";
@@ -2491,11 +2499,12 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     std::map<std::string, std::uint64_t> saved_cookies; // by container name; "" the default
     std::uint64_t saved_transport_security = 0;
     std::string saved_notification_sites;
+    std::uint64_t saved_containers = 0;
     // The update check: what the profile remembers of it, whether that has
     // changed since it was written, and the question on its way. Only a
     // browser with a profile asks: without one there is nowhere to keep
     // when it last did.
-    bool const update_checks = update_check_wanted && !profile_path.empty();
+    bool update_checks = update_check_wanted && !profile_path.empty() && initial_settings.check_for_updates;
     ui::UpdateState update_state;
     bool update_state_changed = false;
     // A build that replaces itself fetches the newer release it is told of
@@ -2587,14 +2596,23 @@ int run_window(std::string const& start_url, std::string const& theme_path,
         // reader opens the bookmarks page's import view, and only read.
         if (home && *home)
             browser.set_bookmark_sources_home(home);
-        if (std::optional<std::string> const text = read_text_file(profile_path / "session.json")) {
-            restored = browser.restore_session(*text);
-            if (restored)
-                saved_session = browser.session_json();
+        // What a start opens is the reader's to say: the tabs the last run
+        // ended with, unless they have it open the home page or a new tab.
+        if (initial_settings.startup == ui::Settings::Startup::Restore) {
+            if (std::optional<std::string> const text = read_text_file(profile_path / "session.json")) {
+                restored = browser.restore_session(*text);
+                if (restored)
+                    saved_session = browser.session_json();
+            }
         }
     }
     if (!restored) {
-        browser.navigate(start_url.empty() ? "about:sashfold" : start_url);
+        std::string first = "about:sashfold";
+        if (initial_settings.startup == ui::Settings::Startup::Home && !initial_settings.home_page.empty())
+            first = initial_settings.home_page;
+        else if (initial_settings.startup != ui::Settings::Startup::Restore)
+            first = "about:newtab";
+        browser.navigate(start_url.empty() ? first : start_url);
     } else if (!start_url.empty()) {
         browser.new_tab();
         browser.navigate(start_url);
@@ -2777,6 +2795,27 @@ int run_window(std::string const& start_url, std::string const& theme_path,
                 last_profile_write = now;
             }
         }
+        // The containers, when the settings page has changed them; and one
+        // taken away takes its cookies with it, in memory and on disk.
+        if (std::uint64_t const changes = browser.containers_changes(); changes != saved_containers) {
+            saved_containers = changes;
+            std::string text = "[";
+            for (ui::Browser::Container const& container : browser.containers()) {
+                char color[8];
+                std::snprintf(color, sizeof color, "#%02x%02x%02x", static_cast<unsigned>(container.color.r),
+                    static_cast<unsigned>(container.color.g), static_cast<unsigned>(container.color.b));
+                text += std::string(text.size() > 1 ? ",\n" : "\n") + "  {\"name\": " + json_string(container.name) + ", \"color\": \"" + color + "\"}";
+                if (!saved_cookies.contains(container.name))
+                    saved_cookies[container.name] = loader.cookies(container.name).changes();
+            }
+            text += text.size() > 1 ? "\n]\n" : "]\n";
+            writer.write(profile_path / "containers.json", text);
+            for (std::string const& gone : browser.take_removed_containers()) {
+                loader.cookies(gone).clear_since(0);
+                saved_cookies[gone] = loader.cookies(gone).changes(); // empty, and not written out again
+                std::filesystem::remove(cookie_file(profile_path, gone), error);
+            }
+        }
         if (std::string sites = serialize_notification_sites(browser.notification_sites()); sites != saved_notification_sites) {
             if (throttled) {
                 owed = true;
@@ -2803,6 +2842,10 @@ int run_window(std::string const& start_url, std::string const& theme_path,
     if (!theme_file.empty())
         theme_stamp = std::filesystem::last_write_time(theme_file, error);
     auto last_theme_check = std::chrono::steady_clock::now();
+    auto last_settings_check = std::chrono::steady_clock::now();
+    std::filesystem::file_time_type settings_stamp
+        = profile_path.empty() ? std::filesystem::file_time_type() : std::filesystem::last_write_time(profile_path / "settings.json", error);
+    std::uint64_t settings_acted_on = browser.settings_changes();
     // The themes folder is looked at too: a folder's time moves when
     // something is put in it or taken out.
     std::filesystem::file_time_type themes_stamp;
@@ -3125,18 +3168,37 @@ int run_window(std::string const& start_url, std::string const& theme_path,
             report_theme_pictures(browser);
             theme_file = *chosen;
             theme_stamp = std::filesystem::last_write_time(theme_file, error);
-            if (!profile_path.empty())
-                writer.write(profile_path / "settings.json", settings_text());
         }
-        // The menu's hardware video decoding switch is kept the same way.
-        if (browser.take_hardware_video_decoding_change()) {
-            hardware_video = browser.hardware_video_decoding();
-            if (!profile_path.empty())
-                writer.write(profile_path / "settings.json", settings_text());
+        // What a setting does outside the browser, as it changes: whether
+        // the filter lists judge requests, and whether the update check runs.
+        if (std::uint64_t const changes = browser.settings_changes(); changes != settings_acted_on) {
+            settings_acted_on = changes;
+            ui::Settings const set = browser.settings();
+            loader.set_filtering(set.content_blocking);
+            if (bool const checks = update_check_wanted && !profile_path.empty() && set.check_for_updates; checks != update_checks) {
+                update_checks = checks;
+                browser.set_update_notice(checks ? newer_release() : std::string(), checks, false, replaces_itself);
+            }
         }
-        // And Global Privacy Control's.
-        if (browser.take_privacy_control_change() && !profile_path.empty())
-            writer.write(profile_path / "settings.json", settings_text());
+        // The settings are a file of readable text: edit it and the browser
+        // follows, as it does a theme's. (What the browser wrote itself
+        // reads back as what it holds, and changes nothing.)
+        if (!profile_path.empty()) {
+            auto const now = std::chrono::steady_clock::now();
+            if (now - last_settings_check > std::chrono::milliseconds(500)) {
+                last_settings_check = now;
+                std::filesystem::file_time_type const stamp = std::filesystem::last_write_time(profile_path / "settings.json", error);
+                if (!error && stamp != settings_stamp) {
+                    settings_stamp = stamp;
+                    if (std::optional<std::string> const text = read_text_file(profile_path / "settings.json");
+                        text && saved_files["settings.json"] == browser.profile_file_changes("settings.json")
+                        && *text != browser.profile_file("settings.json")) {
+                        if (browser.restore_profile_file("settings.json", *text))
+                            saved_files["settings.json"] = browser.profile_file_changes("settings.json");
+                    }
+                }
+            }
+        }
         // Themes are data: edit the file and the window follows.
         if (!theme_file.empty()) {
             auto const now = std::chrono::steady_clock::now();

@@ -215,8 +215,13 @@ std::string history_page(HistoryPageContent const& content)
         + "<span class=\"label\">History</span><span class=\"count\">" + std::to_string(content.kept) + "</span></a>\n";
     body += "<div class=\"rule\"></div><a class=\"place" + std::string(view.clear_view ? " here" : "")
         + "\" href=\"about:history?view=clear\">" + std::string(clear_icon) + "<span class=\"label\">Clear browsing data</span></a>\n</div>\n";
-    body += "<div class=\"card pad\"><h3>About history</h3><p class=\"hint\" style=\"margin: 0\">Visits are kept for 90 days. Ctrl+H opens "
-            "this page, and Ctrl+Shift+Delete opens Clear browsing data.</p></div>\n</div>\n";
+    // How long visits are kept is the reader's to set, on the settings page.
+    std::string const kept_for = content.kept_days <= 0 ? std::string("History is turned off: no visit is kept.")
+        : content.kept_days % 365 == 0 ? "Visits are kept for " + std::string(content.kept_days == 365 ? "a year" : std::to_string(content.kept_days / 365) + " years") + "."
+                                       : "Visits are kept for " + std::to_string(content.kept_days) + " days.";
+    body += "<div class=\"card pad\"><h3>About history</h3><p class=\"hint\" style=\"margin: 0\">" + kept_for
+        + " <a href=\"about:settings?section=privacy\">Change that in Settings.</a> Ctrl+H opens "
+          "this page, and Ctrl+Shift+Delete opens Clear browsing data.</p></div>\n</div>\n";
 
     body += "<div class=\"main card\">\n";
     if (view.clear_view) {

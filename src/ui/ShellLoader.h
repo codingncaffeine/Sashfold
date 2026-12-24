@@ -66,12 +66,17 @@ public:
     void set_cookie(net::Url const& url, std::string_view set_cookie_line, std::string_view container = {}) override;
     std::size_t blocked_requests() const override { return m_blocked.load(); }
     Cleared clear_data(std::int64_t since, bool cookies, bool cache) override;
-    net::Blocklists const* content_lists() const override { return &m_blocklists; }
+    net::Blocklists const* content_lists() const override { return m_filtering.load() ? &m_blocklists : nullptr; }
 
     // The lists every request is judged by. A navigation a list refuses
     // fails with an error beginning "blocked by " or, for a site to keep
     // away from, "kept off by ", then the list's name, a colon, the rule.
     void set_blocklists(net::Blocklists lists) { m_blocklists = std::move(lists); }
+    // The reader's switch for blocking ads and trackers: off, the filter
+    // lists judge nothing and hide nothing. The sites to keep away from are
+    // kept away from either way. Safe from any thread.
+    void set_filtering(bool on) { m_filtering.store(on); }
+    bool filtering() const { return m_filtering.load(); }
     net::Blocklists const& blocklists() const { return m_blocklists; }
 
     net::HttpCache& cache() { return m_cache; }
@@ -181,6 +186,7 @@ private:
     net::ConnectionPool m_pool;
     net::TransportSecurity m_transport_security;
     net::Blocklists m_blocklists;
+    std::atomic<bool> m_filtering { true };
     std::atomic<std::size_t> m_blocked { 0 };
     std::map<std::string, Ahead> m_ahead; // under m_mutex
     std::map<std::string, std::int64_t> m_warmed; // origins a hint warmed, by when; under m_mutex
